@@ -1,6 +1,5 @@
 using System.Net.Http.Json;
 using Burl.Host.Features.App;
-using Burl.Host.Hosting;
 using Burl.Host.Instance;
 using Burl.Host.Tests.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,7 +16,7 @@ public sealed class InstanceForwardingTests : IAsyncLifetime
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private string SocketPath => _host.Services.GetRequiredService<AppPaths>().InstanceSocketFile;
+    private InstanceEndpoint Endpoint => _host.Services.GetRequiredService<InstanceEndpoint>();
 
     public async ValueTask InitializeAsync()
     {
@@ -37,7 +36,7 @@ public sealed class InstanceForwardingTests : IAsyncLifetime
         var path = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "some-repository"));
         await TakeAsync();
 
-        await InstanceClient.ForwardAsync(SocketPath, new LaunchRequest(path, IsExplicit: true), Timeout, Ct);
+        await InstanceClient.ForwardAsync(Endpoint, new LaunchRequest(path, IsExplicit: true), Timeout, Ct);
 
         (await TakeAsync()).ShouldBe([new LaunchRequest(path, IsExplicit: true)]);
     }
@@ -49,7 +48,7 @@ public sealed class InstanceForwardingTests : IAsyncLifetime
         using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(Ct));
         await ReadUntilAsync(reader, "event: ready");
 
-        await InstanceClient.ForwardAsync(SocketPath, new LaunchRequest(Path.GetTempPath(), IsExplicit: false), Timeout, Ct);
+        await InstanceClient.ForwardAsync(Endpoint, new LaunchRequest(Path.GetTempPath(), IsExplicit: false), Timeout, Ct);
 
         await ReadUntilAsync(reader, "event: launch-requested");
     }
@@ -58,7 +57,7 @@ public sealed class InstanceForwardingTests : IAsyncLifetime
     public async Task A_relative_path_is_refused()
     {
         var exception = await Should.ThrowAsync<InstanceUnavailableException>(
-            () => InstanceClient.ForwardAsync(SocketPath, new LaunchRequest("relative/path", IsExplicit: true), Timeout, Ct));
+            () => InstanceClient.ForwardAsync(Endpoint, new LaunchRequest("relative/path", IsExplicit: true), Timeout, Ct));
 
         exception.Message.ShouldContain("not absolute");
         (await TakeAsync()).ShouldNotContain(r => r.Path == "relative/path");
@@ -67,7 +66,7 @@ public sealed class InstanceForwardingTests : IAsyncLifetime
     [Fact]
     public async Task Without_a_running_instance_forwarding_gives_up_after_the_timeout()
     {
-        var missing = Path.Combine(Path.GetTempPath(), $"burl-missing-{Guid.NewGuid():N}.sock");
+        var missing = InstanceEndpoint.For(Path.Combine(Path.GetTempPath(), $"burl-missing-{Guid.NewGuid():N}"));
 
         var exception = await Should.ThrowAsync<InstanceUnavailableException>(
             () => InstanceClient.ForwardAsync(missing, new LaunchRequest(Path.GetTempPath(), IsExplicit: true), TimeSpan.FromMilliseconds(300), Ct));

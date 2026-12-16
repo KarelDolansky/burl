@@ -1,17 +1,16 @@
 using System.Net.Sockets;
 using Burl.Host.Features.App;
-using Burl.Host.Hosting;
 using Burl.Host.Shell;
 
 namespace Burl.Host.Instance;
 
 /// <summary>
-/// In the primary instance, accepts launches forwarded by later processes over a Unix domain socket in the private
-/// instance directory (supported on Linux and Windows 10+), queues them for the UI and reveals the window.
+/// In the primary instance, accepts launches forwarded by later processes over the <see cref="InstanceEndpoint"/>,
+/// queues them for the UI and reveals the window.
 /// </summary>
 internal sealed partial class InstanceServer(
     SingleInstance instance,
-    AppPaths paths,
+    InstanceEndpoint endpoint,
     LaunchRequests requests,
     IAppShell shell,
     ILogger<InstanceServer> logger) : BackgroundService
@@ -25,43 +24,38 @@ internal sealed partial class InstanceServer(
             return;
         }
 
-        var socketPath = paths.InstanceSocketFile;
-        using var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        IInstanceListener listener;
         try
         {
-            // Holding the lock makes a socket file left by a crashed instance safe to replace.
-            File.Delete(socketPath);
-            listener.Bind(new UnixDomainSocketEndPoint(socketPath));
-            listener.Listen(backlog: 8);
+            listener = endpoint.Listen();
         }
         catch (Exception e) when (e is SocketException or IOException or ArgumentException or UnauthorizedAccessException)
         {
-            LogListenFailed(logger, e, socketPath);
+            LogListenFailed(logger, e, endpoint.Address);
             return;
         }
 
-        try
+        using (listener)
         {
-            while (true)
+            try
             {
-                var client = await listener.AcceptAsync(stoppingToken);
-                _ = ServeAsync(client, stoppingToken);
+                while (true)
+                {
+                    var client = await listener.AcceptAsync(stoppingToken);
+                    _ = ServeAsync(client, stoppingToken);
+                }
             }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-        }
-        finally
-        {
-            File.Delete(socketPath);
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+            }
         }
     }
 
-    private async Task ServeAsync(Socket client, CancellationToken stoppingToken)
+    private async Task ServeAsync(Stream client, CancellationToken stoppingToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         timeout.CancelAfter(ClientTimeout);
-        await using var stream = new NetworkStream(client, ownsSocket: true);
+        await using var stream = client;
         try
         {
             var request = await InstanceProtocol.ReadAsync<ForwardRequest>(stream, timeout.Token);
@@ -91,8 +85,8 @@ internal sealed partial class InstanceServer(
         return new ForwardResponse(true, null);
     }
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Cannot listen on the instance socket {SocketPath}; later launches cannot be forwarded")]
-    private static partial void LogListenFailed(ILogger logger, Exception exception, string socketPath);
+    [LoggerMessage(Level = LogLevel.Error, Message = "Cannot listen on the instance endpoint {Address}; later launches cannot be forwarded")]
+    private static partial void LogListenFailed(ILogger logger, Exception exception, string address);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A forwarded launch failed")]
     private static partial void LogForwardFailed(ILogger logger, Exception exception);

@@ -26,7 +26,7 @@ internal static class BurlLauncher
 
         if (app.Services.GetRequiredService<SingleInstance>().Claim() == InstanceRole.Secondary)
         {
-            return Forward(app.Services.GetRequiredService<AppPaths>(), options);
+            return Forward(app.Services.GetRequiredService<InstanceEndpoint>(), options);
         }
 
         try
@@ -56,11 +56,11 @@ internal static class BurlLauncher
     }
 
     /// <summary>Hands the launch to the running instance and returns at once, so the shell is free again.</summary>
-    private static int Forward(AppPaths paths, LaunchOptions options)
+    private static int Forward(InstanceEndpoint endpoint, LaunchOptions options)
     {
         try
         {
-            InstanceClient.ForwardAsync(paths.InstanceSocketFile, LaunchRequest.For(options), ForwardTimeout, CancellationToken.None)
+            InstanceClient.ForwardAsync(endpoint, LaunchRequest.For(options), ForwardTimeout, CancellationToken.None)
                 .GetAwaiter()
                 .GetResult();
             return 0;

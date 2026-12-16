@@ -127,15 +127,18 @@ build machine.
 - **One running instance per user and state directory.** At start Burl opens `instance/instance.lock` in the
   state directory exclusively (`FileShare.None`, an `flock` on Unix). The operating system releases the lock when
   the process ends, also after a crash, so no stale lock is left. The smoke test does not take part.
-- **Forwarding.** A later launch that cannot take the lock connects to `instance/instance.sock`, a Unix domain
-  socket (Linux and Windows 10 and later), sends its launch request and exits with 0; the running instance queues
-  the request, publishes `launch-requested` on `GET /api/app/events` and the UI opens the repository in a tab. When
-  the instance does not answer within 10 s, the launch exits with 1 and a message on stderr.
+- **Forwarding.** A later launch that cannot take the lock connects to the running instance, sends its launch
+  request and exits with 0. On Windows the transport is a named pipe whose name is derived from the instance
+  directory (pipe names are global), opened with `PipeOptions.CurrentUserOnly`; the first pipe instance is created
+  with `FirstPipeInstance`, so no other process can hold the name first. On Linux it is the Unix domain socket
+  `instance/instance.sock`. The running instance queues the request, publishes `launch-requested` on
+  `GET /api/app/events` and the UI opens the repository in a tab. When the instance does not answer within 10 s,
+  the launch exits with 1 and a message on stderr.
 - **Protocol.** One JSON line each way: `{version, launch}` and `{accepted, error}`, at most 64 KiB, 5 s per
   client. The running instance refuses another protocol version and a path that is not absolute.
-- **Access.** The instance directory is created with mode 0700 on Unix; on Windows it lies in the user's local
-  application data, which only the user can open. The socket file left by a crashed instance is replaced by the
-  next lock holder.
+- **Access.** The instance directory is created with mode 0700 on Unix, so only the user can reach the socket; a
+  socket file left by a crashed instance is replaced by the next lock holder. On Windows the lock lies in the
+  user's local application data and the pipe accepts only the current user.
 - **Reveal.** The window is restored when it is minimised. Bringing it to the front is up to the window manager
   (Wayland compositors do not let an application take the focus), and in browser mode the tab stays where it is.
 
