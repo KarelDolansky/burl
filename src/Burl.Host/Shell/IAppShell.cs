@@ -4,4 +4,7 @@ namespace Burl.Host.Shell;
 internal interface IAppShell
 {
     void Run(Uri startUrl);
+
+    /// <summary>Brings the UI back after a forwarded launch, as far as the platform allows.</summary>
+    void Reveal();
 }

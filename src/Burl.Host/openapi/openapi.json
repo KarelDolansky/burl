@@ -93,6 +93,27 @@
         }
       }
     },
+    "/api/app/events": {
+      "get": {
+        "tags": [
+          "App"
+        ],
+        "summary": "Server-sent events: ready, then launch-requested whenever a later launch was forwarded.",
+        "operationId": "GetAppEvents",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/SseItemOfstring"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/app/pick-folder": {
       "post": {
         "tags": [
@@ -1192,6 +1213,36 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/WatchFailureInfo"
+          },
+          "eventType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "eventId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reconnectionInterval": {
+            "pattern": "^-?(\\d+\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "SseItemOfstring": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "eventType": {
             "type": [

@@ -11,6 +11,11 @@ internal sealed class BrowserShell(IHostApplicationLifetime lifetime, LaunchOpti
     public Task<string?> PickFolderAsync(string title) =>
         throw new InvalidOperationException("The browser mode has no folder dialog.");
 
+    /// <summary>The open page takes the forwarded launch itself; a browser tab cannot be raised from here.</summary>
+    public void Reveal()
+    {
+    }
+
     public void Run(Uri startUrl)
     {
         ArgumentNullException.ThrowIfNull(startUrl);

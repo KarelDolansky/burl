@@ -5,6 +5,8 @@ using System.Text.Json.Serialization;
 using Burl.Host.Features.Repositories;
 using Burl.Host.Tests.Infrastructure;
 using Burl.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace Burl.Host.Tests.Features;
 
@@ -72,6 +74,23 @@ public sealed class EventsEndpointsTests : IAsyncLifetime
 
         using var closed = await _client.DeleteAsync(new Uri($"/api/repos/{repoId}", UriKind.Relative), Ct);
         closed.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        timeout.CancelAfter(EventTimeout);
+        while (await reader.ReadLineAsync(timeout.Token) is not null)
+        {
+        }
+    }
+
+    [Fact]
+    public async Task Stopping_the_application_ends_the_event_stream()
+    {
+        var repoId = await OpenAsync();
+        using var response = await SubscribeAsync(repoId);
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(Ct));
+        await ReadUntilAsync(reader, "event: ready");
+
+        _host.Services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         timeout.CancelAfter(EventTimeout);

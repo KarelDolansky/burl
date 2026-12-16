@@ -70,6 +70,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/app/events': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Server-sent events: ready, then launch-requested whenever a later launch was forwarded. */
+    get: operations['GetAppEvents'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/app/pick-folder': {
     parameters: {
       query?: never;
@@ -529,6 +546,12 @@ export interface components {
       eventId?: null | string;
       reconnectionInterval?: null | string;
     };
+    SseItemOfstring: {
+      data?: null | string;
+      eventType?: null | string;
+      eventId?: null | string;
+      reconnectionInterval?: null | string;
+    };
     /** @description One record of `git status --porcelain=v2 -z`. */
     StatusEntry: {
       /** @description Record type. */
@@ -687,6 +710,26 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['LaunchRequest'][];
+        };
+      };
+    };
+  };
+  GetAppEvents: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/event-stream': components['schemas']['SseItemOfstring'];
         };
       };
     };

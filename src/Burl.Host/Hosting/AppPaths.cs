@@ -25,6 +25,13 @@ internal sealed class AppPaths
 
     public string SettingsFile => Path.Combine(ConfigDirectory, "settings.json");
 
+    /// <summary>Private directory of the single-instance lock and socket.</summary>
+    public string InstanceDirectory => Path.Combine(StateDirectory, "instance");
+
+    public string InstanceLockFile => Path.Combine(InstanceDirectory, "instance.lock");
+
+    public string InstanceSocketFile => Path.Combine(InstanceDirectory, "instance.sock");
+
     /// <summary>Resolves the directories; <see cref="StateDirectoryKey"/> and <see cref="ConfigDirectoryKey"/> override the OS defaults.</summary>
     public static AppPaths FromConfiguration(IConfiguration configuration)
     {

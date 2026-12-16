@@ -1,5 +1,6 @@
 using Burl.Host.Cli;
 using Burl.Host.Hosting;
+using Burl.Host.Instance;
 using Burl.Host.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
@@ -30,9 +31,13 @@ internal sealed class TestBurlHost : IAsyncDisposable
 
     public string CookieName => Services.GetRequiredService<SessionCookie>().Name;
 
+    /// <param name="configuration">Extra configuration.</param>
+    /// <param name="deleteStateDirectory">Delete the temp state directory on dispose.</param>
+    /// <param name="claimInstance">Claim the single-instance lock before starting, as a real launch does.</param>
     public static async Task<TestBurlHost> StartAsync(
         IDictionary<string, string?>? configuration = null,
-        bool deleteStateDirectory = true)
+        bool deleteStateDirectory = true,
+        bool claimInstance = false)
     {
         var stateDirectory = Directory.CreateTempSubdirectory("burl-host-tests-").FullName;
         var app = BurlApplication.Build(new LaunchOptions(Browser: true, Port: null, SmokeTest: false), builder =>
@@ -46,6 +51,11 @@ internal sealed class TestBurlHost : IAsyncDisposable
             builder.Configuration.AddInMemoryCollection(settings);
             builder.Services.AddSingleton<ILocalEndpoint>(new FakeLocalEndpoint(Port));
         });
+
+        if (claimInstance)
+        {
+            app.Services.GetRequiredService<SingleInstance>().Claim();
+        }
 
         await app.StartAsync(TestContext.Current.CancellationToken);
         return new TestBurlHost(app, stateDirectory, deleteStateDirectory);
