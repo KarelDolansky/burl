@@ -15,6 +15,8 @@ export interface ChangeItem {
   type: ChangeType;
   /** A collapsed untracked directory (path ends with `/`). */
   isDirectory: boolean;
+  /** Path of the expanded untracked directory this file was listed under. */
+  parent?: string;
 }
 
 export interface ChangeGroup {
@@ -103,6 +105,35 @@ export function groupChanges(entries: readonly StatusEntry[]): ChangeGroup[] {
   return order
     .filter((id) => byGroup[id].length > 0)
     .map((id) => ({ id, label: labels[id], items: byGroup[id] }));
+}
+
+/**
+ * Inserts the files of expanded untracked directories after their directory, keyed as untracked items. Directories
+ * whose files are not loaded yet stay as they are.
+ */
+export function expandUntracked(
+  groups: ChangeGroup[],
+  files: ReadonlyMap<string, readonly string[]>,
+): ChangeGroup[] {
+  return groups.map((group) =>
+    group.id !== 'untracked'
+      ? group
+      : {
+          ...group,
+          items: group.items.flatMap((item) => [
+            item,
+            ...(files.get(item.path) ?? []).map((path): ChangeItem => ({
+              key: `untracked:${path}`,
+              group: 'untracked',
+              path,
+              originalPath: null,
+              type: 'Untracked',
+              isDirectory: false,
+              parent: item.path,
+            })),
+          ]),
+        },
+  );
 }
 
 /** The single letter of a change badge. */

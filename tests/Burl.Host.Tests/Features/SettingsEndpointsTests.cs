@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Burl.Core.Diff;
 using Burl.Host.Features.Repositories;
 using Burl.Host.Features.Settings;
 using Burl.Host.Hosting;
@@ -47,12 +48,56 @@ public sealed class SettingsEndpointsTests : IAsyncLifetime
     [Fact]
     public async Task Preferences_are_saved_and_survive_a_restart()
     {
-        using var put = await _client.PutAsJsonAsync("/api/settings/preferences", new Preferences(ThemePreference.Dark), Json, Ct);
+        using var put = await _client.PutAsJsonAsync("/api/settings/preferences", Preferences.Default with { Theme = ThemePreference.Dark }, Json, Ct);
         put.StatusCode.ShouldBe(HttpStatusCode.OK);
 
         await using var restarted = await TestBurlHost.StartAsync(Configuration);
         using var client = restarted.CreateAuthenticatedClient();
         (await GetSettingsAsync(client)).Preferences.Theme.ShouldBe(ThemePreference.Dark);
+    }
+
+    [Fact]
+    public async Task Diff_preferences_are_saved()
+    {
+        var preferences = Preferences.Default with
+        {
+            DiffLayout = DiffLayout.Unified,
+            Highlight = IntralineHighlight.Characters,
+            Whitespace = WhitespaceMode.IgnoreAll,
+            CollapseUnchanged = false,
+            ContextLines = 7,
+            SyncScroll = false,
+            WordWrap = true,
+            SyntaxHighlighting = false,
+        };
+
+        using var put = await _client.PutAsJsonAsync("/api/settings/preferences", preferences, Json, Ct);
+
+        put.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await GetSettingsAsync(_client)).Preferences.ShouldBe(preferences);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(Preferences.MaxContextLines + 1)]
+    public async Task Context_lines_out_of_range_are_rejected(int contextLines)
+    {
+        using var put = await _client.PutAsJsonAsync("/api/settings/preferences", Preferences.Default with { ContextLines = contextLines }, Json, Ct);
+
+        put.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await GetSettingsAsync(_client)).Preferences.ShouldBe(Preferences.Default);
+    }
+
+    [Fact]
+    public async Task A_settings_file_without_newer_preferences_keeps_their_defaults()
+    {
+        await File.WriteAllTextAsync(Path.Combine(_configDirectory, "settings.json"), """{ "Preferences": { "Theme": "Dark" } }""", Ct);
+        await using var restarted = await TestBurlHost.StartAsync(Configuration);
+        using var client = restarted.CreateAuthenticatedClient();
+
+        var preferences = (await GetSettingsAsync(client)).Preferences;
+
+        preferences.ShouldBe(Preferences.Default with { Theme = ThemePreference.Dark });
     }
 
     [Fact]

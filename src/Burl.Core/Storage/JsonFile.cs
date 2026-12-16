@@ -1,11 +1,16 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Burl.Core.Storage;
 
 /// <summary>Reads and writes small JSON documents of the user's configuration. Writes are atomic: temp file, then rename.</summary>
 public static class JsonFile
 {
-    private static readonly JsonSerializerOptions SerializerOptions = new() { WriteIndented = true };
+    private static readonly JsonSerializerOptions SerializerOptions = new()
+    {
+        WriteIndented = true,
+        Converters = { new JsonStringEnumConverter() },
+    };
 
     /// <summary>The document, or <c>null</c> when the file does not exist.</summary>
     /// <exception cref="InvalidDataException">The file exists but holds no document.</exception>

@@ -83,3 +83,19 @@ export function MonitorIcon() {
 export function AppIcon() {
   return <img src="/favicon.svg" width="16" height="16" alt="" />;
 }
+
+export function ArrowUpIcon() {
+  return (
+    <Icon>
+      <path d="M8 13V3M4 7l4-4 4 4" />
+    </Icon>
+  );
+}
+
+export function ArrowDownIcon() {
+  return (
+    <Icon>
+      <path d="M8 3v10M4 9l4 4 4-4" />
+    </Icon>
+  );
+}

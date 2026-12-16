@@ -1,0 +1,27 @@
+export type Direction = 1 | -1;
+
+export type NavigationStep =
+  | { kind: 'change'; index: number }
+  | { kind: 'hint'; direction: Direction }
+  | { kind: 'file'; direction: Direction };
+
+/**
+ * One F7 / Shift+F7 step (4.9). Moves to the next or previous change; past the last (or first) change it first
+ * shows a "next file" hint, and the same key again moves to the next (or previous) file. A file without changes
+ * moves on at once.
+ */
+export function navigationStep(
+  current: number | null,
+  total: number,
+  direction: Direction,
+  pendingHint: Direction | null,
+): NavigationStep {
+  if (total === 0) {
+    return { kind: 'file', direction };
+  }
+  const next = current === null ? (direction === 1 ? 0 : total - 1) : current + direction;
+  if (next >= 0 && next < total) {
+    return { kind: 'change', index: next };
+  }
+  return pendingHint === direction ? { kind: 'file', direction } : { kind: 'hint', direction };
+}

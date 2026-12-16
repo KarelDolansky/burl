@@ -1,0 +1,83 @@
+import * as monaco from 'monaco-editor/editor';
+import 'monaco-editor/features/bracketMatching/register';
+import 'monaco-editor/features/clipboard/register';
+import 'monaco-editor/features/codicon/register';
+import 'monaco-editor/features/contextmenu/register';
+import 'monaco-editor/features/cursorUndo/register';
+import 'monaco-editor/features/find/register';
+import 'monaco-editor/features/folding/register';
+import 'monaco-editor/features/gotoLine/register';
+import 'monaco-editor/features/indentation/register';
+import 'monaco-editor/features/lineSelection/register';
+import 'monaco-editor/features/linesOperations/register';
+import 'monaco-editor/features/longLinesHelper/register';
+import 'monaco-editor/features/middleScroll/register';
+import 'monaco-editor/features/multicursor/register';
+import 'monaco-editor/features/readOnlyMessage/register';
+import 'monaco-editor/features/smartSelect/register';
+import 'monaco-editor/features/unicodeHighlighter/register';
+import 'monaco-editor/features/wordHighlighter/register';
+import 'monaco-editor/features/wordOperations/register';
+import 'monaco-editor/features/wordPartOperations/register';
+import 'monaco-editor/languages/definitions/register.all';
+import EditorWorker from 'monaco-editor/editor/editor.worker?worker';
+import { createMonacoTheme, monacoThemeName } from '../theme/monacoTheme';
+import { languageForPath } from './languages';
+
+/**
+ * Monaco with every editor feature and the Monarch tokenizers of all languages, but no language services: a diff
+ * viewer needs highlighting, not IntelliSense, so only the editor worker exists.
+ */
+self.MonacoEnvironment = {
+  getWorker: () => new EditorWorker(),
+};
+
+for (const scheme of ['light', 'dark'] as const) {
+  monaco.editor.defineTheme(monacoThemeName[scheme], createMonacoTheme(scheme));
+}
+
+/** URI scheme of the diff viewer's models; the collapse provider below serves only these. */
+export const diffScheme = 'burl-diff';
+
+const collapsibleRanges = new Map<string, monaco.languages.FoldingRange[]>();
+const collapsibleRangesChanged = new monaco.Emitter<monaco.languages.FoldingRangeProvider>();
+
+const collapseProvider: monaco.languages.FoldingRangeProvider = {
+  onDidChange: collapsibleRangesChanged.event,
+  provideFoldingRanges: (model) => collapsibleRanges.get(model.uri.toString()) ?? [],
+};
+monaco.languages.registerFoldingRangeProvider({ scheme: diffScheme }, collapseProvider);
+
+/**
+ * Sets the foldable ranges of a diff model: the unchanged regions. Set them before the model is attached to an
+ * editor, so the editor's first folding computation includes them.
+ */
+export function setCollapsibleRanges(
+  model: monaco.editor.ITextModel,
+  ranges: monaco.languages.FoldingRange[],
+): void {
+  collapsibleRanges.set(model.uri.toString(), ranges);
+  collapsibleRangesChanged.fire(collapseProvider);
+}
+
+export function forgetModel(model: monaco.editor.ITextModel): void {
+  collapsibleRanges.delete(model.uri.toString());
+  model.dispose();
+}
+
+let modelCounter = 0;
+
+/** A model for one side of a diff, highlighted by the language of `path` unless highlighting is off. */
+export function createDiffModel(
+  text: string,
+  path: string,
+  side: string,
+  highlight: boolean,
+): monaco.editor.ITextModel {
+  modelCounter += 1;
+  const language = highlight ? languageForPath(path, monaco.languages.getLanguages()) : 'plaintext';
+  const uri = monaco.Uri.from({ scheme: diffScheme, path: `/${String(modelCounter)}/${side}/${path}` });
+  return monaco.editor.createModel(text, language, uri);
+}
+
+export { monaco };

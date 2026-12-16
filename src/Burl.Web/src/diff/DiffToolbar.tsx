@@ -1,0 +1,221 @@
+import type { DiffLayout, IntralineHighlight, Preferences, WhitespaceMode } from '../api/settings';
+import { ArrowDownIcon, ArrowUpIcon } from '../ui/icons';
+
+const highlightLabels: Record<IntralineHighlight, string> = {
+  Words: 'Highlight words',
+  Characters: 'Highlight characters',
+  Lines: 'Highlight lines',
+  None: 'No highlighting',
+};
+
+const whitespaceLabels: Record<WhitespaceMode, string> = {
+  None: 'Do not ignore whitespace',
+  IgnoreAtLineEnd: 'Ignore trailing whitespace',
+  IgnoreAll: 'Ignore all whitespace',
+  IgnoreAllAndBlankLines: 'Ignore whitespace and blank lines',
+};
+
+const contextChoices = [0, 2, 4, 8, 16];
+
+const controlClass = 'h-6 rounded-ui border border-border bg-bg px-1 text-small';
+
+function Toggle({
+  label,
+  pressed,
+  onChange,
+}: {
+  label: string;
+  pressed: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      className={`h-6 rounded-ui border px-2 text-small ${pressed ? 'border-accent bg-select text-text' : 'border-border text-muted hover:bg-hover'}`}
+      onClick={() => {
+        onChange(!pressed);
+      }}
+    >
+      {label}
+    </button>
+  );
+}
+
+function Segmented({ value, onChange }: { value: DiffLayout; onChange: (value: DiffLayout) => void }) {
+  const options: [DiffLayout, string][] = [
+    ['SideBySide', 'Side by side'],
+    ['Unified', 'Unified'],
+  ];
+  return (
+    <div
+      role="radiogroup"
+      aria-label="Layout"
+      className="flex overflow-hidden rounded-ui border border-border"
+    >
+      {options.map(([option, label]) => (
+        <button
+          key={option}
+          type="button"
+          role="radio"
+          aria-checked={value === option}
+          className={`h-6 px-2 text-small ${value === option ? 'bg-select text-text' : 'text-muted hover:bg-hover'}`}
+          onClick={() => {
+            onChange(option);
+          }}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export interface ChangeCounter {
+  current: number | null;
+  total: number;
+}
+
+function counterText({ current, total }: ChangeCounter): string {
+  if (total === 0) {
+    return 'No changes';
+  }
+  if (current === null) {
+    return `${String(total)} ${total === 1 ? 'change' : 'changes'}`;
+  }
+  return `Change ${String(current + 1)} of ${String(total)}`;
+}
+
+/** Path, change counter and navigation, and the view modes of the diff viewer (4.9). */
+export function DiffToolbar({
+  title,
+  detail,
+  counter,
+  preferences,
+  onPreferences,
+  onNavigate,
+}: {
+  title: string;
+  detail: string;
+  counter: ChangeCounter;
+  preferences: Preferences;
+  onPreferences: (change: Partial<Preferences>) => void;
+  onNavigate: (direction: 1 | -1) => void;
+}) {
+  return (
+    <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-panel-2 px-pad py-1">
+      <span className="truncate font-semibold" title={title}>
+        {title}
+      </span>
+      <span className="text-small text-muted">{detail}</span>
+      <span className="flex-1" />
+      <span className="font-mono text-small text-muted" aria-live="polite">
+        {counterText(counter)}
+      </span>
+      <button
+        type="button"
+        className="flex size-6 items-center justify-center rounded-ui text-muted hover:bg-hover hover:text-text"
+        aria-label="Previous change"
+        title="Previous change (Shift+F7)"
+        onClick={() => {
+          onNavigate(-1);
+        }}
+      >
+        <ArrowUpIcon />
+      </button>
+      <button
+        type="button"
+        className="flex size-6 items-center justify-center rounded-ui text-muted hover:bg-hover hover:text-text"
+        aria-label="Next change"
+        title="Next change (F7)"
+        onClick={() => {
+          onNavigate(1);
+        }}
+      >
+        <ArrowDownIcon />
+      </button>
+      <Segmented
+        value={preferences.diffLayout}
+        onChange={(diffLayout) => {
+          onPreferences({ diffLayout });
+        }}
+      />
+      <select
+        aria-label="Intra-line highlighting"
+        className={controlClass}
+        value={preferences.highlight}
+        onChange={(event) => {
+          onPreferences({ highlight: event.target.value as IntralineHighlight });
+        }}
+      >
+        {Object.entries(highlightLabels).map(([value, label]) => (
+          <option key={value} value={value}>
+            {label}
+          </option>
+        ))}
+      </select>
+      <select
+        aria-label="Whitespace"
+        className={controlClass}
+        value={preferences.whitespace}
+        onChange={(event) => {
+          onPreferences({ whitespace: event.target.value as WhitespaceMode });
+        }}
+      >
+        {Object.entries(whitespaceLabels).map(([value, label]) => (
+          <option key={value} value={value}>
+            {label}
+          </option>
+        ))}
+      </select>
+      <Toggle
+        label="Collapse unchanged"
+        pressed={preferences.collapseUnchanged}
+        onChange={(collapseUnchanged) => {
+          onPreferences({ collapseUnchanged });
+        }}
+      />
+      {preferences.collapseUnchanged && (
+        <select
+          aria-label="Context lines"
+          className={controlClass}
+          value={preferences.contextLines}
+          onChange={(event) => {
+            onPreferences({ contextLines: Number(event.target.value) });
+          }}
+        >
+          {[...new Set([...contextChoices, preferences.contextLines])]
+            .sort((a, b) => a - b)
+            .map((lines) => (
+              <option key={lines} value={lines}>
+                {lines} context {lines === 1 ? 'line' : 'lines'}
+              </option>
+            ))}
+        </select>
+      )}
+      {preferences.diffLayout === 'SideBySide' && (
+        <Toggle
+          label="Sync scroll"
+          pressed={preferences.syncScroll}
+          onChange={(syncScroll) => {
+            onPreferences({ syncScroll });
+          }}
+        />
+      )}
+      <Toggle
+        label="Wrap"
+        pressed={preferences.wordWrap}
+        onChange={(wordWrap) => {
+          onPreferences({ wordWrap });
+        }}
+      />
+      <Toggle
+        label="Syntax"
+        pressed={preferences.syntaxHighlighting}
+        onChange={(syntaxHighlighting) => {
+          onPreferences({ syntaxHighlighting });
+        }}
+      />
+    </div>
+  );
+}

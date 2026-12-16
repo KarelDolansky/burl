@@ -108,6 +108,7 @@
         "tags": [
           "Settings"
         ],
+        "description": "Replaces the UI preferences; 400 when a value is out of range.",
         "operationId": "SetPreferences",
         "requestBody": {
           "content": {
@@ -745,6 +746,13 @@
           "NotDownloaded"
         ]
       },
+      "DiffLayout": {
+        "enum": [
+          "SideBySide",
+          "Unified"
+        ],
+        "description": "Layout of the diff viewer."
+      },
       "EncodingSource": {
         "enum": [
           "ByteOrderMark",
@@ -890,6 +898,15 @@
         },
         "description": "One hunk of a zero-context diff, in git's numbering: lines start at 1, and a side with count 0 is an empty range\nplaced after line `Start` (0 means before the first line)."
       },
+      "IntralineHighlight": {
+        "enum": [
+          "Words",
+          "Characters",
+          "Lines",
+          "None"
+        ],
+        "description": "Which parts of a changed line pair the diff viewer highlights."
+      },
       "LaunchRequest": {
         "required": [
           "path",
@@ -966,17 +983,47 @@
         }
       },
       "Preferences": {
-        "required": [
-          "theme"
-        ],
         "type": "object",
         "properties": {
           "theme": {
             "description": "Colour scheme.",
             "$ref": "#/components/schemas/ThemePreference"
+          },
+          "diffLayout": {
+            "description": "Side by side or unified.",
+            "$ref": "#/components/schemas/DiffLayout"
+          },
+          "highlight": {
+            "description": "Intra-line highlighting of modified lines.",
+            "$ref": "#/components/schemas/IntralineHighlight"
+          },
+          "whitespace": {
+            "description": "Whitespace changes git ignores when computing hunks.",
+            "$ref": "#/components/schemas/WhitespaceMode"
+          },
+          "collapseUnchanged": {
+            "type": "boolean",
+            "description": "Fold unchanged regions longer than twice the context."
+          },
+          "contextLines": {
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer",
+            "description": "Unchanged lines kept visible around each change when collapsing.",
+            "format": "int32"
+          },
+          "syncScroll": {
+            "type": "boolean",
+            "description": "Scroll both sides together."
+          },
+          "wordWrap": {
+            "type": "boolean"
+          },
+          "syntaxHighlighting": {
+            "type": "boolean"
           }
         },
-        "description": "Choices the user makes in the UI."
+        "description": "Choices the user makes in the UI. Properties missing from an older settings file keep their defaults."
       },
       "RecentRepository": {
         "required": [
@@ -1292,8 +1339,7 @@
           "None",
           "IgnoreAtLineEnd",
           "IgnoreAll",
-          "IgnoreAllAndBlankLines",
-          null
+          "IgnoreAllAndBlankLines"
         ]
       }
     }
