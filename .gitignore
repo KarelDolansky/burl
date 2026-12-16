@@ -1,0 +1,40 @@
+# Local only, never committed
+/PLAN.md
+/local/
+CLAUDE.local.md
+
+# Secrets and environment
+.env
+.env.*
+!.env.example
+*.pfx
+*.snk
+
+# .NET
+bin/
+obj/
+*.user
+*.suo
+.vs/
+.idea/
+TestResults/
+*.trx
+BenchmarkDotNet.Artifacts/
+
+# Node / web
+node_modules/
+dist/
+coverage/
+.vite/
+*.tsbuildinfo
+playwright-report/
+test-results/
+
+# Build and release output
+artifacts/
+releases/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+*.swp
