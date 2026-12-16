@@ -20,6 +20,7 @@
     <!-- Transitive pin (Serilog/System.CommandLine pull 11.0.0, which has advisories GHSA-jhxf-6qff-p2jg and GHSA-mr7c-36pq-2g89). -->
     <PackageVersion Include="System.Text.Json" Version="11.0.1" />
     <!-- Tests -->
+    <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
     <PackageVersion Include="xunit.v3" Version="4.0.4" />
     <PackageVersion Include="Shouldly" Version="4.3.0" />
     <PackageVersion Include="NSubstitute" Version="6.2.0" />

@@ -86,3 +86,14 @@ build machine.
 - **The security test** builds a repository whose config points `core.fsmonitor`, a clean filter, textconv, a diff
   command and `gpg.program` at a marker script; untrusted reads never run it, and a trusted control proves each of
   them would run.
+
+## Benchmarks
+
+- **`tests/Burl.Benchmarks` is one tool for the whole of 4.10.** `make-large-repo` streams the synthetic repository into
+  `git fast-import` (deterministic seed, about a minute at full size), `targets` times open-to-status, switching to a
+  changed file (both versions and hunks) and file reads through the same services the API uses, `micro` runs the
+  parser benchmarks with BenchmarkDotNet in process, and `compare` checks a run against the previous one.
+- **Regression rule with a noise floor.** A measurement regresses when it is more than 20 % slower than in the previous
+  successful run _and_ slower by more than an absolute floor (1 ms end-to-end, 0.05 ms for parsers). Shared CI runners
+  vary by more than 20 % on sub-millisecond timings; the floor keeps those from failing the workflow.
+- **No cache for the large repository.** Building it is faster than restoring 100k files from the Actions cache.

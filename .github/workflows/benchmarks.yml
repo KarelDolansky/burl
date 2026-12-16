@@ -1,0 +1,76 @@
+name: Benchmarks
+
+# Plan 4.10: the large-repository targets and parser benchmarks, weekly and on demand. Results are stored as
+# artifacts; a measurement more than 20 % slower than in the previous successful run fails the workflow.
+on:
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: benchmarks
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  benchmarks:
+    name: Benchmarks (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      BENCH: dotnet run -c Release --no-build --project tests/Burl.Benchmarks --
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - name: Build
+        run: |
+          dotnet restore tests/Burl.Benchmarks --locked-mode
+          dotnet build tests/Burl.Benchmarks -c Release --no-restore
+      - name: Build the large repository
+        run: $BENCH make-large-repo "$RUNNER_TEMP/large-repo"
+      - name: End-to-end targets
+        run: $BENCH targets --repository "$RUNNER_TEMP/large-repo" --output results/targets.json
+      - name: Parser benchmarks
+        if: always()
+        run: $BENCH micro --output results/micro.json
+      - name: Results of the previous run
+        id: previous
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_id=$(gh run list --workflow benchmarks.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [ -n "$run_id" ] && gh run download "$run_id" --name "benchmarks-${{ runner.os }}" --dir previous; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No previous results: this run is the first baseline."
+          fi
+      - name: Compare with the previous run
+        if: always() && steps.previous.outputs.found == 'true'
+        run: |
+          status=0
+          $BENCH compare --baseline previous/targets.json --current results/targets.json --floor 1 || status=1
+          $BENCH compare --baseline previous/micro.json --current results/micro.json --floor 0.05 || status=1
+          exit $status
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: benchmarks-${{ runner.os }}
+          path: results/
+          retention-days: 90
