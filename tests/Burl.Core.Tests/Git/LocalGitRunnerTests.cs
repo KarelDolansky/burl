@@ -335,8 +335,11 @@ public sealed class LocalGitRunnerTests : IDisposable
     [Fact]
     public async Task RunAsync_NameWithPatternCharactersMatchesOnlyItself()
     {
-        _repository.WriteFile("a*.txt", "star\n").WriteFile("ab.txt", "b\n");
-        _repository.Commit("Initial");
+        // '*' cannot be in a Windows file name; index entries can hold any name.
+        _repository.WriteFile("content.txt", "x\n");
+        var blob = _repository.Git("hash-object", "-w", "content.txt").Trim();
+        _repository.Git("update-index", "--add", "--cacheinfo", $"100644,{blob},a*.txt");
+        _repository.Git("update-index", "--add", "--cacheinfo", $"100644,{blob},ab.txt");
 
         var result = await Runners.Create().RunAsync(new GitRequest(_repository.Path, "ls-files", "-z", "--", "a*.txt"), Token);
 
