@@ -61,6 +61,21 @@ public sealed class LocalGitRunnerEnvironmentTests : IDisposable
         marker.WasRun.ShouldBeTrue();
     }
 
+    [Theory]
+    [InlineData("GIT_GLOB_PATHSPECS")]
+    [InlineData("GIT_NOGLOB_PATHSPECS")]
+    [InlineData("GIT_ICASE_PATHSPECS")]
+    public async Task RunAsync_IgnoresInheritedPathspecModes(string variable)
+    {
+        _repository.WriteFile("a.txt", "a\n");
+        _repository.Commit("Initial");
+        SetVariable(variable, "1");
+
+        var result = await Runners.Create().RunAsync(new GitRequest(_repository.Path, "ls-files", "-z", "--", "A.TXT", "*.txt"), Token);
+
+        result.StandardOutput.Length.ShouldBe(0);
+    }
+
     [Fact]
     public async Task RunAsync_RepositoryOfAnotherUserIsReportedWithGitsCommand()
     {

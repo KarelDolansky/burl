@@ -36,6 +36,152 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/open': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['OpenRepository'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/summary': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['GetRepositorySummary'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/status': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['GetRepositoryStatus'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/untracked': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Untracked, not ignored files below a collapsed untracked directory, recursively. */
+    get: operations['GetUntrackedFiles'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/files': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description All tracked paths, streamed while git lists them. */
+    get: operations['GetTrackedFiles'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/file': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['GetFileContent'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/diff/hunks': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['GetDiffHunks'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/trust': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['GetRepositoryTrust'];
+    put: operations['TrustRepository'];
+    post?: never;
+    delete: operations['RevokeRepositoryTrust'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete: operations['CloseRepository'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -45,6 +191,210 @@ export interface components {
       /** @description Semantic version of the build. */
       version: string;
     };
+    /** @description The `# branch.*` headers of `git status --porcelain=v2 --branch`. */
+    BranchStatus: {
+      /** @description HEAD commit id; `null` before the first commit. */
+      commit: null | string;
+      /** @description Current branch name; `null` when HEAD is detached. */
+      head: null | string;
+      /** @description Configured upstream, also when it no longer exists. */
+      upstream: null | string;
+      /**
+       * Format: int32
+       * @description Commits ahead of the upstream; `null` without an upstream or when it is gone.
+       */
+      ahead: null | number;
+      /**
+       * Format: int32
+       * @description Commits behind the upstream; like Ahead.
+       */
+      behind: null | number;
+      isDetached?: boolean;
+      isUnborn?: boolean;
+      isUpstreamGone?: boolean;
+    };
+    /** @description Numbers of changed paths, as the status list groups them. */
+    ChangeCounts: {
+      /** Format: int32 */
+      staged: number;
+      /** Format: int32 */
+      unstaged: number;
+      /** Format: int32 */
+      untracked: number;
+      /** Format: int32 */
+      conflicted: number;
+    };
+    /** @description A repository-local config variable that makes git run a program. */
+    CommandSetting: {
+      /** @description Canonical config key. */
+      key: string;
+      /** @description The program or command line. */
+      value: string;
+      /** @description The file that defines it. */
+      origin: string;
+    };
+    /** @enum {unknown} */
+    ConflictKind:
+      | 'BothDeleted'
+      | 'AddedByUs'
+      | 'DeletedByThem'
+      | 'AddedByThem'
+      | 'DeletedByUs'
+      | 'BothAdded'
+      | 'BothModified'
+      | null;
+    /** @enum {unknown} */
+    ContentKind: 'Text' | 'Binary' | 'Image' | 'TooLarge' | 'LfsObjectMissing' | 'Missing' | 'NotDownloaded';
+    /** @enum {unknown} */
+    EncodingSource:
+      'ByteOrderMark' | 'WorkingTreeEncodingAttribute' | 'Utf8' | 'Fallback' | 'RequestedByUser' | null;
+    /**
+     * @description The state of one side (index or working tree) of a tracked path, from the porcelain XY letters.
+     * @default Unmodified
+     * @enum {unknown}
+     */
+    FileChange:
+      'Unmodified' | 'Modified' | 'TypeChanged' | 'Added' | 'Deleted' | 'Renamed' | 'Copied' | 'Unmerged';
+    /** @description Content of one side of a diff, decoded for display. */
+    FileContent: {
+      /** @description What the content is. */
+      kind: components['schemas']['ContentKind'];
+      /**
+       * Format: int64
+       * @description Size in bytes (of the real content for LFS files).
+       */
+      size: number;
+      /** @description Decoded text when ContentKind FileContent.Kind is ContentKind.Text. */
+      text?: null | string;
+      /** @description Web name of the encoding used to decode string? FileContent.Text. */
+      encoding?: null | string;
+      /**
+       * @description The bytes start with a byte order mark (not part of string? FileContent.Text).
+       * @default false
+       */
+      hasByteOrderMark: boolean;
+      encodingSource?: null | components['schemas']['EncodingSource'];
+      /** @description Image bytes when ContentKind FileContent.Kind is ContentKind.Image. */
+      imageBase64?: null | string;
+      /** @description Media type of an image. */
+      mediaType?: null | string;
+      lfs?: null | components['schemas']['LfsPointer'];
+    };
+    /** @description Hunks of one file. Binary files have none; git only reports that they differ. */
+    FileHunks: {
+      hunks: components['schemas']['Hunk'][];
+      isBinary: boolean;
+    };
+    /**
+     * @description One hunk of a zero-context diff, in git's numbering: lines start at 1, and a side with count 0 is an empty range
+     *     placed after line `Start` (0 means before the first line).
+     */
+    Hunk: {
+      /** Format: int32 */
+      oldStart: number;
+      /** Format: int32 */
+      oldCount: number;
+      /** Format: int32 */
+      newStart: number;
+      /** Format: int32 */
+      newCount: number;
+    };
+    /** @description A Git LFS pointer (`version https://git-lfs.github.com/spec/v1`). */
+    LfsPointer: {
+      /** @description SHA-256 of the real content, lower-case hex. */
+      oid: string;
+      /**
+       * Format: int64
+       * @description Size of the real content in bytes.
+       */
+      size: number;
+    };
+    OpenRepositoryRequest: {
+      /** @description A directory or file inside the repository. */
+      path: string;
+    };
+    /** @enum {unknown} */
+    OperationInProgress: 'Merge' | 'Rebase' | 'ApplyMailbox' | 'CherryPick' | 'Revert' | 'Bisect' | null;
+    /** @description An open repository. */
+    RepositoryInfo: {
+      /** @description Id for all other repository endpoints. */
+      id: string;
+      /** @description Top-level directory of the working tree; `null` for a bare repository. */
+      workingTree: null | string;
+      /** @description Absolute git directory. */
+      gitDirectory: string;
+      /** @description The repository has no working tree. */
+      isBare: boolean;
+      /** @description Objects may be missing locally; they are shown as not downloaded. */
+      isPartialClone: boolean;
+      /** @description Whether commands from the repository's config run. */
+      trust: components['schemas']['TrustInfo'];
+    };
+    /** @description Working-tree status: branch information and changed, untracked and ignored paths. */
+    RepositoryStatus: {
+      branch: components['schemas']['BranchStatus'];
+      entries: components['schemas']['StatusEntry'][];
+    };
+    /** @description HEAD, branch, upstream, operation in progress and change counts of a repository. */
+    RepositorySummary: {
+      branch: components['schemas']['BranchStatus'];
+      operation: null | components['schemas']['OperationInProgress'];
+      changes: components['schemas']['ChangeCounts'];
+    };
+    /** @description One record of `git status --porcelain=v2 -z`. */
+    StatusEntry: {
+      /** @description Record type. */
+      kind: components['schemas']['StatusEntryKind'];
+      /** @description Repository-relative path with forward slashes. Collapsed untracked directories end with `/`. */
+      path: string;
+      /** @description Change between HEAD and the index (porcelain X). */
+      index?: components['schemas']['FileChange'];
+      /** @description Change between the index and the working tree (porcelain Y). */
+      worktree?: components['schemas']['FileChange'];
+      /** @description Source path of a rename or copy. */
+      originalPath?: null | string;
+      conflict?: null | components['schemas']['ConflictKind'];
+      submodule?: null | components['schemas']['SubmoduleState'];
+      /** @description Octal file mode in HEAD (`000000` when absent); for conflicts, the mode in the merge base (stage 1). */
+      headMode?: null | string;
+      /** @description Octal file mode in the index; for conflicts, stage 2 (ours). */
+      indexMode?: null | string;
+      /** @description Octal file mode in the working tree. */
+      worktreeMode?: null | string;
+      /** @description Object id in HEAD; for conflicts, stage 1. */
+      headObject?: null | string;
+      /** @description Object id in the index; for conflicts, stage 2 (ours). */
+      indexObject?: null | string;
+      /** @description Conflicts only: octal mode of stage 3 (theirs). */
+      theirsMode?: null | string;
+      /** @description Conflicts only: object id of stage 3 (theirs). */
+      theirsObject?: null | string;
+      /**
+       * Format: int32
+       * @description Renames and copies: similarity in percent.
+       */
+      similarity?: null | number;
+      isDirectory?: boolean;
+    };
+    /** @enum {unknown} */
+    StatusEntryKind: 'Changed' | 'RenamedOrCopied' | 'Unmerged' | 'Untracked' | 'Ignored';
+    /** @description State of a submodule entry (porcelain field `S&lt;c&gt;&lt;m&gt;&lt;u&gt;`). */
+    SubmoduleState: {
+      commitChanged: boolean;
+      hasTrackedChanges: boolean;
+      hasUntrackedFiles: boolean;
+    };
+    /** @description Commands the repository's own config defines, and whether the user trusted it. */
+    TrustInfo: {
+      /** @description The user trusted the repository; its commands run. */
+      isTrusted: boolean;
+      /** @description Commands are defined and neutralised (restricted mode). */
+      isRestricted: boolean;
+      /** @description The command-bearing settings from the repository's config. */
+      commandSettings: components['schemas']['CommandSetting'][];
+    };
+    /** @enum {unknown} */
+    WhitespaceMode: 'None' | 'IgnoreAtLineEnd' | 'IgnoreAll' | 'IgnoreAllAndBlankLines' | null;
   };
   responses: never;
   parameters: never;
@@ -79,6 +429,261 @@ export interface operations {
       query?: never;
       header?: never;
       path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  OpenRepository: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['OpenRepositoryRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RepositoryInfo'];
+        };
+      };
+    };
+  };
+  GetRepositorySummary: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RepositorySummary'];
+        };
+      };
+    };
+  };
+  GetRepositoryStatus: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RepositoryStatus'];
+        };
+      };
+    };
+  };
+  GetUntrackedFiles: {
+    parameters: {
+      query: {
+        dir: string;
+      };
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': string[];
+        };
+      };
+    };
+  };
+  GetTrackedFiles: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': string[];
+        };
+      };
+    };
+  };
+  GetFileContent: {
+    parameters: {
+      query: {
+        rev: string;
+        path: string;
+        full?: boolean;
+        encoding?: string;
+      };
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FileContent'];
+        };
+      };
+    };
+  };
+  GetDiffHunks: {
+    parameters: {
+      query: {
+        from: string;
+        to: string;
+        path: string;
+        oldPath?: string;
+        whitespace?: components['schemas']['WhitespaceMode'];
+      };
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FileHunks'];
+        };
+      };
+    };
+  };
+  GetRepositoryTrust: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TrustInfo'];
+        };
+      };
+    };
+  };
+  TrustRepository: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TrustInfo'];
+        };
+      };
+    };
+  };
+  RevokeRepositoryTrust: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TrustInfo'];
+        };
+      };
+    };
+  };
+  CloseRepository: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
       cookie?: never;
     };
     requestBody?: never;

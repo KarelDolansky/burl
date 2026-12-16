@@ -53,11 +53,21 @@ build machine.
   files whose stat data is stale but whose content is unchanged, and it does so even with `--no-optional-locks`.
   With the option off, the output is the same (git drops those files from the diff) and the index is never written.
   Tests prove for every read command that a stale index stays byte-identical, with a control showing plain git writes it.
+- **Paths are literal.** `--literal-pathspecs` is a global argument and inherited `GIT_*_PATHSPECS` variables are
+  removed: every path Burl passes names a file or directory, so a name with `*`, `[` or a leading `:(` is matched as
+  written and never as a pattern or pathspec magic.
 - **Stopping git.** Cancellation, the timeout or a failing output reader kill the process tree at once, which closes
   every pipe; the first failure is reported, not the follow-up errors of the other pipes.
 - **Tests isolate git from the machine.** An assembly fixture points `GIT_CONFIG_GLOBAL` at an empty file and sets
   `GIT_CONFIG_NOSYSTEM=1`, so the developer's or the CI image's config (identity, signing, `core.autocrlf`) does not
   change results. `tests/Burl.Testing` builds repositories with plain git and a fictional identity.
+
+## Partial clones
+
+- **git 2.44 or newer is required for partial clones.** In a repository with a promisor remote, every read of a missing
+  object downloads it, `cat-file --batch-check` included, and `-c remote.<name>.promisor=false` does not prevent that.
+  Only `GIT_NO_LAZY_FETCH=1` (git 2.44) makes reads fail instead. With an older git, Burl refuses to open a partial
+  clone rather than risk writing to it; missing blobs are shown as "not downloaded".
 
 ## Untrusted repositories
 

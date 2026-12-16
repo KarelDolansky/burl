@@ -103,7 +103,7 @@ public sealed class FileContentReader(IOptions<ContentOptions> contentOptions, I
     {
         if (repository.WorkingTree is null)
         {
-            throw new InvalidOperationException("A bare repository has no working tree.");
+            throw new ArgumentException("A bare repository has no working tree.");
         }
 
         var location = RepositoryPath.ResolveInWorkingTree(repository.WorkingTree, path);
@@ -130,6 +130,11 @@ public sealed class FileContentReader(IOptions<ContentOptions> contentOptions, I
     private static async Task<RawContent> ReadObjectAsync(RepositoryContext repository, string objectName, int limit, CancellationToken cancellationToken)
     {
         var info = await repository.Objects.GetInfoAsync(objectName, cancellationToken);
+        if (info is null && repository.IsPartialClone && await NamesAnObjectAsync(repository, objectName, cancellationToken))
+        {
+            return new RawContent(null, new FileContent(ContentKind.NotDownloaded, 0));
+        }
+
         if (info is null || !info.IsBlob)
         {
             return new RawContent(null, new FileContent(ContentKind.Missing, 0));
@@ -144,6 +149,15 @@ public sealed class FileContentReader(IOptions<ContentOptions> contentOptions, I
         return blob is null
             ? new RawContent(null, new FileContent(ContentKind.Missing, 0))
             : new RawContent(blob.Content.ToArray(), null);
+    }
+
+    /// <summary>The name resolves through trees that are present, so only the object itself is missing locally.</summary>
+    private static async Task<bool> NamesAnObjectAsync(RepositoryContext repository, string objectName, CancellationToken cancellationToken)
+    {
+        var result = await repository.Runner.RunAsync(
+            repository.Request("rev-parse", "--verify", "--quiet", objectName) with { SuccessExitCodes = new HashSet<int> { 0, 1, 128 } },
+            cancellationToken);
+        return result.ExitCode == 0;
     }
 
     private static async Task<Encoding?> GetWorkingTreeEncodingAsync(RepositoryContext repository, string path, CancellationToken cancellationToken)

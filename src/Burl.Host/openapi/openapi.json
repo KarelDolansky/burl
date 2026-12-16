@@ -37,6 +37,409 @@
           }
         }
       }
+    },
+    "/api/repos/open": {
+      "post": {
+        "tags": [
+          "Repositories"
+        ],
+        "operationId": "OpenRepository",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenRepositoryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/summary": {
+      "get": {
+        "tags": [
+          "Repositories"
+        ],
+        "operationId": "GetRepositorySummary",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositorySummary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/status": {
+      "get": {
+        "tags": [
+          "Repositories"
+        ],
+        "operationId": "GetRepositoryStatus",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/untracked": {
+      "get": {
+        "tags": [
+          "Repositories"
+        ],
+        "description": "Untracked, not ignored files below a collapsed untracked directory, recursively.",
+        "operationId": "GetUntrackedFiles",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dir",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/files": {
+      "get": {
+        "tags": [
+          "Repositories"
+        ],
+        "description": "All tracked paths, streamed while git lists them.",
+        "operationId": "GetTrackedFiles",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/file": {
+      "get": {
+        "tags": [
+          "Repositories"
+        ],
+        "operationId": "GetFileContent",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rev",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "full",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "encoding",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileContent"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/diff/hunks": {
+      "get": {
+        "tags": [
+          "Repositories"
+        ],
+        "operationId": "GetDiffHunks",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "oldPath",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "whitespace",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/WhitespaceMode"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileHunks"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/trust": {
+      "get": {
+        "tags": [
+          "Repositories"
+        ],
+        "operationId": "GetRepositoryTrust",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrustInfo"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Repositories"
+        ],
+        "operationId": "TrustRepository",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrustInfo"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Repositories"
+        ],
+        "operationId": "RevokeRepositoryTrust",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrustInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}": {
+      "delete": {
+        "tags": [
+          "Repositories"
+        ],
+        "operationId": "CloseRepository",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -53,12 +456,601 @@
           }
         },
         "description": "Basic information about the running application."
+      },
+      "BranchStatus": {
+        "required": [
+          "commit",
+          "head",
+          "upstream",
+          "ahead",
+          "behind"
+        ],
+        "type": "object",
+        "properties": {
+          "commit": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "HEAD commit id; `null` before the first commit."
+          },
+          "head": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Current branch name; `null` when HEAD is detached."
+          },
+          "upstream": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Configured upstream, also when it no longer exists."
+          },
+          "ahead": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "Commits ahead of the upstream; `null` without an upstream or when it is gone.",
+            "format": "int32"
+          },
+          "behind": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "Commits behind the upstream; like Ahead.",
+            "format": "int32"
+          },
+          "isDetached": {
+            "type": "boolean"
+          },
+          "isUnborn": {
+            "type": "boolean"
+          },
+          "isUpstreamGone": {
+            "type": "boolean"
+          }
+        },
+        "description": "The `# branch.*` headers of `git status --porcelain=v2 --branch`."
+      },
+      "ChangeCounts": {
+        "required": [
+          "staged",
+          "unstaged",
+          "untracked",
+          "conflicted"
+        ],
+        "type": "object",
+        "properties": {
+          "staged": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unstaged": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "untracked": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "conflicted": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "description": "Numbers of changed paths, as the status list groups them."
+      },
+      "CommandSetting": {
+        "required": [
+          "key",
+          "value",
+          "origin"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Canonical config key."
+          },
+          "value": {
+            "type": "string",
+            "description": "The program or command line."
+          },
+          "origin": {
+            "type": "string",
+            "description": "The file that defines it."
+          }
+        },
+        "description": "A repository-local config variable that makes git run a program."
+      },
+      "ConflictKind": {
+        "enum": [
+          "BothDeleted",
+          "AddedByUs",
+          "DeletedByThem",
+          "AddedByThem",
+          "DeletedByUs",
+          "BothAdded",
+          "BothModified",
+          null
+        ]
+      },
+      "ContentKind": {
+        "enum": [
+          "Text",
+          "Binary",
+          "Image",
+          "TooLarge",
+          "LfsObjectMissing",
+          "Missing",
+          "NotDownloaded"
+        ]
+      },
+      "EncodingSource": {
+        "enum": [
+          "ByteOrderMark",
+          "WorkingTreeEncodingAttribute",
+          "Utf8",
+          "Fallback",
+          "RequestedByUser",
+          null
+        ]
+      },
+      "FileChange": {
+        "enum": [
+          "Unmodified",
+          "Modified",
+          "TypeChanged",
+          "Added",
+          "Deleted",
+          "Renamed",
+          "Copied",
+          "Unmerged"
+        ],
+        "description": "The state of one side (index or working tree) of a tracked path, from the porcelain XY letters.",
+        "default": "Unmodified"
+      },
+      "FileContent": {
+        "required": [
+          "kind",
+          "size"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "description": "What the content is.",
+            "$ref": "#/components/schemas/ContentKind"
+          },
+          "size": {
+            "type": "integer",
+            "description": "Size in bytes (of the real content for LFS files).",
+            "format": "int64"
+          },
+          "text": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Decoded text when ContentKind FileContent.Kind is ContentKind.Text."
+          },
+          "encoding": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Web name of the encoding used to decode string? FileContent.Text."
+          },
+          "hasByteOrderMark": {
+            "type": "boolean",
+            "description": "The bytes start with a byte order mark (not part of string? FileContent.Text).",
+            "default": false
+          },
+          "encodingSource": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "How the encoding was chosen.",
+                "$ref": "#/components/schemas/EncodingSource"
+              }
+            ]
+          },
+          "imageBase64": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Image bytes when ContentKind FileContent.Kind is ContentKind.Image."
+          },
+          "mediaType": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Media type of an image."
+          },
+          "lfs": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The LFS pointer when the content came from (or is missing in) the LFS store.",
+                "$ref": "#/components/schemas/LfsPointer"
+              }
+            ]
+          }
+        },
+        "description": "Content of one side of a diff, decoded for display."
+      },
+      "FileHunks": {
+        "required": [
+          "hunks",
+          "isBinary"
+        ],
+        "type": "object",
+        "properties": {
+          "hunks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Hunk"
+            }
+          },
+          "isBinary": {
+            "type": "boolean"
+          }
+        },
+        "description": "Hunks of one file. Binary files have none; git only reports that they differ."
+      },
+      "Hunk": {
+        "required": [
+          "oldStart",
+          "oldCount",
+          "newStart",
+          "newCount"
+        ],
+        "type": "object",
+        "properties": {
+          "oldStart": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "oldCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "newStart": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "newCount": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "description": "One hunk of a zero-context diff, in git's numbering: lines start at 1, and a side with count 0 is an empty range\nplaced after line `Start` (0 means before the first line)."
+      },
+      "LfsPointer": {
+        "required": [
+          "oid",
+          "size"
+        ],
+        "type": "object",
+        "properties": {
+          "oid": {
+            "type": "string",
+            "description": "SHA-256 of the real content, lower-case hex."
+          },
+          "size": {
+            "type": "integer",
+            "description": "Size of the real content in bytes.",
+            "format": "int64"
+          }
+        },
+        "description": "A Git LFS pointer (`version https://git-lfs.github.com/spec/v1`)."
+      },
+      "OpenRepositoryRequest": {
+        "required": [
+          "path"
+        ],
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "A directory or file inside the repository."
+          }
+        }
+      },
+      "OperationInProgress": {
+        "enum": [
+          "Merge",
+          "Rebase",
+          "ApplyMailbox",
+          "CherryPick",
+          "Revert",
+          "Bisect",
+          null
+        ]
+      },
+      "RepositoryInfo": {
+        "required": [
+          "id",
+          "workingTree",
+          "gitDirectory",
+          "isBare",
+          "isPartialClone",
+          "trust"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Id for all other repository endpoints."
+          },
+          "workingTree": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Top-level directory of the working tree; `null` for a bare repository."
+          },
+          "gitDirectory": {
+            "type": "string",
+            "description": "Absolute git directory."
+          },
+          "isBare": {
+            "type": "boolean",
+            "description": "The repository has no working tree."
+          },
+          "isPartialClone": {
+            "type": "boolean",
+            "description": "Objects may be missing locally; they are shown as not downloaded."
+          },
+          "trust": {
+            "description": "Whether commands from the repository's config run.",
+            "$ref": "#/components/schemas/TrustInfo"
+          }
+        },
+        "description": "An open repository."
+      },
+      "RepositoryStatus": {
+        "required": [
+          "branch",
+          "entries"
+        ],
+        "type": "object",
+        "properties": {
+          "branch": {
+            "$ref": "#/components/schemas/BranchStatus"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatusEntry"
+            }
+          }
+        },
+        "description": "Working-tree status: branch information and changed, untracked and ignored paths."
+      },
+      "RepositorySummary": {
+        "required": [
+          "branch",
+          "operation",
+          "changes"
+        ],
+        "type": "object",
+        "properties": {
+          "branch": {
+            "$ref": "#/components/schemas/BranchStatus"
+          },
+          "operation": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OperationInProgress"
+              }
+            ]
+          },
+          "changes": {
+            "$ref": "#/components/schemas/ChangeCounts"
+          }
+        },
+        "description": "HEAD, branch, upstream, operation in progress and change counts of a repository."
+      },
+      "StatusEntry": {
+        "required": [
+          "kind",
+          "path"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "description": "Record type.",
+            "$ref": "#/components/schemas/StatusEntryKind"
+          },
+          "path": {
+            "type": "string",
+            "description": "Repository-relative path with forward slashes. Collapsed untracked directories end with `/`."
+          },
+          "index": {
+            "description": "Change between HEAD and the index (porcelain X).",
+            "$ref": "#/components/schemas/FileChange"
+          },
+          "worktree": {
+            "description": "Change between the index and the working tree (porcelain Y).",
+            "$ref": "#/components/schemas/FileChange"
+          },
+          "originalPath": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Source path of a rename or copy."
+          },
+          "conflict": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "Merge conflicts: which sides added, modified or deleted the path.",
+                "$ref": "#/components/schemas/ConflictKind"
+              }
+            ]
+          },
+          "submodule": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "Submodules: what changed inside; `null` for other paths.",
+                "$ref": "#/components/schemas/SubmoduleState"
+              }
+            ]
+          },
+          "headMode": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Octal file mode in HEAD (`000000` when absent); for conflicts, the mode in the merge base (stage 1)."
+          },
+          "indexMode": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Octal file mode in the index; for conflicts, stage 2 (ours)."
+          },
+          "worktreeMode": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Octal file mode in the working tree."
+          },
+          "headObject": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Object id in HEAD; for conflicts, stage 1."
+          },
+          "indexObject": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Object id in the index; for conflicts, stage 2 (ours)."
+          },
+          "theirsMode": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Conflicts only: octal mode of stage 3 (theirs)."
+          },
+          "theirsObject": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Conflicts only: object id of stage 3 (theirs)."
+          },
+          "similarity": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "Renames and copies: similarity in percent.",
+            "format": "int32"
+          },
+          "isDirectory": {
+            "type": "boolean"
+          }
+        },
+        "description": "One record of `git status --porcelain=v2 -z`."
+      },
+      "StatusEntryKind": {
+        "enum": [
+          "Changed",
+          "RenamedOrCopied",
+          "Unmerged",
+          "Untracked",
+          "Ignored"
+        ]
+      },
+      "SubmoduleState": {
+        "required": [
+          "commitChanged",
+          "hasTrackedChanges",
+          "hasUntrackedFiles"
+        ],
+        "type": "object",
+        "properties": {
+          "commitChanged": {
+            "type": "boolean"
+          },
+          "hasTrackedChanges": {
+            "type": "boolean"
+          },
+          "hasUntrackedFiles": {
+            "type": "boolean"
+          }
+        },
+        "description": "State of a submodule entry (porcelain field `S&lt;c&gt;&lt;m&gt;&lt;u&gt;`)."
+      },
+      "TrustInfo": {
+        "required": [
+          "isTrusted",
+          "isRestricted",
+          "commandSettings"
+        ],
+        "type": "object",
+        "properties": {
+          "isTrusted": {
+            "type": "boolean",
+            "description": "The user trusted the repository; its commands run."
+          },
+          "isRestricted": {
+            "type": "boolean",
+            "description": "Commands are defined and neutralised (restricted mode)."
+          },
+          "commandSettings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommandSetting"
+            },
+            "description": "The command-bearing settings from the repository's config."
+          }
+        },
+        "description": "Commands the repository's own config defines, and whether the user trusted it."
+      },
+      "WhitespaceMode": {
+        "enum": [
+          "None",
+          "IgnoreAtLineEnd",
+          "IgnoreAll",
+          "IgnoreAllAndBlankLines",
+          null
+        ]
       }
     }
   },
   "tags": [
     {
       "name": "App"
+    },
+    {
+      "name": "Repositories"
     }
   ]
 }

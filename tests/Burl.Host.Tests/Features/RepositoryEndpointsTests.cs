@@ -1,0 +1,268 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Burl.Core.Content;
+using Burl.Core.Diff;
+using Burl.Core.Models;
+using Burl.Core.Repositories;
+using Burl.Host.Features.Repositories;
+using Burl.Host.Hosting;
+using Burl.Host.Tests.Infrastructure;
+using Burl.Testing;
+
+namespace Burl.Host.Tests.Features;
+
+public sealed class RepositoryEndpointsTests : IAsyncLifetime
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+
+    private readonly TestRepository _repository = TestRepository.Create();
+    private TestBurlHost _host = null!;
+    private HttpClient _client = null!;
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public async ValueTask InitializeAsync()
+    {
+        _repository.WriteFile("src/a.txt", "one\ntwo\nthree\n");
+        _repository.Commit("Initial");
+        _host = await TestBurlHost.StartAsync();
+        _client = _host.CreateAuthenticatedClient();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _client.Dispose();
+        await _host.DisposeAsync();
+        _repository.Dispose();
+    }
+
+    [Fact]
+    public async Task Repository_endpoints_require_the_session_token()
+    {
+        using var anonymous = _host.CreateClient();
+
+        using var response = await anonymous.PostAsJsonAsync("/api/repos/open", new OpenRepositoryRequest(_repository.Path), Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task Repository_endpoints_reject_a_foreign_host_header()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/repos/open")
+        {
+            Content = JsonContent.Create(new OpenRepositoryRequest(_repository.Path)),
+        };
+        request.Headers.Host = "attacker.example:" + TestBurlHost.Port;
+
+        using var response = await _client.SendAsync(request, Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Open_returns_an_id_that_serves_summary_status_file_and_hunks()
+    {
+        var repository = await OpenAsync(_repository.Path);
+        _repository.WriteFile("src/a.txt", "one\n2\nthree\n");
+
+        var summary = await GetAsync<RepositorySummary>($"/api/repos/{repository.Id}/summary");
+        var status = await GetAsync<RepositoryStatus>($"/api/repos/{repository.Id}/status");
+        var file = await GetAsync<FileContent>($"/api/repos/{repository.Id}/file?rev=HEAD&path=src/a.txt");
+        var hunks = await GetAsync<FileHunks>($"/api/repos/{repository.Id}/diff/hunks?from=index&to=worktree&path=src/a.txt&whitespace=IgnoreAll");
+
+        repository.IsBare.ShouldBeFalse();
+        repository.Trust.IsRestricted.ShouldBeFalse();
+        summary.Branch.Head.ShouldBe("main");
+        summary.Changes.Unstaged.ShouldBe(1);
+        status.Entries.ShouldHaveSingleItem().Path.ShouldBe("src/a.txt");
+        file.Kind.ShouldBe(ContentKind.Text);
+        file.Text.ShouldBe("one\ntwo\nthree\n");
+        hunks.Hunks.ShouldHaveSingleItem().ShouldBe(new Hunk(2, 1, 2, 1));
+    }
+
+    [Fact]
+    public async Task Files_and_untracked_list_paths()
+    {
+        _repository.WriteFile("new/b.txt", "b\n").WriteFile("new/deep/c.txt", "c\n");
+        var repository = await OpenAsync(_repository.Path);
+
+        var status = await GetAsync<RepositoryStatus>($"/api/repos/{repository.Id}/status");
+        var files = await GetAsync<string[]>($"/api/repos/{repository.Id}/files");
+        var untracked = await GetAsync<string[]>($"/api/repos/{repository.Id}/untracked?dir=new/");
+
+        status.Entries.ShouldHaveSingleItem().Path.ShouldBe("new/");
+        files.ShouldBe(["src/a.txt"]);
+        untracked.ShouldBe(["new/b.txt", "new/deep/c.txt"]);
+    }
+
+    [Fact]
+    public async Task Untracked_rejects_directories_outside_the_working_tree()
+    {
+        var repository = await OpenAsync(_repository.Path);
+
+        using var response = await _client.GetAsync($"/api/repos/{repository.Id}/untracked?dir=..", Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Theory]
+    [InlineData("../outside.txt")]
+    [InlineData("src/../../outside.txt")]
+    [InlineData(".git/config")]
+    [InlineData("/etc/passwd")]
+    public async Task File_rejects_paths_outside_the_working_tree(string path)
+    {
+        var repository = await OpenAsync(_repository.Path);
+
+        foreach (var rev in new[] { "worktree", "index", "HEAD" })
+        {
+            using var response = await _client.GetAsync($"/api/repos/{repository.Id}/file?rev={rev}&path={Uri.EscapeDataString(path)}", Ct);
+
+            response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, $"{rev}:{path}");
+            (await ReadProblemAsync(response)).GetProperty("type").GetString().ShouldEndWith("/invalid-path");
+        }
+    }
+
+    [Fact]
+    public async Task Hunks_reject_paths_outside_the_working_tree()
+    {
+        var repository = await OpenAsync(_repository.Path);
+
+        using var response = await _client.GetAsync($"/api/repos/{repository.Id}/diff/hunks?from=HEAD&to=worktree&path=src/a.txt&oldPath=../a.txt", Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Revision_that_looks_like_an_option_is_rejected()
+    {
+        var repository = await OpenAsync(_repository.Path);
+
+        using var response = await _client.GetAsync($"/api/repos/{repository.Id}/file?rev=--output=x&path=src/a.txt", Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Unknown_repository_id_is_404()
+    {
+        using var response = await _client.GetAsync("/api/repos/0000000000000000/status", Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await ReadProblemAsync(response)).GetProperty("type").GetString().ShouldEndWith("/repository-not-open");
+    }
+
+    [Fact]
+    public async Task Opening_a_directory_outside_any_repository_is_404()
+    {
+        var directory = Directory.CreateTempSubdirectory("burl-not-a-repo-");
+        try
+        {
+            using var response = await _client.PostAsJsonAsync("/api/repos/open", new OpenRepositoryRequest(directory.FullName), Ct);
+
+            response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+            (await ReadProblemAsync(response)).GetProperty("type").GetString().ShouldEndWith("/not-a-repository");
+        }
+        finally
+        {
+            directory.Delete();
+        }
+    }
+
+    [Fact]
+    public async Task Unknown_revision_reports_the_git_error()
+    {
+        var repository = await OpenAsync(_repository.Path);
+
+        using var response = await _client.GetAsync($"/api/repos/{repository.Id}/diff/hunks?from=no-such-branch&to=worktree&path=src/a.txt", Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+        var problem = await ReadProblemAsync(response);
+        problem.GetProperty("type").GetString().ShouldEndWith("/git-command-failed");
+        problem.GetProperty("standardError").GetString()!.ShouldContain("no-such-branch");
+    }
+
+    [Fact]
+    public async Task Trust_flow_restricts_then_trusts_and_revokes()
+    {
+        _repository.Git("config", "core.fsmonitor", "hook-command");
+
+        var opened = await OpenAsync(_repository.Path);
+        opened.Trust.IsRestricted.ShouldBeTrue();
+        opened.Trust.CommandSettings.ShouldHaveSingleItem().Key.ShouldBe("core.fsmonitor");
+
+        using var trust = await _client.PutAsync($"/api/repos/{opened.Id}/trust", null, Ct);
+        var trusted = await trust.Content.ReadFromJsonAsync<TrustInfo>(Json, Ct);
+        trusted!.IsTrusted.ShouldBeTrue();
+        trusted.IsRestricted.ShouldBeFalse();
+        (await GetAsync<TrustInfo>($"/api/repos/{opened.Id}/trust")).IsTrusted.ShouldBeTrue();
+        (await OpenAsync(_repository.Path)).Id.ShouldBe(opened.Id);
+
+        using var revoke = await _client.DeleteAsync($"/api/repos/{opened.Id}/trust", Ct);
+        var revoked = await revoke.Content.ReadFromJsonAsync<TrustInfo>(Json, Ct);
+        revoked!.IsRestricted.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Trust_is_remembered_across_sessions()
+    {
+        _repository.Git("config", "core.fsmonitor", "hook-command");
+        var configDirectory = Directory.CreateTempSubdirectory("burl-config-").FullName;
+        var configuration = new Dictionary<string, string?> { [AppPaths.ConfigDirectoryKey] = configDirectory };
+        try
+        {
+            await using (var first = await TestBurlHost.StartAsync(configuration))
+            {
+                using var client = first.CreateAuthenticatedClient();
+                using var opened = await client.PostAsJsonAsync("/api/repos/open", new OpenRepositoryRequest(_repository.Path), Ct);
+                var repository = await opened.Content.ReadFromJsonAsync<RepositoryInfo>(Json, Ct);
+                using var trust = await client.PutAsync($"/api/repos/{repository!.Id}/trust", null, Ct);
+                trust.StatusCode.ShouldBe(HttpStatusCode.OK);
+            }
+
+            await using var second = await TestBurlHost.StartAsync(configuration);
+            using var secondClient = second.CreateAuthenticatedClient();
+            using var reopened = await secondClient.PostAsJsonAsync("/api/repos/open", new OpenRepositoryRequest(_repository.Path), Ct);
+            (await reopened.Content.ReadFromJsonAsync<RepositoryInfo>(Json, Ct))!.Trust.IsTrusted.ShouldBeTrue();
+        }
+        finally
+        {
+            Directory.Delete(configDirectory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Close_forgets_the_repository()
+    {
+        var repository = await OpenAsync(_repository.Path);
+
+        using var close = await _client.DeleteAsync($"/api/repos/{repository.Id}", Ct);
+        using var status = await _client.GetAsync($"/api/repos/{repository.Id}/status", Ct);
+
+        close.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        status.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    private async Task<RepositoryInfo> OpenAsync(string path)
+    {
+        using var response = await _client.PostAsJsonAsync("/api/repos/open", new OpenRepositoryRequest(path), Ct);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
+        return (await response.Content.ReadFromJsonAsync<RepositoryInfo>(Json, Ct))!;
+    }
+
+    private async Task<T> GetAsync<T>(string url)
+    {
+        using var response = await _client.GetAsync(url, Ct);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
+        return (await response.Content.ReadFromJsonAsync<T>(Json, Ct))!;
+    }
+
+    private static async Task<JsonElement> ReadProblemAsync(HttpResponseMessage response)
+    {
+        response.Content.Headers.ContentType?.MediaType.ShouldBe("application/problem+json");
+        return await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+    }
+}

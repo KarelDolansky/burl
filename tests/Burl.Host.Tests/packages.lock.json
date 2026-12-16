@@ -387,6 +387,7 @@
       "burl": {
         "type": "Project",
         "dependencies": {
+          "Burl.Core": "[1.0.0, )",
           "Microsoft.AspNetCore.OpenApi": "[10.0.16, )",
           "Microsoft.Extensions.FileProviders.Embedded": "[10.0.16, )",
           "Photino.NET": "[4.0.16, )",
@@ -395,6 +396,16 @@
           "Serilog.Sinks.File": "[8.0.0, )",
           "System.CommandLine": "[3.0.1, )"
         }
+      },
+      "burl.core": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.Extensions.Logging.Abstractions": "[11.0.1, )",
+          "Microsoft.Extensions.Options": "[11.0.1, )"
+        }
+      },
+      "burl.testing": {
+        "type": "Project"
       },
       "Microsoft.AspNetCore.OpenApi": {
         "type": "CentralTransitive",

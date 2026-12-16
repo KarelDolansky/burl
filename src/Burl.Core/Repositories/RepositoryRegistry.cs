@@ -1,0 +1,96 @@
+using System.Security.Cryptography;
+
+namespace Burl.Core.Repositories;
+
+/// <summary>An open repository with the id the API uses for it.</summary>
+public sealed record OpenRepository(string Id, RepositoryContext Context);
+
+/// <summary>
+/// The repositories open in this session, by server-assigned id. Opening the same repository twice returns the
+/// existing entry.
+/// </summary>
+public sealed class RepositoryRegistry(RepositoryOpener opener) : IAsyncDisposable
+{
+    private readonly Lock _lock = new();
+    private readonly Dictionary<string, OpenRepository> _byId = new(StringComparer.Ordinal);
+
+    /// <exception cref="NotARepositoryException">The path is not inside a repository.</exception>
+    public async Task<OpenRepository> OpenAsync(string path, CancellationToken cancellationToken)
+    {
+        var context = await opener.OpenAsync(path, cancellationToken);
+        OpenRepository? existing;
+        lock (_lock)
+        {
+            existing = _byId.Values.FirstOrDefault(r => SameLocation(r.Context, context));
+            if (existing is null)
+            {
+                var opened = new OpenRepository(NewId(), context);
+                _byId[opened.Id] = opened;
+                return opened;
+            }
+        }
+
+        await context.DisposeAsync();
+        return existing;
+    }
+
+    /// <exception cref="RepositoryNotFoundException">No repository is open under <paramref name="id"/>.</exception>
+    public RepositoryContext Get(string id)
+    {
+        lock (_lock)
+        {
+            return _byId.TryGetValue(id, out var repository)
+                ? repository.Context
+                : throw new RepositoryNotFoundException($"No repository is open with id '{id}'.");
+        }
+    }
+
+    /// <summary>Opens the repository again under the same id, for example after its trust changed.</summary>
+    /// <exception cref="RepositoryNotFoundException">No repository is open under <paramref name="id"/>.</exception>
+    public async Task<RepositoryContext> ReopenAsync(string id, CancellationToken cancellationToken)
+    {
+        var previous = Get(id);
+        var context = await opener.OpenAsync(previous.CommandDirectory, cancellationToken);
+        lock (_lock)
+        {
+            _byId[id] = new OpenRepository(id, context);
+        }
+
+        await previous.DisposeAsync();
+        return context;
+    }
+
+    public async Task CloseAsync(string id)
+    {
+        OpenRepository? removed;
+        lock (_lock)
+        {
+            _byId.Remove(id, out removed);
+        }
+
+        if (removed is not null)
+        {
+            await removed.Context.DisposeAsync();
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        List<OpenRepository> all;
+        lock (_lock)
+        {
+            all = [.. _byId.Values];
+            _byId.Clear();
+        }
+
+        foreach (var repository in all)
+        {
+            await repository.Context.DisposeAsync();
+        }
+    }
+
+    private static bool SameLocation(RepositoryContext a, RepositoryContext b) =>
+        string.Equals(a.GitDirectory, b.GitDirectory, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+    private static string NewId() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
+}

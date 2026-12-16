@@ -317,6 +317,35 @@ public sealed class LocalGitRunnerTests : IDisposable
         stopwatch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(20));
     }
 
+    [Theory]
+    [InlineData("*.txt")]
+    [InlineData("a?.txt")]
+    [InlineData("[ab]1.txt")]
+    [InlineData(":(exclude)nothing")]
+    public async Task RunAsync_PathsAreLiteral(string name)
+    {
+        _repository.WriteFile("a1.txt", "a\n").WriteFile("b1.txt", "b\n");
+        _repository.Commit("Initial");
+
+        var result = await Runners.Create().RunAsync(new GitRequest(_repository.Path, "ls-files", "-z", "--", name), Token);
+
+        result.StandardOutput.Length.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task RunAsync_NameWithPatternCharactersMatchesOnlyItself()
+    {
+        // '*' cannot be in a Windows file name, but other systems commit such names: they come as index entries.
+        _repository.WriteFile("content.txt", "x\n");
+        var blob = _repository.Git("hash-object", "-w", "content.txt").Trim();
+        _repository.Git("-c", "core.protectNTFS=false", "update-index", "--add", "--cacheinfo", $"100644,{blob},a*.txt");
+        _repository.Git("-c", "core.protectNTFS=false", "update-index", "--add", "--cacheinfo", $"100644,{blob},ab.txt");
+
+        var result = await Runners.Create().RunAsync(new GitRequest(_repository.Path, "ls-files", "-z", "--", "a*.txt"), Token);
+
+        Encoding.UTF8.GetString(result.StandardOutput.Span).ShouldBe("a*.txt\0");
+    }
+
     [Fact]
     public async Task RunAsync_StoppedCommandReleasesTheWorkingDirectory()
     {

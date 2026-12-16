@@ -70,8 +70,14 @@ public sealed class TestRepository : IDisposable
         return this;
     }
 
+    /// <summary>Deletes the repository; a second call does nothing.</summary>
     public void Dispose()
     {
+        if (!Directory.Exists(Path))
+        {
+            return;
+        }
+
         // git writes objects read-only; Windows refuses to delete read-only files.
         foreach (var file in Directory.EnumerateFiles(Path, "*", SearchOption.AllDirectories))
         {
