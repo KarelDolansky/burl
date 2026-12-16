@@ -6,6 +6,7 @@ using Burl.Host.Features.Events;
 using Burl.Host.Features.Repositories;
 using Burl.Host.Features.Settings;
 using Burl.Host.Frontend;
+using Burl.Host.Instance;
 using Burl.Host.Security;
 using Burl.Host.Shell;
 using Microsoft.AspNetCore.Authentication;
@@ -42,7 +43,11 @@ internal static partial class BurlApplication
         builder.Services.AddSingleton<ExitCode>();
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<StartUrlFactory>();
+        builder.Services.AddSingleton<AppNotifications>();
         builder.Services.AddSingleton<LaunchRequests>();
+        builder.Services.AddSingleton<SingleInstance>();
+        builder.Services.AddSingleton(provider => InstanceEndpoint.For(provider.GetRequiredService<AppPaths>().InstanceDirectory));
+        builder.Services.AddHostedService<InstanceServer>();
         builder.Services.AddSingleton<SettingsStore>();
 
         builder.Services.AddGit();

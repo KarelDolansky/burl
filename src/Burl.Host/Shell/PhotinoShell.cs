@@ -24,6 +24,19 @@ internal sealed class PhotinoShell(IHostApplicationLifetime lifetime, IHostEnvir
         return chosen is [var path, ..] && !string.IsNullOrEmpty(path) ? path : null;
     }
 
+    /// <summary>Restores a minimised window. Raising it above other windows is the window manager's decision.</summary>
+    public void Reveal()
+    {
+        var window = _window;
+        window?.Invoke(() =>
+        {
+            if (window.Minimized)
+            {
+                window.SetMinimized(false);
+            }
+        });
+    }
+
     public void Run(Uri startUrl)
     {
         ArgumentNullException.ThrowIfNull(startUrl);

@@ -1,6 +1,7 @@
 using System.Net.ServerSentEvents;
 using System.Runtime.CompilerServices;
 using Burl.Core.Watching;
+using Burl.Host.Hosting;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace Burl.Host.Features.Events;
@@ -43,10 +44,14 @@ internal static class EventsEndpoints
         return app;
     }
 
-    private static ServerSentEventsResult<WatchFailureInfo?> Subscribe(string repoId, RepositoryWatchers watchers, CancellationToken cancellationToken)
+    private static ServerSentEventsResult<WatchFailureInfo?> Subscribe(
+        string repoId,
+        RepositoryWatchers watchers,
+        IHostApplicationLifetime lifetime,
+        CancellationToken cancellationToken)
     {
         var subscription = watchers.Subscribe(repoId);
-        return TypedResults.ServerSentEvents(Stream(subscription, cancellationToken));
+        return TypedResults.ServerSentEvents(Stream(subscription, cancellationToken).EndWhenStopping(lifetime));
     }
 
     private static async IAsyncEnumerable<SseItem<WatchFailureInfo?>> Stream(

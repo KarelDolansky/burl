@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Burl.Host.Features.App;
 using Burl.Host.Tests.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace Burl.Host.Tests.Features;
 
@@ -45,5 +47,21 @@ public sealed class AppEndpointsTests : IAsyncLifetime
 
         (await first.Content.ReadFromJsonAsync<LaunchRequest[]>(Ct)).ShouldBe([new LaunchRequest(Environment.CurrentDirectory, IsExplicit: false)]);
         (await second.Content.ReadFromJsonAsync<LaunchRequest[]>(Ct)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Stopping_the_application_ends_the_event_stream()
+    {
+        using var response = await _client.GetAsync(new Uri("/api/app/events", UriKind.Relative), HttpCompletionOption.ResponseHeadersRead, Ct);
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(Ct));
+        (await reader.ReadLineAsync(Ct)).ShouldBe("event: ready");
+
+        _host.Services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        while (await reader.ReadLineAsync(timeout.Token) is not null)
+        {
+        }
     }
 }

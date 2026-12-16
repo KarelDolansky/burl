@@ -1,0 +1,66 @@
+using System.Text.Json;
+using Burl.Host.Features.App;
+
+namespace Burl.Host.Instance;
+
+/// <summary>A launch forwarded by a second process.</summary>
+internal sealed record ForwardRequest(int Version, LaunchRequest Launch);
+
+/// <summary>The running instance's answer.</summary>
+internal sealed record ForwardResponse(bool Accepted, string? Error);
+
+/// <summary>One JSON document per line in each direction over the instance socket.</summary>
+internal static class InstanceProtocol
+{
+    public const int Version = 1;
+
+    /// <summary>Longest accepted line; a launch request is far smaller.</summary>
+    public const int MaxLineBytes = 64 * 1024;
+
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public static async Task WriteAsync<T>(Stream stream, T message, CancellationToken cancellationToken)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(message, Json);
+        await stream.WriteAsync(bytes, cancellationToken);
+        await stream.WriteAsync("\n"u8.ToArray(), cancellationToken);
+        await stream.FlushAsync(cancellationToken);
+    }
+
+    /// <exception cref="InvalidDataException">The line is too long, not JSON or not a <typeparamref name="T"/>.</exception>
+    /// <exception cref="EndOfStreamException">The other side closed the connection first.</exception>
+    public static async Task<T> ReadAsync<T>(Stream stream, CancellationToken cancellationToken)
+    {
+        var line = new MemoryStream();
+        var buffer = new byte[1];
+        while (true)
+        {
+            if (await stream.ReadAsync(buffer, cancellationToken) == 0)
+            {
+                throw new EndOfStreamException("The connection closed before a complete message.");
+            }
+
+            if (buffer[0] == (byte)'\n')
+            {
+                break;
+            }
+
+            if (line.Length == MaxLineBytes)
+            {
+                throw new InvalidDataException("The message is too long.");
+            }
+
+            line.WriteByte(buffer[0]);
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<T>(line.GetBuffer().AsSpan(0, (int)line.Length), Json)
+                ?? throw new InvalidDataException("The message is empty.");
+        }
+        catch (JsonException e)
+        {
+            throw new InvalidDataException("The message is not valid JSON.", e);
+        }
+    }
+}

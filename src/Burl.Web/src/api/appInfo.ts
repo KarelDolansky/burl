@@ -23,3 +23,6 @@ export async function takeLaunchRequests(): Promise<LaunchRequest[]> {
 export async function pickFolder(): Promise<string | null> {
   return unwrap('POST /api/app/pick-folder', await api.POST('/api/app/pick-folder')).path;
 }
+
+/** Server-sent events of the application: `ready`, then `launch-requested` for each forwarded launch. */
+export const appEventsUrl = '/api/app/events';

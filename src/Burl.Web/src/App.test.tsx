@@ -2,7 +2,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
+import { appEventsUrl } from './api/appInfo';
 import type { RepositoryInfo } from './api/repositories';
+import { FakeEventSource } from './test/fakeEventSource';
 import { json, mockApi, problem, type Handler } from './test/mockApi';
 
 const repository: RepositoryInfo = {
@@ -123,6 +125,33 @@ describe('App', () => {
     expect(within(list).getByText('app.ts')).toBeDefined();
     expect(within(list).getByText('Untracked')).toBeDefined();
     expect(window.location.pathname).toBe('/repo/00000000000000aa/changes');
+  });
+
+  it('opens the repository of a launch forwarded to the running instance', async () => {
+    const pending = [[], [{ path: '/home/alice/projects/example', isExplicit: true }]];
+    mockApi(
+      baseHandlers({
+        'POST /api/app/launch-requests/take': () => json(pending.shift() ?? []),
+      }),
+    );
+
+    renderApp();
+
+    expect(await screen.findByRole('heading', { name: 'Open a repository' })).toBeDefined();
+    const appEvents = await vi.waitFor(() => {
+      const source = FakeEventSource.open.find((candidate) => candidate.url === appEventsUrl);
+      if (source === undefined) {
+        throw new Error('The app events stream is not open.');
+      }
+      return source;
+    });
+    appEvents.emit('launch-requested');
+
+    const tabs = await screen.findByRole('navigation', { name: 'Repositories' });
+    expect(await within(tabs).findByRole('link', { name: 'example' })).toBeDefined();
+    await vi.waitFor(() => {
+      expect(window.location.pathname).toBe('/repo/00000000000000aa/changes');
+    });
   });
 
   it('shows why a typed path cannot be opened', async () => {

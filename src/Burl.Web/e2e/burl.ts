@@ -24,17 +24,22 @@ function makeFixtureRepository(directory: string): string {
   return repository;
 }
 
+/** The environment that gives every Burl process of a test the same config and state directories. */
+function burlEnvironment(directory: string): NodeJS.ProcessEnv {
+  return {
+    ...process.env,
+    Burl__Paths__ConfigDirectory: join(directory, 'config'),
+    Burl__Paths__StateDirectory: join(directory, 'state'),
+  };
+}
+
 /** Starts Burl for `args` with its own config and state directories; resolves with the start URL. */
 async function startBurl(
   args: string[],
   directory: string,
 ): Promise<{ process: ChildProcess; startUrl: string }> {
   const child = spawn(executable, [...args, '--print-start-url'], {
-    env: {
-      ...process.env,
-      Burl__Paths__ConfigDirectory: join(directory, 'config'),
-      Burl__Paths__StateDirectory: join(directory, 'state'),
-    },
+    env: burlEnvironment(directory),
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   const startUrl = await new Promise<string>((resolveUrl, reject) => {
@@ -45,6 +50,27 @@ async function startBurl(
     createInterface({ input: child.stdout }).once('line', resolveUrl);
   });
   return { process: child, startUrl };
+}
+
+/** Runs a later launch of Burl, which hands its arguments to the running instance; resolves with how it ended. */
+async function launchAgain(
+  args: string[],
+  directory: string,
+): Promise<{ exitCode: number | null; stderr: string }> {
+  const child = spawn(executable, args, {
+    env: burlEnvironment(directory),
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  let stderr = '';
+  child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+    stderr += chunk;
+  });
+  return await new Promise((resolveExit, reject) => {
+    child.once('error', reject);
+    child.once('close', (exitCode) => {
+      resolveExit({ exitCode, stderr });
+    });
+  });
 }
 
 /**
@@ -85,6 +111,8 @@ interface BurlFixtures {
   fixtureRepository: string;
   /** Starts Burl with the given arguments and opens its UI in the page. */
   openBurl: (args: string[]) => Promise<Page>;
+  /** Launches Burl again while it runs, as a second `burl <path>` on the command line does. */
+  launchBurlAgain: (args: string[]) => Promise<{ exitCode: number | null; stderr: string }>;
 }
 
 export const test = base.extend<BurlFixtures & { workDirectory: string }>({
@@ -106,6 +134,9 @@ export const test = base.extend<BurlFixtures & { workDirectory: string }>({
     });
     await closeRepositories(page);
     await Promise.all(started.map(stop));
+  },
+  launchBurlAgain: async ({ workDirectory }, use) => {
+    await use((args) => launchAgain(args, workDirectory));
   },
 });
 

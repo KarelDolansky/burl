@@ -1,3 +1,5 @@
+using System.Net.ServerSentEvents;
+using System.Runtime.CompilerServices;
 using Burl.Host.Frontend;
 using Burl.Host.Hosting;
 using Burl.Host.Shell;
@@ -26,11 +28,30 @@ internal static class AppEndpoints
             .WithName("TakeLaunchRequests")
             .WithDescription("Returns the repositories Burl was started for and forgets them.");
 
+        group.MapGet("/events", (AppNotifications notifications, IHostApplicationLifetime lifetime, CancellationToken cancellationToken) =>
+                TypedResults.ServerSentEvents(StreamAsync(notifications.Subscribe(), cancellationToken).EndWhenStopping(lifetime)))
+            .WithName("GetAppEvents")
+            .WithSummary("Server-sent events: ready, then launch-requested whenever a later launch was forwarded.");
+
         group.MapPost("/pick-folder", PickFolderAsync)
             .WithName("PickFolder")
             .WithDescription("Shows the native folder dialog of the window.");
 
         return app;
+    }
+
+    private static async IAsyncEnumerable<SseItem<string>> StreamAsync(
+        AppNotifications.Subscription subscription,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        using (subscription)
+        {
+            yield return new SseItem<string>(string.Empty, "ready");
+            await foreach (var name in subscription.Names.ReadAllAsync(cancellationToken))
+            {
+                yield return new SseItem<string>(string.Empty, name);
+            }
+        }
     }
 
     private static async Task<Results<Ok<PickedFolder>, ProblemHttpResult>> PickFolderAsync(IFolderPicker folderPicker)
