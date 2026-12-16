@@ -1,0 +1,16 @@
+/**
+ * jsdom has no layout: every element measures 0 × 0, so virtualised lists would render no rows. Tests give every
+ * element a fixed viewport-sized box instead.
+ */
+const box = { width: 1024, height: 768 };
+
+for (const [property, value] of [
+  ['clientWidth', box.width],
+  ['clientHeight', box.height],
+  ['offsetWidth', box.width],
+  ['offsetHeight', box.height],
+] as const) {
+  Object.defineProperty(HTMLElement.prototype, property, { configurable: true, get: () => value });
+}
+
+HTMLElement.prototype.getBoundingClientRect = () => DOMRect.fromRect(box);

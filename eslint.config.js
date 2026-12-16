@@ -26,22 +26,29 @@ export default tseslint.config(
     },
   },
   {
-    // Build config runs in Node; it has its own tsconfig, which the project service does not discover.
-    files: ['src/Burl.Web/vite.config.ts'],
+    // Build config and E2E tests run in Node; they have their own tsconfig, which the project service does not discover.
+    files: ['src/Burl.Web/vite.config.ts', 'src/Burl.Web/playwright.config.ts', 'src/Burl.Web/e2e/**/*.ts'],
     languageOptions: {
       parserOptions: { projectService: false, project: './src/Burl.Web/tsconfig.node.json' },
     },
+  },
+  {
+    // Playwright fixtures take their dependencies as a destructured first parameter, which may be empty.
+    files: ['src/Burl.Web/e2e/**/*.ts'],
+    rules: { 'no-empty-pattern': ['error', { allowObjectPatternsAsParameters: true }] },
   },
   {
     files: ['**/*.js', '**/*.mjs'],
     ...tseslint.configs.disableTypeChecked,
   },
   {
-    files: ['src/Burl.Web/**/*.{ts,tsx}'],
+    files: ['src/Burl.Web/src/**/*.{ts,tsx}'],
     languageOptions: { globals: globals.browser },
     plugins: { 'react-hooks': reactHooks, 'react-refresh': reactRefresh },
     rules: {
       ...reactHooks.configs.recommended.rules,
+      // Reports components that React Compiler would skip (e.g. TanStack Virtual). Burl does not use the compiler.
+      'react-hooks/incompatible-library': 'off',
       'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
     },
   },

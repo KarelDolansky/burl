@@ -6,13 +6,14 @@ namespace Burl.Core.Repositories;
 public sealed record OpenRepository(string Id, RepositoryContext Context);
 
 /// <summary>
-/// The repositories open in this session, by server-assigned id. Opening the same repository twice returns the
-/// existing entry.
+/// The repositories open in this session, by server-assigned id, in the order they were opened. Opening the same
+/// repository twice returns the existing entry.
 /// </summary>
 public sealed class RepositoryRegistry(RepositoryOpener opener) : IAsyncDisposable
 {
     private readonly Lock _lock = new();
     private readonly Dictionary<string, OpenRepository> _byId = new(StringComparer.Ordinal);
+    private readonly List<string> _order = [];
 
     /// <exception cref="NotARepositoryException">The path is not inside a repository.</exception>
     public async Task<OpenRepository> OpenAsync(string path, CancellationToken cancellationToken)
@@ -26,12 +27,22 @@ public sealed class RepositoryRegistry(RepositoryOpener opener) : IAsyncDisposab
             {
                 var opened = new OpenRepository(NewId(), context);
                 _byId[opened.Id] = opened;
+                _order.Add(opened.Id);
                 return opened;
             }
         }
 
         await context.DisposeAsync();
         return existing;
+    }
+
+    /// <summary>The open repositories, in the order they were opened.</summary>
+    public IReadOnlyList<OpenRepository> List()
+    {
+        lock (_lock)
+        {
+            return [.. _order.Select(id => _byId[id])];
+        }
     }
 
     /// <exception cref="RepositoryNotFoundException">No repository is open under <paramref name="id"/>.</exception>
@@ -66,6 +77,7 @@ public sealed class RepositoryRegistry(RepositoryOpener opener) : IAsyncDisposab
         lock (_lock)
         {
             _byId.Remove(id, out removed);
+            _order.Remove(id);
         }
 
         if (removed is not null)
@@ -81,6 +93,7 @@ public sealed class RepositoryRegistry(RepositoryOpener opener) : IAsyncDisposab
         {
             all = [.. _byId.Values];
             _byId.Clear();
+            _order.Clear();
         }
 
         foreach (var repository in all)

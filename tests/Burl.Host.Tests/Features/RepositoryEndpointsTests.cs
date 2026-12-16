@@ -273,12 +273,15 @@ public sealed class RepositoryEndpointsTests : IAsyncLifetime
     public async Task Close_forgets_the_repository()
     {
         var repository = await OpenAsync(_repository.Path);
+        var listed = await GetAsync<RepositoryInfo[]>("/api/repos");
 
         using var close = await _client.DeleteAsync($"/api/repos/{repository.Id}", Ct);
         using var status = await _client.GetAsync($"/api/repos/{repository.Id}/status", Ct);
 
+        listed.ShouldHaveSingleItem().Id.ShouldBe(repository.Id);
         close.StatusCode.ShouldBe(HttpStatusCode.NoContent);
         status.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await GetAsync<RepositoryInfo[]>("/api/repos")).ShouldBeEmpty();
     }
 
     private async Task<RepositoryInfo> OpenAsync(string path)

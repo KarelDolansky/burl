@@ -1,0 +1,34 @@
+import { ApiError } from '../api/problem';
+
+/**
+ * Shows a failed call. git failures show the command and its stderr; dubious ownership shows the
+ * `safe.directory` command for the user to run (Burl never runs it).
+ */
+export function ErrorMessage({ error }: { error: Error }) {
+  const problem = error instanceof ApiError ? error.problem : undefined;
+  return (
+    <div
+      role="alert"
+      className="flex flex-col gap-1 rounded-ui border border-del-strong bg-del-bg p-2 text-text"
+    >
+      <p className="font-semibold">{problem?.title ?? 'Something went wrong'}</p>
+      <p>{error.message}</p>
+      {problem?.command !== undefined && (
+        <pre className="overflow-x-auto font-mono text-small whitespace-pre-wrap">
+          {problem.command}
+          {problem.standardError !== undefined && problem.standardError !== ''
+            ? `\n${problem.standardError}`
+            : ''}
+        </pre>
+      )}
+      {problem?.safeDirectoryCommand !== undefined && (
+        <>
+          <p>If you trust this repository, run:</p>
+          <pre className="overflow-x-auto font-mono text-small select-all">
+            {problem.safeDirectoryCommand}
+          </pre>
+        </>
+      )}
+    </div>
+  );
+}

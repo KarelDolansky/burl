@@ -66,4 +66,20 @@ public sealed class RepositoryRegistryTests : IAsyncDisposable
 
         Should.Throw<RepositoryNotFoundException>(() => _registry.Get(opened.Id));
     }
+
+    [Fact]
+    public async Task List_KeepsTheOpeningOrderAcrossReopenAndClose()
+    {
+        using var second = TestRepository.Create();
+        using var third = TestRepository.Create();
+        var ct = TestContext.Current.CancellationToken;
+        var a = await _registry.OpenAsync(_repository.Path, ct);
+        var b = await _registry.OpenAsync(second.Path, ct);
+        var c = await _registry.OpenAsync(third.Path, ct);
+
+        await _registry.ReopenAsync(a.Id, ct);
+        await _registry.CloseAsync(b.Id);
+
+        _registry.List().Select(repository => repository.Id).ShouldBe([a.Id, c.Id]);
+    }
 }

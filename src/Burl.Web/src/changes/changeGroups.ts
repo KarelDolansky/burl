@@ -1,0 +1,137 @@
+import type { FileChange, StatusEntry } from '../api/repositories';
+
+export type ChangeGroupId = 'conflicts' | 'staged' | 'unstaged' | 'untracked';
+
+/** What the badge shows: a change of a tracked path, a conflict, or an untracked path. */
+export type ChangeType = Exclude<FileChange, 'Unmodified' | 'Unmerged'> | 'Conflict' | 'Untracked';
+
+export interface ChangeItem {
+  /** Unique within the list: group and path. */
+  key: string;
+  group: ChangeGroupId;
+  path: string;
+  /** Source path of a rename or copy in this group. */
+  originalPath: string | null;
+  type: ChangeType;
+  /** A collapsed untracked directory (path ends with `/`). */
+  isDirectory: boolean;
+}
+
+export interface ChangeGroup {
+  id: ChangeGroupId;
+  label: string;
+  items: ChangeItem[];
+}
+
+const labels: Record<ChangeGroupId, string> = {
+  conflicts: 'Conflicts',
+  staged: 'Staged',
+  unstaged: 'Unstaged',
+  untracked: 'Untracked',
+};
+
+const order: ChangeGroupId[] = ['conflicts', 'staged', 'unstaged', 'untracked'];
+
+function item(
+  group: ChangeGroupId,
+  entry: StatusEntry,
+  type: ChangeType,
+  originalPath: string | null,
+): ChangeItem {
+  return {
+    key: `${group}:${entry.path}`,
+    group,
+    path: entry.path,
+    originalPath,
+    type,
+    isDirectory: entry.isDirectory === true,
+  };
+}
+
+function changeType(change: FileChange | undefined): ChangeType | null {
+  return change === undefined || change === 'Unmodified' || change === 'Unmerged' ? null : change;
+}
+
+/**
+ * Splits status entries into the groups of the Changes view. A path changed in the index and again in the
+ * working tree appears under Staged and under Unstaged. A rename belongs to the side that renamed it.
+ * Empty groups are left out; paths keep git's order.
+ */
+export function groupChanges(entries: readonly StatusEntry[]): ChangeGroup[] {
+  const byGroup: Record<ChangeGroupId, ChangeItem[]> = {
+    conflicts: [],
+    staged: [],
+    unstaged: [],
+    untracked: [],
+  };
+
+  for (const entry of entries) {
+    switch (entry.kind) {
+      case 'Unmerged':
+        byGroup.conflicts.push(item('conflicts', entry, 'Conflict', null));
+        break;
+      case 'Untracked':
+        byGroup.untracked.push(item('untracked', entry, 'Untracked', null));
+        break;
+      case 'Changed':
+      case 'RenamedOrCopied': {
+        const original = entry.originalPath ?? null;
+        const staged = changeType(entry.index);
+        const unstaged = changeType(entry.worktree);
+        if (staged !== null) {
+          byGroup.staged.push(
+            item('staged', entry, staged, staged === 'Renamed' || staged === 'Copied' ? original : null),
+          );
+        }
+        if (unstaged !== null) {
+          byGroup.unstaged.push(
+            item(
+              'unstaged',
+              entry,
+              unstaged,
+              unstaged === 'Renamed' || unstaged === 'Copied' ? original : null,
+            ),
+          );
+        }
+        break;
+      }
+      case 'Ignored':
+        break;
+    }
+  }
+
+  return order
+    .filter((id) => byGroup[id].length > 0)
+    .map((id) => ({ id, label: labels[id], items: byGroup[id] }));
+}
+
+/** The single letter of a change badge. */
+export function badgeLetter(type: ChangeType): string {
+  switch (type) {
+    case 'Modified':
+      return 'M';
+    case 'Added':
+      return 'A';
+    case 'Deleted':
+      return 'D';
+    case 'Renamed':
+      return 'R';
+    case 'Copied':
+      return 'C';
+    case 'TypeChanged':
+      return 'T';
+    case 'Conflict':
+      return 'U';
+    case 'Untracked':
+      return '?';
+  }
+}
+
+/** Splits a repository path into file name and parent directory (without the trailing slash). */
+export function splitPath(path: string): { name: string; directory: string } {
+  const trimmed = path.endsWith('/') ? path.slice(0, -1) : path;
+  const slash = trimmed.lastIndexOf('/');
+  return slash < 0
+    ? { name: trimmed, directory: '' }
+    : { name: trimmed.slice(slash + 1), directory: trimmed.slice(0, slash) };
+}

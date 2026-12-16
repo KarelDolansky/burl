@@ -36,6 +36,106 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/app/launch-requests/take': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Returns the repositories Burl was started for and forgets them. */
+    post: operations['TakeLaunchRequests'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/app/pick-folder': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Shows the native folder dialog of the window. */
+    post: operations['PickFolder'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/settings': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['GetSettings'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/settings/preferences': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put: operations['SetPreferences'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/settings/recent': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** @description Removes a repository from the recent list. */
+    delete: operations['RemoveRecentRepository'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description The repositories open in this session, in the order they were opened. */
+    get: operations['ListRepositories'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos/open': {
     parameters: {
       query?: never;
@@ -190,6 +290,8 @@ export interface components {
     AppInfoResponse: {
       /** @description Semantic version of the build. */
       version: string;
+      /** @description A native folder dialog is available (window mode). */
+      canPickFolder: boolean;
     };
     /** @description The `# branch.*` headers of `git status --porcelain=v2 --branch`. */
     BranchStatus: {
@@ -299,6 +401,16 @@ export interface components {
       /** Format: int32 */
       newCount: number;
     };
+    /** @description A repository the UI should open because Burl was started for it. */
+    LaunchRequest: {
+      /** @description Absolute directory or file inside the repository. */
+      path: string;
+      /**
+       * @description The path was given on the command line. An implicit request (the current directory of a launch without a path)
+       *     is dropped by the UI when the directory is not a repository.
+       */
+      isExplicit: boolean;
+    };
     /** @description A Git LFS pointer (`version https://git-lfs.github.com/spec/v1`). */
     LfsPointer: {
       /** @description SHA-256 of the real content, lower-case hex. */
@@ -315,6 +427,24 @@ export interface components {
     };
     /** @enum {unknown} */
     OperationInProgress: 'Merge' | 'Rebase' | 'ApplyMailbox' | 'CherryPick' | 'Revert' | 'Bisect' | null;
+    PickedFolder: {
+      /** @description The chosen directory; `null` when the user cancelled. */
+      path: null | string;
+    };
+    /** @description Choices the user makes in the UI. */
+    Preferences: {
+      /** @description Colour scheme. */
+      theme: components['schemas']['ThemePreference'];
+    };
+    /** @description A recently opened repository. */
+    RecentRepository: {
+      /** @description Directory the repository was opened from. */
+      path: string;
+      /** @description Last segment of the path. */
+      name: string;
+      /** @description The directory still exists. */
+      exists: boolean;
+    };
     /** @description An open repository. */
     RepositoryInfo: {
       /** @description Id for all other repository endpoints. */
@@ -340,6 +470,13 @@ export interface components {
       branch: components['schemas']['BranchStatus'];
       operation: null | components['schemas']['OperationInProgress'];
       changes: components['schemas']['ChangeCounts'];
+    };
+    /** @description The user's settings. */
+    SettingsResponse: {
+      /** @description Choices made in the UI. */
+      preferences: components['schemas']['Preferences'];
+      /** @description Recently opened repositories, most recent first. */
+      recentRepositories: components['schemas']['RecentRepository'][];
     };
     /** @description One record of `git status --porcelain=v2 -z`. */
     StatusEntry: {
@@ -384,6 +521,11 @@ export interface components {
       hasTrackedChanges: boolean;
       hasUntrackedFiles: boolean;
     };
+    /**
+     * @description Colour scheme of the UI.
+     * @enum {unknown}
+     */
+    ThemePreference: 'System' | 'Light' | 'Dark';
     /** @description Commands the repository's own config defines, and whether the user trusted it. */
     TrustInfo: {
       /** @description The user trusted the repository; its commands run. */
@@ -439,6 +581,132 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  TakeLaunchRequests: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['LaunchRequest'][];
+        };
+      };
+    };
+  };
+  PickFolder: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PickedFolder'];
+        };
+      };
+    };
+  };
+  GetSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettingsResponse'];
+        };
+      };
+    };
+  };
+  SetPreferences: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['Preferences'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Preferences'];
+        };
+      };
+    };
+  };
+  RemoveRecentRepository: {
+    parameters: {
+      query: {
+        path: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettingsResponse'];
+        };
+      };
+    };
+  };
+  ListRepositories: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RepositoryInfo'][];
+        };
       };
     };
   };

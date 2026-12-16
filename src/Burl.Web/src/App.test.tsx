@@ -1,7 +1,58 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
+import type { RepositoryInfo } from './api/repositories';
+import { json, mockApi, problem, type Handler } from './test/mockApi';
+
+const repository: RepositoryInfo = {
+  id: '00000000000000aa',
+  workingTree: '/home/alice/projects/example',
+  gitDirectory: '/home/alice/projects/example/.git',
+  isBare: false,
+  isPartialClone: false,
+  trust: { isTrusted: false, isRestricted: false, commandSettings: [] },
+};
+
+const settings = {
+  preferences: { theme: 'System' },
+  recentRepositories: [{ path: '/home/alice/projects/example', name: 'example', exists: true }],
+};
+
+function baseHandlers(overrides: Record<string, Handler> = {}): Record<string, Handler> {
+  let open: RepositoryInfo[] = [];
+  return {
+    'GET /api/app/info': () => json({ version: '1.2.3', canPickFolder: false }),
+    'POST /api/app/ready': () => new Response(null, { status: 204 }),
+    'POST /api/app/launch-requests/take': () => json([]),
+    'GET /api/settings': () => json(settings),
+    'GET /api/repos': () => json(open),
+    'POST /api/repos/open': async (request) => {
+      const body = (await request.json()) as { path: string };
+      if (!body.path.startsWith('/home/alice/projects/example')) {
+        return problem(404, 'not-a-repository', `'${body.path}' is not inside a git repository.`);
+      }
+      open = [repository];
+      return json(repository);
+    },
+    'GET /api/repos/00000000000000aa/summary': () =>
+      json({
+        branch: { commit: 'c4653c6aa', head: 'main', upstream: 'origin/main', ahead: 2, behind: 0 },
+        operation: null,
+        changes: { staged: 1, unstaged: 1, untracked: 1, conflicted: 0 },
+      }),
+    'GET /api/repos/00000000000000aa/status': () =>
+      json({
+        branch: { commit: 'c4653c6aa', head: 'main', upstream: null, ahead: null, behind: null },
+        entries: [
+          { kind: 'Changed', path: 'src/app.ts', index: 'Modified', worktree: 'Unmodified' },
+          { kind: 'Changed', path: 'README.md', index: 'Unmodified', worktree: 'Modified' },
+          { kind: 'Untracked', path: 'notes.txt' },
+        ],
+      }),
+    ...overrides,
+  };
+}
 
 function renderApp() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -12,34 +63,120 @@ function renderApp() {
   );
 }
 
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-}
-
 describe('App', () => {
+  beforeEach(() => {
+    window.history.replaceState(null, '', '/');
+    localStorage.clear();
+  });
+
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
   });
 
-  it('shows the version and reports ready to the host', async () => {
-    const fetchMock = vi.fn((request: Request) =>
-      Promise.resolve(
-        request.url.endsWith('/api/app/info')
-          ? jsonResponse({ version: '1.2.3' })
-          : new Response(null, { status: 204 }),
-      ),
-    );
-    vi.stubGlobal('fetch', fetchMock);
+  it('shows the start page with recent repositories and reports ready to the host', async () => {
+    const calls = mockApi(baseHandlers());
 
     renderApp();
 
-    expect(await screen.findByText('Version 1.2.3')).toBeDefined();
+    expect(await screen.findByRole('heading', { name: 'Open a repository' })).toBeDefined();
+    expect(await screen.findByText('/home/alice/projects/example')).toBeDefined();
+    expect(screen.queryByRole('button', { name: /Open folder/ })).toBeNull();
     await vi.waitFor(() => {
-      const urls = fetchMock.mock.calls.map(
-        ([request]) => `${request.method} ${new URL(request.url).pathname}`,
-      );
-      expect(urls).toContain('POST /api/app/ready');
+      expect(calls).toContain('POST /api/app/ready');
+    });
+  });
+
+  it('drops an implicit launch request outside a repository without an error', async () => {
+    const calls = mockApi(
+      baseHandlers({
+        'POST /api/app/launch-requests/take': () => json([{ path: '/home/alice', isExplicit: false }]),
+      }),
+    );
+
+    renderApp();
+
+    await vi.waitFor(() => {
+      expect(calls).toContain('POST /api/repos/open');
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Open a repository' })).toBeDefined();
+  });
+
+  it('opens the repository of an explicit launch request in a tab with its changes', async () => {
+    mockApi(
+      baseHandlers({
+        'POST /api/app/launch-requests/take': () =>
+          json([{ path: '/home/alice/projects/example/src', isExplicit: true }]),
+      }),
+    );
+
+    renderApp();
+
+    const tabs = await screen.findByRole('navigation', { name: 'Repositories' });
+    expect(await within(tabs).findByRole('link', { name: 'example' })).toBeDefined();
+    expect(await screen.findByText('main')).toBeDefined();
+    expect(screen.getByText('↑2 ↓0')).toBeDefined();
+    expect(screen.getByText('· 3 changes')).toBeDefined();
+    const list = await screen.findByRole('listbox', { name: 'Changed files' });
+    expect(within(list).getByText('Staged')).toBeDefined();
+    expect(within(list).getByText('app.ts')).toBeDefined();
+    expect(within(list).getByText('Untracked')).toBeDefined();
+    expect(window.location.pathname).toBe('/repo/00000000000000aa/changes');
+  });
+
+  it('shows why a typed path cannot be opened', async () => {
+    mockApi(baseHandlers());
+    renderApp();
+
+    fireEvent.change(await screen.findByLabelText('Repository path'), {
+      target: { value: '/tmp/elsewhere' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      "'/tmp/elsewhere' is not inside a git repository.",
+    );
+  });
+
+  it('selects changes with the keyboard and keeps the selection in the URL', async () => {
+    mockApi(
+      baseHandlers({
+        'POST /api/app/launch-requests/take': () =>
+          json([{ path: '/home/alice/projects/example', isExplicit: true }]),
+      }),
+    );
+    renderApp();
+
+    const list = await screen.findByRole('listbox', { name: 'Changed files' });
+    await within(list).findByText('app.ts');
+    fireEvent.keyDown(list, { key: 'ArrowDown' });
+    fireEvent.keyDown(list, { key: 'ArrowDown' });
+
+    expect(within(list).getByRole('option', { selected: true }).textContent).toContain('README.md');
+    expect(new URLSearchParams(window.location.search).get('change')).toBe('unstaged:README.md');
+  });
+
+  it('saves the next theme when the theme button is clicked', async () => {
+    const saved: unknown[] = [];
+    mockApi(
+      baseHandlers({
+        'PUT /api/settings/preferences': async (request) => {
+          saved.push(await request.json());
+          return json({ theme: 'Light' });
+        },
+      }),
+    );
+    renderApp();
+
+    const button = await screen.findByRole<HTMLButtonElement>('button', { name: 'Theme: follow the system' });
+    await vi.waitFor(() => {
+      expect(button.disabled).toBe(false);
+    });
+    fireEvent.click(button);
+
+    await vi.waitFor(() => {
+      expect(saved).toEqual([{ theme: 'Light' }]);
     });
   });
 

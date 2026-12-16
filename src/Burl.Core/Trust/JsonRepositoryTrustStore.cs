@@ -1,4 +1,4 @@
-using System.Text.Json;
+using Burl.Core.Storage;
 using Microsoft.Extensions.Options;
 
 namespace Burl.Core.Trust;
@@ -10,7 +10,6 @@ namespace Burl.Core.Trust;
 public sealed class JsonRepositoryTrustStore(IOptions<TrustStoreOptions> options) : IRepositoryTrustStore, IDisposable
 {
     private static readonly StringComparer PathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-    private static readonly JsonSerializerOptions SerializerOptions = new() { WriteIndented = true };
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private SortedSet<string>? _paths;
@@ -60,30 +59,12 @@ public sealed class JsonRepositoryTrustStore(IOptions<TrustStoreOptions> options
 
     private async Task<SortedSet<string>> LoadAsync(CancellationToken cancellationToken)
     {
-        var path = options.Value.FilePath;
-        if (!File.Exists(path))
-        {
-            return new SortedSet<string>(PathComparer);
-        }
-
-        await using var stream = File.OpenRead(path);
-        var document = await JsonSerializer.DeserializeAsync<TrustDocument>(stream, SerializerOptions, cancellationToken)
-            ?? throw new InvalidDataException($"The trust store '{path}' is empty.");
-        return new SortedSet<string>(document.Repositories, PathComparer);
+        var document = await JsonFile.ReadAsync<TrustDocument>(options.Value.FilePath, cancellationToken);
+        return new SortedSet<string>(document?.Repositories ?? [], PathComparer);
     }
 
-    private async Task SaveAsync(SortedSet<string> paths, CancellationToken cancellationToken)
-    {
-        var path = options.Value.FilePath;
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-        var temporary = path + ".tmp";
-        await using (var stream = File.Create(temporary))
-        {
-            await JsonSerializer.SerializeAsync(stream, new TrustDocument([.. paths]), SerializerOptions, cancellationToken);
-        }
-
-        File.Move(temporary, path, overwrite: true);
-    }
+    private Task SaveAsync(SortedSet<string> paths, CancellationToken cancellationToken) =>
+        JsonFile.WriteAsync(options.Value.FilePath, new TrustDocument([.. paths]), cancellationToken);
 
     private static string Normalise(string repositoryPath) =>
         Path.TrimEndingDirectorySeparator(Path.GetFullPath(repositoryPath));
