@@ -114,6 +114,14 @@ public sealed class UntrustedRepositoryTests : IDisposable
             await runner.RunAsync(new GitRequest(_repository.Path, command), Token);
         }
 
+        await runner.RunAsync(
+            new GitRequest(_repository.Path, "check-ignore", "--stdin", "-z")
+            {
+                StandardInput = new MemoryStream(Encoding.UTF8.GetBytes("data.txt\0new.txt\0")),
+                SuccessExitCodes = new HashSet<int> { 0, 1 },
+            },
+            Token);
+
         var cache = new GitObjectCache(Options.Create(new GitOptions()));
         await using var reader = new GitObjectReader(runner, _repository.Path, cache, Options.Create(new GitOptions()));
         await reader.ReadAsync("HEAD:data.txt", Token);

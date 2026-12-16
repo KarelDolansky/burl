@@ -5,6 +5,37 @@
     "version": "v1"
   },
   "paths": {
+    "/api/repos/{repoId}/events": {
+      "get": {
+        "tags": [
+          "Repositories"
+        ],
+        "summary": "Server-sent events: ready, then status-changed, refs-changed, head-changed and watch-failed.",
+        "operationId": "GetRepositoryEvents",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/SseItemOfWatchFailureInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/app/info": {
       "get": {
         "tags": [
@@ -1156,6 +1187,33 @@
         },
         "description": "The user's settings."
       },
+      "SseItemOfWatchFailureInfo": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/WatchFailureInfo"
+          },
+          "eventType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "eventId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reconnectionInterval": {
+            "pattern": "^-?(\\d+\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "StatusEntry": {
         "required": [
           "kind",
@@ -1334,6 +1392,66 @@
         },
         "description": "Commands the repository's own config defines, and whether the user trusted it."
       },
+      "WatchFailureInfo": {
+        "required": [
+          "kind",
+          "message",
+          "setting",
+          "currentLimit",
+          "suggestedLimit",
+          "command",
+          "persistentCommand"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/WatchFailureKind"
+          },
+          "message": {
+            "type": "string"
+          },
+          "setting": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "currentLimit": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "suggestedLimit": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "command": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "persistentCommand": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "description": "Why changes are not reported live; the commands raise a Linux inotify limit."
+      },
+      "WatchFailureKind": {
+        "enum": [
+          "WatchLimit",
+          "InstanceLimit",
+          "Unavailable"
+        ]
+      },
       "WhitespaceMode": {
         "enum": [
           "None",
@@ -1346,13 +1464,13 @@
   },
   "tags": [
     {
+      "name": "Repositories"
+    },
+    {
       "name": "App"
     },
     {
       "name": "Settings"
-    },
-    {
-      "name": "Repositories"
     }
   ]
 }

@@ -1,0 +1,20 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace Burl.Core.Watching;
+
+public sealed class WatcherOptions
+{
+    public const string SectionName = "Burl:Watcher";
+
+    /// <summary>Quiet time after the last file-system event before the views are notified.</summary>
+    [Range(typeof(TimeSpan), "00:00:00.010", "00:00:10")]
+    public TimeSpan Debounce { get; set; } = TimeSpan.FromMilliseconds(300);
+
+    /// <summary>Longest wait from the first event of a burst, so a steady stream of events still notifies.</summary>
+    [Range(typeof(TimeSpan), "00:00:00.010", "00:01:00")]
+    public TimeSpan MaxDelay { get; set; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>Changed working-tree paths checked against the ignore rules per notification; more count as a status change.</summary>
+    [Range(1, 1_000_000)]
+    public int MaxCheckedPaths { get; set; } = 10_000;
+}

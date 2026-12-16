@@ -3,6 +3,7 @@ using Burl.Core.Diff;
 using Burl.Core.Models;
 using Burl.Core.Repositories;
 using Burl.Core.Trust;
+using Burl.Core.Watching;
 using Burl.Host.Features.Settings;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -50,8 +51,9 @@ internal static class RepositoryEndpoints
         repo.MapPut("/trust", TrustAsync).WithName("TrustRepository");
         repo.MapDelete("/trust", RevokeTrustAsync).WithName("RevokeRepositoryTrust");
 
-        repo.MapDelete("/", async (string repoId, RepositoryRegistry registry) =>
+        repo.MapDelete("/", async (string repoId, RepositoryRegistry registry, RepositoryWatchers watchers) =>
             {
+                await watchers.StopAsync(repoId);
                 await registry.CloseAsync(repoId);
                 return TypedResults.NoContent();
             })

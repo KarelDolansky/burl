@@ -333,6 +333,23 @@ public sealed class LocalGitRunnerTests : IDisposable
     }
 
     [Fact]
+    public async Task RunAsync_CheckIgnoreTakesPathNames()
+    {
+        _repository.WriteFile(".gitignore", "*.log\nbuild/\n").WriteFile("tracked.log", "t\n");
+        _repository.Git("add", "--force", "tracked.log");
+
+        var result = await Runners.Create().RunAsync(
+            new GitRequest(_repository.Path, "check-ignore", "--stdin", "-z")
+            {
+                StandardInput = new MemoryStream(Encoding.UTF8.GetBytes("debug.log\0build/out.bin\0src/app.ts\0tracked.log\0")),
+                SuccessExitCodes = new HashSet<int> { 0, 1 },
+            },
+            Token);
+
+        Encoding.UTF8.GetString(result.StandardOutput.Span).ShouldBe("debug.log\0build/out.bin\0");
+    }
+
+    [Fact]
     public async Task RunAsync_NameWithPatternCharactersMatchesOnlyItself()
     {
         // '*' cannot be in a Windows file name, but other systems commit such names: they come as index entries.

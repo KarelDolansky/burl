@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+  '/api/repos/{repoId}/events': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Server-sent events: ready, then status-changed, refs-changed, head-changed and watch-failed. */
+    get: operations['GetRepositoryEvents'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/app/info': {
     parameters: {
       query?: never;
@@ -506,6 +523,12 @@ export interface components {
       /** @description Recently opened repositories, most recent first. */
       recentRepositories: components['schemas']['RecentRepository'][];
     };
+    SseItemOfWatchFailureInfo: {
+      data?: components['schemas']['WatchFailureInfo'];
+      eventType?: null | string;
+      eventId?: null | string;
+      reconnectionInterval?: null | string;
+    };
     /** @description One record of `git status --porcelain=v2 -z`. */
     StatusEntry: {
       /** @description Record type. */
@@ -563,6 +586,20 @@ export interface components {
       /** @description The command-bearing settings from the repository's config. */
       commandSettings: components['schemas']['CommandSetting'][];
     };
+    /** @description Why changes are not reported live; the commands raise a Linux inotify limit. */
+    WatchFailureInfo: {
+      kind: components['schemas']['WatchFailureKind'];
+      message: string;
+      setting: null | string;
+      /** Format: int64 */
+      currentLimit: null | number;
+      /** Format: int64 */
+      suggestedLimit: null | number;
+      command: null | string;
+      persistentCommand: null | string;
+    };
+    /** @enum {unknown} */
+    WatchFailureKind: 'WatchLimit' | 'InstanceLimit' | 'Unavailable';
     /** @enum {unknown} */
     WhitespaceMode: 'None' | 'IgnoreAtLineEnd' | 'IgnoreAll' | 'IgnoreAllAndBlankLines';
   };
@@ -574,6 +611,28 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+  GetRepositoryEvents: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/event-stream': components['schemas']['SseItemOfWatchFailureInfo'];
+        };
+      };
+    };
+  };
   GetAppInfo: {
     parameters: {
       query?: never;
