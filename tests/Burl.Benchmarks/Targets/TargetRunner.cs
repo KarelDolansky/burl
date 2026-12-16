@@ -1,0 +1,148 @@
+using System.Diagnostics;
+using System.Text;
+using Burl.Benchmarks.Results;
+using Burl.Core.Content;
+using Burl.Core.Diff;
+using Burl.Core.Git;
+using Burl.Core.Repositories;
+using Burl.Core.Trust;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+
+namespace Burl.Benchmarks.Targets;
+
+/// <summary>End-to-end timings through the same services the API uses, on an existing (large) repository.</summary>
+public sealed class TargetRunner : IAsyncDisposable
+{
+    private const int Iterations = 5;
+
+    private readonly IOptions<GitOptions> _gitOptions = Options.Create(new GitOptions());
+    private readonly RepositoryOpener _opener;
+    private readonly FileContentReader _reader;
+    private readonly string _repository;
+    private readonly string _trustFile = Path.Combine(Path.GetTempPath(), $"burl-benchmark-trust-{Environment.ProcessId}.json");
+    private readonly JsonRepositoryTrustStore _trustStore;
+
+    public TargetRunner(string repository)
+    {
+        _repository = repository;
+        var runner = new LocalGitRunner(_gitOptions, NullLogger<LocalGitRunner>.Instance);
+        _trustStore = new JsonRepositoryTrustStore(Options.Create(new TrustStoreOptions { FilePath = _trustFile }));
+        _opener = new RepositoryOpener(runner, new GitEnvironment(runner), new RepositoryTrust(runner, _trustStore), new GitObjectCache(_gitOptions), _gitOptions);
+        _reader = new FileContentReader(Options.Create(new ContentOptions()), _gitOptions);
+    }
+
+    public async Task<ResultFile> RunAsync(TextWriter log, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(log);
+        var measurements = new List<Measurement>
+        {
+            await OpenToStatusAsync(cancellationToken),
+        };
+
+        await using var context = await _opener.OpenAsync(_repository, cancellationToken);
+        var commits = await RecentCommitsWithChangesAsync(context, 25, cancellationToken);
+        measurements.Add(await DiffSwitchAsync(context, commits, cancellationToken));
+        measurements.Add(await FileReadAsync(context, cancellationToken));
+
+        foreach (var m in measurements)
+        {
+            log.WriteLine($"{m.Name,-24} {m.Milliseconds,10:0.0} ms{(m.TargetMilliseconds is { } t ? $"   target < {t:0} ms{(m.MissesTarget ? "  MISSED" : string.Empty)}" : string.Empty)}");
+        }
+
+        return new ResultFile(measurements);
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        _trustStore.Dispose();
+        File.Delete(_trustFile);
+        return ValueTask.CompletedTask;
+    }
+
+    /// <summary>Open the repository and read its status, with a warm file cache (4.10: &lt; 2 s).</summary>
+    private async Task<Measurement> OpenToStatusAsync(CancellationToken cancellationToken)
+    {
+        var times = await TimeAsync(Iterations + 1, async () =>
+        {
+            await using var context = await _opener.OpenAsync(_repository, cancellationToken);
+            await StatusService.GetStatusAsync(context, cancellationToken);
+        });
+        return new Measurement("open-to-status", Median(times.Skip(1)), 2000);
+    }
+
+    /// <summary>Show a file changed by a commit: both versions and the hunks (section 6: switching files &lt; 100 ms).</summary>
+    private async Task<Measurement> DiffSwitchAsync(RepositoryContext context, IReadOnlyList<(string Commit, string Path)> changes, CancellationToken cancellationToken)
+    {
+        var times = new List<double>();
+        foreach (var (commit, path) in changes)
+        {
+            var old = FileSide.Parse(commit + "~1");
+            var current = FileSide.Parse(commit);
+            var stopwatch = Stopwatch.StartNew();
+            await Task.WhenAll(
+                _reader.ReadAsync(context, old, path, full: false, encoding: null, cancellationToken),
+                _reader.ReadAsync(context, current, path, full: false, encoding: null, cancellationToken),
+                DiffService.GetHunksAsync(context, old, current, path, null, WhitespaceMode.None, cancellationToken));
+            times.Add(stopwatch.Elapsed.TotalMilliseconds);
+        }
+
+        return new Measurement("diff-switch", Median(times), 100);
+    }
+
+    /// <summary>Read files at HEAD that were not read before, one after another.</summary>
+    private async Task<Measurement> FileReadAsync(RepositoryContext context, CancellationToken cancellationToken)
+    {
+        var paths = await FileListService.ListTrackedAsync(context, cancellationToken).Where((_, i) => i % 97 == 0).Take(200).ToListAsync(cancellationToken);
+        var times = new List<double>();
+        foreach (var path in paths)
+        {
+            var stopwatch = Stopwatch.StartNew();
+            await _reader.ReadAsync(context, FileSide.Parse("HEAD"), path, full: false, encoding: null, cancellationToken);
+            times.Add(stopwatch.Elapsed.TotalMilliseconds);
+        }
+
+        return new Measurement("file-read", Median(times));
+    }
+
+    /// <summary>Recent non-merge commits on the first-parent line, each with the first file it changed.</summary>
+    private static async Task<IReadOnlyList<(string Commit, string Path)>> RecentCommitsWithChangesAsync(RepositoryContext context, int count, CancellationToken cancellationToken)
+    {
+        var log = await context.Runner.RunAsync(
+            context.Request("log", "--no-merges", "--first-parent", $"-{count}", "--format=%H", "HEAD"),
+            cancellationToken);
+        var changes = new List<(string, string)>();
+        foreach (var commit in Encoding.ASCII.GetString(log.StandardOutput.Span).Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var files = await context.Runner.RunAsync(
+                context.Request("log", "-1", "--format=", "--name-only", "-z", commit),
+                cancellationToken);
+            var path = Encoding.UTF8.GetString(files.StandardOutput.Span).Trim('\n').Split('\0', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+            if (path is not null)
+            {
+                changes.Add((commit, path));
+            }
+        }
+
+        return changes;
+    }
+
+    private static async Task<List<double>> TimeAsync(int count, Func<Task> action)
+    {
+        var times = new List<double>(count);
+        for (var i = 0; i < count; i++)
+        {
+            var stopwatch = Stopwatch.StartNew();
+            await action();
+            times.Add(stopwatch.Elapsed.TotalMilliseconds);
+        }
+
+        return times;
+    }
+
+    private static double Median(IEnumerable<double> values)
+    {
+        var sorted = values.Order().ToArray();
+        return sorted.Length == 0 ? 0 : sorted.Length % 2 == 1 ? sorted[sorted.Length / 2] : (sorted[(sorted.Length / 2) - 1] + sorted[sorted.Length / 2]) / 2;
+    }
+}
