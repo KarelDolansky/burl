@@ -1,0 +1,194 @@
+using Microsoft.Extensions.Options;
+
+namespace Burl.Core.Git;
+
+/// <summary>
+/// Reads objects of one repository through two long-lived <c>git cat-file</c> processes (<c>--batch-check</c> for
+/// type and size, <c>--batch</c> for content) instead of one process per object. Requests are serialised; a process
+/// that fails or exits is replaced on the next request. Blob contents are cached by object id.
+/// </summary>
+public sealed class GitObjectReader : IAsyncDisposable
+{
+    private readonly IGitRunner _runner;
+    private readonly string _repositoryPath;
+    private readonly GitObjectCache _cache;
+    private readonly IOptions<GitOptions> _options;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private CatFileProcess? _check;
+    private CatFileProcess? _content;
+    private bool _disposed;
+
+    public GitObjectReader(IGitRunner runner, string repositoryPath, GitObjectCache cache, IOptions<GitOptions> options)
+    {
+        _runner = runner;
+        _repositoryPath = repositoryPath;
+        _cache = cache;
+        _options = options;
+    }
+
+    /// <summary>Type and size of an object (any revision expression git accepts, for example <c>HEAD:src/a.txt</c>).</summary>
+    /// <returns>The object, or <see langword="null"/> when it does not exist.</returns>
+    public async Task<GitObjectInfo?> GetInfoAsync(string objectName, CancellationToken cancellationToken)
+    {
+        ValidateName(objectName);
+        if (_cache.TryGet(objectName, out var cached))
+        {
+            return new GitObjectInfo(objectName, "blob", cached.Length);
+        }
+
+        return await RunAsync(withContent: false, (process, ct) => process.RequestAsync(objectName, ct), cancellationToken);
+    }
+
+    /// <summary>An object with its content.</summary>
+    /// <returns>The object, or <see langword="null"/> when it does not exist.</returns>
+    /// <exception cref="GitObjectTooLargeException">The object is larger than <see cref="GitOptions.MaxObjectBytes"/>.</exception>
+    public async Task<GitObject?> ReadAsync(string objectName, CancellationToken cancellationToken)
+    {
+        ValidateName(objectName);
+        if (_cache.TryGet(objectName, out var cached))
+        {
+            return new GitObject(new GitObjectInfo(objectName, "blob", cached.Length), cached);
+        }
+
+        var limit = _options.Value.MaxObjectBytes;
+        var result = await RunAsync(
+            withContent: true,
+            async (process, ct) =>
+            {
+                var info = await process.RequestAsync(objectName, ct);
+                if (info is null)
+                {
+                    return null;
+                }
+
+                if (info.Size > limit)
+                {
+                    await process.SkipContentAsync(info, ct);
+                    return new Read(info, null);
+                }
+
+                return new Read(info, await process.ReadContentAsync(info, ct));
+            },
+            cancellationToken);
+
+        if (result is null)
+        {
+            return null;
+        }
+
+        if (result.Content is null)
+        {
+            throw new GitObjectTooLargeException(result.Info, limit);
+        }
+
+        if (result.Info.IsBlob)
+        {
+            _cache.Add(result.Info.ObjectId, result.Content);
+        }
+
+        return new GitObject(result.Info, result.Content);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            await DiscardAsync(withContent: false);
+            await DiscardAsync(withContent: true);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task<T?> RunAsync<T>(bool withContent, Func<CatFileProcess, CancellationToken, Task<T?>> request, CancellationToken cancellationToken)
+        where T : class
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            var timeout = _options.Value.DefaultTimeout;
+
+            // A reused process that fails gets one fresh replacement: it may have exited since the previous request.
+            for (var attempt = 1; ; attempt++)
+            {
+                var reused = (withContent ? _content : _check) is not null;
+                var process = withContent
+                    ? _content ??= new CatFileProcess(_runner, _repositoryPath, withContent: true)
+                    : _check ??= new CatFileProcess(_runner, _repositoryPath, withContent: false);
+
+                using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeoutSource.CancelAfter(timeout);
+                try
+                {
+                    return await request(process, timeoutSource.Token);
+                }
+                catch (Exception) when (!cancellationToken.IsCancellationRequested)
+                {
+                    // The position in the process output is unknown after any failure.
+                    await DiscardAsync(withContent);
+
+                    if (timeoutSource.IsCancellationRequested)
+                    {
+                        throw new GitTimeoutException($"git cat-file did not answer within {timeout.TotalSeconds:0.#} s and was stopped.");
+                    }
+
+                    if (reused && attempt == 1)
+                    {
+                        continue;
+                    }
+
+                    throw;
+                }
+                catch (OperationCanceledException)
+                {
+                    await DiscardAsync(withContent);
+                    throw;
+                }
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async ValueTask DiscardAsync(bool withContent)
+    {
+        var discarded = withContent ? _content : _check;
+        if (withContent)
+        {
+            _content = null;
+        }
+        else
+        {
+            _check = null;
+        }
+
+        if (discarded is not null)
+        {
+            await discarded.DisposeAsync();
+        }
+    }
+
+    private static void ValidateName(string objectName)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(objectName);
+        if (objectName.AsSpan().IndexOfAny('\n', '\r') >= 0)
+        {
+            // cat-file reads one name per line; a line break would smuggle in a second request.
+            throw new ArgumentException("An object name cannot contain line breaks.", nameof(objectName));
+        }
+    }
+
+    private sealed record Read(GitObjectInfo Info, byte[]? Content);
+}

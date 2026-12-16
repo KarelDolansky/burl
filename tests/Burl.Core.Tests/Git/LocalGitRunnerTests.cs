@@ -240,7 +240,7 @@ public sealed class LocalGitRunnerTests : IDisposable
         await Should.ThrowAsync<InvalidDataException>(() => Runners.Create().RunStreamingAsync(request, reader, Token));
 
         stopwatch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(20));
-        GitProcessesIn(_repository.Path).ShouldBeEmpty();
+        GitProcesses.RunningIn(_repository.Path).ShouldBeEmpty();
     }
 
     [Fact]
@@ -286,42 +286,6 @@ public sealed class LocalGitRunnerTests : IDisposable
             runner.RunAsync(new GitRequest(_repository.Path, "version"), Token));
 
         exception.Message.ShouldContain("no-such-git");
-    }
-
-    /// <summary>git processes still running with <paramref name="directory"/> as working directory (Linux: from /proc).</summary>
-    private static List<int> GitProcessesIn(string directory)
-    {
-        if (!OperatingSystem.IsLinux())
-        {
-            // Elsewhere the repository's deletion in Dispose fails while a git process still uses the directory.
-            return [];
-        }
-
-        var running = new List<int>();
-        foreach (var process in Process.GetProcessesByName("git"))
-        {
-            using (process)
-            {
-                try
-                {
-                    var cwd = new DirectoryInfo($"/proc/{process.Id}/cwd").ResolveLinkTarget(returnFinalTarget: true)?.FullName;
-                    if (string.Equals(cwd, directory, StringComparison.Ordinal))
-                    {
-                        running.Add(process.Id);
-                    }
-                }
-                catch (IOException)
-                {
-                    // The process exited meanwhile.
-                }
-                catch (UnauthorizedAccessException)
-                {
-                    // Another user's process.
-                }
-            }
-        }
-
-        return running;
     }
 
     /// <summary>Moves every tracked file's modification time into the past, so the index's cached stat data no longer matches.</summary>
