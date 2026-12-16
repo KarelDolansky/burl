@@ -5,11 +5,8 @@ using Burl.Testing;
 
 namespace Burl.Core.Tests.Git;
 
-[CollectionDefinition(nameof(SerialProcessEnvironment), DisableParallelization = true)]
-public sealed class SerialProcessEnvironment;
-
 /// <summary>Changes variables of the test process itself, so it runs alone.</summary>
-[Collection(nameof(SerialProcessEnvironment))]
+[Collection(nameof(RunsAlone))]
 public sealed class LocalGitRunnerEnvironmentTests : IDisposable
 {
     private readonly TestRepository _repository = TestRepository.Create();

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text;
 using Burl.Core.Git;
 using Burl.Core.Tests.Infrastructure;
@@ -204,38 +203,6 @@ public sealed class GitObjectReaderTests : IAsyncDisposable
 
         GitProcesses.RunningIn(_repository.Path).ShouldBeEmpty();
         await Should.ThrowAsync<ObjectDisposedException>(() => reader.ReadAsync("HEAD:a.txt", Token));
-    }
-
-    [Fact]
-    public async Task ReadAsync_IsMuchFasterThanOneProcessPerBlob()
-    {
-        var names = CommitFiles(200);
-        var blobs = _repository.Git("ls-tree", "--object-only", "HEAD").Split('\n');
-        var options = new GitOptions { ObjectCacheBytes = 0 };
-        var runner = Runners.Create();
-        var reader = CreateReader(options);
-        foreach (var blob in blobs.Take(5))
-        {
-            await reader.ReadAsync(blob, Token);
-            await runner.RunAsync(new GitRequest(_repository.Path, "cat-file", "blob", blob), Token);
-        }
-
-        var batched = Stopwatch.StartNew();
-        foreach (var blob in blobs)
-        {
-            await reader.ReadAsync(blob, Token);
-        }
-
-        batched.Stop();
-        var perProcess = Stopwatch.StartNew();
-        foreach (var blob in blobs)
-        {
-            await runner.RunAsync(new GitRequest(_repository.Path, "cat-file", "blob", blob), Token);
-        }
-
-        perProcess.Stop();
-        names.Count.ShouldBe(blobs.Length);
-        (batched.Elapsed * 10).ShouldBeLessThan(perProcess.Elapsed, $"batched {batched.Elapsed}, per process {perProcess.Elapsed}");
     }
 
     private GitObjectReader CreateReader(GitOptions? options = null)

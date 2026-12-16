@@ -244,6 +244,46 @@ public sealed class LocalGitRunnerTests : IDisposable
     }
 
     [Fact]
+    public async Task RunInteractiveAsync_ExchangesRequestsAndAnswers()
+    {
+        _repository.WriteFile("a.txt", "content\n");
+        _repository.Commit("Initial");
+        var blob = _repository.Git("rev-parse", "HEAD:a.txt");
+        var answers = new List<string>();
+
+        var result = await Runners.Create().RunInteractiveAsync(
+            new GitRequest(_repository.Path, "cat-file", "--batch-check"),
+            async (input, output, ct) =>
+            {
+                using var reader = new StreamReader(output, leaveOpen: true);
+                foreach (var name in new[] { "HEAD:a.txt", "HEAD:none" })
+                {
+                    await input.WriteAsync(Encoding.UTF8.GetBytes(name + "\n"), ct);
+                    await input.FlushAsync(ct);
+                    answers.Add((await reader.ReadLineAsync(ct))!);
+                }
+            },
+            Token);
+
+        result.ExitCode.ShouldBe(0);
+        answers.ShouldBe([$"{blob} blob 8", "HEAD:none missing"]);
+    }
+
+    [Fact]
+    public async Task RunInteractiveAsync_RefusesDisallowedCommandsAndPresetInput()
+    {
+        var runner = Runners.Create();
+
+        await Should.ThrowAsync<GitCommandNotAllowedException>(() =>
+            runner.RunInteractiveAsync(new GitRequest(_repository.Path, "fast-import"), (_, _, _) => Task.CompletedTask, Token));
+        await Should.ThrowAsync<ArgumentException>(() =>
+            runner.RunInteractiveAsync(
+                new GitRequest(_repository.Path, "cat-file", "--batch") { StandardInput = new MemoryStream() },
+                (_, _, _) => Task.CompletedTask,
+                Token));
+    }
+
+    [Fact]
     public async Task RunAsync_TimeoutStopsAHangingCommand()
     {
         var request = new GitRequest(_repository.Path, "cat-file", "--batch")
