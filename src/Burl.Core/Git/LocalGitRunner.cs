@@ -47,7 +47,7 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
         return result with { StandardOutput = output.GetBuffer().AsMemory(0, (int)output.Length) };
     }
 
-    public async Task<GitResult> RunStreamingAsync(
+    public Task<GitResult> RunStreamingAsync(
         GitRequest request,
         Func<Stream, CancellationToken, Task> readOutput,
         CancellationToken cancellationToken)
@@ -55,6 +55,36 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(readOutput);
 
+        return RunCoreAsync(
+            request,
+            (process, token) =>
+            [
+                () => WriteStandardInputAsync(process, request.StandardInput, token),
+                () => readOutput(process.StandardOutput.BaseStream, token),
+            ],
+            cancellationToken);
+    }
+
+    public Task<GitResult> RunInteractiveAsync(
+        GitRequest request,
+        Func<Stream, Stream, CancellationToken, Task> session,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(session);
+        if (request.StandardInput is not null)
+        {
+            throw new ArgumentException("An interactive session writes standard input itself.", nameof(request));
+        }
+
+        return RunCoreAsync(request, (process, token) => [() => RunSessionAsync(process, session, token)], cancellationToken);
+    }
+
+    private async Task<GitResult> RunCoreAsync(
+        GitRequest request,
+        Func<Process, CancellationToken, IReadOnlyList<Func<Task>>> io,
+        CancellationToken cancellationToken)
+    {
         ReadOnlyCommandPolicy.Validate(request);
 
         var timeout = request.Timeout ?? options.Value.DefaultTimeout;
@@ -87,10 +117,7 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
         var stderr = process.StandardError.ReadToEndAsync(stop.Token);
         try
         {
-            await Task.WhenAll(
-                Supervise(() => WriteStandardInputAsync(process, request.StandardInput, stop.Token)),
-                Supervise(() => readOutput(process.StandardOutput.BaseStream, stop.Token)),
-                Supervise(() => stderr));
+            await Task.WhenAll([.. io(process, stop.Token).Select(Supervise), Supervise(() => stderr)]);
             await process.WaitForExitAsync(stop.Token);
         }
         catch (Exception) when (stop.IsCancellationRequested)
@@ -191,6 +218,27 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
             throw new GitUnavailableException(
                 $"Cannot start git ('{options.Value.ExecutablePath}') for {request}: {ex.Message}. Install git 2.30 or newer and make sure it is on PATH.",
                 ex);
+        }
+    }
+
+    private static async Task RunSessionAsync(Process process, Func<Stream, Stream, CancellationToken, Task> session, CancellationToken cancellationToken)
+    {
+        var stdin = process.StandardInput.BaseStream;
+        try
+        {
+            await session(stdin, process.StandardOutput.BaseStream, cancellationToken);
+        }
+        finally
+        {
+            try
+            {
+                // End of input lets git finish normally.
+                await stdin.DisposeAsync();
+            }
+            catch (IOException)
+            {
+                // git has already closed its input.
+            }
         }
     }
 

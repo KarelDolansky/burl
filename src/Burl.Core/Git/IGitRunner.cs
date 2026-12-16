@@ -20,4 +20,17 @@ public interface IGitRunner
         GitRequest request,
         Func<Stream, CancellationToken, Task> readOutput,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Runs a long-lived git process whose standard input and output belong to <paramref name="session"/>: it writes
+    /// requests (and flushes them) and reads the answers. Input is closed when the session ends, which lets git exit.
+    /// Errors as in <see cref="RunAsync"/>.
+    /// </summary>
+    /// <param name="request">The command; it must not set <see cref="GitRequest.StandardInput"/>.</param>
+    /// <param name="session">Talks to git through its input and output streams.</param>
+    /// <param name="cancellationToken">Stops git and the session.</param>
+    Task<GitResult> RunInteractiveAsync(
+        GitRequest request,
+        Func<Stream, Stream, CancellationToken, Task> session,
+        CancellationToken cancellationToken);
 }

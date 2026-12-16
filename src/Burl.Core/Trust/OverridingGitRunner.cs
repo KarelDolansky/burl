@@ -16,6 +16,12 @@ public sealed class OverridingGitRunner(IGitRunner inner, IReadOnlyList<KeyValue
         CancellationToken cancellationToken) =>
         inner.RunStreamingAsync(Apply(request), readOutput, cancellationToken);
 
+    public Task<GitResult> RunInteractiveAsync(
+        GitRequest request,
+        Func<Stream, Stream, CancellationToken, Task> session,
+        CancellationToken cancellationToken) =>
+        inner.RunInteractiveAsync(Apply(request), session, cancellationToken);
+
     private GitRequest Apply(GitRequest request) =>
         overrides.Count == 0 ? request : request with { ConfigOverrides = [.. overrides, .. request.ConfigOverrides] };
 }
