@@ -1,0 +1,105 @@
+namespace Burl.Core.Git;
+
+/// <summary>Base of all failures of a git invocation. The message names the command; the UI shows it with stderr.</summary>
+public class GitException : Exception
+{
+    public GitException()
+    {
+    }
+
+    public GitException(string message)
+        : base(message)
+    {
+    }
+
+    public GitException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}
+
+/// <summary>The command is not on the read-only allowlist. Thrown before any process starts.</summary>
+public sealed class GitCommandNotAllowedException : GitException
+{
+    public GitCommandNotAllowedException()
+    {
+    }
+
+    public GitCommandNotAllowedException(string message)
+        : base(message)
+    {
+    }
+
+    public GitCommandNotAllowedException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}
+
+/// <summary>git exited with an exit code the request does not accept.</summary>
+public sealed class GitCommandFailedException : GitException
+{
+    public GitCommandFailedException()
+    {
+    }
+
+    public GitCommandFailedException(string message)
+        : base(message)
+    {
+    }
+
+    public GitCommandFailedException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+
+    public GitCommandFailedException(string command, int exitCode, string standardError)
+        : base($"{command} failed with exit code {exitCode}: {standardError.Trim()}")
+    {
+        Command = command;
+        ExitCode = exitCode;
+        StandardError = standardError;
+    }
+
+    public string Command { get; } = string.Empty;
+
+    public int ExitCode { get; }
+
+    public string StandardError { get; } = string.Empty;
+}
+
+/// <summary>git did not finish within the request's time limit; the process was killed.</summary>
+public sealed class GitTimeoutException : GitException
+{
+    public GitTimeoutException()
+    {
+    }
+
+    public GitTimeoutException(string message)
+        : base(message)
+    {
+    }
+
+    public GitTimeoutException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}
+
+/// <summary>git is missing or too old.</summary>
+public sealed class GitUnavailableException : GitException
+{
+    public GitUnavailableException()
+    {
+    }
+
+    public GitUnavailableException(string message)
+        : base(message)
+    {
+    }
+
+    public GitUnavailableException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}

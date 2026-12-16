@@ -1,0 +1,44 @@
+namespace Burl.Core.Git;
+
+/// <summary>One git invocation. <see cref="Arguments"/> start with the subcommand; global options are added by the runner.</summary>
+public sealed record GitRequest
+{
+    public GitRequest(string workingDirectory, params IReadOnlyList<string> arguments)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(workingDirectory);
+        ArgumentNullException.ThrowIfNull(arguments);
+        if (arguments.Count == 0)
+        {
+            throw new ArgumentException("A git request needs a subcommand.", nameof(arguments));
+        }
+
+        WorkingDirectory = workingDirectory;
+        Arguments = arguments;
+    }
+
+    public string WorkingDirectory { get; }
+
+    public IReadOnlyList<string> Arguments { get; }
+
+    /// <summary><c>-c key=value</c> pairs placed before the subcommand (for example the untrusted-repository overrides).</summary>
+    public IReadOnlyList<KeyValuePair<string, string>> ConfigOverrides { get; init; } = [];
+
+    /// <summary>Data written to standard input; the stream is read to its end, then stdin is closed.</summary>
+    public Stream? StandardInput { get; init; }
+
+    /// <summary>Exit codes that are not errors. Some commands report "nothing found" with 1 (check-ignore, config --get).</summary>
+    public IReadOnlySet<int> SuccessExitCodes { get; init; } = DefaultSuccessExitCodes;
+
+    /// <summary>Overrides <see cref="GitOptions.DefaultTimeout"/>.</summary>
+    public TimeSpan? Timeout { get; init; }
+
+    public static IReadOnlySet<int> DefaultSuccessExitCodes { get; } = new HashSet<int> { 0 };
+
+    public string Subcommand => Arguments[0];
+
+    /// <summary>The command line as shown to the user in error messages.</summary>
+    public override string ToString() => "git " + string.Join(' ', Arguments.Select(Quote));
+
+    private static string Quote(string argument) =>
+        argument.Length > 0 && !argument.Any(c => char.IsWhiteSpace(c) || c is '"' or '\'') ? argument : $"\"{argument.Replace("\"", "\\\"", StringComparison.Ordinal)}\"";
+}
