@@ -1,0 +1,161 @@
+using System.Globalization;
+using System.Text;
+using Burl.Core.Git;
+using Burl.Core.Tests.Infrastructure;
+using Burl.Core.Trust;
+using Burl.Testing;
+using Microsoft.Extensions.Options;
+
+namespace Burl.Core.Tests.Trust;
+
+/// <summary>
+/// Security test (never weaken): a repository whose own config defines commands must not run them while untrusted.
+/// </summary>
+public sealed class UntrustedRepositoryTests : IDisposable
+{
+    private readonly TestRepository _repository = TestRepository.Create();
+    private readonly MarkerCommand _marker = new();
+    private readonly DirectoryInfo _settings = Directory.CreateTempSubdirectory("burl-settings-");
+    private readonly JsonRepositoryTrustStore _store;
+
+    public UntrustedRepositoryTests()
+    {
+        _store = new JsonRepositoryTrustStore(Options.Create(new TrustStoreOptions { FilePath = Path.Combine(_settings.FullName, "trust.json") }));
+        BuildHostileRepository();
+    }
+
+    public void Dispose()
+    {
+        _store.Dispose();
+        _settings.Delete(recursive: true);
+        _marker.Dispose();
+        _repository.Dispose();
+    }
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task AssessAsync_ListsTheRepositoryCommands()
+    {
+        var assessment = await CreateTrust().AssessAsync(_repository.Path, Token);
+
+        assessment.IsRestricted.ShouldBeTrue();
+        assessment.CommandSettings.Select(s => s.Key).ShouldBe(
+            ["core.fsmonitor", "filter.hostile.clean", "diff.hostile.textconv", "diff.hostile.command", "gpg.program"],
+            ignoreOrder: true);
+        assessment.Overrides.ShouldNotBeEmpty();
+    }
+
+    [Fact]
+    public async Task ReadOperations_NeverRunRepositoryCommandsWhileUntrusted()
+    {
+        var trust = CreateTrust();
+        var assessment = await trust.AssessAsync(_repository.Path, Token);
+
+        await RunReadOperationsAsync(trust.CreateRunner(assessment));
+
+        _marker.Log.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ReadOperations_RunRepositoryCommandsOnceTrusted()
+    {
+        // Control: the same operations do run the commands, so the test above is meaningful.
+        await _store.TrustAsync(_repository.Path, Token);
+        var trust = CreateTrust();
+        var assessment = await trust.AssessAsync(_repository.Path, Token);
+
+        await RunReadOperationsAsync(trust.CreateRunner(assessment));
+
+        assessment.IsRestricted.ShouldBeFalse();
+        assessment.Overrides.ShouldBeEmpty();
+        var runs = _marker.Log.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        runs.ShouldContain(run => run.EndsWith("marker.sh ", StringComparison.Ordinal), "clean filter (no arguments)");
+        runs.ShouldContain(run => run.Contains("marker.sh 2 ", StringComparison.Ordinal), "fsmonitor hook (protocol version 2)");
+        runs.ShouldContain(run => run.Contains("--verify", StringComparison.Ordinal), "gpg.program verifying the signature");
+    }
+
+    [Fact]
+    public async Task AssessAsync_RepositoryWithoutCommandsIsNotRestricted()
+    {
+        using var plain = TestRepository.Create();
+        plain.WriteFile("a.txt", "a\n");
+        plain.Commit("Initial");
+
+        var assessment = await CreateTrust().AssessAsync(plain.Path, Token);
+
+        assessment.IsRestricted.ShouldBeFalse();
+        assessment.CommandSettings.ShouldBeEmpty();
+        assessment.Overrides.ShouldBeEmpty();
+    }
+
+    private RepositoryTrust CreateTrust() => new(Runners.Create(), _store);
+
+    /// <summary>The operations of opening a repository and viewing status, files, history, signatures and blame.</summary>
+    private async Task RunReadOperationsAsync(IGitRunner runner)
+    {
+        string[][] commands =
+        [
+            ["status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all"],
+            ["diff", "-U0"],
+            ["diff", "-U0", "--cached"],
+            ["diff", "-U0", "HEAD~1", "HEAD"],
+            ["diff", "--numstat", "-z", "HEAD"],
+            ["log", "-p", "--format=%H"],
+            ["log", "--format=%H %G?"],
+            ["show", "HEAD:data.txt"],
+            ["show", ":data.txt"],
+            ["blame", "--porcelain", "data.txt"],
+            ["blame", "--porcelain", "HEAD", "--", "data.txt"],
+        ];
+
+        foreach (var command in commands)
+        {
+            await runner.RunAsync(new GitRequest(_repository.Path, command), Token);
+        }
+
+        var cache = new GitObjectCache(Options.Create(new GitOptions()));
+        await using var reader = new GitObjectReader(runner, _repository.Path, cache, Options.Create(new GitOptions()));
+        await reader.ReadAsync("HEAD:data.txt", Token);
+    }
+
+    private void BuildHostileRepository()
+    {
+        _repository.WriteFile(".gitattributes", "*.txt filter=hostile diff=hostile\n").WriteFile("data.txt", "one\n");
+        _repository.Commit("Initial");
+        _repository.WriteFile("data.txt", "two\n");
+        _repository.Commit("Second");
+        AddSignedCommit();
+
+        _repository.Git("config", "core.fsmonitor", _marker.ShellCommand);
+        _repository.Git("config", "filter.hostile.clean", _marker.ShellCommand);
+        _repository.Git("config", "filter.hostile.required", "true");
+        _repository.Git("config", "diff.hostile.textconv", _marker.ShellCommand);
+        _repository.Git("config", "diff.hostile.command", _marker.ShellCommand);
+        _repository.Git("config", "gpg.program", _marker.ScriptPath);
+
+        // Working-tree changes and stale stat data make status and diff hash files, which runs the clean filter.
+        _repository.WriteFile("data.txt", "three\n").WriteFile("new.txt", "new\n");
+        File.SetLastWriteTimeUtc(_repository.FullPath(".gitattributes"), DateTime.UtcNow.AddHours(-1));
+    }
+
+    /// <summary>A commit with a (fake) signature: showing its signature status runs gpg.program.</summary>
+    private void AddSignedCommit()
+    {
+        var tree = _repository.Git("rev-parse", "HEAD^{tree}");
+        var parent = _repository.Git("rev-parse", "HEAD");
+        var identity = string.Create(CultureInfo.InvariantCulture, $"{GitCli.AuthorName} <{GitCli.AuthorEmail}> 1705309200 +0000");
+        var commit = new StringBuilder()
+            .Append("tree ").Append(tree).Append('\n')
+            .Append("parent ").Append(parent).Append('\n')
+            .Append("author ").Append(identity).Append('\n')
+            .Append("committer ").Append(identity).Append('\n')
+            .Append("gpgsig -----BEGIN PGP SIGNATURE-----\n \n iQEzBAABCAAdFiEE\n -----END PGP SIGNATURE-----\n")
+            .Append("\nSigned commit\n")
+            .ToString();
+        _repository.WriteFile("commit.txt", commit);
+        var id = _repository.Git("hash-object", "-t", "commit", "-w", "commit.txt");
+        _repository.DeleteFile("commit.txt");
+        _repository.Git("update-ref", "HEAD", id);
+    }
+}
