@@ -2,6 +2,8 @@
 
   <PropertyGroup>
     <RootNamespace>Burl.Core</RootNamespace>
+    <!-- Source-generated P/Invoke (LibraryImport) for the Windows process snapshot. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
