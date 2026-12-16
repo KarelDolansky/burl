@@ -1,0 +1,76 @@
+/*
+ * Design tokens of the Workbench look (docs/design.md). Colours are light-dark() pairs: the OS decides by default,
+ * and data-theme="light" | "dark" on <html> overrides it. Components use these variables, never literal colours.
+ */
+:root {
+  color-scheme: light dark;
+
+  --font-ui: 'Inter Variable', 'Segoe UI', system-ui, sans-serif;
+  --font-code: ui-monospace, 'Cascadia Code', 'Fira Code', 'DejaVu Sans Mono', monospace;
+  --fs-ui: 12.5px;
+  --fs-code: 12.5px;
+  --fs-small: 11px;
+
+  --nav-w: 44px;
+  --list-w: 300px;
+  --row-h: 22px;
+  --pane-head-h: 28px;
+  --code-lh: 19px;
+  --gutter-w: 56px;
+  --pad: 6px;
+  --radius: 3px;
+  --border-w: 1px;
+
+  /* Surfaces and text */
+  --bg: light-dark(#ffffff, #1b1d21);
+  --panel: light-dark(#f6f7f9, #25282d);
+  --panel-2: light-dark(#f0f1f4, #212328);
+  --border: light-dark(#dcdfe4, #363a41);
+  --text: light-dark(#1d2127, #d3d6dc);
+  --muted: light-dark(#686d78, #8b9099);
+  --accent: light-dark(#2f6fde, #3d8bfd);
+  --accent-text: light-dark(#ffffff, #ffffff);
+  --select: light-dark(#d3e0fa, #2a4170);
+  --hover: light-dark(#eaecf0, #2d3036);
+  --focus: light-dark(#2f6fde, #6aa6ff);
+  --titlebar: light-dark(#e9ebef, #25282d);
+
+  /* Diff: added, deleted, modified (background and stronger ribbon/marker) */
+  --add-bg: light-dark(#e1f2e3, #233a2a);
+  --add-strong: light-dark(#b1dbb5, #39683f);
+  --del-bg: light-dark(#fae4e4, #42262a);
+  --del-strong: light-dark(#efb6b6, #7b3a40);
+  --mod-bg: light-dark(#e1eafa, #23324a);
+  --mod-strong: light-dark(#b5caf1, #375a8c);
+
+  /* Commit graph lanes, by lane index modulo 8 */
+  --lane-0: light-dark(#2f6fde, #3d8bfd);
+  --lane-1: light-dark(#c98212, #e3a33f);
+  --lane-2: light-dark(#3a9443, #5cb46a);
+  --lane-3: light-dark(#9f50c0, #c27ad6);
+  --lane-4: light-dark(#cc3f48, #e2686f);
+  --lane-5: light-dark(#1d8f9c, #4fb8c4);
+  --lane-6: light-dark(#96713a, #c7a26b);
+  --lane-7: light-dark(#6b7380, #98a1ae);
+
+  /* Syntax highlighting (also the Monaco theme) */
+  --syn-keyword: light-dark(#a03d84, #d68fbf);
+  --syn-string: light-dark(#3b7a2a, #8fc27a);
+  --syn-comment: light-dark(#858a93, #747b86);
+  --syn-number: light-dark(#a5640c, #e1b45e);
+  --syn-type: light-dark(#1d7c86, #6cc4cb);
+  --syn-function: light-dark(#2b5fbf, #8fb7ff);
+  --syn-tag: light-dark(#b23a43, #e2868c);
+
+  /* Blame age scale: newest to oldest */
+  --age-new: light-dark(#2f6fde, #3d8bfd);
+  --age-old: light-dark(#f6f7f9, #25282d);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
