@@ -29,7 +29,7 @@ public sealed record GitRequest
     /// <summary>Exit codes that are not errors. Some commands report "nothing found" with 1 (check-ignore, config --get).</summary>
     public IReadOnlySet<int> SuccessExitCodes { get; init; } = DefaultSuccessExitCodes;
 
-    /// <summary>Overrides <see cref="GitOptions.DefaultTimeout"/>.</summary>
+    /// <summary>Overrides <see cref="GitOptions.DefaultTimeout"/>; <see cref="System.Threading.Timeout.InfiniteTimeSpan"/> for long-lived processes.</summary>
     public TimeSpan? Timeout { get; init; }
 
     public static IReadOnlySet<int> DefaultSuccessExitCodes { get; } = new HashSet<int> { 0 };

@@ -1,0 +1,228 @@
+using System.Text;
+using Burl.Core.Git;
+using Burl.Core.Tests.Infrastructure;
+using Burl.Testing;
+using Microsoft.Extensions.Options;
+using NSubstitute;
+
+namespace Burl.Core.Tests.Git;
+
+public sealed class GitObjectReaderTests : IAsyncDisposable
+{
+    private readonly TestRepository _repository = TestRepository.Create();
+    private readonly ObservedGitRunner _runner = new(Runners.Create());
+    private readonly List<GitObjectReader> _readers = [];
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (var reader in _readers)
+        {
+            await reader.DisposeAsync();
+        }
+
+        _runner.Dispose();
+        _repository.Dispose();
+    }
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task ReadAsync_ReturnsContentAndInfo()
+    {
+        _repository.WriteFile("dir/file name ž.txt", "hello\n");
+        _repository.Commit("Initial");
+
+        var result = await CreateReader().ReadAsync("HEAD:dir/file name ž.txt", Token);
+
+        result.ShouldNotBeNull();
+        Encoding.UTF8.GetString(result.Content.Span).ShouldBe("hello\n");
+        result.Info.ShouldBe(new GitObjectInfo(_repository.Git("rev-parse", "HEAD:dir/file name ž.txt"), "blob", 6));
+    }
+
+    [Fact]
+    public async Task ReadAsync_ReturnsBinaryContentExactly()
+    {
+        var content = new byte[1024 * 1024 + 7];
+        new Random(7).NextBytes(content);
+        _repository.WriteFile("data.bin", content);
+        _repository.Commit("Binary");
+
+        var result = await CreateReader().ReadAsync("HEAD:data.bin", Token);
+
+        result.ShouldNotBeNull().Content.ToArray().ShouldBe(content);
+    }
+
+    [Fact]
+    public async Task ReadAsync_MissingObjectReturnsNullAndKeepsWorking()
+    {
+        _repository.WriteFile("a.txt", "a\n");
+        _repository.Commit("Initial");
+        var reader = CreateReader();
+
+        (await reader.ReadAsync("HEAD:missing.txt", Token)).ShouldBeNull();
+        (await reader.ReadAsync("HEAD:a.txt", Token)).ShouldNotBeNull();
+        _runner.StreamingRequests.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task GetInfoAsync_ReturnsTypeAndSize()
+    {
+        _repository.WriteFile("dir/a.txt", "12345\n");
+        var commit = _repository.Commit("Initial");
+        var reader = CreateReader();
+
+        (await reader.GetInfoAsync("HEAD:dir/a.txt", Token)).ShouldBe(new GitObjectInfo(_repository.Git("rev-parse", "HEAD:dir/a.txt"), "blob", 6));
+        (await reader.GetInfoAsync("HEAD:dir", Token)).ShouldNotBeNull().Type.ShouldBe("tree");
+        (await reader.GetInfoAsync("HEAD", Token)).ShouldNotBeNull().ObjectId.ShouldBe(commit);
+        (await reader.GetInfoAsync("HEAD:none", Token)).ShouldBeNull();
+        _runner.StreamingRequests.ShouldHaveSingleItem().Arguments.ShouldBe(["cat-file", "--batch-check"]);
+    }
+
+    [Fact]
+    public async Task ReadAsync_UsesOneProcessForManyObjects()
+    {
+        var names = CommitFiles(50);
+        var reader = CreateReader();
+
+        foreach (var name in names)
+        {
+            Encoding.UTF8.GetString((await reader.ReadAsync("HEAD:" + name, Token)).ShouldNotBeNull().Content.Span).ShouldBe(name);
+        }
+
+        _runner.StreamingRequests.ShouldHaveSingleItem().Arguments.ShouldBe(["cat-file", "--batch"]);
+    }
+
+    [Fact]
+    public async Task ReadAsync_SerialisesConcurrentRequests()
+    {
+        var names = CommitFiles(40);
+        var reader = CreateReader();
+
+        var results = await Task.WhenAll(names.Select(async name =>
+            (name, content: (await reader.ReadAsync("HEAD:" + name, Token)).ShouldNotBeNull().Content.ToArray())));
+
+        results.ShouldAllBe(r => Encoding.UTF8.GetString(r.content) == r.name);
+    }
+
+    [Fact]
+    public async Task ReadAsync_ServesCachedBlobsWithoutGit()
+    {
+        _repository.WriteFile("a.txt", "cached\n");
+        _repository.Commit("Initial");
+        var blob = _repository.Git("rev-parse", "HEAD:a.txt");
+        var cache = new GitObjectCache(Options.Create(new GitOptions()));
+        await using (var first = new GitObjectReader(_runner, _repository.Path, cache, Options.Create(new GitOptions())))
+        {
+            await first.ReadAsync(blob, Token);
+        }
+
+        var noGit = Substitute.For<IGitRunner>();
+        await using var second = new GitObjectReader(noGit, _repository.Path, cache, Options.Create(new GitOptions()));
+
+        Encoding.UTF8.GetString((await second.ReadAsync(blob, Token)).ShouldNotBeNull().Content.Span).ShouldBe("cached\n");
+        (await second.GetInfoAsync(blob, Token)).ShouldBe(new GitObjectInfo(blob, "blob", 7));
+        noGit.ReceivedCalls().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ReadAsync_RestartsAProcessThatWasKilled()
+    {
+        _repository.WriteFile("a.txt", "a\n").WriteFile("b.txt", "b\n");
+        _repository.Commit("Initial");
+        var reader = CreateReader();
+        await reader.ReadAsync("HEAD:a.txt", Token);
+
+        await _runner.StopAllAsync();
+        var result = await reader.ReadAsync("HEAD:b.txt", Token);
+
+        Encoding.UTF8.GetString(result.ShouldNotBeNull().Content.Span).ShouldBe("b\n");
+        _runner.StreamingRequests.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task ReadAsync_CancelledRequestDoesNotBreakTheReader()
+    {
+        _repository.WriteFile("a.txt", "a\n");
+        _repository.Commit("Initial");
+        var reader = CreateReader();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => reader.ReadAsync("HEAD:a.txt", new CancellationToken(canceled: true)));
+        (await reader.ReadAsync("HEAD:a.txt", Token)).ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task ReadAsync_RefusesObjectsOverTheLimitAndKeepsWorking()
+    {
+        _repository.WriteFile("large.txt", new string('x', 2000)).WriteFile("small.txt", "s\n");
+        _repository.Commit("Initial");
+        var reader = CreateReader(new GitOptions { MaxObjectBytes = 1000 });
+
+        var exception = await Should.ThrowAsync<GitObjectTooLargeException>(() => reader.ReadAsync("HEAD:large.txt", Token));
+        var small = await reader.ReadAsync("HEAD:small.txt", Token);
+
+        exception.Info.ShouldNotBeNull().Size.ShouldBe(2000);
+        small.ShouldNotBeNull();
+        _runner.StreamingRequests.Count.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData("HEAD:a.txt\nHEAD:b.txt")]
+    [InlineData("HEAD:a.txt\r")]
+    [InlineData("")]
+    public async Task ReadAsync_RejectsNamesThatWouldBreakTheProtocol(string name) =>
+        await Should.ThrowAsync<ArgumentException>(() => CreateReader().ReadAsync(name, Token));
+
+    [Fact]
+    public async Task ReadAsync_OutsideARepositoryReportsGitsError()
+    {
+        var plain = Directory.CreateTempSubdirectory("burl-plain-");
+        try
+        {
+            await using var reader = new GitObjectReader(_runner, plain.FullName, new GitObjectCache(Options.Create(new GitOptions())), Options.Create(new GitOptions()));
+
+            var exception = await Should.ThrowAsync<GitCommandFailedException>(() => reader.ReadAsync("HEAD:a.txt", Token));
+
+            exception.StandardError.ShouldContain("not a git repository");
+        }
+        finally
+        {
+            plain.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task DisposeAsync_EndsTheGitProcesses()
+    {
+        _repository.WriteFile("a.txt", "a\n");
+        _repository.Commit("Initial");
+        var reader = new GitObjectReader(_runner, _repository.Path, new GitObjectCache(Options.Create(new GitOptions())), Options.Create(new GitOptions()));
+        await reader.ReadAsync("HEAD:a.txt", Token);
+        await reader.GetInfoAsync("HEAD:a.txt", Token);
+
+        await reader.DisposeAsync();
+
+        GitProcesses.RunningIn(_repository.Path).ShouldBeEmpty();
+        await Should.ThrowAsync<ObjectDisposedException>(() => reader.ReadAsync("HEAD:a.txt", Token));
+    }
+
+    private GitObjectReader CreateReader(GitOptions? options = null)
+    {
+        var resolved = Options.Create(options ?? new GitOptions());
+        var reader = new GitObjectReader(_runner, _repository.Path, new GitObjectCache(resolved), resolved);
+        _readers.Add(reader);
+        return reader;
+    }
+
+    /// <summary>Commits files whose content is their own name.</summary>
+    private List<string> CommitFiles(int count)
+    {
+        var names = Enumerable.Range(0, count).Select(i => $"file-{i:000}.txt").ToList();
+        foreach (var name in names)
+        {
+            _repository.WriteFile(name, name);
+        }
+
+        _repository.Commit("Files");
+        return names;
+    }
+}

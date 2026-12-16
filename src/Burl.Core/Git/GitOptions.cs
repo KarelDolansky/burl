@@ -13,4 +13,12 @@ public sealed class GitOptions
     /// <summary>Time limit of one invocation unless the request sets its own.</summary>
     [Range(typeof(TimeSpan), "00:00:01", "01:00:00")]
     public TimeSpan DefaultTimeout { get; set; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>Memory for blob contents shared by all open repositories (LRU, keyed by object id).</summary>
+    [Range(0, long.MaxValue)]
+    public long ObjectCacheBytes { get; set; } = 64L * 1024 * 1024;
+
+    /// <summary>Largest object read into memory; bigger objects are reported, not read.</summary>
+    [Range(1, int.MaxValue)]
+    public int MaxObjectBytes { get; set; } = 256 * 1024 * 1024;
 }
