@@ -152,21 +152,19 @@ public sealed class StatusParserTests : IDisposable
     [Fact]
     public async Task Parse_TypeChange()
     {
-        // A symlink recorded in the index only, so the scenario works where the file system has no symlinks.
+        // A gitlink in the index and a regular file in the working tree: a type change on every file system
+        // (an index-only symlink is not one where git checks symlinks out as plain files).
         _repository.WriteFile("other.txt", "x\n");
-        _repository.Commit("Initial");
-        _repository.WriteFile("link-target", "other.txt");
-        var target = _repository.Git("hash-object", "-w", "link-target");
-        _repository.DeleteFile("link-target");
-        _repository.Git("update-index", "--add", "--cacheinfo", $"120000,{target},link");
-        _repository.Git("commit", "--quiet", "--message", "Add link");
-        _repository.WriteFile("link", "now a regular file\n");
+        var commit = _repository.Commit("Initial");
+        _repository.Git("update-index", "--add", "--cacheinfo", $"160000,{commit},module");
+        _repository.Git("commit", "--quiet", "--message", "Add gitlink");
+        _repository.WriteFile("module", "now a regular file\n");
 
         var entry = (await StatusAsync()).Entries.ShouldHaveSingleItem();
 
-        entry.Path.ShouldBe("link");
+        entry.Path.ShouldBe("module");
         ShouldHave(entry, FileChange.Unmodified, FileChange.TypeChanged);
-        entry.IndexMode.ShouldBe("120000");
+        entry.IndexMode.ShouldBe("160000");
         entry.WorktreeMode.ShouldBe("100644");
     }
 
