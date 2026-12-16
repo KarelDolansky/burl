@@ -66,7 +66,7 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
         Start(process, request);
 
         // Killing git closes its pipes, which ends every pending read and write.
-        using var killOnStop = stop.Token.UnsafeRegister(static state => Kill((Process)state!), process);
+        using var killOnStop = stop.Token.UnsafeRegister(static state => ProcessTree.Kill((Process)state!, entireTree: true), process);
 
         // The first I/O failure stops git, so the other pipes cannot block while nobody reads them.
         ExceptionDispatchInfo? failure = null;
@@ -96,8 +96,7 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
         catch (Exception) when (stop.IsCancellationRequested)
         {
             // Return only after git has exited: its working directory and files stay in use until then (Windows).
-            Kill(process);
-            await process.WaitForExitAsync(CancellationToken.None);
+            await ProcessTree.KillAsync(process);
             failure?.Throw();
             if (timeoutSource.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
             {
@@ -110,8 +109,7 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
         }
         catch
         {
-            Kill(process);
-            await process.WaitForExitAsync(CancellationToken.None);
+            await ProcessTree.KillAsync(process);
             throw;
         }
 
@@ -211,21 +209,6 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
         catch (IOException)
         {
             // git closed its input (it exited, for example on an error); the exit code and stderr report why.
-        }
-    }
-
-    private static void Kill(Process process)
-    {
-        try
-        {
-            if (!process.HasExited)
-            {
-                process.Kill(entireProcessTree: true);
-            }
-        }
-        catch (InvalidOperationException)
-        {
-            // The process exited between the check and the kill.
         }
     }
 

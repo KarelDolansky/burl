@@ -278,6 +278,25 @@ public sealed class LocalGitRunnerTests : IDisposable
     }
 
     [Fact]
+    public async Task RunAsync_StoppedCommandReleasesTheWorkingDirectory()
+    {
+        // Deleting the directory fails on Windows while any git process (also a launcher's child) still uses it.
+        for (var round = 0; round < 10; round++)
+        {
+            var repository = TestRepository.Create();
+            var request = new GitRequest(repository.Path, "cat-file", "--batch")
+            {
+                StandardInput = new EndlessStream(),
+                Timeout = TimeSpan.FromMilliseconds(200),
+            };
+
+            await Should.ThrowAsync<GitTimeoutException>(() => Runners.Create().RunAsync(request, Token));
+
+            Should.NotThrow(repository.Dispose);
+        }
+    }
+
+    [Fact]
     public async Task RunAsync_MissingExecutableThrowsGitUnavailable()
     {
         var runner = Runners.Create(new GitOptions { ExecutablePath = Path.Combine(_repository.Path, "no-such-git") });
