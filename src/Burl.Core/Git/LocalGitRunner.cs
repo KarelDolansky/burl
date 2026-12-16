@@ -16,10 +16,13 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
     /// <summary>
     /// Placed before every subcommand. <c>diff.autoRefreshIndex=false</c>: porcelain <c>git diff</c> rewrites the index
     /// after finding stat-only changes and ignores <c>--no-optional-locks</c> while doing so; its output is the same without it.
+    /// <c>--literal-pathspecs</c>: paths come from the UI and name files, so <c>*</c>, <c>?</c>, <c>[</c> and <c>:(magic)</c> are
+    /// characters of the name.
     /// </summary>
     internal static readonly IReadOnlyList<string> GlobalArguments =
     [
         "--no-optional-locks",
+        "--literal-pathspecs",
         "-c", "core.quotepath=false",
         "-c", "color.ui=never",
         "-c", "core.pager=cat",
@@ -38,6 +41,14 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
         "GIT_COMMON_DIR",
         "GIT_NAMESPACE",
         "GIT_EXTERNAL_DIFF",
+    ];
+
+    /// <summary>Pathspec modes that would change or conflict with <c>--literal-pathspecs</c>.</summary>
+    private static readonly string[] PathspecVariables =
+    [
+        "GIT_GLOB_PATHSPECS",
+        "GIT_NOGLOB_PATHSPECS",
+        "GIT_ICASE_PATHSPECS",
     ];
 
     public async Task<GitResult> RunAsync(GitRequest request, CancellationToken cancellationToken)
@@ -192,7 +203,7 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
             info.ArgumentList.Add(argument);
         }
 
-        foreach (var variable in RepositoryLocationVariables)
+        foreach (var variable in RepositoryLocationVariables.Concat(PathspecVariables))
         {
             info.Environment.Remove(variable);
         }

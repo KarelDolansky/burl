@@ -1,0 +1,79 @@
+using Burl.Core.Git;
+using Burl.Core.Parsing;
+using Burl.Core.Repositories;
+using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Burl.Host.Hosting;
+
+/// <summary>
+/// Turns domain failures into problem details the UI can show: git errors carry the command and its stderr,
+/// dubious ownership carries the <c>safe.directory</c> command for the user to run.
+/// </summary>
+internal sealed partial class GitExceptionHandler(IProblemDetailsService problemDetails, ILogger<GitExceptionHandler> logger) : IExceptionHandler
+{
+    public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
+    {
+        var problem = exception switch
+        {
+            InvalidRepositoryPathException => Problem(StatusCodes.Status400BadRequest, "invalid-path", "Path not allowed", exception.Message),
+            RepositoryNotFoundException => Problem(StatusCodes.Status404NotFound, "repository-not-open", "Repository not open", exception.Message),
+            NotARepositoryException => Problem(StatusCodes.Status404NotFound, "not-a-repository", "Not a git repository", exception.Message),
+            UnsupportedRepositoryException => Problem(StatusCodes.Status422UnprocessableEntity, "unsupported-repository", "Repository not supported", exception.Message),
+            DubiousOwnershipException dubious => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "dubious-ownership", "Repository owned by another user", dubious.Message),
+                ("repositoryPath", dubious.RepositoryPath),
+                ("safeDirectoryCommand", dubious.SafeDirectoryCommand)),
+            GitCommandFailedException failed => WithExtensions(
+                Problem(StatusCodes.Status500InternalServerError, "git-command-failed", "git command failed", failed.Message),
+                ("command", failed.Command),
+                ("exitCode", failed.ExitCode),
+                ("standardError", failed.StandardError)),
+            GitTimeoutException => Problem(StatusCodes.Status504GatewayTimeout, "git-timeout", "git did not finish in time", exception.Message),
+            GitUnavailableException => Problem(StatusCodes.Status503ServiceUnavailable, "git-unavailable", "git is not available", exception.Message),
+            GitObjectTooLargeException => Problem(StatusCodes.Status413PayloadTooLarge, "object-too-large", "Object too large", exception.Message),
+            GitOutputException => Problem(StatusCodes.Status500InternalServerError, "git-output", "Unexpected git output", exception.Message),
+            ArgumentException => Problem(StatusCodes.Status400BadRequest, "invalid-argument", "Invalid request", exception.Message),
+            _ => null,
+        };
+
+        if (problem is null)
+        {
+            return false;
+        }
+
+        if (problem.Status >= StatusCodes.Status500InternalServerError)
+        {
+            LogGitFailure(logger, exception);
+        }
+
+        httpContext.Response.StatusCode = problem.Status!.Value;
+        return await problemDetails.TryWriteAsync(new ProblemDetailsContext
+        {
+            HttpContext = httpContext,
+            ProblemDetails = problem,
+            Exception = exception,
+        });
+    }
+
+    private static ProblemDetails Problem(int status, string type, string title, string detail) => new()
+    {
+        Status = status,
+        Type = "https://burl.local/problems/" + type,
+        Title = title,
+        Detail = detail,
+    };
+
+    private static ProblemDetails WithExtensions(ProblemDetails problem, params (string Key, object Value)[] extensions)
+    {
+        foreach (var (key, value) in extensions)
+        {
+            problem.Extensions[key] = value;
+        }
+
+        return problem;
+    }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "git failure")]
+    private static partial void LogGitFailure(ILogger logger, Exception exception);
+}

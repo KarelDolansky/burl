@@ -1,0 +1,145 @@
+using Burl.Core.Content;
+using Burl.Core.Diff;
+using Burl.Core.Models;
+using Burl.Core.Repositories;
+using Burl.Core.Trust;
+using Microsoft.AspNetCore.Http.HttpResults;
+
+namespace Burl.Host.Features.Repositories;
+
+internal static class RepositoryEndpoints
+{
+    public static IEndpointRouteBuilder MapRepositoryEndpoints(this IEndpointRouteBuilder app)
+    {
+        var repos = app.MapGroup("/api/repos").WithTags("Repositories");
+
+        repos.MapPost("/open", OpenAsync).WithName("OpenRepository");
+
+        var repo = repos.MapGroup("/{repoId}");
+
+        repo.MapGet("/summary", (string repoId, RepositoryRegistry registry, CancellationToken cancellationToken) =>
+                StatusService.GetSummaryAsync(registry.Get(repoId), cancellationToken))
+            .WithName("GetRepositorySummary");
+
+        repo.MapGet("/status", (string repoId, RepositoryRegistry registry, CancellationToken cancellationToken) =>
+                StatusService.GetStatusAsync(registry.Get(repoId), cancellationToken))
+            .WithName("GetRepositoryStatus");
+
+        repo.MapGet("/untracked", (string repoId, string dir, RepositoryRegistry registry, CancellationToken cancellationToken) =>
+                FileListService.ListUntrackedAsync(registry.Get(repoId), dir, cancellationToken))
+            .WithName("GetUntrackedFiles")
+            .WithDescription("Untracked, not ignored files below a collapsed untracked directory, recursively.");
+
+        repo.MapGet("/files", (string repoId, RepositoryRegistry registry, CancellationToken cancellationToken) =>
+                FileListService.ListTrackedAsync(registry.Get(repoId), cancellationToken))
+            .WithName("GetTrackedFiles")
+            .WithDescription("All tracked paths, streamed while git lists them.");
+
+        repo.MapGet("/file", ReadFileAsync).WithName("GetFileContent");
+
+        repo.MapGet("/diff/hunks", GetHunksAsync).WithName("GetDiffHunks");
+
+        repo.MapGet("/trust", (string repoId, RepositoryRegistry registry) => TrustInfo.From(registry.Get(repoId).Trust))
+            .WithName("GetRepositoryTrust");
+        repo.MapPut("/trust", TrustAsync).WithName("TrustRepository");
+        repo.MapDelete("/trust", RevokeTrustAsync).WithName("RevokeRepositoryTrust");
+
+        repo.MapDelete("/", async (string repoId, RepositoryRegistry registry) =>
+            {
+                await registry.CloseAsync(repoId);
+                return TypedResults.NoContent();
+            })
+            .WithName("CloseRepository");
+
+        return app;
+    }
+
+    private static async Task<Ok<RepositoryInfo>> OpenAsync(OpenRepositoryRequest request, RepositoryRegistry registry, CancellationToken cancellationToken)
+    {
+        var opened = await registry.OpenAsync(request.Path, cancellationToken);
+        return TypedResults.Ok(RepositoryInfo.From(opened.Id, opened.Context));
+    }
+
+    /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
+    /// <param name="rev"><c>worktree</c>, <c>index</c> or a revision.</param>
+    /// <param name="path">Repository-relative path with forward slashes.</param>
+    /// <param name="full">Load a file above the inline size limit.</param>
+    /// <param name="encoding">Decode with this encoding (web name) instead of detecting it.</param>
+    /// <param name="registry">Open repositories.</param>
+    /// <param name="reader">Reads file versions.</param>
+    /// <param name="cancellationToken">Request aborted.</param>
+    private static Task<FileContent> ReadFileAsync(
+        string repoId,
+        string rev,
+        string path,
+        bool? full,
+        string? encoding,
+        RepositoryRegistry registry,
+        FileContentReader reader,
+        CancellationToken cancellationToken) =>
+        reader.ReadAsync(registry.Get(repoId), FileSide.Parse(rev), path, full ?? false, encoding, cancellationToken);
+
+    /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
+    /// <param name="from">Old side: <c>worktree</c>, <c>index</c> or a revision.</param>
+    /// <param name="to">New side: <c>worktree</c>, <c>index</c> or a revision.</param>
+    /// <param name="path">Path on the new side.</param>
+    /// <param name="oldPath">Path on the old side of a rename.</param>
+    /// <param name="whitespace">Which whitespace changes to ignore.</param>
+    /// <param name="registry">Open repositories.</param>
+    /// <param name="cancellationToken">Request aborted.</param>
+    private static Task<FileHunks> GetHunksAsync(
+        string repoId,
+        string from,
+        string to,
+        string path,
+        string? oldPath,
+        WhitespaceMode? whitespace,
+        RepositoryRegistry registry,
+        CancellationToken cancellationToken) =>
+        DiffService.GetHunksAsync(
+            registry.Get(repoId),
+            FileSide.Parse(from),
+            FileSide.Parse(to),
+            path,
+            oldPath,
+            whitespace ?? WhitespaceMode.None,
+            cancellationToken);
+
+    private static async Task<TrustInfo> TrustAsync(string repoId, RepositoryRegistry registry, IRepositoryTrustStore store, CancellationToken cancellationToken)
+    {
+        await store.TrustAsync(registry.Get(repoId).CommandDirectory, cancellationToken);
+        return TrustInfo.From((await registry.ReopenAsync(repoId, cancellationToken)).Trust);
+    }
+
+    private static async Task<TrustInfo> RevokeTrustAsync(string repoId, RepositoryRegistry registry, IRepositoryTrustStore store, CancellationToken cancellationToken)
+    {
+        await store.RevokeAsync(registry.Get(repoId).CommandDirectory, cancellationToken);
+        return TrustInfo.From((await registry.ReopenAsync(repoId, cancellationToken)).Trust);
+    }
+}
+
+/// <param name="Path">A directory or file inside the repository.</param>
+public sealed record OpenRepositoryRequest(string Path);
+
+/// <summary>An open repository.</summary>
+/// <param name="Id">Id for all other repository endpoints.</param>
+/// <param name="WorkingTree">Top-level directory of the working tree; <see langword="null"/> for a bare repository.</param>
+/// <param name="GitDirectory">Absolute git directory.</param>
+/// <param name="IsBare">The repository has no working tree.</param>
+/// <param name="IsPartialClone">Objects may be missing locally; they are shown as not downloaded.</param>
+/// <param name="Trust">Whether commands from the repository's config run.</param>
+public sealed record RepositoryInfo(string Id, string? WorkingTree, string GitDirectory, bool IsBare, bool IsPartialClone, TrustInfo Trust)
+{
+    internal static RepositoryInfo From(string id, RepositoryContext context) =>
+        new(id, context.WorkingTree, context.GitDirectory, context.IsBare, context.IsPartialClone, TrustInfo.From(context.Trust));
+}
+
+/// <summary>Commands the repository's own config defines, and whether the user trusted it.</summary>
+/// <param name="IsTrusted">The user trusted the repository; its commands run.</param>
+/// <param name="IsRestricted">Commands are defined and neutralised (restricted mode).</param>
+/// <param name="CommandSettings">The command-bearing settings from the repository's config.</param>
+public sealed record TrustInfo(bool IsTrusted, bool IsRestricted, IReadOnlyList<CommandSetting> CommandSettings)
+{
+    internal static TrustInfo From(TrustAssessment assessment) =>
+        new(assessment.IsTrusted, assessment.IsRestricted, assessment.CommandSettings);
+}

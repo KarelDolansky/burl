@@ -1,5 +1,6 @@
 using Burl.Core.Git;
 using Burl.Core.Parsing;
+using Burl.Core.Repositories;
 
 namespace Burl.Core.Trust;
 
@@ -21,13 +22,15 @@ public sealed class RepositoryTrust(IGitRunner runner, IRepositoryTrustStore sto
 {
     /// <param name="repositoryPath">Top-level directory of the working tree (or the git directory of a bare repository).</param>
     /// <param name="cancellationToken">Cancels the check.</param>
-    public async Task<TrustAssessment> AssessAsync(string repositoryPath, CancellationToken cancellationToken)
+    public async Task<TrustAssessment> AssessAsync(string repositoryPath, CancellationToken cancellationToken) =>
+        await AssessAsync(repositoryPath, await RepositoryConfig.ReadAsync(runner, repositoryPath, cancellationToken), cancellationToken);
+
+    /// <param name="repositoryPath">Top-level directory of the working tree (or the git directory of a bare repository).</param>
+    /// <param name="config">The repository's config from <see cref="RepositoryConfig.ReadAsync"/>.</param>
+    /// <param name="cancellationToken">Cancels the check.</param>
+    public async Task<TrustAssessment> AssessAsync(string repositoryPath, IReadOnlyList<ConfigEntry> config, CancellationToken cancellationToken)
     {
-        // Reading config runs nothing the repository defines.
-        var result = await runner.RunAsync(
-            new GitRequest(repositoryPath, "config", "--list", "--show-scope", "--show-origin", "-z"),
-            cancellationToken);
-        var settings = RepositoryCommandSettings.Detect(ConfigListParser.Parse(result.StandardOutput.Span));
+        var settings = RepositoryCommandSettings.Detect(config);
         if (settings.Count == 0)
         {
             return new TrustAssessment(settings, IsTrusted: false, Overrides: []);

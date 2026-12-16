@@ -38,10 +38,12 @@ internal sealed class TestBurlHost : IAsyncDisposable
         var app = BurlApplication.Build(new LaunchOptions(Browser: true, Port: null, SmokeTest: false), builder =>
         {
             builder.WebHost.UseTestServer();
-            builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>(configuration ?? new Dictionary<string, string?>())
+            var settings = new Dictionary<string, string?>(configuration ?? new Dictionary<string, string?>())
             {
                 [AppPaths.StateDirectoryKey] = stateDirectory,
-            });
+            };
+            settings.TryAdd(AppPaths.ConfigDirectoryKey, Path.Combine(stateDirectory, "config"));
+            builder.Configuration.AddInMemoryCollection(settings);
             builder.Services.AddSingleton<ILocalEndpoint>(new FakeLocalEndpoint(Port));
         });
 
