@@ -70,11 +70,11 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
 
         // The first I/O failure stops git, so the other pipes cannot block while nobody reads them.
         ExceptionDispatchInfo? failure = null;
-        async Task Supervise(Task io)
+        async Task Supervise(Func<Task> io)
         {
             try
             {
-                await io;
+                await io();
             }
             catch (Exception ex) when (!stop.IsCancellationRequested)
             {
@@ -88,9 +88,9 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
         try
         {
             await Task.WhenAll(
-                Supervise(WriteStandardInputAsync(process, request.StandardInput, stop.Token)),
-                Supervise(readOutput(process.StandardOutput.BaseStream, stop.Token)),
-                Supervise(stderr));
+                Supervise(() => WriteStandardInputAsync(process, request.StandardInput, stop.Token)),
+                Supervise(() => readOutput(process.StandardOutput.BaseStream, stop.Token)),
+                Supervise(() => stderr));
             await process.WaitForExitAsync(stop.Token);
         }
         catch (Exception) when (stop.IsCancellationRequested)
@@ -106,6 +106,12 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
             }
 
             cancellationToken.ThrowIfCancellationRequested();
+            throw;
+        }
+        catch
+        {
+            Kill(process);
+            await process.WaitForExitAsync(CancellationToken.None);
             throw;
         }
 

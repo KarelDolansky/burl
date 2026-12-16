@@ -219,21 +219,28 @@ public sealed class LocalGitRunnerTests : IDisposable
         total.ShouldBe(content.Length);
     }
 
-    [Fact]
-    public async Task RunStreamingAsync_ReaderFailureStopsGitAndSurfaces()
+    public static TheoryData<bool> ReaderFailsSynchronously => [true, false];
+
+    [Theory]
+    [MemberData(nameof(ReaderFailsSynchronously))]
+    public async Task RunStreamingAsync_ReaderFailureStopsGitAndSurfaces(bool synchronously)
     {
-        var content = new byte[4 * 1024 * 1024];
-        _repository.WriteFile("large.bin", content);
+        _repository.WriteFile("large.bin", new byte[4 * 1024 * 1024]);
         _repository.Commit("Large");
         var request = new GitRequest(_repository.Path, "cat-file", "blob", "HEAD:large.bin") { Timeout = TimeSpan.FromMinutes(1) };
+        Func<Stream, CancellationToken, Task> reader = synchronously
+            ? (_, _) => throw new InvalidDataException("reader failed")
+            : async (stdout, ct) =>
+            {
+                await stdout.ReadExactlyAsync(new byte[16], ct);
+                throw new InvalidDataException("reader failed");
+            };
         var stopwatch = Stopwatch.StartNew();
 
-        await Should.ThrowAsync<InvalidDataException>(() => Runners.Create().RunStreamingAsync(
-            request,
-            (_, _) => throw new InvalidDataException("reader failed"),
-            Token));
+        await Should.ThrowAsync<InvalidDataException>(() => Runners.Create().RunStreamingAsync(request, reader, Token));
 
         stopwatch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(20));
+        GitProcessesIn(_repository.Path).ShouldBeEmpty();
     }
 
     [Fact]
@@ -279,6 +286,42 @@ public sealed class LocalGitRunnerTests : IDisposable
             runner.RunAsync(new GitRequest(_repository.Path, "version"), Token));
 
         exception.Message.ShouldContain("no-such-git");
+    }
+
+    /// <summary>git processes still running with <paramref name="directory"/> as working directory (Linux: from /proc).</summary>
+    private static List<int> GitProcessesIn(string directory)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            // Elsewhere the repository's deletion in Dispose fails while a git process still uses the directory.
+            return [];
+        }
+
+        var running = new List<int>();
+        foreach (var process in Process.GetProcessesByName("git"))
+        {
+            using (process)
+            {
+                try
+                {
+                    var cwd = new DirectoryInfo($"/proc/{process.Id}/cwd").ResolveLinkTarget(returnFinalTarget: true)?.FullName;
+                    if (string.Equals(cwd, directory, StringComparison.Ordinal))
+                    {
+                        running.Add(process.Id);
+                    }
+                }
+                catch (IOException)
+                {
+                    // The process exited meanwhile.
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    // Another user's process.
+                }
+            }
+        }
+
+        return running;
     }
 
     /// <summary>Moves every tracked file's modification time into the past, so the index's cached stat data no longer matches.</summary>
