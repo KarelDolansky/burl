@@ -1,0 +1,44 @@
+/* Line and intra-line colours of the diff viewer (docs/design.md, Diff). */
+.burl-line-added {
+  background: var(--add-bg);
+}
+
+.burl-line-deleted {
+  background: var(--del-bg);
+}
+
+.burl-line-modified {
+  background: var(--mod-bg);
+}
+
+.burl-inline-modified {
+  background: var(--mod-strong);
+  border-radius: 2px;
+}
+
+.burl-inline-added {
+  background: var(--add-strong);
+  border-radius: 2px;
+}
+
+.burl-inline-deleted {
+  background: var(--del-strong);
+  border-radius: 2px;
+}
+
+.burl-collapsed-bar {
+  display: flex;
+  align-items: center;
+  padding-left: 8px;
+  background: var(--panel-2);
+  border-block: 1px solid var(--border);
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: var(--fs-small);
+  box-sizing: border-box;
+}
+
+.burl-collapsed-bar.is-hovered {
+  color: var(--text);
+  background: var(--hover);
+}

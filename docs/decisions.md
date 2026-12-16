@@ -121,9 +121,38 @@ build machine.
 - **Lint.** `react-hooks/incompatible-library` is off: it reports components that React Compiler would skip
   (TanStack Virtual), and Burl does not use the compiler.
 
+## Diff viewer
+
+- **Own view on two Monaco editors**, not Monaco's diff editor: the hunks come from git (`GET …/hunks`, the same
+  diff algorithm and whitespace options as the command line), and Monaco only shows text. Untracked files and files
+  of a repository without commits get one synthesised "added" hunk instead of a git call.
+- **Monaco import set.** `monaco-editor/editor`, the basic language tokenizers and only the editor features a
+  viewer needs (find, folding, clipboard, selection, word and line operations, bracket matching). No language
+  services, suggestions, hovers or code actions, so only the plain editor worker is bundled.
+- **Loading.** The editors are loaded lazily with `React.lazy`, so the start page and the change list do not wait
+  for Monaco. Monaco is its own chunk (`monaco-*.js`, about 3.2 MB minified, read from the local disk); the build's
+  chunk-size limit is set just above it, so a regression in any other chunk is still reported.
+- **Security override.** monaco-editor 0.58.0 pins a vulnerable `dompurify` 3.4.17; `pnpm-workspace.yaml` overrides
+  it to the patched 3.5 line (same major). The override is removed when Monaco ships a fixed version.
+- **Collapsed unchanged lines** are folding ranges from a provider registered for the viewer's own model scheme,
+  folded with `editor.fold`. An "N unchanged lines" view zone under each fold expands the region in both editors.
+  Monaco's text layer covers view zones, so the bar reacts to the editor's mouse events, not DOM listeners.
+- **Synchronised scrolling** maps a line on one side to the other with a piecewise-linear function over the hunk
+  ranges (binary search, O(log n) per scroll event). Ribbons between the editors are SVG paths drawn for the visible
+  range only.
+- **Intra-line highlighting** (words, characters, whole lines or none) is computed in the browser with `diff`
+  (jsdiff) for changed line pairs.
+- **Navigation.** F7 / Shift+F7 move between changes; at the last change the first press shows a hint and the second
+  press opens the next file, as in the change list order.
+- **Preferences** (layout, highlighting, whitespace mode, collapsing and context lines, synchronised scrolling,
+  wrapping, syntax highlighting) are saved in `settings.json`. Missing values in an older file fall back to the
+  defaults; the API validates them (`AddValidation`, data annotations).
+
 ## End-to-end tests
 
 Playwright drives the release build in browser mode. The hidden `--print-start-url` option serves without opening
 a browser and prints the start URL with the session token, which the test opens. Each test builds the fixture
 repository (`scripts/make-fixture-repo.sh`) and points `Burl__Paths__ConfigDirectory` and
-`Burl__Paths__StateDirectory` at a temp directory, so it never touches the user's settings.
+`Burl__Paths__StateDirectory` at a temp directory, so it never touches the user's settings. After a test the
+fixture closes the open repositories through the API (ending their git processes), terminates Burl and waits for
+its exit before deleting the temp directory: Windows keeps a directory in use while any process holds a handle in it.

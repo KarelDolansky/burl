@@ -12,7 +12,8 @@ internal static class SettingsEndpoints
 
         group.MapPut("/preferences", async (Preferences preferences, SettingsStore store, CancellationToken cancellationToken) =>
                 (await store.SetPreferencesAsync(preferences, cancellationToken)).Preferences)
-            .WithName("SetPreferences");
+            .WithName("SetPreferences")
+            .WithDescription("Replaces the UI preferences; 400 when a value is out of range.");
 
         group.MapDelete("/recent", async (string path, SettingsStore store, CancellationToken cancellationToken) =>
                 SettingsResponse.From(await store.RemoveRecentAsync(path, cancellationToken)))

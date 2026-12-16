@@ -2,8 +2,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, NavLink, useMatch, useNavigate } from 'react-router';
 import { queryKeys } from '../api/queryKeys';
 import { closeRepository, listRepositories, type RepositoryInfo } from '../api/repositories';
-import { fetchSettings, savePreferences, type ThemePreference } from '../api/settings';
+import type { ThemePreference } from '../api/settings';
 import { nextTheme } from '../app/theme';
+import { usePreferences } from '../app/usePreferences';
 import { repositoryName } from '../app/paths';
 import { AppIcon, CloseIcon, MonitorIcon, MoonIcon, PlusIcon, SunIcon } from '../ui/icons';
 
@@ -14,13 +15,8 @@ const themeLabels: Record<ThemePreference, string> = {
 };
 
 function ThemeButton() {
-  const queryClient = useQueryClient();
-  const settings = useQuery({ queryKey: queryKeys.settings, queryFn: fetchSettings });
-  const save = useMutation({
-    mutationFn: savePreferences,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.settings }),
-  });
-  const theme = settings.data?.preferences.theme ?? 'System';
+  const { preferences, update } = usePreferences();
+  const theme = preferences?.theme ?? 'System';
   const label = themeLabels[theme];
 
   return (
@@ -29,11 +25,9 @@ function ThemeButton() {
       className="flex size-7 items-center justify-center rounded-ui text-muted hover:bg-hover hover:text-text"
       title={`${label} (click to change)`}
       aria-label={label}
-      disabled={settings.data === undefined || save.isPending}
+      disabled={preferences === undefined}
       onClick={() => {
-        if (settings.data !== undefined) {
-          save.mutate({ ...settings.data.preferences, theme: nextTheme(theme) });
-        }
+        update({ theme: nextTheme(theme) });
       }}
     >
       {theme === 'System' ? <MonitorIcon /> : theme === 'Light' ? <SunIcon /> : <MoonIcon />}

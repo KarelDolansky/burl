@@ -53,6 +53,10 @@ export function createMonacoTheme(
       'diffEditor.insertedTextBackground': color('add-strong'),
       'diffEditor.removedLineBackground': color('del-bg'),
       'diffEditor.removedTextBackground': color('del-strong'),
+      'editorOverviewRuler.addedForeground': color('add-strong'),
+      'editorOverviewRuler.deletedForeground': color('del-strong'),
+      'editorOverviewRuler.modifiedForeground': color('mod-strong'),
+      'editorOverviewRuler.border': color('border'),
     },
   };
 }
