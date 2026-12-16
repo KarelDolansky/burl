@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using System.Threading.Channels;
 using Burl.Core.Parsing;
 
 namespace Burl.Core.Git;
@@ -12,24 +11,21 @@ namespace Burl.Core.Git;
 /// </summary>
 internal sealed class CatFileProcess : IAsyncDisposable
 {
-    private readonly Channel<ReadOnlyMemory<byte>> _input = Channel.CreateUnbounded<ReadOnlyMemory<byte>>(
-        new UnboundedChannelOptions { SingleReader = true, SingleWriter = true });
-
-    private readonly TaskCompletionSource<Stream> _output = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<(Stream Input, Stream Output)> _streams = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly CancellationTokenSource _stop = new();
     private readonly Task<GitResult> _run;
+    private Stream? _input;
     private BufferedResponseReader? _reader;
 
     public CatFileProcess(IGitRunner runner, string repositoryPath, bool withContent)
     {
         var request = new GitRequest(repositoryPath, "cat-file", withContent ? "--batch" : "--batch-check")
         {
-            StandardInput = new ChannelReadStream(_input.Reader),
             Timeout = Timeout.InfiniteTimeSpan,
         };
 
-        _run = runner.RunStreamingAsync(request, HoldOutputAsync, _stop.Token);
+        _run = runner.RunInteractiveAsync(request, HoldStreamsAsync, _stop.Token);
     }
 
     /// <summary>Sends one object name and reads the header of the answer.</summary>
@@ -38,12 +34,13 @@ internal sealed class CatFileProcess : IAsyncDisposable
     public async Task<GitObjectInfo?> RequestAsync(string objectName, CancellationToken cancellationToken)
     {
         var reader = await GetReaderAsync(cancellationToken);
-        _input.Writer.TryWrite(Encoding.UTF8.GetBytes(objectName + "\n"));
         try
         {
+            await _input!.WriteAsync(Encoding.UTF8.GetBytes(objectName + "\n"), cancellationToken);
+            await _input.FlushAsync(cancellationToken);
             return ParseHeader(await reader.ReadLineAsync(cancellationToken), objectName);
         }
-        catch (EndOfStreamException ex)
+        catch (Exception ex) when (ex is EndOfStreamException or IOException)
         {
             throw await ExitReasonAsync(ex);
         }
@@ -81,8 +78,7 @@ internal sealed class CatFileProcess : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        // Closing stdin ends git normally; stopping kills it if it does not exit by itself.
-        _input.Writer.TryComplete();
+        // Ending the session closes stdin, which ends git normally; stopping kills it if it does not exit by itself.
         _closed.TrySetResult();
         try
         {
@@ -110,9 +106,8 @@ internal sealed class CatFileProcess : IAsyncDisposable
     }
 
     /// <summary>git closed its output: let it finish and return its own error (exit code and stderr) if it has one.</summary>
-    private async Task<Exception> ExitReasonAsync(EndOfStreamException endOfOutput)
+    private async Task<Exception> ExitReasonAsync(Exception endOfOutput)
     {
-        _input.Writer.TryComplete();
         _closed.TrySetResult();
         try
         {
@@ -130,9 +125,9 @@ internal sealed class CatFileProcess : IAsyncDisposable
         return new GitException("git cat-file exited unexpectedly.", endOfOutput);
     }
 
-    private async Task HoldOutputAsync(Stream stdout, CancellationToken cancellationToken)
+    private async Task HoldStreamsAsync(Stream input, Stream output, CancellationToken cancellationToken)
     {
-        _output.TrySetResult(stdout);
+        _streams.TrySetResult((input, output));
         await _closed.Task.WaitAsync(cancellationToken);
     }
 
@@ -143,14 +138,16 @@ internal sealed class CatFileProcess : IAsyncDisposable
             return _reader;
         }
 
-        var first = await Task.WhenAny(_output.Task, _run).WaitAsync(cancellationToken);
+        var first = await Task.WhenAny(_streams.Task, _run).WaitAsync(cancellationToken);
         if (first == _run)
         {
             await _run;
             throw new GitOutputException("git cat-file exited before reading any request.");
         }
 
-        return _reader = new BufferedResponseReader(await _output.Task);
+        var (input, output) = await _streams.Task;
+        _input = input;
+        return _reader = new BufferedResponseReader(output);
     }
 
     private static GitObjectInfo? ParseHeader(string header, string objectName)

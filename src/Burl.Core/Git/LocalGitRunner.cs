@@ -47,7 +47,7 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
         return result with { StandardOutput = output.GetBuffer().AsMemory(0, (int)output.Length) };
     }
 
-    public async Task<GitResult> RunStreamingAsync(
+    public Task<GitResult> RunStreamingAsync(
         GitRequest request,
         Func<Stream, CancellationToken, Task> readOutput,
         CancellationToken cancellationToken)
@@ -55,6 +55,36 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(readOutput);
 
+        return RunCoreAsync(
+            request,
+            (process, token) =>
+            [
+                () => WriteStandardInputAsync(process, request.StandardInput, token),
+                () => readOutput(process.StandardOutput.BaseStream, token),
+            ],
+            cancellationToken);
+    }
+
+    public Task<GitResult> RunInteractiveAsync(
+        GitRequest request,
+        Func<Stream, Stream, CancellationToken, Task> session,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(session);
+        if (request.StandardInput is not null)
+        {
+            throw new ArgumentException("An interactive session writes standard input itself.", nameof(request));
+        }
+
+        return RunCoreAsync(request, (process, token) => [() => RunSessionAsync(process, session, token)], cancellationToken);
+    }
+
+    private async Task<GitResult> RunCoreAsync(
+        GitRequest request,
+        Func<Process, CancellationToken, IReadOnlyList<Func<Task>>> io,
+        CancellationToken cancellationToken)
+    {
         ReadOnlyCommandPolicy.Validate(request);
 
         var timeout = request.Timeout ?? options.Value.DefaultTimeout;
@@ -66,7 +96,7 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
         Start(process, request);
 
         // Killing git closes its pipes, which ends every pending read and write.
-        using var killOnStop = stop.Token.UnsafeRegister(static state => Kill((Process)state!), process);
+        using var killOnStop = stop.Token.UnsafeRegister(static state => ProcessTree.Kill((Process)state!, entireTree: true), process);
 
         // The first I/O failure stops git, so the other pipes cannot block while nobody reads them.
         ExceptionDispatchInfo? failure = null;
@@ -87,17 +117,13 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
         var stderr = process.StandardError.ReadToEndAsync(stop.Token);
         try
         {
-            await Task.WhenAll(
-                Supervise(() => WriteStandardInputAsync(process, request.StandardInput, stop.Token)),
-                Supervise(() => readOutput(process.StandardOutput.BaseStream, stop.Token)),
-                Supervise(() => stderr));
+            await Task.WhenAll([.. io(process, stop.Token).Select(Supervise), Supervise(() => stderr)]);
             await process.WaitForExitAsync(stop.Token);
         }
         catch (Exception) when (stop.IsCancellationRequested)
         {
             // Return only after git has exited: its working directory and files stay in use until then (Windows).
-            Kill(process);
-            await process.WaitForExitAsync(CancellationToken.None);
+            await ProcessTree.KillAsync(process);
             failure?.Throw();
             if (timeoutSource.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
             {
@@ -110,8 +136,7 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
         }
         catch
         {
-            Kill(process);
-            await process.WaitForExitAsync(CancellationToken.None);
+            await ProcessTree.KillAsync(process);
             throw;
         }
 
@@ -196,6 +221,27 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
         }
     }
 
+    private static async Task RunSessionAsync(Process process, Func<Stream, Stream, CancellationToken, Task> session, CancellationToken cancellationToken)
+    {
+        var stdin = process.StandardInput.BaseStream;
+        try
+        {
+            await session(stdin, process.StandardOutput.BaseStream, cancellationToken);
+        }
+        finally
+        {
+            try
+            {
+                // End of input lets git finish normally.
+                await stdin.DisposeAsync();
+            }
+            catch (IOException)
+            {
+                // git has already closed its input.
+            }
+        }
+    }
+
     private static async Task WriteStandardInputAsync(Process process, Stream? input, CancellationToken cancellationToken)
     {
         var stdin = process.StandardInput.BaseStream;
@@ -211,21 +257,6 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
         catch (IOException)
         {
             // git closed its input (it exited, for example on an error); the exit code and stderr report why.
-        }
-    }
-
-    private static void Kill(Process process)
-    {
-        try
-        {
-            if (!process.HasExited)
-            {
-                process.Kill(entireProcessTree: true);
-            }
-        }
-        catch (InvalidOperationException)
-        {
-            // The process exited between the check and the kill.
         }
     }
 
