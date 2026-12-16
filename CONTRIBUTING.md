@@ -1,0 +1,56 @@
+# Contributing
+
+## Requirements
+
+- .NET SDK 10 (see `global.json`)
+- Node.js 26 and pnpm 10 (`corepack` or a system package)
+- git 2.30 or newer
+- Linux: WebKitGTK 4.1 (`libwebkit2gtk-4.1-0` on Debian/Ubuntu, `webkit2gtk4.1` on Fedora)
+- Windows: WebView2 runtime (preinstalled on Windows 10/11)
+- [gitleaks](https://github.com/gitleaks/gitleaks) for the pre-commit hook
+
+## Build and run
+
+```sh
+pnpm install          # also installs the git hooks (lefthook)
+pnpm build            # frontend → src/Burl.Web/dist
+dotnet build Burl.slnx
+dotnet run --project src/Burl.Host            # native window
+dotnet run --project src/Burl.Host -- --browser
+```
+
+### Development with hot reload
+
+Run the Vite dev server and the host in the `Development` environment; the window then loads the dev server,
+which proxies `/api` to the host:
+
+```sh
+pnpm dev                                                   # terminal 1
+DOTNET_ENVIRONMENT=Development dotnet run --project src/Burl.Host -- --port 5180   # terminal 2
+```
+
+The launch profiles in `src/Burl.Host/Properties/launchSettings.json` do the same from an IDE.
+
+## Test
+
+```sh
+dotnet test --solution Burl.slnx
+pnpm lint && pnpm typecheck && pnpm test
+```
+
+After changing an endpoint, regenerate the API types: `dotnet build src/Burl.Host` writes
+`src/Burl.Host/openapi/openapi.json`, then `pnpm gen:api` writes `src/Burl.Web/src/api/schema.d.ts`.
+CI fails when they are out of date.
+
+## Release builds
+
+`scripts/build.sh` (Linux) or `scripts/build.ps1` (Windows) builds the frontend and publishes self-contained
+executables for `linux-x64` and `win-x64` into `artifacts/publish/`.
+
+## Commits and pull requests
+
+- [Conventional Commits](https://www.conventionalcommits.org/): `<type>(<scope>)?: <summary>`, types
+  `feat fix refactor perf test docs build ci chore revert`, summary in lowercase imperative.
+- Pull requests are squash-merged; the PR title becomes the commit message and must follow the same format.
+- Run the tests before opening a pull request. CI runs everything on Linux and Windows.
+- Test data is fictional (for example `Alice Example <alice@example.com>`).

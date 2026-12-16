@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json.schemastore.org/launchsettings.json",
+  "profiles": {
+    "window (Vite dev server)": {
+      "commandName": "Project",
+      "commandLineArgs": "--port 5180",
+      "environmentVariables": {
+        "DOTNET_ENVIRONMENT": "Development"
+      }
+    },
+    "browser (Vite dev server)": {
+      "commandName": "Project",
+      "commandLineArgs": "--browser --port 5180",
+      "environmentVariables": {
+        "DOTNET_ENVIRONMENT": "Development"
+      }
+    }
+  }
+}

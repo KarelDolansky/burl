@@ -1,0 +1,36 @@
+name: PR title
+
+# Squash merge uses the PR title as the commit message on main, so it must be a conventional commit
+# (app stack standard): <type>(<scope>)?: <summary>.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  pull-requests: read
+
+jobs:
+  conventional:
+    name: Conventional PR title
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: amannn/action-semantic-pull-request@v6
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          types: |
+            feat
+            fix
+            refactor
+            perf
+            test
+            docs
+            build
+            ci
+            chore
+            revert
+          requireScope: false
+          # Dependabot titles ("chore(deps): bump …") already comply.
+          subjectPattern: ^(?![A-Z]).+$
+          subjectPatternError: The summary must start with a lowercase letter.

@@ -1,0 +1,69 @@
+using Burl.Host.Cli;
+using Burl.Host.Hosting;
+using Burl.Host.Security;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Burl.Host.Tests.Infrastructure;
+
+/// <summary>The real composition root on an in-memory TestServer, with a fixed fake port and a temp state directory.</summary>
+internal sealed class TestBurlHost : IAsyncDisposable
+{
+    public const int Port = 47123;
+
+    private readonly WebApplication _app;
+    private readonly string _stateDirectory;
+
+    private TestBurlHost(WebApplication app, string stateDirectory)
+    {
+        _app = app;
+        _stateDirectory = stateDirectory;
+    }
+
+    public IServiceProvider Services => _app.Services;
+
+    public string Token => Services.GetRequiredService<SessionToken>().Value;
+
+    public string CookieName => Services.GetRequiredService<SessionCookie>().Name;
+
+    public static async Task<TestBurlHost> StartAsync(IDictionary<string, string?>? configuration = null)
+    {
+        var stateDirectory = Directory.CreateTempSubdirectory("burl-host-tests-").FullName;
+        var app = BurlApplication.Build(new LaunchOptions(Browser: true, Port: null, SmokeTest: false), builder =>
+        {
+            builder.WebHost.UseTestServer();
+            builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>(configuration ?? new Dictionary<string, string?>())
+            {
+                [AppPaths.StateDirectoryKey] = stateDirectory,
+            });
+            builder.Services.AddSingleton<ILocalEndpoint>(new FakeLocalEndpoint(Port));
+        });
+
+        await app.StartAsync(TestContext.Current.CancellationToken);
+        return new TestBurlHost(app, stateDirectory);
+    }
+
+    /// <summary>A client whose requests carry the expected <c>Host</c> header and no credentials.</summary>
+    public HttpClient CreateClient()
+    {
+        var client = _app.GetTestClient();
+        client.BaseAddress = new Uri($"http://127.0.0.1:{Port}/");
+        return client;
+    }
+
+    public HttpClient CreateAuthenticatedClient()
+    {
+        var client = CreateClient();
+        client.DefaultRequestHeaders.Add(SessionAuthenticationHandler.HeaderName, Token);
+        return client;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _app.StopAsync(CancellationToken.None);
+        await _app.DisposeAsync();
+        Directory.Delete(_stateDirectory, recursive: true);
+    }
+}

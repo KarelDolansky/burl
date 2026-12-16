@@ -1,0 +1,14 @@
+packages:
+  - src/Burl.Web
+
+# Git hooks are installed by the root "prepare" script (lefthook install).
+ignoredBuiltDependencies:
+  - lefthook
+
+# Supply-chain protection: only install package versions published at least 1 day ago.
+minimumReleaseAge: 1440
+
+peerDependencyRules:
+  allowedVersions:
+    # openapi-typescript 7 declares typescript ^5 but works with TypeScript 6 (generator only, no type-level API use).
+    openapi-typescript>typescript: '6'
