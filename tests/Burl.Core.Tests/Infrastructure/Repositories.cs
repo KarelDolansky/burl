@@ -1,0 +1,20 @@
+using Burl.Core.Git;
+using Burl.Core.Repositories;
+using Burl.Core.Trust;
+using Microsoft.Extensions.Options;
+using NSubstitute;
+
+namespace Burl.Core.Tests.Infrastructure;
+
+internal static class Repositories
+{
+    public static RepositoryOpener CreateOpener(IRepositoryTrustStore? store = null)
+    {
+        var runner = Runners.Create();
+        var options = Options.Create(new GitOptions());
+        return new RepositoryOpener(runner, new RepositoryTrust(runner, store ?? Substitute.For<IRepositoryTrustStore>()), new GitObjectCache(options), options);
+    }
+
+    public static Task<RepositoryContext> OpenAsync(string path) =>
+        CreateOpener().OpenAsync(path, TestContext.Current.CancellationToken);
+}

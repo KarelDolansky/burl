@@ -1,0 +1,96 @@
+using System.Text;
+using Burl.Core.Content;
+using Burl.Core.Git;
+using Burl.Core.Repositories;
+
+namespace Burl.Core.Diff;
+
+/// <summary>Hunk ranges between two versions of a file, always computed by git (4.9).</summary>
+public static class DiffService
+{
+    private static readonly HashSet<string> Algorithms = new(StringComparer.Ordinal) { "myers", "minimal", "patience", "histogram" };
+
+    /// <param name="repository">The open repository.</param>
+    /// <param name="from">The old side.</param>
+    /// <param name="to">The new side.</param>
+    /// <param name="path">Path on the new side.</param>
+    /// <param name="oldPath">Path on the old side of a rename; <see langword="null"/> when unchanged.</param>
+    /// <param name="whitespace">Which whitespace changes to ignore.</param>
+    /// <param name="cancellationToken">Cancels git.</param>
+    /// <exception cref="ArgumentException">The two sides cannot be compared (the same side twice).</exception>
+    /// <exception cref="InvalidRepositoryPathException">A path is not allowed.</exception>
+    public static async Task<FileHunks> GetHunksAsync(
+        RepositoryContext repository,
+        FileSide from,
+        FileSide to,
+        string path,
+        string? oldPath,
+        WhitespaceMode whitespace,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        path = RepositoryPath.Validate(path);
+        oldPath = oldPath is null ? null : RepositoryPath.Validate(oldPath);
+        if (repository.IsBare && (from.Kind != FileSideKind.Revision || to.Kind != FileSideKind.Revision))
+        {
+            throw new ArgumentException("A bare repository has no working tree or index to compare.");
+        }
+
+        var algorithm = await GetAlgorithmAsync(repository, cancellationToken);
+        List<string> arguments = ["diff", "-U0", "--no-color", "--diff-algorithm=" + algorithm];
+        arguments.AddRange(WhitespaceArguments(whitespace));
+        arguments.Add(oldPath is null || oldPath == path ? "--no-renames" : "-M");
+        arguments.AddRange(SideArguments(from, to));
+        arguments.Add("--");
+        if (oldPath is not null && oldPath != path)
+        {
+            arguments.Add(oldPath);
+        }
+
+        arguments.Add(path);
+
+        var result = await repository.Runner.RunAsync(repository.Request(arguments), cancellationToken);
+        return HunkParser.Parse(result.StandardOutput.Span);
+    }
+
+    /// <summary>The user's <c>diff.algorithm</c>, histogram when unset or unknown.</summary>
+    public static async Task<string> GetAlgorithmAsync(RepositoryContext repository, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        var result = await repository.Runner.RunAsync(
+            repository.Request("config", "--get", "diff.algorithm") with { SuccessExitCodes = new HashSet<int> { 0, 1 } },
+            cancellationToken);
+        var configured = Encoding.UTF8.GetString(result.StandardOutput.Span).Trim().ToLowerInvariant();
+        return configured == "default" ? "myers" : Algorithms.Contains(configured) ? configured : "histogram";
+    }
+
+    public static IReadOnlyList<string> WhitespaceArguments(WhitespaceMode mode) => mode switch
+    {
+        WhitespaceMode.None => [],
+        WhitespaceMode.IgnoreAtLineEnd => ["--ignore-space-at-eol"],
+        WhitespaceMode.IgnoreAll => ["-w"],
+        WhitespaceMode.IgnoreAllAndBlankLines => ["-w", "--ignore-blank-lines"],
+        _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, null),
+    };
+
+    /// <summary>
+    /// git compares index→working tree, revision→index, revision→working tree and revision→revision; the other
+    /// directions are the same comparisons reversed (<c>-R</c>).
+    /// </summary>
+    public static IReadOnlyList<string> SideArguments(FileSide from, FileSide to)
+    {
+        ArgumentNullException.ThrowIfNull(from);
+        ArgumentNullException.ThrowIfNull(to);
+        return (from.Kind, to.Kind) switch
+        {
+            (FileSideKind.Index, FileSideKind.WorkingTree) => [],
+            (FileSideKind.Revision, FileSideKind.Index) => ["--cached", from.Revision!],
+            (FileSideKind.Revision, FileSideKind.WorkingTree) => [from.Revision!],
+            (FileSideKind.Revision, FileSideKind.Revision) => [from.Revision!, to.Revision!],
+            (FileSideKind.WorkingTree, FileSideKind.Index) => ["-R"],
+            (FileSideKind.Index, FileSideKind.Revision) => ["-R", "--cached", to.Revision!],
+            (FileSideKind.WorkingTree, FileSideKind.Revision) => ["-R", to.Revision!],
+            _ => throw new ArgumentException($"Cannot compare {from.Kind} with {to.Kind}."),
+        };
+    }
+}
