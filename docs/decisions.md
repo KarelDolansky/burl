@@ -56,6 +56,8 @@ build machine.
 - **Paths are literal.** `--literal-pathspecs` is a global argument and inherited `GIT_*_PATHSPECS` variables are
   removed: every path Burl passes names a file or directory, so a name with `*`, `[` or a leading `:(` is matched as
   written and never as a pattern or pathspec magic.
+- **Long paths on Windows.** `-c core.longpaths=true` is a global argument on Windows, so git reads working trees with
+  paths over 260 characters; it changes how files are accessed, not what is written.
 - **Stopping git.** Cancellation, the timeout or a failing output reader kill the process tree at once, which closes
   every pipe; the first failure is reported, not the follow-up errors of the other pipes.
 - **Tests isolate git from the machine.** An assembly fixture points `GIT_CONFIG_GLOBAL` at an empty file and sets
