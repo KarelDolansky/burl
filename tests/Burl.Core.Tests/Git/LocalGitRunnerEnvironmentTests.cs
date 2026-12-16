@@ -64,6 +64,27 @@ public sealed class LocalGitRunnerEnvironmentTests : IDisposable
         marker.WasRun.ShouldBeTrue();
     }
 
+    [Fact]
+    public async Task RunAsync_RepositoryOfAnotherUserIsReportedWithGitsCommand()
+    {
+        _repository.WriteFile("a.txt", "a\n");
+        _repository.Commit("Initial");
+        SetVariable("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1");
+
+        var failure = await Should.ThrowAsync<GitCommandFailedException>(() =>
+            Runners.Create().RunAsync(new GitRequest(_repository.Path, "status", "--porcelain=v2", "-z"), Token));
+
+        DubiousOwnershipException.TryCreate(failure, out var exception).ShouldBeTrue();
+        exception.RepositoryPath.ShouldNotBeNullOrEmpty();
+        exception.SafeDirectoryCommand.ShouldStartWith("git config --global --add safe.directory ");
+        exception.Message.ShouldContain("dubious ownership");
+        GitCli.Expect(_repository.Path, null, "config", "--list").ShouldNotContain("safe.directory");
+    }
+
+    [Fact]
+    public void TryCreate_IgnoresOtherFailures() =>
+        DubiousOwnershipException.TryCreate(new GitCommandFailedException("git status", 128, "fatal: not a git repository"), out _).ShouldBeFalse();
+
     private void SetVariable(string name, string value)
     {
         _changedVariables.Add(name);
