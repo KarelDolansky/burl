@@ -1,0 +1,14 @@
+namespace Burl.Core.Git;
+
+/// <summary>
+/// Faster or safer code paths available in the installed git. Every feature has an equally correct path for older
+/// versions, so a capability only changes speed or the way a limitation is reported.
+/// </summary>
+public sealed record GitCapabilities(GitVersion Version)
+{
+    /// <summary><c>for-each-ref --format=%(ahead-behind:&lt;ref&gt;)</c>: ahead/behind of all branches in one call (2.41).</summary>
+    public bool AheadBehindFormat => Version >= new GitVersion(2, 41, 0);
+
+    /// <summary><c>GIT_NO_LAZY_FETCH</c> is honoured: reading a missing object of a partial clone fails instead of fetching (2.44).</summary>
+    public bool NoLazyFetch => Version >= new GitVersion(2, 44, 0);
+}

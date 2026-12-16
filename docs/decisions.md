@@ -44,3 +44,17 @@ The tool starts the entry point with `--applicationName=<assembly>`; the command
 and while the tool runs (entry assembly `GetDocument.Insider`) the launcher serves without opening a window.
 RID-specific builds (`dotnet publish -r …`) skip the generation because the target runtime may not run on the
 build machine.
+
+## Running git
+
+- **Read-only by construction.** `LocalGitRunner` checks every request against `ReadOnlyCommandPolicy` before a
+  process starts, and passes `--no-optional-locks` with `GIT_OPTIONAL_LOCKS=0`.
+- **`-c diff.autoRefreshIndex=false` is a global argument.** Porcelain `git diff` rewrites `.git/index` when it finds
+  files whose stat data is stale but whose content is unchanged, and it does so even with `--no-optional-locks`.
+  With the option off, the output is the same (git drops those files from the diff) and the index is never written.
+  Tests prove for every read command that a stale index stays byte-identical, with a control showing plain git writes it.
+- **Stopping git.** Cancellation, the timeout or a failing output reader kill the process tree at once, which closes
+  every pipe; the first failure is reported, not the follow-up errors of the other pipes.
+- **Tests isolate git from the machine.** An assembly fixture points `GIT_CONFIG_GLOBAL` at an empty file and sets
+  `GIT_CONFIG_NOSYSTEM=1`, so the developer's or the CI image's config (identity, signing, `core.autocrlf`) does not
+  change results. `tests/Burl.Testing` builds repositories with plain git and a fictional identity.

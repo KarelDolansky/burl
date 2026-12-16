@@ -1,0 +1,133 @@
+using System.Collections.Frozen;
+
+namespace Burl.Core.Git;
+
+/// <summary>
+/// The v1 allowlist: only commands that read the repository. Anything else throws before a process starts.
+/// This is a safety net under every caller and is never bypassed.
+/// </summary>
+public static class ReadOnlyCommandPolicy
+{
+    private static readonly FrozenSet<string> PlainSubcommands = FrozenSet.Create(
+        StringComparer.Ordinal,
+        "status",
+        "diff",
+        "log",
+        "show",
+        "cat-file",
+        "ls-tree",
+        "ls-files",
+        "blame",
+        "check-ignore",
+        "check-attr",
+        "for-each-ref",
+        "rev-parse",
+        "rev-list",
+        "merge-base",
+        "version");
+
+    /// <summary>Subcommands allowed only with one fixed read-only action.</summary>
+    private static readonly FrozenDictionary<string, string> RestrictedSubcommands = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["stash"] = "list",
+        ["submodule"] = "status",
+        ["worktree"] = "list",
+    }.ToFrozenDictionary(StringComparer.Ordinal);
+
+    /// <summary>Options that write files or run programs, rejected in any allowed command (before <c>--</c>).</summary>
+    private static readonly string[] ForbiddenOptionPrefixes = ["--output", "--ext-diff", "--textconv", "--filters", "--exec"];
+
+    private static readonly FrozenSet<string> ConfigReadOptions = FrozenSet.Create(
+        StringComparer.Ordinal,
+        "--get",
+        "--list",
+        "--show-origin",
+        "--show-scope",
+        "--null",
+        "-z",
+        "--includes",
+        "--local",
+        "--global",
+        "--system",
+        "--worktree");
+
+    /// <summary>Subcommands whose content output must never pass through external diff drivers or textconv filters.</summary>
+    public static bool NeedsNoExternalDiff(string subcommand) => subcommand is "diff" or "show" or "log";
+
+    /// <exception cref="GitCommandNotAllowedException">The command could modify the repository or run a program.</exception>
+    public static void Validate(GitRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var arguments = request.Arguments;
+        var subcommand = arguments[0];
+
+        if (PlainSubcommands.Contains(subcommand))
+        {
+            RejectForbiddenOptions(request);
+            return;
+        }
+
+        if (RestrictedSubcommands.TryGetValue(subcommand, out var action))
+        {
+            if (arguments.Count < 2 || !string.Equals(arguments[1], action, StringComparison.Ordinal))
+            {
+                throw NotAllowed(request, $"only 'git {subcommand} {action}' is allowed");
+            }
+
+            RejectForbiddenOptions(request);
+            return;
+        }
+
+        if (subcommand == "config")
+        {
+            ValidateConfig(request);
+            return;
+        }
+
+        throw NotAllowed(request, $"'{subcommand}' is not a read-only command");
+    }
+
+    private static void ValidateConfig(GitRequest request)
+    {
+        var options = request.Arguments.Skip(1).Where(a => a.StartsWith('-')).ToList();
+        var values = request.Arguments.Skip(1).Where(a => !a.StartsWith('-')).ToList();
+
+        var unknown = options.FirstOrDefault(o => !ConfigReadOptions.Contains(o));
+        if (unknown is not null)
+        {
+            throw NotAllowed(request, $"config option '{unknown}' is not allowed");
+        }
+
+        var get = options.Contains("--get");
+        var list = options.Contains("--list");
+        if (get == list)
+        {
+            throw NotAllowed(request, "config needs exactly one of --get or --list");
+        }
+
+        if ((get && values.Count != 1) || (list && values.Count != 0))
+        {
+            throw NotAllowed(request, "config --get takes one key and config --list takes none");
+        }
+    }
+
+    private static void RejectForbiddenOptions(GitRequest request)
+    {
+        foreach (var argument in request.Arguments.Skip(1))
+        {
+            if (argument == "--")
+            {
+                return;
+            }
+
+            if (ForbiddenOptionPrefixes.Any(prefix => argument.StartsWith(prefix, StringComparison.Ordinal)))
+            {
+                throw NotAllowed(request, $"option '{argument}' is not allowed");
+            }
+        }
+    }
+
+    private static GitCommandNotAllowedException NotAllowed(GitRequest request, string reason) =>
+        new($"Refused to run {request}: {reason}. Burl only runs read-only git commands.");
+}
