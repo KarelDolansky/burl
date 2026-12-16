@@ -1,0 +1,64 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "Burl local API",
+    "version": "v1"
+  },
+  "paths": {
+    "/api/app/info": {
+      "get": {
+        "tags": [
+          "App"
+        ],
+        "operationId": "GetAppInfo",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppInfoResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app/ready": {
+      "post": {
+        "tags": [
+          "App"
+        ],
+        "operationId": "ReportFrontendReady",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AppInfoResponse": {
+        "required": [
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "description": "Semantic version of the build."
+          }
+        },
+        "description": "Basic information about the running application."
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "App"
+    }
+  ]
+}

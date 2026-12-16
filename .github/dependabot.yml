@@ -1,0 +1,68 @@
+version: 2
+updates:
+  - package-ecosystem: dotnet-sdk
+    directory: /
+    schedule:
+      interval: weekly
+    # Conventional commit titles (PR title check): "chore(deps): bump …".
+    commit-message:
+      prefix: chore
+      include: scope
+    ignore:
+      # Feature band 1xx only: distro SDK packages (Fedora dotnet-sdk-10.0) ship the 1xx band.
+      - dependency-name: '*'
+        versions: ['>= 10.0.200']
+      # Stay on the .NET 10 LTS SDK line (global.json).
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      nuget:
+        patterns: ['*']
+        update-types: ['minor', 'patch']
+    ignore:
+      # Stay on the .NET 10 LTS line for framework packages.
+      - dependency-name: 'Microsoft.AspNetCore.*'
+        update-types: ['version-update:semver-major']
+      - dependency-name: 'Microsoft.Extensions.*'
+        update-types: ['version-update:semver-major']
+      # Serilog.AspNetCore majors follow .NET majors.
+      - dependency-name: 'Serilog.AspNetCore'
+        update-types: ['version-update:semver-major']
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+      include: scope
+    # Same rule as pnpm minimumReleaseAge: only versions published at least 3 days ago.
+    cooldown:
+      default-days: 3
+    groups:
+      npm:
+        patterns: ['*']
+        update-types: ['minor', 'patch']
+    ignore:
+      # typescript-eslint supports TypeScript < 6.1.
+      - dependency-name: 'typescript'
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      actions:
+        patterns: ['*']

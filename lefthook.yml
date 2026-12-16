@@ -1,0 +1,21 @@
+# Git hooks (installed by `pnpm install` via the root "prepare" script).
+pre-commit:
+  parallel: true
+  commands:
+    gitleaks:
+      run: gitleaks git --pre-commit --staged --redact --no-banner --verbose
+    eslint:
+      glob: '*.{ts,tsx,js,mjs}'
+      run: pnpm exec eslint --max-warnings 0 --no-warn-ignored {staged_files}
+    prettier:
+      glob: '*.{ts,tsx,js,json,yml,yaml,css,html,md}'
+      exclude: ['**/packages.lock.json', 'src/Burl.Host/openapi/**']
+      run: pnpm exec prettier --check {staged_files}
+    dotnet-format:
+      glob: '*.cs'
+      run: dotnet format Burl.slnx --verify-no-changes --include {staged_files}
+
+commit-msg:
+  commands:
+    conventional:
+      run: sh scripts/check-commit-msg.sh {1}

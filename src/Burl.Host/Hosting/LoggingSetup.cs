@@ -1,0 +1,20 @@
+using System.Globalization;
+using Serilog;
+
+namespace Burl.Host.Hosting;
+
+internal static class LoggingSetup
+{
+    /// <summary>Serilog to a rolling file in the state directory; levels and extra sinks from configuration.</summary>
+    public static IServiceCollection AddFileLogging(this IServiceCollection services, IConfiguration configuration) =>
+        services.AddSerilog((provider, logger) => logger
+            .ReadFrom.Configuration(configuration)
+            .Enrich.FromLogContext()
+            .WriteTo.File(
+                Path.Combine(provider.GetRequiredService<AppPaths>().LogDirectory, "burl-.log"),
+                rollingInterval: RollingInterval.Day,
+                retainedFileCountLimit: 14,
+                fileSizeLimitBytes: 10 * 1024 * 1024,
+                rollOnFileSizeLimit: true,
+                formatProvider: CultureInfo.InvariantCulture));
+}

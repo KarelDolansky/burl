@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>burl</AssemblyName>
+    <RootNamespace>Burl.Host</RootNamespace>
+    <Product>Burl</Product>
+    <MinVerTagPrefix>v</MinVerTagPrefix>
+    <RuntimeIdentifiers>win-x64;linux-x64</RuntimeIdentifiers>
+    <!-- No ICU dependency on Linux; all text handling is ordinal or uses explicit encodings. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <WebDistDir>$(MSBuildThisFileDirectory)../Burl.Web/dist/</WebDistDir>
+    <GenerateEmbeddedFilesManifest Condition="Exists('$(WebDistDir)index.html')">true</GenerateEmbeddedFilesManifest>
+    <!-- The document is written by the portable build; RID-specific (publish) builds cannot run on the build machine. -->
+    <OpenApiGenerateDocuments>true</OpenApiGenerateDocuments>
+    <OpenApiGenerateDocuments Condition="'$(RuntimeIdentifier)' != ''">false</OpenApiGenerateDocuments>
+    <OpenApiDocumentsDirectory>$(MSBuildThisFileDirectory)openapi</OpenApiDocumentsDirectory>
+    <OpenApiGenerateDocumentsOptions>--file-name openapi</OpenApiGenerateDocumentsOptions>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Burl.Host.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Microsoft.Extensions.ApiDescription.Server">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.Extensions.FileProviders.Embedded" />
+    <PackageReference Include="MinVer">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Photino.NET" />
+    <PackageReference Include="Scalar.AspNetCore" />
+    <PackageReference Include="Serilog.AspNetCore" />
+    <PackageReference Include="Serilog.Sinks.File" />
+    <PackageReference Include="System.CommandLine" />
+  </ItemGroup>
+
+  <!-- The built frontend (pnpm build) is embedded and served from memory. -->
+  <ItemGroup>
+    <EmbeddedResource Include="$(WebDistDir)**" Link="wwwroot/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <!-- A published app without the frontend would open an empty window. -->
+  <Target Name="RequireFrontendForPublish" BeforeTargets="PrepareForPublish">
+    <Error Condition="!Exists('$(WebDistDir)index.html')" Text="The frontend is not built ($(WebDistDir)index.html is missing). Run 'pnpm build' first, or use scripts/build.sh / scripts/build.ps1." />
+  </Target>
+
+</Project>

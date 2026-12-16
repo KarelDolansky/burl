@@ -1,0 +1,124 @@
+using System.Net;
+using Burl.Host.Cli;
+using Burl.Host.Features.App;
+using Burl.Host.Frontend;
+using Burl.Host.Security;
+using Burl.Host.Shell;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.Options;
+using Scalar.AspNetCore;
+
+namespace Burl.Host.Hosting;
+
+/// <summary>Composition root of the local server.</summary>
+internal static partial class BurlApplication
+{
+    /// <param name="options">Validated command-line options.</param>
+    /// <param name="configure">Runs after all registrations, so it can replace services and add configuration (tests).</param>
+    public static WebApplication Build(LaunchOptions options, Action<WebApplicationBuilder>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        // Content root is the install directory: the current directory is the user's repository.
+        // Command-line arguments are Burl's own (System.CommandLine), not configuration.
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+        {
+            Args = [],
+            ContentRootPath = AppContext.BaseDirectory,
+        });
+
+        builder.WebHost.ConfigureKestrel(kestrel => kestrel.Listen(IPAddress.Loopback, options.Port ?? 0));
+
+        builder.Services.AddFileLogging(builder.Configuration);
+
+        builder.Services.AddSingleton(options);
+        builder.Services.AddSingleton(provider => AppPaths.FromConfiguration(provider.GetRequiredService<IConfiguration>()));
+        builder.Services.AddSingleton<AppInfo>();
+        builder.Services.AddSingleton<ExitCode>();
+        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton<StartUrlFactory>();
+
+        builder.Services.AddOptions<FrontendOptions>()
+            .BindConfiguration(FrontendOptions.SectionName)
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IValidateOptions<FrontendOptions>, FrontendOptionsValidator>();
+        builder.Services.AddSingleton<FrontendReadySignal>();
+
+        builder.Services.AddSingleton<SessionToken>();
+        builder.Services.AddSingleton<ILocalEndpoint, KestrelLocalEndpoint>();
+        builder.Services.AddSingleton<SessionCookie>();
+        builder.Services.AddAuthentication(SessionAuthenticationHandler.SchemeName)
+            .AddScheme<AuthenticationSchemeOptions, SessionAuthenticationHandler>(SessionAuthenticationHandler.SchemeName, null);
+        builder.Services.AddAuthorizationBuilder()
+            .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+
+        builder.Services.AddOpenApi(openApi => openApi.AddDocumentTransformer((document, _, _) =>
+        {
+            document.Info.Title = "Burl local API";
+            document.Info.Version = "v1";
+            return Task.CompletedTask;
+        }));
+
+        if (options.Browser)
+        {
+            builder.Services.AddSingleton<IAppShell, BrowserShell>();
+        }
+        else
+        {
+            builder.Services.AddSingleton<IAppShell, PhotinoShell>();
+        }
+
+        if (options.SmokeTest)
+        {
+            builder.Services.AddHostedService<SmokeTestService>();
+        }
+
+        configure?.Invoke(builder);
+
+        var app = builder.Build();
+        Configure(app);
+        return app;
+    }
+
+    private static void Configure(WebApplication app)
+    {
+        app.UseMiddleware<RequestOriginMiddleware>();
+        app.UseRouting();
+        app.UseAuthentication();
+        // The fallback policy also protects the static files below: every request needs the session.
+        app.UseAuthorization();
+
+        app.MapSessionEndpoints();
+        app.MapAppEndpoints();
+        app.MapOpenApi();
+        if (app.Environment.IsDevelopment())
+        {
+            app.MapScalarApiReference();
+        }
+
+        app.MapFallback("/api/{**path}", () => Results.NotFound());
+
+        var frontend = app.Services.GetRequiredService<IOptions<FrontendOptions>>().Value;
+        if (frontend.DevServerUrl is null)
+        {
+            ServeEmbeddedFrontend(app);
+        }
+    }
+
+    private static void ServeEmbeddedFrontend(WebApplication app)
+    {
+        var files = EmbeddedFrontend.TryOpen();
+        if (files is null)
+        {
+            LogFrontendMissing(app.Logger);
+            return;
+        }
+
+        app.UseStaticFiles(new StaticFileOptions { FileProvider = files });
+        app.MapFallbackToFile("index.html", new StaticFileOptions { FileProvider = files });
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "This build contains no frontend; run 'pnpm build' and rebuild")]
+    private static partial void LogFrontendMissing(ILogger logger);
+}

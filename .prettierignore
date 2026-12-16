@@ -1,0 +1,9 @@
+pnpm-lock.yaml
+**/bin/
+**/obj/
+**/dist/
+artifacts/
+src/Burl.Host/openapi/
+PLAN.md
+local/
+**/packages.lock.json

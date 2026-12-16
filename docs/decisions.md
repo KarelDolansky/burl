@@ -1,0 +1,46 @@
+# Decisions
+
+Architecture and tooling decisions that are not obvious from the code. Newest last.
+
+## Git via the `git` CLI, not a library
+
+Burl runs the user's `git` and parses machine-readable output (`--porcelain=v2`, `-z`, custom `--format`).
+This honours the user's git configuration, credential helpers, LFS, sparse checkout and SHA-256 repositories,
+and the same commands can run over SSH. Libraries such as LibGit2Sharp lag behind git.
+
+## Local HTTP server with a session token
+
+The UI is a web app in a native window (Photino: WebView2 / WebKitGTK) talking to an in-process Kestrel server.
+
+- Kestrel listens on `127.0.0.1` only, on a random free port unless `--port` is given.
+- A random 256-bit token is generated per launch. The window opens `/auth?token=…`, which sets an `HttpOnly`,
+  `SameSite=Strict` session cookie and redirects to the app. Every request (API and static files) needs the cookie
+  or the `X-Burl-Token` header; otherwise 401.
+- The cookie name contains the port, because browsers share cookies of one host across ports.
+- The `Host` header must be exactly `127.0.0.1:<port>` (DNS-rebinding protection), otherwise 400.
+- A browser `Origin` header must be the app itself (or the development server); otherwise 403. Another site on
+  `127.0.0.1` is _same-site_ for cookies, so `SameSite` alone would not stop it.
+
+## Stack standard
+
+The project follows a shared stack standard: pnpm 10 workspace, Tailwind CSS 4, Serilog, xunit.v3 with Shouldly
+and NSubstitute, central package management, Node 26 in CI.
+
+- **Tailwind with design tokens.** The visual design is defined as CSS custom properties (`docs/design.md`,
+  phase "choose the look"); Tailwind's `@theme` maps them to utilities. No component framework.
+- **Serilog** writes a rolling log file to `%LOCALAPPDATA%\Burl\logs` or `$XDG_STATE_HOME/burl/logs`
+  (default `~/.local/state/burl/logs`). The log never contains file contents.
+- **No ICU.** `InvariantGlobalization` is on: text handling is ordinal or uses explicit encodings, so the Linux
+  build does not depend on `libicu`.
+- **Host tests use the composition root on a TestServer** (`BurlApplication.Build` with `UseTestServer`) instead
+  of `WebApplicationFactory`: the entry point parses Burl's own command line and opens a window, which
+  `WebApplicationFactory`'s entry-point interception does not fit.
+
+## OpenAPI document at build time
+
+`Microsoft.Extensions.ApiDescription.Server` writes `src/Burl.Host/openapi/openapi.json` on every portable build;
+`pnpm gen:api` generates the TypeScript types from it, and CI fails on drift.
+The tool starts the entry point with `--applicationName=<assembly>`; the command line accepts that hidden option,
+and while the tool runs (entry assembly `GetDocument.Insider`) the launcher serves without opening a window.
+RID-specific builds (`dotnet publish -r …`) skip the generation because the target runtime may not run on the
+build machine.

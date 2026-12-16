@@ -1,0 +1,3 @@
+# Default gitleaks rules; used by the pre-commit hook and CI.
+[extend]
+useDefault = true
