@@ -61,6 +61,11 @@ public sealed class GitObjectReader : IAsyncDisposable
                     return null;
                 }
 
+                if (info.IsSubmodule)
+                {
+                    return new Read(info, []);
+                }
+
                 if (info.Size > limit)
                 {
                     await process.SkipContentAsync(info, ct);

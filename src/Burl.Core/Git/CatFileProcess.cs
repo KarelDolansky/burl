@@ -163,6 +163,11 @@ internal sealed class CatFileProcess : IAsyncDisposable
         }
 
         var fields = header.Split(' ');
+        if (fields is [var gitlink, GitObjectInfo.SubmoduleType])
+        {
+            return new GitObjectInfo(gitlink, GitObjectInfo.SubmoduleType, 0);
+        }
+
         if (fields.Length != 3 || !long.TryParse(fields[2], NumberStyles.None, CultureInfo.InvariantCulture, out var size))
         {
             throw new GitOutputException($"git cat-file printed an unexpected header '{header}' for '{objectName}'.");
