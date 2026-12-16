@@ -16,24 +16,38 @@ internal static partial class ProcessTree
 {
     public static async Task KillAsync(Process process)
     {
-        var descendants = OperatingSystem.IsWindows() ? OpenDescendants(process) : [];
+        if (!OperatingSystem.IsWindows())
+        {
+            Kill(process, entireTree: true);
+            await process.WaitForExitAsync(CancellationToken.None);
+            return;
+        }
+
+        // A launcher can start its child between a snapshot and its own death. Snapshots repeat until one finds no
+        // new descendant: once every known process has exited, none of them can start another.
+        var known = new Dictionary<int, DateTime> { [process.Id] = process.StartTime };
+        var opened = new List<Process>();
         try
         {
             Kill(process, entireTree: true);
-            foreach (var descendant in descendants)
-            {
-                Kill(descendant, entireTree: false);
-            }
-
             await process.WaitForExitAsync(CancellationToken.None);
-            foreach (var descendant in descendants)
+            while (OpenNewDescendants(known) is { Count: > 0 } found)
             {
-                await descendant.WaitForExitAsync(CancellationToken.None);
+                opened.AddRange(found);
+                foreach (var descendant in found)
+                {
+                    Kill(descendant, entireTree: false);
+                }
+
+                foreach (var descendant in found)
+                {
+                    await descendant.WaitForExitAsync(CancellationToken.None);
+                }
             }
         }
         finally
         {
-            foreach (var descendant in descendants)
+            foreach (var descendant in opened)
             {
                 descendant.Dispose();
             }
@@ -60,49 +74,46 @@ internal static partial class ProcessTree
     }
 
     /// <summary>
-    /// Descendants from a process snapshot. A process whose parent id matches but which started before the parent
-    /// is unrelated: Windows reuses process ids.
+    /// Processes from a snapshot whose parent is a known process and which started after it, opened and added to
+    /// <paramref name="known"/> with their start times. The caller keeps them open until it is done, so Windows cannot
+    /// reuse their ids for unrelated processes.
     /// </summary>
     [SupportedOSPlatform("windows")]
-    private static List<Process> OpenDescendants(Process root)
+    private static List<Process> OpenNewDescendants(Dictionary<int, DateTime> known)
     {
-        var children = new Dictionary<int, List<int>>();
+        var entries = new List<(int Id, int ParentId)>();
         using (var snapshot = CreateToolhelp32Snapshot(SnapshotProcesses, 0))
         {
             if (snapshot.IsInvalid)
             {
-                return [];
+                throw new Win32Exception(Marshal.GetLastPInvokeError());
             }
 
             var entry = new ProcessEntry { Size = (uint)Marshal.SizeOf<ProcessEntry>() };
             for (var found = Process32First(snapshot, ref entry); found; found = Process32Next(snapshot, ref entry))
             {
-                var parent = (int)entry.ParentProcessId;
-                if (!children.TryGetValue(parent, out var list))
-                {
-                    children[parent] = list = [];
-                }
-
-                list.Add((int)entry.ProcessId);
+                entries.Add(((int)entry.ProcessId, (int)entry.ParentProcessId));
             }
         }
 
-        var descendants = new List<Process>();
-        var pending = new Queue<(int Id, DateTime NotBefore)>();
-        pending.Enqueue((root.Id, root.StartTime));
-        while (pending.TryDequeue(out var current))
+        var added = new List<Process>();
+        bool grew;
+        do
         {
-            foreach (var childId in children.GetValueOrDefault(current.Id) ?? [])
+            grew = false;
+            foreach (var (id, parentId) in entries)
             {
-                if (TryOpen(childId, current.NotBefore) is { } child)
+                if (!known.ContainsKey(id) && known.TryGetValue(parentId, out var parentStart) && TryOpen(id, parentStart) is { } child)
                 {
-                    descendants.Add(child);
-                    pending.Enqueue((childId, child.StartTime));
+                    known[id] = child.StartTime;
+                    added.Add(child);
+                    grew = true;
                 }
             }
         }
+        while (grew);
 
-        return descendants;
+        return added;
     }
 
     private static Process? TryOpen(int id, DateTime notBefore)
@@ -111,6 +122,8 @@ internal static partial class ProcessTree
         try
         {
             process = Process.GetProcessById(id);
+            // Holds the handle until disposal, which keeps the id from being reused.
+            _ = process.SafeHandle;
             if (process.StartTime >= notBefore)
             {
                 return process;
