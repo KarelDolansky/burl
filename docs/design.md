@@ -1,9 +1,7 @@
 # Design
 
-The chosen look is **Workbench** (variant 1 of `design/variants.html`) with the **knot monogram** icon (C).
-This document is the reference for every view; phase 2 and later follow it. The tokens live in
-`src/Burl.Web/src/theme/tokens.css`, the single source of every colour. The palette below is Burl's own and replaces
-the colour values of the proposal; layout, density and typography follow it.
+Burl's visual design: the reference for every view. The tokens live in `src/Burl.Web/src/theme/tokens.css`, the
+single source of every colour.
 
 ## Principles
 
