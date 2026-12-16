@@ -11,6 +11,7 @@ public sealed class RepositoryOpener(IGitRunner runner, GitEnvironment environme
     /// <exception cref="NotARepositoryException">The path is not inside a repository.</exception>
     /// <exception cref="DubiousOwnershipException">git refuses the repository because another user owns it.</exception>
     /// <exception cref="GitUnavailableException">git is missing or older than the minimum version.</exception>
+    /// <exception cref="UnsupportedRepositoryException">A partial clone and a git that cannot read it without downloading.</exception>
     public async Task<RepositoryContext> OpenAsync(string path, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
@@ -35,10 +36,27 @@ public sealed class RepositoryOpener(IGitRunner runner, GitEnvironment environme
             : Path.GetFullPath((await RevParseAsync(directory, ["--show-toplevel"], cancellationToken))[0]);
 
         var commandDirectory = workingTree ?? gitDirectory;
-        var assessment = await trust.AssessAsync(commandDirectory, cancellationToken);
+        var config = await RepositoryConfig.ReadAsync(runner, commandDirectory, cancellationToken);
+        var isPartialClone = RepositoryConfig.IsPartialClone(config);
+        EnsureReadable(isPartialClone, capabilities);
+        var assessment = await trust.AssessAsync(commandDirectory, config, cancellationToken);
         var repositoryRunner = trust.CreateRunner(assessment);
         var objects = new GitObjectReader(repositoryRunner, commandDirectory, cache, options);
-        return new RepositoryContext(workingTree, gitDirectory, commonDirectory, capabilities, assessment, repositoryRunner, objects);
+        return new RepositoryContext(workingTree, gitDirectory, commonDirectory, isPartialClone, capabilities, assessment, repositoryRunner, objects);
+    }
+
+    /// <summary>
+    /// Before <c>GIT_NO_LAZY_FETCH</c> every read of a missing object downloads it, even <c>cat-file --batch-check</c>,
+    /// and no <c>-c</c> override prevents that; a partial clone then cannot be read without writing to it.
+    /// </summary>
+    /// <exception cref="UnsupportedRepositoryException">The repository is a partial clone and git is older than 2.44.</exception>
+    internal static void EnsureReadable(bool isPartialClone, GitCapabilities capabilities)
+    {
+        if (isPartialClone && !capabilities.NoLazyFetch)
+        {
+            throw new UnsupportedRepositoryException(
+                $"This repository is a partial clone. Reading it with git {capabilities.Version} could download missing objects; Burl needs git 2.44 or newer for partial clones.");
+        }
     }
 
     private async Task<string[]> RevParseAsync(string directory, string[] queries, CancellationToken cancellationToken)

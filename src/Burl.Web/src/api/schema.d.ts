@@ -244,7 +244,7 @@ export interface components {
       | 'BothModified'
       | null;
     /** @enum {unknown} */
-    ContentKind: 'Text' | 'Binary' | 'Image' | 'TooLarge' | 'LfsObjectMissing' | 'Missing';
+    ContentKind: 'Text' | 'Binary' | 'Image' | 'TooLarge' | 'LfsObjectMissing' | 'Missing' | 'NotDownloaded';
     /** @enum {unknown} */
     EncodingSource:
       'ByteOrderMark' | 'WorkingTreeEncodingAttribute' | 'Utf8' | 'Fallback' | 'RequestedByUser' | null;
@@ -325,6 +325,8 @@ export interface components {
       gitDirectory: string;
       /** @description The repository has no working tree. */
       isBare: boolean;
+      /** @description Objects may be missing locally; they are shown as not downloaded. */
+      isPartialClone: boolean;
       /** @description Whether commands from the repository's config run. */
       trust: components['schemas']['TrustInfo'];
     };

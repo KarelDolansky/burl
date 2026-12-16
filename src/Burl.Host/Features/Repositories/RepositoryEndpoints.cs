@@ -126,11 +126,12 @@ public sealed record OpenRepositoryRequest(string Path);
 /// <param name="WorkingTree">Top-level directory of the working tree; <see langword="null"/> for a bare repository.</param>
 /// <param name="GitDirectory">Absolute git directory.</param>
 /// <param name="IsBare">The repository has no working tree.</param>
+/// <param name="IsPartialClone">Objects may be missing locally; they are shown as not downloaded.</param>
 /// <param name="Trust">Whether commands from the repository's config run.</param>
-public sealed record RepositoryInfo(string Id, string? WorkingTree, string GitDirectory, bool IsBare, TrustInfo Trust)
+public sealed record RepositoryInfo(string Id, string? WorkingTree, string GitDirectory, bool IsBare, bool IsPartialClone, TrustInfo Trust)
 {
     internal static RepositoryInfo From(string id, RepositoryContext context) =>
-        new(id, context.WorkingTree, context.GitDirectory, context.IsBare, TrustInfo.From(context.Trust));
+        new(id, context.WorkingTree, context.GitDirectory, context.IsBare, context.IsPartialClone, TrustInfo.From(context.Trust));
 }
 
 /// <summary>Commands the repository's own config defines, and whether the user trusted it.</summary>

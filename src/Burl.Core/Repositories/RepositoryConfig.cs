@@ -1,0 +1,48 @@
+using Burl.Core.Git;
+using Burl.Core.Parsing;
+
+namespace Burl.Core.Repositories;
+
+/// <summary>The effective config of a repository, read once when it is opened.</summary>
+public static class RepositoryConfig
+{
+    /// <summary>All scopes with their origins. Reading config runs nothing the repository defines.</summary>
+    public static async Task<IReadOnlyList<ConfigEntry>> ReadAsync(IGitRunner runner, string repositoryPath, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(runner);
+        var result = await runner.RunAsync(
+            new GitRequest(repositoryPath, "config", "--list", "--show-scope", "--show-origin", "-z"),
+            cancellationToken);
+        return ConfigListParser.Parse(result.StandardOutput.Span);
+    }
+
+    /// <summary>
+    /// A partial clone: objects may be missing locally and reading one would download it from a promisor remote
+    /// (<c>extensions.partialClone</c> or any <c>remote.&lt;name&gt;.promisor</c> set to true).
+    /// </summary>
+    public static bool IsPartialClone(IReadOnlyList<ConfigEntry> config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+
+        // The last definition of a key wins, as in git.
+        var effective = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var entry in config)
+        {
+            effective[entry.Key] = entry.Value;
+        }
+
+        return effective.Any(setting =>
+            (string.Equals(setting.Key, "extensions.partialclone", StringComparison.Ordinal) && !string.IsNullOrEmpty(setting.Value))
+            || (setting.Key.StartsWith("remote.", StringComparison.Ordinal)
+                && setting.Key.EndsWith(".promisor", StringComparison.Ordinal)
+                && IsTrue(setting.Value)));
+    }
+
+    /// <summary>git's boolean syntax: a key without a value, <c>true</c>, <c>yes</c>, <c>on</c> or a non-zero number.</summary>
+    public static bool IsTrue(string? value) =>
+        value is null
+        || value.Equals("true", StringComparison.OrdinalIgnoreCase)
+        || value.Equals("yes", StringComparison.OrdinalIgnoreCase)
+        || value.Equals("on", StringComparison.OrdinalIgnoreCase)
+        || (long.TryParse(value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var number) && number != 0);
+}

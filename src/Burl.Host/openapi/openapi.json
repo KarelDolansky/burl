@@ -586,7 +586,8 @@
           "Image",
           "TooLarge",
           "LfsObjectMissing",
-          "Missing"
+          "Missing",
+          "NotDownloaded"
         ]
       },
       "EncodingSource": {
@@ -782,6 +783,7 @@
           "workingTree",
           "gitDirectory",
           "isBare",
+          "isPartialClone",
           "trust"
         ],
         "type": "object",
@@ -804,6 +806,10 @@
           "isBare": {
             "type": "boolean",
             "description": "The repository has no working tree."
+          },
+          "isPartialClone": {
+            "type": "boolean",
+            "description": "Objects may be missing locally; they are shown as not downloaded."
           },
           "trust": {
             "description": "Whether commands from the repository's config run.",

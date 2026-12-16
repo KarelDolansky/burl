@@ -19,6 +19,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             InvalidRepositoryPathException => Problem(StatusCodes.Status400BadRequest, "invalid-path", "Path not allowed", exception.Message),
             RepositoryNotFoundException => Problem(StatusCodes.Status404NotFound, "repository-not-open", "Repository not open", exception.Message),
             NotARepositoryException => Problem(StatusCodes.Status404NotFound, "not-a-repository", "Not a git repository", exception.Message),
+            UnsupportedRepositoryException => Problem(StatusCodes.Status422UnprocessableEntity, "unsupported-repository", "Repository not supported", exception.Message),
             DubiousOwnershipException dubious => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "dubious-ownership", "Repository owned by another user", dubious.Message),
                 ("repositoryPath", dubious.RepositoryPath),

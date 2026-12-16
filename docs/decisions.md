@@ -62,6 +62,13 @@ build machine.
   `GIT_CONFIG_NOSYSTEM=1`, so the developer's or the CI image's config (identity, signing, `core.autocrlf`) does not
   change results. `tests/Burl.Testing` builds repositories with plain git and a fictional identity.
 
+## Partial clones
+
+- **git 2.44 or newer is required for partial clones.** In a repository with a promisor remote, every read of a missing
+  object downloads it, `cat-file --batch-check` included, and `-c remote.<name>.promisor=false` does not prevent that.
+  Only `GIT_NO_LAZY_FETCH=1` (git 2.44) makes reads fail instead. With an older git, Burl refuses to open a partial
+  clone rather than risk writing to it; missing blobs are shown as "not downloaded".
+
 ## Untrusted repositories
 
 - **Detection** reads `git config --list --show-scope --show-origin -z` (reading config runs nothing) and keeps

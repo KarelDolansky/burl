@@ -14,6 +14,9 @@ public enum ContentKind
 
     /// <summary>The path does not exist on that side (added or deleted file).</summary>
     Missing,
+
+    /// <summary>The blob exists in history but not locally: a partial clone that never downloaded it.</summary>
+    NotDownloaded,
 }
 
 /// <summary>A Git LFS pointer (<c>version https://git-lfs.github.com/spec/v1</c>).</summary>
