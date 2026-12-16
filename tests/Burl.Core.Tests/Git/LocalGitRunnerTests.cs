@@ -1,0 +1,302 @@
+using System.Diagnostics;
+using System.Text;
+using Burl.Core.Git;
+using Burl.Core.Tests.Infrastructure;
+using Burl.Testing;
+
+namespace Burl.Core.Tests.Git;
+
+public sealed class LocalGitRunnerTests : IDisposable
+{
+    private readonly TestRepository _repository = TestRepository.Create();
+
+    public void Dispose() => _repository.Dispose();
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task RunAsync_ReturnsStandardOutputBytes()
+    {
+        _repository.WriteFile("a.txt", "one\n");
+        var commit = _repository.Commit("Initial");
+
+        var result = await Runners.Create().RunAsync(new GitRequest(_repository.Path, "rev-parse", "HEAD"), Token);
+
+        result.ExitCode.ShouldBe(0);
+        Encoding.UTF8.GetString(result.StandardOutput.Span).TrimEnd('\n').ShouldBe(commit);
+    }
+
+    [Fact]
+    public async Task RunAsync_RefusesDisallowedCommandBeforeStartingAProcess()
+    {
+        var runner = Runners.Create(new GitOptions { ExecutablePath = Path.Combine(_repository.Path, "no-such-git") });
+        var request = new GitRequest(_repository.Path, "commit", "--allow-empty", "-m", "x");
+
+        await Should.ThrowAsync<GitCommandNotAllowedException>(() => runner.RunAsync(request, Token));
+    }
+
+    [Fact]
+    public async Task RunAsync_DisallowedCommitLeavesRepositoryUnchanged()
+    {
+        _repository.WriteFile("a.txt", "one\n");
+        var head = _repository.Commit("Initial");
+
+        await Should.ThrowAsync<GitCommandNotAllowedException>(() =>
+            Runners.Create().RunAsync(new GitRequest(_repository.Path, "commit", "--allow-empty", "-m", "x"), Token));
+
+        _repository.Git("rev-parse", "HEAD").ShouldBe(head);
+    }
+
+    [Theory]
+    [InlineData("status --porcelain=v2 -z --branch --untracked-files=all")]
+    [InlineData("diff")]
+    [InlineData("diff --numstat -z")]
+    [InlineData("diff -U0 HEAD")]
+    [InlineData("diff --cached --name-status")]
+    [InlineData("blame --porcelain a.txt")]
+    [InlineData("ls-files -z --others --exclude-standard")]
+    [InlineData("check-attr --all -- a.txt")]
+    [InlineData("submodule status")]
+    [InlineData("stash list")]
+    public async Task ReadCommands_NeverWriteTheIndex(string command)
+    {
+        _repository.WriteFile("a.txt", "one\n").WriteFile("b.txt", "two\n");
+        _repository.Commit("Initial");
+        _repository.WriteFile("b.txt", "changed\n");
+        MakeIndexStale();
+        var index = IndexSnapshot.Take(_repository);
+
+        await Runners.Create().RunAsync(new GitRequest(_repository.Path, command.Split(' ')), Token);
+
+        IndexSnapshot.Take(_repository).ShouldBe(index);
+        File.Exists(Path.Combine(_repository.GitDirectory, "index.lock")).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("status --porcelain")]
+    [InlineData("diff --numstat")]
+    public void PlainGit_RewritesAStaleIndex(string command)
+    {
+        // Control for ReadCommands_NeverWriteTheIndex: without Burl's options these commands do write.
+        _repository.WriteFile("a.txt", "one\n").WriteFile("b.txt", "two\n");
+        _repository.Commit("Initial");
+        _repository.WriteFile("b.txt", "changed\n");
+        MakeIndexStale();
+        var index = IndexSnapshot.Take(_repository);
+
+        _repository.Git(command.Split(' '));
+
+        IndexSnapshot.Take(_repository).ShouldNotBe(index);
+    }
+
+    [Fact]
+    public async Task RunAsync_PassesTheGlobalConfigurationOnTheCommandLine()
+    {
+        var result = await Runners.Create().RunAsync(
+            new GitRequest(_repository.Path, "config", "--list", "--show-origin"),
+            Token);
+
+        var lines = Encoding.UTF8.GetString(result.StandardOutput.Span).Split('\n');
+        lines.ShouldContain("command line:\tcore.quotepath=false");
+        lines.ShouldContain("command line:\tcolor.ui=never");
+        lines.ShouldContain("command line:\tcore.pager=cat");
+        lines.ShouldContain("command line:\tlog.showsignature=false");
+        lines.ShouldContain("command line:\tdiff.autorefreshindex=false");
+    }
+
+    [Fact]
+    public async Task RunAsync_PlacesConfigOverridesBeforeTheSubcommand()
+    {
+        var request = new GitRequest(_repository.Path, "config", "--get", "burl.test")
+        {
+            ConfigOverrides = [new("burl.test", "override")],
+        };
+
+        var result = await Runners.Create().RunAsync(request, Token);
+
+        Encoding.UTF8.GetString(result.StandardOutput.Span).ShouldBe("override\n");
+    }
+
+    [Fact]
+    public async Task RunAsync_PrintsNonAsciiPathsUnquoted()
+    {
+        const string name = "žluťoučký kůň.txt";
+        _repository.WriteFile(name, "text\n");
+        _repository.Commit("Unicode name");
+
+        var result = await Runners.Create().RunAsync(new GitRequest(_repository.Path, "ls-files"), Token);
+
+        Encoding.UTF8.GetString(result.StandardOutput.Span).ShouldBe(name + "\n");
+    }
+
+    [Fact]
+    public async Task RunAsync_FailingCommandThrowsWithCommandAndStandardError()
+    {
+        var request = new GitRequest(_repository.Path, "show", "no-such-revision");
+
+        var exception = await Should.ThrowAsync<GitCommandFailedException>(() => Runners.Create().RunAsync(request, Token));
+
+        exception.ExitCode.ShouldBe(128);
+        exception.Command.ShouldBe("git show no-such-revision");
+        exception.StandardError.ShouldContain("no-such-revision");
+    }
+
+    [Fact]
+    public async Task RunAsync_AcceptsExitCodesListedInTheRequest()
+    {
+        var request = new GitRequest(_repository.Path, "config", "--get", "burl.missing")
+        {
+            SuccessExitCodes = new HashSet<int> { 0, 1 },
+        };
+
+        var result = await Runners.Create().RunAsync(request, Token);
+
+        result.ExitCode.ShouldBe(1);
+        result.StandardOutput.Length.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task RunAsync_WritesStandardInput()
+    {
+        _repository.WriteFile("a.txt", "content\n");
+        _repository.Commit("Initial");
+        var blob = _repository.Git("rev-parse", "HEAD:a.txt");
+        var request = new GitRequest(_repository.Path, "cat-file", "--batch-check")
+        {
+            StandardInput = new MemoryStream(Encoding.ASCII.GetBytes(blob + "\n")),
+        };
+
+        var result = await Runners.Create().RunAsync(request, Token);
+
+        Encoding.ASCII.GetString(result.StandardOutput.Span).ShouldBe($"{blob} blob 8\n");
+    }
+
+    [Fact]
+    public async Task RunAsync_ReportsTheErrorWhenGitExitsBeforeReadingAllInput()
+    {
+        var notARepository = Directory.CreateTempSubdirectory("burl-plain-");
+        try
+        {
+            var request = new GitRequest(notARepository.FullName, "cat-file", "--batch")
+            {
+                StandardInput = new MemoryStream(new byte[8 * 1024 * 1024]),
+            };
+
+            var exception = await Should.ThrowAsync<GitCommandFailedException>(() => Runners.Create().RunAsync(request, Token));
+
+            exception.StandardError.ShouldContain("not a git repository");
+        }
+        finally
+        {
+            notARepository.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RunStreamingAsync_StreamsLargeOutput()
+    {
+        var content = new byte[4 * 1024 * 1024];
+        new Random(42).NextBytes(content);
+        _repository.WriteFile("large.bin", content);
+        _repository.Commit("Large");
+
+        long total = 0;
+        var result = await Runners.Create().RunStreamingAsync(
+            new GitRequest(_repository.Path, "cat-file", "blob", "HEAD:large.bin"),
+            async (stdout, ct) =>
+            {
+                var buffer = new byte[81920];
+                int read;
+                while ((read = await stdout.ReadAsync(buffer, ct)) > 0)
+                {
+                    total += read;
+                }
+            },
+            Token);
+
+        result.ExitCode.ShouldBe(0);
+        result.StandardOutput.Length.ShouldBe(0);
+        total.ShouldBe(content.Length);
+    }
+
+    [Fact]
+    public async Task RunStreamingAsync_ReaderFailureStopsGitAndSurfaces()
+    {
+        var content = new byte[4 * 1024 * 1024];
+        _repository.WriteFile("large.bin", content);
+        _repository.Commit("Large");
+        var request = new GitRequest(_repository.Path, "cat-file", "blob", "HEAD:large.bin") { Timeout = TimeSpan.FromMinutes(1) };
+        var stopwatch = Stopwatch.StartNew();
+
+        await Should.ThrowAsync<InvalidDataException>(() => Runners.Create().RunStreamingAsync(
+            request,
+            (_, _) => throw new InvalidDataException("reader failed"),
+            Token));
+
+        stopwatch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(20));
+    }
+
+    [Fact]
+    public async Task RunAsync_TimeoutStopsAHangingCommand()
+    {
+        var request = new GitRequest(_repository.Path, "cat-file", "--batch")
+        {
+            StandardInput = new EndlessStream(),
+            Timeout = TimeSpan.FromSeconds(1),
+        };
+        var stopwatch = Stopwatch.StartNew();
+
+        var exception = await Should.ThrowAsync<GitTimeoutException>(() => Runners.Create().RunAsync(request, Token));
+
+        exception.Message.ShouldContain("git cat-file --batch");
+        stopwatch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(20));
+    }
+
+    [Fact]
+    public async Task RunAsync_CallerCancellationStopsAHangingCommand()
+    {
+        var request = new GitRequest(_repository.Path, "cat-file", "--batch")
+        {
+            StandardInput = new EndlessStream(),
+            Timeout = TimeSpan.FromMinutes(1),
+        };
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        cancellation.CancelAfter(TimeSpan.FromMilliseconds(300));
+        var stopwatch = Stopwatch.StartNew();
+
+        var exception = await Should.ThrowAsync<OperationCanceledException>(() => Runners.Create().RunAsync(request, cancellation.Token));
+
+        exception.ShouldNotBeOfType<GitTimeoutException>();
+        stopwatch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(20));
+    }
+
+    [Fact]
+    public async Task RunAsync_MissingExecutableThrowsGitUnavailable()
+    {
+        var runner = Runners.Create(new GitOptions { ExecutablePath = Path.Combine(_repository.Path, "no-such-git") });
+
+        var exception = await Should.ThrowAsync<GitUnavailableException>(() =>
+            runner.RunAsync(new GitRequest(_repository.Path, "version"), Token));
+
+        exception.Message.ShouldContain("no-such-git");
+    }
+
+    /// <summary>Moves every tracked file's modification time into the past, so the index's cached stat data no longer matches.</summary>
+    private void MakeIndexStale()
+    {
+        var past = DateTime.UtcNow.AddHours(-1);
+        foreach (var file in _repository.Git("ls-files").Split('\n'))
+        {
+            File.SetLastWriteTimeUtc(_repository.FullPath(file), past);
+        }
+    }
+
+    private sealed record IndexSnapshot(string Content, DateTime LastWriteUtc)
+    {
+        public static IndexSnapshot Take(TestRepository repository)
+        {
+            var path = Path.Combine(repository.GitDirectory, "index");
+            return new IndexSnapshot(Convert.ToHexString(File.ReadAllBytes(path)), File.GetLastWriteTimeUtc(path));
+        }
+    }
+}

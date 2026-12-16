@@ -1,0 +1,229 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Runtime.ExceptionServices;
+using System.Text;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace Burl.Core.Git;
+
+/// <summary>
+/// Runs the local git executable: no shell, arguments via <see cref="ProcessStartInfo.ArgumentList"/>, no optional locks,
+/// stable C-locale output, no pager, no prompts, and only commands that pass <see cref="ReadOnlyCommandPolicy"/>.
+/// </summary>
+public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger<LocalGitRunner> logger) : IGitRunner
+{
+    /// <summary>
+    /// Placed before every subcommand. <c>diff.autoRefreshIndex=false</c>: porcelain <c>git diff</c> rewrites the index
+    /// after finding stat-only changes and ignores <c>--no-optional-locks</c> while doing so; its output is the same without it.
+    /// </summary>
+    internal static readonly IReadOnlyList<string> GlobalArguments =
+    [
+        "--no-optional-locks",
+        "-c", "core.quotepath=false",
+        "-c", "color.ui=never",
+        "-c", "core.pager=cat",
+        "-c", "log.showSignature=false",
+        "-c", "diff.autoRefreshIndex=false",
+    ];
+
+    /// <summary>Variables that would point git at another repository, index or object store than the one requested.</summary>
+    private static readonly string[] RepositoryLocationVariables =
+    [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_COMMON_DIR",
+        "GIT_NAMESPACE",
+        "GIT_EXTERNAL_DIFF",
+    ];
+
+    public async Task<GitResult> RunAsync(GitRequest request, CancellationToken cancellationToken)
+    {
+        using var output = new MemoryStream();
+        var result = await RunStreamingAsync(request, (stdout, ct) => stdout.CopyToAsync(output, ct), cancellationToken);
+        return result with { StandardOutput = output.GetBuffer().AsMemory(0, (int)output.Length) };
+    }
+
+    public async Task<GitResult> RunStreamingAsync(
+        GitRequest request,
+        Func<Stream, CancellationToken, Task> readOutput,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(readOutput);
+
+        ReadOnlyCommandPolicy.Validate(request);
+
+        var timeout = request.Timeout ?? options.Value.DefaultTimeout;
+        using var timeoutSource = new CancellationTokenSource(timeout);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token);
+
+        using var process = new Process { StartInfo = CreateStartInfo(request) };
+        var started = Stopwatch.GetTimestamp();
+        Start(process, request);
+
+        // Killing git closes its pipes, which ends every pending read and write.
+        using var killOnStop = stop.Token.UnsafeRegister(static state => Kill((Process)state!), process);
+
+        // The first I/O failure stops git, so the other pipes cannot block while nobody reads them.
+        ExceptionDispatchInfo? failure = null;
+        async Task Supervise(Task io)
+        {
+            try
+            {
+                await io;
+            }
+            catch (Exception ex) when (!stop.IsCancellationRequested)
+            {
+                Interlocked.CompareExchange(ref failure, ExceptionDispatchInfo.Capture(ex), null);
+                await stop.CancelAsync();
+                throw;
+            }
+        }
+
+        var stderr = process.StandardError.ReadToEndAsync(stop.Token);
+        try
+        {
+            await Task.WhenAll(
+                Supervise(WriteStandardInputAsync(process, request.StandardInput, stop.Token)),
+                Supervise(readOutput(process.StandardOutput.BaseStream, stop.Token)),
+                Supervise(stderr));
+            await process.WaitForExitAsync(stop.Token);
+        }
+        catch (Exception) when (stop.IsCancellationRequested)
+        {
+            Kill(process);
+            failure?.Throw();
+            if (timeoutSource.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+            {
+                LogTimedOut(logger, request, timeout.TotalSeconds);
+                throw new GitTimeoutException($"{request} did not finish within {timeout.TotalSeconds:0.#} s and was stopped.");
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            throw;
+        }
+
+        var elapsed = Stopwatch.GetElapsedTime(started);
+        var result = new GitResult(process.ExitCode, ReadOnlyMemory<byte>.Empty, stderr.Result);
+        LogCompleted(logger, request, result.ExitCode, elapsed.TotalMilliseconds);
+
+        if (!request.SuccessExitCodes.Contains(result.ExitCode))
+        {
+            throw new GitCommandFailedException(request.ToString(), result.ExitCode, result.StandardError);
+        }
+
+        return result;
+    }
+
+    private ProcessStartInfo CreateStartInfo(GitRequest request)
+    {
+        var info = new ProcessStartInfo(options.Value.ExecutablePath)
+        {
+            WorkingDirectory = request.WorkingDirectory,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardErrorEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
+        };
+
+        foreach (var argument in GlobalArguments)
+        {
+            info.ArgumentList.Add(argument);
+        }
+
+        foreach (var (key, value) in request.ConfigOverrides)
+        {
+            info.ArgumentList.Add("-c");
+            info.ArgumentList.Add($"{key}={value}");
+        }
+
+        info.ArgumentList.Add(request.Subcommand);
+        if (ReadOnlyCommandPolicy.NeedsNoExternalDiff(request.Subcommand))
+        {
+            info.ArgumentList.Add("--no-ext-diff");
+            info.ArgumentList.Add("--no-textconv");
+        }
+        else if (request.Subcommand == "blame")
+        {
+            info.ArgumentList.Add("--no-textconv");
+        }
+
+        foreach (var argument in request.Arguments.Skip(1))
+        {
+            info.ArgumentList.Add(argument);
+        }
+
+        foreach (var variable in RepositoryLocationVariables)
+        {
+            info.Environment.Remove(variable);
+        }
+
+        info.Environment["GIT_OPTIONAL_LOCKS"] = "0";
+        info.Environment["GIT_TERMINAL_PROMPT"] = "0";
+        info.Environment["GIT_PAGER"] = "cat";
+        info.Environment["LC_ALL"] = "C";
+        // Partial clones: a missing object is reported instead of fetched (git >= 2.44; older versions ignore it).
+        info.Environment["GIT_NO_LAZY_FETCH"] = "1";
+
+        return info;
+    }
+
+    private void Start(Process process, GitRequest request)
+    {
+        try
+        {
+            process.Start();
+        }
+        catch (Win32Exception ex)
+        {
+            throw new GitUnavailableException(
+                $"Cannot start git ('{options.Value.ExecutablePath}') for {request}: {ex.Message}. Install git 2.30 or newer and make sure it is on PATH.",
+                ex);
+        }
+    }
+
+    private static async Task WriteStandardInputAsync(Process process, Stream? input, CancellationToken cancellationToken)
+    {
+        var stdin = process.StandardInput.BaseStream;
+        try
+        {
+            if (input is not null)
+            {
+                await input.CopyToAsync(stdin, cancellationToken);
+            }
+
+            await stdin.DisposeAsync();
+        }
+        catch (IOException)
+        {
+            // git closed its input (it exited, for example on an error); the exit code and stderr report why.
+        }
+    }
+
+    private static void Kill(Process process)
+    {
+        try
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            // The process exited between the check and the kill.
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "{Request} exited with {ExitCode} in {ElapsedMs:0} ms")]
+    private static partial void LogCompleted(ILogger logger, GitRequest request, int exitCode, double elapsedMs);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Request} timed out after {TimeoutSeconds} s")]
+    private static partial void LogTimedOut(ILogger logger, GitRequest request, double timeoutSeconds);
+}
