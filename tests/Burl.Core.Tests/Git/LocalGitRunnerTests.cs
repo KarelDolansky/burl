@@ -335,8 +335,11 @@ public sealed class LocalGitRunnerTests : IDisposable
     [Fact]
     public async Task RunAsync_NameWithPatternCharactersMatchesOnlyItself()
     {
-        _repository.WriteFile("a*.txt", "star\n").WriteFile("ab.txt", "b\n");
-        _repository.Commit("Initial");
+        // '*' cannot be in a Windows file name, but other systems commit such names: they come as index entries.
+        _repository.WriteFile("content.txt", "x\n");
+        var blob = _repository.Git("hash-object", "-w", "content.txt").Trim();
+        _repository.Git("-c", "core.protectNTFS=false", "update-index", "--add", "--cacheinfo", $"100644,{blob},a*.txt");
+        _repository.Git("-c", "core.protectNTFS=false", "update-index", "--add", "--cacheinfo", $"100644,{blob},ab.txt");
 
         var result = await Runners.Create().RunAsync(new GitRequest(_repository.Path, "ls-files", "-z", "--", "a*.txt"), Token);
 
@@ -355,10 +358,11 @@ public sealed class LocalGitRunnerTests : IDisposable
                 StandardInput = new EndlessStream(),
                 Timeout = TimeSpan.FromMilliseconds(200),
             };
+            var started = DateTime.Now;
 
             await Should.ThrowAsync<GitTimeoutException>(() => Runners.Create().RunAsync(request, Token));
 
-            Should.NotThrow(repository.Dispose);
+            Should.NotThrow(repository.Dispose, $"Processes started in this round: {GitProcesses.StartedSince(started)}");
         }
     }
 
