@@ -103,3 +103,29 @@ public sealed class GitUnavailableException : GitException
     {
     }
 }
+
+/// <summary>The object is larger than <see cref="GitOptions.MaxObjectBytes"/> and was not read.</summary>
+public sealed class GitObjectTooLargeException : GitException
+{
+    public GitObjectTooLargeException()
+    {
+    }
+
+    public GitObjectTooLargeException(string message)
+        : base(message)
+    {
+    }
+
+    public GitObjectTooLargeException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+
+    public GitObjectTooLargeException(GitObjectInfo info, int limit)
+        : base($"Object {info.ObjectId} has {info.Size} bytes, more than the limit of {limit} bytes.")
+    {
+        Info = info;
+    }
+
+    public GitObjectInfo? Info { get; }
+}

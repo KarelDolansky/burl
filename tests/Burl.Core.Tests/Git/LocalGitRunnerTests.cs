@@ -240,7 +240,47 @@ public sealed class LocalGitRunnerTests : IDisposable
         await Should.ThrowAsync<InvalidDataException>(() => Runners.Create().RunStreamingAsync(request, reader, Token));
 
         stopwatch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(20));
-        GitProcessesIn(_repository.Path).ShouldBeEmpty();
+        GitProcesses.RunningIn(_repository.Path).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task RunInteractiveAsync_ExchangesRequestsAndAnswers()
+    {
+        _repository.WriteFile("a.txt", "content\n");
+        _repository.Commit("Initial");
+        var blob = _repository.Git("rev-parse", "HEAD:a.txt");
+        var answers = new List<string>();
+
+        var result = await Runners.Create().RunInteractiveAsync(
+            new GitRequest(_repository.Path, "cat-file", "--batch-check"),
+            async (input, output, ct) =>
+            {
+                using var reader = new StreamReader(output, leaveOpen: true);
+                foreach (var name in new[] { "HEAD:a.txt", "HEAD:none" })
+                {
+                    await input.WriteAsync(Encoding.UTF8.GetBytes(name + "\n"), ct);
+                    await input.FlushAsync(ct);
+                    answers.Add((await reader.ReadLineAsync(ct))!);
+                }
+            },
+            Token);
+
+        result.ExitCode.ShouldBe(0);
+        answers.ShouldBe([$"{blob} blob 8", "HEAD:none missing"]);
+    }
+
+    [Fact]
+    public async Task RunInteractiveAsync_RefusesDisallowedCommandsAndPresetInput()
+    {
+        var runner = Runners.Create();
+
+        await Should.ThrowAsync<GitCommandNotAllowedException>(() =>
+            runner.RunInteractiveAsync(new GitRequest(_repository.Path, "fast-import"), (_, _, _) => Task.CompletedTask, Token));
+        await Should.ThrowAsync<ArgumentException>(() =>
+            runner.RunInteractiveAsync(
+                new GitRequest(_repository.Path, "cat-file", "--batch") { StandardInput = new MemoryStream() },
+                (_, _, _) => Task.CompletedTask,
+                Token));
     }
 
     [Fact]
@@ -305,42 +345,6 @@ public sealed class LocalGitRunnerTests : IDisposable
             runner.RunAsync(new GitRequest(_repository.Path, "version"), Token));
 
         exception.Message.ShouldContain("no-such-git");
-    }
-
-    /// <summary>git processes still running with <paramref name="directory"/> as working directory (Linux: from /proc).</summary>
-    private static List<int> GitProcessesIn(string directory)
-    {
-        if (!OperatingSystem.IsLinux())
-        {
-            // Elsewhere the repository's deletion in Dispose fails while a git process still uses the directory.
-            return [];
-        }
-
-        var running = new List<int>();
-        foreach (var process in Process.GetProcessesByName("git"))
-        {
-            using (process)
-            {
-                try
-                {
-                    var cwd = new DirectoryInfo($"/proc/{process.Id}/cwd").ResolveLinkTarget(returnFinalTarget: true)?.FullName;
-                    if (string.Equals(cwd, directory, StringComparison.Ordinal))
-                    {
-                        running.Add(process.Id);
-                    }
-                }
-                catch (IOException)
-                {
-                    // The process exited meanwhile.
-                }
-                catch (UnauthorizedAccessException)
-                {
-                    // Another user's process.
-                }
-            }
-        }
-
-        return running;
     }
 
     /// <summary>Moves every tracked file's modification time into the past, so the index's cached stat data no longer matches.</summary>
