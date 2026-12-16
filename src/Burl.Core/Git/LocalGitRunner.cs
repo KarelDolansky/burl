@@ -17,7 +17,7 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
     /// Placed before every subcommand. <c>diff.autoRefreshIndex=false</c>: porcelain <c>git diff</c> rewrites the index
     /// after finding stat-only changes and ignores <c>--no-optional-locks</c> while doing so; its output is the same without it.
     /// <c>--literal-pathspecs</c>: paths come from the UI and name files, so <c>*</c>, <c>?</c>, <c>[</c> and <c>:(magic)</c> are
-    /// characters of the name.
+    /// characters of the name. <c>core.longpaths=true</c> (Windows): paths over 260 characters are read instead of failing.
     /// </summary>
     internal static readonly IReadOnlyList<string> GlobalArguments =
     [
@@ -28,6 +28,7 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
         "-c", "core.pager=cat",
         "-c", "log.showSignature=false",
         "-c", "diff.autoRefreshIndex=false",
+        .. (OperatingSystem.IsWindows() ? (string[])["-c", "core.longpaths=true"] : []),
     ];
 
     /// <summary>Variables that would point git at another repository, index or object store than the one requested.</summary>
