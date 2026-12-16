@@ -70,11 +70,11 @@ public sealed class EdgeCaseRepositoryTests : IDisposable
     [Fact]
     public async Task NamesWithQuotesAndSpacesArriveUnquoted()
     {
-        // '"' cannot be in a Windows file name; index entries can hold any name.
+        // '"' cannot be in a Windows file name, but other systems commit such names: they come as index entries.
         const string name = "docs/say \"hi\" now.txt";
         _repository.WriteFile("content.txt", "hi\n");
         var blob = _repository.Git("hash-object", "-w", "content.txt").Trim();
-        _repository.Git("update-index", "--add", "--cacheinfo", $"100644,{blob},{name}");
+        _repository.Git("-c", "core.protectNTFS=false", "update-index", "--add", "--cacheinfo", $"100644,{blob},{name}");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         var status = await StatusService.GetStatusAsync(context, Token);
