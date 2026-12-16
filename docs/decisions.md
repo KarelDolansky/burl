@@ -97,3 +97,33 @@ build machine.
   successful run _and_ slower by more than an absolute floor (1 ms end-to-end, 0.05 ms for parsers). Shared CI runners
   vary by more than 20 % on sub-millisecond timings; the floor keeps those from failing the workflow.
 - **No cache for the large repository.** Building it is faster than restoring 100k files from the Actions cache.
+
+## Application shell
+
+- **Native window frame.** The window keeps the operating system's title bar and buttons. The app's own title bar
+  below it holds the repository tabs and the theme switch; a frameless window would need custom drag regions and
+  resize handling on every platform.
+- **Tabs are the server's open repositories.** `GET /api/repos` lists them in opening order, so a page reload and a
+  command forwarded from a second launch show the same tabs. Repository ids are valid for one session.
+- **Routing.** React Router (`react-router`, data router) maps every view to a URL (`/repo/:id/changes?change=…`),
+  so forwarding a command line is a navigation. Selection changes use `flushSync`, so a key pressed right after a
+  click acts on the new selection.
+- **Settings** live in `settings.json` next to the trust store (`%APPDATA%\Burl`, `$XDG_CONFIG_HOME/burl`):
+  UI preferences and the ten most recently opened repositories, written atomically.
+- **Opening.** The window's native folder dialog (Photino), a typed path, the recent list, or drag and drop. A drop
+  carries a path only where the web view exposes `text/uri-list` with `file://` URIs (WebKitGTK from a file
+  manager); WebView2 and Chromium do not expose dropped paths to the page, so there the UI explains that the drop
+  had no path.
+- **Launch requests.** `burl <path>` queues the path; the UI takes the queue once it has loaded
+  (`POST /api/app/launch-requests/take`). A launch without a path queues the current directory as an implicit
+  request, which the UI drops silently when it is not inside a repository (for example a start from the desktop
+  menu).
+- **Lint.** `react-hooks/incompatible-library` is off: it reports components that React Compiler would skip
+  (TanStack Virtual), and Burl does not use the compiler.
+
+## End-to-end tests
+
+Playwright drives the release build in browser mode. The hidden `--print-start-url` option serves without opening
+a browser and prints the start URL with the session token, which the test opens. Each test builds the fixture
+repository (`scripts/make-fixture-repo.sh`) and points `Burl__Paths__ConfigDirectory` and
+`Burl__Paths__StateDirectory` at a temp directory, so it never touches the user's settings.

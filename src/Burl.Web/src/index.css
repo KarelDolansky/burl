@@ -5,9 +5,13 @@
 @theme inline {
   --font-sans: var(--font-ui);
   --font-mono: var(--font-code);
+  --text-ui: var(--fs-ui);
+  --text-small: var(--fs-small);
+  --text-code: var(--fs-code);
   --color-bg: var(--bg);
   --color-panel: var(--panel);
   --color-panel-2: var(--panel-2);
+  --color-titlebar: var(--titlebar);
   --color-border: var(--border);
   --color-text: var(--text);
   --color-muted: var(--muted);
@@ -15,13 +19,37 @@
   --color-accent-text: var(--accent-text);
   --color-select: var(--select);
   --color-hover: var(--hover);
+  --color-focus: var(--focus);
+  --color-add-bg: var(--add-bg);
+  --color-add-strong: var(--add-strong);
+  --color-del-bg: var(--del-bg);
+  --color-del-strong: var(--del-strong);
+  --color-mod-bg: var(--mod-bg);
+  --color-mod-strong: var(--mod-strong);
+  --color-lane-2: var(--lane-2);
   --radius-ui: var(--radius);
+  --spacing-row: var(--row-h);
+  --spacing-pane-head: var(--pane-head-h);
+  --spacing-nav: var(--nav-w);
+  --spacing-pad: var(--pad);
+}
+
+html,
+body,
+#root {
+  height: 100%;
 }
 
 body {
   margin: 0;
+  overflow: hidden;
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-ui);
   font-size: var(--fs-ui);
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
 }

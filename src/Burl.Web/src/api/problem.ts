@@ -1,0 +1,54 @@
+/** RFC 9457 problem details as the Burl host writes them; extensions depend on the type. */
+export interface Problem {
+  type?: string;
+  title?: string;
+  status?: number;
+  detail?: string;
+  command?: string;
+  exitCode?: number;
+  standardError?: string;
+  repositoryPath?: string;
+  safeDirectoryCommand?: string;
+}
+
+/** A failed API call. `kind` is the last segment of the problem type (`not-a-repository`, `git-command-failed` …). */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly problem: Problem | undefined;
+
+  constructor(operation: string, status: number, problem: Problem | undefined) {
+    super(problem?.detail ?? problem?.title ?? `${operation} failed with HTTP ${String(status)}`);
+    this.name = 'ApiError';
+    this.status = status;
+    this.problem = problem;
+  }
+
+  get kind(): string | undefined {
+    return this.problem?.type?.split('/').pop();
+  }
+}
+
+function isProblem(value: unknown): value is Problem {
+  return typeof value === 'object' && value !== null;
+}
+
+interface FetchResult<T> {
+  data?: T;
+  error?: unknown;
+  response: Response;
+}
+
+/** Returns the body of a successful call; throws {@link ApiError} with the problem details otherwise. */
+export function unwrap<T>(operation: string, result: FetchResult<T>): T {
+  if (result.response.ok && result.data !== undefined) {
+    return result.data;
+  }
+  throw new ApiError(operation, result.response.status, isProblem(result.error) ? result.error : undefined);
+}
+
+/** Like {@link unwrap} for calls that answer 204 No Content. */
+export function ensureOk(operation: string, result: { error?: unknown; response: Response }): void {
+  if (!result.response.ok) {
+    throw new ApiError(operation, result.response.status, isProblem(result.error) ? result.error : undefined);
+  }
+}

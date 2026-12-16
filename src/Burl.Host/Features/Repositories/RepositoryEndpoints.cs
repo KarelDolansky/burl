@@ -3,6 +3,7 @@ using Burl.Core.Diff;
 using Burl.Core.Models;
 using Burl.Core.Repositories;
 using Burl.Core.Trust;
+using Burl.Host.Features.Settings;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace Burl.Host.Features.Repositories;
@@ -12,6 +13,11 @@ internal static class RepositoryEndpoints
     public static IEndpointRouteBuilder MapRepositoryEndpoints(this IEndpointRouteBuilder app)
     {
         var repos = app.MapGroup("/api/repos").WithTags("Repositories");
+
+        repos.MapGet("/", (RepositoryRegistry registry) =>
+                registry.List().Select(repository => RepositoryInfo.From(repository.Id, repository.Context)).ToList())
+            .WithName("ListRepositories")
+            .WithDescription("The repositories open in this session, in the order they were opened.");
 
         repos.MapPost("/open", OpenAsync).WithName("OpenRepository");
 
@@ -54,9 +60,14 @@ internal static class RepositoryEndpoints
         return app;
     }
 
-    private static async Task<Ok<RepositoryInfo>> OpenAsync(OpenRepositoryRequest request, RepositoryRegistry registry, CancellationToken cancellationToken)
+    private static async Task<Ok<RepositoryInfo>> OpenAsync(
+        OpenRepositoryRequest request,
+        RepositoryRegistry registry,
+        SettingsStore settings,
+        CancellationToken cancellationToken)
     {
         var opened = await registry.OpenAsync(request.Path, cancellationToken);
+        await settings.AddRecentAsync(opened.Context.CommandDirectory, cancellationToken);
         return TypedResults.Ok(RepositoryInfo.From(opened.Id, opened.Context));
     }
 

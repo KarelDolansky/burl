@@ -1,0 +1,51 @@
+import { useQuery } from '@tanstack/react-query';
+import { useEffect } from 'react';
+import { Outlet } from 'react-router';
+import { fetchAppInfo, reportReady } from '../api/appInfo';
+import { queryKeys } from '../api/queryKeys';
+import { fetchSettings } from '../api/settings';
+import { TitleBar } from '../shell/TitleBar';
+import { ErrorMessage } from '../ui/ErrorMessage';
+import { applyTheme } from './theme';
+import { useLaunchRequests } from './useLaunchRequests';
+
+/** Window frame: title bar with tabs above the active route. Reports readiness to the host once rendered. */
+export function AppLayout() {
+  const info = useQuery({ queryKey: queryKeys.appInfo, queryFn: fetchAppInfo });
+  const settings = useQuery({ queryKey: queryKeys.settings, queryFn: fetchSettings });
+  const launchError = useLaunchRequests();
+  const loaded = info.isSuccess;
+  const theme = settings.data?.preferences.theme;
+
+  useEffect(() => {
+    if (loaded) {
+      void reportReady();
+    }
+  }, [loaded]);
+
+  useEffect(() => {
+    if (theme !== undefined) {
+      applyTheme(theme);
+    }
+  }, [theme]);
+
+  if (info.isError) {
+    return (
+      <main className="flex h-full items-center justify-center p-6">
+        <ErrorMessage error={new Error(`Cannot reach the Burl host: ${info.error.message}`)} />
+      </main>
+    );
+  }
+
+  return (
+    <div className="flex h-full flex-col">
+      <TitleBar />
+      {launchError !== null && (
+        <div className="border-b border-border p-pad">
+          <ErrorMessage error={launchError} />
+        </div>
+      )}
+      <Outlet />
+    </div>
+  );
+}

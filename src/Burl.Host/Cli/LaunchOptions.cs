@@ -4,4 +4,6 @@ namespace Burl.Host.Cli;
 /// <param name="Browser">Open the default browser instead of the native window.</param>
 /// <param name="Port">Fixed port for Kestrel; <c>null</c> picks a random free port.</param>
 /// <param name="SmokeTest">Open the UI, wait for the frontend's ready signal, then exit.</param>
-public sealed record LaunchOptions(bool Browser, int? Port, bool SmokeTest);
+/// <param name="Path">Absolute path given on the command line; <c>null</c> when none was given.</param>
+/// <param name="PrintStartUrl">Browser mode without opening a browser: print the start URL (automated UI tests).</param>
+public sealed record LaunchOptions(bool Browser, int? Port, bool SmokeTest, string? Path = null, bool PrintStartUrl = false);
