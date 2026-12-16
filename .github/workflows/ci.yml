@@ -134,9 +134,9 @@ jobs:
         with:
           node-version: 26
           cache: pnpm
-      - name: Install WebKitGTK and Xvfb
+      - name: Install WebKitGTK, libnotify and Xvfb
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 xvfb
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 libnotify4 xvfb
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: dotnet build src/Burl.Host/Burl.Host.csproj -c Release

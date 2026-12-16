@@ -15,11 +15,13 @@ internal sealed class TestBurlHost : IAsyncDisposable
 
     private readonly WebApplication _app;
     private readonly string _stateDirectory;
+    private readonly bool _deleteStateDirectory;
 
-    private TestBurlHost(WebApplication app, string stateDirectory)
+    private TestBurlHost(WebApplication app, string stateDirectory, bool deleteStateDirectory)
     {
         _app = app;
         _stateDirectory = stateDirectory;
+        _deleteStateDirectory = deleteStateDirectory;
     }
 
     public IServiceProvider Services => _app.Services;
@@ -28,7 +30,9 @@ internal sealed class TestBurlHost : IAsyncDisposable
 
     public string CookieName => Services.GetRequiredService<SessionCookie>().Name;
 
-    public static async Task<TestBurlHost> StartAsync(IDictionary<string, string?>? configuration = null)
+    public static async Task<TestBurlHost> StartAsync(
+        IDictionary<string, string?>? configuration = null,
+        bool deleteStateDirectory = true)
     {
         var stateDirectory = Directory.CreateTempSubdirectory("burl-host-tests-").FullName;
         var app = BurlApplication.Build(new LaunchOptions(Browser: true, Port: null, SmokeTest: false), builder =>
@@ -42,7 +46,7 @@ internal sealed class TestBurlHost : IAsyncDisposable
         });
 
         await app.StartAsync(TestContext.Current.CancellationToken);
-        return new TestBurlHost(app, stateDirectory);
+        return new TestBurlHost(app, stateDirectory, deleteStateDirectory);
     }
 
     /// <summary>A client whose requests carry the expected <c>Host</c> header and no credentials.</summary>
@@ -64,6 +68,9 @@ internal sealed class TestBurlHost : IAsyncDisposable
     {
         await _app.StopAsync(CancellationToken.None);
         await _app.DisposeAsync();
-        Directory.Delete(_stateDirectory, recursive: true);
+        if (_deleteStateDirectory)
+        {
+            Directory.Delete(_stateDirectory, recursive: true);
+        }
     }
 }

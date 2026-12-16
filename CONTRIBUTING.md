@@ -5,7 +5,7 @@
 - .NET SDK 10 (see `global.json`)
 - Node.js 26 and pnpm 10 (`corepack` or a system package)
 - git 2.30 or newer
-- Linux: WebKitGTK 4.1 (`libwebkit2gtk-4.1-0` on Debian/Ubuntu, `webkit2gtk4.1` on Fedora)
+- Linux: WebKitGTK 4.1 and libnotify (`libwebkit2gtk-4.1-0 libnotify4` on Debian/Ubuntu, `webkit2gtk4.1 libnotify` on Fedora)
 - Windows: WebView2 runtime (preinstalled on Windows 10/11)
 - [gitleaks](https://github.com/gitleaks/gitleaks) for the pre-commit hook
 
