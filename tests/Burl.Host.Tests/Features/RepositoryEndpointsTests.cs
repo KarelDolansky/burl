@@ -235,6 +235,41 @@ public sealed class RepositoryEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Read_endpoints_never_write_the_index()
+    {
+        _repository.WriteFile("src/a.txt", "one\n2\nthree\n").WriteFile("new/b.txt", "b\n");
+        File.SetLastWriteTimeUtc(_repository.FullPath("src/a.txt"), DateTime.UtcNow.AddHours(-1));
+        var indexPath = Path.Combine(_repository.GitDirectory, "index");
+        var content = await File.ReadAllBytesAsync(indexPath, Ct);
+        var lastWrite = File.GetLastWriteTimeUtc(indexPath);
+
+        var repository = await OpenAsync(_repository.Path);
+        string[] urls =
+        [
+            $"/api/repos/{repository.Id}/summary",
+            $"/api/repos/{repository.Id}/status",
+            $"/api/repos/{repository.Id}/files",
+            $"/api/repos/{repository.Id}/untracked?dir=new/",
+            $"/api/repos/{repository.Id}/trust",
+            $"/api/repos/{repository.Id}/file?rev=worktree&path=src/a.txt",
+            $"/api/repos/{repository.Id}/file?rev=index&path=src/a.txt",
+            $"/api/repos/{repository.Id}/file?rev=HEAD&path=src/a.txt",
+            $"/api/repos/{repository.Id}/diff/hunks?from=index&to=worktree&path=src/a.txt",
+            $"/api/repos/{repository.Id}/diff/hunks?from=HEAD&to=index&path=src/a.txt",
+            $"/api/repos/{repository.Id}/diff/hunks?from=HEAD&to=worktree&path=src/a.txt",
+        ];
+        foreach (var url in urls)
+        {
+            using var response = await _client.GetAsync(url, Ct);
+            response.StatusCode.ShouldBe(HttpStatusCode.OK, url);
+        }
+
+        (await File.ReadAllBytesAsync(indexPath, Ct)).ShouldBe(content);
+        File.GetLastWriteTimeUtc(indexPath).ShouldBe(lastWrite);
+        File.Exists(indexPath + ".lock").ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task Close_forgets_the_repository()
     {
         var repository = await OpenAsync(_repository.Path);
