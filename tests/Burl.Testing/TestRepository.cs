@@ -61,6 +61,15 @@ public sealed class TestRepository : IDisposable
     /// <summary>Runs plain git in the working tree (any command, for test setup) and returns its trimmed output.</summary>
     public string Git(params IReadOnlyList<string> arguments) => GitCli.Expect(Path, null, arguments);
 
+    /// <summary>Runs plain git in the working tree and returns the result also when it fails (for example a conflicting merge).</summary>
+    public GitCliResult TryGit(params IReadOnlyList<string> arguments) => GitCli.Run(Path, null, arguments);
+
+    public TestRepository DeleteFile(string relativePath)
+    {
+        File.Delete(FullPath(relativePath));
+        return this;
+    }
+
     public void Dispose()
     {
         // git writes objects read-only; Windows refuses to delete read-only files.
