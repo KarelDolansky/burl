@@ -28,7 +28,16 @@ internal static class BurlLauncher
         }
 
         var startUrl = app.Services.GetRequiredService<StartUrlFactory>().Create();
-        app.Services.GetRequiredService<IAppShell>().Run(startUrl);
+        try
+        {
+            app.Services.GetRequiredService<IAppShell>().Run(startUrl);
+        }
+        catch (ShellUnavailableException ex)
+        {
+            Console.Error.WriteLine($"burl: cannot open the window. {ex.Message}");
+            app.StopAsync().GetAwaiter().GetResult();
+            return 1;
+        }
 
         app.StopAsync().GetAwaiter().GetResult();
         return app.Services.GetRequiredService<ExitCode>().Value;

@@ -5,10 +5,33 @@ namespace Burl.Host.Shell;
 /// <summary>Native window: WebView2 on Windows, WebKitGTK on Linux. Must run on the main thread.</summary>
 internal sealed class PhotinoShell(IHostApplicationLifetime lifetime, IHostEnvironment environment) : IAppShell
 {
+    internal const string LinuxDependencyHelp =
+        "Burl needs WebKitGTK 4.1 and libnotify.\n"
+        + "  Debian/Ubuntu: sudo apt install libwebkit2gtk-4.1-0 libnotify4\n"
+        + "  Fedora:        sudo dnf install webkit2gtk4.1 libnotify";
+
+    internal const string WindowsDependencyHelp =
+        "Burl needs the Microsoft Edge WebView2 runtime: https://developer.microsoft.com/microsoft-edge/webview2/";
+
     public void Run(Uri startUrl)
     {
         ArgumentNullException.ThrowIfNull(startUrl);
 
+        try
+        {
+            ShowWindow(startUrl);
+        }
+        catch (Exception ex) when (ex is DllNotFoundException || ex.InnerException is DllNotFoundException)
+        {
+            // Photino wraps native load failures in ApplicationException; the inner message names the missing library.
+            var detail = (ex as DllNotFoundException ?? ex.InnerException)!.Message;
+            var help = OperatingSystem.IsWindows() ? WindowsDependencyHelp : LinuxDependencyHelp;
+            throw new ShellUnavailableException($"{help}\n\nDetails: {detail}", ex);
+        }
+    }
+
+    private void ShowWindow(Uri startUrl)
+    {
         // Photino's own console log echoes every call, including the start URL with the session token.
         var window = new PhotinoWindow { LogVerbosity = environment.IsDevelopment() ? 2 : 0 }
             .SetTitle("Burl")

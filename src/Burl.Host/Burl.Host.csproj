@@ -42,7 +42,8 @@
 
   <!-- The built frontend (pnpm build) is embedded and served from memory. -->
   <ItemGroup>
-    <EmbeddedResource Include="$(WebDistDir)**" Link="wwwroot/%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- One separator style: %(RecursiveDir) uses the OS separator, and the manifest generator splits on it. -->
+    <EmbeddedResource Include="$(WebDistDir)**" Link="wwwroot$([System.IO.Path]::DirectorySeparatorChar)%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
   <!-- A published app without the frontend would open an empty window. -->

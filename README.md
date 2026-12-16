@@ -25,9 +25,9 @@ Burl collects nothing. The only network requests are update checks against this 
 
 - git 2.30 or newer on `PATH`
 - **Windows 10/11 (x64):** WebView2 runtime (preinstalled)
-- **Linux (x64):** WebKitGTK 4.1
-  - Debian/Ubuntu: `sudo apt install libwebkit2gtk-4.1-0`
-  - Fedora: `sudo dnf install webkit2gtk4.1`
+- **Linux (x64):** WebKitGTK 4.1 and libnotify
+  - Debian/Ubuntu: `sudo apt install libwebkit2gtk-4.1-0 libnotify4`
+  - Fedora: `sudo dnf install webkit2gtk4.1 libnotify`
 
 ## Usage
 
