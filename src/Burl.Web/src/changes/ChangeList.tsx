@@ -11,10 +11,13 @@ const rowHeight = 22;
 export function ChangeList({
   groups,
   selectedKey,
+  expanded,
   onSelect,
 }: {
   groups: ChangeGroup[];
   selectedKey: string | null;
+  /** Untracked directories whose files are listed. */
+  expanded: ReadonlySet<string>;
   onSelect: (item: ChangeItem) => void;
 }) {
   const rows = useMemo<Row[]>(
@@ -91,7 +94,9 @@ export function ChangeList({
             );
           }
           const { item } = row;
-          const { name, directory } = splitPath(item.path);
+          const { name, directory } = splitPath(
+            item.parent === undefined ? item.path : item.path.slice(item.parent.length),
+          );
           const selected = item.key === selectedKey;
           return (
             <div
@@ -99,6 +104,7 @@ export function ChangeList({
               id={`change-${item.key}`}
               role="option"
               aria-selected={selected}
+              aria-expanded={item.isDirectory ? expanded.has(item.path) : undefined}
               title={item.originalPath === null ? item.path : `${item.originalPath} → ${item.path}`}
               style={style}
               className={`absolute top-0 left-0 flex w-full cursor-default items-center gap-2 px-pad ${
@@ -109,8 +115,14 @@ export function ChangeList({
                 onSelect(item);
               }}
             >
+              {item.parent !== undefined && <span className="w-4 shrink-0" />}
               <ChangeBadge type={item.type} />
               <span className="shrink-0">
+                {item.isDirectory && (
+                  <span aria-hidden="true" className="mr-1 inline-block w-2 text-muted">
+                    {expanded.has(item.path) ? '▾' : '▸'}
+                  </span>
+                )}
                 {name}
                 {item.isDirectory ? '/' : ''}
               </span>

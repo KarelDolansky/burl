@@ -1,3 +1,6 @@
+using System.ComponentModel.DataAnnotations;
+using Burl.Core.Diff;
+
 namespace Burl.Host.Features.Settings;
 
 /// <summary>Colour scheme of the UI.</summary>
@@ -9,11 +12,56 @@ public enum ThemePreference
     Dark,
 }
 
-/// <summary>Choices the user makes in the UI.</summary>
-/// <param name="Theme">Colour scheme.</param>
-public sealed record Preferences(ThemePreference Theme)
+/// <summary>Layout of the diff viewer.</summary>
+public enum DiffLayout
 {
-    public static Preferences Default { get; } = new(ThemePreference.System);
+    SideBySide,
+    Unified,
+}
+
+/// <summary>Which parts of a changed line pair the diff viewer highlights.</summary>
+public enum IntralineHighlight
+{
+    Words,
+    Characters,
+    Lines,
+    None,
+}
+
+/// <summary>
+/// Choices the user makes in the UI. Properties missing from an older settings file keep their defaults.
+/// </summary>
+public sealed record Preferences
+{
+    public const int MaxContextLines = 100;
+
+    public static Preferences Default { get; } = new();
+
+    /// <summary>Colour scheme.</summary>
+    public ThemePreference Theme { get; init; } = ThemePreference.System;
+
+    /// <summary>Side by side or unified.</summary>
+    public DiffLayout DiffLayout { get; init; } = DiffLayout.SideBySide;
+
+    /// <summary>Intra-line highlighting of modified lines.</summary>
+    public IntralineHighlight Highlight { get; init; } = IntralineHighlight.Words;
+
+    /// <summary>Whitespace changes git ignores when computing hunks.</summary>
+    public WhitespaceMode Whitespace { get; init; } = WhitespaceMode.None;
+
+    /// <summary>Fold unchanged regions longer than twice the context.</summary>
+    public bool CollapseUnchanged { get; init; } = true;
+
+    /// <summary>Unchanged lines kept visible around each change when collapsing.</summary>
+    [Range(0, MaxContextLines)]
+    public int ContextLines { get; init; } = 4;
+
+    /// <summary>Scroll both sides together.</summary>
+    public bool SyncScroll { get; init; } = true;
+
+    public bool WordWrap { get; init; }
+
+    public bool SyntaxHighlighting { get; init; } = true;
 }
 
 /// <summary>The settings file. Properties missing from an older file keep their defaults.</summary>

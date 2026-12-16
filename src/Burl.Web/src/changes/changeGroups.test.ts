@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FileChange, StatusEntry } from '../api/repositories';
-import { badgeLetter, groupChanges, splitPath } from './changeGroups';
+import { badgeLetter, expandUntracked, groupChanges, splitPath } from './changeGroups';
 
 function changed(path: string, index: FileChange, worktree: FileChange): StatusEntry {
   return { kind: 'Changed', path, index, worktree };
@@ -63,5 +63,23 @@ describe('splitPath', () => {
     expect(splitPath('src/app/main.ts')).toEqual({ name: 'main.ts', directory: 'src/app' });
     expect(splitPath('README.md')).toEqual({ name: 'README.md', directory: '' });
     expect(splitPath('new/deep/')).toEqual({ name: 'deep', directory: 'new' });
+  });
+});
+
+describe('expandUntracked', () => {
+  it('lists the files of an expanded directory under it', () => {
+    const groups = groupChanges([
+      { kind: 'Untracked', path: 'new/', isDirectory: true },
+      { kind: 'Untracked', path: 'other.txt' },
+    ]);
+
+    const [untracked] = expandUntracked(groups, new Map([['new/', ['new/a.txt', 'new/deep/b.txt']]]));
+
+    expect(untracked?.items.map((item) => [item.key, item.parent])).toEqual([
+      ['untracked:new/', undefined],
+      ['untracked:new/a.txt', 'new/'],
+      ['untracked:new/deep/b.txt', 'new/'],
+      ['untracked:other.txt', undefined],
+    ]);
   });
 });

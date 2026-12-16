@@ -2,25 +2,42 @@ import { api } from './client';
 import { unwrap } from './problem';
 import type { components } from './schema';
 
-export type Settings = components['schemas']['SettingsResponse'];
-export type Preferences = components['schemas']['Preferences'];
+/**
+ * The host always writes every preference (missing ones get their defaults); the schema marks them optional only
+ * because a request may omit them.
+ */
+export type Preferences = Required<components['schemas']['Preferences']>;
+export type Settings = Omit<components['schemas']['SettingsResponse'], 'preferences'> & {
+  preferences: Preferences;
+};
 export type ThemePreference = components['schemas']['ThemePreference'];
+export type DiffLayout = components['schemas']['DiffLayout'];
+export type IntralineHighlight = components['schemas']['IntralineHighlight'];
+export type WhitespaceMode = components['schemas']['WhitespaceMode'];
 export type RecentRepository = components['schemas']['RecentRepository'];
 
+function complete<T extends { preferences: components['schemas']['Preferences'] }>(
+  value: T,
+): Omit<T, 'preferences'> & { preferences: Preferences } {
+  return { ...value, preferences: value.preferences as Preferences };
+}
+
 export async function fetchSettings(): Promise<Settings> {
-  return unwrap('GET /api/settings', await api.GET('/api/settings'));
+  return complete(unwrap('GET /api/settings', await api.GET('/api/settings')));
 }
 
 export async function savePreferences(preferences: Preferences): Promise<Preferences> {
   return unwrap(
     'PUT /api/settings/preferences',
     await api.PUT('/api/settings/preferences', { body: preferences }),
-  );
+  ) as Preferences;
 }
 
 export async function removeRecentRepository(path: string): Promise<Settings> {
-  return unwrap(
-    'DELETE /api/settings/recent',
-    await api.DELETE('/api/settings/recent', { params: { query: { path } } }),
+  return complete(
+    unwrap(
+      'DELETE /api/settings/recent',
+      await api.DELETE('/api/settings/recent', { params: { query: { path } } }),
+    ),
   );
 }

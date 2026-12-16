@@ -46,6 +46,7 @@ internal static partial class BurlApplication
 
         builder.Services.AddGit();
         builder.Services.AddProblemDetails();
+        builder.Services.AddValidation();
         builder.Services.AddExceptionHandler<GitExceptionHandler>();
         builder.Services.ConfigureHttpJsonOptions(json =>
         {

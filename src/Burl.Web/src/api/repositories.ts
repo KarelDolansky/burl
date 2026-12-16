@@ -37,3 +37,51 @@ export async function fetchStatus(repoId: string): Promise<RepositoryStatus> {
     await api.GET('/api/repos/{repoId}/status', { params: { path: { repoId } } }),
   );
 }
+
+export type FileContent = components['schemas']['FileContent'];
+export type FileHunks = components['schemas']['FileHunks'];
+export type Hunk = components['schemas']['Hunk'];
+export type WhitespaceMode = components['schemas']['WhitespaceMode'];
+
+/** `worktree`, `index` or a revision. */
+export type Revision = string;
+
+export async function fetchFile(
+  repoId: string,
+  rev: Revision,
+  path: string,
+  options: { full?: boolean; encoding?: string } = {},
+): Promise<FileContent> {
+  return unwrap(
+    'GET /api/repos/{repoId}/file',
+    await api.GET('/api/repos/{repoId}/file', {
+      params: { path: { repoId }, query: { rev, path, ...options } },
+    }),
+  );
+}
+
+export async function fetchHunks(
+  repoId: string,
+  from: Revision,
+  to: Revision,
+  path: string,
+  oldPath: string | null,
+  whitespace: WhitespaceMode,
+): Promise<FileHunks> {
+  return unwrap(
+    'GET /api/repos/{repoId}/diff/hunks',
+    await api.GET('/api/repos/{repoId}/diff/hunks', {
+      params: {
+        path: { repoId },
+        query: { from, to, path, whitespace, ...(oldPath === null ? {} : { oldPath }) },
+      },
+    }),
+  );
+}
+
+export async function fetchUntracked(repoId: string, dir: string): Promise<string[]> {
+  return unwrap(
+    'GET /api/repos/{repoId}/untracked',
+    await api.GET('/api/repos/{repoId}/untracked', { params: { path: { repoId }, query: { dir } } }),
+  );
+}

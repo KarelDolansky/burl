@@ -1,0 +1,65 @@
+import type { ChangeItem } from './changeGroups';
+
+export interface DiffSideSpec {
+  rev: string;
+  path: string;
+  label: string;
+}
+
+/** What a selected change compares: the two sides, and whether git or the whole file defines the hunks. */
+export interface DiffSpec {
+  /** `null` when the file does not exist on that side. */
+  old: DiffSideSpec | null;
+  new: DiffSideSpec | null;
+  /**
+   * `git`: hunks from `/diff/hunks` between the two sides. `added`: the whole new side is one added hunk, for
+   * files git cannot diff here (untracked files, and staged files before the first commit, when HEAD has no tree).
+   */
+  hunks: 'git' | 'added';
+  /** The sides git compares for `hunks: 'git'` (also when one side lacks the file). */
+  from: string;
+  to: string;
+}
+
+/**
+ * The comparison of the Changes view for one item (section 5): staged = HEAD → index, unstaged = index → working
+ * tree, untracked = nothing → working tree, conflict = HEAD → working tree (the file with its conflict markers).
+ */
+export function diffSpec(item: ChangeItem, hasCommits: boolean): DiffSpec {
+  const oldPath = item.originalPath ?? item.path;
+  const head = { rev: 'HEAD', path: oldPath, label: 'HEAD' };
+  const index = (path: string) => ({ rev: 'index', path, label: 'Index' });
+  const worktree = { rev: 'worktree', path: item.path, label: 'Working tree' };
+
+  switch (item.group) {
+    case 'staged':
+      if (!hasCommits) {
+        return { old: null, new: index(item.path), hunks: 'added', from: 'HEAD', to: 'index' };
+      }
+      return {
+        old: item.type === 'Added' ? null : head,
+        new: item.type === 'Deleted' ? null : index(item.path),
+        hunks: 'git',
+        from: 'HEAD',
+        to: 'index',
+      };
+    case 'unstaged':
+      return {
+        old: index(oldPath),
+        new: item.type === 'Deleted' ? null : worktree,
+        hunks: 'git',
+        from: 'index',
+        to: 'worktree',
+      };
+    case 'untracked':
+      return { old: null, new: worktree, hunks: 'added', from: 'index', to: 'worktree' };
+    case 'conflicts':
+      return {
+        old: hasCommits ? head : null,
+        new: worktree,
+        hunks: hasCommits ? 'git' : 'added',
+        from: 'HEAD',
+        to: 'worktree',
+      };
+  }
+}

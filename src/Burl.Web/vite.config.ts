@@ -10,6 +10,19 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
     target: 'es2022',
+    chunkSizeWarningLimit: 3500,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'monaco',
+              test: /node_modules[\\/]monaco-editor[\\/]esm[\\/]vs[\\/](?!languages[\\/]definitions[\\/])/,
+            },
+          ],
+        },
+      },
+    },
   },
   server: {
     host: '127.0.0.1',

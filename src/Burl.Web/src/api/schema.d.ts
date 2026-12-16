@@ -94,6 +94,7 @@ export interface paths {
       cookie?: never;
     };
     get?: never;
+    /** @description Replaces the UI preferences; 400 when a value is out of range. */
     put: operations['SetPreferences'];
     post?: never;
     delete?: never;
@@ -347,6 +348,11 @@ export interface components {
       | null;
     /** @enum {unknown} */
     ContentKind: 'Text' | 'Binary' | 'Image' | 'TooLarge' | 'LfsObjectMissing' | 'Missing' | 'NotDownloaded';
+    /**
+     * @description Layout of the diff viewer.
+     * @enum {unknown}
+     */
+    DiffLayout: 'SideBySide' | 'Unified';
     /** @enum {unknown} */
     EncodingSource:
       'ByteOrderMark' | 'WorkingTreeEncodingAttribute' | 'Utf8' | 'Fallback' | 'RequestedByUser' | null;
@@ -401,6 +407,11 @@ export interface components {
       /** Format: int32 */
       newCount: number;
     };
+    /**
+     * @description Which parts of a changed line pair the diff viewer highlights.
+     * @enum {unknown}
+     */
+    IntralineHighlight: 'Words' | 'Characters' | 'Lines' | 'None';
     /** @description A repository the UI should open because Burl was started for it. */
     LaunchRequest: {
       /** @description Absolute directory or file inside the repository. */
@@ -431,10 +442,27 @@ export interface components {
       /** @description The chosen directory; `null` when the user cancelled. */
       path: null | string;
     };
-    /** @description Choices the user makes in the UI. */
+    /** @description Choices the user makes in the UI. Properties missing from an older settings file keep their defaults. */
     Preferences: {
       /** @description Colour scheme. */
-      theme: components['schemas']['ThemePreference'];
+      theme?: components['schemas']['ThemePreference'];
+      /** @description Side by side or unified. */
+      diffLayout?: components['schemas']['DiffLayout'];
+      /** @description Intra-line highlighting of modified lines. */
+      highlight?: components['schemas']['IntralineHighlight'];
+      /** @description Whitespace changes git ignores when computing hunks. */
+      whitespace?: components['schemas']['WhitespaceMode'];
+      /** @description Fold unchanged regions longer than twice the context. */
+      collapseUnchanged?: boolean;
+      /**
+       * Format: int32
+       * @description Unchanged lines kept visible around each change when collapsing.
+       */
+      contextLines?: number;
+      /** @description Scroll both sides together. */
+      syncScroll?: boolean;
+      wordWrap?: boolean;
+      syntaxHighlighting?: boolean;
     };
     /** @description A recently opened repository. */
     RecentRepository: {
@@ -536,7 +564,7 @@ export interface components {
       commandSettings: components['schemas']['CommandSetting'][];
     };
     /** @enum {unknown} */
-    WhitespaceMode: 'None' | 'IgnoreAtLineEnd' | 'IgnoreAll' | 'IgnoreAllAndBlankLines' | null;
+    WhitespaceMode: 'None' | 'IgnoreAtLineEnd' | 'IgnoreAll' | 'IgnoreAllAndBlankLines';
   };
   responses: never;
   parameters: never;
