@@ -83,6 +83,31 @@ public sealed class RepositoryEndpointsTests : IAsyncLifetime
         hunks.Hunks.ShouldHaveSingleItem().ShouldBe(new Hunk(2, 1, 2, 1));
     }
 
+    [Fact]
+    public async Task Files_and_untracked_list_paths()
+    {
+        _repository.WriteFile("new/b.txt", "b\n").WriteFile("new/deep/c.txt", "c\n");
+        var repository = await OpenAsync(_repository.Path);
+
+        var status = await GetAsync<RepositoryStatus>($"/api/repos/{repository.Id}/status");
+        var files = await GetAsync<string[]>($"/api/repos/{repository.Id}/files");
+        var untracked = await GetAsync<string[]>($"/api/repos/{repository.Id}/untracked?dir=new/");
+
+        status.Entries.ShouldHaveSingleItem().Path.ShouldBe("new/");
+        files.ShouldBe(["src/a.txt"]);
+        untracked.ShouldBe(["new/b.txt", "new/deep/c.txt"]);
+    }
+
+    [Fact]
+    public async Task Untracked_rejects_directories_outside_the_working_tree()
+    {
+        var repository = await OpenAsync(_repository.Path);
+
+        using var response = await _client.GetAsync($"/api/repos/{repository.Id}/untracked?dir=..", Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
     [Theory]
     [InlineData("../outside.txt")]
     [InlineData("src/../../outside.txt")]

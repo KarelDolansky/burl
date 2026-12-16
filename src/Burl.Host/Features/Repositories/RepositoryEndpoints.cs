@@ -25,6 +25,16 @@ internal static class RepositoryEndpoints
                 StatusService.GetStatusAsync(registry.Get(repoId), cancellationToken))
             .WithName("GetRepositoryStatus");
 
+        repo.MapGet("/untracked", (string repoId, string dir, RepositoryRegistry registry, CancellationToken cancellationToken) =>
+                FileListService.ListUntrackedAsync(registry.Get(repoId), dir, cancellationToken))
+            .WithName("GetUntrackedFiles")
+            .WithDescription("Untracked, not ignored files below a collapsed untracked directory, recursively.");
+
+        repo.MapGet("/files", (string repoId, RepositoryRegistry registry, CancellationToken cancellationToken) =>
+                FileListService.ListTrackedAsync(registry.Get(repoId), cancellationToken))
+            .WithName("GetTrackedFiles")
+            .WithDescription("All tracked paths, streamed while git lists them.");
+
         repo.MapGet("/file", ReadFileAsync).WithName("GetFileContent");
 
         repo.MapGet("/diff/hunks", GetHunksAsync).WithName("GetDiffHunks");

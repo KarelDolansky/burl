@@ -128,6 +128,82 @@
         }
       }
     },
+    "/api/repos/{repoId}/untracked": {
+      "get": {
+        "tags": [
+          "Repositories"
+        ],
+        "description": "Untracked, not ignored files below a collapsed untracked directory, recursively.",
+        "operationId": "GetUntrackedFiles",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dir",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/files": {
+      "get": {
+        "tags": [
+          "Repositories"
+        ],
+        "description": "All tracked paths, streamed while git lists them.",
+        "operationId": "GetTrackedFiles",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/repos/{repoId}/file": {
       "get": {
         "tags": [

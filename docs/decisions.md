@@ -53,6 +53,9 @@ build machine.
   files whose stat data is stale but whose content is unchanged, and it does so even with `--no-optional-locks`.
   With the option off, the output is the same (git drops those files from the diff) and the index is never written.
   Tests prove for every read command that a stale index stays byte-identical, with a control showing plain git writes it.
+- **Paths are literal.** `--literal-pathspecs` is a global argument and inherited `GIT_*_PATHSPECS` variables are
+  removed: every path Burl passes names a file or directory, so a name with `*`, `[` or a leading `:(` is matched as
+  written and never as a pattern or pathspec magic.
 - **Stopping git.** Cancellation, the timeout or a failing output reader kill the process tree at once, which closes
   every pipe; the first failure is reported, not the follow-up errors of the other pipes.
 - **Tests isolate git from the machine.** An assembly fixture points `GIT_CONFIG_GLOBAL` at an empty file and sets

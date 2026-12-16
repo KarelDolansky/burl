@@ -317,6 +317,32 @@ public sealed class LocalGitRunnerTests : IDisposable
         stopwatch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(20));
     }
 
+    [Theory]
+    [InlineData("*.txt")]
+    [InlineData("a?.txt")]
+    [InlineData("[ab]1.txt")]
+    [InlineData(":(exclude)nothing")]
+    public async Task RunAsync_PathsAreLiteral(string name)
+    {
+        _repository.WriteFile("a1.txt", "a\n").WriteFile("b1.txt", "b\n");
+        _repository.Commit("Initial");
+
+        var result = await Runners.Create().RunAsync(new GitRequest(_repository.Path, "ls-files", "-z", "--", name), Token);
+
+        result.StandardOutput.Length.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task RunAsync_NameWithPatternCharactersMatchesOnlyItself()
+    {
+        _repository.WriteFile("a*.txt", "star\n").WriteFile("ab.txt", "b\n");
+        _repository.Commit("Initial");
+
+        var result = await Runners.Create().RunAsync(new GitRequest(_repository.Path, "ls-files", "-z", "--", "a*.txt"), Token);
+
+        Encoding.UTF8.GetString(result.StandardOutput.Span).ShouldBe("a*.txt\0");
+    }
+
     [Fact]
     public async Task RunAsync_StoppedCommandReleasesTheWorkingDirectory()
     {
