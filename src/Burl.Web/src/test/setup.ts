@@ -1,3 +1,5 @@
+import { FakeEventSource } from './fakeEventSource';
+
 /**
  * jsdom has no layout: every element measures 0 × 0, so virtualised lists would render no rows. Tests give every
  * element a fixed viewport-sized box instead.
@@ -14,3 +16,5 @@ for (const [property, value] of [
 }
 
 HTMLElement.prototype.getBoundingClientRect = () => DOMRect.fromRect(box);
+
+globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;

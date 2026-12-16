@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json.Serialization;
 using Burl.Host.Cli;
 using Burl.Host.Features.App;
+using Burl.Host.Features.Events;
 using Burl.Host.Features.Repositories;
 using Burl.Host.Features.Settings;
 using Burl.Host.Frontend;
@@ -113,6 +114,7 @@ internal static partial class BurlApplication
         app.MapAppEndpoints();
         app.MapSettingsEndpoints();
         app.MapRepositoryEndpoints();
+        app.MapEventsEndpoints();
         app.MapOpenApi();
         if (app.Environment.IsDevelopment())
         {

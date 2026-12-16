@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.ExceptionServices;
@@ -16,13 +17,11 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
     /// <summary>
     /// Placed before every subcommand. <c>diff.autoRefreshIndex=false</c>: porcelain <c>git diff</c> rewrites the index
     /// after finding stat-only changes and ignores <c>--no-optional-locks</c> while doing so; its output is the same without it.
-    /// <c>--literal-pathspecs</c>: paths come from the UI and name files, so <c>*</c>, <c>?</c>, <c>[</c> and <c>:(magic)</c> are
-    /// characters of the name. <c>core.longpaths=true</c> (Windows): paths over 260 characters are read instead of failing.
+    /// <c>core.longpaths=true</c> (Windows): paths over 260 characters are read instead of failing.
     /// </summary>
     internal static readonly IReadOnlyList<string> GlobalArguments =
     [
         "--no-optional-locks",
-        "--literal-pathspecs",
         "-c", "core.quotepath=false",
         "-c", "color.ui=never",
         "-c", "core.pager=cat",
@@ -30,6 +29,15 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
         "-c", "diff.autoRefreshIndex=false",
         .. (OperatingSystem.IsWindows() ? (string[])["-c", "core.longpaths=true"] : []),
     ];
+
+    /// <summary>
+    /// <c>--literal-pathspecs</c> for every subcommand that takes pathspecs: paths come from the UI and name files, so
+    /// <c>*</c>, <c>?</c>, <c>[</c> and <c>:(magic)</c> are characters of the name. <c>check-ignore</c> takes plain
+    /// path names, never pathspecs, and rejects the option.
+    /// </summary>
+    private const string LiteralPathspecs = "--literal-pathspecs";
+
+    private static readonly FrozenSet<string> PathNameSubcommands = FrozenSet.Create(StringComparer.Ordinal, "check-ignore");
 
     /// <summary>Variables that would point git at another repository, index or object store than the one requested.</summary>
     private static readonly string[] RepositoryLocationVariables =
@@ -180,6 +188,11 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
         foreach (var argument in GlobalArguments)
         {
             info.ArgumentList.Add(argument);
+        }
+
+        if (!PathNameSubcommands.Contains(request.Subcommand))
+        {
+            info.ArgumentList.Add(LiteralPathspecs);
         }
 
         foreach (var (key, value) in request.ConfigOverrides)

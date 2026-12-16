@@ -53,9 +53,10 @@ build machine.
   files whose stat data is stale but whose content is unchanged, and it does so even with `--no-optional-locks`.
   With the option off, the output is the same (git drops those files from the diff) and the index is never written.
   Tests prove for every read command that a stale index stays byte-identical, with a control showing plain git writes it.
-- **Paths are literal.** `--literal-pathspecs` is a global argument and inherited `GIT_*_PATHSPECS` variables are
-  removed: every path Burl passes names a file or directory, so a name with `*`, `[` or a leading `:(` is matched as
-  written and never as a pattern or pathspec magic.
+- **Paths are literal.** `--literal-pathspecs` is passed to every subcommand that takes pathspecs and inherited
+  `GIT_*_PATHSPECS` variables are removed: every path Burl passes names a file or directory, so a name with `*`, `[`
+  or a leading `:(` is matched as written and never as a pattern or pathspec magic. `check-ignore` takes plain path
+  names (never pathspecs) and rejects the option, so it runs without it.
 - **Long paths on Windows.** `-c core.longpaths=true` is a global argument on Windows, so git reads working trees with
   paths over 260 characters; it changes how files are accessed, not what is written.
 - **Stopping git.** Cancellation, the timeout or a failing output reader kill the process tree at once, which closes
@@ -147,6 +148,25 @@ build machine.
 - **Preferences** (layout, highlighting, whitespace mode, collapsing and context lines, synchronised scrolling,
   wrapping, syntax highlighting) are saved in `settings.json`. Missing values in an older file fall back to the
   defaults; the API validates them (`AddValidation`, data annotations).
+
+## Live updates
+
+- **One watcher per repository with subscribers.** `RepositoryWatchers` starts a `RepositoryWatcher` with the first
+  `GET /api/repos/{id}/events` stream and stops it with the last one or when the repository is closed. The watcher
+  uses `FileSystemWatcher` on the working tree and on the git and common directories that lie outside it.
+- **Classification.** Files in the git directory map to `head-changed` (HEAD), `refs-changed` (refs, packed-refs,
+  config) or `status-changed` (index, `info/exclude`, operation markers); objects, logs and lock files are ignored.
+  In a linked worktree only refs and config of the shared directory count.
+- **Ignored files.** Changed working-tree paths are checked with `git check-ignore --stdin -z` through the
+  repository's current runner, so the trust overrides apply; tracked files are never reported as ignored. A failed
+  check, or more paths than `Burl:Watcher:MaxCheckedPaths`, counts as a status change.
+- **Debounce.** 300 ms after the last event, at most 1 s after the first one of a burst (`Burl:Watcher`).
+- **Stream.** Server-sent events; the first event is `ready`, which sends the response headers. After a lost
+  connection the frontend refreshes the whole repository on the next `ready`. `status-changed` invalidates the
+  working-tree queries; `refs-changed` and `head-changed` invalidate every query of the repository.
+- **Watch limits.** On Linux the runtime reports an exhausted inotify limit as an `IOException` whose HResult is the
+  errno (ENOSPC for watches, EMFILE for instances). The `watch-failed` event carries the setting, its current value
+  and the `sysctl` commands; the UI shows them and refreshes the repository whenever the window regains focus.
 
 ## End-to-end tests
 
