@@ -95,7 +95,9 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
         }
         catch (Exception) when (stop.IsCancellationRequested)
         {
+            // Return only after git has exited: its working directory and files stay in use until then (Windows).
             Kill(process);
+            await process.WaitForExitAsync(CancellationToken.None);
             failure?.Throw();
             if (timeoutSource.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
             {
