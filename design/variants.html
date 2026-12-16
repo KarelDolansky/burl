@@ -1,0 +1,2174 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Burl – design variants</title>
+    <style>
+      /* ---------- Page chrome (not part of any variant) ---------- */
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        background: #e9eaec;
+        color: #222;
+        font:
+          14px/1.45 system-ui,
+          sans-serif;
+      }
+      body {
+        min-height: 100vh;
+      }
+      body.page-dark {
+        background: #141518;
+        color: #ddd;
+      }
+      .page-head {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        padding: 10px 20px;
+        background: inherit;
+        border-bottom: 1px solid #8884;
+      }
+      .page-head h1 {
+        margin: 0 16px 0 0;
+        font-size: 16px;
+      }
+      .page-head button {
+        font: inherit;
+        padding: 6px 12px;
+        border: 1px solid #8886;
+        border-radius: 6px;
+        background: transparent;
+        color: inherit;
+        cursor: pointer;
+      }
+      .page-head button[aria-selected='true'] {
+        background: #3b6fd8;
+        border-color: #3b6fd8;
+        color: #fff;
+      }
+      .page-head .spacer {
+        flex: 1;
+      }
+      .intro {
+        max-width: 1400px;
+        margin: 20px auto 8px;
+        padding: 0 20px;
+      }
+      .intro h2 {
+        margin: 0 0 4px;
+        font-size: 22px;
+      }
+      .intro p {
+        margin: 0;
+        max-width: 900px;
+        opacity: 0.85;
+      }
+      .screen-title {
+        max-width: 1400px;
+        margin: 24px auto 8px;
+        padding: 0 20px;
+        font-weight: 600;
+        opacity: 0.7;
+      }
+      .fit {
+        max-width: 1440px;
+        margin: 0 auto;
+        padding: 0 20px;
+      }
+      .fit-inner {
+        transform-origin: top left;
+      }
+      .note {
+        max-width: 1400px;
+        margin: 32px auto 48px;
+        padding: 0 20px;
+        opacity: 0.7;
+        font-size: 13px;
+      }
+
+      /* ---------- Variant tokens ---------- */
+      .variant {
+        --nav-w: 168px;
+        --list-w: 340px;
+        --row-h: 26px;
+        --code-lh: 20px;
+        --gutter-w: 56px;
+        --pad: 10px;
+        --radius: 4px;
+        --border-w: 1px;
+        --border-style: solid;
+        --pane-gap: 0px;
+        --shadow: none;
+        --font-ui: system-ui, sans-serif;
+        --font-head: var(--font-ui);
+        --font-code:
+          ui-monospace, 'JetBrains Mono', 'Cascadia Code', 'Fira Code', 'DejaVu Sans Mono', monospace;
+        --fs-ui: 13px;
+        --fs-code: 12.5px;
+        --fs-small: 11.5px;
+        --label-transform: none;
+        --label-spacing: 0;
+      }
+
+      /* 1 · Workbench – dense IDE */
+      .variant[data-v='1'] {
+        --nav-w: 44px;
+        --list-w: 300px;
+        --row-h: 22px;
+        --code-lh: 19px;
+        --pad: 6px;
+        --radius: 3px;
+        --font-ui: 'Inter', 'Segoe UI', system-ui, sans-serif;
+        --fs-ui: 12.5px;
+        --fs-code: 12.5px;
+        --fs-small: 11px;
+      }
+      .variant[data-v='1'][data-theme='dark'] {
+        --bg: #1e1f22;
+        --panel: #2b2d30;
+        --panel-2: #26282b;
+        --border: #393b40;
+        --text: #cdd0d6;
+        --muted: #868a91;
+        --accent: #3d8bfd;
+        --accent-text: #fff;
+        --select: #2e436e;
+        --hover: #313338;
+        --add-bg: #2a3d2c;
+        --add-strong: #3d6b41;
+        --del-bg: #45282a;
+        --del-strong: #7a3a3e;
+        --mod-bg: #283548;
+        --mod-strong: #3b5a85;
+        --lane0: #3d8bfd;
+        --lane1: #e5a33b;
+        --lane2: #5fb865;
+        --lane3: #c678dd;
+        --kw: #cf8e6d;
+        --str: #6aab73;
+        --com: #7a7e85;
+        --num: #2aacb8;
+        --age-new: #3d8bfd;
+        --age-old: #2b2d30;
+        --titlebar: #2b2d30;
+      }
+      .variant[data-v='1'][data-theme='light'] {
+        --bg: #ffffff;
+        --panel: #f7f8fa;
+        --panel-2: #f2f3f5;
+        --border: #dfe1e5;
+        --text: #1f2328;
+        --muted: #6c707e;
+        --accent: #2f6fde;
+        --accent-text: #fff;
+        --select: #d5e1fb;
+        --hover: #eceef2;
+        --add-bg: #e3f3e5;
+        --add-strong: #b6ddb9;
+        --del-bg: #fbe6e6;
+        --del-strong: #f0b9b9;
+        --mod-bg: #e3ecfb;
+        --mod-strong: #b8cdf3;
+        --lane0: #2f6fde;
+        --lane1: #d48a14;
+        --lane2: #3e9a45;
+        --lane3: #a352c2;
+        --kw: #0033b3;
+        --str: #067d17;
+        --com: #8c8c8c;
+        --num: #1750eb;
+        --age-new: #2f6fde;
+        --age-old: #f7f8fa;
+        --titlebar: #ebecf0;
+      }
+
+      /* 2 · Paper – calm minimal */
+      .variant[data-v='2'] {
+        --nav-w: 176px;
+        --list-w: 360px;
+        --row-h: 34px;
+        --code-lh: 22px;
+        --pad: 16px;
+        --radius: 8px;
+        --border-w: 1px;
+        --font-ui: 'Inter', 'Segoe UI', system-ui, sans-serif;
+        --fs-ui: 13.5px;
+        --fs-code: 13px;
+        --fs-small: 12px;
+      }
+      .variant[data-v='2'][data-theme='light'] {
+        --bg: #fcfcfb;
+        --panel: #fcfcfb;
+        --panel-2: #f5f5f3;
+        --border: #ececea;
+        --text: #2a2b2e;
+        --muted: #8b8d93;
+        --accent: #3c6e9f;
+        --accent-text: #fff;
+        --select: #edf2f7;
+        --hover: #f3f4f4;
+        --add-bg: #eef6f0;
+        --add-strong: #cfe6d5;
+        --del-bg: #f9eeee;
+        --del-strong: #ecd0d0;
+        --mod-bg: #eef2f8;
+        --mod-strong: #d3deec;
+        --lane0: #6b8fb5;
+        --lane1: #c9a46a;
+        --lane2: #8bb08f;
+        --lane3: #b391b8;
+        --kw: #5b6aa8;
+        --str: #5d8a62;
+        --com: #a3a5aa;
+        --num: #a06a3c;
+        --age-new: #6b8fb5;
+        --age-old: #fcfcfb;
+        --titlebar: #f5f5f3;
+      }
+      .variant[data-v='2'][data-theme='dark'] {
+        --bg: #1b1c1e;
+        --panel: #1b1c1e;
+        --panel-2: #222326;
+        --border: #2c2d31;
+        --text: #dcdde0;
+        --muted: #86888e;
+        --accent: #8fb3d9;
+        --accent-text: #15171a;
+        --select: #262b33;
+        --hover: #232528;
+        --add-bg: #1f2b23;
+        --add-strong: #2f4535;
+        --del-bg: #2e2122;
+        --del-strong: #4a3132;
+        --mod-bg: #1f2630;
+        --mod-strong: #2f3d52;
+        --lane0: #8fb3d9;
+        --lane1: #d9bd8f;
+        --lane2: #9cc4a0;
+        --lane3: #c4a3c9;
+        --kw: #a7b4e8;
+        --str: #9cc4a0;
+        --com: #6c6e74;
+        --num: #d9bd8f;
+        --age-new: #8fb3d9;
+        --age-old: #1b1c1e;
+        --titlebar: #222326;
+      }
+
+      /* 3 · Phosphor – terminal-inspired monospace */
+      .variant[data-v='3'] {
+        --nav-w: 150px;
+        --list-w: 330px;
+        --row-h: 21px;
+        --code-lh: 19px;
+        --pad: 8px;
+        --radius: 0px;
+        --border-style: dashed;
+        --font-ui:
+          'JetBrains Mono', 'Cascadia Code', 'Fira Code', 'DejaVu Sans Mono', ui-monospace, monospace;
+        --font-code: var(--font-ui);
+        --fs-ui: 12.5px;
+        --fs-code: 12.5px;
+        --fs-small: 11.5px;
+        --label-transform: uppercase;
+        --label-spacing: 0.08em;
+      }
+      .variant[data-v='3'][data-theme='dark'] {
+        --bg: #0c100e;
+        --panel: #0c100e;
+        --panel-2: #111714;
+        --border: #2a3a31;
+        --text: #b9e3c6;
+        --muted: #5f8a6d;
+        --accent: #3ddc84;
+        --accent-text: #0c100e;
+        --select: #163323;
+        --hover: #131c17;
+        --add-bg: #10301d;
+        --add-strong: #1d5a35;
+        --del-bg: #33150f;
+        --del-strong: #6b2a1d;
+        --mod-bg: #2b2a0f;
+        --mod-strong: #57541a;
+        --lane0: #3ddc84;
+        --lane1: #ffcc33;
+        --lane2: #33ccff;
+        --lane3: #ff66aa;
+        --kw: #ffcc33;
+        --str: #33ccff;
+        --com: #4c6b57;
+        --num: #ff9966;
+        --age-new: #3ddc84;
+        --age-old: #0c100e;
+        --titlebar: #111714;
+      }
+      .variant[data-v='3'][data-theme='light'] {
+        --bg: #f3f0e6;
+        --panel: #f3f0e6;
+        --panel-2: #ebe7da;
+        --border: #b9b39f;
+        --text: #1d2e24;
+        --muted: #6f7a6b;
+        --accent: #0f7a43;
+        --accent-text: #f3f0e6;
+        --select: #d8e5d2;
+        --hover: #e8e4d6;
+        --add-bg: #d9ebd4;
+        --add-strong: #a9d2a0;
+        --del-bg: #f1d6cc;
+        --del-strong: #e0a693;
+        --mod-bg: #ece3bf;
+        --mod-strong: #d9c77f;
+        --lane0: #0f7a43;
+        --lane1: #a66d00;
+        --lane2: #0e6f99;
+        --lane3: #b0306d;
+        --kw: #a66d00;
+        --str: #0e6f99;
+        --com: #8d927f;
+        --num: #b4471f;
+        --age-new: #0f7a43;
+        --age-old: #f3f0e6;
+        --titlebar: #ebe7da;
+      }
+
+      /* 4 · Heartwood – warm, wooden */
+      .variant[data-v='4'] {
+        --nav-w: 172px;
+        --list-w: 340px;
+        --row-h: 28px;
+        --code-lh: 21px;
+        --pad: 12px;
+        --radius: 6px;
+        --font-ui: 'Source Sans 3', 'Segoe UI', 'Noto Sans', system-ui, sans-serif;
+        --font-head: 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+        --font-code: 'Iosevka', 'Cascadia Code', 'Fira Code', ui-monospace, monospace;
+        --fs-ui: 13.5px;
+        --fs-code: 13px;
+      }
+      .variant[data-v='4'][data-theme='light'] {
+        --bg: #f7f0e5;
+        --panel: #fbf6ee;
+        --panel-2: #efe4d2;
+        --border: #dccbb1;
+        --text: #3a2a1b;
+        --muted: #8a7458;
+        --accent: #9c4a1c;
+        --accent-text: #fff8ef;
+        --select: #f0dcc2;
+        --hover: #f3e8d8;
+        --add-bg: #e7efd5;
+        --add-strong: #c8d9a3;
+        --del-bg: #f6dccf;
+        --del-strong: #e9b39b;
+        --mod-bg: #f4e6c4;
+        --mod-strong: #e3c98a;
+        --lane0: #9c4a1c;
+        --lane1: #6b7d2a;
+        --lane2: #c58b1b;
+        --lane3: #6d4c8a;
+        --kw: #9c4a1c;
+        --str: #5f7424;
+        --com: #a8957c;
+        --num: #b06d10;
+        --age-new: #c58b1b;
+        --age-old: #fbf6ee;
+        --titlebar: #e8dac4;
+      }
+      .variant[data-v='4'][data-theme='dark'] {
+        --bg: #1f1812;
+        --panel: #261d16;
+        --panel-2: #2d231a;
+        --border: #43352a;
+        --text: #eadccb;
+        --muted: #a08b74;
+        --accent: #e08a4f;
+        --accent-text: #1f1812;
+        --select: #4a3220;
+        --hover: #31261d;
+        --add-bg: #2c3320;
+        --add-strong: #4b5a2d;
+        --del-bg: #3d241b;
+        --del-strong: #6b3a28;
+        --mod-bg: #3a2f17;
+        --mod-strong: #66512a;
+        --lane0: #e08a4f;
+        --lane1: #a9bb5b;
+        --lane2: #e6b94a;
+        --lane3: #b392d3;
+        --kw: #e08a4f;
+        --str: #a9bb5b;
+        --com: #7d6a57;
+        --num: #e6b94a;
+        --age-new: #e6b94a;
+        --age-old: #261d16;
+        --titlebar: #2d231a;
+      }
+
+      /* 5 · Signal – high contrast */
+      .variant[data-v='5'] {
+        --nav-w: 180px;
+        --list-w: 350px;
+        --row-h: 30px;
+        --code-lh: 22px;
+        --pad: 10px;
+        --radius: 2px;
+        --border-w: 2px;
+        --font-ui: 'Atkinson Hyperlegible', 'Segoe UI', system-ui, sans-serif;
+        --fs-ui: 14.5px;
+        --fs-code: 14px;
+        --fs-small: 13px;
+      }
+      .variant[data-v='5'][data-theme='dark'] {
+        --bg: #000;
+        --panel: #000;
+        --panel-2: #0d0d0d;
+        --border: #fff;
+        --text: #fff;
+        --muted: #d0d0d0;
+        --accent: #ffd400;
+        --accent-text: #000;
+        --select: #003a8c;
+        --hover: #1a1a1a;
+        --add-bg: #003d1a;
+        --add-strong: #00a344;
+        --del-bg: #4d0000;
+        --del-strong: #d10000;
+        --mod-bg: #00264d;
+        --mod-strong: #1a75ff;
+        --lane0: #56b4e9;
+        --lane1: #e69f00;
+        --lane2: #009e73;
+        --lane3: #cc79a7;
+        --kw: #ffd400;
+        --str: #7cf29c;
+        --com: #b0b0b0;
+        --num: #6fd3ff;
+        --age-new: #ffd400;
+        --age-old: #000;
+        --titlebar: #000;
+      }
+      .variant[data-v='5'][data-theme='light'] {
+        --bg: #fff;
+        --panel: #fff;
+        --panel-2: #f2f2f2;
+        --border: #000;
+        --text: #000;
+        --muted: #333;
+        --accent: #0047b3;
+        --accent-text: #fff;
+        --select: #ffe14d;
+        --hover: #ececec;
+        --add-bg: #c8f5d5;
+        --add-strong: #007a33;
+        --del-bg: #ffd1d1;
+        --del-strong: #b30000;
+        --mod-bg: #cfe2ff;
+        --mod-strong: #0047b3;
+        --lane0: #0072b2;
+        --lane1: #d55e00;
+        --lane2: #009e73;
+        --lane3: #cc79a7;
+        --kw: #0047b3;
+        --str: #006622;
+        --com: #555;
+        --num: #8f3b00;
+        --age-new: #0047b3;
+        --age-old: #fff;
+        --titlebar: #fff;
+      }
+
+      /* 6 · Cloud – soft modern */
+      .variant[data-v='6'] {
+        --nav-w: 184px;
+        --list-w: 340px;
+        --row-h: 32px;
+        --code-lh: 21px;
+        --pad: 12px;
+        --radius: 12px;
+        --border-w: 1px;
+        --pane-gap: 10px;
+        --font-ui: 'Inter', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+        --fs-ui: 13.5px;
+        --fs-code: 12.5px;
+      }
+      .variant[data-v='6'][data-theme='light'] {
+        --bg: linear-gradient(135deg, #eef0fb, #f6eef8);
+        --panel: #ffffff;
+        --panel-2: #f6f6fc;
+        --border: #e6e6f2;
+        --text: #23243a;
+        --muted: #8a8ba6;
+        --accent: #6c5ce7;
+        --accent-text: #fff;
+        --select: #ece9fd;
+        --hover: #f3f2fb;
+        --add-bg: #e6f7ef;
+        --add-strong: #b5e6cd;
+        --del-bg: #fdecef;
+        --del-strong: #f6c0ca;
+        --mod-bg: #ecebfd;
+        --mod-strong: #cdc8fa;
+        --lane0: #6c5ce7;
+        --lane1: #ff8a65;
+        --lane2: #26b5a0;
+        --lane3: #f06292;
+        --kw: #6c5ce7;
+        --str: #1f9d86;
+        --com: #a5a6bd;
+        --num: #e0703f;
+        --age-new: #6c5ce7;
+        --age-old: #ffffff;
+        --titlebar: transparent;
+        --shadow: 0 6px 24px rgba(60, 50, 140, 0.08), 0 1px 3px rgba(60, 50, 140, 0.06);
+      }
+      .variant[data-v='6'][data-theme='dark'] {
+        --bg: linear-gradient(135deg, #14162b, #1d1530);
+        --panel: #1e2037;
+        --panel-2: #24263f;
+        --border: #2f3150;
+        --text: #e4e5f5;
+        --muted: #8f91b5;
+        --accent: #9d8cff;
+        --accent-text: #14162b;
+        --select: #34305e;
+        --hover: #282a45;
+        --add-bg: #1b3433;
+        --add-strong: #22665a;
+        --del-bg: #3a1f2e;
+        --del-strong: #73324d;
+        --mod-bg: #2a2852;
+        --mod-strong: #4b4590;
+        --lane0: #9d8cff;
+        --lane1: #ffab91;
+        --lane2: #4dd0b8;
+        --lane3: #f48fb1;
+        --kw: #b3a6ff;
+        --str: #4dd0b8;
+        --com: #6d6f93;
+        --num: #ffab91;
+        --age-new: #9d8cff;
+        --age-old: #1e2037;
+        --titlebar: transparent;
+        --shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+      }
+
+      /* ---------- Shared app layout, driven by the tokens ---------- */
+      .win {
+        width: 1400px;
+        height: 860px;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--font-ui);
+        font-size: var(--fs-ui);
+        border-radius: 10px;
+        box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+        outline: 1px solid #0003;
+      }
+      .titlebar {
+        flex: 0 0 34px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0 12px;
+        background: var(--titlebar);
+        border-bottom: var(--border-w) var(--border-style) var(--border);
+        font-size: var(--fs-small);
+        color: var(--muted);
+      }
+      .titlebar .logo {
+        width: 16px;
+        height: 16px;
+      }
+      .titlebar .tabs {
+        display: flex;
+        gap: 2px;
+        margin-left: 6px;
+      }
+      .titlebar .tab {
+        padding: 5px 12px;
+        border-radius: var(--radius) var(--radius) 0 0;
+        color: var(--muted);
+      }
+      .titlebar .tab.active {
+        background: var(--panel);
+        color: var(--text);
+        font-weight: 600;
+      }
+      .titlebar .spacer {
+        flex: 1;
+      }
+      .titlebar .wbtn {
+        width: 26px;
+        text-align: center;
+        opacity: 0.7;
+      }
+      .status {
+        flex: 0 0 auto;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 6px var(--pad);
+        border-bottom: var(--border-w) var(--border-style) var(--border);
+        background: var(--panel);
+        font-size: var(--fs-small);
+      }
+      .status b {
+        font-weight: 600;
+      }
+      .status .muted {
+        color: var(--muted);
+      }
+      .status .pill {
+        padding: 1px 8px;
+        border-radius: 999px;
+        background: var(--panel-2);
+        border: var(--border-w) var(--border-style) var(--border);
+      }
+      .body {
+        flex: 1;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: var(--nav-w) var(--list-w) 1fr;
+        gap: var(--pane-gap);
+        padding: var(--pane-gap);
+      }
+      .pane {
+        min-height: 0;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        background: var(--panel);
+        overflow: hidden;
+      }
+      .pane + .pane {
+        border-left: var(--border-w) var(--border-style) var(--border);
+      }
+      .pane-head {
+        flex: 0 0 auto;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 var(--pad);
+        height: calc(var(--row-h) + 8px);
+        border-bottom: var(--border-w) var(--border-style) var(--border);
+        font-weight: 600;
+        font-family: var(--font-head);
+        text-transform: var(--label-transform);
+        letter-spacing: var(--label-spacing);
+      }
+      .pane-head .muted {
+        color: var(--muted);
+        font-weight: 400;
+      }
+      .scroll {
+        flex: 1;
+        min-height: 0;
+        overflow: hidden;
+      }
+      /* nav rail */
+      .nav {
+        padding: 6px 0;
+        background: var(--panel-2);
+      }
+      .nav .item {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        height: var(--row-h);
+        padding: 0 var(--pad);
+        margin: 2px 6px;
+        border-radius: var(--radius);
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .nav .item svg {
+        flex: 0 0 16px;
+        width: 16px;
+        height: 16px;
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 1.6;
+      }
+      .nav .item.active {
+        background: var(--select);
+        color: var(--text);
+        font-weight: 600;
+      }
+      .nav .key {
+        margin-left: auto;
+        font-size: var(--fs-small);
+        opacity: 0.6;
+      }
+      /* lists */
+      .group {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        height: var(--row-h);
+        padding: 0 var(--pad);
+        margin-top: 4px;
+        color: var(--muted);
+        font-size: var(--fs-small);
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: var(--row-h);
+        padding: 0 var(--pad);
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      .row.sel {
+        background: var(--select);
+      }
+      .row .dir {
+        color: var(--muted);
+      }
+      .row .nums {
+        margin-left: auto;
+        font-family: var(--font-code);
+        font-size: var(--fs-small);
+      }
+      .plus {
+        color: var(--lane2);
+      }
+      .minus {
+        color: var(--del-strong);
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 18px;
+        height: 18px;
+        padding: 0 4px;
+        border-radius: var(--radius);
+        font-family: var(--font-code);
+        font-size: 11px;
+        font-weight: 700;
+      }
+      .badge.M {
+        background: var(--mod-bg);
+        color: var(--mod-strong);
+        outline: 1px solid var(--mod-strong);
+      }
+      .badge.A {
+        background: var(--add-bg);
+        color: var(--add-strong);
+        outline: 1px solid var(--add-strong);
+      }
+      .badge.D {
+        background: var(--del-bg);
+        color: var(--del-strong);
+        outline: 1px solid var(--del-strong);
+      }
+      .badge.R,
+      .badge.U {
+        background: var(--panel-2);
+        color: var(--muted);
+        outline: 1px solid var(--border);
+      }
+      .ref {
+        display: inline-flex;
+        align-items: center;
+        height: 18px;
+        padding: 0 6px;
+        border-radius: var(--radius);
+        font-size: 11px;
+        font-weight: 600;
+        border: 1px solid currentColor;
+      }
+      .ref.head {
+        background: var(--accent);
+        color: var(--accent-text);
+        border-color: var(--accent);
+      }
+      .ref.remote {
+        color: var(--lane2);
+      }
+      .ref.tag {
+        color: var(--lane1);
+      }
+      .ref.branch {
+        color: var(--lane0);
+      }
+      /* toolbar */
+      .toolbar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px var(--pad);
+        border-bottom: var(--border-w) var(--border-style) var(--border);
+        font-size: var(--fs-small);
+        white-space: nowrap;
+        flex-wrap: wrap;
+      }
+      .toolbar .path {
+        font-weight: 600;
+        font-size: var(--fs-ui);
+      }
+      .toolbar .spacer {
+        flex: 1;
+      }
+      .seg {
+        display: inline-flex;
+        border: var(--border-w) var(--border-style) var(--border);
+        border-radius: var(--radius);
+        overflow: hidden;
+      }
+      .seg span {
+        padding: 3px 8px;
+      }
+      .seg span.on {
+        background: var(--select);
+        font-weight: 600;
+      }
+      .ctl {
+        padding: 3px 8px;
+        border: var(--border-w) var(--border-style) var(--border);
+        border-radius: var(--radius);
+      }
+      .ctl.accent {
+        background: var(--accent);
+        color: var(--accent-text);
+        border-color: var(--accent);
+      }
+      /* diff */
+      .diff {
+        flex: 1;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: 1fr var(--gutter-w) 1fr 10px;
+        font-family: var(--font-code);
+        font-size: var(--fs-code);
+        overflow: hidden;
+      }
+      .diff > div {
+        min-width: 0;
+        overflow: hidden;
+      }
+      .side-head {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        padding: 4px var(--pad);
+        font-family: var(--font-ui);
+        font-size: var(--fs-small);
+        color: var(--muted);
+        border-bottom: var(--border-w) var(--border-style) var(--border);
+      }
+      .side-head .edit {
+        margin-left: auto;
+        color: var(--accent);
+        font-weight: 600;
+      }
+      .code {
+        position: relative;
+      }
+      .ln {
+        display: flex;
+        height: var(--code-lh);
+        line-height: var(--code-lh);
+        white-space: pre;
+      }
+      .ln .no {
+        flex: 0 0 40px;
+        padding-right: 10px;
+        text-align: right;
+        color: var(--muted);
+        opacity: 0.7;
+        user-select: none;
+      }
+      .ln .tx {
+        padding-left: 6px;
+      }
+      .ln.add {
+        background: var(--add-bg);
+      }
+      .ln.del {
+        background: var(--del-bg);
+      }
+      .ln.mod {
+        background: var(--mod-bg);
+      }
+      .ln mark {
+        color: inherit;
+        border-radius: 2px;
+      }
+      .ln.add mark,
+      .ln.mod.right mark {
+        background: var(--add-strong);
+      }
+      .ln.del mark,
+      .ln.mod.left mark {
+        background: var(--del-strong);
+      }
+      .ln.fold {
+        background: var(--panel-2);
+        color: var(--muted);
+        font-family: var(--font-ui);
+        font-size: var(--fs-small);
+        justify-content: center;
+      }
+      .gutter {
+        position: relative;
+        background: var(--panel-2);
+      }
+      .gutter svg {
+        position: absolute;
+        inset: 0;
+      }
+      .marks {
+        position: relative;
+        background: var(--panel-2);
+        border-left: 1px solid var(--border);
+      }
+      .marks i {
+        position: absolute;
+        left: 2px;
+        right: 2px;
+        border-radius: 1px;
+      }
+      .kw {
+        color: var(--kw);
+      }
+      .str {
+        color: var(--str);
+      }
+      .com {
+        color: var(--com);
+        font-style: italic;
+      }
+      .num {
+        color: var(--num);
+      }
+      /* history */
+      .filters {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        padding: 6px var(--pad);
+        border-bottom: var(--border-w) var(--border-style) var(--border);
+        font-size: var(--fs-small);
+      }
+      .search {
+        flex: 0 0 240px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 8px;
+        border: var(--border-w) var(--border-style) var(--border);
+        border-radius: var(--radius);
+        background: var(--bg);
+      }
+      .search .q {
+        flex: 1;
+      }
+      .search .tg {
+        font-family: var(--font-code);
+        padding: 0 3px;
+        border-radius: 3px;
+      }
+      .search .tg.on {
+        background: var(--select);
+      }
+      .chip {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: var(--select);
+      }
+      .commits .row {
+        gap: 10px;
+        padding-left: 4px;
+      }
+      .commits .graph {
+        flex: 0 0 auto;
+      }
+      .commits .subj {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .commits .who {
+        flex: 0 0 108px;
+        color: var(--muted);
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .commits .when {
+        flex: 0 0 70px;
+        color: var(--muted);
+        text-align: right;
+      }
+      .commits .sha {
+        flex: 0 0 64px;
+        font-family: var(--font-code);
+        font-size: var(--fs-small);
+        color: var(--muted);
+      }
+      .commits .colhead {
+        display: flex;
+        gap: 10px;
+        height: 24px;
+        align-items: center;
+        padding: 0 var(--pad) 0 4px;
+        font-size: var(--fs-small);
+        color: var(--muted);
+        border-bottom: var(--border-w) var(--border-style) var(--border);
+      }
+      .detail {
+        padding: var(--pad);
+        overflow: hidden;
+      }
+      .detail h3 {
+        margin: 0 0 6px;
+        font-family: var(--font-head);
+        font-size: calc(var(--fs-ui) + 2px);
+      }
+      .detail p {
+        margin: 0 0 10px;
+        color: var(--text);
+        white-space: pre-line;
+      }
+      .detail .meta {
+        display: grid;
+        grid-template-columns: 74px 1fr;
+        gap: 3px 8px;
+        margin: 10px 0;
+        font-size: var(--fs-small);
+      }
+      .detail .meta span:nth-child(odd) {
+        color: var(--muted);
+      }
+      .detail .sha {
+        font-family: var(--font-code);
+      }
+      .tree .row {
+        padding-left: calc(var(--pad) + var(--indent, 0px));
+      }
+      .tree .row svg {
+        width: 14px;
+        height: 14px;
+        flex: 0 0 14px;
+        stroke: var(--muted);
+        fill: none;
+        stroke-width: 1.6;
+      }
+      /* annotate */
+      .blame {
+        flex: 1;
+        min-height: 0;
+        font-family: var(--font-code);
+        font-size: var(--fs-code);
+      }
+      .bl {
+        display: flex;
+        height: var(--code-lh);
+        line-height: var(--code-lh);
+        white-space: pre;
+      }
+      .bl .g {
+        flex: 0 0 290px;
+        display: flex;
+        gap: 10px;
+        padding: 0 8px;
+        font-family: var(--font-ui);
+        font-size: var(--fs-small);
+        border-right: var(--border-w) var(--border-style) var(--border);
+        overflow: hidden;
+      }
+      .bl .g .a {
+        flex: 0 0 110px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .bl .g .d {
+        flex: 0 0 82px;
+        color: var(--muted);
+      }
+      .bl .g .s {
+        font-family: var(--font-code);
+        color: var(--muted);
+      }
+      .bl.first {
+        border-top: 1px solid var(--border);
+      }
+      .bl:not(.first) .g > * {
+        visibility: hidden;
+      }
+      .bl.hover .g {
+        outline: 1px solid var(--accent);
+        outline-offset: -1px;
+      }
+      .tip {
+        position: absolute;
+        width: 320px;
+        padding: 10px 12px;
+        background: var(--panel);
+        border: var(--border-w) var(--border-style) var(--border);
+        border-radius: var(--radius);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+        font-size: var(--fs-small);
+        z-index: 2;
+      }
+      .tip b {
+        display: block;
+        font-size: var(--fs-ui);
+        margin-bottom: 4px;
+      }
+      .menu {
+        position: absolute;
+        width: 260px;
+        padding: 4px;
+        background: var(--panel);
+        border: var(--border-w) var(--border-style) var(--border);
+        border-radius: var(--radius);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+        z-index: 2;
+      }
+      .menu div {
+        padding: 5px 10px;
+        border-radius: var(--radius);
+      }
+      .menu div.on {
+        background: var(--select);
+      }
+      .menu .k {
+        float: right;
+        color: var(--muted);
+      }
+
+      /* ---------- Structural differences per variant ---------- */
+      /* 1: icon-only nav rail, tool-window headers */
+      .variant[data-v='1'] .nav .label,
+      .variant[data-v='1'] .nav .key {
+        display: none;
+      }
+      .variant[data-v='1'] .nav .item {
+        justify-content: center;
+        padding: 0;
+        margin: 4px 6px;
+        height: 32px;
+      }
+      .variant[data-v='1'] .pane-head {
+        height: 28px;
+        font-size: var(--fs-small);
+        font-weight: 600;
+        background: var(--panel-2);
+      }
+      /* 2: no dividers between list rows, airy headers, quiet borders */
+      .variant[data-v='2'] .pane-head {
+        border-bottom-color: transparent;
+        font-size: 15px;
+        height: 52px;
+      }
+      .variant[data-v='2'] .nav {
+        background: var(--panel);
+      }
+      .variant[data-v='2'] .status {
+        background: var(--bg);
+        border-bottom-color: transparent;
+        padding-top: 10px;
+        padding-bottom: 10px;
+      }
+      .variant[data-v='2'] .row.sel {
+        border-radius: var(--radius);
+        margin: 0 8px;
+        padding: 0 8px 0 calc(8px + var(--indent, 0px));
+      }
+      .variant[data-v='2'] .badge {
+        outline: none;
+        background: none;
+      }
+      /* 3: bracketed labels, block cursor selection, ASCII feel */
+      .variant[data-v='3'] .nav .item::before {
+        content: '>';
+        opacity: 0;
+      }
+      .variant[data-v='3'] .nav .item.active::before {
+        opacity: 1;
+        color: var(--accent);
+      }
+      .variant[data-v='3'] .nav .item svg {
+        display: none;
+      }
+      .variant[data-v='3'] .pane-head::before {
+        content: '[ ';
+        color: var(--accent);
+      }
+      .variant[data-v='3'] .pane-head::after {
+        content: ' ]';
+        color: var(--accent);
+      }
+      .variant[data-v='3'] .row.sel {
+        background: var(--accent);
+        color: var(--accent-text);
+      }
+      .variant[data-v='3'] .row.sel .dir,
+      .variant[data-v='3'] .row.sel .who,
+      .variant[data-v='3'] .row.sel .when,
+      .variant[data-v='3'] .row.sel .sha {
+        color: var(--accent-text);
+      }
+      .variant[data-v='3'] .badge,
+      .variant[data-v='3'] .ref,
+      .variant[data-v='3'] .chip {
+        border-radius: 0;
+        outline: none;
+        background: none;
+        border: none;
+      }
+      .variant[data-v='3'] .ref::before {
+        content: '(';
+      }
+      .variant[data-v='3'] .ref::after {
+        content: ')';
+      }
+      .variant[data-v='3'] .ref.head {
+        background: none;
+        color: var(--accent);
+      }
+      .variant[data-v='3'] .win {
+        border-radius: 0;
+      }
+      /* 4: serif headings, wood-grain title bar, rounded warm cards */
+      .variant[data-v='4'] .titlebar {
+        background:
+          repeating-linear-gradient(
+            100deg,
+            transparent 0 22px,
+            color-mix(in srgb, var(--accent) 7%, transparent) 22px 24px
+          ),
+          var(--titlebar);
+      }
+      .variant[data-v='4'] .pane-head {
+        font-size: 15px;
+        font-weight: 600;
+      }
+      .variant[data-v='4'] .status b {
+        font-family: var(--font-head);
+        font-size: 14px;
+      }
+      .variant[data-v='4'] .nav .item.active {
+        box-shadow: inset 3px 0 0 var(--accent);
+      }
+      /* 5: thick borders, underlined focus, patterns so colour is never the only signal */
+      .variant[data-v='5'] .row.sel {
+        outline: 3px solid var(--accent);
+        outline-offset: -3px;
+        background: var(--select);
+      }
+      .variant[data-v='5'] .nav .item.active {
+        outline: 3px solid var(--accent);
+        outline-offset: -3px;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      .variant[data-v='5'] .ln.del,
+      .variant[data-v='5'] .bl.old .g {
+        background-image: repeating-linear-gradient(
+          135deg,
+          transparent 0 6px,
+          color-mix(in srgb, var(--del-strong) 35%, transparent) 6px 8px
+        );
+      }
+      .variant[data-v='5'] .ln.add .no::before {
+        content: '+';
+        float: left;
+        padding-left: 4px;
+        color: var(--add-strong);
+        font-weight: 700;
+      }
+      .variant[data-v='5'] .ln.del .no::before {
+        content: '−';
+        float: left;
+        padding-left: 4px;
+        color: var(--del-strong);
+        font-weight: 700;
+      }
+      .variant[data-v='5'] .ln mark {
+        text-decoration: underline 2px;
+      }
+      /* 6: floating cards with gaps, pill controls */
+      .variant[data-v='6'] .pane {
+        border-radius: var(--radius);
+        box-shadow: var(--shadow);
+        border: 1px solid var(--border);
+      }
+      .variant[data-v='6'] .pane + .pane {
+        border-left: 1px solid var(--border);
+      }
+      .variant[data-v='6'] .status {
+        background: transparent;
+        border-bottom: none;
+        padding: 10px 16px 0;
+      }
+      .variant[data-v='6'] .titlebar {
+        border-bottom: none;
+      }
+      .variant[data-v='6'] .seg,
+      .variant[data-v='6'] .ctl,
+      .variant[data-v='6'] .ref,
+      .variant[data-v='6'] .search {
+        border-radius: 999px;
+      }
+      .variant[data-v='6'] .row.sel,
+      .variant[data-v='6'] .nav .item {
+        border-radius: 10px;
+      }
+      .variant[data-v='6'] .row.sel {
+        margin: 0 6px;
+        padding: 0 calc(var(--pad) - 6px) 0 calc(var(--pad) - 6px + var(--indent, 0px));
+      }
+
+      /* ---------- Icons page ---------- */
+      .icons {
+        max-width: 1400px;
+        margin: 0 auto;
+        padding: 20px;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 20px;
+      }
+      .icon-card {
+        padding: 20px;
+        border-radius: 12px;
+        background: #fff;
+        color: #222;
+        box-shadow: 0 4px 16px #0002;
+      }
+      body.page-dark .icon-card {
+        background: #1f2023;
+        color: #ddd;
+      }
+      .icon-card h3 {
+        margin: 0 0 4px;
+      }
+      .icon-card p {
+        margin: 0 0 14px;
+        font-size: 13px;
+        opacity: 0.8;
+      }
+      .icon-sizes {
+        display: flex;
+        align-items: flex-end;
+        gap: 18px;
+      }
+      .icon-sizes figure {
+        margin: 0;
+        text-align: center;
+        font-size: 11px;
+        opacity: 0.85;
+      }
+      .icon-sizes .bgs {
+        display: flex;
+        gap: 6px;
+        margin-top: 14px;
+      }
+      .icon-sizes .bgs div {
+        padding: 6px;
+        border-radius: 6px;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="page-head">
+      <h1>Burl – design variants</h1>
+      <nav id="tabs" role="tablist"></nav>
+      <span class="spacer"></span>
+      <button id="theme" type="button">Toggle light / dark</button>
+    </header>
+    <main id="main"></main>
+
+    <script>
+      'use strict';
+
+      // ---------- Variant descriptions ----------
+      const VARIANTS = [
+        {
+          id: 1,
+          name: 'Workbench',
+          theme: 'dark',
+          about:
+            'Dense IDE tool-window layout: icon rail, compact 22 px rows, small caps headers. Neutral greys with one blue accent; every pixel goes to code and history.',
+        },
+        {
+          id: 2,
+          name: 'Paper',
+          theme: 'light',
+          about:
+            'Calm and minimal: generous whitespace, almost no dividers, muted pastel lanes and diff colours. Feels like a well-typeset document rather than a tool.',
+        },
+        {
+          id: 3,
+          name: 'Phosphor',
+          theme: 'dark',
+          about:
+            'Terminal-inspired: monospace everywhere, bracketed headers, block-cursor selection, dashed rules and saturated signal colours on near-black (or on paper-white in light mode).',
+        },
+        {
+          id: 4,
+          name: 'Heartwood',
+          theme: 'light',
+          about:
+            'Warm and wooden, a nod to the name: cream and walnut tones, sienna accent, serif headings with a humanist sans body, olive and amber lanes, a subtle grain in the title bar.',
+        },
+        {
+          id: 5,
+          name: 'Signal',
+          theme: 'dark',
+          about:
+            'High contrast: pure black and white, 2 px borders, large type, a yellow focus ring, colour-blind-safe lanes and patterns plus +/− markers so colour is never the only signal.',
+        },
+        {
+          id: 6,
+          name: 'Cloud',
+          theme: 'light',
+          about:
+            'Soft modern: floating rounded cards on a gentle gradient, pill-shaped controls, violet accent with coral and teal lanes, soft shadows and comfortable spacing.',
+        },
+      ];
+
+      // ---------- Fictional sample data ----------
+      const PEOPLE = {
+        alice: 'Alice Example',
+        bob: 'Bob Sample',
+        carol: 'Carol Demo',
+        dan: 'Dan Placeholder',
+      };
+
+      const CHANGES = [
+        { group: 'Conflicts', files: [] },
+        {
+          group: 'Staged',
+          files: [
+            { s: 'M', dir: 'src/retry/', name: 'policy.ts', add: 12, del: 3 },
+            { s: 'A', dir: 'src/retry/', name: 'backoff.ts', add: 41, del: 0 },
+          ],
+        },
+        {
+          group: 'Unstaged',
+          files: [
+            { s: 'M', dir: 'src/scheduler/', name: 'queue.ts', add: 5, del: 4, sel: true },
+            { s: 'R', dir: 'docs/', name: 'retries.md', add: 2, del: 1, from: 'docs/retry.md' },
+            { s: 'D', dir: 'src/legacy/', name: 'timer.ts', add: 0, del: 37 },
+          ],
+        },
+        {
+          group: 'Untracked',
+          files: [{ s: 'U', dir: 'test/scheduler/', name: 'queue.test.ts', add: 0, del: 0 }],
+        },
+      ];
+
+      // Diff: [-x-] marks a removed fragment, {+x+} an added one (intra-line highlights).
+      const OLD = [
+        "import { Job } from './job';",
+        "import { Clock } from '../time/clock';",
+        '',
+        'export class JobQueue {',
+        '  private readonly items: Job[] = [];',
+        '  constructor(private readonly [-clock-]: Clock) {}',
+        '',
+        '  enqueue(job: Job): void {',
+        '    this.items.push(job);',
+        '  }',
+        '',
+        '  // Drains synchronously; callers wait for completion.',
+        '  drain(): void {',
+        '    while (this.items.length > 0) {',
+        '      const job = this.items.shift();',
+        '      job?.run();',
+        '    }',
+        '  }',
+        '',
+        '  get size(): number {',
+        '    return this.items.length;',
+        '  }',
+        '}',
+      ];
+      const NEW = [
+        "import { Job } from './job';",
+        "import { Clock } from '../time/clock';",
+        '',
+        'export class JobQueue {',
+        '  private readonly items: Job[] = [];',
+        '  constructor(private readonly {+time+}: Clock) {}',
+        '',
+        '  enqueue(job: Job): void {',
+        '    this.items.push(job);',
+        '  }',
+        '',
+        '  drain(): void {',
+        '    while (this.items.length > 0) {',
+        '      const job = this.items.shift();',
+        '      if (job === undefined || this.paused) {',
+        '        break;',
+        '      }',
+        '      job.run();',
+        '    }',
+        '  }',
+        '',
+        '  get size(): number {',
+        '    return this.items.{+length+} {+-+} {+this.inFlight+};',
+        '  }',
+        '}',
+      ];
+      // Hunks as git -U0 reports them (1-based, count 0 = pure insertion/deletion).
+      const HUNKS = [
+        { kind: 'mod', os: 6, oc: 1, ns: 6, nc: 1 },
+        { kind: 'del', os: 12, oc: 1, ns: 11, nc: 0 },
+        { kind: 'add', os: 15, oc: 0, ns: 15, nc: 3 },
+        { kind: 'mod', os: 16, oc: 1, ns: 18, nc: 1 },
+        { kind: 'mod', os: 21, oc: 1, ns: 23, nc: 1 },
+      ];
+
+      // Graph rows: t = edges in the top half [fromLane, toLane], b = edges in the bottom half.
+      const COMMITS = [
+        {
+          lane: 0,
+          t: [],
+          b: [
+            [0, 0],
+            [0, 1],
+          ],
+          subj: 'Merge pull request #42 from feature/retry-policy',
+          refs: [
+            ['head', 'main'],
+            ['remote', 'origin/main'],
+          ],
+          who: 'alice',
+          when: '2h ago',
+          sha: '9c1e4a7',
+        },
+        {
+          lane: 2,
+          t: [
+            [0, 0],
+            [1, 1],
+          ],
+          b: [
+            [0, 0],
+            [1, 1],
+            [2, 2],
+          ],
+          subj: 'Add queue depth gauge',
+          refs: [['branch', 'feature/metrics']],
+          who: 'dan',
+          when: '5h ago',
+          sha: '4f0b2d9',
+        },
+        {
+          lane: 1,
+          t: [
+            [0, 0],
+            [1, 1],
+            [2, 2],
+          ],
+          b: [
+            [0, 0],
+            [1, 1],
+            [2, 2],
+          ],
+          subj: 'Add jittered exponential backoff to the retry policy',
+          refs: [['branch', 'feature/retry-policy']],
+          who: 'bob',
+          when: '1d ago',
+          sha: 'a51c03e',
+          sel: true,
+        },
+        {
+          lane: 0,
+          t: [
+            [0, 0],
+            [1, 1],
+            [2, 2],
+          ],
+          b: [
+            [0, 0],
+            [1, 1],
+            [2, 2],
+          ],
+          subj: 'Fix queue drain while the scheduler is paused',
+          refs: [],
+          who: 'carol',
+          when: '1d ago',
+          sha: 'e7d2f18',
+        },
+        {
+          lane: 1,
+          t: [
+            [0, 0],
+            [1, 1],
+            [2, 2],
+          ],
+          b: [
+            [0, 0],
+            [1, 0],
+            [2, 2],
+          ],
+          subj: 'Extract RetryPolicy interface',
+          refs: [],
+          who: 'bob',
+          when: '2d ago',
+          sha: '3b88c4a',
+        },
+        {
+          lane: 0,
+          t: [
+            [0, 0],
+            [2, 2],
+          ],
+          b: [
+            [0, 0],
+            [2, 2],
+          ],
+          subj: 'Update build tooling',
+          refs: [],
+          who: 'alice',
+          when: '3d ago',
+          sha: '0d6e91b',
+        },
+        {
+          lane: 2,
+          t: [
+            [0, 0],
+            [2, 2],
+          ],
+          b: [
+            [0, 0],
+            [2, 0],
+          ],
+          subj: 'Add metrics module skeleton',
+          refs: [],
+          who: 'dan',
+          when: '4d ago',
+          sha: 'c2a7f55',
+        },
+        {
+          lane: 0,
+          t: [[0, 0]],
+          b: [[0, 0]],
+          subj: 'Release 0.3.0',
+          refs: [['tag', 'v0.3.0']],
+          who: 'alice',
+          when: '6d ago',
+          sha: '8e14b70',
+        },
+        {
+          lane: 0,
+          t: [[0, 0]],
+          b: [[0, 0]],
+          subj: 'Handle empty job payloads',
+          refs: [],
+          who: 'carol',
+          when: '1w ago',
+          sha: '61fd3c2',
+        },
+        {
+          lane: 0,
+          t: [[0, 0]],
+          b: [[0, 0]],
+          subj: 'Add pause and resume to the scheduler',
+          refs: [],
+          who: 'bob',
+          when: '2w ago',
+          sha: 'b93a0e6',
+        },
+        {
+          lane: 0,
+          t: [[0, 0]],
+          b: [],
+          subj: 'Initial scheduler implementation',
+          refs: [['tag', 'v0.1.0']],
+          who: 'alice',
+          when: '1mo ago',
+          sha: '1a2b3c4',
+        },
+      ];
+
+      // Annotate: commit per line (index into BLAME_COMMITS), age 0 = newest.
+      const BLAME_COMMITS = [
+        {
+          who: 'alice',
+          date: '2026-11-02',
+          sha: '1a2b3c4',
+          age: 5,
+          subj: 'Initial scheduler implementation',
+        },
+        {
+          who: 'bob',
+          date: '2026-11-21',
+          sha: 'b93a0e6',
+          age: 3,
+          subj: 'Add pause and resume to the scheduler',
+        },
+        { who: 'carol', date: '2026-12-08', sha: '61fd3c2', age: 2, subj: 'Handle empty job payloads' },
+        {
+          who: 'carol',
+          date: '2026-12-14',
+          sha: 'e7d2f18',
+          age: 0,
+          subj: 'Fix queue drain while the scheduler is paused',
+        },
+        { who: 'dan', date: '2026-11-28', sha: '7c0aa21', age: 4, subj: 'Track in-flight jobs' },
+      ];
+      const BLAME_LINES = [0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 3, 3, 3, 3, 3, 3, 2, 3, 0, 0, 0, 4, 0, 0];
+
+      // ---------- Rendering helpers ----------
+      const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+      function highlight(src) {
+        const parts = [];
+        const re =
+          /(\/\/.*$)|('[^']*')|\b(import|from|export|class|private|readonly|constructor|void|while|const|if|return|break|get|this|undefined|number)\b|\b(\d+)\b|\[-(.*?)-\]|\{\+(.*?)\+\}/g;
+        let last = 0;
+        let m;
+        while ((m = re.exec(src))) {
+          parts.push(esc(src.slice(last, m.index)));
+          if (m[1]) parts.push(`<span class="com">${esc(m[1])}</span>`);
+          else if (m[2]) parts.push(`<span class="str">${esc(m[2])}</span>`);
+          else if (m[3]) parts.push(`<span class="kw">${m[3]}</span>`);
+          else if (m[4]) parts.push(`<span class="num">${m[4]}</span>`);
+          else if (m[5] !== undefined) parts.push(`<mark>${esc(m[5])}</mark>`);
+          else if (m[6] !== undefined) parts.push(`<mark>${esc(m[6])}</mark>`);
+          last = re.lastIndex;
+        }
+        parts.push(esc(src.slice(last)));
+        return parts.join('');
+      }
+
+      const ICON = {
+        changes: '<path d="M4 4h8M4 8h8M4 12h5"/><circle cx="13" cy="12" r="1.5"/>',
+        history: '<circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/>',
+        files: '<path d="M3 3h4l1.5 1.5H13v8.5H3z"/>',
+        branches:
+          '<circle cx="5" cy="3.5" r="1.5"/><circle cx="5" cy="12.5" r="1.5"/><circle cx="11" cy="5.5" r="1.5"/><path d="M5 5v6M11 7c0 3-6 2-6 4"/>',
+        stashes: '<path d="M3 5h10v8H3zM5 3h6"/>',
+        compare: '<path d="M5 3v10M11 3v10M3 6l2-2 2 2M9 10l2 2 2-2"/>',
+        folder: '<path d="M2 4h4l1.5 1.5H14V13H2z"/>',
+        file: '<path d="M4 2h5l3 3v9H4z"/>',
+      };
+      const svgIcon = (name) => `<svg viewBox="0 0 16 16">${ICON[name]}</svg>`;
+
+      function logo() {
+        return `<svg class="logo" viewBox="0 0 64 64">${ICONS[1].svg('var(--accent)', 'var(--text)')}</svg>`;
+      }
+
+      function frame(v, activeView, content) {
+        const views = [
+          ['changes', 'Changes', '1'],
+          ['history', 'History', '2'],
+          ['files', 'Files', '3'],
+          ['branches', 'Branches', '4'],
+          ['stashes', 'Stashes', '5'],
+          ['compare', 'Compare', '6'],
+        ];
+        const nav = views
+          .map(
+            ([key, label, n]) =>
+              `<div class="item ${key === activeView ? 'active' : ''}">${svgIcon(key)}<span class="label">${label}</span><span class="key">Ctrl+${n}</span></div>`,
+          )
+          .join('');
+        return `
+          <div class="win">
+            <div class="titlebar">${logo()}<span>Burl</span>
+              <div class="tabs"><span class="tab active">tidepool</span><span class="tab">notes-app</span><span class="tab">+</span></div>
+              <span class="spacer"></span><span>☾</span><span>⚙</span>
+              <span class="wbtn">–</span><span class="wbtn">□</span><span class="wbtn">✕</span>
+            </div>
+            <div class="status"><b>main</b><span>↑2 ↓0</span><span class="muted">origin/main</span>
+              <span class="pill">6 changes</span><span class="muted">~/projects/tidepool</span></div>
+            <div class="body"><div class="pane nav">${nav}</div>${content}</div>
+          </div>`;
+      }
+
+      // ---------- Screen 1: Changes ----------
+      function changesScreen(v) {
+        const list = CHANGES.map((g) => {
+          const head = `<div class="group">${g.group} <span>(${g.files.length})</span></div>`;
+          const rows = g.files
+            .map(
+              (f) => `<div class="row ${f.sel ? 'sel' : ''}"><span class="badge ${f.s}">${f.s}</span>
+                <span><span class="dir">${f.dir}</span>${f.name}</span>
+                <span class="nums">${f.add ? `<span class="plus">+${f.add}</span> ` : ''}${f.del ? `<span class="minus">−${f.del}</span>` : ''}</span></div>`,
+            )
+            .join('');
+          return head + rows;
+        }).join('');
+
+        const lineKind = (n, side) => {
+          for (const h of HUNKS) {
+            const start = side === 'left' ? h.os : h.ns;
+            const count = side === 'left' ? h.oc : h.nc;
+            if (n >= start && n < start + count) return h.kind === 'mod' ? 'mod' : h.kind;
+          }
+          return '';
+        };
+        const code = (lines, side) =>
+          lines
+            .map((t, i) => {
+              const k = lineKind(i + 1, side);
+              return `<div class="ln ${k} ${side}"><span class="no">${i + 1}</span><span class="tx">${highlight(t)}</span></div>`;
+            })
+            .join('');
+
+        const total = Math.max(OLD.length, NEW.length) + 3;
+        const marks = HUNKS.map((h) => {
+          const color =
+            h.kind === 'add'
+              ? 'var(--add-strong)'
+              : h.kind === 'del'
+                ? 'var(--del-strong)'
+                : 'var(--mod-strong)';
+          const top = ((h.ns - 1) / total) * 100;
+          const height = Math.max(h.nc, 1) * (100 / total);
+          return `<i style="top:${top}%;height:${height}%;background:${color}"></i>`;
+        }).join('');
+
+        const content = `
+          <div class="pane"><div class="pane-head">Changes <span class="muted">6 files</span></div><div class="scroll">${list}</div></div>
+          <div class="pane">
+            <div class="toolbar"><span class="path">src/scheduler/queue.ts</span><span class="muted">working tree ↔ index</span><span class="spacer"></span>
+              <span class="seg"><span class="on">Side by side</span><span>Unified</span></span>
+              <span class="ctl">Highlight: words ▾</span><span class="ctl">Whitespace: keep ▾</span><span class="ctl">UTF-8 ▾</span>
+              <span class="ctl">↑</span><span class="ctl">↓</span><span class="ctl accent">change 2 of 5</span></div>
+            <div class="diff" data-diff>
+              <div><div class="side-head">index · read-only</div><div class="code" data-side="left">${code(OLD, 'left')}</div></div>
+              <div class="gutter"><div class="side-head">&nbsp;</div><svg data-ribbons></svg></div>
+              <div><div class="side-head">working tree<span class="edit">✎ editable</span></div><div class="code" data-side="right">${code(NEW, 'right')}
+                <div class="ln fold">⋯ 48 unchanged lines ⋯</div></div></div>
+              <div class="marks">${marks}</div>
+            </div>
+          </div>`;
+        return frame(v, 'changes', content);
+      }
+
+      function drawRibbons(root) {
+        root.querySelectorAll('[data-diff]').forEach((diff) => {
+          const svg = diff.querySelector('[data-ribbons]');
+          const left = diff.querySelector('[data-side="left"]');
+          const right = diff.querySelector('[data-side="right"]');
+          if (diff.getClientRects().length === 0) return;
+          const scale = currentScale(diff);
+          const lh = left.querySelector('.ln').getBoundingClientRect().height / scale;
+          const top =
+            (left.getBoundingClientRect().top - svg.parentElement.getBoundingClientRect().top) / scale;
+          const w = svg.parentElement.clientWidth;
+          const h = svg.parentElement.clientHeight;
+          svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+          svg.setAttribute('width', w);
+          svg.setAttribute('height', h);
+          const paths = HUNKS.map((hk) => {
+            const y1 = top + (hk.oc === 0 ? hk.os : hk.os - 1) * lh;
+            const y2 = top + (hk.oc === 0 ? hk.os : hk.os - 1 + hk.oc) * lh;
+            const y3 = top + (hk.nc === 0 ? hk.ns : hk.ns - 1) * lh;
+            const y4 = top + (hk.nc === 0 ? hk.ns : hk.ns - 1 + hk.nc) * lh;
+            const c = w / 2;
+            const fill =
+              hk.kind === 'add' ? 'var(--add-bg)' : hk.kind === 'del' ? 'var(--del-bg)' : 'var(--mod-bg)';
+            const stroke =
+              hk.kind === 'add'
+                ? 'var(--add-strong)'
+                : hk.kind === 'del'
+                  ? 'var(--del-strong)'
+                  : 'var(--mod-strong)';
+            const d = `M0 ${y1} C${c} ${y1} ${c} ${y3} ${w} ${y3} L${w} ${y4} C${c} ${y4} ${c} ${y2} 0 ${y2} Z`;
+            const arrow = `<text x="${w - 14}" y="${(y3 + y4) / 2 + 4}" font-size="11" fill="${stroke}">«</text>`;
+            return `<path d="${d}" fill="${fill}" stroke="${stroke}" stroke-width="1"/>${arrow}`;
+          }).join('');
+          svg.innerHTML = paths;
+        });
+      }
+
+      // ---------- Screen 2: History ----------
+      function graphSvg(c, rowH) {
+        const laneW = 14;
+        const x = (l) => 10 + l * laneW;
+        const mid = rowH / 2;
+        const edge = ([a, b], y0, y1) =>
+          a === b
+            ? `<path d="M${x(a)} ${y0} V${y1}" stroke="var(--lane${a})"/>`
+            : `<path d="M${x(a)} ${y0} C${x(a)} ${(y0 + y1) / 2} ${x(b)} ${(y0 + y1) / 2} ${x(b)} ${y1}" stroke="var(--lane${Math.max(a, b)})"/>`;
+        const top = c.t.map((e) => edge(e, 0, mid)).join('');
+        const bottom = c.b.map((e) => edge(e, mid, rowH)).join('');
+        const node = `<circle cx="${x(c.lane)}" cy="${mid}" r="4.5" fill="var(--panel)" stroke="var(--lane${c.lane})" stroke-width="2.5"/>`;
+        return `<svg class="graph" width="${10 + 3 * laneW + 6}" height="${rowH}" fill="none" stroke-width="2">${top}${bottom}${node}</svg>`;
+      }
+
+      function historyScreen(v) {
+        const rowH = parseFloat(
+          getComputedStyle(document.querySelector(`.variant[data-v="${v.id}"]`)).getPropertyValue('--row-h'),
+        );
+        const tree = `
+          <div class="pane-head">Branches <span class="muted">⌕</span></div>
+          <div class="scroll tree">
+            <div class="row"><span class="ref head">HEAD</span> main</div>
+            <div class="group">Local</div>
+            <div class="row" style="--indent:8px">★ main <span class="nums">↑2</span></div>
+            <div class="row sel" style="--indent:8px">feature/retry-policy <span class="nums">↑3 ↓1</span></div>
+            <div class="row" style="--indent:8px">feature/metrics <span class="nums">↑2 ↓4</span></div>
+            <div class="row" style="--indent:8px">docs/getting-started</div>
+            <div class="group">Remote</div>
+            <div class="row" style="--indent:8px">▾ origin</div>
+            <div class="row" style="--indent:24px">main</div>
+            <div class="row" style="--indent:24px">feature/retry-policy</div>
+            <div class="group">Tags</div>
+            <div class="row" style="--indent:8px">v0.3.0</div>
+            <div class="row" style="--indent:8px">v0.2.0</div>
+            <div class="row" style="--indent:8px">v0.1.0</div>
+          </div>`;
+        const rows = COMMITS.map(
+          (c) => `<div class="row ${c.sel ? 'sel' : ''}">${graphSvg(c, rowH)}
+            <span class="subj">${esc(c.subj)} ${c.refs.map(([k, n]) => `<span class="ref ${k}">${n}</span>`).join(' ')}</span>
+            <span class="who">${PEOPLE[c.who]}</span><span class="when">${c.when}</span><span class="sha">${c.sha}</span></div>`,
+        ).join('');
+        const detail = `
+          <div class="pane-head">Commit</div>
+          <div class="detail">
+            <h3>Add jittered exponential backoff to the retry policy</h3>
+            <p>Retries of failed jobs now wait base × 2ⁿ with ±20 % jitter, capped at maxDelay, so a burst of failures no longer retries in lockstep.</p>
+            <div class="meta">
+              <span>Author</span><span>Bob Sample</span>
+              <span>Date</span><span>15 Dec 2026 16:42</span>
+              <span>Commit</span><span class="sha">a51c03e</span>
+              <span>Parent</span><span class="sha">3b88c4a</span>
+              <span>Branches</span><span><span class="ref branch">feature/retry-policy</span></span>
+              <span>Signature</span><span>✓ verified</span>
+            </div>
+            <div class="tree">
+              <div class="row">${svgIcon('folder')} src/retry <span class="nums">3 files</span></div>
+              <div class="row sel" style="--indent:18px"><span class="badge M">M</span> policy.ts <span class="nums"><span class="plus">+24</span> <span class="minus">−3</span></span></div>
+              <div class="row" style="--indent:18px"><span class="badge A">A</span> backoff.ts <span class="nums"><span class="plus">+41</span></span></div>
+              <div class="row" style="--indent:18px"><span class="badge M">M</span> index.ts <span class="nums"><span class="plus">+1</span></span></div>
+              <div class="row">${svgIcon('folder')} test/retry</div>
+              <div class="row" style="--indent:18px"><span class="badge A">A</span> backoff.test.ts <span class="nums"><span class="plus">+58</span></span></div>
+              <div class="row"><span class="badge M">M</span> README.md <span class="nums"><span class="plus">+6</span> <span class="minus">−1</span></span></div>
+            </div>
+          </div>`;
+        const content = `
+          <div class="pane">${tree}</div>
+          <div class="pane" style="display:grid;grid-template-columns:1fr 330px;grid-template-rows:auto 1fr">
+            <div class="filters" style="grid-column:1 / span 2">
+              <span class="ctl">Branch: feature/retry-policy ▾</span><span class="ctl">User ▾</span><span class="ctl">Date ▾</span><span class="ctl">Paths ▾</span>
+              <span class="search"><span>⌕</span><span class="q">retry</span><span class="tg on">.*</span><span class="tg">Aa</span></span>
+              <span class="chip">user: Bob Sample ✕</span><span class="chip">since: 1 month ✕</span>
+            </div>
+            <div class="commits" style="min-width:0;overflow:hidden">
+              <div class="colhead"><span style="width:58px"></span><span style="flex:1">Subject</span><span style="flex:0 0 120px">Author</span><span style="flex:0 0 70px;text-align:right">Date</span><span style="flex:0 0 64px">Commit</span></div>
+              ${rows}
+            </div>
+            <div style="border-left:var(--border-w) var(--border-style) var(--border);min-width:0;overflow:hidden">${detail}</div>
+          </div>`;
+        return frame(v, 'history', content);
+      }
+
+      // ---------- Screen 3: Annotate ----------
+      function annotateScreen(v) {
+        const tree = `
+          <div class="pane-head">Files <span class="muted">@ main</span></div>
+          <div class="scroll tree">
+            <div class="row">${svgIcon('folder')} docs</div>
+            <div class="row">${svgIcon('folder')} src</div>
+            <div class="row" style="--indent:16px">${svgIcon('folder')} retry</div>
+            <div class="row" style="--indent:16px">${svgIcon('folder')} scheduler</div>
+            <div class="row sel" style="--indent:32px">${svgIcon('file')} queue.ts</div>
+            <div class="row" style="--indent:32px">${svgIcon('file')} scheduler.ts</div>
+            <div class="row" style="--indent:16px">${svgIcon('folder')} time</div>
+            <div class="row">${svgIcon('folder')} test</div>
+            <div class="row">${svgIcon('file')} package.json</div>
+            <div class="row">${svgIcon('file')} README.md</div>
+          </div>`;
+        let prev = -1;
+        const lines = NEW.map((t, i) => {
+          const ci = BLAME_LINES[i] ?? 0;
+          const c = BLAME_COMMITS[ci];
+          const first = ci !== prev;
+          prev = ci;
+          const pct = Math.round(100 - c.age * 18);
+          const bg = `color-mix(in srgb, var(--age-new) ${Math.max(pct - 55, 6)}%, var(--age-old))`;
+          const hover = i === 11 ? 'hover' : '';
+          return `<div class="bl ${first ? 'first' : ''} ${hover} ${c.age >= 4 ? 'old' : ''}"><span class="g" style="background:${bg}"><span class="a">${PEOPLE[c.who]}</span><span class="d">${c.date}</span><span class="s">${c.sha}</span></span>
+            <span class="no" style="flex:0 0 40px;text-align:right;padding-right:10px;color:var(--muted)">${i + 1}</span><span>${highlight(t.replace(/\{\+|\+\}/g, ''))}</span></div>`;
+        }).join('');
+        const content = `
+          <div class="pane">${tree}</div>
+          <div class="pane" style="position:relative">
+            <div class="toolbar"><span class="ctl">←</span><span class="ctl">→</span><span class="path">src/scheduler/queue.ts</span><span class="muted">annotate @ main · step 1 of 1</span>
+              <span class="spacer"></span><span class="seg"><span class="on">Author</span><span class="on">Date</span><span class="on">SHA</span></span><span class="ctl">Alt+H history for selection</span></div>
+            <div class="blame">${lines}</div>
+            <div class="tip" style="right:24px;top:${2 * 6 + 12 * 21 + 30}px"><b>Fix queue drain while the scheduler is paused</b>Carol Demo · 14 Dec 2026 10:15 · e7d2f18<br/>Click to open the commit</div>
+            <div class="menu" style="left:24px;top:${2 * 6 + 12 * 21 + 110}px">
+              <div class="on">Annotate previous revision</div><div>Show diff</div><div>Copy SHA <span class="k">Ctrl+C</span></div><div>History for selection <span class="k">Alt+H</span></div>
+            </div>
+          </div>`;
+        return frame(v, 'files', content);
+      }
+
+      // ---------- Icons ----------
+      const ICONS = [
+        {
+          name: 'A · Growth rings',
+          about:
+            'A burl seen in cross-section: irregular rings around an off-centre knot. Reads as wood first, git second.',
+          svg: (a, t) => `
+            <rect x="2" y="2" width="60" height="60" rx="14" fill="${a}"/>
+            <g fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round">
+              <path d="M32 12c12 0 21 8 21 19s-8 21-21 21-21-7-21-20 9-20 21-20z" opacity=".55"/>
+              <path d="M33 19c8 0 14 6 14 13s-6 14-14 14-14-5-14-13 6-14 14-14z" opacity=".8"/>
+              <path d="M34 26c4 0 7 3 7 6.5S38 39 34 39s-7-3-7-6.5 3-6.5 7-6.5z"/>
+            </g>
+            <circle cx="34" cy="32.5" r="2.5" fill="#fff"/>`,
+        },
+        {
+          name: 'B · Converging branches',
+          about:
+            'Three branch lines growing together into one knot – the commit graph and the name in one mark.',
+          svg: (a, t) => `
+            <rect x="2" y="2" width="60" height="60" rx="14" fill="${a}"/>
+            <g fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round">
+              <path d="M14 13c2 14 18 12 18 25"/>
+              <path d="M50 13c-2 14-18 12-18 25"/>
+              <path d="M32 11v42"/>
+            </g>
+            <circle cx="32" cy="37" r="6" fill="${a}" stroke="#fff" stroke-width="4.5"/>`,
+        },
+        {
+          name: 'C · Knot monogram',
+          about:
+            'A lowercase “b” drawn as one branch line that loops back into itself, ending in a commit dot.',
+          svg: (a, t) => `
+            <rect x="2" y="2" width="60" height="60" rx="14" fill="${a}"/>
+            <g fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M22 12v30a10 10 0 1 0 10-10h-4"/>
+            </g>
+            <circle cx="42" cy="18" r="5" fill="#fff"/>`,
+        },
+      ];
+
+      function iconsPage() {
+        const cards = ICONS.map(
+          (ic) => `
+          <div class="icon-card"><h3>${ic.name}</h3><p>${ic.about}</p>
+            <div class="icon-sizes">
+              ${[16, 32, 256].map((s) => `<figure><svg width="${s}" height="${s}" viewBox="0 0 64 64">${ic.svg('#9c4a1c', '#222')}</svg><figcaption>${s} px</figcaption></figure>`).join('')}
+            </div>
+            <div class="icon-sizes"><div class="bgs">
+              ${['#3d8bfd', '#3c6e9f', '#0f7a43', '#9c4a1c', '#0047b3', '#6c5ce7']
+                .map(
+                  (c) =>
+                    `<div style="background:${c}22"><svg width="32" height="32" viewBox="0 0 64 64">${ic.svg(c, '#222')}</svg></div>`,
+                )
+                .join('')}
+            </div></div>
+            <p style="margin-top:10px">Shown in each variant's accent colour; the title bars of the previews use proposal B.</p>
+          </div>`,
+        ).join('');
+        return `<section class="intro"><h2>Icon proposals</h2><p>Inline SVG at 16, 32 and 256 px. Pick one (or ask for a mix); it becomes the app, installer and tray icon.</p></section><div class="icons">${cards}</div>`;
+      }
+
+      // ---------- Page ----------
+      let current = 1;
+      let pageTheme = null; // null = each variant's default
+
+      function currentScale(el) {
+        const inner = el.closest('.fit-inner');
+        return inner ? parseFloat(inner.dataset.scale || '1') : 1;
+      }
+
+      function fitAll() {
+        document.querySelectorAll('.fit').forEach((fit) => {
+          const inner = fit.querySelector('.fit-inner');
+          const scale = Math.min(1, (fit.clientWidth - 40) / 1400);
+          inner.style.transform = `scale(${scale})`;
+          inner.dataset.scale = String(scale);
+          fit.style.height = `${860 * scale + 20}px`;
+        });
+      }
+
+      function render() {
+        const tabs = document.getElementById('tabs');
+        tabs.innerHTML =
+          VARIANTS.map(
+            (v) =>
+              `<button role="tab" aria-selected="${v.id === current}" data-tab="${v.id}">${v.id} · ${v.name}</button>`,
+          ).join('') +
+          `<button role="tab" aria-selected="${current === 'icons'}" data-tab="icons">Icons</button>`;
+
+        const main = document.getElementById('main');
+        if (current === 'icons') {
+          document.body.classList.toggle('page-dark', pageTheme === 'dark');
+          main.innerHTML = iconsPage();
+          return;
+        }
+        const v = VARIANTS.find((x) => x.id === current);
+        const theme = pageTheme ?? v.theme;
+        document.body.classList.toggle('page-dark', theme === 'dark');
+        // The variant element must exist before screens read its tokens (row height for the graph).
+        main.innerHTML = `
+          <section class="intro"><h2>${v.id} · ${v.name}</h2><p>${v.about}</p></section>
+          <div class="variant" data-v="${v.id}" data-theme="${theme}"></div>`;
+        const host = main.querySelector('.variant');
+        const screen = (title, html) =>
+          `<div class="screen-title">${title}</div><div class="fit"><div class="fit-inner">${html}</div></div>`;
+        host.innerHTML =
+          screen('Changes – side-by-side diff with ribbons', changesScreen(v)) +
+          screen('History – branch tree, filters, graph, commit detail', historyScreen(v)) +
+          screen('Annotate – age-coloured blame gutter, hover and context menu', annotateScreen(v)) +
+          `<p class="note">Sample data is fictional. Variant ${v.id} default theme: ${v.theme}. Use the toggle for the other one.</p>`;
+        fitAll();
+        drawRibbons(host);
+      }
+
+      document.getElementById('tabs').addEventListener('click', (e) => {
+        const tab = e.target.closest('[data-tab]');
+        if (!tab) return;
+        current = tab.dataset.tab === 'icons' ? 'icons' : Number(tab.dataset.tab);
+        render();
+        window.scrollTo(0, 0);
+      });
+      document.getElementById('theme').addEventListener('click', () => {
+        const v = VARIANTS.find((x) => x.id === current);
+        const effective = pageTheme ?? v?.theme ?? 'light';
+        pageTheme = effective === 'dark' ? 'light' : 'dark';
+        render();
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key >= '1' && e.key <= '6') {
+          current = Number(e.key);
+          render();
+        }
+      });
+      window.addEventListener('resize', () => {
+        fitAll();
+        const host = document.querySelector('.variant');
+        if (host) drawRibbons(host);
+      });
+      render();
+    </script>
+  </body>
+</html>
