@@ -58,3 +58,19 @@ build machine.
 - **Tests isolate git from the machine.** An assembly fixture points `GIT_CONFIG_GLOBAL` at an empty file and sets
   `GIT_CONFIG_NOSYSTEM=1`, so the developer's or the CI image's config (identity, signing, `core.autocrlf`) does not
   change results. `tests/Burl.Testing` builds repositories with plain git and a fictional identity.
+
+## Untrusted repositories
+
+- **Detection** reads `git config --list --show-scope --show-origin -z` (reading config runs nothing) and keeps
+  repository-local (`local`, `worktree`, and files they include) variables that run programs in the operations Burl
+  uses: `core.fsmonitor` (unless boolean), `diff.external`, `diff.<driver>.textconv|command`,
+  `filter.<name>.clean|smudge|process`, `gpg.program`, `gpg.<format>.program`, `core.sshCommand`,
+  `credential[.<url>].helper`. Keys used only by write or network operations are added with the phases that use them.
+- **Neutralising** adds `-c` overrides to every invocation through a per-repository runner: `core.fsmonitor=false`,
+  empty filter commands plus `filter.<name>.required=false` (a required filter without a command is otherwise an
+  error), empty `gpg.program` (signature status then shows as unverifiable). Diff drivers need nothing: every diff,
+  show, log and blame runs with `--no-ext-diff --no-textconv`.
+- **Trust** is stored per absolute path in a JSON file (atomic replace), compared case-insensitively on Windows.
+- **The security test** builds a repository whose config points `core.fsmonitor`, a clean filter, textconv, a diff
+  command and `gpg.program` at a marker script; untrusted reads never run it, and a trusted control proves each of
+  them would run.
