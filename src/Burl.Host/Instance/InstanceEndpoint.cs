@@ -121,8 +121,16 @@ internal sealed class NamedPipeInstanceEndpoint(string pipeName) : InstanceEndpo
         }
     }
 
+    /// <summary>Buffers hold a whole message, so a write completes without waiting for the reader.</summary>
     private static NamedPipeServerStream Create(string pipeName, PipeOptions options) =>
-        new(pipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, options);
+        new(
+            pipeName,
+            PipeDirection.InOut,
+            NamedPipeServerStream.MaxAllowedServerInstances,
+            PipeTransmissionMode.Byte,
+            options,
+            InstanceProtocol.MaxLineBytes,
+            InstanceProtocol.MaxLineBytes);
 
     /// <summary>Keeps one waiting pipe instance, so a client finds the name while another one is served.</summary>
     private sealed class Listener(string pipeName, NamedPipeServerStream first) : IInstanceListener

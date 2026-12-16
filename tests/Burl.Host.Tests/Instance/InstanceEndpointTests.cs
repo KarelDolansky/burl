@@ -30,9 +30,10 @@ public sealed class InstanceEndpointTests : IDisposable
             await using var client = await endpoint.ConnectAsync(deadline.Token);
             await using var server = await accepted;
 
-            await client.WriteAsync(new[] { (byte)i }, deadline.Token);
             var received = new byte[1];
-            await server.ReadExactlyAsync(received, deadline.Token);
+            var reading = server.ReadExactlyAsync(received, deadline.Token);
+            await client.WriteAsync(new[] { (byte)i }, deadline.Token);
+            await reading;
 
             received[0].ShouldBe((byte)i);
         }
