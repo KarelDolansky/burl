@@ -335,11 +335,11 @@ public sealed class LocalGitRunnerTests : IDisposable
     [Fact]
     public async Task RunAsync_NameWithPatternCharactersMatchesOnlyItself()
     {
-        // '*' cannot be in a Windows file name; index entries can hold any name.
+        // '*' cannot be in a Windows file name, but other systems commit such names: they come as index entries.
         _repository.WriteFile("content.txt", "x\n");
         var blob = _repository.Git("hash-object", "-w", "content.txt").Trim();
-        _repository.Git("update-index", "--add", "--cacheinfo", $"100644,{blob},a*.txt");
-        _repository.Git("update-index", "--add", "--cacheinfo", $"100644,{blob},ab.txt");
+        _repository.Git("-c", "core.protectNTFS=false", "update-index", "--add", "--cacheinfo", $"100644,{blob},a*.txt");
+        _repository.Git("-c", "core.protectNTFS=false", "update-index", "--add", "--cacheinfo", $"100644,{blob},ab.txt");
 
         var result = await Runners.Create().RunAsync(new GitRequest(_repository.Path, "ls-files", "-z", "--", "a*.txt"), Token);
 
