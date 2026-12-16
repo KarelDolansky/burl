@@ -39,4 +39,29 @@ internal static class GitProcesses
 
         return running;
     }
+
+    /// <summary>Processes started at or after <paramref name="since"/>, as "name pid start" lines, for failure messages.</summary>
+    public static string StartedSince(DateTime since)
+    {
+        var lines = new List<string>();
+        foreach (var process in Process.GetProcesses())
+        {
+            using (process)
+            {
+                try
+                {
+                    if (process.StartTime >= since)
+                    {
+                        lines.Add($"{process.ProcessName} {process.Id} {process.StartTime:HH:mm:ss.fff}");
+                    }
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+                {
+                    // Exited meanwhile, or not accessible.
+                }
+            }
+        }
+
+        return lines.Count == 0 ? "none" : string.Join(", ", lines);
+    }
 }

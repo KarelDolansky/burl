@@ -355,10 +355,11 @@ public sealed class LocalGitRunnerTests : IDisposable
                 StandardInput = new EndlessStream(),
                 Timeout = TimeSpan.FromMilliseconds(200),
             };
+            var started = DateTime.Now;
 
             await Should.ThrowAsync<GitTimeoutException>(() => Runners.Create().RunAsync(request, Token));
 
-            Should.NotThrow(repository.Dispose);
+            Should.NotThrow(repository.Dispose, $"Processes started in this round: {GitProcesses.StartedSince(started)}");
         }
     }
 
