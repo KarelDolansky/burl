@@ -7,6 +7,7 @@ namespace Burl.Core.Repositories;
 /// <param name="WorkingTree">Top-level directory of the working tree; <see langword="null"/> for a bare repository.</param>
 /// <param name="GitDirectory">Absolute git directory of this working tree.</param>
 /// <param name="CommonDirectory">Absolute directory shared by all worktrees (objects, refs, LFS objects).</param>
+/// <param name="Capabilities">Features of the installed git.</param>
 /// <param name="Trust">The trust decision every invocation follows.</param>
 /// <param name="Runner">Runs git in this repository with the trust overrides.</param>
 /// <param name="Objects">Reads objects of this repository.</param>
@@ -14,6 +15,7 @@ public sealed record RepositoryContext(
     string? WorkingTree,
     string GitDirectory,
     string CommonDirectory,
+    GitCapabilities Capabilities,
     TrustAssessment Trust,
     IGitRunner Runner,
     GitObjectReader Objects) : IAsyncDisposable

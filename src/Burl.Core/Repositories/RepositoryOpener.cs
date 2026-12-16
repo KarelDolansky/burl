@@ -6,13 +6,15 @@ using Microsoft.Extensions.Options;
 namespace Burl.Core.Repositories;
 
 /// <summary>Finds the repository that contains a path and opens it under its trust decision.</summary>
-public sealed class RepositoryOpener(IGitRunner runner, RepositoryTrust trust, GitObjectCache cache, IOptions<GitOptions> options)
+public sealed class RepositoryOpener(IGitRunner runner, GitEnvironment environment, RepositoryTrust trust, GitObjectCache cache, IOptions<GitOptions> options)
 {
     /// <exception cref="NotARepositoryException">The path is not inside a repository.</exception>
     /// <exception cref="DubiousOwnershipException">git refuses the repository because another user owns it.</exception>
+    /// <exception cref="GitUnavailableException">git is missing or older than the minimum version.</exception>
     public async Task<RepositoryContext> OpenAsync(string path, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        var capabilities = await environment.GetCapabilitiesAsync(cancellationToken);
         var directory = Path.GetFullPath(path);
         if (File.Exists(directory))
         {
@@ -36,7 +38,7 @@ public sealed class RepositoryOpener(IGitRunner runner, RepositoryTrust trust, G
         var assessment = await trust.AssessAsync(commandDirectory, cancellationToken);
         var repositoryRunner = trust.CreateRunner(assessment);
         var objects = new GitObjectReader(repositoryRunner, commandDirectory, cache, options);
-        return new RepositoryContext(workingTree, gitDirectory, commonDirectory, assessment, repositoryRunner, objects);
+        return new RepositoryContext(workingTree, gitDirectory, commonDirectory, capabilities, assessment, repositoryRunner, objects);
     }
 
     private async Task<string[]> RevParseAsync(string directory, string[] queries, CancellationToken cancellationToken)

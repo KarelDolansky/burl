@@ -103,7 +103,7 @@ public sealed class FileContentReader(IOptions<ContentOptions> contentOptions, I
     {
         if (repository.WorkingTree is null)
         {
-            throw new InvalidOperationException("A bare repository has no working tree.");
+            throw new ArgumentException("A bare repository has no working tree.");
         }
 
         var location = RepositoryPath.ResolveInWorkingTree(repository.WorkingTree, path);

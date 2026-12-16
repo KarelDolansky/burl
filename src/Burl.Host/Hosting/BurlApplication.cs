@@ -1,6 +1,8 @@
 using System.Net;
+using System.Text.Json.Serialization;
 using Burl.Host.Cli;
 using Burl.Host.Features.App;
+using Burl.Host.Features.Repositories;
 using Burl.Host.Frontend;
 using Burl.Host.Security;
 using Burl.Host.Shell;
@@ -38,6 +40,15 @@ internal static partial class BurlApplication
         builder.Services.AddSingleton<ExitCode>();
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<StartUrlFactory>();
+
+        builder.Services.AddGit();
+        builder.Services.AddProblemDetails();
+        builder.Services.AddExceptionHandler<GitExceptionHandler>();
+        builder.Services.ConfigureHttpJsonOptions(json =>
+        {
+            json.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+            json.SerializerOptions.NumberHandling = JsonNumberHandling.Strict;
+        });
 
         builder.Services.AddOptions<FrontendOptions>()
             .BindConfiguration(FrontendOptions.SectionName)
@@ -84,6 +95,7 @@ internal static partial class BurlApplication
     private static void Configure(WebApplication app)
     {
         app.UseMiddleware<RequestOriginMiddleware>();
+        app.UseExceptionHandler();
         app.UseRouting();
         app.UseAuthentication();
         // The fallback policy also protects the static files below: every request needs the session.
@@ -91,6 +103,7 @@ internal static partial class BurlApplication
 
         app.MapSessionEndpoints();
         app.MapAppEndpoints();
+        app.MapRepositoryEndpoints();
         app.MapOpenApi();
         if (app.Environment.IsDevelopment())
         {

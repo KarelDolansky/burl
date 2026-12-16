@@ -5,23 +5,48 @@ internal sealed class AppPaths
 {
     public const string StateDirectoryKey = "Burl:Paths:StateDirectory";
 
-    private AppPaths(string stateDirectory)
+    public const string ConfigDirectoryKey = "Burl:Paths:ConfigDirectory";
+
+    private AppPaths(string stateDirectory, string configDirectory)
     {
         StateDirectory = stateDirectory;
+        ConfigDirectory = configDirectory;
     }
 
     /// <summary>Machine-local state: logs and caches (%LOCALAPPDATA%\Burl, $XDG_STATE_HOME/burl).</summary>
     public string StateDirectory { get; }
 
+    /// <summary>User settings, such as trusted repositories (%APPDATA%\Burl, $XDG_CONFIG_HOME/burl).</summary>
+    public string ConfigDirectory { get; }
+
     public string LogDirectory => Path.Combine(StateDirectory, "logs");
 
-    /// <summary>Resolves the directories; <see cref="StateDirectoryKey"/> overrides the OS default.</summary>
+    public string TrustStoreFile => Path.Combine(ConfigDirectory, "trusted-repositories.json");
+
+    /// <summary>Resolves the directories; <see cref="StateDirectoryKey"/> and <see cref="ConfigDirectoryKey"/> override the OS defaults.</summary>
     public static AppPaths FromConfiguration(IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
 
-        var configured = configuration[StateDirectoryKey];
-        return new AppPaths(string.IsNullOrWhiteSpace(configured) ? DefaultStateDirectory() : Path.GetFullPath(configured));
+        var state = configuration[StateDirectoryKey];
+        var config = configuration[ConfigDirectoryKey];
+        return new AppPaths(
+            string.IsNullOrWhiteSpace(state) ? DefaultStateDirectory() : Path.GetFullPath(state),
+            string.IsNullOrWhiteSpace(config) ? DefaultConfigDirectory() : Path.GetFullPath(config));
+    }
+
+    private static string DefaultConfigDirectory()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Burl");
+        }
+
+        var xdgConfig = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
+        var root = Path.IsPathFullyQualified(xdgConfig ?? string.Empty)
+            ? xdgConfig!
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config");
+        return Path.Combine(root, "burl");
     }
 
     private static string DefaultStateDirectory()
