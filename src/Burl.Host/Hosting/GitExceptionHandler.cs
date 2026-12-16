@@ -59,7 +59,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
     private static ProblemDetails Problem(int status, string type, string title, string detail) => new()
     {
         Status = status,
-        Type = "https://burl.local/problems/" + type,
+        Type = ProblemTypes.Base + type,
         Title = title,
         Detail = detail,
     };

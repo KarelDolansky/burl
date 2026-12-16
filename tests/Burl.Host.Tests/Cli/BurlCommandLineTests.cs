@@ -33,6 +33,40 @@ public sealed class BurlCommandLineTests
         _launched.ShouldBe(new LaunchOptions(Browser: true, Port: 5180, SmokeTest: true));
     }
 
+    [Fact]
+    public void Print_start_url_implies_browser_mode()
+    {
+        Invoke("--print-start-url").ShouldBe(0);
+
+        _launched.ShouldBe(new LaunchOptions(Browser: true, Port: null, SmokeTest: false, PrintStartUrl: true));
+    }
+
+    [Fact]
+    public void A_path_is_passed_as_an_absolute_path()
+    {
+        var directory = Directory.CreateTempSubdirectory("burl-cli-");
+        try
+        {
+            var relative = Path.GetRelativePath(Environment.CurrentDirectory, directory.FullName);
+
+            Invoke(relative).ShouldBe(0);
+
+            _launched!.Path.ShouldBe(directory.FullName);
+        }
+        finally
+        {
+            directory.Delete();
+        }
+    }
+
+    [Fact]
+    public void A_missing_path_fails_with_exit_code_1_without_launching()
+    {
+        Invoke(Path.Combine(Path.GetTempPath(), "burl-no-such-directory-" + Guid.NewGuid().ToString("N"))).ShouldBe(1);
+
+        _launched.ShouldBeNull();
+    }
+
     [Theory]
     [InlineData("0")]
     [InlineData("-1")]

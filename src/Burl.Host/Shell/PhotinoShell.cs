@@ -3,7 +3,7 @@ using Photino.NET;
 namespace Burl.Host.Shell;
 
 /// <summary>Native window: WebView2 on Windows, WebKitGTK on Linux. Must run on the main thread.</summary>
-internal sealed class PhotinoShell(IHostApplicationLifetime lifetime, IHostEnvironment environment) : IAppShell
+internal sealed class PhotinoShell(IHostApplicationLifetime lifetime, IHostEnvironment environment) : IAppShell, IFolderPicker
 {
     internal const string LinuxDependencyHelp =
         "Burl needs WebKitGTK 4.1 and libnotify.\n"
@@ -12,6 +12,17 @@ internal sealed class PhotinoShell(IHostApplicationLifetime lifetime, IHostEnvir
 
     internal const string WindowsDependencyHelp =
         "Burl needs the Microsoft Edge WebView2 runtime: https://developer.microsoft.com/microsoft-edge/webview2/";
+
+    private volatile PhotinoWindow? _window;
+
+    public bool IsAvailable => _window is not null;
+
+    public async Task<string?> PickFolderAsync(string title)
+    {
+        var window = _window ?? throw new InvalidOperationException("The window is not open.");
+        var chosen = await window.ShowOpenFolderAsync(title, multiSelect: false);
+        return chosen is [var path, ..] && !string.IsNullOrEmpty(path) ? path : null;
+    }
 
     public void Run(Uri startUrl)
     {
@@ -44,12 +55,14 @@ internal sealed class PhotinoShell(IHostApplicationLifetime lifetime, IHostEnvir
 
         // Stopping the application (smoke test, Ctrl+C) closes the window on its own thread.
         var stopping = lifetime.ApplicationStopping.Register(() => window.Invoke(window.Close));
+        _window = window;
         try
         {
             window.WaitForClose();
         }
         finally
         {
+            _window = null;
             stopping.Dispose();
         }
 

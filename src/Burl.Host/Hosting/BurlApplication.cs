@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Burl.Host.Cli;
 using Burl.Host.Features.App;
 using Burl.Host.Features.Repositories;
+using Burl.Host.Features.Settings;
 using Burl.Host.Frontend;
 using Burl.Host.Security;
 using Burl.Host.Shell;
@@ -40,6 +41,8 @@ internal static partial class BurlApplication
         builder.Services.AddSingleton<ExitCode>();
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<StartUrlFactory>();
+        builder.Services.AddSingleton<LaunchRequests>();
+        builder.Services.AddSingleton<SettingsStore>();
 
         builder.Services.AddGit();
         builder.Services.AddProblemDetails();
@@ -73,11 +76,15 @@ internal static partial class BurlApplication
 
         if (options.Browser)
         {
-            builder.Services.AddSingleton<IAppShell, BrowserShell>();
+            builder.Services.AddSingleton<BrowserShell>();
+            builder.Services.AddSingleton<IAppShell>(provider => provider.GetRequiredService<BrowserShell>());
+            builder.Services.AddSingleton<IFolderPicker>(provider => provider.GetRequiredService<BrowserShell>());
         }
         else
         {
-            builder.Services.AddSingleton<IAppShell, PhotinoShell>();
+            builder.Services.AddSingleton<PhotinoShell>();
+            builder.Services.AddSingleton<IAppShell>(provider => provider.GetRequiredService<PhotinoShell>());
+            builder.Services.AddSingleton<IFolderPicker>(provider => provider.GetRequiredService<PhotinoShell>());
         }
 
         if (options.SmokeTest)
@@ -103,6 +110,7 @@ internal static partial class BurlApplication
 
         app.MapSessionEndpoints();
         app.MapAppEndpoints();
+        app.MapSettingsEndpoints();
         app.MapRepositoryEndpoints();
         app.MapOpenApi();
         if (app.Environment.IsDevelopment())

@@ -27,5 +27,6 @@ export default defineConfig({
     // tokens.css is read as text (?raw) by the token parser; other stylesheets stay empty in tests.
     css: { include: [/tokens\.css/] },
     include: ['src/**/*.test.{ts,tsx}'],
+    setupFiles: ['src/test/setup.ts'],
   },
 });

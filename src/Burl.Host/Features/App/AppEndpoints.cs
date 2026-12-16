@@ -1,5 +1,7 @@
 using Burl.Host.Frontend;
 using Burl.Host.Hosting;
+using Burl.Host.Shell;
+using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace Burl.Host.Features.App;
 
@@ -9,7 +11,8 @@ internal static class AppEndpoints
     {
         var group = app.MapGroup("/api/app").WithTags("App");
 
-        group.MapGet("/info", (AppInfo info) => TypedResults.Ok(new AppInfoResponse(info.Version)))
+        group.MapGet("/info", (AppInfo info, IFolderPicker folderPicker) =>
+                TypedResults.Ok(new AppInfoResponse(info.Version, folderPicker.IsAvailable)))
             .WithName("GetAppInfo");
 
         group.MapPost("/ready", (FrontendReadySignal signal) =>
@@ -19,10 +22,36 @@ internal static class AppEndpoints
             })
             .WithName("ReportFrontendReady");
 
+        group.MapPost("/launch-requests/take", (LaunchRequests requests) => requests.TakeAll())
+            .WithName("TakeLaunchRequests")
+            .WithDescription("Returns the repositories Burl was started for and forgets them.");
+
+        group.MapPost("/pick-folder", PickFolderAsync)
+            .WithName("PickFolder")
+            .WithDescription("Shows the native folder dialog of the window.");
+
         return app;
+    }
+
+    private static async Task<Results<Ok<PickedFolder>, ProblemHttpResult>> PickFolderAsync(IFolderPicker folderPicker)
+    {
+        if (!folderPicker.IsAvailable)
+        {
+            return TypedResults.Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "No folder dialog",
+                detail: "The folder dialog is available only in the window, not in the browser mode.",
+                type: ProblemTypes.Base + "no-folder-dialog");
+        }
+
+        return TypedResults.Ok(new PickedFolder(await folderPicker.PickFolderAsync("Open repository")));
     }
 }
 
 /// <summary>Basic information about the running application.</summary>
 /// <param name="Version">Semantic version of the build.</param>
-public sealed record AppInfoResponse(string Version);
+/// <param name="CanPickFolder">A native folder dialog is available (window mode).</param>
+public sealed record AppInfoResponse(string Version, bool CanPickFolder);
+
+/// <param name="Path">The chosen directory; <see langword="null"/> when the user cancelled.</param>
+public sealed record PickedFolder(string? Path);

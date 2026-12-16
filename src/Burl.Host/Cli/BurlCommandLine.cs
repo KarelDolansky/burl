@@ -40,6 +40,12 @@ public static class BurlCommandLine
             Hidden = true,
         };
 
+        var printStartUrl = new Option<bool>("--print-start-url")
+        {
+            Description = "Serve in browser mode without opening a browser; print the start URL, which carries the session token",
+            Hidden = true,
+        };
+
         // .NET build tooling (OpenAPI document generation via HostFactoryResolver) starts the entry point with
         // --applicationName=<assembly>; it then stops the app when the host is built. Accepted and ignored.
         var applicationName = new Option<string>("--applicationName")
@@ -47,18 +53,40 @@ public static class BurlCommandLine
             Hidden = true,
         };
 
+        var path = new Argument<string?>("path")
+        {
+            Description = "Open the repository containing <path> (default: the current directory)",
+            Arity = ArgumentArity.ZeroOrOne,
+            CustomParser = result =>
+            {
+                var text = result.Tokens.Single().Value;
+                var full = Path.GetFullPath(text);
+                if (Directory.Exists(full) || File.Exists(full))
+                {
+                    return full;
+                }
+
+                result.AddError($"'{text}' does not exist.");
+                return null;
+            },
+        };
+
         var root = new RootCommand("Burl – fast Git repository viewer")
         {
+            path,
             browser,
             port,
             smokeTest,
+            printStartUrl,
             applicationName,
         };
 
         root.SetAction(parseResult => launch(new LaunchOptions(
-            Browser: parseResult.GetValue(browser),
+            Browser: parseResult.GetValue(browser) || parseResult.GetValue(printStartUrl),
             Port: parseResult.GetValue(port),
-            SmokeTest: parseResult.GetValue(smokeTest))));
+            SmokeTest: parseResult.GetValue(smokeTest),
+            Path: parseResult.GetValue(path),
+            PrintStartUrl: parseResult.GetValue(printStartUrl))));
 
         return root;
     }

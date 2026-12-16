@@ -1,20 +1,25 @@
 import { api } from './client';
+import { ensureOk, unwrap } from './problem';
 import type { components } from './schema';
 
 export type AppInfo = components['schemas']['AppInfoResponse'];
+export type LaunchRequest = components['schemas']['LaunchRequest'];
 
 export async function fetchAppInfo(): Promise<AppInfo> {
-  const { data, response } = await api.GET('/api/app/info');
-  if (!response.ok || data === undefined) {
-    throw new Error(`GET /api/app/info failed with HTTP ${String(response.status)}`);
-  }
-  return data;
+  return unwrap('GET /api/app/info', await api.GET('/api/app/info'));
 }
 
 /** Tells the host the UI rendered; `--smoke-test` waits for this. */
 export async function reportReady(): Promise<void> {
-  const { response } = await api.POST('/api/app/ready');
-  if (!response.ok) {
-    throw new Error(`POST /api/app/ready failed with HTTP ${String(response.status)}`);
-  }
+  ensureOk('POST /api/app/ready', await api.POST('/api/app/ready'));
+}
+
+/** The repositories Burl was started for; the host forgets them once taken. */
+export async function takeLaunchRequests(): Promise<LaunchRequest[]> {
+  return unwrap('POST /api/app/launch-requests/take', await api.POST('/api/app/launch-requests/take'));
+}
+
+/** Shows the window's folder dialog; `null` when the user cancelled. */
+export async function pickFolder(): Promise<string | null> {
+  return unwrap('POST /api/app/pick-folder', await api.POST('/api/app/pick-folder')).path;
 }

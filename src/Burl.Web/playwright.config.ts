@@ -1,0 +1,15 @@
+import { defineConfig, devices } from '@playwright/test';
+
+// E2E against the release build in --browser mode (plan section 8); `pnpm build` and
+// `dotnet build src/Burl.Host -c Release` must run first. BURL_EXE overrides the executable.
+export default defineConfig({
+  testDir: 'e2e',
+  fullyParallel: true,
+  forbidOnly: process.env['CI'] !== undefined,
+  reporter: process.env['CI'] !== undefined ? [['github'], ['list']] : 'list',
+  use: {
+    ...devices['Desktop Chrome'],
+    viewport: { width: 1280, height: 720 },
+    trace: 'off',
+  },
+});

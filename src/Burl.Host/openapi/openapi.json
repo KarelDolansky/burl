@@ -38,6 +38,156 @@
         }
       }
     },
+    "/api/app/launch-requests/take": {
+      "post": {
+        "tags": [
+          "App"
+        ],
+        "description": "Returns the repositories Burl was started for and forgets them.",
+        "operationId": "TakeLaunchRequests",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LaunchRequest"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app/pick-folder": {
+      "post": {
+        "tags": [
+          "App"
+        ],
+        "description": "Shows the native folder dialog of the window.",
+        "operationId": "PickFolder",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickedFolder"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings": {
+      "get": {
+        "tags": [
+          "Settings"
+        ],
+        "operationId": "GetSettings",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/preferences": {
+      "put": {
+        "tags": [
+          "Settings"
+        ],
+        "operationId": "SetPreferences",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Preferences"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preferences"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/recent": {
+      "delete": {
+        "tags": [
+          "Settings"
+        ],
+        "description": "Removes a repository from the recent list.",
+        "operationId": "RemoveRecentRepository",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos": {
+      "get": {
+        "tags": [
+          "Repositories"
+        ],
+        "description": "The repositories open in this session, in the order they were opened.",
+        "operationId": "ListRepositories",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RepositoryInfo"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/repos/open": {
       "post": {
         "tags": [
@@ -446,13 +596,18 @@
     "schemas": {
       "AppInfoResponse": {
         "required": [
-          "version"
+          "version",
+          "canPickFolder"
         ],
         "type": "object",
         "properties": {
           "version": {
             "type": "string",
             "description": "Semantic version of the build."
+          },
+          "canPickFolder": {
+            "type": "boolean",
+            "description": "A native folder dialog is available (window mode)."
           }
         },
         "description": "Basic information about the running application."
@@ -735,6 +890,24 @@
         },
         "description": "One hunk of a zero-context diff, in git's numbering: lines start at 1, and a side with count 0 is an empty range\nplaced after line `Start` (0 means before the first line)."
       },
+      "LaunchRequest": {
+        "required": [
+          "path",
+          "isExplicit"
+        ],
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Absolute directory or file inside the repository."
+          },
+          "isExplicit": {
+            "type": "boolean",
+            "description": "The path was given on the command line. An implicit request (the current directory of a launch without a path)\nis dropped by the UI when the directory is not a repository."
+          }
+        },
+        "description": "A repository the UI should open because Burl was started for it."
+      },
       "LfsPointer": {
         "required": [
           "oid",
@@ -776,6 +949,57 @@
           "Bisect",
           null
         ]
+      },
+      "PickedFolder": {
+        "required": [
+          "path"
+        ],
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The chosen directory; `null` when the user cancelled."
+          }
+        }
+      },
+      "Preferences": {
+        "required": [
+          "theme"
+        ],
+        "type": "object",
+        "properties": {
+          "theme": {
+            "description": "Colour scheme.",
+            "$ref": "#/components/schemas/ThemePreference"
+          }
+        },
+        "description": "Choices the user makes in the UI."
+      },
+      "RecentRepository": {
+        "required": [
+          "path",
+          "name",
+          "exists"
+        ],
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Directory the repository was opened from."
+          },
+          "name": {
+            "type": "string",
+            "description": "Last segment of the path."
+          },
+          "exists": {
+            "type": "boolean",
+            "description": "The directory still exists."
+          }
+        },
+        "description": "A recently opened repository."
       },
       "RepositoryInfo": {
         "required": [
@@ -863,6 +1087,27 @@
           }
         },
         "description": "HEAD, branch, upstream, operation in progress and change counts of a repository."
+      },
+      "SettingsResponse": {
+        "required": [
+          "preferences",
+          "recentRepositories"
+        ],
+        "type": "object",
+        "properties": {
+          "preferences": {
+            "description": "Choices made in the UI.",
+            "$ref": "#/components/schemas/Preferences"
+          },
+          "recentRepositories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecentRepository"
+            },
+            "description": "Recently opened repositories, most recent first."
+          }
+        },
+        "description": "The user's settings."
       },
       "StatusEntry": {
         "required": [
@@ -1008,6 +1253,14 @@
         },
         "description": "State of a submodule entry (porcelain field `S&lt;c&gt;&lt;m&gt;&lt;u&gt;`)."
       },
+      "ThemePreference": {
+        "enum": [
+          "System",
+          "Light",
+          "Dark"
+        ],
+        "description": "Colour scheme of the UI."
+      },
       "TrustInfo": {
         "required": [
           "isTrusted",
@@ -1048,6 +1301,9 @@
   "tags": [
     {
       "name": "App"
+    },
+    {
+      "name": "Settings"
     },
     {
       "name": "Repositories"

@@ -23,6 +23,8 @@ internal sealed class AppPaths
 
     public string TrustStoreFile => Path.Combine(ConfigDirectory, "trusted-repositories.json");
 
+    public string SettingsFile => Path.Combine(ConfigDirectory, "settings.json");
+
     /// <summary>Resolves the directories; <see cref="StateDirectoryKey"/> and <see cref="ConfigDirectoryKey"/> override the OS defaults.</summary>
     public static AppPaths FromConfiguration(IConfiguration configuration)
     {

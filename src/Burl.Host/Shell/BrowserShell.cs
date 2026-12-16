@@ -1,16 +1,29 @@
 using System.Diagnostics;
+using Burl.Host.Cli;
 
 namespace Burl.Host.Shell;
 
 /// <summary><c>--browser</c> mode: opens the default browser and serves until Ctrl+C.</summary>
-internal sealed class BrowserShell(IHostApplicationLifetime lifetime) : IAppShell
+internal sealed class BrowserShell(IHostApplicationLifetime lifetime, LaunchOptions options) : IAppShell, IFolderPicker
 {
+    public bool IsAvailable => false;
+
+    public Task<string?> PickFolderAsync(string title) =>
+        throw new InvalidOperationException("The browser mode has no folder dialog.");
+
     public void Run(Uri startUrl)
     {
         ArgumentNullException.ThrowIfNull(startUrl);
 
-        using (Process.Start(new ProcessStartInfo(startUrl.AbsoluteUri) { UseShellExecute = true }))
+        if (options.PrintStartUrl)
         {
+            Console.WriteLine(startUrl.AbsoluteUri);
+        }
+        else
+        {
+            using (Process.Start(new ProcessStartInfo(startUrl.AbsoluteUri) { UseShellExecute = true }))
+            {
+            }
         }
 
         Console.WriteLine($"Burl is running at {startUrl.GetLeftPart(UriPartial.Authority)}. Press Ctrl+C to quit.");
