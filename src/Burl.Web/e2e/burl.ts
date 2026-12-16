@@ -47,6 +47,39 @@ async function startBurl(
   return { process: child, startUrl };
 }
 
+/**
+ * Closes the open repositories through the API, which ends their git processes. Windows keeps a directory in use
+ * while any process holds a handle in it, and terminating Burl would not end its child processes.
+ */
+async function closeRepositories(page: Page): Promise<void> {
+  if (!page.url().startsWith('http')) {
+    return;
+  }
+  const api = (path: string) => new URL(path, page.url()).toString();
+  const response = await page.request.get(api('/api/repos'));
+  const repositories = (await response.json()) as { id: string }[];
+  for (const { id } of repositories) {
+    const closed = await page.request.delete(api(`/api/repos/${id}`));
+    if (!closed.ok()) {
+      throw new Error(`Closing repository ${id} failed with ${String(closed.status())}`);
+    }
+  }
+}
+
+/** Terminates Burl and waits until it has exited, so its log file is closed. */
+async function stop(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) {
+    return;
+  }
+  const exited = new Promise<void>((resolveExit) => {
+    child.once('exit', () => {
+      resolveExit();
+    });
+  });
+  child.kill();
+  await exited;
+}
+
 interface BurlFixtures {
   /** A fresh copy of the fixture repository. */
   fixtureRepository: string;
@@ -71,9 +104,8 @@ export const test = base.extend<BurlFixtures & { workDirectory: string }>({
       await page.goto(burl.startUrl);
       return page;
     });
-    for (const child of started) {
-      child.kill();
-    }
+    await closeRepositories(page);
+    await Promise.all(started.map(stop));
   },
 });
 

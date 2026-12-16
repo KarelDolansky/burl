@@ -12,3 +12,7 @@ peerDependencyRules:
   allowedVersions:
     # openapi-typescript 7 declares typescript ^5 but works with TypeScript 6 (generator only, no type-level API use).
     openapi-typescript>typescript: '6'
+
+overrides:
+  # monaco-editor 0.58.0 pins dompurify 3.4.17 (GHSA-hrxw-jjj6-2g2j, GHSA-qm7q-q8h9-jg8q); remove once Monaco updates.
+  monaco-editor>dompurify: ^3.5.1
