@@ -306,6 +306,12 @@ build machine.
   open the same list. Without a `ref` the view lists all refs. Dates are whole local days. Pages load as the list
   scrolls (`useInfiniteQuery`, `skip` = commits loaded so far) and the graph column is as wide as the widest lane of
   the loaded rows, up to 24 lanes. Children of a commit are the loaded commits that name it as a parent.
+- **Branch tree and filter bar write the URL.** A click in the tree, a checkbox or a removed chip replaces the
+  filters in the query string in one navigation; the text search does so after a 300 ms pause in typing. A click
+  limits the history to one ref, `Ctrl+click` adds or removes one. Favourites are saved in `settings.json` under the
+  repository's common git directory, so the worktrees of one repository share them. Ahead/behind is asked for the
+  local branches with an upstream among the rendered rows, 150 ms after scrolling stops, and the previous counts stay
+  on screen meanwhile. Paths are typed relative to the repository root.
 - **Commit-graph hint.** When the first page takes longer than `Burl:History:SlowFirstPage` (1 s) and the
   repository has no `objects/info/commit-graph(s)`, the page says so and the UI shows the command that writes one;
   Burl never writes it.

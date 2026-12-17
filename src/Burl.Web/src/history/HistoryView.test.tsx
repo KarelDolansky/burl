@@ -55,7 +55,29 @@ const firstPage: LogPage = {
 };
 
 const refs: GitRef[] = [
-  { kind: 'Branch', name: 'main', fullName: 'refs/heads/main', commit: merge.id, isHead: true },
+  {
+    kind: 'Branch',
+    name: 'main',
+    fullName: 'refs/heads/main',
+    commit: merge.id,
+    isHead: true,
+    upstream: null,
+  },
+  {
+    kind: 'Branch',
+    name: 'topic',
+    fullName: 'refs/heads/topic',
+    commit: id(1),
+    isHead: false,
+    upstream: 'refs/remotes/origin/topic',
+  },
+  {
+    kind: 'RemoteBranch',
+    name: 'origin/topic',
+    fullName: 'refs/remotes/origin/topic',
+    commit: id(0),
+    isHead: false,
+  },
   { kind: 'Tag', name: 'v1.0', fullName: 'refs/tags/v1.0', commit: id(0), isHead: false },
 ];
 
@@ -94,6 +116,25 @@ function handlers(overrides: Record<string, Handler> = {}): Record<string, Handl
         changes: { staged: 0, unstaged: 0, untracked: 0, conflicts: 0 },
       }),
     [`GET /api/repos/${repoId}/log`]: () => json(firstPage),
+    [`GET /api/repos/${repoId}/authors`]: () =>
+      json({
+        me: 'alice@example.com',
+        all: [
+          { name: 'Alice Example', email: 'alice@example.com', commits: 2 },
+          { name: 'Bob Example', email: 'bob@example.com', commits: 2 },
+        ],
+      }),
+    [`GET /api/repos/${repoId}/favourites`]: () => json([]),
+    [`GET /api/repos/${repoId}/refs/tracking`]: () =>
+      json([
+        {
+          branch: 'refs/heads/topic',
+          upstream: 'refs/remotes/origin/topic',
+          gone: false,
+          ahead: 2,
+          behind: 1,
+        },
+      ]),
     [`GET /api/repos/${repoId}/commit/${id(3)}`]: () => json(detail(3)),
     [`GET /api/repos/${repoId}/commit/${id(2)}`]: () => json(detail(2)),
     [`GET /api/repos/${repoId}/commit/${id(1)}`]: () => json(detail(1)),
@@ -179,7 +220,10 @@ describe('HistoryView', () => {
       expect(location()).toContain(`commit=${id(3)}`);
     });
     expect(await screen.findByRole('heading', { name: "Merge branch 'topic'" })).toBeDefined();
-    expect(screen.getByRole('option', { selected: true }).textContent).toContain("Merge branch 'topic'");
+    expect(
+      within(screen.getByRole('listbox', { name: 'Commits' })).getByRole('option', { selected: true })
+        .textContent,
+    ).toContain("Merge branch 'topic'");
   });
 
   it('moves the selection with the keyboard', async () => {
@@ -217,7 +261,7 @@ describe('HistoryView', () => {
 
     await screen.findByRole('option', { name: /Commit 0/ });
     expect(calls).toContain(`GET /api/repos/${repoId}/log?all=true&skip=2`);
-    expect(screen.getAllByRole('option')).toHaveLength(4);
+    expect(within(screen.getByRole('listbox', { name: 'Commits' })).getAllByRole('option')).toHaveLength(4);
   });
 
   it('passes the filters of the URL and lists without a graph when git cannot draw one', async () => {
@@ -245,5 +289,103 @@ describe('HistoryView', () => {
     expect(notice.textContent).toContain('git commit-graph write --reachable --changed-paths');
     fireEvent.click(within(notice).getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('limits the history to the branches chosen in the tree', async () => {
+    const calls = mockApi(handlers());
+    renderHistory();
+    const tree = await screen.findByRole('listbox', { name: 'Branches and tags' });
+
+    fireEvent.click(await within(tree).findByRole('option', { name: 'topic' }));
+    await waitFor(() => {
+      expect(location()).toContain('ref=refs%2Fheads%2Ftopic');
+    });
+    fireEvent.click(within(tree).getByRole('option', { name: 'main' }), { ctrlKey: true });
+
+    await waitFor(() => {
+      expect(calls).toContain(
+        `GET /api/repos/${repoId}/log?ref=refs%2Fheads%2Ftopic&ref=refs%2Fheads%2Fmain&skip=0`,
+      );
+    });
+    const chips = screen.getByRole('list', { name: 'Active filters' });
+    expect(within(chips).getByText('Branch: topic')).toBeDefined();
+    expect(within(chips).getByText('Branch: main')).toBeDefined();
+    expect(within(tree).getAllByRole('option', { selected: true })).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole('button', { name: 'All branches and tags' }));
+    await waitFor(() => {
+      expect(location()).not.toContain('ref=');
+    });
+    expect(screen.queryByRole('list', { name: 'Active filters' })).toBeNull();
+  });
+
+  it('marks favourites and shows ahead and behind of the branches on screen', async () => {
+    let saved: string[] = [];
+    const calls = mockApi(
+      handlers({
+        [`GET /api/repos/${repoId}/favourites`]: () => json(saved),
+        [`PUT /api/repos/${repoId}/favourites`]: async (request) => {
+          saved = ((await request.json()) as { refs: string[] }).refs;
+          return json(saved);
+        },
+      }),
+    );
+    renderHistory();
+    const tree = await screen.findByRole('listbox', { name: 'Branches and tags' });
+
+    expect(await within(tree).findByText('↑2 ↓1')).toBeDefined();
+    expect(calls).toContain(`GET /api/repos/${repoId}/refs/tracking?ref=refs%2Fheads%2Ftopic`);
+
+    fireEvent.click(within(tree).getByRole('button', { name: 'Add topic to favourites' }));
+
+    expect(await within(tree).findByRole('button', { name: /^Favourites/ })).toBeDefined();
+    await waitFor(() => {
+      expect(saved).toEqual(['refs/heads/topic']);
+    });
+    expect(within(tree).getAllByRole('button', { name: 'Remove topic from favourites' })).toHaveLength(2);
+  });
+
+  it('filters by user, date and text and removes the filters by their chips', async () => {
+    const calls = mockApi(handlers());
+    renderHistory();
+    await screen.findByRole('listbox', { name: 'Commits' });
+    const toolbar = screen.getByRole('toolbar', { name: 'Filters' });
+
+    fireEvent.click(within(toolbar).getByRole('button', { name: /User/ }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Me (alice@example.com)' }));
+    await waitFor(() => {
+      expect(location()).toContain('author=alice%40example.com');
+    });
+
+    fireEvent.click(within(toolbar).getByRole('button', { name: /Date/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Last 7 days' }));
+    await waitFor(() => {
+      expect(location()).toMatch(/since=\d{4}-\d{2}-\d{2}/);
+    });
+    expect(screen.queryByRole('dialog', { name: 'Date' })).toBeNull();
+
+    fireEvent.change(within(toolbar).getByRole('searchbox', { name: 'Search messages, ids and authors' }), {
+      target: { value: 'fix' },
+    });
+    await waitFor(() => {
+      expect(location()).toContain('text=fix');
+    });
+    expect(
+      calls.some((call) => call.includes('author=alice%40example.com') && call.includes('text=fix')),
+    ).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Text: fix' }));
+    await waitFor(() => {
+      expect(location()).not.toContain('text=');
+    });
+    expect(
+      within(toolbar).getByRole<HTMLInputElement>('searchbox', { name: 'Search messages, ids and authors' })
+        .value,
+    ).toBe('');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+    await waitFor(() => {
+      expect(location()).toBe(`/repo/${repoId}/history`);
+    });
   });
 });

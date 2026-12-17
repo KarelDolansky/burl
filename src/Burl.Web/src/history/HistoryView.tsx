@@ -11,14 +11,16 @@ import { CommitDetail } from './CommitDetail';
 import { CommitGraphNotice } from './CommitGraphNotice';
 import { CommitList, type CommitListHandle } from './CommitList';
 import { laneCount, maxDrawnLanes } from './graphGeometry';
-import { logQuery, readFilters } from './historyUrl';
+import { BranchTree } from './BranchTree';
+import { FilterBar } from './FilterBar';
+import { logQuery, readFilters, writeFilters, type HistoryFilters } from './historyUrl';
 import { refLabelsByCommit } from './refLabels';
 import { useHistory } from './useHistory';
 
 /**
- * History view (section 5, the Log layout): the commit list with its graph and the detail of the selected commit
- * (`?commit=`, kept in the URL). The filters come from the URL (`?ref=`, `?path=`, `?author=`, `?since=`,
- * `?until=`, `?text=`); without a ref the list shows all branches, remote branches and tags.
+ * History view (section 5, the Log layout): the branch tree, the filter bar over the commit list with its graph, and
+ * the detail of the selected commit (`?commit=`, kept in the URL). The filters live in the URL (`?ref=`, `?path=`,
+ * `?author=`, `?since=`, `?until=`, `?text=`); without a ref the list shows all branches, remote branches and tags.
  */
 export function HistoryView() {
   const { repoId = '' } = useParams();
@@ -54,6 +56,13 @@ export function HistoryView() {
     void loadMore();
   }, [loadMore]);
 
+  const changeFilters = useCallback(
+    (next: HistoryFilters) => {
+      setSearch((previous) => writeFilters(previous, next));
+    },
+    [setSearch],
+  );
+
   const selectCommit = (id: string) => {
     setSearch(
       (previous) => {
@@ -66,7 +75,7 @@ export function HistoryView() {
   };
 
   const count = `${String(history.commits.length)}${history.hasMore ? '+' : ''}`;
-  return (
+  const commitsAndDetail = (
     <SplitPane
       storageKey="burl.history.detailWidth"
       defaultWidth={380}
@@ -74,6 +83,7 @@ export function HistoryView() {
       left={
         <>
           <PaneHeader title="History" detail={history.loaded ? count : undefined} />
+          <FilterBar repoId={repoId} filters={filters} onChange={changeFilters} />
           {history.suggestCommitGraph && !hintDismissed && (
             <CommitGraphNotice
               onDismiss={() => {
@@ -124,6 +134,23 @@ export function HistoryView() {
           />
         )
       }
+    />
+  );
+
+  return (
+    <SplitPane
+      storageKey="burl.history.branchesWidth"
+      defaultWidth={240}
+      left={
+        <BranchTree
+          repoId={repoId}
+          selection={filters.refs}
+          onSelect={(refs) => {
+            changeFilters({ ...filters, refs });
+          }}
+        />
+      }
+      right={commitsAndDetail}
     />
   );
 }
