@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test } from './burl';
 
@@ -52,7 +52,6 @@ test('keeps unsaved edits when the file changes on disk and reloads on request',
   await page.keyboard.type('Mine.');
   await expect(page.getByLabel('Unsaved changes').first()).toBeVisible();
 
-  const { writeFile } = await import('node:fs/promises');
   await writeFile(path.join(fixtureRepository, 'README.md'), '# Changed elsewhere\n');
 
   const notice = page.getByRole('alert').filter({ hasText: 'changed on disk' });
@@ -125,4 +124,44 @@ test('reverts a change with its arrow and undoes the revert with Ctrl+Z', async 
   await expect(page.getByLabel('Unsaved changes')).toHaveCount(0);
   const staged = execFileSync('git', ['show', ':src/app.ts'], { cwd: fixtureRepository });
   await expect.poll(() => readFile(path.join(fixtureRepository, 'src', 'app.ts'))).toEqual(staged);
+});
+
+test('merges an edit with a newer version on disk per change and saves the result', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const page = await openBurl([fixtureRepository]);
+  await page
+    .getByRole('listbox', { name: 'Changed files' })
+    .getByRole('option', { name: /README\.md/ })
+    .click();
+  await page.getByTestId('diff-new').locator('.view-lines').click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('Mine.');
+  const file = path.join(fixtureRepository, 'README.md');
+  const onDisk = await readFile(file, 'utf8');
+  await writeFile(file, onDisk.replace('# Retry queue', '# Retry queue v2'));
+
+  await page
+    .getByRole('alert')
+    .filter({ hasText: 'changed on disk' })
+    .getByRole('button', { name: 'Merge…' })
+    .click();
+
+  const merge = page.getByRole('region', { name: 'Merge README.md' });
+  await expect(merge.getByTestId('merge-disk')).toContainText('# Retry queue v2');
+  await expect(merge.getByTestId('merge-mine')).toContainText('Mine.');
+  await expect(merge.getByTestId('merge-ribbons-disk')).toHaveAccessibleName('2 changes');
+  await merge.getByRole('button', { name: 'Take change 1 from disk' }).click();
+  await expect(merge.getByTestId('merge-result')).toContainText('# Retry queue v2');
+  await expect(merge.getByTestId('merge-ribbons-disk')).toHaveAccessibleName('1 change');
+
+  await merge.getByRole('button', { name: 'Save result' }).click();
+
+  await expect(merge).toHaveCount(0);
+  await expect
+    .poll(() => readFile(file, 'utf8'))
+    .toBe(`${onDisk.replace('# Retry queue', '# Retry queue v2')}Mine.`);
+  await expect(page.getByLabel('Unsaved changes')).toHaveCount(0);
+  await expect(page.getByRole('alert').filter({ hasText: 'changed on disk' })).toHaveCount(0);
 });

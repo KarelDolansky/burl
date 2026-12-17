@@ -53,6 +53,10 @@ internal static class RepositoryEndpoints
             .WithName("GetBufferHunks")
             .WithDescription("Hunks of an unsaved buffer against the index or a revision, with git's diff algorithm.");
 
+        repo.MapPost("/diff/hunks-for-texts", GetTextHunksAsync)
+            .WithName("GetTextHunks")
+            .WithDescription("Hunks between two unsaved texts, with git's diff algorithm (merging an edit with the file on disk).");
+
         repo.MapGet("/diff/files", GetChangedFilesAsync)
             .WithName("GetChangedFiles")
             .WithDescription("Files that differ between two sides (renames detected, untracked files not included).");
@@ -133,6 +137,22 @@ internal static class RepositoryEndpoints
             cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
+    /// <param name="request">The texts to compare.</param>
+    /// <param name="registry">Open repositories.</param>
+    /// <param name="service">Compares buffers.</param>
+    /// <param name="cancellationToken">Request aborted.</param>
+    private static Task<FileHunks> GetTextHunksAsync(
+        string repoId,
+        TextHunksRequest request,
+        RepositoryRegistry registry,
+        BufferDiffService service,
+        CancellationToken cancellationToken) =>
+        service.GetHunksAsync(
+            registry.Get(repoId),
+            new TextDiffRequest(request.OldContent, request.NewContent, request.Whitespace ?? WhitespaceMode.None),
+            cancellationToken);
+
+    /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
     /// <param name="from">Old side: <c>worktree</c>, <c>index</c> or a revision.</param>
     /// <param name="to">New side: <c>worktree</c>, <c>index</c> or a revision.</param>
     /// <param name="path">Limit to these repository-relative paths; all files when absent.</param>
@@ -196,6 +216,11 @@ public sealed record OpenRepositoryRequest(string Path);
 /// <param name="Whitespace">Which whitespace changes to ignore; none when absent.</param>
 /// <param name="Encoding">Encoding the old side is shown with (web name); detected when absent.</param>
 public sealed record BufferHunksRequest(string From, string Path, string? OldPath, string Content, WhitespaceMode? Whitespace, string? Encoding);
+
+/// <param name="OldContent">Old side.</param>
+/// <param name="NewContent">New side.</param>
+/// <param name="Whitespace">Which whitespace changes to ignore; none when absent.</param>
+public sealed record TextHunksRequest(string OldContent, string NewContent, WhitespaceMode? Whitespace);
 
 /// <summary>An open repository.</summary>
 /// <param name="Id">Id for all other repository endpoints.</param>

@@ -98,6 +98,17 @@ export class EditBuffers {
     }
   }
 
+  /**
+   * Bases the buffer on the version that changed on disk, keeping its text: the user merged both, so the next save
+   * replaces exactly that version.
+   */
+  rebaseOnDisk(repoId: string, path: string): void {
+    const current = this.get(repoId, path);
+    if (current?.changedOnDisk != null) {
+      this.set({ ...current, base: current.changedOnDisk, changedOnDisk: null });
+    }
+  }
+
   /** Replaces the buffer with the version that changed on disk, discarding the unsaved changes. */
   reload(repoId: string, path: string): void {
     const current = this.get(repoId, path);

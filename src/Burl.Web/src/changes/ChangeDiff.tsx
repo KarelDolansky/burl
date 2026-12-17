@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { queryKeys } from '../api/queryKeys';
 import { fetchBufferHunks, fetchFile, fetchHunks, type FileContent, type Hunk } from '../api/repositories';
 import { useOpenInEditor } from '../app/useOpenInEditor';
@@ -7,7 +7,7 @@ import { usePreferences } from '../app/usePreferences';
 import { DiffView } from '../diff/DiffView';
 import { isDirty } from '../edit/editBuffers';
 import { EditNotice } from '../edit/EditNotice';
-import { saveBuffer } from '../edit/saveBuffer';
+import { saveBuffer, type SaveOutcome } from '../edit/saveBuffer';
 import { useEditBuffer, useEditBuffers } from '../edit/useEditBuffers';
 import type { Direction } from '../diff/navigation';
 import { splitLines } from '../diff/unified';
@@ -45,6 +45,10 @@ function editableContent(
     content.lfs == null
   );
 }
+
+const MergeView = lazy(() => import('../edit/MergeView').then((module) => ({ default: module.MergeView })));
+
+let mergeCounter = 0;
 
 /** Idle time before an edited buffer is compared with the old side again (plan 4.9 Editing). */
 const bufferDiffDelay = 300;
@@ -90,6 +94,7 @@ export function ChangeDiff({
   const buffer = useEditBuffer(repoId, item.path);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<{ key: string; error: Error } | null>(null);
+  const [merging, setMerging] = useState<{ key: string; mine: string; id: number } | null>(null);
 
   useEffect(() => {
     if (canEdit && editableContent(disk)) {
@@ -136,16 +141,17 @@ export function ChangeDiff({
     placeholderData: keepPreviousData,
   });
 
-  const save = async () => {
+  const save = async (): Promise<SaveOutcome | null> => {
     if (!canEdit || saving) {
-      return;
+      return null;
     }
     setSaving(true);
     setSaveError(null);
     try {
-      await saveBuffer(buffers, repoId, item.path);
+      return await saveBuffer(buffers, repoId, item.path);
     } catch (error) {
       setSaveError({ key: item.key, error: error instanceof Error ? error : new Error(String(error)) });
+      return null;
     } finally {
       setSaving(false);
       void queryClient.invalidateQueries({ queryKey: queryKeys.repository(repoId) });
@@ -175,6 +181,14 @@ export function ChangeDiff({
   const hunksCurrent = bufferActive
     ? settledVersion === editing.version && bufferHunks.data !== undefined && !bufferHunks.isPlaceholderData
     : spec.hunks === 'added' || hunks.data !== undefined;
+  const mergeOf = merging?.key === item.key && editing !== undefined ? merging : null;
+  const saveMerge = async () => {
+    buffers.rebaseOnDisk(repoId, item.path);
+    const outcome = await save();
+    if (outcome === 'saved' || outcome === 'unchanged') {
+      setMerging(null);
+    }
+  };
   const deletedOnDisk =
     isDirty(buffer) && item.group !== 'staged' && (spec.new === null || current.data?.kind === 'Missing');
 
@@ -196,11 +210,15 @@ export function ChangeDiff({
       )}
       <EditNotice
         path={item.path}
-        changedOnDisk={editing?.changedOnDisk != null}
+        changedOnDisk={mergeOf === null && editing?.changedOnDisk != null}
         deletedOnDisk={deletedOnDisk}
         saveError={saveError?.key === item.key ? saveError.error : null}
         onReload={() => {
           buffers.reload(repoId, item.path);
+        }}
+        onMerge={() => {
+          mergeCounter += 1;
+          setMerging({ key: item.key, mine: editing?.text ?? '', id: mergeCounter });
         }}
         onDiscard={() => {
           buffers.discard(repoId, item.path);
@@ -209,49 +227,75 @@ export function ChangeDiff({
           setSaveError(null);
         }}
       />
-      <DiffView
-        fileKey={item.key}
-        title={item.path}
-        old={spec.old === null || old.data === undefined ? null : { ...spec.old, content: old.data }}
-        current={
-          spec.new === null || current.data === undefined ? null : { ...spec.new, content: current.data }
-        }
-        hunks={shownHunks}
-        isBinary={spec.hunks === 'git' && hunks.data?.isBinary === true}
-        entry={entry}
-        onNavigateFile={onNavigateFile}
-        onLoadFull={() => {
-          setFullKey(item.key);
-        }}
-        pickedEncoding={encoding}
-        onPickEncoding={(name) => {
-          setPicked(name === null ? null : { key: item.key, encoding: name });
-        }}
-        editing={
-          editing === undefined
-            ? undefined
-            : {
-                text: editing.text,
-                dirty: isDirty(editing),
-                saving,
-                onChange: (text) => {
-                  buffers.edit(repoId, item.path, text);
-                },
-                onSave: () => {
-                  void save();
-                },
-                collapseHunks: diskHunks,
-                hunksCurrent,
-              }
-        }
-        onOpenInEditor={
-          inWorkingTree
-            ? (line) => {
-                editor.open(item.path, line);
-              }
-            : undefined
-        }
-      />
+      {mergeOf !== null && editing !== undefined && preferences !== undefined ? (
+        <Suspense
+          fallback={<div className="flex flex-1 items-center justify-center bg-bg text-muted">Loading…</div>}
+        >
+          <MergeView
+            repoId={repoId}
+            path={item.path}
+            disk={editing.changedOnDisk ?? editing.base}
+            mine={{ text: mergeOf.mine, id: mergeOf.id }}
+            result={editing.text}
+            version={editing.version}
+            preferences={preferences}
+            saving={saving}
+            onResultChange={(text) => {
+              buffers.edit(repoId, item.path, text);
+            }}
+            onSave={() => {
+              void saveMerge();
+            }}
+            onCancel={() => {
+              setMerging(null);
+            }}
+          />
+        </Suspense>
+      ) : (
+        <DiffView
+          fileKey={item.key}
+          title={item.path}
+          old={spec.old === null || old.data === undefined ? null : { ...spec.old, content: old.data }}
+          current={
+            spec.new === null || current.data === undefined ? null : { ...spec.new, content: current.data }
+          }
+          hunks={shownHunks}
+          isBinary={spec.hunks === 'git' && hunks.data?.isBinary === true}
+          entry={entry}
+          onNavigateFile={onNavigateFile}
+          onLoadFull={() => {
+            setFullKey(item.key);
+          }}
+          pickedEncoding={encoding}
+          onPickEncoding={(name) => {
+            setPicked(name === null ? null : { key: item.key, encoding: name });
+          }}
+          editing={
+            editing === undefined
+              ? undefined
+              : {
+                  text: editing.text,
+                  dirty: isDirty(editing),
+                  saving,
+                  onChange: (text) => {
+                    buffers.edit(repoId, item.path, text);
+                  },
+                  onSave: () => {
+                    void save();
+                  },
+                  collapseHunks: diskHunks,
+                  hunksCurrent,
+                }
+          }
+          onOpenInEditor={
+            inWorkingTree
+              ? (line) => {
+                  editor.open(item.path, line);
+                }
+              : undefined
+          }
+        />
+      )}
     </div>
   );
 }

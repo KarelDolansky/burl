@@ -733,6 +733,47 @@
         }
       }
     },
+    "/api/repos/{repoId}/diff/hunks-for-texts": {
+      "post": {
+        "tags": [
+          "Repositories"
+        ],
+        "description": "Hunks between two unsaved texts, with git's diff algorithm (merging an edit with the file on disk).",
+        "operationId": "GetTextHunks",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TextHunksRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileHunks"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/repos/{repoId}/diff/files": {
       "get": {
         "tags": [
@@ -2251,6 +2292,35 @@
               "string"
             ],
             "description": "Why no terminal can be used; `null` when one can."
+          }
+        }
+      },
+      "TextHunksRequest": {
+        "required": [
+          "oldContent",
+          "newContent",
+          "whitespace"
+        ],
+        "type": "object",
+        "properties": {
+          "oldContent": {
+            "type": "string",
+            "description": "Old side."
+          },
+          "newContent": {
+            "type": "string",
+            "description": "New side."
+          },
+          "whitespace": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "Which whitespace changes to ignore; none when absent.",
+                "$ref": "#/components/schemas/WhitespaceMode"
+              }
+            ]
           }
         }
       },

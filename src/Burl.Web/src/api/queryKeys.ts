@@ -26,6 +26,15 @@ export const queryKeys = {
     encoding: string | null,
     version: number,
   ) => ['repo', repoId, 'buffer-hunks', from, path, oldPath, whitespace, encoding, version] as const,
+  /** Hunks of a merge pane; `left` and `right` identify the texts compared, `version` the edit of the result. */
+  mergeHunks: (
+    repoId: string,
+    path: string,
+    pane: 'disk' | 'mine',
+    left: string,
+    whitespace: string,
+    version: number,
+  ) => ['repo', repoId, 'merge-hunks', path, pane, left, whitespace, version] as const,
   untracked: (repoId: string, dir: string) => ['repo', repoId, 'untracked', dir] as const,
   changedFiles: (repoId: string, from: string, to: string, paths: readonly string[]) =>
     ['repo', repoId, 'changed-files', from, to, paths] as const,

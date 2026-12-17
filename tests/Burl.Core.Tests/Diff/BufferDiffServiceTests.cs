@@ -74,6 +74,19 @@ public sealed class BufferDiffServiceTests : IAsyncLifetime
         added.Hunks.ShouldBe([new Hunk(0, 0, 1, 2)]);
     }
 
+    [Theory]
+    [InlineData("alpha\nBETA\ngamma\ndelta\nepsilon\nzeta\neta\ntheta\n", WhitespaceMode.None)]
+    [InlineData("alpha\nbeta  \ngamma\n\n\ndelta\nepsilon\n  zeta\neta\ntheta", WhitespaceMode.IgnoreAllAndBlankLines)]
+    [InlineData("", WhitespaceMode.None)]
+    public async Task ComparesTwoTextsLikeGitDiffOfTheFiles(string newText, WhitespaceMode whitespace)
+    {
+        var hunks = await _service.GetHunksAsync(_context, new TextDiffRequest(Original.Replace("\n", "\r\n"), newText, whitespace), Token);
+
+        _repository.WriteFile("a.txt", newText);
+        var saved = await DiffService.GetHunksAsync(_context, FileSide.Index, FileSide.WorkingTree, "a.txt", null, whitespace, Token);
+        hunks.ShouldBe(saved, new FileHunksComparer());
+    }
+
     [Fact]
     public async Task RefusesTheWorkingTreeAndBinaryOldSides()
     {
@@ -91,6 +104,7 @@ public sealed class BufferDiffServiceTests : IAsyncLifetime
         var before = Snapshot(_repository.GitDirectory);
 
         await _service.GetHunksAsync(_context, new BufferDiffRequest(FileSide.Index, "a.txt", null, "changed\n", WhitespaceMode.None, null), Token);
+        await _service.GetHunksAsync(_context, new TextDiffRequest("one\n", "two\n", WhitespaceMode.None), Token);
 
         Snapshot(_repository.GitDirectory).ShouldBe(before);
         using var scratch = _temp.CreateScratch();

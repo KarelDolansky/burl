@@ -130,12 +130,24 @@ export async function saveFile(
 }
 
 export type BufferHunksRequest = components['schemas']['BufferHunksRequest'];
+export type TextHunksRequest = components['schemas']['TextHunksRequest'];
 
 /** Hunks of an unsaved buffer against the index or a revision. */
 export async function fetchBufferHunks(repoId: string, request: BufferHunksRequest): Promise<FileHunks> {
   return unwrap(
     'POST /api/repos/{repoId}/diff/hunks-for-buffer',
     await api.POST('/api/repos/{repoId}/diff/hunks-for-buffer', {
+      params: { path: { repoId } },
+      body: request,
+    }),
+  );
+}
+
+/** Hunks between two unsaved texts (merging an edit with the file on disk). */
+export async function fetchTextHunks(repoId: string, request: TextHunksRequest): Promise<FileHunks> {
+  return unwrap(
+    'POST /api/repos/{repoId}/diff/hunks-for-texts',
+    await api.POST('/api/repos/{repoId}/diff/hunks-for-texts', {
       params: { path: { repoId } },
       body: request,
     }),

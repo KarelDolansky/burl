@@ -12,6 +12,7 @@ export function EditNotice({
   deletedOnDisk,
   saveError,
   onReload,
+  onMerge,
   onDiscard,
   onDismissError,
 }: {
@@ -20,6 +21,7 @@ export function EditNotice({
   deletedOnDisk: boolean;
   saveError: Error | null;
   onReload: () => void;
+  onMerge: () => void;
   onDiscard: () => void;
   onDismissError: () => void;
 }) {
@@ -47,6 +49,9 @@ export function EditNotice({
         <span className="min-w-0 flex-1">
           {path} changed on disk while you were editing. Your changes are not saved.
         </span>
+        <button type="button" className={buttonClass} onClick={onMerge}>
+          Merge…
+        </button>
         <button
           type="button"
           className={buttonClass}

@@ -24,6 +24,21 @@ describe('EditBuffers', () => {
     expect(store.dirtyPaths(repoId).size).toBe(0);
   });
 
+  it('bases a merged buffer on the newer disk version and keeps its text', () => {
+    const store = opened();
+    store.edit(repoId, 'a.txt', 'mine\n');
+    store.sync(repoId, 'a.txt', theirs);
+
+    store.edit(repoId, 'a.txt', 'theirs\nmine\n');
+    store.rebaseOnDisk(repoId, 'a.txt');
+
+    const buffer = store.get(repoId, 'a.txt');
+    expect(buffer?.text).toBe('theirs\nmine\n');
+    expect(buffer?.base).toEqual(theirs);
+    expect(buffer?.changedOnDisk).toBeNull();
+    expect(isDirty(buffer)).toBe(true);
+  });
+
   it('follows the disk while clean and keeps a newer disk version aside while dirty', () => {
     const store = opened();
     store.sync(repoId, 'a.txt', theirs);
