@@ -2,6 +2,12 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [0.2.1] - 2026-12-17
+
+### Bug fixes
+
+- **web:** Keep code readable on changed lines in both themes
+
 ## [0.2.0] - 2026-12-17
 
 ### Features
