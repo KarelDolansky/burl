@@ -95,6 +95,7 @@ export function DiffToolbar({
   onPreferences,
   onNavigate,
   onOpenInEditor,
+  encoding,
 }: {
   title: string;
   detail: string;
@@ -104,6 +105,8 @@ export function DiffToolbar({
   onNavigate: (direction: 1 | -1) => void;
   /** Absent when the file is not in the working tree. */
   onOpenInEditor: (() => void) | undefined;
+  /** The encoding indicator and picker. */
+  encoding: React.ReactNode;
 }) {
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-panel-2 px-pad py-1">
@@ -148,6 +151,7 @@ export function DiffToolbar({
           <ExternalIcon />
         </button>
       )}
+      {encoding}
       <Segmented
         value={preferences.diffLayout}
         onChange={(diffLayout) => {

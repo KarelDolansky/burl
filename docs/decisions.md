@@ -172,6 +172,12 @@ build machine.
 - **Preferences** (layout, highlighting, whitespace mode, collapsing and context lines, synchronised scrolling,
   wrapping, syntax highlighting) are saved in `settings.json`. Missing values in an older file fall back to the
   defaults; the API validates them (`AddValidation`, data annotations).
+- **Encodings.** The toolbar shows the encoding each file was decoded with and how it was chosen (byte order mark,
+  `working-tree-encoding`, valid UTF-8, fallback). A picked encoding applies to both sides of the current file for
+  the session only and goes back to detection when another file is selected; it is not saved. `GET /api/encodings`
+  lists the offered encodings (Unicode, the Windows and ISO-8859 code pages, common Cyrillic and East Asian ones,
+  plus the configured fallback) under the web names that `/file` accepts and reports. Hunks still come from git,
+  which compares bytes, so a different encoding changes the text shown, not the lines that changed.
 
 ## Live updates
 

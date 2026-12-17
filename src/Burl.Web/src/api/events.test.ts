@@ -7,7 +7,7 @@ describe('isStaleAfter', () => {
     summary: queryKeys.summary('r1'),
     status: queryKeys.status('r1'),
     untracked: queryKeys.untracked('r1', 'scratch/'),
-    file: queryKeys.file('r1', 'HEAD', 'a.txt', false),
+    file: queryKeys.file('r1', 'HEAD', 'a.txt', false, null),
     hunks: queryKeys.hunks('r1', 'HEAD', 'index', 'a.txt', null, 'None'),
   };
 

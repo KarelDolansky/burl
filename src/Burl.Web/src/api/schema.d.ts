@@ -55,6 +55,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/encodings': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description The encodings a file can be decoded with; the file endpoint accepts their names. */
+    get: operations['GetEncodings'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/app/info': {
     parameters: {
       query?: never;
@@ -515,6 +532,15 @@ export interface components {
      * @enum {unknown}
      */
     EditorSource: 'Setting' | 'Environment' | 'Detected' | 'SystemDefault';
+    /** @description An encoding the user can pick for a file. */
+    EncodingChoice: {
+      /** @description Web name, as string? FileContent.Encoding reports it and the file endpoint accepts it. */
+      name: string;
+      /** @description Human-readable name. */
+      displayName: string;
+      /** @description Used for text that is neither marked nor valid UTF-8. */
+      isFallback: boolean;
+    };
     /** @enum {unknown} */
     EncodingSource:
       'ByteOrderMark' | 'WorkingTreeEncodingAttribute' | 'Utf8' | 'Fallback' | 'RequestedByUser' | null;
@@ -854,6 +880,26 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  GetEncodings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EncodingChoice'][];
+        };
       };
     };
   };
