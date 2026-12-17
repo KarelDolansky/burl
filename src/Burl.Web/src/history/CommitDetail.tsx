@@ -76,6 +76,8 @@ export function CommitDetail({
   labels,
   childIds,
   onSelectCommit,
+  openedPath,
+  onOpenFile,
 }: {
   repoId: string;
   commitId: string;
@@ -83,6 +85,10 @@ export function CommitDetail({
   /** Children among the commits loaded in the list. */
   childIds: readonly string[];
   onSelectCommit: (id: string) => void;
+  /** The file whose diff is shown, if any; selecting another file then shows its diff. */
+  openedPath: string | null;
+  /** Shows the diff of a file (Enter, the "show diff" shortcut or a double click). */
+  onOpenFile: (path: string) => void;
 }) {
   const commit = useQuery({
     queryKey: queryKeys.commit(repoId, commitId),
@@ -92,7 +98,8 @@ export function CommitDetail({
   const { preferences } = usePreferences();
   const tree = preferences?.changeListLayout === 'Tree';
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
-  const [selectedFile, setSelectedFile] = useState<string | null>(null);
+  const [pickedFile, setPickedFile] = useState<string | null>(null);
+  const selectedFile = openedPath === null ? pickedFile : `commit:${openedPath}`;
   const files = useMemo(
     () => commitFiles(commitId, commit.data?.parents[0] ?? null, commit.data?.files ?? []),
     [commitId, commit.data],
@@ -168,7 +175,13 @@ export function CommitDetail({
           selectedKey={selectedFile}
           counts={files.counts}
           onSelect={(item) => {
-            setSelectedFile(item.key);
+            setPickedFile(item.key);
+            if (openedPath !== null) {
+              onOpenFile(item.path);
+            }
+          }}
+          onOpen={(item) => {
+            onOpenFile(item.path);
           }}
           onToggleDirectory={(key) => {
             setCollapsed((current) => {

@@ -123,3 +123,32 @@ test('keeps favourite branches at the top of the tree', async ({ openBurl, fixtu
   await favourite.first().click();
   await expect(tree.getByRole('button', { name: /^Favourites/ })).toHaveCount(0);
 });
+
+test('shows the diffs of a commit file by file', async ({ openBurl, fixtureRepository }) => {
+  const page = await openBurl([fixtureRepository]);
+  await page.getByRole('link', { name: 'History' }).click();
+  await page
+    .getByRole('listbox', { name: 'Commits' })
+    .getByRole('option', { name: /Merge branch 'feature\/retry-backoff'/ })
+    .click();
+  const files = page.getByRole('listbox', { name: 'Files of the commit' });
+  await files.getByRole('option').first().click();
+  await files.press('Control+d');
+
+  const diff = page.getByRole('region', { name: 'Diff of the commit file' });
+  const first = (await files.getByRole('option', { selected: true }).getAttribute('id'))?.replace(
+    'change-commit:',
+    '',
+  );
+  await expect(diff.getByText(`· ${first ?? ''}`)).toBeVisible();
+  await expect(page).toHaveURL(/file=/);
+  await expect(page.getByRole('listbox', { name: 'Commits' })).toHaveCount(0);
+
+  await files.getByRole('option').nth(1).dblclick();
+  await expect(files.getByRole('option').nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(diff.getByText(`· ${first ?? ''}`)).toHaveCount(0);
+
+  await diff.getByRole('button', { name: 'Back to the commits' }).click();
+  await expect(page.getByRole('listbox', { name: 'Commits' })).toBeVisible();
+  await expect(page).not.toHaveURL(/file=/);
+});
