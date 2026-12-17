@@ -21,6 +21,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/editor': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description The editor files open in, how it was found, and which known editors are installed. */
+    get: operations['GetEditor'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/open-in-editor': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Opens a working-tree file at a line in the external editor. */
+    post: operations['OpenInEditor'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/app/info': {
     parameters: {
       query?: never;
@@ -130,6 +164,23 @@ export interface paths {
     get?: never;
     /** @description Replaces the UI preferences; 400 when a value is out of range. */
     put: operations['SetPreferences'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/settings/editor': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** @description Replaces the external editor settings; 400 when a template or preset is invalid. */
+    put: operations['SetEditorSettings'];
     post?: never;
     delete?: never;
     options?: never;
@@ -387,6 +438,47 @@ export interface components {
      * @enum {unknown}
      */
     DiffLayout: 'SideBySide' | 'Unified';
+    /** @description The editor files open in. */
+    EditorInfo: {
+      /** @description Editor name. */
+      name: string;
+      /** @description Which resolution step chose it. */
+      source: components['schemas']['EditorSource'];
+      /** @description Files open at the requested line. */
+      supportsLine: boolean;
+      /** @description Runs inside the terminal emulator. */
+      isTerminal: boolean;
+      /** @description Why it cannot be used; `null` when it can. */
+      problem: null | string;
+      /** @description The terminal emulator for terminal editors. */
+      terminal: components['schemas']['TerminalInfo'];
+      /** @description Known editors and whether each is installed. */
+      presets: components['schemas']['EditorPresetInfo'][];
+    };
+    EditorPresetInfo: {
+      /** @description Value of the preset setting. */
+      id: string;
+      /** @description Editor name. */
+      name: string;
+      /** @description Runs inside the terminal emulator. */
+      isTerminal: boolean;
+      /** @description Found on this machine. */
+      installed: boolean;
+    };
+    /** @description The external editor settings; all empty means automatic detection. */
+    EditorSettings: {
+      /** @description Id of a known editor (EditorPresets). */
+      preset?: null | string;
+      /** @description Custom command template with `{file}` and optionally `{line}`, run directly. */
+      command?: null | string;
+      /** @description Terminal emulator for terminal editors, with a `{command}` word. */
+      terminalCommand?: null | string;
+    };
+    /**
+     * @description Where the editor came from, in resolution order.
+     * @enum {unknown}
+     */
+    EditorSource: 'Setting' | 'Environment' | 'Detected' | 'SystemDefault';
     /** @enum {unknown} */
     EncodingSource:
       'ByteOrderMark' | 'WorkingTreeEncodingAttribute' | 'Utf8' | 'Fallback' | 'RequestedByUser' | null;
@@ -466,6 +558,15 @@ export interface components {
        */
       size: number;
     };
+    OpenInEditorRequest: {
+      /** @description Repository-relative path of a working-tree file. */
+      path: string;
+      /**
+       * Format: int32
+       * @description 1-based line to show; the first line when omitted.
+       */
+      line: null | number;
+    };
     OpenRepositoryRequest: {
       /** @description A directory or file inside the repository. */
       path: string;
@@ -539,6 +640,8 @@ export interface components {
       preferences: components['schemas']['Preferences'];
       /** @description Recently opened repositories, most recent first. */
       recentRepositories: components['schemas']['RecentRepository'][];
+      /** @description External editor settings. */
+      editor: components['schemas']['EditorSettings'];
     };
     SseItemOfWatchFailureInfo: {
       data?: components['schemas']['WatchFailureInfo'];
@@ -594,6 +697,12 @@ export interface components {
       commitChanged: boolean;
       hasTrackedChanges: boolean;
       hasUntrackedFiles: boolean;
+    };
+    TerminalInfo: {
+      /** @description Terminal name. */
+      name: string;
+      /** @description Why no terminal can be used; `null` when one can. */
+      problem: null | string;
     };
     /**
      * @description Colour scheme of the UI.
@@ -653,6 +762,50 @@ export interface operations {
         content: {
           'text/event-stream': components['schemas']['SseItemOfWatchFailureInfo'];
         };
+      };
+    };
+  };
+  GetEditor: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EditorInfo'];
+        };
+      };
+    };
+  };
+  OpenInEditor: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['OpenInEditorRequest'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };
@@ -794,6 +947,30 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['Preferences'];
+        };
+      };
+    };
+  };
+  SetEditorSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['EditorSettings'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EditorSettings'];
         };
       };
     };

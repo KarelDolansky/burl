@@ -1,3 +1,4 @@
+import type { Hunk } from '../api/repositories';
 export type Direction = 1 | -1;
 
 export type NavigationStep =
@@ -24,4 +25,10 @@ export function navigationStep(
     return { kind: 'change', index: next };
   }
   return pendingHint === direction ? { kind: 'file', direction } : { kind: 'hint', direction };
+}
+
+/** The new-side line of the current change, else of the first change, else the first line. */
+export function editorLine(hunks: Hunk[], index: number | null): number {
+  const hunk = hunks[index ?? 0];
+  return hunk === undefined ? 1 : Math.max(1, hunk.newStart);
 }

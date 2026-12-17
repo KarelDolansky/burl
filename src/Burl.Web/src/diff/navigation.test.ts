@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { navigationStep } from './navigation';
+import { editorLine, navigationStep } from './navigation';
 
 describe('navigationStep', () => {
   it('starts at the first change going down and the last going up', () => {
@@ -16,5 +16,22 @@ describe('navigationStep', () => {
 
   it('leaves a file without changes at once', () => {
     expect(navigationStep(null, 0, -1, null)).toEqual({ kind: 'file', direction: -1 });
+  });
+});
+
+describe('editorLine', () => {
+  const hunks = [
+    { oldStart: 3, oldCount: 1, newStart: 3, newCount: 2 },
+    { oldStart: 10, oldCount: 2, newStart: 0, newCount: 0 },
+  ];
+
+  it('is the new-side start of the current change, else of the first one', () => {
+    expect(editorLine(hunks, 0)).toBe(3);
+    expect(editorLine(hunks, null)).toBe(3);
+  });
+
+  it('is never before the first line', () => {
+    expect(editorLine(hunks, 1)).toBe(1);
+    expect(editorLine([], null)).toBe(1);
   });
 });

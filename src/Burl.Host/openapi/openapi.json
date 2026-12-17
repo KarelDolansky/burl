@@ -36,6 +36,61 @@
         }
       }
     },
+    "/api/editor": {
+      "get": {
+        "tags": [
+          "Editor"
+        ],
+        "description": "The editor files open in, how it was found, and which known editors are installed.",
+        "operationId": "GetEditor",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditorInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/open-in-editor": {
+      "post": {
+        "tags": [
+          "Editor"
+        ],
+        "description": "Opens a working-tree file at a line in the external editor.",
+        "operationId": "OpenInEditor",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenInEditorRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
     "/api/app/info": {
       "get": {
         "tags": [
@@ -179,6 +234,37 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Preferences"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/editor": {
+      "put": {
+        "tags": [
+          "Settings"
+        ],
+        "description": "Replaces the external editor settings; 400 when a template or preset is invalid.",
+        "operationId": "SetEditorSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditorSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditorSettings"
                 }
               }
             }
@@ -805,6 +891,118 @@
         ],
         "description": "Layout of the diff viewer."
       },
+      "EditorInfo": {
+        "required": [
+          "name",
+          "source",
+          "supportsLine",
+          "isTerminal",
+          "problem",
+          "terminal",
+          "presets"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Editor name."
+          },
+          "source": {
+            "description": "Which resolution step chose it.",
+            "$ref": "#/components/schemas/EditorSource"
+          },
+          "supportsLine": {
+            "type": "boolean",
+            "description": "Files open at the requested line."
+          },
+          "isTerminal": {
+            "type": "boolean",
+            "description": "Runs inside the terminal emulator."
+          },
+          "problem": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Why it cannot be used; `null` when it can."
+          },
+          "terminal": {
+            "description": "The terminal emulator for terminal editors.",
+            "$ref": "#/components/schemas/TerminalInfo"
+          },
+          "presets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EditorPresetInfo"
+            },
+            "description": "Known editors and whether each is installed."
+          }
+        },
+        "description": "The editor files open in."
+      },
+      "EditorPresetInfo": {
+        "required": [
+          "id",
+          "name",
+          "isTerminal",
+          "installed"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Value of the preset setting."
+          },
+          "name": {
+            "type": "string",
+            "description": "Editor name."
+          },
+          "isTerminal": {
+            "type": "boolean",
+            "description": "Runs inside the terminal emulator."
+          },
+          "installed": {
+            "type": "boolean",
+            "description": "Found on this machine."
+          }
+        }
+      },
+      "EditorSettings": {
+        "type": "object",
+        "properties": {
+          "preset": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Id of a known editor (EditorPresets)."
+          },
+          "command": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Custom command template with `{file}` and optionally `{line}`, run directly."
+          },
+          "terminalCommand": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Terminal emulator for terminal editors, with a `{command}` word."
+          }
+        },
+        "description": "The external editor settings; all empty means automatic detection."
+      },
+      "EditorSource": {
+        "enum": [
+          "Setting",
+          "Environment",
+          "Detected",
+          "SystemDefault"
+        ],
+        "description": "Where the editor came from, in resolution order."
+      },
       "EncodingSource": {
         "enum": [
           "ByteOrderMark",
@@ -995,6 +1193,27 @@
           }
         },
         "description": "A Git LFS pointer (`version https://git-lfs.github.com/spec/v1`)."
+      },
+      "OpenInEditorRequest": {
+        "required": [
+          "path",
+          "line"
+        ],
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Repository-relative path of a working-tree file."
+          },
+          "line": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "1-based line to show; the first line when omitted.",
+            "format": "int32"
+          }
+        }
       },
       "OpenRepositoryRequest": {
         "required": [
@@ -1190,7 +1409,8 @@
       "SettingsResponse": {
         "required": [
           "preferences",
-          "recentRepositories"
+          "recentRepositories",
+          "editor"
         ],
         "type": "object",
         "properties": {
@@ -1204,6 +1424,10 @@
               "$ref": "#/components/schemas/RecentRepository"
             },
             "description": "Recently opened repositories, most recent first."
+          },
+          "editor": {
+            "description": "External editor settings.",
+            "$ref": "#/components/schemas/EditorSettings"
           }
         },
         "description": "The user's settings."
@@ -1409,6 +1633,26 @@
         },
         "description": "State of a submodule entry (porcelain field `S&lt;c&gt;&lt;m&gt;&lt;u&gt;`)."
       },
+      "TerminalInfo": {
+        "required": [
+          "name",
+          "problem"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Terminal name."
+          },
+          "problem": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Why no terminal can be used; `null` when one can."
+          }
+        }
+      },
       "ThemePreference": {
         "enum": [
           "System",
@@ -1516,6 +1760,9 @@
   "tags": [
     {
       "name": "Repositories"
+    },
+    {
+      "name": "Editor"
     },
     {
       "name": "App"

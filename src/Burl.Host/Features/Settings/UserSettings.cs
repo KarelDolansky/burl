@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using Burl.Core.Diff;
+using Burl.Host.Editor;
 
 namespace Burl.Host.Features.Settings;
 
@@ -68,6 +69,8 @@ public sealed record Preferences
 internal sealed record UserSettings
 {
     public Preferences Preferences { get; init; } = Preferences.Default;
+
+    public EditorSettings Editor { get; init; } = EditorSettings.Default;
 
     /// <summary>Repository directories, most recently opened first.</summary>
     public IReadOnlyList<string> RecentRepositories { get; init; } = [];

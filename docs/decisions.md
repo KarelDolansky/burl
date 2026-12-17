@@ -189,6 +189,28 @@ build machine.
   errno (ENOSPC for watches, EMFILE for instances). The `watch-failed` event carries the setting, its current value
   and the `sysctl` commands; the UI shows them and refreshes the repository whenever the window regains focus.
 
+## External editor
+
+- **Resolution order.** The `Editor` section of `settings.json` (a preset id or a custom command template), then
+  `$VISUAL` and `$EDITOR` when they name a known GUI editor, then the first installed GUI editor (Visual Studio
+  Code, Zed, Sublime Text, Kate, GNOME Text Editor), then the system default application. A configured editor that
+  is missing is reported, never replaced by another one. `GET /api/editor` shows the result for the settings UI.
+- **Templates.** `{file}` and `{line}` are replaced inside words; words are split on whitespace, quotes group a
+  word and backslashes are literal. The result is an argument list, never a shell command. Any other editor works
+  through a custom template, for example `my-editor --line {line} {file}`.
+- **Detection.** Launchers on `PATH` (absolute entries only: the current directory is often a repository), the
+  standard install locations on Windows and the Flatpak exports on Linux. On Windows only `.exe` and `.com` files
+  are started: a batch file passes its arguments through `cmd.exe`, which cannot carry arbitrary file names safely.
+- **Terminal editors** (Vim, Neovim, Helix, nano, Emacs) run in the terminal command of the settings (with a
+  `{command}` word) or a detected one: `xdg-terminal-exec`, Ptyxis, GNOME Console, GNOME Terminal, Konsole (first
+  on KDE), Xfce Terminal, `x-terminal-emulator`. On Windows the editor is started through the shell and gets a
+  window of the system's default terminal (Windows Terminal on Windows 11).
+- **System default application.** `xdg-open` or `ShellExecute`, without line positioning. It never opens a file that
+  it would run: on Windows extensions in `PATHEXT` and other program and shortcut types, on Linux executable files
+  and `.desktop` files, also behind a symlink. Such files need a configured editor.
+- **Line.** The new-side line of the current change in the diff viewer, else of the first change. The toolbar button
+  and F4 open the file; they are shown when the file exists in the working tree.
+
 ## End-to-end tests
 
 Playwright drives the release build in browser mode. The hidden `--print-start-url` option serves without opening
@@ -197,3 +219,5 @@ repository (`scripts/make-fixture-repo.sh`) and points `Burl__Paths__ConfigDirec
 `Burl__Paths__StateDirectory` at a temp directory, so it never touches the user's settings. After a test the
 fixture closes the open repositories through the API (ending their git processes), terminates Burl and waits for
 its exit before deleting the temp directory: Windows keeps a directory in use while any process holds a handle in it.
+Tests that open files externally configure a stand-in editor (Node with a script that records its arguments) and
+check `GET /api/editor` first, so a test never starts an editor installed on the machine.

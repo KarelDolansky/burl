@@ -1,5 +1,5 @@
 import type { DiffLayout, IntralineHighlight, Preferences, WhitespaceMode } from '../api/settings';
-import { ArrowDownIcon, ArrowUpIcon } from '../ui/icons';
+import { ArrowDownIcon, ArrowUpIcon, ExternalIcon } from '../ui/icons';
 
 const highlightLabels: Record<IntralineHighlight, string> = {
   Words: 'Highlight words',
@@ -94,6 +94,7 @@ export function DiffToolbar({
   preferences,
   onPreferences,
   onNavigate,
+  onOpenInEditor,
 }: {
   title: string;
   detail: string;
@@ -101,6 +102,8 @@ export function DiffToolbar({
   preferences: Preferences;
   onPreferences: (change: Partial<Preferences>) => void;
   onNavigate: (direction: 1 | -1) => void;
+  /** Absent when the file is not in the working tree. */
+  onOpenInEditor: (() => void) | undefined;
 }) {
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-panel-2 px-pad py-1">
@@ -134,6 +137,17 @@ export function DiffToolbar({
       >
         <ArrowDownIcon />
       </button>
+      {onOpenInEditor !== undefined && (
+        <button
+          type="button"
+          className="flex size-6 items-center justify-center rounded-ui text-muted hover:bg-hover hover:text-text"
+          aria-label="Open in external editor"
+          title="Open in external editor (F4)"
+          onClick={onOpenInEditor}
+        >
+          <ExternalIcon />
+        </button>
+      )}
       <Segmented
         value={preferences.diffLayout}
         onChange={(diffLayout) => {

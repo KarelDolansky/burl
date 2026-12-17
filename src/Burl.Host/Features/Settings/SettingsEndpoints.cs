@@ -1,3 +1,7 @@
+using Burl.Host.Editor;
+using Burl.Host.Hosting;
+using Microsoft.AspNetCore.Http.HttpResults;
+
 namespace Burl.Host.Features.Settings;
 
 internal static class SettingsEndpoints
@@ -15,6 +19,10 @@ internal static class SettingsEndpoints
             .WithName("SetPreferences")
             .WithDescription("Replaces the UI preferences; 400 when a value is out of range.");
 
+        group.MapPut("/editor", SetEditorAsync)
+            .WithName("SetEditorSettings")
+            .WithDescription("Replaces the external editor settings; 400 when a template or preset is invalid.");
+
         group.MapDelete("/recent", async (string path, SettingsStore store, CancellationToken cancellationToken) =>
                 SettingsResponse.From(await store.RemoveRecentAsync(path, cancellationToken)))
             .WithName("RemoveRecentRepository")
@@ -22,15 +30,33 @@ internal static class SettingsEndpoints
 
         return app;
     }
+
+    private static async Task<Results<Ok<EditorSettings>, ProblemHttpResult>> SetEditorAsync(
+        EditorSettings editor,
+        SettingsStore store,
+        CancellationToken cancellationToken)
+    {
+        if (editor.Validate() is { } problem)
+        {
+            return TypedResults.Problem(
+                statusCode: StatusCodes.Status400BadRequest,
+                title: "Invalid editor settings",
+                detail: problem,
+                type: ProblemTypes.Base + "invalid-editor-settings");
+        }
+
+        return TypedResults.Ok((await store.SetEditorAsync(editor, cancellationToken)).Editor);
+    }
 }
 
 /// <summary>The user's settings.</summary>
 /// <param name="Preferences">Choices made in the UI.</param>
 /// <param name="RecentRepositories">Recently opened repositories, most recent first.</param>
-public sealed record SettingsResponse(Preferences Preferences, IReadOnlyList<RecentRepository> RecentRepositories)
+/// <param name="Editor">External editor settings.</param>
+public sealed record SettingsResponse(Preferences Preferences, IReadOnlyList<RecentRepository> RecentRepositories, EditorSettings Editor)
 {
     internal static SettingsResponse From(UserSettings settings) =>
-        new(settings.Preferences, [.. settings.RecentRepositories.Select(RecentRepository.From)]);
+        new(settings.Preferences, [.. settings.RecentRepositories.Select(RecentRepository.From)], settings.Editor);
 }
 
 /// <summary>A recently opened repository.</summary>

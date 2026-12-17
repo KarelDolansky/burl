@@ -1,7 +1,9 @@
 using System.Net;
 using System.Text.Json.Serialization;
 using Burl.Host.Cli;
+using Burl.Host.Editor;
 using Burl.Host.Features.App;
+using Burl.Host.Features.Editor;
 using Burl.Host.Features.Events;
 using Burl.Host.Features.Repositories;
 using Burl.Host.Features.Settings;
@@ -49,6 +51,11 @@ internal static partial class BurlApplication
         builder.Services.AddSingleton(provider => InstanceEndpoint.For(provider.GetRequiredService<AppPaths>().InstanceDirectory));
         builder.Services.AddHostedService<InstanceServer>();
         builder.Services.AddSingleton<SettingsStore>();
+        builder.Services.AddSingleton<ISystemEnvironment, ProcessSystemEnvironment>();
+        builder.Services.AddSingleton<ExecutableLocator>();
+        builder.Services.AddSingleton<EditorResolver>();
+        builder.Services.AddSingleton<IProcessStarter, ProcessStarter>();
+        builder.Services.AddSingleton<ExternalEditor>();
 
         builder.Services.AddGit();
         builder.Services.AddProblemDetails();
@@ -120,6 +127,7 @@ internal static partial class BurlApplication
         app.MapSettingsEndpoints();
         app.MapRepositoryEndpoints();
         app.MapEventsEndpoints();
+        app.MapEditorEndpoints();
         app.MapOpenApi();
         if (app.Environment.IsDevelopment())
         {
