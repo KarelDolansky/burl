@@ -9,6 +9,7 @@ namespace Burl.Host.Cli;
 /// <param name="Diff"><c>burl diff</c>: the Changes view of the repository in the current directory.</param>
 /// <param name="Log"><c>burl log</c>: the History view of the repository in the current directory.</param>
 /// <param name="Show"><c>burl show</c>: one commit in the History view of the repository in the current directory.</param>
+/// <param name="Blame"><c>burl blame</c>: a file of the repository in the current directory, annotated.</param>
 public sealed record LaunchOptions(
     bool Browser,
     int? Port,
@@ -17,4 +18,5 @@ public sealed record LaunchOptions(
     bool PrintStartUrl = false,
     DiffCommand? Diff = null,
     LogCommand? Log = null,
-    ShowCommand? Show = null);
+    ShowCommand? Show = null,
+    BlameCommand? Blame = null);

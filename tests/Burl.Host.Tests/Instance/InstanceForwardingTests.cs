@@ -1,4 +1,6 @@
 using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Burl.Host.Features.App;
 using Burl.Host.Instance;
 using Burl.Host.Tests.Infrastructure;
@@ -9,6 +11,8 @@ namespace Burl.Host.Tests.Instance;
 /// <summary>A later launch forwarded over the instance socket to a running host.</summary>
 public sealed class InstanceForwardingTests : IAsyncLifetime
 {
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 
     private TestBurlHost _host = null!;
@@ -74,10 +78,24 @@ public sealed class InstanceForwardingTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_files_target_survives_forwarding()
+    {
+        var path = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "some-repository"));
+        var files = new FilesTarget(new string('b', 40), "src/app.ts", FilesPanel.LineHistory, 3, 7);
+        await TakeAsync();
+
+        await InstanceClient.ForwardAsync(Endpoint, new LaunchRequest(path, IsExplicit: true, Files: files), Timeout, Ct);
+
+        (await TakeAsync()).ShouldHaveSingleItem().Files.ShouldBe(files);
+    }
+
+    [Fact]
     public void A_launch_is_sent_with_the_oldest_protocol_that_carries_it()
     {
         InstanceProtocol.VersionOf(new LaunchRequest(Path.GetTempPath(), IsExplicit: true)).ShouldBe(InstanceProtocol.MinVersion);
         InstanceProtocol.VersionOf(new LaunchRequest(Path.GetTempPath(), IsExplicit: true, History: new HistoryTarget(["HEAD"], [], null)))
+            .ShouldBe(2);
+        InstanceProtocol.VersionOf(new LaunchRequest(Path.GetTempPath(), IsExplicit: true, Files: new FilesTarget(null, "a.txt", FilesPanel.Annotate, null, null)))
             .ShouldBe(InstanceProtocol.Version);
     }
 
@@ -126,7 +144,7 @@ public sealed class InstanceForwardingTests : IAsyncLifetime
     {
         using var response = await _client.PostAsync(new Uri("/api/app/launch-requests/take", UriKind.Relative), null, Ct);
         response.EnsureSuccessStatusCode();
-        return (await response.Content.ReadFromJsonAsync<List<LaunchRequest>>(Ct))!;
+        return (await response.Content.ReadFromJsonAsync<List<LaunchRequest>>(Json, Ct))!;
     }
 
     private static async Task ReadUntilAsync(StreamReader reader, string expectedLine)

@@ -203,6 +203,23 @@ public sealed class FileHistoryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ResolvesALineRangeAtTheCommitOfTheRevision()
+    {
+        _repository.WriteFile("src/a.txt", "one\ntwo\nthree\n");
+        var first = _repository.Commit("Add a");
+        _repository.WriteFile("src/a.txt", "one\n");
+        _repository.Commit("Shorten a");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var range = await FileHistoryService.ResolveLineRangeAsync(context, "HEAD~1", "src/a.txt", 2, 9, Token);
+
+        range.File.Commit.ShouldBe(first);
+        range.File.Entry.Path.ShouldBe("src/a.txt");
+        (range.StartLine, range.EndLine).ShouldBe((2, 3));
+        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => FileHistoryService.ResolveLineRangeAsync(context, "HEAD", "src/a.txt", 2, 2, Token));
+    }
+
+    [Fact]
     public async Task RefusesWhatIsNotAFileAndPagesOutOfBounds()
     {
         _repository.WriteFile("src/app.ts", "app\n");

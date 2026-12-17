@@ -23,6 +23,7 @@ _burl_commands() {
     'diff:show the Changes view of the repository in the current directory'
     'log:show the History view of the repository in the current directory'
     'show:show a commit in the History view of the repository in the current directory'
+    'blame:show a file of the repository in the current directory with the commit of each line'
     'completion:print the shell completion script'
   )
   _describe -t commands 'burl command' commands
@@ -54,8 +55,28 @@ _burl_log() {
   fi
 
   _arguments -S \
+    '-L+[show the history of a range of lines of a file]:range of lines:_burl_line_range' \
     $burl_common_options \
     '*: :_burl_log_argument'
+}
+
+_burl_line_range() {
+  if compset -P '[0-9,+-]#:'; then
+    _files
+  else
+    _message -e ranges 'start,end:file'
+  fi
+}
+
+_burl_blame() {
+  if (( ${words[(i)--]} < CURRENT )); then
+    (( ${words[(I)--]} == CURRENT - 1 )) && _files
+    return
+  fi
+
+  _arguments -S \
+    $burl_common_options \
+    '1:file:_files'
 }
 
 _burl_log_argument() {
@@ -95,6 +116,9 @@ _burl() {
           ;;
         log)
           _burl_log && ret=0
+          ;;
+        blame)
+          _burl_blame && ret=0
           ;;
         show)
           _arguments -S \

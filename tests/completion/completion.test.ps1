@@ -55,7 +55,7 @@ try {
         }
     }
 
-    Test-Completion 'burl ' contains diff, log, show, completion, README.md, src
+    Test-Completion 'burl ' contains diff, log, show, blame, completion, README.md, src
     Test-Completion 'burl -' contains --browser, --port, --version, --help
     Test-Completion 'burl diff ' contains HEAD, main, feature/login, v1.0.0, origin/main, README.md
     Test-Completion 'burl diff f' contains feature/login
@@ -76,6 +76,16 @@ try {
     Test-Completion 'burl log ^f' contains ^feature/login
     Test-Completion 'burl log main -- ' contains README.md, src
     Test-Completion 'burl log main -- ' excludes feature/login
+    Test-Completion 'burl log -' contains '-L'
+    Test-Completion 'burl log -L 3,5:' contains 5:README.md, 5:src
+    Test-Completion 'burl log -L 3,5:' excludes main
+    Test-Completion 'burl log -L 3,5:s' contains 5:src
+    Test-Completion "burl log -L '3,5:s" contains "'3,5:src'"
+    Test-Completion 'burl log -L 3,5:README.md ' contains main, README.md
+    Test-Completion 'burl blame ' contains README.md, src
+    Test-Completion 'burl blame ' excludes main
+    Test-Completion 'burl blame -' contains --browser
+    Test-Completion 'burl blame -- ' contains README.md, src
     Test-Completion 'burl show ' contains HEAD, main, feature/login, v1.0.0, origin/main
     Test-Completion 'burl show ' excludes README.md
     Test-Completion 'burl show main ' excludes feature/login

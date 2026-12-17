@@ -6,6 +6,7 @@ export type AppInfo = components['schemas']['AppInfoResponse'];
 export type LaunchRequest = components['schemas']['LaunchRequest'];
 export type LaunchTarget = components['schemas']['LaunchTarget'];
 export type HistoryTarget = components['schemas']['HistoryTarget'];
+export type FilesTarget = components['schemas']['FilesTarget'];
 
 export async function fetchAppInfo(): Promise<AppInfo> {
   return unwrap('GET /api/app/info', await api.GET('/api/app/info'));
