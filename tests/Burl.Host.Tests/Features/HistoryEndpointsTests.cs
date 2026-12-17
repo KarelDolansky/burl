@@ -168,9 +168,60 @@ public sealed class HistoryEndpointsTests : IAsyncLifetime
         authors.All.ShouldBe([new Author(GitCli.AuthorName, GitCli.AuthorEmail, 2)]);
     }
 
-    private async Task<string> OpenAsync()
+    [Fact]
+    public async Task Tracking_counts_the_branches_asked_for_and_rejects_other_names()
     {
-        using var response = await _client.PostAsJsonAsync("/api/repos/open", new OpenRepositoryRequest(_repository.Path), Ct);
+        _repository.Git("branch", "--track", "work", "main");
+        _repository.Git("branch", "--force", "work", _first);
+        var id = await OpenAsync();
+
+        var tracking = await GetAsync<List<UpstreamTracking>>($"/api/repos/{id}/refs/tracking?ref=refs/heads/work&ref=refs/heads/main");
+        using var invalid = await _client.GetAsync($"/api/repos/{id}/refs/tracking?ref=main", Ct);
+
+        tracking.ShouldBe([new UpstreamTracking("refs/heads/work", "main", Gone: false, Ahead: 0, Behind: 1)]);
+        invalid.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Favourites_are_kept_per_repository_and_validated()
+    {
+        var id = await OpenAsync();
+
+        var empty = await GetAsync<List<string>>($"/api/repos/{id}/favourites");
+        using var set = await _client.PutAsJsonAsync($"/api/repos/{id}/favourites", new FavouriteRefs(["refs/heads/main", "refs/tags/v1.0", "refs/heads/main"]), Json, Ct);
+        var saved = await GetAsync<List<string>>($"/api/repos/{id}/favourites");
+        using var invalid = await _client.PutAsJsonAsync($"/api/repos/{id}/favourites", new FavouriteRefs(["main"]), Json, Ct);
+
+        empty.ShouldBeEmpty();
+        set.StatusCode.ShouldBe(HttpStatusCode.OK);
+        saved.ShouldBe(["refs/heads/main", "refs/tags/v1.0"]);
+        invalid.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Favourites_are_shared_by_the_worktrees_of_a_repository()
+    {
+        var worktree = Path.Combine(Path.GetTempPath(), "burl-worktree-" + Guid.NewGuid().ToString("N"));
+        _repository.Git("worktree", "add", "--quiet", "-b", "linked", worktree);
+        try
+        {
+            var id = await OpenAsync();
+            var linkedId = await OpenAsync(worktree);
+
+            using var set = await _client.PutAsJsonAsync($"/api/repos/{id}/favourites", new FavouriteRefs(["refs/heads/linked"]), Json, Ct);
+
+            set.StatusCode.ShouldBe(HttpStatusCode.OK);
+            (await GetAsync<List<string>>($"/api/repos/{linkedId}/favourites")).ShouldBe(["refs/heads/linked"]);
+        }
+        finally
+        {
+            TestDirectory.Delete(worktree);
+        }
+    }
+
+    private async Task<string> OpenAsync(string? path = null)
+    {
+        using var response = await _client.PostAsJsonAsync("/api/repos/open", new OpenRepositoryRequest(path ?? _repository.Path), Ct);
         response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
         return (await response.Content.ReadFromJsonAsync<RepositoryInfo>(Json, Ct))!.Id;
     }

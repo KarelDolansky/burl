@@ -95,9 +95,9 @@ build machine.
 ## Benchmarks
 
 - **`tests/Burl.Benchmarks` is one tool for the whole of 4.10.** `make-large-repo` streams the synthetic repository into
-  `git fast-import` (deterministic seed, about a minute at full size), `targets` times open-to-status, switching to a
-  changed file (both versions and hunks), file reads and the first and the following history pages with their graph
-  through the same services the API uses, `micro` runs the parser and graph layout benchmarks with BenchmarkDotNet in
+  `git fast-import` (deterministic seed, about a minute at full size; the extra branches track main), `targets` times
+  open-to-status, switching to a changed file (both versions and hunks), file reads, the first and the following
+  history pages with their graph and ahead/behind of the 200 branches through the same services the API uses, `micro` runs the parser and graph layout benchmarks with BenchmarkDotNet in
   process, and `compare` checks a run against the previous one.
 - **Regression rule with a noise floor.** A measurement regresses when it is more than 20 % slower than in the previous
   successful run _and_ slower by more than an absolute floor (1 ms end-to-end, 0.05 ms for parsers). Shared CI runners
@@ -294,8 +294,12 @@ build machine.
 - **Commit detail** is three `git show` calls run together: the header with `%G?`/`%GS` (git verifies the signature
   with the configured program; in an untrusted repository its own `gpg.*.program` is neutralised) and
   `--name-status` / `--numstat` against the first parent (`-m --first-parent`; a root commit against the empty tree).
-- **Upstream state** comes from `for-each-ref` (`%(upstream:short)`, `%(upstream:track,nobracket)`) in the same call
-  that lists the refs.
+- **Upstream state only for the branches shown.** `/refs` names each branch's upstream (`%(upstream:short)`) but
+  counts nothing: `%(upstream:track)` walks the history of every branch (1.5 s for 200 branches far behind their
+  upstream). `/refs/tracking` counts the branches the UI shows. Branches that share an upstream are counted in one
+  `for-each-ref %(ahead-behind:<upstream id>)` call (git 2.41), which walks the history once for all of them; one call
+  with many different bases is slower than separate calls, so each upstream gets its own call. Older git counts each
+  branch with `rev-list --left-right --count`. An upstream that no longer exists is reported as gone.
 - **History view state is in the URL.** The filters (`ref`, `path`, `author`, `since`, `until`, `text` with `regex`
   and `case`) and the selected commit are query parameters of `/repo/{id}/history`, so `burl log` and a restored tab
   open the same list. Without a `ref` the view lists all refs. Dates are whole local days. Pages load as the list

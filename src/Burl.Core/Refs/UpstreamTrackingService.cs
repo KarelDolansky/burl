@@ -1,0 +1,119 @@
+using System.Text;
+using Burl.Core.Parsing;
+using Burl.Core.Repositories;
+
+namespace Burl.Core.Refs;
+
+/// <summary>
+/// Ahead/behind of chosen local branches against their upstreams (4.10: only for the branches the UI shows). Branches
+/// that share an upstream are counted in one <c>for-each-ref %(ahead-behind:…)</c> call (git 2.41), which walks the
+/// history once for all of them; older git counts each branch with <c>rev-list --left-right --count</c>.
+/// </summary>
+public static class UpstreamTrackingService
+{
+    /// <summary>Branches one request may ask for.</summary>
+    public const int MaxBranches = 200;
+
+    private const string BranchPrefix = "refs/heads/";
+
+    /// <summary>The tracking state of each of <paramref name="branches"/> (full names) that has an upstream.</summary>
+    /// <exception cref="ArgumentException">A name is not a full local branch name, or there are too many.</exception>
+    public static async Task<IReadOnlyList<UpstreamTracking>> GetAsync(
+        RepositoryContext repository,
+        IReadOnlyList<string> branches,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        ArgumentNullException.ThrowIfNull(branches);
+        if (branches.Count > MaxBranches)
+        {
+            throw new ArgumentException($"At most {MaxBranches} branches can be asked for at once.", nameof(branches));
+        }
+
+        if (branches.FirstOrDefault(name => !name.StartsWith(BranchPrefix, StringComparison.Ordinal) || name.Length == BranchPrefix.Length) is { } invalid)
+        {
+            throw new ArgumentException($"'{invalid}' is not the full name of a local branch (refs/heads/…).", nameof(branches));
+        }
+
+        var wanted = branches.ToHashSet(StringComparer.Ordinal);
+        if (wanted.Count == 0)
+        {
+            return [];
+        }
+
+        // A for-each-ref pattern also matches the refs below it (refs/heads/a matches refs/heads/a/b), so the output is
+        // filtered to the names asked for.
+        var upstreams = (await ForEachRefAsync(repository, "%(refname)%00%(upstream)%00%(upstream:short)", 3, wanted, cancellationToken))
+            .Where(fields => wanted.Contains(fields[0]) && fields[1].Length > 0)
+            .Select(fields => (Branch: fields[0], UpstreamRef: fields[1], Upstream: fields[2]))
+            .ToList();
+        if (upstreams.Count == 0)
+        {
+            return [];
+        }
+
+        var upstreamRefs = upstreams.Select(u => u.UpstreamRef).ToHashSet(StringComparer.Ordinal);
+        var targets = (await ForEachRefAsync(repository, "%(refname)%00%(objectname)", 2, upstreamRefs, cancellationToken))
+            .Where(fields => upstreamRefs.Contains(fields[0]))
+            .ToDictionary(fields => fields[0], fields => fields[1], StringComparer.Ordinal);
+
+        var groups = upstreams
+            .Where(u => targets.ContainsKey(u.UpstreamRef))
+            .GroupBy(u => u.UpstreamRef, StringComparer.Ordinal)
+            .Select(group => CountAsync(repository, targets[group.Key], [.. group.Select(u => u.Branch)], cancellationToken));
+        var counts = (await Task.WhenAll(groups)).SelectMany(group => group).ToDictionary(StringComparer.Ordinal);
+
+        return
+        [
+            .. upstreams.Select(u => counts.TryGetValue(u.Branch, out var count)
+                ? new UpstreamTracking(u.Branch, u.Upstream, Gone: false, count.Ahead, count.Behind)
+                : new UpstreamTracking(u.Branch, u.Upstream, Gone: true, Ahead: 0, Behind: 0)),
+        ];
+    }
+
+    private static async Task<IEnumerable<KeyValuePair<string, (int Ahead, int Behind)>>> CountAsync(
+        RepositoryContext repository,
+        string upstreamCommit,
+        IReadOnlyList<string> branches,
+        CancellationToken cancellationToken)
+    {
+        if (repository.Capabilities.AheadBehindFormat)
+        {
+            var result = await repository.Runner.RunAsync(
+                repository.Request(["for-each-ref", $"--format=%(refname)%00%(ahead-behind:{upstreamCommit})", .. branches]),
+                cancellationToken);
+            return AheadBehindParser.ParseRefs(result.StandardOutput.Span).Where(pair => branches.Contains(pair.Key, StringComparer.Ordinal));
+        }
+
+        var counts = new List<KeyValuePair<string, (int, int)>>(branches.Count);
+        foreach (var branch in branches)
+        {
+            var result = await repository.Runner.RunAsync(
+                repository.Request("rev-list", "--left-right", "--count", $"{branch}...{upstreamCommit}", "--"),
+                cancellationToken);
+            counts.Add(new(branch, AheadBehindParser.ParseRevList(result.StandardOutput.Span)));
+        }
+
+        return counts;
+    }
+
+    /// <exception cref="GitOutputException">A line does not have <paramref name="fieldCount"/> fields.</exception>
+    private static async Task<List<string[]>> ForEachRefAsync(
+        RepositoryContext repository,
+        string format,
+        int fieldCount,
+        IEnumerable<string> patterns,
+        CancellationToken cancellationToken)
+    {
+        var result = await repository.Runner.RunAsync(
+            repository.Request(["for-each-ref", "--format=" + format, .. patterns]),
+            cancellationToken);
+        var lines = Encoding.UTF8.GetString(result.StandardOutput.Span).Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.Split('\0')).ToList();
+        if (lines.Find(fields => fields.Length != fieldCount) is { } line)
+        {
+            throw new GitOutputException($"git for-each-ref printed a line with {line.Length} fields instead of {fieldCount}.");
+        }
+
+        return lines;
+    }
+}

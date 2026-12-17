@@ -5,6 +5,7 @@ using Burl.Core.Content;
 using Burl.Core.Diff;
 using Burl.Core.Git;
 using Burl.Core.History;
+using Burl.Core.Refs;
 using Burl.Core.Repositories;
 using Burl.Core.Trust;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -47,6 +48,7 @@ public sealed class TargetRunner : IAsyncDisposable
         measurements.Add(await FileReadAsync(context, cancellationToken));
         measurements.Add(await HistoryFirstPageAsync(context, cancellationToken));
         measurements.Add(await HistoryNextPageAsync(context, cancellationToken));
+        measurements.Add(await UpstreamTrackingAsync(context, cancellationToken));
 
         foreach (var m in measurements)
         {
@@ -131,6 +133,18 @@ public sealed class TargetRunner : IAsyncDisposable
         }
 
         return new Measurement("history-next-page", Median(times), 200);
+    }
+
+    /// <summary>Ahead/behind of the 200 extra branches, which all track main (4.10: &lt; 1 s with git 2.41).</summary>
+    private static async Task<Measurement> UpstreamTrackingAsync(RepositoryContext context, CancellationToken cancellationToken)
+    {
+        var branches = (await RefService.ListAsync(context, cancellationToken))
+            .Where(r => r.Kind == RefKind.Branch && r.Upstream is not null)
+            .Select(r => r.FullName)
+            .Take(UpstreamTrackingService.MaxBranches)
+            .ToList();
+        var times = await TimeAsync(Iterations + 1, () => UpstreamTrackingService.GetAsync(context, branches, cancellationToken));
+        return new Measurement("upstream-tracking", Median(times.Skip(1)), 1000);
     }
 
     /// <summary>Recent non-merge commits on the first-parent line, each with the first file it changed.</summary>

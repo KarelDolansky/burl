@@ -14,7 +14,12 @@ internal static class HistoryEndpoints
         repo.MapGet("/refs", (string repoId, RepositoryRegistry registry, CancellationToken cancellationToken) =>
                 RefService.ListAsync(registry.Get(repoId), cancellationToken))
             .WithName("GetRefs")
-            .WithDescription("Local branches (with their upstream), remote-tracking branches and tags that point at commits, each sorted by name.");
+            .WithDescription("Local branches (with the name of their upstream), remote-tracking branches and tags that point at commits, each sorted by name.");
+
+        repo.MapGet("/refs/tracking", (string repoId, string[]? @ref, RepositoryRegistry registry, CancellationToken cancellationToken) =>
+                UpstreamTrackingService.GetAsync(registry.Get(repoId), @ref ?? [], cancellationToken))
+            .WithName("GetUpstreamTracking")
+            .WithDescription($"Ahead/behind against their upstream of the local branches named by `ref` (full names, at most {UpstreamTrackingService.MaxBranches}); branches without an upstream are left out.");
 
         repo.MapGet("/log", GetLogAsync)
             .WithName("GetLog")

@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 using Burl.Core.Refs;
 
@@ -11,13 +10,14 @@ namespace Burl.Core.Parsing;
 public static class RefParser
 {
     /// <summary>
-    /// Ref name, object id and type, peeled object id and type, <c>*</c> for the checked-out branch, symref target,
-    /// upstream and its tracking state (<c>ahead 1, behind 2</c>, <c>gone</c>, empty when in sync).
+    /// Ref name, object id and type, peeled object id and type, <c>*</c> for the checked-out branch, symref target and
+    /// the short name of the upstream. Ahead/behind is not part of it: git walks the history of every branch for it
+    /// (<see cref="Refs.UpstreamTrackingService"/> computes it for the branches asked for).
     /// </summary>
     public const string Format =
-        "%(refname)%00%(objectname)%00%(objecttype)%00%(*objectname)%00%(*objecttype)%00%(HEAD)%00%(symref)%00%(upstream:short)%00%(upstream:track,nobracket)";
+        "%(refname)%00%(objectname)%00%(objecttype)%00%(*objectname)%00%(*objecttype)%00%(HEAD)%00%(symref)%00%(upstream:short)";
 
-    private const int FieldCount = 9;
+    private const int FieldCount = 8;
 
     private static readonly (string Prefix, RefKind Kind)[] Namespaces =
     [
@@ -41,7 +41,7 @@ public static class RefParser
 
             var (fullName, objectName, objectType, peeledName, peeledType, head, symref) =
                 (fields[0], fields[1], fields[2], fields[3], fields[4], fields[5], fields[6]);
-            var (upstream, track) = (fields[7], fields[8]);
+            var upstream = fields[7];
             if (symref.Length > 0)
             {
                 continue;
@@ -61,44 +61,10 @@ public static class RefParser
 
             refs.Add(new GitRef(kind, fullName[prefix.Length..], fullName, commit, head == "*")
             {
-                Upstream = upstream.Length == 0 ? null : ParseTracking(upstream, track),
+                Upstream = upstream.Length == 0 ? null : upstream,
             });
         }
 
         return refs;
-    }
-
-    /// <exception cref="GitOutputException">The tracking state is not one git prints.</exception>
-    private static UpstreamTracking ParseTracking(string upstream, string track)
-    {
-        if (track == "gone")
-        {
-            return new UpstreamTracking(upstream, Gone: true, Ahead: 0, Behind: 0);
-        }
-
-        var (ahead, behind) = (0, 0);
-        foreach (var part in track.Split(", ", StringSplitOptions.RemoveEmptyEntries))
-        {
-            var words = part.Split(' ');
-            if (words.Length != 2 || !int.TryParse(words[1], NumberStyles.None, CultureInfo.InvariantCulture, out var count))
-            {
-                throw new GitOutputException($"git for-each-ref printed the tracking state '{track}'.");
-            }
-
-            if (words[0] == "ahead")
-            {
-                ahead = count;
-            }
-            else if (words[0] == "behind")
-            {
-                behind = count;
-            }
-            else
-            {
-                throw new GitOutputException($"git for-each-ref printed the tracking state '{track}'.");
-            }
-        }
-
-        return new UpstreamTracking(upstream, Gone: false, ahead, behind);
     }
 }

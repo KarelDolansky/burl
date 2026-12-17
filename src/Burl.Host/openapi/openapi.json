@@ -1128,7 +1128,7 @@
         "tags": [
           "History"
         ],
-        "description": "Local branches (with their upstream), remote-tracking branches and tags that point at commits, each sorted by name.",
+        "description": "Local branches (with the name of their upstream), remote-tracking branches and tags that point at commits, each sorted by name.",
         "operationId": "GetRefs",
         "parameters": [
           {
@@ -1149,6 +1149,50 @@
                   "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/GitRef"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/refs/tracking": {
+      "get": {
+        "tags": [
+          "History"
+        ],
+        "description": "Ahead/behind against their upstream of the local branches named by `ref` (full names, at most 200); branches without an upstream are left out.",
+        "operationId": "GetUpstreamTracking",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ref",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/UpstreamTracking"
                   }
                 }
               }
@@ -1341,6 +1385,82 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Authors"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/favourites": {
+      "get": {
+        "tags": [
+          "History"
+        ],
+        "description": "Full names of the refs marked as favourite in this repository; its worktrees share them.",
+        "operationId": "GetFavourites",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "History"
+        ],
+        "description": "Replaces the favourite refs; 400 when a name is not a full ref name or the list is too long.",
+        "operationId": "SetFavourites",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FavouriteRefs"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               }
             }
@@ -1969,6 +2089,22 @@
           null
         ]
       },
+      "FavouriteRefs": {
+        "required": [
+          "refs"
+        ],
+        "type": "object",
+        "properties": {
+          "refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Full ref names, in the order they were marked."
+          }
+        },
+        "description": "The favourite refs of a repository."
+      },
       "FileChange": {
         "enum": [
           "Unmodified",
@@ -2161,15 +2297,11 @@
             "description": "The branch is checked out."
           },
           "upstream": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "description": "The branch's upstream; `null` when it has none (always for remote branches and tags).",
-                "$ref": "#/components/schemas/UpstreamTracking"
-              }
-            ]
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Short name of the branch's upstream (`origin/main`); `null` when it has none (always for remote branches and tags)."
           }
         },
         "description": "A branch, remote-tracking branch or tag that points at a commit."
@@ -3266,14 +3398,19 @@
       },
       "UpstreamTracking": {
         "required": [
-          "name",
+          "branch",
+          "upstream",
           "gone",
           "ahead",
           "behind"
         ],
         "type": "object",
         "properties": {
-          "name": {
+          "branch": {
+            "type": "string",
+            "description": "Full name of the branch."
+          },
+          "upstream": {
             "type": "string",
             "description": "Short name of the upstream, for example `origin/main`."
           },
