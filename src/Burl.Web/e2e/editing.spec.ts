@@ -156,7 +156,7 @@ test('merges an edit with a newer version on disk per change and saves the resul
   await expect(merge.getByTestId('merge-result')).toContainText('# Retry queue v2');
   await expect(merge.getByTestId('merge-ribbons-disk')).toHaveAccessibleName('1 change');
 
-  await merge.getByRole('button', { name: 'Save result' }).click();
+  await page.keyboard.press('Control+s');
 
   await expect(merge).toHaveCount(0);
   await expect

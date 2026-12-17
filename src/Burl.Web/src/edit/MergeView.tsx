@@ -163,14 +163,6 @@ export function MergeView({
         latest.current.onResultChange(emitted);
       }
     });
-    const save = resultEditor.addAction({
-      id: 'burl.saveMerge',
-      label: 'Save merged result',
-      keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS],
-      run: () => {
-        latest.current.onSave();
-      },
-    });
     externalResult.current = () => {
       if (latest.current.result !== emitted) {
         applying = true;
@@ -181,7 +173,6 @@ export function MergeView({
     };
     return () => {
       externalResult.current = null;
-      save.dispose();
       subscription.dispose();
       models.current = null;
       diskEditor.setModel(null);
@@ -196,6 +187,24 @@ export function MergeView({
   useEffect(() => {
     externalResult.current?.();
   }, [result]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === 's'
+      ) {
+        event.preventDefault();
+        latest.current.onSave();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
 
   useEffect(() => {
     const model = models.current?.disk;
