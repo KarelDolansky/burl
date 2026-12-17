@@ -34,10 +34,12 @@ internal sealed class TestBurlHost : IAsyncDisposable
     /// <param name="configuration">Extra configuration.</param>
     /// <param name="deleteStateDirectory">Delete the temp state directory on dispose.</param>
     /// <param name="claimInstance">Claim the single-instance lock before starting, as a real launch does.</param>
+    /// <param name="services">Replaces services after the real registrations.</param>
     public static async Task<TestBurlHost> StartAsync(
         IDictionary<string, string?>? configuration = null,
         bool deleteStateDirectory = true,
-        bool claimInstance = false)
+        bool claimInstance = false,
+        Action<IServiceCollection>? services = null)
     {
         var stateDirectory = Directory.CreateTempSubdirectory("burl-host-tests-").FullName;
         var app = BurlApplication.Build(new LaunchOptions(Browser: true, Port: null, SmokeTest: false), builder =>
@@ -50,6 +52,7 @@ internal sealed class TestBurlHost : IAsyncDisposable
             settings.TryAdd(AppPaths.ConfigDirectoryKey, Path.Combine(stateDirectory, "config"));
             builder.Configuration.AddInMemoryCollection(settings);
             builder.Services.AddSingleton<ILocalEndpoint>(new FakeLocalEndpoint(Port));
+            services?.Invoke(builder.Services);
         });
 
         if (claimInstance)

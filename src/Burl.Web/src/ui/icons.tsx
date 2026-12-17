@@ -99,3 +99,12 @@ export function ArrowDownIcon() {
     </Icon>
   );
 }
+
+export function ExternalIcon() {
+  return (
+    <Icon>
+      <path d="M9.5 2.5h4v4M13.5 2.5 7.5 8.5" />
+      <path d="M11.5 9.5v4h-9v-9h4" />
+    </Icon>
+  );
+}

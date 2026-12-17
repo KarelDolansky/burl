@@ -1,4 +1,5 @@
 using Burl.Core.Storage;
+using Burl.Host.Editor;
 using Burl.Host.Hosting;
 
 namespace Burl.Host.Features.Settings;
@@ -21,6 +22,9 @@ internal sealed class SettingsStore(AppPaths paths) : IDisposable
 
     public Task<UserSettings> SetPreferencesAsync(Preferences preferences, CancellationToken cancellationToken) =>
         UpdateAsync(settings => settings with { Preferences = preferences }, save: true, cancellationToken);
+
+    public Task<UserSettings> SetEditorAsync(EditorSettings editor, CancellationToken cancellationToken) =>
+        UpdateAsync(settings => settings with { Editor = editor }, save: true, cancellationToken);
 
     /// <summary>Moves the repository to the top of the recent list.</summary>
     public Task<UserSettings> AddRecentAsync(string repositoryPath, CancellationToken cancellationToken)

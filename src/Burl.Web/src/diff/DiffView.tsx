@@ -3,7 +3,7 @@ import type { FileContent, Hunk } from '../api/repositories';
 import { usePreferences } from '../app/usePreferences';
 import { ContentNotice, ImageCompare } from './ContentNotice';
 import { DiffToolbar } from './DiffToolbar';
-import { navigationStep, type Direction } from './navigation';
+import { editorLine, navigationStep, type Direction } from './navigation';
 import './diff.css';
 
 const SideBySideDiff = lazy(() =>
@@ -30,6 +30,8 @@ export interface DiffViewProps {
   /** Show the next or previous file; returns false when there is none. */
   onNavigateFile: (direction: Direction) => boolean;
   onLoadFull: () => void;
+  /** Opens the file at a new-side line; absent when the file is not in the working tree. */
+  onOpenInEditor?: ((line: number) => void) | undefined;
 }
 
 const hintText: Record<Direction, string> = {
@@ -59,6 +61,7 @@ export function DiffView({
   entry,
   onNavigateFile,
   onLoadFull,
+  onOpenInEditor,
 }: DiffViewProps) {
   const { preferences, update } = usePreferences();
   const [state, setState] = useState<{ index: number | null; hint: Direction | null }>(() => ({
@@ -71,6 +74,7 @@ export function DiffView({
   });
   const [shownFileKey, setShownFileKey] = useState(fileKey);
   const navigateRef = useRef<(direction: Direction) => void>(() => undefined);
+  const openInEditorRef = useRef<(() => void) | undefined>(undefined);
 
   if (fileKey !== shownFileKey) {
     setShownFileKey(fileKey);
@@ -90,8 +94,15 @@ export function DiffView({
       setState({ ...state, hint: null });
     }
   };
+  const openInEditor =
+    onOpenInEditor === undefined
+      ? undefined
+      : () => {
+          onOpenInEditor(editorLine(hunks, state.index));
+        };
   useEffect(() => {
     navigateRef.current = navigate;
+    openInEditorRef.current = openInEditor;
   });
 
   useEffect(() => {
@@ -106,14 +117,19 @@ export function DiffView({
     };
   }, [state.hint]);
 
-  // F7 outside the editors (the editors handle it themselves while focused).
+  // F7 outside the editors (the editors handle it themselves while focused); F4 everywhere.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'F7' || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) {
+      if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) {
         return;
       }
-      event.preventDefault();
-      navigateRef.current(event.shiftKey ? -1 : 1);
+      if (event.key === 'F7') {
+        event.preventDefault();
+        navigateRef.current(event.shiftKey ? -1 : 1);
+      } else if (event.key === 'F4' && !event.shiftKey && openInEditorRef.current !== undefined) {
+        event.preventDefault();
+        openInEditorRef.current();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
@@ -149,6 +165,7 @@ export function DiffView({
         preferences={preferences}
         onPreferences={update}
         onNavigate={navigate}
+        onOpenInEditor={openInEditor}
       />
       {state.hint !== null && (
         <div role="status" className="border-b border-border bg-select px-pad py-0.5 text-small">

@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { queryKeys } from '../api/queryKeys';
 import { fetchFile, fetchHunks, type FileContent, type Hunk } from '../api/repositories';
+import { useOpenInEditor } from '../app/useOpenInEditor';
 import { usePreferences } from '../app/usePreferences';
 import { DiffView } from '../diff/DiffView';
 import type { Direction } from '../diff/navigation';
@@ -38,6 +39,7 @@ export function ChangeDiff({
   onNavigateFile: (direction: Direction) => boolean;
 }) {
   const { preferences } = usePreferences();
+  const editor = useOpenInEditor(repoId);
   const [fullKey, setFullKey] = useState<string | null>(null);
   const full = fullKey === item.key;
   const spec = diffSpec(item, hasCommits);
@@ -66,21 +68,47 @@ export function ChangeDiff({
     return <div className="flex flex-1 items-center justify-center bg-bg text-muted">Loading…</div>;
   }
 
+  const inWorkingTree = spec.new !== null && (spec.new.rev === 'worktree' || spec.new.rev === 'index');
+  const editorFailure = editor.failure?.path === item.path ? editor.failure.error : null;
+
   return (
-    <DiffView
-      fileKey={item.key}
-      title={item.path}
-      old={spec.old === null || old.data === undefined ? null : { ...spec.old, content: old.data }}
-      current={
-        spec.new === null || current.data === undefined ? null : { ...spec.new, content: current.data }
-      }
-      hunks={spec.hunks === 'added' ? addedHunks(current.data) : (hunks.data?.hunks ?? [])}
-      isBinary={spec.hunks === 'git' && hunks.data?.isBinary === true}
-      entry={entry}
-      onNavigateFile={onNavigateFile}
-      onLoadFull={() => {
-        setFullKey(item.key);
-      }}
-    />
+    <div className="flex min-h-0 flex-1 flex-col">
+      {editorFailure !== null && (
+        <div className="flex items-start gap-2 border-b border-border p-pad">
+          <div className="flex-1">
+            <ErrorMessage error={editorFailure} />
+          </div>
+          <button
+            type="button"
+            className="rounded-ui border border-border px-2 text-small hover:bg-hover"
+            onClick={editor.dismiss}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+      <DiffView
+        fileKey={item.key}
+        title={item.path}
+        old={spec.old === null || old.data === undefined ? null : { ...spec.old, content: old.data }}
+        current={
+          spec.new === null || current.data === undefined ? null : { ...spec.new, content: current.data }
+        }
+        hunks={spec.hunks === 'added' ? addedHunks(current.data) : (hunks.data?.hunks ?? [])}
+        isBinary={spec.hunks === 'git' && hunks.data?.isBinary === true}
+        entry={entry}
+        onNavigateFile={onNavigateFile}
+        onLoadFull={() => {
+          setFullKey(item.key);
+        }}
+        onOpenInEditor={
+          inWorkingTree
+            ? (line) => {
+                editor.open(item.path, line);
+              }
+            : undefined
+        }
+      />
+    </div>
   );
 }
