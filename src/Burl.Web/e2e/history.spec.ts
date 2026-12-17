@@ -64,3 +64,62 @@ test('shows a commit with its files and moves to its parents', async ({ openBurl
     'Back off exponentially',
   );
 });
+
+function revCount(repository: string, args: string[]): number {
+  const output = execFileSync('git', ['rev-list', '--count', ...args], {
+    cwd: repository,
+    encoding: 'utf8',
+    env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', LC_ALL: 'C' },
+  });
+  return Number(output.trim());
+}
+
+test('limits the history by the branch tree and the filter bar', async ({ openBurl, fixtureRepository }) => {
+  const page = await openBurl([fixtureRepository]);
+  await page.getByRole('link', { name: 'History' }).click();
+  const list = page.getByRole('listbox', { name: 'Commits' });
+  const tree = page.getByRole('listbox', { name: 'Branches and tags' });
+
+  await tree.getByRole('option', { name: 'topic/unmerged' }).click();
+  await expect(list.getByRole('option')).toHaveCount(revCount(fixtureRepository, ['topic/unmerged']));
+  await tree.getByRole('option', { name: 'feature/retry-backoff' }).click({ modifiers: ['Control'] });
+  const chips = page.getByRole('list', { name: 'Active filters' });
+  await expect(chips.getByRole('button', { name: /^Remove / })).toHaveCount(2);
+  await expect(chips.getByRole('button', { name: 'Remove Branch: topic/unmerged' })).toBeVisible();
+  await expect(chips.getByRole('button', { name: 'Remove Branch: feature/retry-backoff' })).toBeVisible();
+
+  await page.getByRole('toolbar', { name: 'Filters' }).getByRole('button', { name: /User/ }).click();
+  await page.getByRole('checkbox', { name: /Bob Example <bob@example\.com>/ }).click();
+  await page.keyboard.press('Escape');
+  await expect(list.getByRole('option')).toHaveCount(
+    revCount(fixtureRepository, ['--author=bob@example.com', 'topic/unmerged', 'feature/retry-backoff']),
+  );
+
+  await page.getByRole('searchbox', { name: 'Search messages, ids and authors' }).fill('readme');
+  await expect(list.getByRole('option')).toHaveCount(1);
+  await expect(list.getByRole('option')).toContainText('Describe back-off in the readme');
+
+  await page.reload();
+  await expect(page.getByRole('listbox', { name: 'Commits' }).getByRole('option')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Clear all' }).click();
+  await expect(list.getByRole('option')).toHaveCount(
+    revCount(fixtureRepository, ['--branches', '--remotes', '--tags', 'HEAD']),
+  );
+});
+
+test('keeps favourite branches at the top of the tree', async ({ openBurl, fixtureRepository }) => {
+  const page = await openBurl([fixtureRepository]);
+  await page.getByRole('link', { name: 'History' }).click();
+  const tree = page.getByRole('listbox', { name: 'Branches and tags' });
+
+  await tree.getByRole('button', { name: 'Add topic/unmerged to favourites' }).click();
+  await expect(tree.getByRole('button', { name: /^Favourites/ })).toBeVisible();
+  await page.reload();
+
+  const favourite = page
+    .getByRole('listbox', { name: 'Branches and tags' })
+    .getByRole('button', { name: 'Remove topic/unmerged from favourites' });
+  await expect(favourite).toHaveCount(2);
+  await favourite.first().click();
+  await expect(tree.getByRole('button', { name: /^Favourites/ })).toHaveCount(0);
+});

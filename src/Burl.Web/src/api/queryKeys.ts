@@ -46,4 +46,6 @@ export const queryKeys = {
   log: (repoId: string, query: LogQuery) => ['repo', repoId, 'log', query] as const,
   commit: (repoId: string, id: string) => ['repo', repoId, 'commit', id] as const,
   authors: (repoId: string) => ['repo', repoId, 'authors'] as const,
+  tracking: (repoId: string, branches: readonly string[]) => ['repo', repoId, 'tracking', branches] as const,
+  favourites: (repoId: string) => ['repo', repoId, 'favourites'] as const,
 };

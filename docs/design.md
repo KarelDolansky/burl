@@ -148,6 +148,15 @@ and the surface tokens; the diff editor uses the diff tokens. Every syntax colou
 - **Commit detail**: subject in weight 600, ref labels, the body in monospace, then a label/value grid (`--muted`
   labels) of author, committer when different, id, parents and children as `--accent` links and the signature
   (`--lane-2` when good, `--lane-4` otherwise); the changed files below a pane header.
+- **Branch tree** (`--panel`, rows `--row-h`, 12 px indent per level): a search box, "All branches and tags" and
+  HEAD, then sections Favourites, Local, Remote (one group per remote, names without the remote) and Tags (collapsed
+  at first) with small upper case `--muted` headers and counts. Each ref has a star (`--lane-1` when a favourite,
+  faint otherwise), the name (weight 600 for HEAD's branch) and ahead/behind as a monospace pill (`↑n ↓m`, `--muted`)
+  or "gone". Selected refs use `--select`; the keyboard row gets a 1 px `--focus` outline.
+- **Filter bar** (`--panel-2`, `--fs-small`, bottom border): dropdown buttons Branch, User, Date and Paths (24 px,
+  1 px `--border`; `--accent` border and `--select` when their filter is set) opening a 288 px `--panel` panel with
+  a search box and checkbox rows, then the text search with `.*` and `Aa` toggles. Active filters follow as
+  removable chips (20 px, fully rounded, 1 px `--border`) and a "Clear all" link.
 - **Notice bar** (full width under the title bar or the toolbar, `--fs-small`, bottom border): a sentence, then
   small buttons (`--bg`, 1 px `--border`). The update offer uses `--panel-2`; a file changed on disk `--mod-bg`; a
   deleted file or a failed update `--del-bg`.
