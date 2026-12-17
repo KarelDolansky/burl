@@ -91,6 +91,7 @@ const rulerColor = {
 function wholeLines(
   start: number,
   end: number,
+  mode: HighlightMode,
   kind: keyof typeof lineClass,
   rulerKind: keyof typeof rulerColor = kind,
 ): Decoration[] {
@@ -102,7 +103,7 @@ function wholeLines(
       range: new monaco.Range(start, 1, end - 1, 1),
       options: {
         isWholeLine: true,
-        className: lineClass[kind],
+        ...(mode === 'none' ? {} : { className: lineClass[kind] }),
         overviewRuler: { color: rulerColor[rulerKind], position: monaco.editor.OverviewRulerLane.Full },
       },
     },
@@ -127,11 +128,11 @@ export function sideDecorations(
     const ranges = hunkRanges(hunk);
     if (side === 'old') {
       decorations.push(
-        ...wholeLines(ranges.oldStart, ranges.oldEnd, kind === 'deleted' ? 'deleted' : 'modified'),
+        ...wholeLines(ranges.oldStart, ranges.oldEnd, mode, kind === 'deleted' ? 'deleted' : 'modified'),
       );
     } else {
       decorations.push(
-        ...wholeLines(ranges.newStart, ranges.newEnd, kind === 'added' ? 'added' : 'modified'),
+        ...wholeLines(ranges.newStart, ranges.newEnd, mode, kind === 'added' ? 'added' : 'modified'),
       );
     }
     for (const pair of pairLines(hunk)) {
@@ -165,6 +166,7 @@ export function unifiedDecorations(
       ...wholeLines(
         deletedStart,
         addedStart,
+        mode,
         'deleted',
         hunkKind(hunk) === 'modified' ? 'modified' : 'deleted',
       ),
@@ -173,6 +175,7 @@ export function unifiedDecorations(
       ...wholeLines(
         addedStart,
         addedStart + hunk.newCount,
+        mode,
         'added',
         hunkKind(hunk) === 'modified' ? 'modified' : 'added',
       ),
