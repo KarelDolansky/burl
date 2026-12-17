@@ -91,9 +91,9 @@ export function ContextMenu({
         event.preventDefault();
       }}
     >
-      {actions.map((action) => (
+      {actions.map((action, index) => (
         <button
-          key={action.label}
+          key={`${String(index)}:${action.label}`}
           type="button"
           role="menuitem"
           aria-disabled={action.disabled}

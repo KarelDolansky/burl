@@ -14,17 +14,28 @@ public sealed record SavedAppState
 
     /// <summary>Path of the active tab.</summary>
     public string? ActiveTab { get; init; }
+
+    /// <summary>Groups of tabs; a tab names its group by <see cref="SavedTab.GroupId"/>.</summary>
+    public IReadOnlyList<SavedTabGroup> Groups { get; init; } = [];
 }
 
 /// <summary>A repository tab: the directory it was opened from and the view it showed.</summary>
 /// <param name="Path">Directory the repository was opened from.</param>
 /// <param name="View">The tab's route below <c>/repo/{id}/</c>, with its query, for example <c>changes?change=…</c>.</param>
-public sealed record SavedTab(string Path, string? View);
+/// <param name="GroupId">The group the tab belongs to, if any.</param>
+public sealed record SavedTab(string Path, string? View, string? GroupId = null);
+
+/// <summary>A named, coloured group of tabs in the title bar.</summary>
+/// <param name="Id">Id of the group, unique among the groups.</param>
+/// <param name="Name">Name shown on the group's label; may be empty.</param>
+/// <param name="Color">Index of the lane colour (0–7).</param>
+/// <param name="Collapsed">Whether the group's tabs are hidden behind its label.</param>
+public sealed record SavedTabGroup(string Id, string Name, int Color, bool Collapsed);
 
 /// <summary>The tabs of the last session.</summary>
-public sealed record PreviousTabs(IReadOnlyList<SavedTab> Tabs, string? ActiveTab)
+public sealed record PreviousTabs(IReadOnlyList<SavedTab> Tabs, string? ActiveTab, IReadOnlyList<SavedTabGroup> Groups)
 {
-    public static readonly PreviousTabs None = new([], null);
+    public static readonly PreviousTabs None = new([], null, []);
 }
 
 /// <summary>
@@ -58,8 +69,15 @@ internal sealed partial class AppStateStore(AppPaths paths, ILogger<AppStateStor
         return Interlocked.Exchange(ref _previous, PreviousTabs.None);
     }
 
-    public Task SaveTabsAsync(IReadOnlyList<SavedTab> tabs, string? activeTab, CancellationToken cancellationToken) =>
-        UpdateAsync(state => state with { Tabs = tabs, ActiveTab = activeTab }, save: true, cancellationToken);
+    /// <summary>Saves the tabs; only groups that a tab belongs to are kept.</summary>
+    public Task SaveTabsAsync(IReadOnlyList<SavedTab> tabs, string? activeTab, IReadOnlyList<SavedTabGroup> groups, CancellationToken cancellationToken)
+    {
+        var used = tabs.Select(tab => tab.GroupId).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        return UpdateAsync(
+            state => state with { Tabs = tabs, ActiveTab = activeTab, Groups = [.. groups.Where(group => used.Contains(group.Id))] },
+            save: true,
+            cancellationToken);
+    }
 
     /// <summary><see langword="true"/> for the first caller only: the start of the UI decides once about restoring.</summary>
     public bool ClaimStartupRestore() => Interlocked.Exchange(ref _startupRestoreClaimed, 1) == 0;
@@ -74,7 +92,7 @@ internal sealed partial class AppStateStore(AppPaths paths, ILogger<AppStateStor
             if (_state is null)
             {
                 _state = await LoadAsync(cancellationToken);
-                _previous = new PreviousTabs(_state.Tabs, _state.ActiveTab);
+                _previous = new PreviousTabs(_state.Tabs, _state.ActiveTab, _state.Groups);
             }
 
             var current = _state;

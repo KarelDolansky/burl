@@ -2250,7 +2250,8 @@
       "RestoredTab": {
         "required": [
           "repoId",
-          "view"
+          "view",
+          "groupId"
         ],
         "type": "object",
         "properties": {
@@ -2264,6 +2265,13 @@
               "string"
             ],
             "description": "The view the tab showed, below `/repo/{id}/`."
+          },
+          "groupId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The group the tab belongs to, if any."
           }
         },
         "description": "A tab opened again from the last session."
@@ -2272,7 +2280,8 @@
         "required": [
           "tabs",
           "activeRepoId",
-          "skipped"
+          "skipped",
+          "groups"
         ],
         "type": "object",
         "properties": {
@@ -2296,9 +2305,45 @@
               "$ref": "#/components/schemas/SkippedTab"
             },
             "description": "Tabs whose repository is gone or cannot be opened."
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SavedTabGroup"
+            },
+            "description": "The groups of the opened tabs."
           }
         },
         "description": "The result of restoring the last session's tabs."
+      },
+      "SavedTabGroup": {
+        "required": [
+          "id",
+          "name",
+          "color",
+          "collapsed"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Id of the group, unique among the groups."
+          },
+          "name": {
+            "type": "string",
+            "description": "Name shown on the group's label; may be empty."
+          },
+          "color": {
+            "type": "integer",
+            "description": "Index of the lane colour (0–7).",
+            "format": "int32"
+          },
+          "collapsed": {
+            "type": "boolean",
+            "description": "Whether the group's tabs are hidden behind its label."
+          }
+        },
+        "description": "A named, coloured group of tabs in the title bar."
       },
       "SettingsResponse": {
         "required": [
@@ -2548,7 +2593,8 @@
       "TabEntry": {
         "required": [
           "repoId",
-          "view"
+          "view",
+          "groupId"
         ],
         "type": "object",
         "properties": {
@@ -2563,14 +2609,56 @@
               "string"
             ],
             "description": "The route below `/repo/{id}/`, with its query."
+          },
+          "groupId": {
+            "maxLength": 64,
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The group the tab belongs to, if any."
           }
         },
         "description": "A tab and the view it shows."
       },
+      "TabGroupEntry": {
+        "required": [
+          "id",
+          "name",
+          "color",
+          "collapsed"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "maxLength": 64,
+            "type": "string",
+            "description": "Id of the group."
+          },
+          "name": {
+            "maxLength": 100,
+            "type": "string",
+            "description": "Name shown on the group's label; may be empty."
+          },
+          "color": {
+            "maximum": 7,
+            "minimum": 0,
+            "type": "integer",
+            "description": "Index of the lane colour (0–7).",
+            "format": "int32"
+          },
+          "collapsed": {
+            "type": "boolean",
+            "description": "Whether the group's tabs are hidden behind its label."
+          }
+        },
+        "description": "A group of tabs."
+      },
       "TabsRequest": {
         "required": [
           "tabs",
-          "activeRepoId"
+          "activeRepoId",
+          "groups"
         ],
         "type": "object",
         "properties": {
@@ -2588,6 +2676,17 @@
               "string"
             ],
             "description": "The tab shown, if any."
+          },
+          "groups": {
+            "maxItems": 500,
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/TabGroupEntry"
+            },
+            "description": "The tab groups; a tab naming no listed group is ungrouped."
           }
         },
         "description": "The open tabs in the order shown."

@@ -1,4 +1,5 @@
 import type { SkippedTab } from '../api/appState';
+import { emptyLayout, nextGroupColor, type TabGroup, type TabLayout } from './tabGroups';
 
 const viewPattern = /^[a-z][a-z-]*(\?[^#]*)?$/;
 
@@ -21,12 +22,14 @@ const noSkipped: readonly SkippedTab[] = [];
 
 /**
  * The window's tab state that is not server data: the view each repository tab last showed, so switching tabs and
- * the next start return to it, and the tabs of the last session that could not be restored.
+ * the next start return to it, the tab groups, and the tabs of the last session that could not be restored.
  */
 export class TabSession {
   private views = new Map<string, string>();
   private skippedTabs: readonly SkippedTab[] = noSkipped;
   private startupSettled = false;
+  private tabLayout: TabLayout = emptyLayout;
+  private nextGroupNumber = 1;
   private readonly listeners = new Set<() => void>();
 
   subscribe = (listener: () => void): (() => void) => {
@@ -52,12 +55,81 @@ export class TabSession {
   }
 
   forget(repoId: string): void {
-    if (!this.views.has(repoId)) {
-      return;
+    if (this.views.has(repoId)) {
+      const next = new Map(this.views);
+      next.delete(repoId);
+      this.views = next;
     }
-    const next = new Map(this.views);
-    next.delete(repoId);
-    this.views = next;
+    this.setMembership(repoId, undefined);
+    this.emit();
+  }
+
+  layout = (): TabLayout => this.tabLayout;
+
+  /** Puts the tab into a new group with the next free colour; returns the group's id. */
+  createGroup(repoId: string): string {
+    const group: TabGroup = {
+      id: this.newGroupId(),
+      name: '',
+      color: nextGroupColor(this.tabLayout.groups),
+      collapsed: false,
+    };
+    this.tabLayout = { ...this.tabLayout, groups: new Map(this.tabLayout.groups).set(group.id, group) };
+    this.setMembership(repoId, group.id);
+    this.emit();
+    return group.id;
+  }
+
+  addToGroup(repoId: string, groupId: string): void {
+    if (this.tabLayout.groups.has(groupId)) {
+      this.setMembership(repoId, groupId);
+      this.emit();
+    }
+  }
+
+  removeFromGroup(repoId: string): void {
+    this.setMembership(repoId, undefined);
+    this.emit();
+  }
+
+  updateGroup(groupId: string, change: Partial<Omit<TabGroup, 'id'>>): void {
+    const group = this.tabLayout.groups.get(groupId);
+    if (group !== undefined) {
+      this.tabLayout = {
+        ...this.tabLayout,
+        groups: new Map(this.tabLayout.groups).set(groupId, { ...group, ...change }),
+      };
+      this.emit();
+    }
+  }
+
+  /** Dissolves the group; its tabs stay open. */
+  ungroup(groupId: string): void {
+    const membership = new Map([...this.tabLayout.membership].filter(([, id]) => id !== groupId));
+    const groups = new Map(this.tabLayout.groups);
+    groups.delete(groupId);
+    this.tabLayout = { groups, membership };
+    this.emit();
+  }
+
+  /** Adds restored groups that have tabs, and their tabs; a group whose id is taken gets a new one. */
+  restoreGroups(groups: readonly TabGroup[], members: readonly { repoId: string; groupId: string }[]): void {
+    const used = new Set(members.map((member) => member.groupId));
+    const ids = new Map<string, string>();
+    const next = new Map(this.tabLayout.groups);
+    for (const group of groups.filter((candidate) => used.has(candidate.id))) {
+      const id = next.has(group.id) ? this.newGroupId() : group.id;
+      ids.set(group.id, id);
+      next.set(id, { ...group, id });
+    }
+    const membership = new Map(this.tabLayout.membership);
+    for (const member of members) {
+      const id = ids.get(member.groupId);
+      if (id !== undefined) {
+        membership.set(member.repoId, id);
+      }
+    }
+    this.tabLayout = { groups: next, membership };
     this.emit();
   }
 
@@ -76,6 +148,33 @@ export class TabSession {
       this.startupSettled = true;
       this.emit();
     }
+  }
+
+  private newGroupId(): string {
+    let id: string;
+    do {
+      id = `g${Date.now().toString(36)}-${String(this.nextGroupNumber++)}`;
+    } while (this.tabLayout.groups.has(id));
+    return id;
+  }
+
+  /** Moves the tab into a group or out of all; a group left without tabs is dropped. */
+  private setMembership(repoId: string, groupId: string | undefined): void {
+    const previous = this.tabLayout.membership.get(repoId);
+    if (previous === groupId) {
+      return;
+    }
+    const membership = new Map(this.tabLayout.membership);
+    if (groupId === undefined) {
+      membership.delete(repoId);
+    } else {
+      membership.set(repoId, groupId);
+    }
+    const groups = new Map(this.tabLayout.groups);
+    if (previous !== undefined && ![...membership.values()].includes(previous)) {
+      groups.delete(previous);
+    }
+    this.tabLayout = { groups, membership };
   }
 
   private emit(): void {

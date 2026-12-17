@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { Fragment, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { Link, NavLink, useMatch, useNavigate } from 'react-router';
 import { queryKeys } from '../api/queryKeys';
 import { closeRepository, listRepositories, type RepositoryInfo } from '../api/repositories';
@@ -9,7 +9,17 @@ import { usePreferences } from '../app/usePreferences';
 import { repositoryName } from '../app/paths';
 import { UnsavedChangesDialog } from '../edit/UnsavedChangesDialog';
 import { useDirtyPaths, useEditBuffers } from '../edit/useEditBuffers';
-import { useTabSession, useTabViews } from '../tabs/useTabSession';
+import { TabGroupEditor } from '../tabs/TabGroupEditor';
+import {
+  groupColor,
+  groupColorNames,
+  groupTint,
+  stripRepositories,
+  tabStrip,
+  type TabGroup,
+} from '../tabs/tabGroups';
+import { useTabLayout, useTabSession, useTabViews } from '../tabs/useTabSession';
+import { ContextMenu, type MenuAction } from '../ui/ContextMenu';
 import { AppIcon, CloseIcon, MonitorIcon, MoonIcon, PlusIcon, SunIcon } from '../ui/icons';
 
 const themeLabels: Record<ThemePreference, string> = {
@@ -39,7 +49,36 @@ function ThemeButton() {
   );
 }
 
-function RepositoryTab({ repository, onClose }: { repository: RepositoryInfo; onClose: () => void }) {
+type MenuPosition = { x: number; y: number };
+
+/** Opens a context menu from a right click, the context menu key or Shift+F10, below the element for keys. */
+function contextMenuHandlers(open: (position: MenuPosition) => void) {
+  return {
+    onContextMenu: (event: MouseEvent) => {
+      event.preventDefault();
+      open({ x: event.clientX, y: event.clientY });
+    },
+    onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+      if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+        event.preventDefault();
+        const bounds = event.currentTarget.getBoundingClientRect();
+        open({ x: bounds.left, y: bounds.bottom });
+      }
+    },
+  };
+}
+
+function RepositoryTab({
+  repository,
+  group,
+  onClose,
+  onMenu,
+}: {
+  repository: RepositoryInfo;
+  group: TabGroup | undefined;
+  onClose: () => void;
+  onMenu: (position: MenuPosition) => void;
+}) {
   const directory = repository.workingTree ?? repository.gitDirectory;
   const name = repositoryName(directory);
   const isActive = useMatch(`/repo/${repository.id}/*`) !== null;
@@ -47,15 +86,17 @@ function RepositoryTab({ repository, onClose }: { repository: RepositoryInfo; on
   const view = useTabViews().get(repository.id) ?? 'changes';
   return (
     <li
-      className={`flex h-[28px] items-center gap-1 rounded-t-ui pr-1 ${
+      className={`flex h-[28px] items-center gap-1 rounded-t-ui border-b-2 pr-1 ${
         isActive ? 'bg-panel font-semibold text-text' : 'text-muted hover:bg-hover hover:text-text'
       }`}
+      style={{ borderBottomColor: group === undefined ? 'transparent' : groupColor(group.color) }}
     >
       <Link
         to={`/repo/${repository.id}/${view}`}
-        title={directory}
+        title={group === undefined ? directory : `${directory} (group ${groupLabel(group)})`}
         aria-current={isActive ? 'page' : undefined}
         className="flex h-full max-w-48 items-center truncate rounded-t-ui pl-3"
+        {...contextMenuHandlers(onMenu)}
       >
         {unsaved && (
           <span aria-label="Unsaved changes" title="Unsaved changes" className="mr-1 text-accent">
@@ -77,7 +118,47 @@ function RepositoryTab({ repository, onClose }: { repository: RepositoryInfo; on
   );
 }
 
-/** Title bar: app icon, one tab per open repository, a tab to open another, and the theme switch. */
+function groupLabel(group: TabGroup): string {
+  return group.name === '' ? (groupColorNames[group.color] ?? '') : group.name;
+}
+
+function GroupLabel({
+  group,
+  count,
+  containsActive,
+  onMenu,
+}: {
+  group: TabGroup;
+  count: number;
+  containsActive: boolean;
+  onMenu: (position: MenuPosition) => void;
+}) {
+  const session = useTabSession();
+  const tabs = count === 1 ? '1 tab' : `${String(count)} tabs`;
+  return (
+    <li className="flex h-[28px] items-center">
+      <button
+        type="button"
+        aria-expanded={!group.collapsed}
+        aria-label={`Group ${groupLabel(group)}, ${tabs}`}
+        title={`${groupLabel(group)}: ${tabs} (click to ${group.collapsed ? 'show' : 'hide'} them)`}
+        className={`flex h-5 max-w-40 items-center gap-1 rounded-full border px-2 text-small font-semibold text-text ${
+          containsActive && group.collapsed ? 'outline-2 outline-offset-1 outline-focus' : ''
+        }`}
+        style={{ background: groupTint(group.color), borderColor: groupColor(group.color) }}
+        onClick={() => {
+          session.updateGroup(group.id, { collapsed: !group.collapsed });
+        }}
+        {...contextMenuHandlers(onMenu)}
+      >
+        <span className="truncate">{group.name}</span>
+        {(group.collapsed || group.name === '') && <span>{String(count)}</span>}
+      </button>
+    </li>
+  );
+}
+
+/** Title bar: app icon, the repository tabs in their groups, a tab to open another, and the theme switch. */
 export function TitleBar() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -85,21 +166,135 @@ export function TitleBar() {
   const repositories = useQuery({ queryKey: queryKeys.repositories, queryFn: listRepositories });
   const buffers = useEditBuffers();
   const session = useTabSession();
-  const [closing, setClosing] = useState<RepositoryInfo | null>(null);
+  const layout = useTabLayout();
+  const [closing, setClosing] = useState<{ ids: string[]; action: string } | null>(null);
+  const [menu, setMenu] = useState<{ position: MenuPosition; label: string; actions: MenuAction[] } | null>(
+    null,
+  );
+  const [editing, setEditing] = useState<{ groupId: string; position: MenuPosition } | null>(null);
+  const strip = tabStrip(repositories.data ?? [], layout);
   const close = useMutation({
-    mutationFn: closeRepository,
-    onSuccess: async (_, repoId) => {
-      buffers.forget(repoId);
-      session.forget(repoId);
-      queryClient.removeQueries({ queryKey: queryKeys.repository(repoId) });
-      const remaining = (repositories.data ?? []).filter((repository) => repository.id !== repoId);
+    mutationFn: async (repoIds: string[]) => {
+      for (const repoId of repoIds) {
+        await closeRepository(repoId);
+      }
+      return repoIds;
+    },
+    onSuccess: async (repoIds) => {
+      for (const repoId of repoIds) {
+        buffers.forget(repoId);
+        session.forget(repoId);
+        queryClient.removeQueries({ queryKey: queryKeys.repository(repoId) });
+      }
+      const remaining = stripRepositories(strip).filter((repository) => !repoIds.includes(repository.id));
       await queryClient.invalidateQueries({ queryKey: queryKeys.repositories });
-      if (repoId === active) {
+      if (active !== undefined && repoIds.includes(active)) {
         const next = remaining.at(-1);
         await navigate(next === undefined ? '/' : `/repo/${next.id}/${session.view(next.id) ?? 'changes'}`);
       }
     },
   });
+
+  const requestClose = (repoIds: string[], action: string) => {
+    if (repoIds.some((repoId) => buffers.dirtyPaths(repoId).size > 0)) {
+      setClosing({ ids: repoIds, action });
+    } else {
+      close.mutate(repoIds);
+    }
+  };
+
+  const nameOf = (repository: RepositoryInfo) =>
+    repositoryName(repository.workingTree ?? repository.gitDirectory);
+
+  const tabMenu = (repository: RepositoryInfo, position: MenuPosition) => {
+    const current = layout.membership.get(repository.id);
+    const actions: MenuAction[] = [
+      {
+        label: 'Add to new group',
+        onSelect: () => {
+          const groupId = session.createGroup(repository.id);
+          setEditing({ groupId, position });
+        },
+      },
+      ...[...layout.groups.values()]
+        .filter((group) => group.id !== current)
+        .map((group) => ({
+          label: `Add to group “${groupLabel(group)}”`,
+          onSelect: () => {
+            session.addToGroup(repository.id, group.id);
+          },
+        })),
+      ...(current === undefined
+        ? []
+        : [
+            {
+              label: 'Remove from group',
+              onSelect: () => {
+                session.removeFromGroup(repository.id);
+              },
+            },
+          ]),
+      {
+        label: 'Close',
+        onSelect: () => {
+          requestClose([repository.id], `Close ${nameOf(repository)}`);
+        },
+      },
+    ];
+    setMenu({ position, label: `Tab ${nameOf(repository)}`, actions });
+  };
+
+  const groupMenu = (group: TabGroup, members: RepositoryInfo[], position: MenuPosition) => {
+    setMenu({
+      position,
+      label: `Group ${groupLabel(group)}`,
+      actions: [
+        {
+          label: 'Edit group…',
+          onSelect: () => {
+            setEditing({ groupId: group.id, position });
+          },
+        },
+        {
+          label: group.collapsed ? 'Show tabs' : 'Hide tabs',
+          onSelect: () => {
+            session.updateGroup(group.id, { collapsed: !group.collapsed });
+          },
+        },
+        {
+          label: 'Ungroup',
+          onSelect: () => {
+            session.ungroup(group.id);
+          },
+        },
+        {
+          label: 'Close group',
+          onSelect: () => {
+            requestClose(
+              members.map((repository) => repository.id),
+              `Close group ${groupLabel(group)}`,
+            );
+          },
+        },
+      ],
+    });
+  };
+
+  const renderTab = (repository: RepositoryInfo, group: TabGroup | undefined) => (
+    <RepositoryTab
+      key={repository.id}
+      repository={repository}
+      group={group}
+      onClose={() => {
+        requestClose([repository.id], `Close ${nameOf(repository)}`);
+      }}
+      onMenu={(position) => {
+        tabMenu(repository, position);
+      }}
+    />
+  );
+
+  const editedGroup = editing === null ? undefined : layout.groups.get(editing.groupId);
 
   return (
     <header className="flex h-[34px] shrink-0 items-end gap-1 border-b border-border bg-titlebar px-2">
@@ -108,19 +303,24 @@ export function TitleBar() {
       </span>
       <nav aria-label="Repositories" className="flex min-w-0 flex-1 items-end">
         <ul className="flex min-w-0 items-end gap-0.5 overflow-x-auto">
-          {repositories.data?.map((repository) => (
-            <RepositoryTab
-              key={repository.id}
-              repository={repository}
-              onClose={() => {
-                if (buffers.dirtyPaths(repository.id).size > 0) {
-                  setClosing(repository);
-                } else {
-                  close.mutate(repository.id);
-                }
-              }}
-            />
-          ))}
+          {strip.map((item) =>
+            item.kind === 'tab' ? (
+              renderTab(item.repository, undefined)
+            ) : (
+              <Fragment key={item.group.id}>
+                <GroupLabel
+                  group={item.group}
+                  count={item.repositories.length}
+                  containsActive={item.repositories.some((repository) => repository.id === active)}
+                  onMenu={(position) => {
+                    groupMenu(item.group, item.repositories, position);
+                  }}
+                />
+                {!item.group.collapsed &&
+                  item.repositories.map((repository) => renderTab(repository, item.group))}
+              </Fragment>
+            ),
+          )}
         </ul>
         <NavLink
           to="/"
@@ -139,17 +339,42 @@ export function TitleBar() {
       <div className="flex h-full items-center">
         <ThemeButton />
       </div>
+      {menu !== null && (
+        <ContextMenu
+          x={menu.position.x}
+          y={menu.position.y}
+          label={menu.label}
+          actions={menu.actions}
+          onClose={() => {
+            setMenu(null);
+          }}
+        />
+      )}
+      {editing !== null && editedGroup !== undefined && (
+        <TabGroupEditor
+          group={editedGroup}
+          x={editing.position.x}
+          y={editing.position.y}
+          onClose={() => {
+            setEditing(null);
+          }}
+        />
+      )}
       {closing !== null && (
         <UnsavedChangesDialog
-          files={[...buffers.dirtyPaths(closing.id)].map((path) => ({
-            repoId: closing.id,
-            path,
-            label: path,
-          }))}
-          action={`Close ${repositoryName(closing.workingTree ?? closing.gitDirectory)}`}
+          files={closing.ids.flatMap((repoId) =>
+            [...buffers.dirtyPaths(repoId)].map((path) => ({
+              repoId,
+              path,
+              label:
+                closing.ids.length === 1 ? path : `${repositoryNameById(repositories.data, repoId)}: ${path}`,
+            })),
+          )}
+          action={closing.action}
           onProceed={() => {
+            const ids = closing.ids;
             setClosing(null);
-            close.mutate(closing.id);
+            close.mutate(ids);
           }}
           onCancel={() => {
             setClosing(null);
@@ -158,4 +383,11 @@ export function TitleBar() {
       )}
     </header>
   );
+}
+
+function repositoryNameById(repositories: readonly RepositoryInfo[] | undefined, repoId: string): string {
+  const repository = repositories?.find((candidate) => candidate.id === repoId);
+  return repository === undefined
+    ? repoId
+    : repositoryName(repository.workingTree ?? repository.gitDirectory);
 }
