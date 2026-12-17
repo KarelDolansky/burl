@@ -32,7 +32,7 @@ History with a graph, branches, blame and file history follow in later versions.
    Choose **More info → Run anyway**.
 
 The installer adds `burl` to your user `PATH` (open a new terminal) and "Open in Burl" to the folder context menu,
-and creates a Start menu shortcut. Uninstall it from **Settings → Apps → Installed apps**; that removes the `PATH`
+and creates a Start menu shortcut. In a terminal, `burl …` opens the window and returns the prompt at once. Uninstall it from **Settings → Apps → Installed apps**; that removes the `PATH`
 entry and the context menu as well.
 
 ### Linux (x64): Debian 13, Ubuntu 24.04, Fedora
