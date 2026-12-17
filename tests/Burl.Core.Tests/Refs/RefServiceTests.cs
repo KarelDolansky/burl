@@ -11,7 +11,7 @@ public sealed class RefServiceTests : IDisposable
     public void Dispose()
     {
         _repository.Dispose();
-        _directory.Delete(recursive: true);
+        TestDirectory.Delete(_directory.FullName);
     }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
