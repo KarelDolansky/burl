@@ -317,10 +317,17 @@ build machine.
 - **Velopack** (`Velopack` package and the `vpk` tool, same version, pinned in `Directory.Packages.props` and
   `dotnet-tools.json`). `VelopackApp.Build()…Run()` is the first statement of `Main`, so install, update and
   uninstall runs end before any window or server starts.
-- **Windows hooks** (after install, before uninstall) work only under the current user's registry: the directory of
+- **Two executables on Windows.** `burl.exe` (console subsystem) is the command on `PATH`: it prints help, errors and
+  completion scripts and returns exit codes; a window launch from it starts `burlw.exe` with the same command line
+  and returns at once. `burlw.exe` (GUI subsystem, a second app host for `burl.dll` made by the SDK's `CreateAppHost`
+  task) is Velopack's main executable, the target of the Start menu shortcut and the folder context menu, and what
+  an update restarts, so none of them opens a console window; it shows launch errors in a message box. Linux has one
+  `burl`.
+- **Windows hooks** (after install, after update, before uninstall) work only under the current user's registry: the directory of
   `burl.exe` is added to or removed from the user `PATH` (its value kind is kept, so `%VARIABLES%` stay unexpanded,
   and running programs are told with `WM_SETTINGCHANGE`), and "Open in Burl" is registered for folders and folder
-  backgrounds (`HKCU\Software\Classes\Directory\shell` and `Directory\Background\shell`).
+  backgrounds (`HKCU\Software\Classes\Directory\shell` and `Directory\Background\shell`). After an update they run again,
+  and Start menu and desktop shortcuts that still point at `burl.exe` are pointed at `burlw.exe`.
 - **Linux** (`burl --integrate` / `--unintegrate`, for the AppImage only; hidden from help and completion, documented
   in the README): a `~/.local/bin/burl` link to the AppImage (an existing file that is not a link is never
   replaced), the icon under `hicolor`, a menu entry that also offers Burl for folders (`MimeType=inode/directory`),

@@ -63,6 +63,28 @@
     <EmbeddedResource Include="Cli/Completion/burl.*" LogicalName="Burl.Host.Cli.Completion.%(Filename)%(Extension)" />
   </ItemGroup>
 
+  <!--
+    Windows: burlw.exe is a second app host for burl.dll with the GUI subsystem (see Shell/WindowExecutable.cs), made
+    by the SDK's own CreateAppHost task, so it carries the same icon and version resources as burl.exe.
+  -->
+  <Target Name="CreateWindowAppHost" AfterTargets="_CreateAppHost" Condition="'$(AppHostIntermediatePath)' != '' and $(AppHostIntermediatePath.EndsWith('.exe'))">
+    <PropertyGroup>
+      <WindowAppHostIntermediatePath>$([System.IO.Path]::GetDirectoryName($(AppHostIntermediatePath)))$([System.IO.Path]::DirectorySeparatorChar)burlw.exe</WindowAppHostIntermediatePath>
+    </PropertyGroup>
+    <CreateAppHost AppHostSourcePath="$(AppHostSourcePath)"
+                   AppHostDestinationPath="$(WindowAppHostIntermediatePath)"
+                   AppBinaryName="$(AssemblyName)$(TargetExt)"
+                   IntermediateAssembly="@(IntermediateAssembly->'%(FullPath)')"
+                   WindowsGraphicalUserInterface="true"
+                   Retries="$(CopyRetryCount)"
+                   RetryDelayMilliseconds="$(CopyRetryDelayMilliseconds)"
+                   DisableCetCompat="$(_DisableCetCompat)" />
+    <ItemGroup>
+      <ContentWithTargetPath Include="$(WindowAppHostIntermediatePath)" TargetPath="burlw.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+      <FileWrites Include="$(WindowAppHostIntermediatePath)" />
+    </ItemGroup>
+  </Target>
+
   <!-- A published app without the frontend would open an empty window. -->
   <Target Name="RequireFrontendForPublish" BeforeTargets="PrepareForPublish">
     <Error Condition="!Exists('$(WebDistDir)index.html')" Text="The frontend is not built ($(WebDistDir)index.html is missing). Run 'pnpm build' first, or use scripts/build.sh / scripts/build.ps1." />

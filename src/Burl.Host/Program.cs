@@ -19,6 +19,6 @@ public static class Program
         }
 
         velopack.Run();
-        return BurlCommandLine.Create(BurlLauncher.Run, DesktopIntegrationCommand.Run).Parse(args).Invoke();
+        return BurlCommandLine.Create(options => BurlLauncher.Run(options, args), DesktopIntegrationCommand.Run).Parse(args).Invoke();
     }
 }

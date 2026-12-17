@@ -12,7 +12,7 @@ fi
 rid="$1"
 version="$2"
 args=(--packId Burl --packVersion "$version" --packTitle Burl --packAuthors "Burl contributors"
-  --packDir "artifacts/publish/$rid")
+  --packDir "artifacts/publish/$rid" --runtime "$rid")
 if [ $# -eq 3 ]; then
   args+=(--releaseNotes "$(cd "$(dirname "$3")" && pwd)/$(basename "$3")")
 fi
@@ -23,7 +23,7 @@ cd "$root"
 case "$rid" in
   win-x64)
     channel=win
-    pack=("[win]" pack --mainExe burl.exe --icon src/Burl.Host/Assets/burl.ico --shortcuts StartMenuRoot --noPortable)
+    pack=("[win]" pack --mainExe burlw.exe --icon src/Burl.Host/Assets/burl.ico --shortcuts StartMenuRoot --noPortable)
     ;;
   linux-x64)
     channel=linux

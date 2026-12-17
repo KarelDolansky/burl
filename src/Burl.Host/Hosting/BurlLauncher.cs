@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using Burl.Host.Cli;
 using Burl.Host.Features.App;
 using Burl.Host.Instance;
@@ -7,13 +9,16 @@ namespace Burl.Host.Hosting;
 
 /// <summary>
 /// Runs one launch: forwards it when Burl is already running, otherwise starts the local server, shows the UI and
-/// waits until it closes.
+/// waits until it closes. On Windows, <c>burl.exe</c> in a terminal hands a window launch to <c>burlw.exe</c> and
+/// returns, so the window owns no console.
 /// </summary>
 internal static class BurlLauncher
 {
     private static readonly TimeSpan ForwardTimeout = TimeSpan.FromSeconds(10);
 
-    public static int Run(LaunchOptions options)
+    /// <param name="options">The parsed launch.</param>
+    /// <param name="arguments">The command line as given, for the hand-over to <c>burlw.exe</c>.</param>
+    public static int Run(LaunchOptions options, IReadOnlyList<string> arguments)
     {
         using var app = BurlApplication.Build(options);
 
@@ -34,13 +39,19 @@ internal static class BurlLauncher
         }
         catch (LaunchValidationException ex)
         {
-            Console.Error.WriteLine($"burl: {ex.Message}");
+            LaunchErrors.Report(ex.Message);
             return 1;
         }
 
         if (app.Services.GetRequiredService<SingleInstance>().Claim() == InstanceRole.Secondary)
         {
             return Forward(app.Services.GetRequiredService<InstanceEndpoint>(), request);
+        }
+
+        if (OperatingSystem.IsWindows() && !WindowExecutable.IsCurrentProcess && options is { Browser: false, SmokeTest: false })
+        {
+            ((IDisposable)app).Dispose();
+            return HandOverToWindowExecutable(arguments);
         }
 
         app.Services.GetRequiredService<LaunchRequests>().Add(request);
@@ -51,7 +62,7 @@ internal static class BurlLauncher
         }
         catch (IOException ex)
         {
-            Console.Error.WriteLine($"burl: cannot start the local server: {ex.Message}");
+            LaunchErrors.Report($"cannot start the local server: {ex.Message}");
             return 1;
         }
 
@@ -62,7 +73,7 @@ internal static class BurlLauncher
         }
         catch (ShellUnavailableException ex)
         {
-            Console.Error.WriteLine($"burl: cannot open the window. {ex.Message}");
+            LaunchErrors.Report($"cannot open the window. {ex.Message}");
             app.StopAsync().GetAwaiter().GetResult();
             return 1;
         }
@@ -83,7 +94,34 @@ internal static class BurlLauncher
         }
         catch (InstanceUnavailableException ex)
         {
-            Console.Error.WriteLine($"burl: {ex.Message}");
+            LaunchErrors.Report(ex.Message);
+            return 1;
+        }
+    }
+
+    /// <summary>Starts <c>burlw.exe</c> with the same command line and working directory; the instance lock is free again.</summary>
+    private static int HandOverToWindowExecutable(IReadOnlyList<string> arguments)
+    {
+        var startInfo = new ProcessStartInfo(WindowExecutable.PathNextToApp)
+        {
+            UseShellExecute = false,
+            WorkingDirectory = Environment.CurrentDirectory,
+        };
+        foreach (var argument in arguments)
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        try
+        {
+            using (Process.Start(startInfo))
+            {
+                return 0;
+            }
+        }
+        catch (Win32Exception ex)
+        {
+            LaunchErrors.Report($"cannot start {WindowExecutable.FileName}: {ex.Message}");
             return 1;
         }
     }
