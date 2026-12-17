@@ -5,6 +5,9 @@ import { fetchAppInfo, reportReady } from '../api/appInfo';
 import { queryKeys } from '../api/queryKeys';
 import { fetchSettings } from '../api/settings';
 import { QuitGuard } from '../edit/QuitGuard';
+import { GlobalCommands } from '../keyboard/GlobalCommands';
+import { KeyboardProvider } from '../keyboard/KeyboardProvider';
+import { useShortcutOverrides } from '../keyboard/useShortcutOverrides';
 import { TitleBar } from '../shell/TitleBar';
 import { UpdateBanner } from '../shell/UpdateBanner';
 import { RestoreNotice } from '../tabs/RestoreNotice';
@@ -18,6 +21,7 @@ export function AppLayout() {
   const info = useQuery({ queryKey: queryKeys.appInfo, queryFn: fetchAppInfo });
   const settings = useQuery({ queryKey: queryKeys.settings, queryFn: fetchSettings });
   const launchError = useLaunchRequests();
+  const { overrides } = useShortcutOverrides();
   useTabPersistence();
   const loaded = info.isSuccess;
   const theme = settings.data?.preferences.theme;
@@ -43,17 +47,20 @@ export function AppLayout() {
   }
 
   return (
-    <div className="flex h-full flex-col">
-      <TitleBar />
-      <QuitGuard />
-      <UpdateBanner />
-      <RestoreNotice />
-      {launchError !== null && (
-        <div className="border-b border-border p-pad">
-          <ErrorMessage error={launchError} />
-        </div>
-      )}
-      <Outlet />
-    </div>
+    <KeyboardProvider overrides={overrides}>
+      <div className="flex h-full flex-col">
+        <GlobalCommands />
+        <TitleBar />
+        <QuitGuard />
+        <UpdateBanner />
+        <RestoreNotice />
+        {launchError !== null && (
+          <div className="border-b border-border p-pad">
+            <ErrorMessage error={launchError} />
+          </div>
+        )}
+        <Outlet />
+      </div>
+    </KeyboardProvider>
   );
 }

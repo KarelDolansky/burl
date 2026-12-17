@@ -1,5 +1,6 @@
 import type { DiffLayout, IntralineHighlight, Preferences, WhitespaceMode } from '../api/settings';
 import { ArrowDownIcon, ArrowUpIcon, ExternalIcon } from '../ui/icons';
+import { useKeymap } from '../keyboard/useCommand';
 
 const highlightLabels: Record<IntralineHighlight, string> = {
   Words: 'Highlight words',
@@ -119,6 +120,8 @@ export function DiffToolbar({
   /** The encoding indicator and picker. */
   encoding: React.ReactNode;
 }) {
+  const keymap = useKeymap();
+  const save = keymap.label('file.save');
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-panel-2 px-pad py-1">
       <span className="truncate font-semibold" title={title}>
@@ -136,7 +139,7 @@ export function DiffToolbar({
           title={
             editing.inUnifiedLayout
               ? 'Switch to side by side to edit the working-tree file'
-              : 'The working-tree side can be edited; Ctrl+S saves'
+              : `The working-tree side can be edited${save === '' ? '' : `; ${save} saves`}`
           }
         >
           {editing.inUnifiedLayout ? 'Editable side by side' : 'Editable'}
@@ -147,7 +150,7 @@ export function DiffToolbar({
           type="button"
           disabled={!editing.dirty || editing.saving}
           className="h-6 rounded-ui border border-border px-2 text-small hover:bg-hover disabled:text-muted disabled:hover:bg-transparent"
-          title="Save (Ctrl+S)"
+          title={keymap.describe('Save', 'file.save')}
           onClick={editing.onSave}
         >
           {editing.saving ? 'Saving…' : 'Save'}
@@ -161,7 +164,7 @@ export function DiffToolbar({
         type="button"
         className="flex size-6 items-center justify-center rounded-ui text-muted hover:bg-hover hover:text-text"
         aria-label="Previous change"
-        title="Previous change (Shift+F7)"
+        title={keymap.describe('Previous change', 'diff.previousChange')}
         onClick={() => {
           onNavigate(-1);
         }}
@@ -172,7 +175,7 @@ export function DiffToolbar({
         type="button"
         className="flex size-6 items-center justify-center rounded-ui text-muted hover:bg-hover hover:text-text"
         aria-label="Next change"
-        title="Next change (F7)"
+        title={keymap.describe('Next change', 'diff.nextChange')}
         onClick={() => {
           onNavigate(1);
         }}
@@ -184,7 +187,7 @@ export function DiffToolbar({
           type="button"
           className="flex size-6 items-center justify-center rounded-ui text-muted hover:bg-hover hover:text-text"
           aria-label="Open in external editor"
-          title="Open in external editor (F4)"
+          title={keymap.describe('Open in external editor', 'diff.openInEditor')}
           onClick={onOpenInEditor}
         >
           <ExternalIcon />

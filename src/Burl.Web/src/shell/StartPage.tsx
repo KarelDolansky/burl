@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type DragEvent, type SyntheticEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type SyntheticEvent } from 'react';
+import { useLocation, useNavigate } from 'react-router';
 import { fetchAppInfo, pickFolder } from '../api/appInfo';
 import { fetchPreviousTabs, restorePreviousTabs } from '../api/appState';
 import { queryKeys } from '../api/queryKeys';
@@ -9,6 +10,7 @@ import { useOpenRepository } from '../app/useOpenRepository';
 import { useApplyRestoredTabs } from '../tabs/useApplyRestoredTabs';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { CloseIcon, FolderIcon } from '../ui/icons';
+import { startRequestOf } from './startRequest';
 
 const buttonClass =
   'flex h-7 items-center gap-2 rounded-ui border border-border bg-panel-2 px-3 hover:bg-hover disabled:opacity-50';
@@ -111,17 +113,40 @@ export function StartPage() {
     mutationFn: pickFolder,
     onSuccess: (chosen) => {
       if (chosen !== null) {
-        open.mutate(chosen);
+        open.mutate({ path: chosen });
       }
     },
   });
   const busy = open.isPending || pick.isPending;
+  const pathField = useRef<HTMLInputElement>(null);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const request = useMemo(() => startRequestOf(location.state), [location.state]);
+  const canPickFolder = info.data?.canPickFolder;
+  const handledLocation = useRef<string | null>(null);
+  const { mutate: openPath } = open;
+  const { mutate: pickAndOpen } = pick;
+
+  useEffect(() => {
+    if (request === null || canPickFolder === undefined || handledLocation.current === location.key) {
+      return;
+    }
+    handledLocation.current = location.key;
+    void navigate(location.pathname, { replace: true, state: null });
+    if (request.kind === 'reopen') {
+      openPath({ path: request.path, view: request.view, replace: true });
+    } else if (canPickFolder) {
+      pickAndOpen();
+    } else {
+      pathField.current?.focus();
+    }
+  }, [request, canPickFolder, location.key, location.pathname, navigate, openPath, pickAndOpen]);
 
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();
     const trimmed = path.trim();
     if (trimmed !== '') {
-      open.mutate(trimmed);
+      open.mutate({ path: trimmed });
     }
   };
 
@@ -133,7 +158,7 @@ export function StartPage() {
       return;
     }
     setDropHint(null);
-    open.mutate(first);
+    open.mutate({ path: first });
   };
 
   return (
@@ -168,6 +193,7 @@ export function StartPage() {
             </label>
             <input
               id="repository-path"
+              ref={pathField}
               className="h-7 min-w-0 flex-1 rounded-ui border border-border bg-bg px-2 font-mono"
               placeholder="/path/to/repository"
               value={path}
@@ -192,7 +218,7 @@ export function StartPage() {
         <RecentRepositories
           disabled={busy}
           onOpen={(recentPath) => {
-            open.mutate(recentPath);
+            open.mutate({ path: recentPath });
           }}
         />
       </div>

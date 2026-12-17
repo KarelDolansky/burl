@@ -88,6 +88,9 @@ internal sealed record UserSettings
 
     public EditorSettings Editor { get; init; } = EditorSettings.Default;
 
+    /// <summary>Changes to the default keyboard shortcuts.</summary>
+    public KeyboardShortcuts KeyboardShortcuts { get; init; } = KeyboardShortcuts.None;
+
     /// <summary>Repository directories, most recently opened first.</summary>
     public IReadOnlyList<string> RecentRepositories { get; init; } = [];
 

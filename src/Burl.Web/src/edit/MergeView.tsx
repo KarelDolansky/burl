@@ -17,6 +17,7 @@ import { RibbonGutter } from '../diff/RibbonGutter';
 import { measureRibbons, type Ribbon } from '../diff/ribbons';
 import { splitLines } from '../diff/unified';
 import { useDiffEditor, type Editor } from '../diff/useDiffEditor';
+import { useCommand } from '../keyboard/useCommand';
 import { monacoThemeName } from '../theme/monacoTheme';
 import { useDebouncedValue } from '../ui/useDebouncedValue';
 import { sameContent } from './editBuffers';
@@ -92,10 +93,9 @@ export function MergeView({
   onCancel: () => void;
 }) {
   const scheme = useColorScheme();
-  const navigate = useRef<(direction: 1 | -1) => void>(() => undefined);
-  const [diskEditor, diskRef] = useDiffEditor(navigate);
-  const [resultEditor, resultRef] = useDiffEditor(navigate);
-  const [mineEditor, mineRef] = useDiffEditor(navigate);
+  const [diskEditor, diskRef] = useDiffEditor();
+  const [resultEditor, resultRef] = useDiffEditor();
+  const [mineEditor, mineRef] = useDiffEditor();
   const latest = useRef({ result, onResultChange, onSave });
   useEffect(() => {
     latest.current = { result, onResultChange, onSave };
@@ -189,23 +189,9 @@ export function MergeView({
     externalResult.current?.();
   }, [result]);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        (event.ctrlKey || event.metaKey) &&
-        !event.altKey &&
-        !event.shiftKey &&
-        event.key.toLowerCase() === 's'
-      ) {
-        event.preventDefault();
-        latest.current.onSave();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, []);
+  useCommand('file.save', () => {
+    latest.current.onSave();
+  });
 
   useEffect(() => {
     const model = models.current?.disk;

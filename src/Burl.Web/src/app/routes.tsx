@@ -1,6 +1,7 @@
 import { Navigate, type RouteObject } from 'react-router';
 import { ChangesView } from '../changes/ChangesView';
 import { HistoryView } from '../history/HistoryView';
+import { SettingsPage } from '../settings/SettingsPage';
 import { StartPage } from '../shell/StartPage';
 import { Workspace } from '../workspace/Workspace';
 import { AppLayout } from './AppLayout';
@@ -11,6 +12,7 @@ export const routes: RouteObject[] = [
     element: <AppLayout />,
     children: [
       { index: true, element: <StartPage /> },
+      { path: 'settings', element: <SettingsPage /> },
       {
         path: 'repo/:repoId',
         element: <Workspace />,
