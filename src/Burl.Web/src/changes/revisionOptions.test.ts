@@ -39,12 +39,16 @@ const commits: CommitSummary[] = [
   },
 ];
 
-const titles = (filter: string) => pickerSections(refs, commits, filter).map((section) => section.title);
+const titles = (filter: string) =>
+  pickerSections(refs, commits, filter, 'Recent commits of this file').map((section) => section.title);
 
 describe('pickerSections', () => {
   it('groups refs by kind and lists the commits', () => {
     expect(
-      pickerSections(refs, commits, '').map((section) => [section.title, section.options.length]),
+      pickerSections(refs, commits, '', 'Recent commits of this file').map((section) => [
+        section.title,
+        section.options.length,
+      ]),
     ).toEqual([
       ['Branches', 2],
       ['Remote branches', 1],
@@ -57,7 +61,7 @@ describe('pickerSections', () => {
     expect(titles('LOGIN')).toEqual(['Branches', 'Recent commits of this file', 'Revision']);
     expect(titles('b2b2')).toEqual(['Recent commits of this file', 'Revision']);
     expect(titles('alice')).toEqual(['Recent commits of this file', 'Revision']);
-    expect(pickerSections(refs, commits, ' HEAD~3 ').at(-1)?.options).toEqual([
+    expect(pickerSections(refs, commits, ' HEAD~3 ', 'Recent commits of this file').at(-1)?.options).toEqual([
       { kind: 'expression', expression: 'HEAD~3' },
     ]);
   });
@@ -69,7 +73,9 @@ describe('pickerSections', () => {
   it('limits long sections and counts what is left out', () => {
     const many = Array.from({ length: 130 }, (_, index) => tag(`v${String(index)}`));
 
-    const tags = pickerSections(many, [], '').find((section) => section.title === 'Tags');
+    const tags = pickerSections(many, [], '', 'Recent commits of this file').find(
+      (section) => section.title === 'Tags',
+    );
 
     expect(tags?.options).toHaveLength(100);
     expect(tags?.hidden).toBe(30);

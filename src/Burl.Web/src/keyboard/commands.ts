@@ -39,6 +39,7 @@ export const commands: readonly CommandDefinition[] = [
   global('repository.open', 'Repository', 'Open a repository…', ['Ctrl+O']),
   global('view.changes', 'Views', 'Changes', ['Ctrl+1']),
   global('view.history', 'Views', 'History', ['Ctrl+2']),
+  global('view.files', 'Views', 'Files', ['Ctrl+3']),
   global('view.refresh', 'Views', 'Refresh', ['F5']),
   global('navigation.back', 'Navigation', 'Back', ['Alt+Left']),
   global('navigation.forward', 'Navigation', 'Forward', ['Alt+Right']),

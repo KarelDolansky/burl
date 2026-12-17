@@ -1,7 +1,7 @@
 import { NavLink, useNavigate } from 'react-router';
 import type { CommandId } from '../keyboard/commands';
 import { useCommand, useKeymap } from '../keyboard/useCommand';
-import { ChangesIcon, HistoryIcon } from '../ui/icons';
+import { ChangesIcon, FilesIcon, HistoryIcon } from '../ui/icons';
 
 interface View {
   path: string;
@@ -13,6 +13,7 @@ interface View {
 const views: View[] = [
   { path: 'changes', label: 'Changes', command: 'view.changes', icon: <ChangesIcon /> },
   { path: 'history', label: 'History', command: 'view.history', icon: <HistoryIcon /> },
+  { path: 'files', label: 'Files', command: 'view.files', icon: <FilesIcon /> },
 ];
 
 /** Icon rail of the repository views; their shortcuts (`Ctrl+1` … by default) switch between them. */
@@ -24,6 +25,9 @@ export function NavRail({ repoId }: { repoId: string }) {
   });
   useCommand('view.history', () => {
     void navigate(`/repo/${repoId}/history`);
+  });
+  useCommand('view.files', () => {
+    void navigate(`/repo/${repoId}/files`);
   });
 
   return (

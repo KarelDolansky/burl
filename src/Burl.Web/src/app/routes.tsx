@@ -1,5 +1,6 @@
 import { Navigate, type RouteObject } from 'react-router';
 import { ChangesView } from '../changes/ChangesView';
+import { FilesView } from '../files/FilesView';
 import { HistoryView } from '../history/HistoryView';
 import { SettingsPage } from '../settings/SettingsPage';
 import { StartPage } from '../shell/StartPage';
@@ -20,6 +21,7 @@ export const routes: RouteObject[] = [
           { index: true, element: <Navigate to="changes" replace /> },
           { path: 'changes', element: <ChangesView /> },
           { path: 'history', element: <HistoryView /> },
+          { path: 'files', element: <FilesView /> },
         ],
       },
       { path: '*', element: <Navigate to="/" replace /> },

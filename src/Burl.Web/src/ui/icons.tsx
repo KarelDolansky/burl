@@ -40,6 +40,15 @@ export function HistoryIcon() {
   );
 }
 
+export function FilesIcon() {
+  return (
+    <Icon>
+      <path d="M2 3.5h4l1.5 1.5H14v8H2z" />
+      <path d="M5 8h6M5 10.5h4" />
+    </Icon>
+  );
+}
+
 export function PlusIcon() {
   return (
     <Icon>
