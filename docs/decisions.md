@@ -225,6 +225,12 @@ build machine.
   all, discard or cancel. A clean buffer follows the file on disk; an edited one keeps the user's text and shows a
   banner when the file changes (reload from disk) or disappears (discard). The hash the edit started from goes with
   the save, so a change on disk between the banner and the save is still refused.
+- **Quitting with unsaved edits.** The UI reports to the host whether it holds unsaved edits
+  (`PUT /api/app/unsaved-changes`). While it does, closing the window sends `close-requested` on the app event
+  stream instead; the UI asks to save all, discard or cancel (listing the files of every repository) and closes the
+  window through `POST /api/app/close`. When no UI is connected to answer, the window closes. Stopping the
+  application (Ctrl+C, smoke test) closes it without asking. In the browser mode the browser's own leave-page prompt
+  asks (`beforeunload`).
 - **Where editing applies**: the working-tree side of a text file (unstaged and untracked changes, comparisons
   with a revision), side by side. The unified
   layout shows the edited text read-only. Collapsed regions come from the hunks of the file on disk, so typing does

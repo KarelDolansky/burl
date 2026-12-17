@@ -7,4 +7,7 @@ internal interface IAppShell
 
     /// <summary>Brings the UI back after a forwarded launch, as far as the platform allows.</summary>
     void Reveal();
+
+    /// <summary>Closes the window without asking again; <see langword="false"/> when there is no window to close.</summary>
+    bool Close();
 }

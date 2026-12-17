@@ -177,7 +177,7 @@
         "tags": [
           "App"
         ],
-        "summary": "Server-sent events: ready, then launch-requested whenever a later launch was forwarded.",
+        "summary": "Server-sent events: ready, then launch-requested whenever a later launch was forwarded, and close-requested when the window is closed while the UI reported unsaved edits.",
         "operationId": "GetAppEvents",
         "responses": {
           "200": {
@@ -189,6 +189,44 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/app/unsaved-changes": {
+      "put": {
+        "tags": [
+          "App"
+        ],
+        "description": "While the UI reports unsaved edits, closing the window sends close-requested instead.",
+        "operationId": "ReportUnsavedChanges",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnsavedChangesReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/app/close": {
+      "post": {
+        "tags": [
+          "App"
+        ],
+        "description": "Closes the window without asking again, after the user decided about unsaved edits.",
+        "operationId": "CloseWindow",
+        "responses": {
+          "204": {
+            "description": "No Content"
           }
         }
       }
@@ -2357,6 +2395,18 @@
           }
         },
         "description": "Commands the repository's own config defines, and whether the user trusted it."
+      },
+      "UnsavedChangesReport": {
+        "required": [
+          "hasUnsavedChanges"
+        ],
+        "type": "object",
+        "properties": {
+          "hasUnsavedChanges": {
+            "type": "boolean",
+            "description": "Some edit in the UI is not saved."
+          }
+        }
       },
       "WatchFailureInfo": {
         "required": [

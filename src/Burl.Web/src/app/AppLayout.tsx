@@ -4,6 +4,7 @@ import { Outlet } from 'react-router';
 import { fetchAppInfo, reportReady } from '../api/appInfo';
 import { queryKeys } from '../api/queryKeys';
 import { fetchSettings } from '../api/settings';
+import { QuitGuard } from '../edit/QuitGuard';
 import { TitleBar } from '../shell/TitleBar';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { applyTheme } from './theme';
@@ -40,6 +41,7 @@ export function AppLayout() {
   return (
     <div className="flex h-full flex-col">
       <TitleBar />
+      <QuitGuard />
       {launchError !== null && (
         <div className="border-b border-border p-pad">
           <ErrorMessage error={launchError} />

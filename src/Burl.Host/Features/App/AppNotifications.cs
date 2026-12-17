@@ -6,6 +6,7 @@ namespace Burl.Host.Features.App;
 internal sealed class AppNotifications
 {
     public const string LaunchRequested = "launch-requested";
+    public const string CloseRequested = "close-requested";
 
     private readonly Lock _lock = new();
     private readonly List<Channel<string>> _subscribers = [];
@@ -29,7 +30,8 @@ internal sealed class AppNotifications
         });
     }
 
-    public void Publish(string name)
+    /// <returns>The number of subscribers that received it.</returns>
+    public int Publish(string name)
     {
         lock (_lock)
         {
@@ -37,6 +39,8 @@ internal sealed class AppNotifications
             {
                 subscriber.Writer.TryWrite(name);
             }
+
+            return _subscribers.Count;
         }
     }
 

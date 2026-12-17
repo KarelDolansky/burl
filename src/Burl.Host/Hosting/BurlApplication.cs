@@ -46,6 +46,7 @@ internal static partial class BurlApplication
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<StartUrlFactory>();
         builder.Services.AddSingleton<AppNotifications>();
+        builder.Services.AddSingleton<WindowCloseGuard>();
         builder.Services.AddSingleton<LaunchRequests>();
         builder.Services.AddSingleton<LaunchRequestResolver>();
         builder.Services.AddSingleton<SingleInstance>();

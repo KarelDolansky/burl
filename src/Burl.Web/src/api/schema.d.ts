@@ -128,10 +128,44 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Server-sent events: ready, then launch-requested whenever a later launch was forwarded. */
+    /** Server-sent events: ready, then launch-requested whenever a later launch was forwarded, and close-requested when the window is closed while the UI reported unsaved edits. */
     get: operations['GetAppEvents'];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/app/unsaved-changes': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** @description While the UI reports unsaved edits, closing the window sends close-requested instead. */
+    put: operations['ReportUnsavedChanges'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/app/close': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Closes the window without asking again, after the user decided about unsaved edits. */
+    post: operations['CloseWindow'];
     delete?: never;
     options?: never;
     head?: never;
@@ -951,6 +985,10 @@ export interface components {
       /** @description The command-bearing settings from the repository's config. */
       commandSettings: components['schemas']['CommandSetting'][];
     };
+    UnsavedChangesReport: {
+      /** @description Some edit in the UI is not saved. */
+      hasUnsavedChanges: boolean;
+    };
     /** @description Why changes are not reported live; the commands raise a Linux inotify limit. */
     WatchFailureInfo: {
       kind: components['schemas']['WatchFailureKind'];
@@ -1137,6 +1175,46 @@ export interface operations {
         content: {
           'text/event-stream': components['schemas']['SseItemOfstring'];
         };
+      };
+    };
+  };
+  ReportUnsavedChanges: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['UnsavedChangesReport'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  CloseWindow: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };
