@@ -6,7 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Burl.Host.Tests.Features;
 
-/// <summary><c>burl diff</c>, <c>log</c> and <c>show</c> validated with git against a real repository, like the launching process does.</summary>
+/// <summary><c>burl diff</c>, <c>log</c>, <c>show</c> and <c>blame</c> validated with git against a real repository, like the launching process does.</summary>
 public sealed class LaunchRequestResolverTests : IAsyncLifetime
 {
     private readonly TestRepository _repository = TestRepository.Create();
@@ -256,6 +256,87 @@ public sealed class LaunchRequestResolverTests : IAsyncLifetime
 
         log.Message.ShouldContain("has no commits yet");
         show.Message.ShouldContain("has no commits yet");
+    }
+
+    [Fact]
+    public async Task Log_lines_take_the_file_relative_to_the_current_directory_and_clamp_the_end()
+    {
+        var files = await ResolveFilesAsync(Path.Combine(WorkingTree, "src"), Log([], new LineRangeArgument(1, int.MaxValue, "app.ts")));
+
+        files.ShouldBe(new FilesTarget(null, "src/app.ts", FilesPanel.LineHistory, 1, 1));
+    }
+
+    [Fact]
+    public async Task Log_lines_resolve_the_revision_to_a_commit()
+    {
+        var files = await ResolveFilesAsync(WorkingTree, Log(["HEAD~1"], new LineRangeArgument(1, 1, "src/gone.ts")));
+
+        files.ShouldBe(new FilesTarget(_first, "src/gone.ts", FilesPanel.LineHistory, 1, 1));
+    }
+
+    [Theory]
+    [InlineData(new[] { "HEAD", "src" }, "README.md", 1, "cannot be used with paths")]
+    [InlineData(new[] { "HEAD~1..HEAD" }, "README.md", 1, "at most one revision")]
+    [InlineData(new[] { "HEAD~1", "HEAD" }, "README.md", 1, "at most one revision")]
+    [InlineData(new string[0], "README.md", 2, "'README.md' has fewer than 2 lines in HEAD")]
+    [InlineData(new string[0], "nope.ts", 1, "'nope.ts' is not a file in HEAD")]
+    [InlineData(new string[0], "src", 1, "'src' is not a file in HEAD")]
+    public async Task Log_lines_reject_what_git_log_L_would_not_take(string[] arguments, string file, int line, string message)
+    {
+        var exception = await Should.ThrowAsync<LaunchValidationException>(
+            () => Resolver.ResolveAsync(Log(arguments, new LineRangeArgument(line, line, file)), WorkingTree, Ct));
+
+        exception.Message.ShouldContain(message);
+    }
+
+    [Theory]
+    [InlineData("src/app.ts", null)]
+    [InlineData("src/app.ts:1", 1)]
+    public async Task Blame_annotates_a_file_of_HEAD_at_an_optional_line(string target, int? line)
+    {
+        var files = await ResolveFilesAsync(WorkingTree, Blame(target));
+
+        files.ShouldBe(new FilesTarget(null, "src/app.ts", FilesPanel.Annotate, line, null));
+    }
+
+    [Fact]
+    public async Task Blame_takes_a_file_whose_name_ends_in_a_line_number_as_the_file()
+    {
+        var blob = _repository.Git("hash-object", "-w", "README.md");
+        _repository.Git("-c", "core.protectNTFS=false", "update-index", "--add", "--cacheinfo", $"100644,{blob},notes:2");
+        _repository.Git("-c", "core.protectNTFS=false", "commit", "--quiet", "--message", "Add notes");
+
+        var files = await ResolveFilesAsync(WorkingTree, Blame("notes:2"));
+
+        files.ShouldBe(new FilesTarget(null, "notes:2", FilesPanel.Annotate, null, null));
+    }
+
+    [Theory]
+    [InlineData("src/app.ts:2", "'src/app.ts' has fewer than 2 lines in HEAD")]
+    [InlineData("src/app.ts:0", "line numbers start at 1")]
+    [InlineData("src", "'src' is not a file in HEAD")]
+    [InlineData("nope.ts:3", "'nope.ts' is not a file in HEAD")]
+    [InlineData("../outside.ts", "is outside the repository")]
+    public async Task Blame_rejects_what_is_not_a_line_of_a_file_of_HEAD(string target, string message)
+    {
+        var exception = await Should.ThrowAsync<LaunchValidationException>(() => Resolver.ResolveAsync(Blame(target), WorkingTree, Ct));
+
+        exception.Message.ShouldContain(message);
+    }
+
+    private static LaunchOptions Log(string[] arguments, LineRangeArgument lines) =>
+        new(false, null, false, Log: new LogCommand(arguments, [], lines));
+
+    private static LaunchOptions Blame(string target) => new(false, null, false, Blame: new BlameCommand(target));
+
+    private async Task<FilesTarget> ResolveFilesAsync(string currentDirectory, LaunchOptions options)
+    {
+        var request = await Resolver.ResolveAsync(options, currentDirectory, Ct);
+        request.Path.ShouldBe(WorkingTree);
+        request.IsExplicit.ShouldBeTrue();
+        request.Target.ShouldBeNull();
+        request.History.ShouldBeNull();
+        return request.Files.ShouldNotBeNull();
     }
 
     private Task<HistoryTarget> ResolveHistoryAsync(string currentDirectory, LogCommand log) =>

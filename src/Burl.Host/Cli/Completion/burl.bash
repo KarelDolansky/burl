@@ -38,6 +38,25 @@ _burl_add_files() {
   done < <(compgen -f -- "$1")
 }
 
+# The value of -L as typed up to the cursor; bash splits it at ':' (COMP_WORDBREAKS), so it is read from the line.
+_burl_add_line_range() {
+  local typed=$1 range file
+  [[ $typed == *:* ]] || return
+  range=${typed%%:*}
+  [[ $range =~ ^[0-9,+-]*$ ]] || return
+  while IFS= read -r file; do
+    [[ -d $file ]] && file+=/
+    COMPREPLY+=("$range:$file")
+  done < <(compgen -f -- "${typed#*:}")
+  if [[ $COMP_WORDBREAKS == *:* ]]; then
+    local broken=${typed%"${typed##*:}"} i
+    for i in "${!COMPREPLY[@]}"; do
+      COMPREPLY[i]=${COMPREPLY[i]#"$broken"}
+    done
+  fi
+  compopt -o nospace
+}
+
 _burl() {
   local cur=${COMP_WORDS[COMP_CWORD]}
   local prev=${COMP_WORDS[COMP_CWORD-1]}
@@ -53,6 +72,19 @@ _burl() {
     return
   fi
 
+  local typed=${COMP_LINE:0:COMP_POINT}
+  local before=${typed% *}
+  typed=${typed##* }
+  before=${before##* }
+  if [[ $before == -L ]]; then
+    _burl_add_line_range "$typed"
+    return
+  fi
+  if [[ $typed == -L* && $typed == *:* ]]; then
+    _burl_add_line_range "${typed#-L}"
+    return
+  fi
+
   for (( i = 1; i < COMP_CWORD; i++ )); do
     word=${COMP_WORDS[i]}
     if (( separator )); then
@@ -63,6 +95,9 @@ _burl() {
       --port)
         (( i++ ))
         [[ ${COMP_WORDS[i]} == = ]] && (( i++ ))
+        ;;
+      -L)
+        (( i++ ))
         ;;
       --)
         separator=1
@@ -84,7 +119,7 @@ _burl() {
       if [[ $cur == -* ]]; then
         _burl_add_words "$common_options --version" "$cur"
       else
-        _burl_add_words 'diff log show completion' "$cur"
+        _burl_add_words 'diff log show blame completion' "$cur"
         _burl_add_files "$cur"
       fi
       ;;
@@ -104,9 +139,16 @@ _burl() {
       if (( separator )); then
         _burl_add_files "$cur"
       elif [[ $cur == -* ]]; then
-        _burl_add_words "$common_options" "$cur"
+        _burl_add_words "-L $common_options" "$cur"
       else
         _burl_add_revision_expressions "$cur"
+        _burl_add_files "$cur"
+      fi
+      ;;
+    blame)
+      if (( ! separator )) && [[ $cur == -* ]]; then
+        _burl_add_words "$common_options" "$cur"
+      elif (( positional == 0 )); then
         _burl_add_files "$cur"
       fi
       ;;

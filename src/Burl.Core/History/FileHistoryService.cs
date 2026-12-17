@@ -75,12 +75,13 @@ public static class FileHistoryService
         CancellationToken cancellationToken)
     {
         ValidatePage(skip, take);
-        var (file, range, end) = await ResolveRangeAsync(repository, revision, path, startLine, endLine, cancellationToken);
+        var range = await ResolveLineRangeAsync(repository, revision, path, startLine, endLine, cancellationToken);
+        var file = range.File;
         var result = await repository.Runner.RunAsync(
-            repository.Request("log", "-z", "--format=" + LogParser.Format, "-s", range, Skip(skip), MaxCount(take), file.Commit, "--"),
+            repository.Request("log", "-z", "--format=" + LogParser.Format, "-s", RangeArgument(range), Skip(skip), MaxCount(take), file.Commit, "--"),
             cancellationToken);
         var commits = LogParser.Parse(result.StandardOutput.Span);
-        return new LineHistoryPage(file.Commit, file.Entry.Path, startLine, end, [.. commits.Take(take)], commits.Count > take);
+        return new LineHistoryPage(file.Commit, file.Entry.Path, startLine, range.EndLine, [.. commits.Take(take)], commits.Count > take);
     }
 
     /// <summary>
@@ -107,13 +108,14 @@ public static class FileHistoryService
             throw new ArgumentException($"'{commit}' is not a full commit id.", nameof(commit));
         }
 
-        var (file, range, _) = await ResolveRangeAsync(repository, revision, path, startLine, endLine, cancellationToken);
+        var range = await ResolveLineRangeAsync(repository, revision, path, startLine, endLine, cancellationToken);
+        var file = range.File;
         var parser = new LinePatchParser(commit);
         using var found = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         try
         {
             await repository.Runner.RunStreamingAsync(
-                repository.Request("log", "--format=commit %H", "-p", range, file.Commit, "--"),
+                repository.Request("log", "--format=commit %H", "-p", RangeArgument(range), file.Commit, "--"),
                 async (output, token) =>
                 {
                     var reader = new BufferedResponseReader(output);
@@ -139,8 +141,12 @@ public static class FileHistoryService
             : throw new ArgumentException($"{commit[..12]} did not change lines {startLine}-{endLine} of {file.Entry.Path}.", nameof(commit));
     }
 
-    /// <summary>The file, its <c>-L</c> argument and the range's last line after clamping to the end of the file.</summary>
-    private static async Task<(CommitFile File, string Range, int EndLine)> ResolveRangeAsync(
+    /// <summary>The range of lines as <c>git log -L</c> takes it: the start within the file, the end clamped to it.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The start is past the end of the file or the end is before the start.</exception>
+    /// <exception cref="RevisionNotFoundException">The revision does not name a commit.</exception>
+    /// <exception cref="PathNotFoundException">The path is not a file at that commit.</exception>
+    /// <exception cref="InvalidRepositoryPathException">The path is not allowed.</exception>
+    public static async Task<FileLineRange> ResolveLineRangeAsync(
         RepositoryContext repository,
         string revision,
         string path,
@@ -148,14 +154,17 @@ public static class FileHistoryService
         int endLine,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(repository);
         ArgumentOutOfRangeException.ThrowIfLessThan(startLine, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(endLine, startLine);
         var file = await TreeService.ResolveFileAsync(repository, revision, path, cancellationToken);
         var lines = await CountLinesAsync(repository, file.Entry.ObjectId, cancellationToken);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(startLine, lines);
-        endLine = Math.Min(endLine, lines);
-        return (file, string.Create(CultureInfo.InvariantCulture, $"-L{startLine},{endLine}:{file.Entry.Path}"), endLine);
+        return new FileLineRange(file, startLine, Math.Min(endLine, lines));
     }
+
+    private static string RangeArgument(FileLineRange range) =>
+        string.Create(CultureInfo.InvariantCulture, $"-L{range.StartLine},{range.EndLine}:{range.File.Entry.Path}");
 
     private static void ValidatePage(int skip, int take)
     {

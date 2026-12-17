@@ -1180,6 +1180,30 @@ export interface components {
        */
       size: number;
     };
+    /**
+     * @description What the file panel of the Files view shows for a FilesTarget.
+     * @enum {unknown}
+     */
+    FilesPanel: 'Annotate' | 'LineHistory';
+    /** @description Where `burl blame` or `burl log -L` points the Files view; validated by git in the launching process. */
+    FilesTarget: {
+      /** @description Full id of the commit whose tree is shown; `null` for HEAD. */
+      revision: null | string;
+      /** @description Repository-relative path of the file at that commit. */
+      path: string;
+      /** @description What the file panel shows. */
+      panel: components['schemas']['FilesPanel'];
+      /**
+       * Format: int32
+       * @description The line kept in view, or the first line of the range; `null` for none.
+       */
+      line: null | number;
+      /**
+       * Format: int32
+       * @description The last line of the range, within the file; `null` without a range.
+       */
+      endLine: null | number;
+    };
     /** @description A branch, remote-tracking branch or tag that points at a commit. */
     GitRef: {
       /** @description Namespace of the ref. */
@@ -1286,6 +1310,7 @@ export interface components {
       isExplicit: boolean;
       target?: null | components['schemas']['LaunchTarget'];
       history?: null | components['schemas']['HistoryTarget'];
+      files?: null | components['schemas']['FilesTarget'];
     };
     /** @description Where `burl diff` points the Changes view; validated by git in the launching process. */
     LaunchTarget: {

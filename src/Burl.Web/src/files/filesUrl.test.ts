@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parentDirectories, readFilesLocation, writeFilesLocation } from './filesUrl';
+import { filesTargetSearch, parentDirectories, readFilesLocation, writeFilesLocation } from './filesUrl';
 
 describe('files URL', () => {
   it('reads defaults when nothing is set', () => {
@@ -50,6 +50,19 @@ describe('files URL', () => {
     );
 
     expect(written.toString()).toBe('path=a');
+  });
+
+  it('opens a launch target in the annotate or line history tab', () => {
+    expect(
+      filesTargetSearch({ revision: null, path: 'src/app.ts', panel: 'Annotate', line: 12, endLine: null }),
+    ).toBe('?path=src%2Fapp.ts&tab=annotate&line=12');
+    expect(
+      readFilesLocation(
+        new URLSearchParams(
+          filesTargetSearch({ revision: 'abc', path: 'a.txt', panel: 'LineHistory', line: 3, endLine: 7 }),
+        ),
+      ),
+    ).toEqual({ rev: 'abc', path: 'a.txt', tab: 'lines', line: 3, end: 7, commit: null });
   });
 
   it('lists the parent directories of a path', () => {

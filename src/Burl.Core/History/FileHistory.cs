@@ -1,4 +1,5 @@
 using Burl.Core.Diff;
+using Burl.Core.Files;
 
 namespace Burl.Core.History;
 
@@ -15,6 +16,12 @@ public sealed record FileRevision(CommitSummary Commit, ChangeType Change, strin
 /// <param name="Revisions">The commits of the page.</param>
 /// <param name="HasMore">More commits follow.</param>
 public sealed record FileHistoryPage(string Commit, string Path, IReadOnlyList<FileRevision> Revisions, bool HasMore);
+
+/// <summary>A range of lines of a file at a commit, checked against the file.</summary>
+/// <param name="File">The commit and the file's entry in its tree.</param>
+/// <param name="StartLine">First line, from 1.</param>
+/// <param name="EndLine">Last line, after clamping to the end of the file.</param>
+public sealed record FileLineRange(CommitFile File, int StartLine, int EndLine);
 
 /// <summary>A page of the commits that changed a range of lines, newest first, across renames and moves.</summary>
 /// <param name="Commit">Full id of the commit the history starts from.</param>
