@@ -1064,6 +1064,36 @@ export interface components {
       /** @description Line segments: those from the row above in lane order, then those to the parents. */
       lines: components['schemas']['GraphLine'][];
     };
+    /** @description One line segment of a row. Lanes are columns counted from 0 at the left. */
+    GraphLine: {
+      /** @description How the line crosses the row. */
+      kind: components['schemas']['GraphLineKind'];
+      /**
+       * Format: int32
+       * @description Lane at the top of the row; the commit's lane for GraphLineKind.FromCommit.
+       */
+      from: number;
+      /**
+       * Format: int32
+       * @description Lane at the bottom of the row; the commit's lane for GraphLineKind.IntoCommit.
+       */
+      to: number;
+    };
+    /**
+     * @description How a line of the graph crosses one row.
+     * @enum {unknown}
+     */
+    GraphLineKind: 'Through' | 'IntoCommit' | 'FromCommit';
+    /** @description The graph of one history row: the commit's lane and the lines that cross the row. */
+    GraphRow: {
+      /**
+       * Format: int32
+       * @description Lane of the commit's node.
+       */
+      lane: number;
+      /** @description Line segments: those from the row above in lane order, then those to the parents. */
+      lines: components['schemas']['GraphLine'][];
+    };
     /**
      * @description One hunk of a zero-context diff, in git's numbering: lines start at 1, and a side with count 0 is an empty range
      *     placed after line `Start` (0 means before the first line).

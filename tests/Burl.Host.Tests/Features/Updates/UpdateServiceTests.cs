@@ -79,11 +79,10 @@ public sealed class UpdateServiceTests : IAsyncDisposable
         _updater.Available = "1.1.0";
 
         await Service.StartAsync(Ct);
-        await WaitForAsync(() => Service.Status.AvailableVersion is not null);
+        var name = await _events.Names.ReadAsync(Ct).AsTask().WaitAsync(TimeSpan.FromSeconds(10), Ct);
 
-        Service.Status.ShouldBe(new UpdateStatus(Supported: true, CurrentVersion: "1.0.0", AvailableVersion: "1.1.0", UpdatePhase.Idle, DownloadProgress: null, Error: null));
-        _events.Names.TryRead(out var name).ShouldBeTrue();
         name.ShouldBe(AppNotifications.UpdateChanged);
+        Service.Status.ShouldBe(new UpdateStatus(Supported: true, CurrentVersion: "1.0.0", AvailableVersion: "1.1.0", UpdatePhase.Idle, DownloadProgress: null, Error: null));
     }
 
     [Fact]
@@ -153,6 +152,8 @@ public sealed class UpdateServiceTests : IAsyncDisposable
     [Fact]
     public async Task Restart_downloads_then_applies_after_exit_and_stops_the_application()
     {
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _lifetime.When(l => l.StopApplication()).Do(_ => stopped.TrySetResult());
         _updater.Available = "1.1.0";
         await Service.CheckAsync(Ct);
 
@@ -166,7 +167,8 @@ public sealed class UpdateServiceTests : IAsyncDisposable
         (await Service.CheckAsync(Ct)).Phase.ShouldBe(UpdatePhase.Downloading);
 
         _updater.Download.SetResult();
-        await WaitForAsync(() => Service.Status.Phase == UpdatePhase.Restarting);
+        await stopped.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        Service.Status.Phase.ShouldBe(UpdatePhase.Restarting);
         _updater.Applied.ShouldBe(1);
         _lifetime.Received(1).StopApplication();
     }
@@ -186,7 +188,7 @@ public sealed class UpdateServiceTests : IAsyncDisposable
         Service.Status.ShouldBe(new UpdateStatus(Supported: true, CurrentVersion: "1.0.0", AvailableVersion: "1.1.0", UpdatePhase.Idle, DownloadProgress: null, Error: "Updating failed: disk full"));
         _updater.Applied.ShouldBe(0);
         _lifetime.DidNotReceive().StopApplication();
-        Service.StartRestartToUpdate().ShouldBeTrue();
+        await WaitForAsync(Service.StartRestartToUpdate);
     }
 
     private static async Task WaitForAsync(Func<bool> condition)

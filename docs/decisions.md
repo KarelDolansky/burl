@@ -97,8 +97,9 @@ build machine.
 - **`tests/Burl.Benchmarks` is one tool for the whole of 4.10.** `make-large-repo` streams the synthetic repository into
   `git fast-import` (deterministic seed, about a minute at full size; the extra branches track main), `targets` times
   open-to-status, switching to a changed file (both versions and hunks), file reads, the first and the following
-  history pages with their graph and ahead/behind of the 200 branches through the same services the API uses, `micro` runs the parser and graph layout benchmarks with BenchmarkDotNet in
-  process, and `compare` checks a run against the previous one.
+  history pages with their graph and ahead/behind of the 200 branches through the same services the API uses,
+  `micro` runs the parser and graph layout benchmarks with BenchmarkDotNet in process, and `compare` checks a run
+  against the previous one.
 - **Regression rule with a noise floor.** A measurement regresses when it is more than 20 % slower than in the previous
   successful run _and_ slower by more than an absolute floor (1 ms end-to-end, 0.05 ms for parsers). Shared CI runners
   vary by more than 20 % on sub-millisecond timings; the floor keeps those from failing the workflow.
