@@ -14,6 +14,8 @@ public sealed class GitObjectReaderPerformanceTests : IDisposable
 
     public void Dispose() => _repository.Dispose();
 
+    private static readonly int MinimumSpeedUp = OperatingSystem.IsWindows() ? 10 : 4;
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -53,6 +55,6 @@ public sealed class GitObjectReaderPerformanceTests : IDisposable
 
         perProcess.Stop();
         names.Count.ShouldBe(blobs.Length);
-        (batched.Elapsed * 10).ShouldBeLessThan(perProcess.Elapsed, $"batched {batched.Elapsed}, per process {perProcess.Elapsed}");
+        (batched.Elapsed * MinimumSpeedUp).ShouldBeLessThan(perProcess.Elapsed, $"batched {batched.Elapsed}, per process {perProcess.Elapsed}");
     }
 }

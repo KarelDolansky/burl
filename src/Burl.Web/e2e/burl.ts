@@ -121,7 +121,7 @@ export const test = base.extend<BurlFixtures & { workDirectory: string }>({
   workDirectory: async ({}, use) => {
     const directory = mkdtempSync(join(tmpdir(), 'burl-e2e-'));
     await use(directory);
-    rmSync(directory, { recursive: true, force: true });
+    rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   },
   fixtureRepository: async ({ workDirectory }, use) => {
     await use(makeFixtureRepository(workDirectory));
