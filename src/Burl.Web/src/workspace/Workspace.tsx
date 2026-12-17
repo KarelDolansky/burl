@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, Outlet, useParams } from 'react-router';
 import { queryKeys } from '../api/queryKeys';
-import { listRepositories } from '../api/repositories';
 import { useRepositoryEvents } from '../app/useRepositoryEvents';
+import { listRepositories, type RepositoryInfo } from '../api/repositories';
 import { NavRail } from './NavRail';
 import { StatusStrip } from './StatusStrip';
+import { TrustNotice } from './TrustNotice';
 import { WatchNotice } from './WatchNotice';
 
 /** One repository tab: status strip, navigation rail and the active view, kept current by live updates. */
@@ -16,7 +17,8 @@ export function Workspace() {
     return null;
   }
 
-  if (!repositories.data.some((repository) => repository.id === repoId)) {
+  const repository = repositories.data.find((candidate) => candidate.id === repoId);
+  if (repository === undefined) {
     return (
       <main className="flex flex-1 flex-col items-center justify-center gap-2 bg-bg">
         <p>This repository is not open.</p>
@@ -27,14 +29,16 @@ export function Workspace() {
     );
   }
 
-  return <OpenWorkspace repoId={repoId} />;
+  return <OpenWorkspace repository={repository} />;
 }
 
-function OpenWorkspace({ repoId }: { repoId: string }) {
+function OpenWorkspace({ repository }: { repository: RepositoryInfo }) {
+  const repoId = repository.id;
   const watchFailure = useRepositoryEvents(repoId);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <StatusStrip repoId={repoId} />
+      <TrustNotice key={repoId} repoId={repoId} trust={repository.trust} />
       {watchFailure !== null && <WatchNotice failure={watchFailure} />}
       <div className="flex min-h-0 flex-1">
         <NavRail repoId={repoId} />

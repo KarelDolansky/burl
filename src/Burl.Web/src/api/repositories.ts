@@ -8,6 +8,7 @@ export type RepositoryStatus = components['schemas']['RepositoryStatus'];
 export type StatusEntry = components['schemas']['StatusEntry'];
 export type FileChange = components['schemas']['FileChange'];
 export type BranchStatus = components['schemas']['BranchStatus'];
+export type TrustInfo = components['schemas']['TrustInfo'];
 
 export async function listRepositories(): Promise<RepositoryInfo[]> {
   return unwrap('GET /api/repos', await api.GET('/api/repos'));
@@ -21,6 +22,13 @@ export async function closeRepository(repoId: string): Promise<void> {
   ensureOk(
     'DELETE /api/repos/{repoId}',
     await api.DELETE('/api/repos/{repoId}', { params: { path: { repoId } } }),
+  );
+}
+
+export async function trustRepository(repoId: string): Promise<TrustInfo> {
+  return unwrap(
+    'PUT /api/repos/{repoId}/trust',
+    await api.PUT('/api/repos/{repoId}/trust', { params: { path: { repoId } } }),
   );
 }
 
