@@ -1,0 +1,88 @@
+#compdef burl
+
+_burl_revisions() {
+  local -a burl_heads burl_tags burl_remotes
+  burl_heads=(${(f)"$(git --no-optional-locks for-each-ref --format='%(refname:short)' refs/heads 2>/dev/null)"})
+  burl_tags=(${(f)"$(git --no-optional-locks for-each-ref --format='%(refname:short)' refs/tags 2>/dev/null)"})
+  burl_remotes=(${(f)"$(git --no-optional-locks for-each-ref --format='%(refname:short)' refs/remotes 2>/dev/null)"})
+  _alternative \
+    'symbolic-refs:symbolic ref:(HEAD)' \
+    'heads:branch:compadd -a burl_heads' \
+    'tags:tag:compadd -a burl_tags' \
+    'remote-branches:remote branch:compadd -a burl_remotes'
+}
+
+_burl_commands() {
+  local -a commands
+  commands=(
+    'diff:show the Changes view of the repository in the current directory'
+    'completion:print the shell completion script'
+  )
+  _describe -t commands 'burl command' commands
+}
+
+_burl_diff() {
+  if (( ${words[(i)--]} < CURRENT )); then
+    _files
+    return
+  fi
+
+  _arguments -S \
+    '(--staged --cached)'{--staged,--cached}'[focus on staged changes (index vs HEAD)]' \
+    $burl_common_options \
+    '1: :_burl_diff_first' \
+    '*: :_files'
+}
+
+_burl_diff_first() {
+  _alternative \
+    'revisions:revision:_burl_revisions' \
+    'files:path:_files'
+}
+
+_burl() {
+  local curcontext="$curcontext" state line ret=1
+  local -a burl_common_options
+  typeset -A opt_args
+
+  burl_common_options=(
+    '--browser[open in the default browser instead of a window]'
+    '--port=[listen on a fixed port]:port number'
+    '(- *)'{-h,--help}'[show help and usage information]'
+  )
+
+  _arguments -C -S \
+    $burl_common_options \
+    '(- *)--version[show version information]' \
+    '1: :->first' \
+    '*:: :->rest' && ret=0
+
+  case $state in
+    first)
+      _alternative \
+        'commands:command:_burl_commands' \
+        'files:repository path:_files' && ret=0
+      ;;
+    rest)
+      curcontext="${curcontext%:*:*}:burl-$words[1]:"
+      case $words[1] in
+        diff)
+          _burl_diff && ret=0
+          ;;
+        completion)
+          _arguments -S \
+            $burl_common_options \
+            '1:shell:(zsh bash powershell)' && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+if [[ $zsh_eval_context[-1] == loadautofunc ]]; then
+  _burl "$@"
+else
+  compdef _burl burl
+fi

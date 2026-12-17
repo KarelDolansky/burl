@@ -203,6 +203,14 @@ build machine.
   paths. The UI turns it into the Changes view's query string (`?rev=&label=&path=&staged=1`), so a reload keeps it.
   `burl diff <rev>` lists `git diff --name-status -z -M <rev>` (untracked files are not included, as in git) and
   diffs each file from that commit to the working tree.
+- **Shell completion.** Hand-written scripts for zsh, bash and PowerShell in `src/Burl.Host/Cli/Completion/`,
+  embedded in the executable and printed by `burl completion <shell>`. Revisions come from
+  `git for-each-ref` (branches, tags, remote branches) plus `HEAD`; paths use the shell's own file completion.
+  The zsh script works from `fpath` (autoload) and when sourced after `compinit`. A unit test fails when a visible
+  command or option is missing from any script; `tests/completion/` drives each script in its real shell (zsh
+  through `zpty`, bash through the completion function, PowerShell through `TabExpansion2`) on a fixture
+  repository. PowerShell offers files for the value of `--port`, because a native completer that returns nothing
+  falls back to file completion.
 
 ## External editor
 
