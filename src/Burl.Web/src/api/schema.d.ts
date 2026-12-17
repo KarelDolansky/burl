@@ -189,6 +189,56 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/app/update': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['GetUpdateStatus'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/app/update/check': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Checks for a newer release now; a development build answers that it does not update. */
+    post: operations['CheckForUpdates'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/app/update/restart': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Downloads the available release, then closes Burl; the updater applies it and starts Burl again. */
+    post: operations['RestartToUpdate'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/settings': {
     parameters: {
       query?: never;
@@ -856,6 +906,8 @@ export interface components {
       syntaxHighlighting?: boolean;
       /** @description Flat list or directory tree in the Changes view. */
       changeListLayout?: components['schemas']['ChangeListLayout'];
+      /** @description Look for a newer release at startup and every few hours (installed builds only). */
+      checkForUpdates?: boolean;
     };
     /** @description A recently opened repository. */
     RecentRepository: {
@@ -988,6 +1040,28 @@ export interface components {
     UnsavedChangesReport: {
       /** @description Some edit in the UI is not saved. */
       hasUnsavedChanges: boolean;
+    };
+    /**
+     * @description What the update banner shows.
+     * @enum {unknown}
+     */
+    UpdatePhase: 'Idle' | 'Checking' | 'Downloading' | 'Restarting';
+    UpdateStatus: {
+      /** @description An installed build; development builds never update. */
+      supported: boolean;
+      /** @description The running version, when installed. */
+      currentVersion: null | string;
+      /** @description A newer release found by the last check. */
+      availableVersion: null | string;
+      /** @description What the updater is doing. */
+      phase: components['schemas']['UpdatePhase'];
+      /**
+       * Format: int32
+       * @description Percent downloaded while downloading.
+       */
+      downloadProgress: null | number;
+      /** @description Why the last check or download failed. */
+      error: null | string;
     };
     /** @description Why changes are not reported live; the commands raise a Linux inotify limit. */
     WatchFailureInfo: {
@@ -1235,6 +1309,64 @@ export interface operations {
         content: {
           'application/json': components['schemas']['PickedFolder'];
         };
+      };
+    };
+  };
+  GetUpdateStatus: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['UpdateStatus'];
+        };
+      };
+    };
+  };
+  CheckForUpdates: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['UpdateStatus'];
+        };
+      };
+    };
+  };
+  RestartToUpdate: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Accepted */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };

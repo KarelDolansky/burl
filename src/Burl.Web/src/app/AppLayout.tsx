@@ -6,6 +6,7 @@ import { queryKeys } from '../api/queryKeys';
 import { fetchSettings } from '../api/settings';
 import { QuitGuard } from '../edit/QuitGuard';
 import { TitleBar } from '../shell/TitleBar';
+import { UpdateBanner } from '../shell/UpdateBanner';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { applyTheme } from './theme';
 import { useLaunchRequests } from './useLaunchRequests';
@@ -42,6 +43,7 @@ export function AppLayout() {
     <div className="flex h-full flex-col">
       <TitleBar />
       <QuitGuard />
+      <UpdateBanner />
       {launchError !== null && (
         <div className="border-b border-border p-pad">
           <ErrorMessage error={launchError} />

@@ -6,14 +6,21 @@ namespace Burl.Host.Tests.Cli;
 public sealed class BurlCommandLineTests
 {
     private LaunchOptions? _launched;
+    private bool? _integrated;
 
     private int Invoke(params string[] args)
     {
-        var root = BurlCommandLine.Create(options =>
-        {
-            _launched = options;
-            return 0;
-        });
+        var root = BurlCommandLine.Create(
+            options =>
+            {
+                _launched = options;
+                return 0;
+            },
+            (integrate, _, _) =>
+            {
+                _integrated = integrate;
+                return 0;
+            });
         return root.Parse(args).Invoke(new InvocationConfiguration { Output = TextWriter.Null, Error = TextWriter.Null });
     }
 
@@ -87,6 +94,29 @@ public sealed class BurlCommandLineTests
         _launched.ShouldBeNull();
     }
 
+    [Theory]
+    [InlineData("--integrate", true)]
+    [InlineData("--unintegrate", false)]
+    public void Desktop_integration_runs_instead_of_a_launch(string option, bool integrate)
+    {
+        Invoke(option).ShouldBe(0);
+
+        _integrated.ShouldBe(integrate);
+        _launched.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("--integrate", "--unintegrate")]
+    [InlineData("--integrate", "--browser")]
+    [InlineData("--unintegrate", ".")]
+    public void Desktop_integration_is_used_alone(string first, string second)
+    {
+        Invoke(first, second).ShouldBe(1);
+
+        _integrated.ShouldBeNull();
+        _launched.ShouldBeNull();
+    }
+
     [Fact]
     public void Smoke_test_option_is_hidden_from_help()
     {
@@ -100,6 +130,7 @@ public sealed class BurlCommandLineTests
         help.ShouldContain("--port");
         help.ShouldNotContain("--smoke-test");
         help.ShouldNotContain("--applicationName");
+        help.ShouldNotContain("--integrate");
     }
 
     [Theory]

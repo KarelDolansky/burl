@@ -394,7 +394,8 @@
           "Scalar.AspNetCore": "[3.5.2, )",
           "Serilog.AspNetCore": "[11.0.1, )",
           "Serilog.Sinks.File": "[8.0.0, )",
-          "System.CommandLine": "[3.0.1, )"
+          "System.CommandLine": "[3.0.1, )",
+          "Velopack": "[1.2.161, )"
         }
       },
       "burl.core": {
@@ -499,6 +500,12 @@
           "System.IO.Pipelines": "11.0.1",
           "System.Text.Encodings.Web": "11.0.1"
         }
+      },
+      "Velopack": {
+        "type": "CentralTransitive",
+        "requested": "[1.2.161, )",
+        "resolved": "1.2.161",
+        "contentHash": "OpHNacIumnkhaaX3ZlQ/TCR4YPOJvud2/PAOoWb6o+mIrLwIVA275I5wAgt4q/1O2VrJeDwR1qFQyqzG4lUArg=="
       }
     }
   }

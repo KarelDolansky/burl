@@ -7,6 +7,7 @@ using Burl.Host.Features.Editor;
 using Burl.Host.Features.Events;
 using Burl.Host.Features.Repositories;
 using Burl.Host.Features.Settings;
+using Burl.Host.Features.Updates;
 using Burl.Host.Frontend;
 using Burl.Host.Instance;
 using Burl.Host.Security;
@@ -75,6 +76,14 @@ internal static partial class BurlApplication
         builder.Services.AddSingleton<IValidateOptions<FrontendOptions>, FrontendOptionsValidator>();
         builder.Services.AddSingleton<FrontendReadySignal>();
 
+        builder.Services.AddOptions<UpdateOptions>()
+            .BindConfiguration(UpdateOptions.SectionName)
+            .ValidateOnStart();
+        builder.Services.AddSingleton<IValidateOptions<UpdateOptions>, UpdateOptionsValidator>();
+        builder.Services.AddSingleton<IAppUpdater, VelopackUpdater>();
+        builder.Services.AddSingleton<UpdateService>();
+        builder.Services.AddHostedService(provider => provider.GetRequiredService<UpdateService>());
+
         builder.Services.AddSingleton<SessionToken>();
         builder.Services.AddSingleton<ILocalEndpoint, KestrelLocalEndpoint>();
         builder.Services.AddSingleton<SessionCookie>();
@@ -126,6 +135,7 @@ internal static partial class BurlApplication
 
         app.MapSessionEndpoints();
         app.MapAppEndpoints();
+        app.MapUpdateEndpoints();
         app.MapSettingsEndpoints();
         app.MapRepositoryEndpoints();
         app.MapEventsEndpoints();

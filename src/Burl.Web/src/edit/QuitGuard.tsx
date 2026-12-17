@@ -1,12 +1,9 @@
-import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { closeWindow, reportUnsavedChanges, subscribeAppEvent } from '../api/appInfo';
-import { queryKeys } from '../api/queryKeys';
-import { listRepositories } from '../api/repositories';
-import { repositoryName } from '../app/paths';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { UnsavedChangesDialog } from './UnsavedChangesDialog';
 import { useEditBuffers } from './useEditBuffers';
+import { useUnsavedFiles } from './useUnsavedFiles';
 
 /**
  * Asks about unsaved edits before Burl closes (4.9 Unsaved changes on exit). The window reports them to the host,
@@ -15,7 +12,7 @@ import { useEditBuffers } from './useEditBuffers';
 export function QuitGuard() {
   const buffers = useEditBuffers();
   const unsaved = useSyncExternalStore(buffers.subscribe, () => buffers.hasUnsavedChanges());
-  const repositories = useQuery({ queryKey: queryKeys.repositories, queryFn: listRepositories });
+  const unsavedFiles = useUnsavedFiles();
   const [asking, setAsking] = useState(false);
   const [failure, setFailure] = useState<Error | null>(null);
 
@@ -59,17 +56,6 @@ export function QuitGuard() {
     });
   };
 
-  const names = new Map(
-    (repositories.data ?? []).map((repository) => [
-      repository.id,
-      repositoryName(repository.workingTree ?? repository.gitDirectory),
-    ]),
-  );
-  const files = buffers.dirtyFiles().map((file) => ({
-    ...file,
-    label: `${names.get(file.repoId) ?? file.repoId}: ${file.path}`,
-  }));
-
   return (
     <>
       {failure !== null && (
@@ -79,7 +65,7 @@ export function QuitGuard() {
       )}
       {asking && (
         <UnsavedChangesDialog
-          files={files}
+          files={unsavedFiles()}
           action="Quit Burl"
           onProceed={close}
           onCancel={() => {

@@ -312,6 +312,27 @@ build machine.
 - **Line.** The new-side line of the current change in the diff viewer, else of the first change. The toolbar button
   and F4 open the file; they are shown when the file exists in the working tree.
 
+## Installation and integration
+
+- **Velopack** (`Velopack` package and the `vpk` tool, same version, pinned in `Directory.Packages.props` and
+  `dotnet-tools.json`). `VelopackApp.Build()…Run()` is the first statement of `Main`, so install, update and
+  uninstall runs end before any window or server starts.
+- **Windows hooks** (after install, before uninstall) work only under the current user's registry: the directory of
+  `burl.exe` is added to or removed from the user `PATH` (its value kind is kept, so `%VARIABLES%` stay unexpanded,
+  and running programs are told with `WM_SETTINGCHANGE`), and "Open in Burl" is registered for folders and folder
+  backgrounds (`HKCU\Software\Classes\Directory\shell` and `Directory\Background\shell`).
+- **Linux** (`burl --integrate` / `--unintegrate`, for the AppImage only; hidden from help and completion, documented
+  in the README): a `~/.local/bin/burl` link to the AppImage (an existing file that is not a link is never
+  replaced), the icon under `hicolor`, a menu entry that also offers Burl for folders (`MimeType=inode/directory`),
+  a Nautilus script "Open in Burl" (Nautilus lists scripts in its Scripts submenu) and a Dolphin service menu. All of
+  them point at the AppImage path, which Velopack updates in place.
+- **Updates** come from the GitHub releases of the public repository (`Burl:Updates:RepositoryUrl`, no token). An
+  installed build checks in the background at startup and every `Burl:Updates:CheckInterval` (6 hours) unless the
+  `checkForUpdates` preference is off; a development build never checks. A found release is only offered (banner
+  "Version X is available"): it is downloaded when the user chooses "Restart to update", after the unsaved-changes
+  dialog, and the Velopack updater applies it once Burl has exited and starts Burl again. The status is
+  `GET /api/app/update`, and every change is announced as the `update-changed` app event.
+
 ## End-to-end tests
 
 Playwright drives the release build in browser mode. The hidden `--print-start-url` option serves without opening

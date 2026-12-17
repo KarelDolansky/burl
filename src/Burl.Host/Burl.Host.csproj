@@ -5,6 +5,8 @@
     <AssemblyName>burl</AssemblyName>
     <RootNamespace>Burl.Host</RootNamespace>
     <ApplicationIcon>Assets/burl.ico</ApplicationIcon>
+    <!-- Source-generated P/Invoke (LibraryImport) for the Windows environment-change broadcast. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Product>Burl</Product>
     <MinVerTagPrefix>v</MinVerTagPrefix>
     <RuntimeIdentifiers>win-x64;linux-x64</RuntimeIdentifiers>
@@ -43,6 +45,7 @@
     <PackageReference Include="Serilog.AspNetCore" />
     <PackageReference Include="Serilog.Sinks.File" />
     <PackageReference Include="System.CommandLine" />
+    <PackageReference Include="Velopack" />
   </ItemGroup>
 
   <!-- The built frontend (pnpm build) is embedded and served from memory. -->

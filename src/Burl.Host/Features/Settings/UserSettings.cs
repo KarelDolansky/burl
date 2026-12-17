@@ -76,6 +76,9 @@ public sealed record Preferences
 
     /// <summary>Flat list or directory tree in the Changes view.</summary>
     public ChangeListLayout ChangeListLayout { get; init; } = ChangeListLayout.Flat;
+
+    /// <summary>Look for a newer release at startup and every few hours (installed builds only).</summary>
+    public bool CheckForUpdates { get; init; } = true;
 }
 
 /// <summary>The settings file. Properties missing from an older file keep their defaults.</summary>
