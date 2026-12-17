@@ -303,8 +303,8 @@ public sealed class LaunchRequestResolverTests : IAsyncLifetime
     public async Task Blame_takes_a_file_whose_name_ends_in_a_line_number_as_the_file()
     {
         var blob = _repository.Git("hash-object", "-w", "README.md");
-        _repository.Git("update-index", "--add", "--cacheinfo", $"100644,{blob},notes:2");
-        _repository.Git("commit", "--quiet", "--message", "Add notes");
+        _repository.Git("-c", "core.protectNTFS=false", "update-index", "--add", "--cacheinfo", $"100644,{blob},notes:2");
+        _repository.Git("-c", "core.protectNTFS=false", "commit", "--quiet", "--message", "Add notes");
 
         var files = await ResolveFilesAsync(WorkingTree, Blame("notes:2"));
 
