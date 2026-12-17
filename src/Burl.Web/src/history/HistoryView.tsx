@@ -1,0 +1,129 @@
+import { useQuery } from '@tanstack/react-query';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { useParams, useSearchParams } from 'react-router';
+import { fetchRefs, type CommitSummary } from '../api/history';
+import { queryKeys } from '../api/queryKeys';
+import { fetchSummary } from '../api/repositories';
+import { ErrorMessage } from '../ui/ErrorMessage';
+import { PaneHeader } from '../ui/PaneHeader';
+import { SplitPane } from '../ui/SplitPane';
+import { CommitDetail } from './CommitDetail';
+import { CommitGraphNotice } from './CommitGraphNotice';
+import { CommitList, type CommitListHandle } from './CommitList';
+import { laneCount, maxDrawnLanes } from './graphGeometry';
+import { logQuery, readFilters } from './historyUrl';
+import { refLabelsByCommit } from './refLabels';
+import { useHistory } from './useHistory';
+
+/**
+ * History view (section 5, the Log layout): the commit list with its graph and the detail of the selected commit
+ * (`?commit=`, kept in the URL). The filters come from the URL (`?ref=`, `?path=`, `?author=`, `?since=`,
+ * `?until=`, `?text=`); without a ref the list shows all branches, remote branches and tags.
+ */
+export function HistoryView() {
+  const { repoId = '' } = useParams();
+  const [search, setSearch] = useSearchParams();
+  const filters = useMemo(() => readFilters(search), [search]);
+  const query = useMemo(() => logQuery(filters), [filters]);
+  const history = useHistory(repoId, query);
+  const refs = useQuery({ queryKey: queryKeys.refs(repoId), queryFn: () => fetchRefs(repoId) });
+  const summary = useQuery({ queryKey: queryKeys.summary(repoId), queryFn: () => fetchSummary(repoId) });
+  const [hintDismissed, setHintDismissed] = useState(false);
+  const list = useRef<CommitListHandle>(null);
+  const selectedId = search.get('commit');
+
+  const detachedHead = summary.data?.branch.isDetached === true ? summary.data.branch.commit : null;
+  const labels = useMemo(() => refLabelsByCommit(refs.data ?? [], detachedHead), [refs.data, detachedHead]);
+  const children = useMemo(() => {
+    const byParent = new Map<string, string[]>();
+    for (const commit of history.commits) {
+      for (const parent of commit.parents) {
+        byParent.set(parent, [...(byParent.get(parent) ?? []), commit.id]);
+      }
+    }
+    return byParent;
+  }, [history.commits]);
+  const lanes = useMemo(
+    () => Math.min(maxDrawnLanes, history.graph === null ? 0 : laneCount(history.graph)),
+    [history.graph],
+  );
+  // Ages are relative to when the commits were loaded, so the rows stay the same while the list is open.
+  const now = useMemo(() => new Date(history.updatedAt), [history.updatedAt]);
+  const { loadMore } = history;
+  const onLoadMore = useCallback(() => {
+    void loadMore();
+  }, [loadMore]);
+
+  const selectCommit = (id: string) => {
+    setSearch(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.set('commit', id);
+        return next;
+      },
+      { replace: true, flushSync: true },
+    );
+  };
+
+  const count = `${String(history.commits.length)}${history.hasMore ? '+' : ''}`;
+  return (
+    <SplitPane
+      storageKey="burl.history.detailWidth"
+      defaultWidth={380}
+      fixed="right"
+      left={
+        <>
+          <PaneHeader title="History" detail={history.loaded ? count : undefined} />
+          {history.suggestCommitGraph && !hintDismissed && (
+            <CommitGraphNotice
+              onDismiss={() => {
+                setHintDismissed(true);
+              }}
+            />
+          )}
+          {history.error !== null && (
+            <div className="p-pad">
+              <ErrorMessage error={history.error} />
+            </div>
+          )}
+          {history.loaded && history.commits.length === 0 && (
+            <p className="p-pad text-muted">No commits match.</p>
+          )}
+          {history.commits.length > 0 && (
+            <CommitList
+              ref={list}
+              commits={history.commits}
+              graph={history.graph}
+              lanes={lanes}
+              labels={labels}
+              selectedId={selectedId}
+              hasMore={history.hasMore}
+              loadingMore={history.loadingMore}
+              onLoadMore={onLoadMore}
+              onSelect={(commit: CommitSummary) => {
+                selectCommit(commit.id);
+              }}
+              now={now}
+            />
+          )}
+        </>
+      }
+      right={
+        selectedId === null ? (
+          <div className="flex flex-1 items-center justify-center bg-bg text-muted">
+            Select a commit to see its details.
+          </div>
+        ) : (
+          <CommitDetail
+            key={selectedId}
+            repoId={repoId}
+            commitId={selectedId}
+            labels={labels.get(selectedId) ?? []}
+            childIds={children.get(selectedId) ?? []}
+            onSelectCommit={selectCommit}
+          />
+        )
+      }
+    />
+  );
+}

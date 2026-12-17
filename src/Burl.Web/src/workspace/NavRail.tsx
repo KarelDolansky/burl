@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { NavLink, useNavigate } from 'react-router';
-import { ChangesIcon } from '../ui/icons';
+import { ChangesIcon, HistoryIcon } from '../ui/icons';
 
 interface View {
   path: string;
@@ -8,7 +8,10 @@ interface View {
   icon: React.ReactNode;
 }
 
-const views: View[] = [{ path: 'changes', label: 'Changes', icon: <ChangesIcon /> }];
+const views: View[] = [
+  { path: 'changes', label: 'Changes', icon: <ChangesIcon /> },
+  { path: 'history', label: 'History', icon: <HistoryIcon /> },
+];
 
 /** Icon rail of the repository views; `Ctrl+1` … switch between them. */
 export function NavRail({ repoId }: { repoId: string }) {

@@ -24,7 +24,8 @@ export interface DiffSpec {
 /**
  * The comparison of the Changes view for one item (section 5): staged = HEAD → index, unstaged = index → working
  * tree, untracked = nothing → working tree, conflict = HEAD → working tree (the file with its conflict markers),
- * revision (`burl diff <rev>`) = that revision → working tree.
+ * revision (`burl diff <rev>`) = that revision → working tree, commit = its first parent → the commit (a root
+ * commit adds its files).
  */
 export function diffSpec(item: ChangeItem, hasCommits: boolean): DiffSpec {
   const oldPath = item.originalPath ?? item.path;
@@ -65,6 +66,26 @@ export function diffSpec(item: ChangeItem, hasCommits: boolean): DiffSpec {
         hunks: 'git',
         from: base.rev,
         to: 'worktree',
+      };
+    }
+    case 'commit': {
+      const commit = item.commit;
+      if (commit === undefined) {
+        throw new Error(`The change ${item.key} has no commit.`);
+      }
+      const changed = { rev: commit.id, path: item.path, label: commit.id.slice(0, 7) };
+      if (commit.parent === null) {
+        return { old: null, new: changed, hunks: 'added', from: commit.id, to: commit.id };
+      }
+      return {
+        old:
+          item.type === 'Added'
+            ? null
+            : { rev: commit.parent, path: oldPath, label: commit.parent.slice(0, 7) },
+        new: item.type === 'Deleted' ? null : changed,
+        hunks: 'git',
+        from: commit.parent,
+        to: commit.id,
       };
     }
     case 'conflicts':

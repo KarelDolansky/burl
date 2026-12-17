@@ -1,0 +1,35 @@
+import { useInfiniteQuery } from '@tanstack/react-query';
+import { useMemo } from 'react';
+import { fetchLog, type CommitSummary, type LogQuery } from '../api/history';
+import { queryKeys } from '../api/queryKeys';
+import type { GraphRow } from './graphGeometry';
+
+/** The pages of history loaded so far, joined: commits, their graph rows (null without a graph) and paging state. */
+export function useHistory(repoId: string, query: LogQuery) {
+  const pages = useInfiniteQuery({
+    queryKey: queryKeys.log(repoId, query),
+    queryFn: ({ pageParam }) => fetchLog(repoId, { ...query, skip: pageParam }),
+    initialPageParam: 0,
+    getNextPageParam: (last, all) =>
+      last.hasMore ? all.reduce((count, page) => count + page.commits.length, 0) : undefined,
+  });
+  const loaded = pages.data?.pages;
+  const commits = useMemo<CommitSummary[]>(() => loaded?.flatMap((page) => page.commits) ?? [], [loaded]);
+  const graph = useMemo<GraphRow[] | null>(() => {
+    if (loaded === undefined || loaded.some((page) => page.graph === null || page.graph === undefined)) {
+      return null;
+    }
+    return loaded.flatMap((page) => page.graph ?? []);
+  }, [loaded]);
+  return {
+    commits,
+    graph,
+    suggestCommitGraph: loaded?.[0]?.suggestCommitGraph ?? false,
+    loaded: loaded !== undefined,
+    error: pages.error,
+    hasMore: pages.hasNextPage,
+    loadingMore: pages.isFetchingNextPage,
+    loadMore: pages.fetchNextPage,
+    updatedAt: pages.dataUpdatedAt,
+  };
+}

@@ -1,0 +1,66 @@
+import { execFileSync } from 'node:child_process';
+import { expect, test } from './burl';
+
+/** The column of each commit's node in `git log --graph`, which draws one lane every two characters. */
+function gitGraphLanes(repository: string): Map<string, number> {
+  const output = execFileSync(
+    'git',
+    ['log', '--graph', '--topo-order', '--format=%x00%H', '--branches', '--remotes', '--tags', 'HEAD'],
+    { cwd: repository, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', LC_ALL: 'C' } },
+  );
+  const lanes = new Map<string, number>();
+  for (const line of output.split('\n')) {
+    const [graph, id] = line.split('\0');
+    if (graph !== undefined && id !== undefined) {
+      lanes.set(id, graph.indexOf('*') / 2);
+    }
+  }
+  return lanes;
+}
+
+test('draws the history of all refs as git log --graph does', async ({ openBurl, fixtureRepository }) => {
+  const page = await openBurl([fixtureRepository]);
+  await page.getByRole('link', { name: 'History' }).click();
+
+  const list = page.getByRole('listbox', { name: 'Commits' });
+  const expected = gitGraphLanes(fixtureRepository);
+  await expect(list.getByRole('option')).toHaveCount(expected.size);
+  const drawn = new Map<string, number>();
+  for (const row of await list.getByRole('option').all()) {
+    const id = (await row.getAttribute('id'))?.replace('commit-', '') ?? '';
+    drawn.set(id, Number(await row.locator('svg').getAttribute('data-lane')));
+  }
+
+  expect(drawn).toEqual(expected);
+  await expect(list.getByRole('option').first()).toContainText('topic/unmerged');
+});
+
+test('shows a commit with its files and moves to its parents', async ({ openBurl, fixtureRepository }) => {
+  const page = await openBurl([fixtureRepository]);
+  await expect(page.getByRole('listbox', { name: 'Changed files' })).toBeVisible();
+  await page.keyboard.press('Control+2');
+
+  const list = page.getByRole('listbox', { name: 'Commits' });
+  await list.getByRole('option', { name: /Merge branch 'feature\/retry-backoff'/ }).click();
+
+  const detail = page.getByRole('region', { name: 'Commit detail' });
+  await expect(detail.getByRole('heading')).toHaveText("Merge branch 'feature/retry-backoff'");
+  await expect(detail.getByText('v1.0.0')).toBeVisible();
+  const files = detail.getByRole('listbox', { name: 'Files of the commit' });
+  await expect(files.getByRole('option')).toHaveCount(2);
+  await expect(files.getByRole('option', { name: /helpers\.ts/ })).toContainText('src/util.ts');
+
+  await detail
+    .getByRole('button', { name: /^[0-9a-f]{7}$/ })
+    .nth(1)
+    .click();
+
+  await expect(detail.getByRole('heading')).toHaveText('Rename util to helpers');
+  await expect(list.getByRole('option', { selected: true })).toContainText('Rename util to helpers');
+  await list.press('ArrowDown');
+  await expect(detail.getByRole('heading')).toHaveText('Back off exponentially');
+  await page.reload();
+  await expect(page.getByRole('region', { name: 'Commit detail' }).getByRole('heading')).toHaveText(
+    'Back off exponentially',
+  );
+});

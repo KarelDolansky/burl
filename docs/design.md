@@ -87,7 +87,7 @@ Lane colours repeat by lane index modulo 8. Tab groups use the same eight colour
 | `--lane-1` | `#c98212` | `#e3a33f` | Lane 1, tags                     |
 | `--lane-2` | `#3a9443` | `#5cb46a` | Lane 2, remote refs, plus counts |
 | `--lane-3` | `#9f50c0` | `#c27ad6` | Lane 3                           |
-| `--lane-4` | `#cc3f48` | `#e2686f` | Lane 4                           |
+| `--lane-4` | `#cc3f48` | `#e2686f` | Lane 4, minus counts             |
 | `--lane-5` | `#1d8f9c` | `#4fb8c4` | Lane 5                           |
 | `--lane-6` | `#96713a` | `#c7a26b` | Lane 6                           |
 | `--lane-7` | `#6b7380` | `#98a1ae` | Lane 7                           |
@@ -128,7 +128,7 @@ and the surface tokens; the diff editor uses the diff tokens. Every syntax colou
 - **Status strip** (`--panel`, `--fs-small`): branch in weight 600, ahead/behind and operation as pills
   (`--panel-2`, 1 px border, fully rounded).
 - **List rows** (`--row-h`): icon, name, muted directory, right-aligned monospace counts (`+` in `--lane-2`,
-  `−` in `--del-strong`); selection `--select`, hover `--hover`. Group labels are small upper case `--muted`.
+  `−` in `--lane-4`); selection `--select`, hover `--hover`. Group labels are small upper case `--muted`.
 - **Change badges** (18 px square, monospace 11 px bold, 1 px outline): `M` in the modified pair, `A` added, `D`
   deleted, `R` and `U` neutral (`--panel-2`, `--muted`, `--border`).
 - **Ref labels** (18 px, 11 px weight 600, 1 px border in the text colour): HEAD filled with `--accent`; local
@@ -141,6 +141,13 @@ and the surface tokens; the diff editor uses the diff tokens. Every syntax colou
   ring) at the left edge of the gutter, the toolbar shows an "Editable" pill and a Save button, and an unsaved
   file has a `--accent` dot before its path, its list row and its repository tab.
 - **Commit graph**: 2 px lines, 8 px nodes with a 2 px `--panel` outline, merge nodes hollow; colours from the lanes.
+  Lanes are 14 px apart; a line that changes lanes bends within its row and takes the colour of the lane it
+  continues in.
+- **Commit rows** (`--row-h`): graph, ref labels and the subject, then author (`--muted`), relative date (`--muted`,
+  absolute in the tooltip) and the short id in monospace `--fs-small`.
+- **Commit detail**: subject in weight 600, ref labels, the body in monospace, then a label/value grid (`--muted`
+  labels) of author, committer when different, id, parents and children as `--accent` links and the signature
+  (`--lane-2` when good, `--lane-4` otherwise); the changed files below a pane header.
 - **Notice bar** (full width under the title bar or the toolbar, `--fs-small`, bottom border): a sentence, then
   small buttons (`--bg`, 1 px `--border`). The update offer uses `--panel-2`; a file changed on disk `--mod-bg`; a
   deleted file or a failed update `--del-bg`.

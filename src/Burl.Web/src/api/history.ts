@@ -8,6 +8,7 @@ export type CommitSummary = components['schemas']['CommitSummary'];
 export type LogPage = components['schemas']['LogPage'];
 export type CommitDetail = components['schemas']['CommitDetail'];
 export type CommitFileChange = components['schemas']['CommitFileChange'];
+export type CommitSignature = components['schemas']['CommitSignature'];
 export type Authors = components['schemas']['Authors'];
 export type UpstreamTracking = components['schemas']['UpstreamTracking'];
 

@@ -29,6 +29,17 @@ export function ChangesIcon() {
   );
 }
 
+export function HistoryIcon() {
+  return (
+    <Icon>
+      <circle cx="5" cy="3.5" r="1.5" />
+      <circle cx="5" cy="12.5" r="1.5" />
+      <circle cx="11" cy="6.5" r="1.5" />
+      <path d="M5 5v6M11 8c0 2-6 1.5-6 3" />
+    </Icon>
+  );
+}
+
 export function PlusIcon() {
   return (
     <Icon>

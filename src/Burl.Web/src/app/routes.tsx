@@ -1,5 +1,6 @@
 import { Navigate, type RouteObject } from 'react-router';
 import { ChangesView } from '../changes/ChangesView';
+import { HistoryView } from '../history/HistoryView';
 import { StartPage } from '../shell/StartPage';
 import { Workspace } from '../workspace/Workspace';
 import { AppLayout } from './AppLayout';
@@ -16,6 +17,7 @@ export const routes: RouteObject[] = [
         children: [
           { index: true, element: <Navigate to="changes" replace /> },
           { path: 'changes', element: <ChangesView /> },
+          { path: 'history', element: <HistoryView /> },
         ],
       },
       { path: '*', element: <Navigate to="/" replace /> },
