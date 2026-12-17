@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
 import { useLocation, useMatch } from 'react-router';
 import { saveTabs, type TabEntry, type TabGroupEntry } from '../api/appState';
 import { queryKeys } from '../api/queryKeys';
@@ -11,7 +11,8 @@ import { useStartupSettled, useTabLayout, useTabSession, useTabViews } from './u
 const saveDelayMs = 300;
 
 /**
- * Remembers the view of the active repository tab and saves the open tabs, in order and with their views and groups, for the
+ * Remembers the view of the active repository tab when React commits it, so a tab closed or left right after a
+ * navigation keeps the view it shows, and saves the open tabs, in order and with their views and groups, for the
  * next start. Saving begins once the start of the window has settled, so the last session stays until then. A
  * failed save is tried again with the next change.
  */
@@ -35,7 +36,7 @@ export function useTabPersistence(): void {
     }) => saveTabs(tabs, activeRepoId, groups),
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (active !== null) {
       const view = tabViewOf(active, location.pathname, location.search);
       if (view !== null) {
