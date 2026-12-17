@@ -139,6 +139,10 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
         {
             await Task.WhenAll([.. io(process, stop.Token).Select(Supervise), Supervise(() => stderr)]);
             await process.WaitForExitAsync(stop.Token);
+
+            // A stop can end the reads without an exception (a killed git closes its pipes, which reads as the end of
+            // the output) and leave git already exited, with the exit code of a killed process.
+            stop.Token.ThrowIfCancellationRequested();
         }
         catch (Exception) when (stop.IsCancellationRequested)
         {
