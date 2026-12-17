@@ -8,15 +8,21 @@ function readWidth(storageKey: string, fallback: number): number {
   return Number.isFinite(stored) && stored >= minWidth ? stored : fallback;
 }
 
-/** Two panes side by side; the divider is dragged (or moved with arrow keys) and the width is remembered. */
+/**
+ * Two panes side by side; the divider is dragged (or moved with arrow keys) and the width of the `fixed` pane is
+ * remembered, while the other pane takes the rest.
+ */
 export function SplitPane({
   storageKey,
   defaultWidth,
+  fixed = 'left',
   left,
   right,
 }: {
   storageKey: string;
   defaultWidth: number;
+  /** The pane whose width is set by the divider. */
+  fixed?: 'left' | 'right';
   left: ReactNode;
   right: ReactNode;
 }) {
@@ -36,9 +42,11 @@ export function SplitPane({
   const startDrag = (event: PointerEvent<HTMLDivElement>) => {
     const divider = event.currentTarget;
     divider.setPointerCapture(event.pointerId);
-    const left = container.current?.getBoundingClientRect().left ?? 0;
+    const bounds = container.current?.getBoundingClientRect();
     const move = (moveEvent: globalThis.PointerEvent) => {
-      commit(moveEvent.clientX - left);
+      commit(
+        fixed === 'left' ? moveEvent.clientX - (bounds?.left ?? 0) : (bounds?.right ?? 0) - moveEvent.clientX,
+      );
     };
     const stop = () => {
       divider.removeEventListener('pointermove', move);
@@ -51,13 +59,17 @@ export function SplitPane({
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       event.preventDefault();
-      commit(width + (event.key === 'ArrowLeft' ? -keyboardStep : keyboardStep));
+      const step = (event.key === 'ArrowLeft' ? -keyboardStep : keyboardStep) * (fixed === 'left' ? 1 : -1);
+      commit(width + step);
     }
   };
 
   return (
     <div ref={container} className="flex min-h-0 min-w-0 flex-1">
-      <div className="flex min-h-0 shrink-0 flex-col" style={{ width }}>
+      <div
+        className={`flex min-h-0 flex-col ${fixed === 'left' ? 'shrink-0' : 'min-w-0 flex-1'}`}
+        style={fixed === 'left' ? { width } : undefined}
+      >
         {left}
       </div>
       <div
@@ -70,7 +82,12 @@ export function SplitPane({
         onPointerDown={startDrag}
         onKeyDown={onKeyDown}
       />
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">{right}</div>
+      <div
+        className={`flex min-h-0 flex-col ${fixed === 'right' ? 'shrink-0' : 'min-w-0 flex-1'}`}
+        style={fixed === 'right' ? { width } : undefined}
+      >
+        {right}
+      </div>
     </div>
   );
 }

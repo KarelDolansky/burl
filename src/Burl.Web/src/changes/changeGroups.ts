@@ -1,7 +1,7 @@
 import type { ChangedFile, FileChange, StatusEntry } from '../api/repositories';
 import { withinPaths } from './scope';
 
-export type ChangeGroupId = 'conflicts' | 'staged' | 'unstaged' | 'untracked' | 'revision';
+export type ChangeGroupId = 'conflicts' | 'staged' | 'unstaged' | 'untracked' | 'revision' | 'commit';
 
 /** What the badge shows: a change of a tracked path, a conflict, or an untracked path. */
 export type ChangeType = Exclude<FileChange, 'Unmodified' | 'Unmerged'> | 'Conflict' | 'Untracked';
@@ -20,6 +20,8 @@ export interface ChangeItem {
   parent?: string;
   /** The revision the working tree is compared with (group `revision`). */
   revision?: { rev: string; label: string };
+  /** The commit that made the change and its first parent, null for a root commit (group `commit`). */
+  commit?: { id: string; parent: string | null };
 }
 
 export interface ChangeGroup {
@@ -34,6 +36,7 @@ const labels: Record<ChangeGroupId, string> = {
   unstaged: 'Unstaged',
   untracked: 'Untracked',
   revision: 'Changes',
+  commit: 'Files',
 };
 
 const order: ChangeGroupId[] = ['conflicts', 'staged', 'unstaged', 'untracked'];
@@ -70,6 +73,7 @@ export function groupChanges(entries: readonly StatusEntry[]): ChangeGroup[] {
     unstaged: [],
     untracked: [],
     revision: [],
+    commit: [],
   };
 
   for (const entry of entries) {

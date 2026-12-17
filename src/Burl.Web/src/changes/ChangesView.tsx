@@ -8,9 +8,11 @@ import type { Direction } from '../diff/navigation';
 import { useDirtyPaths } from '../edit/useEditBuffers';
 import { ContextMenu } from '../ui/ContextMenu';
 import { ErrorMessage } from '../ui/ErrorMessage';
+import { PaneHeader } from '../ui/PaneHeader';
 import { SplitPane } from '../ui/SplitPane';
 import { ChangeDiff } from './ChangeDiff';
 import { ChangeList, type ChangeListHandle } from './ChangeList';
+import { LayoutToggle } from './LayoutToggle';
 import { expandUntracked, groupChanges, limitToPaths, revisionGroup, type ChangeItem } from './changeGroups';
 import { flatRows, treeRows, visibleItems } from './changeRows';
 import { RevisionPicker } from './RevisionPicker';
@@ -29,25 +31,6 @@ function compareAvailability(item: ChangeItem, hasCommits: boolean): { disabled:
     return { disabled: true, title: 'Untracked files are not in any revision.' };
   }
   return hasCommits ? { disabled: false } : { disabled: true, title: 'The repository has no commits yet.' };
-}
-
-function PaneHeader({
-  title,
-  detail,
-  children,
-}: {
-  title: string;
-  detail?: string | undefined;
-  children?: React.ReactNode;
-}) {
-  return (
-    <div className="flex h-pane-head shrink-0 items-center gap-2 border-b border-border bg-panel-2 px-pad text-small">
-      <span className="font-semibold">{title}</span>
-      {detail !== undefined && <span className="truncate text-muted">{detail}</span>}
-      <span className="flex-1" />
-      {children}
-    </div>
-  );
 }
 
 /** States what the list is limited to (set by `burl diff`), with a way back to all changes. */
@@ -82,7 +65,7 @@ export function ChangesView() {
   const [search, setSearch] = useSearchParams();
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
-  const { preferences, update } = usePreferences();
+  const { preferences } = usePreferences();
   const tree = preferences?.changeListLayout === 'Tree';
   const [entry, setEntry] = useState<{ key: string; at: 'first' | 'last' } | null>(null);
   const [menu, setMenu] = useState<{ item: ChangeItem; x: number; y: number } | null>(null);
@@ -195,19 +178,7 @@ export function ChangesView() {
       left={
         <>
           <PaneHeader title="Changes" detail={listQuery.data === undefined ? undefined : String(count)}>
-            {preferences !== undefined && (
-              <button
-                type="button"
-                aria-pressed={tree}
-                title={tree ? 'Show as a flat list' : 'Group by directory'}
-                className={`h-5 rounded-ui border px-1.5 ${tree ? 'border-accent bg-select text-text' : 'border-border text-muted hover:bg-hover'}`}
-                onClick={() => {
-                  update({ changeListLayout: tree ? 'Flat' : 'Tree' });
-                }}
-              >
-                Tree
-              </button>
-            )}
+            <LayoutToggle />
           </PaneHeader>
           {isScoped(scope) && <ScopeBar repoId={repoId} scope={scope} />}
           {listQuery.error !== null && (

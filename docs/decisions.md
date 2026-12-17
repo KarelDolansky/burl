@@ -296,6 +296,11 @@ build machine.
   `--name-status` / `--numstat` against the first parent (`-m --first-parent`; a root commit against the empty tree).
 - **Upstream state** comes from `for-each-ref` (`%(upstream:short)`, `%(upstream:track,nobracket)`) in the same call
   that lists the refs.
+- **History view state is in the URL.** The filters (`ref`, `path`, `author`, `since`, `until`, `text` with `regex`
+  and `case`) and the selected commit are query parameters of `/repo/{id}/history`, so `burl log` and a restored tab
+  open the same list. Without a `ref` the view lists all refs. Dates are whole local days. Pages load as the list
+  scrolls (`useInfiniteQuery`, `skip` = commits loaded so far) and the graph column is as wide as the widest lane of
+  the loaded rows, up to 24 lanes. Children of a commit are the loaded commits that name it as a parent.
 - **Commit-graph hint.** When the first page takes longer than `Burl:History:SlowFirstPage` (1 s) and the
   repository has no `objects/info/commit-graph(s)`, the page says so and the UI shows the command that writes one;
   Burl never writes it.

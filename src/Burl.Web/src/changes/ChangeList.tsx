@@ -10,6 +10,12 @@ export interface ChangeListHandle {
 
 const rowHeight = 22;
 const indent = 12;
+const noPaths: ReadonlySet<string> = new Set();
+
+export interface LineCounts {
+  additions: number;
+  deletions: number;
+}
 
 /**
  * Grouped, virtualised list of changed paths, flat or as a directory tree. Arrow keys, Home and End move the
@@ -18,26 +24,35 @@ const indent = 12;
  */
 export function ChangeList({
   ref,
+  label = 'Changed files',
   rows,
   selectedKey,
-  expanded,
-  dirtyPaths,
+  expanded = noPaths,
+  dirtyPaths = noPaths,
+  counts,
   onSelect,
+  onOpen,
   onToggleDirectory,
   onContextMenu,
 }: {
   ref?: Ref<ChangeListHandle>;
+  /** Accessible name of the list. */
+  label?: string;
   rows: ChangeRow[];
   selectedKey: string | null;
   /** Untracked directories whose files are listed. */
-  expanded: ReadonlySet<string>;
+  expanded?: ReadonlySet<string>;
   /** Working-tree files with unsaved edits. */
-  dirtyPaths: ReadonlySet<string>;
+  dirtyPaths?: ReadonlySet<string>;
+  /** Added and deleted lines by item key; binary files have no counts. */
+  counts?: ReadonlyMap<string, LineCounts>;
   onSelect: (item: ChangeItem) => void;
+  /** Opens the item (Enter, double click or `Ctrl+D`). */
+  onOpen?: (item: ChangeItem) => void;
   /** Collapses or expands a directory of the tree, by row key. */
   onToggleDirectory: (key: string) => void;
   /** Opens the context menu of a path at a viewport position. */
-  onContextMenu: (item: ChangeItem, position: { x: number; y: number }) => void;
+  onContextMenu?: (item: ChangeItem, position: { x: number; y: number }) => void;
 }) {
   const items = useMemo(() => visibleItems(rows), [rows]);
   const scroller = useRef<HTMLDivElement>(null);
@@ -64,10 +79,18 @@ export function ChangeList({
 
   const onKeyDown = (event: KeyboardEvent) => {
     const current = items.findIndex((item) => item.key === selectedKey);
+    if (onOpen !== undefined && (event.key === 'Enter' || (event.key === 'd' && event.ctrlKey))) {
+      const item = items[current];
+      if (item !== undefined) {
+        event.preventDefault();
+        onOpen(item);
+      }
+      return;
+    }
     if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
       const item = items[current];
       const row = item === undefined ? null : document.getElementById(`change-${item.key}`);
-      if (item !== undefined && row !== null) {
+      if (item !== undefined && row !== null && onContextMenu !== undefined) {
         event.preventDefault();
         const bounds = row.getBoundingClientRect();
         onContextMenu(item, { x: bounds.left + 24, y: bounds.bottom });
@@ -93,7 +116,7 @@ export function ChangeList({
     <div
       ref={scroller}
       role="listbox"
-      aria-label="Changed files"
+      aria-label={label}
       aria-activedescendant={selectedKey === null ? undefined : `change-${selectedKey}`}
       tabIndex={0}
       className="min-h-0 flex-1 overflow-y-auto bg-panel outline-none focus-visible:outline-2"
@@ -148,6 +171,7 @@ export function ChangeList({
           }
           const { item, name, detail, depth } = row;
           const selected = item.key === selectedKey;
+          const itemCounts = counts?.get(item.key);
           return (
             <div
               key={item.key}
@@ -164,12 +188,23 @@ export function ChangeList({
                 scroller.current?.focus({ preventScroll: true });
                 onSelect(item);
               }}
-              onContextMenu={(event) => {
-                event.preventDefault();
-                scroller.current?.focus({ preventScroll: true });
-                onSelect(item);
-                onContextMenu(item, { x: event.clientX, y: event.clientY });
-              }}
+              onDoubleClick={
+                onOpen === undefined
+                  ? undefined
+                  : () => {
+                      onOpen(item);
+                    }
+              }
+              onContextMenu={
+                onContextMenu === undefined
+                  ? undefined
+                  : (event) => {
+                      event.preventDefault();
+                      scroller.current?.focus({ preventScroll: true });
+                      onSelect(item);
+                      onContextMenu(item, { x: event.clientX, y: event.clientY });
+                    }
+              }
             >
               <ChangeBadge type={item.type} />
               <span className="shrink-0">
@@ -186,7 +221,15 @@ export function ChangeList({
                   </span>
                 )}
               </span>
-              <span className="truncate text-muted">{detail}</span>
+              <span className="min-w-0 flex-1 truncate text-muted">{detail}</span>
+              {itemCounts !== undefined && (
+                <span className="shrink-0 font-mono text-small">
+                  {itemCounts.additions > 0 && <span className="text-lane-2">+{itemCounts.additions}</span>}
+                  {itemCounts.deletions > 0 && (
+                    <span className="ml-1 text-lane-4">−{itemCounts.deletions}</span>
+                  )}
+                </span>
+              )}
             </div>
           );
         })}
