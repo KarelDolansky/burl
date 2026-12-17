@@ -86,6 +86,14 @@ function counterText({ current, total }: ChangeCounter): string {
   return `Change ${String(current + 1)} of ${String(total)}`;
 }
 
+export interface ToolbarEditing {
+  dirty: boolean;
+  saving: boolean;
+  /** The unified layout shows the edit but does not take input. */
+  inUnifiedLayout: boolean;
+  onSave: () => void;
+}
+
 /** Path, change counter and navigation, and the view modes of the diff viewer (4.9). */
 export function DiffToolbar({
   title,
@@ -95,6 +103,7 @@ export function DiffToolbar({
   onPreferences,
   onNavigate,
   onOpenInEditor,
+  editing,
   encoding,
 }: {
   title: string;
@@ -105,15 +114,45 @@ export function DiffToolbar({
   onNavigate: (direction: 1 | -1) => void;
   /** Absent when the file is not in the working tree. */
   onOpenInEditor: (() => void) | undefined;
+  /** Present when the working-tree side can be edited. */
+  editing?: ToolbarEditing | undefined;
   /** The encoding indicator and picker. */
   encoding: React.ReactNode;
 }) {
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-panel-2 px-pad py-1">
       <span className="truncate font-semibold" title={title}>
+        {editing?.dirty === true && (
+          <span aria-label="Unsaved changes" title="Unsaved changes" className="mr-1 text-accent">
+            ●
+          </span>
+        )}
         {title}
       </span>
       <span className="text-small text-muted">{detail}</span>
+      {editing !== undefined && (
+        <span
+          className="rounded-full border border-border bg-panel px-1.5 text-small text-muted"
+          title={
+            editing.inUnifiedLayout
+              ? 'Switch to side by side to edit the working-tree file'
+              : 'The working-tree side can be edited; Ctrl+S saves'
+          }
+        >
+          {editing.inUnifiedLayout ? 'Editable side by side' : 'Editable'}
+        </span>
+      )}
+      {editing !== undefined && (
+        <button
+          type="button"
+          disabled={!editing.dirty || editing.saving}
+          className="h-6 rounded-ui border border-border px-2 text-small hover:bg-hover disabled:text-muted disabled:hover:bg-transparent"
+          title="Save (Ctrl+S)"
+          onClick={editing.onSave}
+        >
+          {editing.saving ? 'Saving…' : 'Save'}
+        </button>
+      )}
       <span className="flex-1" />
       <span className="font-mono text-small text-muted" aria-live="polite">
         {counterText(counter)}

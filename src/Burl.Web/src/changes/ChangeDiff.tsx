@@ -1,13 +1,18 @@
-import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 import { queryKeys } from '../api/queryKeys';
-import { fetchFile, fetchHunks, type FileContent, type Hunk } from '../api/repositories';
+import { fetchBufferHunks, fetchFile, fetchHunks, type FileContent, type Hunk } from '../api/repositories';
 import { useOpenInEditor } from '../app/useOpenInEditor';
 import { usePreferences } from '../app/usePreferences';
 import { DiffView } from '../diff/DiffView';
+import { isDirty } from '../edit/editBuffers';
+import { EditNotice } from '../edit/EditNotice';
+import { saveBuffer } from '../edit/saveBuffer';
+import { useEditBuffer, useEditBuffers } from '../edit/useEditBuffers';
 import type { Direction } from '../diff/navigation';
 import { splitLines } from '../diff/unified';
 import { ErrorMessage } from '../ui/ErrorMessage';
+import { useDebouncedValue } from '../ui/useDebouncedValue';
 import type { ChangeItem } from './changeGroups';
 import { diffSpec, type DiffSideSpec } from './diffSides';
 
@@ -28,7 +33,26 @@ function addedHunks(content: FileContent | undefined): Hunk[] {
   return lines === 0 ? [] : [{ oldStart: 0, oldCount: 0, newStart: 1, newCount: lines }];
 }
 
-/** Loads both sides and the hunks of a selected change and shows them in the diff viewer. */
+/** Whether a read of the working-tree side can be edited: decoded text read from disk, not an LFS object. */
+function editableContent(
+  content: FileContent | undefined,
+): content is FileContent & { text: string; encoding: string; contentHash: string } {
+  return (
+    content?.kind === 'Text' &&
+    content.text != null &&
+    content.encoding != null &&
+    content.contentHash != null &&
+    content.lfs == null
+  );
+}
+
+/** Idle time before an edited buffer is compared with the old side again (plan 4.9 Editing). */
+const bufferDiffDelay = 300;
+
+/**
+ * Loads both sides and the hunks of a selected change and shows them in the diff viewer. When the new side is the
+ * working-tree file, it is edited through the repository's edit buffer: hunks follow the buffer, Ctrl+S saves it.
+ */
 export function ChangeDiff({
   repoId,
   item,
@@ -58,6 +82,76 @@ export function ChangeDiff({
     enabled: spec.hunks === 'git' && preferences !== undefined,
   });
 
+  const queryClient = useQueryClient();
+  const buffers = useEditBuffers();
+  const disk = current.data;
+  const inWorkingTreeFile = spec.new?.rev === 'worktree';
+  const canEdit = inWorkingTreeFile && editableContent(disk);
+  const buffer = useEditBuffer(repoId, item.path);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<{ key: string; error: Error } | null>(null);
+
+  useEffect(() => {
+    if (canEdit && editableContent(disk)) {
+      buffers.sync(repoId, item.path, {
+        text: disk.text,
+        hash: disk.contentHash,
+        encoding: disk.encoding,
+        hasByteOrderMark: disk.hasByteOrderMark,
+      });
+    }
+  }, [buffers, repoId, item.path, canEdit, disk]);
+
+  useEffect(
+    () => () => {
+      buffers.release(repoId, item.path);
+    },
+    [buffers, repoId, item.path],
+  );
+
+  const editing = canEdit && buffer !== undefined ? buffer : undefined;
+  const bufferActive = editing !== undefined && editing.text !== disk?.text;
+  const settledVersion = useDebouncedValue(editing?.version ?? 0, bufferDiffDelay);
+  const oldPath = spec.old?.path ?? null;
+  const bufferHunks = useQuery({
+    queryKey: queryKeys.bufferHunks(
+      repoId,
+      spec.from,
+      item.path,
+      oldPath,
+      whitespace,
+      encoding,
+      settledVersion,
+    ),
+    queryFn: () =>
+      fetchBufferHunks(repoId, {
+        from: spec.from,
+        path: item.path,
+        oldPath,
+        content: buffers.get(repoId, item.path)?.text ?? '',
+        whitespace,
+        encoding,
+      }),
+    enabled: bufferActive && preferences !== undefined,
+    placeholderData: keepPreviousData,
+  });
+
+  const save = async () => {
+    if (!canEdit || saving) {
+      return;
+    }
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await saveBuffer(buffers, repoId, item.path);
+    } catch (error) {
+      setSaveError({ key: item.key, error: error instanceof Error ? error : new Error(String(error)) });
+    } finally {
+      setSaving(false);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.repository(repoId) });
+    }
+  };
+
   const error = old.error ?? current.error ?? hunks.error;
   if (error !== null) {
     return (
@@ -76,6 +170,10 @@ export function ChangeDiff({
 
   const inWorkingTree = spec.new !== null && (spec.new.rev === 'worktree' || spec.new.rev === 'index');
   const editorFailure = editor.failure?.path === item.path ? editor.failure.error : null;
+  const diskHunks = spec.hunks === 'added' ? addedHunks(current.data) : (hunks.data?.hunks ?? []);
+  const shownHunks = bufferActive ? (bufferHunks.data?.hunks ?? diskHunks) : diskHunks;
+  const deletedOnDisk =
+    isDirty(buffer) && item.group !== 'staged' && (spec.new === null || current.data?.kind === 'Missing');
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -93,6 +191,21 @@ export function ChangeDiff({
           </button>
         </div>
       )}
+      <EditNotice
+        path={item.path}
+        changedOnDisk={editing?.changedOnDisk != null}
+        deletedOnDisk={deletedOnDisk}
+        saveError={saveError?.key === item.key ? saveError.error : null}
+        onReload={() => {
+          buffers.reload(repoId, item.path);
+        }}
+        onDiscard={() => {
+          buffers.discard(repoId, item.path);
+        }}
+        onDismissError={() => {
+          setSaveError(null);
+        }}
+      />
       <DiffView
         fileKey={item.key}
         title={item.path}
@@ -100,7 +213,7 @@ export function ChangeDiff({
         current={
           spec.new === null || current.data === undefined ? null : { ...spec.new, content: current.data }
         }
-        hunks={spec.hunks === 'added' ? addedHunks(current.data) : (hunks.data?.hunks ?? [])}
+        hunks={shownHunks}
         isBinary={spec.hunks === 'git' && hunks.data?.isBinary === true}
         entry={entry}
         onNavigateFile={onNavigateFile}
@@ -111,6 +224,22 @@ export function ChangeDiff({
         onPickEncoding={(name) => {
           setPicked(name === null ? null : { key: item.key, encoding: name });
         }}
+        editing={
+          editing === undefined
+            ? undefined
+            : {
+                text: editing.text,
+                dirty: isDirty(editing),
+                saving,
+                onChange: (text) => {
+                  buffers.edit(repoId, item.path, text);
+                },
+                onSave: () => {
+                  void save();
+                },
+                collapseHunks: diskHunks,
+              }
+        }
         onOpenInEditor={
           inWorkingTree
             ? (line) => {

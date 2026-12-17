@@ -42,3 +42,10 @@
   color: var(--text);
   background: var(--hover);
 }
+
+/* The read-only side of a diff whose other side is editable (plan 4.9 Editing). */
+.burl-readonly .monaco-editor,
+.burl-readonly .monaco-editor .margin,
+.burl-readonly .monaco-editor-background {
+  background-color: var(--panel);
+}

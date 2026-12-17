@@ -122,7 +122,9 @@ and the surface tokens; the diff editor uses the diff tokens.
 - **Toolbar** (above a diff or detail): path in `--fs-ui` weight 600, then `--fs-small` controls; segmented controls
   for side-by-side/unified and whitespace modes.
 - **Diff view**: both editors on `--bg`; changed lines in the `*-bg` colours, intra-line changes and ribbons in the
-  `*-strong` colours; the marker strip next to the scrollbar uses the strong colours.
+  `*-strong` colours; the marker strip next to the scrollbar uses the strong colours. When the working-tree side is
+  editable, the other side is on `--panel`, the toolbar shows an "Editable" pill and a Save button, and an unsaved
+  file has a `--accent` dot before its path, its list row and its repository tab.
 - **Commit graph**: 2 px lines, 8 px nodes with a 2 px `--panel` outline, merge nodes hollow; colours from the lanes.
 
 ## Icon

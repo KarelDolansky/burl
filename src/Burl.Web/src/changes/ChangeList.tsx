@@ -21,6 +21,7 @@ export function ChangeList({
   rows,
   selectedKey,
   expanded,
+  dirtyPaths,
   onSelect,
   onToggleDirectory,
   onContextMenu,
@@ -30,6 +31,8 @@ export function ChangeList({
   selectedKey: string | null;
   /** Untracked directories whose files are listed. */
   expanded: ReadonlySet<string>;
+  /** Working-tree files with unsaved edits. */
+  dirtyPaths: ReadonlySet<string>;
   onSelect: (item: ChangeItem) => void;
   /** Collapses or expands a directory of the tree, by row key. */
   onToggleDirectory: (key: string) => void;
@@ -177,6 +180,11 @@ export function ChangeList({
                 )}
                 {name}
                 {item.isDirectory ? '/' : ''}
+                {item.group !== 'staged' && dirtyPaths.has(item.path) && (
+                  <span aria-label="unsaved changes" title="Unsaved changes" className="ml-1 text-accent">
+                    ●
+                  </span>
+                )}
               </span>
               <span className="truncate text-muted">{detail}</span>
             </div>

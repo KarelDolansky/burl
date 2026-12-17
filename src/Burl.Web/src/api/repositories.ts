@@ -110,3 +110,34 @@ export async function fetchChangedFiles(
     }),
   );
 }
+
+export type FileSaveRequest = components['schemas']['FileSaveRequest'];
+export type FileSaveResult = components['schemas']['FileSaveResult'];
+
+/** Saves an edited working-tree file; 409 when it changed on disk since `baseHash`. */
+export async function saveFile(
+  repoId: string,
+  path: string,
+  request: FileSaveRequest,
+): Promise<FileSaveResult> {
+  return unwrap(
+    'PUT /api/repos/{repoId}/file',
+    await api.PUT('/api/repos/{repoId}/file', {
+      params: { path: { repoId }, query: { path } },
+      body: request,
+    }),
+  );
+}
+
+export type BufferHunksRequest = components['schemas']['BufferHunksRequest'];
+
+/** Hunks of an unsaved buffer against the index or a revision. */
+export async function fetchBufferHunks(repoId: string, request: BufferHunksRequest): Promise<FileHunks> {
+  return unwrap(
+    'POST /api/repos/{repoId}/diff/hunks-for-buffer',
+    await api.POST('/api/repos/{repoId}/diff/hunks-for-buffer', {
+      params: { path: { repoId } },
+      body: request,
+    }),
+  );
+}
