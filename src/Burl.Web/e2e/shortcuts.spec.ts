@@ -56,6 +56,7 @@ test('opens, switches, closes and reopens tabs from the keyboard', async ({
 
   await page.keyboard.press('Control+2');
   await expect(page).toHaveURL(/\/history/);
+  await expect(page.getByRole('listbox', { name: 'Commits' })).toBeVisible();
   await page.keyboard.press('Control+w');
   await expect(tabs.getByRole('list').getByRole('link')).toHaveText(['fixture']);
   await expect(active).toHaveText('fixture');
