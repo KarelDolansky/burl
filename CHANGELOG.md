@@ -7,6 +7,8 @@ All notable changes to Burl are listed here. The format follows [Conventional Co
 ### Bug fixes
 
 - **host:** Open the window without a console on Windows through burlw.exe
+- **web:** Make the text selection and diff colours stand out
+- **web:** Keep following the file on disk when an edit only joined its line breaks
 
 ## [0.1.1] - 2026-12-17
 
