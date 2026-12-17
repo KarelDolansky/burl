@@ -9,21 +9,9 @@ import { buildUnified, collapsibleContextRuns, splitLines } from './unified';
 import { useDiffEditor } from './useDiffEditor';
 
 /** One editor with the deleted lines inserted above the added ones; the gutter shows both line numbers (4.9). */
-export function UnifiedDiff({
-  path,
-  oldText,
-  newText,
-  hunks,
-  preferences,
-  reveal,
-  onNavigate,
-}: DiffEditorsProps) {
+export function UnifiedDiff({ path, oldText, newText, hunks, preferences, reveal }: DiffEditorsProps) {
   const scheme = useColorScheme();
-  const navigate = useRef(onNavigate);
-  useEffect(() => {
-    navigate.current = onNavigate;
-  });
-  const [editor, ref] = useDiffEditor(navigate);
+  const [editor, ref] = useDiffEditor();
   const model = useRef<monaco.editor.ITextModel | null>(null);
   const oldLines = useMemo(() => splitLines(oldText), [oldText]);
   const newLines = useMemo(() => splitLines(newText), [newText]);

@@ -1,5 +1,7 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useImperativeHandle, useMemo, useRef, type KeyboardEvent, type Ref } from 'react';
+import { chordOf } from '../keyboard/chords';
+import { useKeymap } from '../keyboard/useCommand';
 import { ChangeBadge } from './ChangeBadge';
 import type { ChangeItem } from './changeGroups';
 import { visibleItems, type ChangeRow } from './changeRows';
@@ -61,6 +63,7 @@ export function ChangeList({
       scroller.current?.focus({ preventScroll: true });
     },
   }));
+  const keymap = useKeymap();
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroller.current,
@@ -79,7 +82,11 @@ export function ChangeList({
 
   const onKeyDown = (event: KeyboardEvent) => {
     const current = items.findIndex((item) => item.key === selectedKey);
-    if (onOpen !== undefined && (event.key === 'Enter' || (event.key === 'd' && event.ctrlKey))) {
+    const chord = chordOf(event.nativeEvent);
+    if (
+      onOpen !== undefined &&
+      (chord === 'Enter' || (chord !== null && keymap.keys('fileList.openDiff').includes(chord)))
+    ) {
       const item = items[current];
       if (item !== undefined) {
         event.preventDefault();

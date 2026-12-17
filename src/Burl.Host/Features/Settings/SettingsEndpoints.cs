@@ -23,6 +23,10 @@ internal static class SettingsEndpoints
             .WithName("SetEditorSettings")
             .WithDescription("Replaces the external editor settings; 400 when a template or preset is invalid.");
 
+        group.MapPut("/keyboard-shortcuts", SetKeyboardShortcutsAsync)
+            .WithName("SetKeyboardShortcuts")
+            .WithDescription("Replaces the changes to the default keyboard shortcuts; 400 when an id or a combination is invalid.");
+
         group.MapDelete("/recent", async (string path, SettingsStore store, CancellationToken cancellationToken) =>
                 SettingsResponse.From(await store.RemoveRecentAsync(path, cancellationToken)))
             .WithName("RemoveRecentRepository")
@@ -47,16 +51,38 @@ internal static class SettingsEndpoints
 
         return TypedResults.Ok((await store.SetEditorAsync(editor, cancellationToken)).Editor);
     }
+
+    private static async Task<Results<Ok<KeyboardShortcuts>, ProblemHttpResult>> SetKeyboardShortcutsAsync(
+        KeyboardShortcuts shortcuts,
+        SettingsStore store,
+        CancellationToken cancellationToken)
+    {
+        if (shortcuts.Validate() is { } problem)
+        {
+            return TypedResults.Problem(
+                statusCode: StatusCodes.Status400BadRequest,
+                title: "Invalid keyboard shortcuts",
+                detail: problem,
+                type: ProblemTypes.Base + "invalid-keyboard-shortcuts");
+        }
+
+        return TypedResults.Ok((await store.SetKeyboardShortcutsAsync(shortcuts, cancellationToken)).KeyboardShortcuts);
+    }
 }
 
 /// <summary>The user's settings.</summary>
 /// <param name="Preferences">Choices made in the UI.</param>
 /// <param name="RecentRepositories">Recently opened repositories, most recent first.</param>
 /// <param name="Editor">External editor settings.</param>
-public sealed record SettingsResponse(Preferences Preferences, IReadOnlyList<RecentRepository> RecentRepositories, EditorSettings Editor)
+/// <param name="KeyboardShortcuts">Changes to the default keyboard shortcuts.</param>
+public sealed record SettingsResponse(
+    Preferences Preferences,
+    IReadOnlyList<RecentRepository> RecentRepositories,
+    EditorSettings Editor,
+    KeyboardShortcuts KeyboardShortcuts)
 {
     internal static SettingsResponse From(UserSettings settings) =>
-        new(settings.Preferences, [.. settings.RecentRepositories.Select(RecentRepository.From)], settings.Editor);
+        new(settings.Preferences, [.. settings.RecentRepositories.Select(RecentRepository.From)], settings.Editor, settings.KeyboardShortcuts);
 }
 
 /// <summary>A recently opened repository.</summary>

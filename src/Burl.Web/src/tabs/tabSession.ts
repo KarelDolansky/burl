@@ -20,6 +20,15 @@ export function tabViewOf(repoId: string, pathname: string, search: string): str
 
 const noSkipped: readonly SkippedTab[] = [];
 
+/** Closed tabs kept for "Reopen closed tab", newest last. */
+const maxClosedTabs = 20;
+
+/** A tab closed in this window: where its repository is and the view it showed. */
+export interface ClosedTab {
+  path: string;
+  view: string | undefined;
+}
+
 /**
  * The window's tab state that is not server data: the view each repository tab last showed, so switching tabs and
  * the next start return to it, the tab groups, and the tabs of the last session that could not be restored.
@@ -30,6 +39,7 @@ export class TabSession {
   private startupSettled = false;
   private tabLayout: TabLayout = emptyLayout;
   private nextGroupNumber = 1;
+  private closedTabs: readonly ClosedTab[] = [];
   private readonly listeners = new Set<() => void>();
 
   subscribe = (listener: () => void): (() => void) => {
@@ -62,6 +72,17 @@ export class TabSession {
     }
     this.setMembership(repoId, undefined);
     this.emit();
+  }
+
+  rememberClosed(tab: ClosedTab): void {
+    this.closedTabs = [...this.closedTabs.slice(-(maxClosedTabs - 1)), tab];
+  }
+
+  /** The most recently closed tab, which is no longer remembered; undefined when none is left. */
+  takeClosed(): ClosedTab | undefined {
+    const tab = this.closedTabs.at(-1);
+    this.closedTabs = this.closedTabs.slice(0, -1);
+    return tab;
   }
 
   layout = (): TabLayout => this.tabLayout;

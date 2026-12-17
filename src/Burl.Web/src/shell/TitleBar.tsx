@@ -8,6 +8,8 @@ import { nextTheme } from '../app/theme';
 import { usePreferences } from '../app/usePreferences';
 import { repositoryName } from '../app/paths';
 import { UnsavedChangesDialog } from '../edit/UnsavedChangesDialog';
+import { CommandHandler } from '../keyboard/CommandHandler';
+import { useCommand, useKeymap } from '../keyboard/useCommand';
 import { useDirtyPaths, useEditBuffers } from '../edit/useEditBuffers';
 import { TabGroupEditor } from '../tabs/TabGroupEditor';
 import {
@@ -21,6 +23,10 @@ import {
 import { useTabLayout, useTabSession, useTabViews } from '../tabs/useTabSession';
 import { ContextMenu, type MenuAction } from '../ui/ContextMenu';
 import { AppIcon, CloseIcon, MonitorIcon, MoonIcon, PlusIcon, SunIcon } from '../ui/icons';
+import { startState } from './startRequest';
+
+/** `tab.goTo1` … `tab.goTo8` go to that tab, `tab.goToLast` to the last one. */
+const tabNumberCommands = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ id: `tab.goTo${String(n)}`, index: n - 1 }));
 
 const themeLabels: Record<ThemePreference, string> = {
   System: 'Theme: follow the system',
@@ -79,6 +85,7 @@ function RepositoryTab({
   onClose: () => void;
   onMenu: (position: MenuPosition) => void;
 }) {
+  const keymap = useKeymap();
   const directory = repository.workingTree ?? repository.gitDirectory;
   const name = repositoryName(directory);
   const isActive = useMatch(`/repo/${repository.id}/*`) !== null;
@@ -108,7 +115,7 @@ function RepositoryTab({
       <button
         type="button"
         aria-label={`Close ${name}`}
-        title="Close"
+        title={keymap.describe('Close', 'tab.close')}
         className="flex size-5 items-center justify-center rounded-ui text-muted hover:bg-hover hover:text-text"
         onClick={onClose}
       >
@@ -182,6 +189,13 @@ export function TitleBar() {
     },
     onSuccess: async (repoIds) => {
       for (const repoId of repoIds) {
+        const repository = repositories.data?.find((candidate) => candidate.id === repoId);
+        if (repository !== undefined) {
+          session.rememberClosed({
+            path: repository.workingTree ?? repository.gitDirectory,
+            view: session.view(repoId),
+          });
+        }
         buffers.forget(repoId);
         session.forget(repoId);
         queryClient.removeQueries({ queryKey: queryKeys.repository(repoId) });
@@ -205,6 +219,45 @@ export function TitleBar() {
 
   const nameOf = (repository: RepositoryInfo) =>
     repositoryName(repository.workingTree ?? repository.gitDirectory);
+
+  const keymap = useKeymap();
+  const tabs = stripRepositories(strip);
+  const showTab = (repository: RepositoryInfo | undefined) => {
+    if (repository !== undefined && repository.id !== active) {
+      void navigate(`/repo/${repository.id}/${session.view(repository.id) ?? 'changes'}`);
+    }
+  };
+  const step = (offset: 1 | -1) => {
+    const index = tabs.findIndex((repository) => repository.id === active);
+    const next =
+      index < 0 ? (offset === 1 ? 0 : tabs.length - 1) : (index + offset + tabs.length) % tabs.length;
+    showTab(tabs[next]);
+  };
+  const activeRepository = tabs.find((repository) => repository.id === active);
+  useCommand('tab.next', () => {
+    step(1);
+  });
+  useCommand('tab.previous', () => {
+    step(-1);
+  });
+  useCommand('tab.goToLast', () => {
+    showTab(tabs.at(-1));
+  });
+  useCommand(
+    'tab.close',
+    () => {
+      if (activeRepository !== undefined) {
+        requestClose([activeRepository.id], `Close ${nameOf(activeRepository)}`);
+      }
+    },
+    activeRepository !== undefined,
+  );
+  useCommand('tab.reopenClosed', () => {
+    const tab = session.takeClosed();
+    if (tab !== undefined) {
+      void navigate('/', { state: startState({ kind: 'reopen', path: tab.path, view: tab.view }) });
+    }
+  });
 
   const tabMenu = (repository: RepositoryInfo, position: MenuPosition) => {
     const current = layout.membership.get(repository.id);
@@ -298,6 +351,15 @@ export function TitleBar() {
 
   return (
     <header className="flex h-[34px] shrink-0 items-end gap-1 border-b border-border bg-titlebar px-2">
+      {tabNumberCommands.map((command) => (
+        <CommandHandler
+          key={command.id}
+          id={command.id}
+          run={() => {
+            showTab(tabs[command.index]);
+          }}
+        />
+      ))}
       <span className="flex h-full items-center pr-2">
         <AppIcon />
       </span>
@@ -326,7 +388,7 @@ export function TitleBar() {
           to="/"
           end
           aria-label="Open a repository"
-          title="Open a repository"
+          title={keymap.describe('Open a repository', 'repository.open')}
           className={({ isActive }) =>
             `mb-0.5 ml-1 flex size-7 items-center justify-center rounded-ui ${
               isActive ? 'bg-panel text-text' : 'text-muted hover:bg-hover hover:text-text'

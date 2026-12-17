@@ -21,8 +21,6 @@ export interface DiffEditorsProps {
   preferences: Preferences;
   /** The change to scroll to; a new object reveals it again. */
   reveal: { index: number } | null;
-  /** Called with F7 (`1`) and Shift+F7 (`-1`) while an editor has focus. */
-  onNavigate: (direction: 1 | -1) => void;
   /** The new side can be edited; `newText` then follows the edits and only other changes replace the text. */
   editable?: boolean;
   /** Receives the new side's text after each edit. */
@@ -47,25 +45,22 @@ export function SideBySideDiff({
   hunks,
   preferences,
   reveal,
-  onNavigate,
   editable = false,
   onChange,
   collapseHunks = hunks,
   revertable = false,
 }: DiffEditorsProps) {
   const scheme = useColorScheme();
-  const navigate = useRef(onNavigate);
   const change = useRef(onChange);
   const latestNewText = useRef(newText);
   useEffect(() => {
-    navigate.current = onNavigate;
     change.current = onChange;
     latestNewText.current = newText;
   });
   // While editing, the model owns the text: typing must not recreate it.
   const newModelKey = editable ? null : newText;
-  const [oldEditor, oldRef] = useDiffEditor(navigate);
-  const [newEditor, newRef] = useDiffEditor(navigate);
+  const [oldEditor, oldRef] = useDiffEditor();
+  const [newEditor, newRef] = useDiffEditor();
   const models = useRef<Models | null>(null);
   const externalText = useRef<(() => void) | null>(null);
   const [ribbons, setRibbons] = useState<Ribbon[]>([]);

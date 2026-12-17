@@ -26,6 +26,9 @@ internal sealed class SettingsStore(AppPaths paths) : IDisposable
     public Task<UserSettings> SetEditorAsync(EditorSettings editor, CancellationToken cancellationToken) =>
         UpdateAsync(settings => settings with { Editor = editor }, save: true, cancellationToken);
 
+    public Task<UserSettings> SetKeyboardShortcutsAsync(KeyboardShortcuts shortcuts, CancellationToken cancellationToken) =>
+        UpdateAsync(settings => settings with { KeyboardShortcuts = shortcuts }, save: true, cancellationToken);
+
     /// <summary>Moves the repository to the top of the recent list.</summary>
     public Task<UserSettings> AddRecentAsync(string repositoryPath, CancellationToken cancellationToken)
     {

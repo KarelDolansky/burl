@@ -16,6 +16,7 @@ export type IntralineHighlight = components['schemas']['IntralineHighlight'];
 export type WhitespaceMode = components['schemas']['WhitespaceMode'];
 export type ChangeListLayout = components['schemas']['ChangeListLayout'];
 export type RecentRepository = components['schemas']['RecentRepository'];
+export type KeyboardShortcuts = components['schemas']['KeyboardShortcuts'];
 
 function complete<T extends { preferences: components['schemas']['Preferences'] }>(
   value: T,
@@ -32,6 +33,15 @@ export async function savePreferences(preferences: Preferences): Promise<Prefere
     'PUT /api/settings/preferences',
     await api.PUT('/api/settings/preferences', { body: preferences }),
   ) as Preferences;
+}
+
+export async function saveKeyboardShortcuts(
+  overrides: KeyboardShortcuts['overrides'],
+): Promise<KeyboardShortcuts> {
+  return unwrap(
+    'PUT /api/settings/keyboard-shortcuts',
+    await api.PUT('/api/settings/keyboard-shortcuts', { body: { overrides } }),
+  );
 }
 
 export async function removeRecentRepository(path: string): Promise<Settings> {
