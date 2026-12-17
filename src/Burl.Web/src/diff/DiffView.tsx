@@ -1,6 +1,8 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import type { FileContent, Hunk } from '../api/repositories';
 import { usePreferences } from '../app/usePreferences';
+import type { Keymap } from '../keyboard/keymap';
+import { useCommand, useKeymap } from '../keyboard/useCommand';
 import { ContentNotice, ImageCompare } from './ContentNotice';
 import { DiffToolbar } from './DiffToolbar';
 import { EncodingPicker } from './EncodingPicker';
@@ -55,10 +57,14 @@ export interface DiffViewProps {
   editing?: DiffEditing | undefined;
 }
 
-const hintText: Record<Direction, string> = {
-  1: 'Last change. Press F7 again for the next file.',
-  [-1]: 'First change. Press Shift+F7 again for the previous file.',
-};
+function hintText(direction: Direction, keymap: Keymap): string {
+  const [edge, command, file] =
+    direction === 1
+      ? (['Last', 'diff.nextChange', 'next'] as const)
+      : (['First', 'diff.previousChange', 'previous'] as const);
+  const key = keymap.label(command);
+  return `${edge} change. ${key === '' ? 'Go on' : `Press ${key} again`} for the ${file} file.`;
+}
 
 function entryIndex(entry: 'first' | 'last' | null, total: number): number | null {
   if (entry === null || total === 0) {
@@ -88,6 +94,7 @@ export function DiffView({
   editing,
 }: DiffViewProps) {
   const { preferences, update } = usePreferences();
+  const keymap = useKeymap();
   const [state, setState] = useState<{ index: number | null; hint: Direction | null }>(() => ({
     index: entryIndex(entry, hunks.length),
     hint: null,
@@ -97,9 +104,6 @@ export function DiffView({
     return index === null ? null : { index };
   });
   const [shownFileKey, setShownFileKey] = useState(fileKey);
-  const navigateRef = useRef<(direction: Direction) => void>(() => undefined);
-  const openInEditorRef = useRef<(() => void) | undefined>(undefined);
-  const saveRef = useRef<(() => void) | undefined>(undefined);
 
   if (fileKey !== shownFileKey) {
     setShownFileKey(fileKey);
@@ -125,11 +129,26 @@ export function DiffView({
       : () => {
           onOpenInEditor(editorLine(hunks, state.index));
         };
-  useEffect(() => {
-    navigateRef.current = navigate;
-    openInEditorRef.current = openInEditor;
-    saveRef.current = editing?.onSave;
+  useCommand('diff.nextChange', () => {
+    navigate(1);
   });
+  useCommand('diff.previousChange', () => {
+    navigate(-1);
+  });
+  useCommand(
+    'diff.openInEditor',
+    () => {
+      openInEditor?.();
+    },
+    openInEditor !== undefined,
+  );
+  useCommand(
+    'file.save',
+    () => {
+      editing?.onSave();
+    },
+    editing !== undefined,
+  );
 
   useEffect(() => {
     if (state.hint === null) {
@@ -142,37 +161,6 @@ export function DiffView({
       clearTimeout(timer);
     };
   }, [state.hint]);
-
-  // F7 outside the editors (the editors handle it themselves while focused); F4 and Ctrl+S everywhere.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        (event.ctrlKey || event.metaKey) &&
-        !event.altKey &&
-        !event.shiftKey &&
-        event.key.toLowerCase() === 's' &&
-        saveRef.current !== undefined
-      ) {
-        event.preventDefault();
-        saveRef.current();
-        return;
-      }
-      if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) {
-        return;
-      }
-      if (event.key === 'F7') {
-        event.preventDefault();
-        navigateRef.current(event.shiftKey ? -1 : 1);
-      } else if (event.key === 'F4' && !event.shiftKey && openInEditorRef.current !== undefined) {
-        event.preventDefault();
-        openInEditorRef.current();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, []);
 
   if (preferences === undefined) {
     return null;
@@ -190,7 +178,6 @@ export function DiffView({
     hunks,
     preferences,
     reveal,
-    onNavigate: navigate,
   };
 
   return (
@@ -224,7 +211,7 @@ export function DiffView({
       />
       {state.hint !== null && (
         <div role="status" className="border-b border-border bg-select px-pad py-0.5 text-small">
-          {hintText[state.hint]}
+          {hintText(state.hint, keymap)}
         </div>
       )}
       {images ? (

@@ -17,10 +17,14 @@ working changes, diffs, history with a graph, branches, blame and file history.
   your edit with a newer version on disk; Burl asks before unsaved edits would be lost.
 - **Command line:** `burl .`, `burl diff` with staged, revision and path targets, shell completion, a single
   running instance.
+- **History:** the commits of all refs with a graph, commit detail with its files, a branch tree with favourites and
+  ahead/behind, filters by branch, author, date, path and text.
 - **External editor:** open the file at the change (`F4`).
+- **Keyboard shortcuts:** tabs (`Ctrl+Tab`, `Ctrl+W`, `Ctrl+Shift+T`, `Alt+1`…`9`), views, refresh and back/forward;
+  every shortcut can be changed in Settings (`Ctrl+,`).
 - **Untrusted repositories** open restricted until you trust them.
 
-History with a graph, branches, blame and file history follow in later versions.
+Blame, file history and more branch tools follow in later versions.
 
 ## Install
 

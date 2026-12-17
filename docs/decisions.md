@@ -156,6 +156,30 @@ build machine.
 - **Lint.** `react-hooks/incompatible-library` is off: it reports components that React Compiler would skip
   (TanStack Virtual), and Burl does not use the compiler.
 
+## Keyboard shortcuts
+
+- **One registry, one listener.** `keyboard/commands.ts` lists every command with its id, title, category, default
+  combinations and scope. `KeyboardProvider` holds the only `keydown` listener on the window; components register
+  handlers with `useCommand` while they are mounted, and the latest registration wins. Presses a component already
+  handled (`defaultPrevented`) and plain typing in text fields are left alone. File-list commands (`Ctrl+D`) are
+  matched by the focused list through the same keymap. The Monaco editors handle only their own editing keys; the
+  rest reaches the window, so `F7` works in an editor as everywhere else.
+- **Combinations as text.** `Ctrl+Shift+Tab`: modifiers in the order Ctrl, Alt, Shift, Meta, then the key. Letters
+  follow the keyboard layout; digits, punctuation and the other keys are named by their position
+  (`KeyboardEvent.code`), so `Ctrl+1` also works on layouts whose number row types other characters. AltGr is never
+  part of a shortcut.
+- **Only changes are stored.** `settings.json` keeps `KeyboardShortcuts.Overrides`: command id → combinations, an
+  empty list for a command without a shortcut. `PUT /api/settings/keyboard-shortcuts` checks only the shape (the id
+  and combination grammar, at most 4 combinations per command and 500 commands); ids the UI does not know are kept,
+  so an older version does not drop what a newer one stored. A combination another command has moves only after
+  confirmation.
+- **Open and reopen go through the start page.** "Open a repository" (`Ctrl+O`) shows the start page and its folder
+  dialog, or focuses the path field where there is no dialog. "Reopen closed tab" (the last 20 of the window) asks
+  the start page to open the repository in the view it showed and replaces that history entry, so its errors appear
+  where opening errors always do.
+- **Browser mode.** A browser keeps some combinations (`Ctrl+Tab`, `Ctrl+W`, `Ctrl+Shift+T`) before the page sees
+  them; the window mode receives them all.
+
 ## Single instance
 
 - **One running instance per user and state directory.** At start Burl opens `instance/instance.lock` in the

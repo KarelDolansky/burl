@@ -1,0 +1,59 @@
+import type { Chord } from './chords';
+
+/**
+ * Where a command's shortcut works: `global` anywhere in the window while the command is available, `fileList` in a
+ * focused file list.
+ */
+export type CommandScope = 'global' | 'fileList';
+
+export interface CommandDefinition {
+  /** Stable id, stored with the user's changes. */
+  id: string;
+  title: string;
+  category: string;
+  /** Default combinations; the first is shown in tooltips. */
+  keys: readonly Chord[];
+  scope: CommandScope;
+}
+
+const global = (id: string, category: string, title: string, keys: readonly Chord[]): CommandDefinition => ({
+  id,
+  category,
+  title,
+  keys,
+  scope: 'global',
+});
+
+const tabNumbers = [1, 2, 3, 4, 5, 6, 7, 8] as const;
+
+/** Every command with a keyboard shortcut, in the order the settings list them. */
+export const commands: readonly CommandDefinition[] = [
+  global('tab.next', 'Tabs', 'Next tab', ['Ctrl+Tab', 'Ctrl+PageDown']),
+  global('tab.previous', 'Tabs', 'Previous tab', ['Ctrl+Shift+Tab', 'Ctrl+PageUp']),
+  ...tabNumbers.map((n) =>
+    global(`tab.goTo${String(n)}`, 'Tabs', `Go to tab ${String(n)}`, [`Alt+${String(n)}`]),
+  ),
+  global('tab.goToLast', 'Tabs', 'Go to the last tab', ['Alt+9']),
+  global('tab.close', 'Tabs', 'Close tab', ['Ctrl+W']),
+  global('tab.reopenClosed', 'Tabs', 'Reopen closed tab', ['Ctrl+Shift+T']),
+  global('repository.open', 'Repository', 'Open a repository…', ['Ctrl+O']),
+  global('view.changes', 'Views', 'Changes', ['Ctrl+1']),
+  global('view.history', 'Views', 'History', ['Ctrl+2']),
+  global('view.refresh', 'Views', 'Refresh', ['F5']),
+  global('navigation.back', 'Navigation', 'Back', ['Alt+Left']),
+  global('navigation.forward', 'Navigation', 'Forward', ['Alt+Right']),
+  global('diff.nextChange', 'Diff', 'Next change', ['F7']),
+  global('diff.previousChange', 'Diff', 'Previous change', ['Shift+F7']),
+  global('diff.openInEditor', 'Diff', 'Open in the external editor', ['F4']),
+  global('file.save', 'Diff', 'Save the edited file', ['Ctrl+S']),
+  {
+    id: 'fileList.openDiff',
+    category: 'File lists',
+    title: 'Show the diff of the selected file',
+    keys: ['Ctrl+D'],
+    scope: 'fileList',
+  },
+  global('app.settings', 'Application', 'Settings', ['Ctrl+,']),
+];
+
+export type CommandId = string;

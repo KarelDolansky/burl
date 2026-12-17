@@ -19,6 +19,7 @@ const repository: RepositoryInfo = {
 const settings = {
   preferences: { theme: 'System' },
   recentRepositories: [{ path: '/home/alice/projects/example', name: 'example', exists: true }],
+  keyboardShortcuts: { overrides: {} },
 };
 
 function baseHandlers(overrides: Record<string, Handler> = {}): Record<string, Handler> {
