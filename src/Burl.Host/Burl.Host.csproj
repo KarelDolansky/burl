@@ -4,6 +4,7 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>burl</AssemblyName>
     <RootNamespace>Burl.Host</RootNamespace>
+    <ApplicationIcon>Assets/burl.ico</ApplicationIcon>
     <Product>Burl</Product>
     <MinVerTagPrefix>v</MinVerTagPrefix>
     <RuntimeIdentifiers>win-x64;linux-x64</RuntimeIdentifiers>
@@ -48,6 +49,11 @@
   <ItemGroup>
     <!-- One separator style: %(RecursiveDir) uses the OS separator, and the manifest generator splits on it. -->
     <EmbeddedResource Include="$(WebDistDir)**" Link="wwwroot$([System.IO.Path]::DirectorySeparatorChar)%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <!-- Generated from design/icon.svg by `pnpm icons`; the window and the installers use them from disk. -->
+  <ItemGroup>
+    <Content Include="Assets/burl.ico;Assets/burl-*.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

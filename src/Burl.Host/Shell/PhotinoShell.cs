@@ -74,6 +74,7 @@ internal sealed class PhotinoShell(IHostApplicationLifetime lifetime, IHostEnvir
         // Photino's own console log echoes every call, including the start URL with the session token.
         var window = new PhotinoWindow { LogVerbosity = environment.IsDevelopment() ? 2 : 0 }
             .SetTitle("Burl")
+            .SetIconFile(AppIcon.WindowIconPath)
             .SetUseOsDefaultSize(false)
             .SetSize(1400, 900)
             .Center()
