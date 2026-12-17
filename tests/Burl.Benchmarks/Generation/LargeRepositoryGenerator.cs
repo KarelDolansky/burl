@@ -5,8 +5,8 @@ namespace Burl.Benchmarks.Generation;
 
 /// <summary>
 /// Builds the synthetic large repository with <c>git fast-import</c>: one commit with every file, then a history that
-/// changes one file per commit and merges a topic branch at a fixed interval, extra branches, tags every 10 000
-/// commits, a commit-graph and a checked-out working tree.
+/// changes one file per commit and merges a topic branch at a fixed interval, extra branches that track main, tags every
+/// 10 000 commits, a commit-graph and a checked-out working tree.
 /// </summary>
 public static class LargeRepositoryGenerator
 {
@@ -32,6 +32,13 @@ public static class LargeRepositoryGenerator
             input.Write("done\n"u8);
         });
         log.WriteLine($"Imported {options.Commits} commits in {stopwatch.Elapsed.TotalSeconds:0.0} s");
+
+        for (var branch = 0; branch < options.Branches; branch++)
+        {
+            var name = BranchName(branch);
+            GitCommand.Run(directory, "config", $"branch.{name}.remote", ".");
+            GitCommand.Run(directory, "config", $"branch.{name}.merge", "refs/heads/main");
+        }
 
         GitCommand.Run(directory, "commit-graph", "write", "--reachable");
         GitCommand.Run(directory, "checkout", "--quiet", "--force", "main");
@@ -122,7 +129,7 @@ public static class LargeRepositoryGenerator
             var basedOn = mainCommits[mainCommits.Count - 1 - (branch * 997 % mainCommits.Count)];
             mark++;
             writer.Commit(
-                string.Create(CultureInfo.InvariantCulture, $"refs/heads/branch/{branch:D3}"),
+                "refs/heads/" + BranchName(branch),
                 mark,
                 StartTime + (mark * 60),
                 $"Work on branch {branch}",
@@ -134,6 +141,8 @@ public static class LargeRepositoryGenerator
         writer.Reset("refs/heads/topic", mainTip);
         writer.Flush();
     }
+
+    private static string BranchName(int branch) => string.Create(CultureInfo.InvariantCulture, $"branch/{branch:D3}");
 
     private static string Content(int file, int revision) =>
         string.Create(CultureInfo.InvariantCulture, $"File {file}\nRevision {revision}\n\nLorem ipsum dolor sit amet, consectetur adipiscing elit.\nSed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\n");

@@ -90,4 +90,12 @@ internal sealed record UserSettings
 
     /// <summary>Repository directories, most recently opened first.</summary>
     public IReadOnlyList<string> RecentRepositories { get; init; } = [];
+
+    /// <summary>Favourite branches of each repository.</summary>
+    public IReadOnlyList<RepositoryFavourites> Favourites { get; init; } = [];
 }
+
+/// <summary>Refs the user marked as favourite in one repository.</summary>
+/// <param name="Repository">The repository's common git directory, shared by its worktrees.</param>
+/// <param name="Refs">Full ref names (<c>refs/heads/main</c>), in the order they were marked.</param>
+internal sealed record RepositoryFavourites(string Repository, IReadOnlyList<string> Refs);

@@ -596,8 +596,25 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description Local branches (with their upstream), remote-tracking branches and tags that point at commits, each sorted by name. */
+    /** @description Local branches (with the name of their upstream), remote-tracking branches and tags that point at commits, each sorted by name. */
     get: operations['GetRefs'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/refs/tracking': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Ahead/behind against their upstream of the local branches named by `ref` (full names, at most 200); branches without an upstream are left out. */
+    get: operations['GetUpstreamTracking'];
     put?: never;
     post?: never;
     delete?: never;
@@ -650,6 +667,24 @@ export interface paths {
     /** @description Authors of the commits on all refs, most commits first, and the configured user.email. */
     get: operations['GetAuthors'];
     put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/favourites': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Full names of the refs marked as favourite in this repository; its worktrees share them. */
+    get: operations['GetFavourites'];
+    /** @description Replaces the favourite refs; 400 when a name is not a full ref name or the list is too long. */
+    put: operations['SetFavourites'];
     post?: never;
     delete?: never;
     options?: never;
@@ -902,6 +937,11 @@ export interface components {
     /** @enum {unknown} */
     EncodingSource:
       'ByteOrderMark' | 'WorkingTreeEncodingAttribute' | 'Utf8' | 'Fallback' | 'RequestedByUser' | null;
+    /** @description The favourite refs of a repository. */
+    FavouriteRefs: {
+      /** @description Full ref names, in the order they were marked. */
+      refs: string[];
+    };
     /**
      * @description The state of one side (index or working tree) of a tracked path, from the porcelain XY letters.
      * @default Unmodified
@@ -974,7 +1014,8 @@ export interface components {
       commit: string;
       /** @description The branch is checked out. */
       isHead: boolean;
-      upstream?: null | components['schemas']['UpstreamTracking'];
+      /** @description Short name of the branch's upstream (`origin/main`); `null` when it has none (always for remote branches and tags). */
+      upstream?: null | string;
     };
     /** @description One line segment of a row. Lanes are columns counted from 0 at the left. */
     GraphLine: {
@@ -1377,8 +1418,10 @@ export interface components {
     };
     /** @description How a local branch relates to its upstream. */
     UpstreamTracking: {
+      /** @description Full name of the branch. */
+      branch: string;
       /** @description Short name of the upstream, for example `origin/main`. */
-      name: string;
+      upstream: string;
       /** @description The upstream is configured but no longer exists. */
       gone: boolean;
       /**
@@ -2274,6 +2317,30 @@ export interface operations {
       };
     };
   };
+  GetUpstreamTracking: {
+    parameters: {
+      query?: {
+        ref?: string[];
+      };
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['UpstreamTracking'][];
+        };
+      };
+    };
+  };
   GetLog: {
     parameters: {
       query?: {
@@ -2349,6 +2416,54 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['Authors'];
+        };
+      };
+    };
+  };
+  GetFavourites: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': string[];
+        };
+      };
+    };
+  };
+  SetFavourites: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FavouriteRefs'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': string[];
         };
       };
     };

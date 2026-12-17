@@ -48,6 +48,32 @@ internal sealed class SettingsStore(AppPaths paths) : IDisposable
             cancellationToken);
     }
 
+    /// <summary>The favourite refs of the repository with this common git directory.</summary>
+    public async Task<IReadOnlyList<string>> GetFavouritesAsync(string commonDirectory, CancellationToken cancellationToken)
+    {
+        var key = Normalise(commonDirectory);
+        var settings = await GetAsync(cancellationToken);
+        return settings.Favourites.FirstOrDefault(entry => PathComparer.Equals(entry.Repository, key))?.Refs ?? [];
+    }
+
+    /// <summary>Replaces the favourite refs of the repository with this common git directory.</summary>
+    public async Task<IReadOnlyList<string>> SetFavouritesAsync(string commonDirectory, IReadOnlyList<string> refs, CancellationToken cancellationToken)
+    {
+        var key = Normalise(commonDirectory);
+        await UpdateAsync(
+            settings => settings with
+            {
+                Favourites =
+                [
+                    .. settings.Favourites.Where(entry => !PathComparer.Equals(entry.Repository, key)),
+                    .. refs.Count == 0 ? [] : new[] { new RepositoryFavourites(key, refs) },
+                ],
+            },
+            save: true,
+            cancellationToken);
+        return refs;
+    }
+
     public void Dispose() => _gate.Dispose();
 
     private async Task<UserSettings> UpdateAsync(Func<UserSettings, UserSettings> change, bool save, CancellationToken cancellationToken)
