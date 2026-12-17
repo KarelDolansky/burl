@@ -69,8 +69,8 @@ export function RevisionPicker({
   const [failure, setFailure] = useState<Error | null>(null);
   const refs = useQuery({ queryKey: queryKeys.refs(repoId), queryFn: () => fetchRefs(repoId) });
   const log = useQuery({
-    queryKey: queryKeys.log(repoId, null, path, 0, recentCommits),
-    queryFn: () => fetchLog(repoId, { path, take: recentCommits }),
+    queryKey: queryKeys.log(repoId, { path: [path], take: recentCommits }),
+    queryFn: () => fetchLog(repoId, { path: [path], take: recentCommits }),
   });
   const sections = useMemo(
     () => pickerSections(refs.data ?? [], log.data?.commits ?? [], filter),
@@ -102,7 +102,7 @@ export function RevisionPicker({
     setResolving(true);
     setFailure(null);
     try {
-      const page = await fetchLog(repoId, { ref: option.expression, take: 1 });
+      const page = await fetchLog(repoId, { ref: [option.expression], take: 1 });
       const commit = page.commits[0];
       if (commit === undefined) {
         setFailure(new Error(`'${option.expression}' does not name a commit.`));

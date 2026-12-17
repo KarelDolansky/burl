@@ -1,3 +1,5 @@
+import type { LogQuery } from './history';
+
 /** TanStack Query keys. Repository data is keyed under `['repo', repoId]` so one invalidation refreshes it all. */
 export const queryKeys = {
   appInfo: ['app-info'] as const,
@@ -41,6 +43,7 @@ export const queryKeys = {
   changedFiles: (repoId: string, from: string, to: string, paths: readonly string[]) =>
     ['repo', repoId, 'changed-files', from, to, paths] as const,
   refs: (repoId: string) => ['repo', repoId, 'refs'] as const,
-  log: (repoId: string, ref: string | null, path: string | null, skip: number, take: number) =>
-    ['repo', repoId, 'log', ref, path, skip, take] as const,
+  log: (repoId: string, query: LogQuery) => ['repo', repoId, 'log', query] as const,
+  commit: (repoId: string, id: string) => ['repo', repoId, 'commit', id] as const,
+  authors: (repoId: string) => ['repo', repoId, 'authors'] as const,
 };
