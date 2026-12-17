@@ -122,6 +122,14 @@ build machine.
   (120 × 32 px) on a monitor's work area, else it opens centred on the primary monitor; a window larger than its
   monitor is shrunk into it. Wayland does not let applications read or set a window position, so there only the
   size and the maximised state come back.
+- **Tabs of the last session.** The UI saves the open tabs (order, each tab's view as its route below
+  `/repo/{id}/` with the query, and the active tab) 300 ms after a change, by repository path. A start whose launch
+  opened no repository (no path, and the current directory is not one) restores them; a start with a repository
+  opens only that one, and the start page offers "Reopen N tabs" until the last session is restored or the app
+  ends. The host keeps the last session in memory from its first read, so saving the new tabs does not lose it,
+  restores it at most once, and decides about the automatic restore once per run (a reload of the page does not
+  restore again). Tabs whose folder is gone or that cannot be opened are listed in a notice. Unsaved edits are
+  not restored; closing still asks about them. Switching tabs returns to the tab's last view.
 - **Change list layout.** Flat (git's order, directory beside the name) or a directory tree (directories first,
   then files, by name; single-child directory chains joined as `src/app`). The layout is a saved preference;
   collapsed tree directories are per window session. Keyboard navigation and F7 follow the rows shown, so

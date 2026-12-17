@@ -306,6 +306,74 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/app-state/previous-tabs': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description The tabs open when the last session ended, until they are restored. */
+    get: operations['GetPreviousTabs'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/app-state/previous-tabs/restore': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Opens the repositories of the last session's tabs again; afterwards there are no previous tabs. */
+    post: operations['RestorePreviousTabs'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/app-state/previous-tabs/restore-at-startup': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Restores the last session's tabs once per run, and only when the launch opened no repository. */
+    post: operations['RestorePreviousTabsAtStartup'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/app-state/tabs': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** @description Saves the open tabs and their views for the next start. */
+    put: operations['SaveTabs'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos': {
     parameters: {
       query?: never;
@@ -909,6 +977,10 @@ export interface components {
       /** @description Look for a newer release at startup and every few hours (installed builds only). */
       checkForUpdates?: boolean;
     };
+    /** @description The tabs of the last session, with whether their folders still exist. */
+    PreviousTabsResponse: {
+      tabs: components['schemas']['RecentRepository'][];
+    };
     /** @description A recently opened repository. */
     RecentRepository: {
       /** @description Directory the repository was opened from. */
@@ -946,6 +1018,22 @@ export interface components {
       operation: null | components['schemas']['OperationInProgress'];
       changes: components['schemas']['ChangeCounts'];
     };
+    /** @description A tab opened again from the last session. */
+    RestoredTab: {
+      /** @description Id of the opened repository. */
+      repoId: string;
+      /** @description The view the tab showed, below `/repo/{id}/`. */
+      view: null | string;
+    };
+    /** @description The result of restoring the last session's tabs. */
+    RestoredTabs: {
+      /** @description The opened tabs, in the saved order. */
+      tabs: components['schemas']['RestoredTab'][];
+      /** @description The tab to show: the saved active tab, or else the last opened one. */
+      activeRepoId: null | string;
+      /** @description Tabs whose repository is gone or cannot be opened. */
+      skipped: components['schemas']['SkippedTab'][];
+    };
     /** @description The user's settings. */
     SettingsResponse: {
       /** @description Choices made in the UI. */
@@ -954,6 +1042,13 @@ export interface components {
       recentRepositories: components['schemas']['RecentRepository'][];
       /** @description External editor settings. */
       editor: components['schemas']['EditorSettings'];
+    };
+    /** @description A tab of the last session that could not be opened again. */
+    SkippedTab: {
+      /** @description Directory the repository was opened from. */
+      path: string;
+      /** @description Why it was not opened. */
+      reason: string;
     };
     SseItemOfWatchFailureInfo: {
       data?: components['schemas']['WatchFailureInfo'];
@@ -1009,6 +1104,20 @@ export interface components {
       commitChanged: boolean;
       hasTrackedChanges: boolean;
       hasUntrackedFiles: boolean;
+    };
+    /** @description A tab and the view it shows. */
+    TabEntry: {
+      /** @description Id of the open repository. */
+      repoId: string;
+      /** @description The route below `/repo/{id}/`, with its query. */
+      view: null | string;
+    };
+    /** @description The open tabs in the order shown. */
+    TabsRequest: {
+      /** @description One entry per tab. */
+      tabs: components['schemas']['TabEntry'][];
+      /** @description The tab shown, if any. */
+      activeRepoId: null | string;
     };
     TerminalInfo: {
       /** @description Terminal name. */
@@ -1457,6 +1566,88 @@ export interface operations {
         content: {
           'application/json': components['schemas']['SettingsResponse'];
         };
+      };
+    };
+  };
+  GetPreviousTabs: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PreviousTabsResponse'];
+        };
+      };
+    };
+  };
+  RestorePreviousTabs: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RestoredTabs'];
+        };
+      };
+    };
+  };
+  RestorePreviousTabsAtStartup: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RestoredTabs'];
+        };
+      };
+    };
+  };
+  SaveTabs: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TabsRequest'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };
