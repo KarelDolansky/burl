@@ -2,6 +2,14 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [0.2.0] - 2026-12-17
+
+### Features
+
+- **host:** Restore the window size, position and maximised state
+- Restore the tabs of the last session
+- **web:** Group repository tabs
+
 ## [0.1.2] - 2026-12-17
 
 ### Bug fixes
