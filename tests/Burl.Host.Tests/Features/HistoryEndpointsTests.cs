@@ -96,6 +96,78 @@ public sealed class HistoryEndpointsTests : IAsyncLifetime
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
+    [Fact]
+    public async Task Log_takes_several_values_of_a_filter_and_the_text_search()
+    {
+        _repository.Git("switch", "--quiet", "--create", "side", _first);
+        _repository.WriteFile("side.txt", "side\n");
+        var side = _repository.Commit("Side work");
+        _repository.Git("switch", "--quiet", "main");
+        var id = await OpenAsync();
+
+        var refs = await GetAsync<LogPage>($"/api/repos/{id}/log?ref=main&ref=side");
+        var range = await GetAsync<LogPage>($"/api/repos/{id}/log?ref=main..side");
+        var all = await GetAsync<LogPage>($"/api/repos/{id}/log?all=true&path=b.txt&path=side.txt");
+        var text = await GetAsync<LogPage>($"/api/repos/{id}/log?all=true&text=side%20WORK");
+        var caseSensitive = await GetAsync<LogPage>($"/api/repos/{id}/log?all=true&text=side%20WORK&matchCase=true");
+        var author = await GetAsync<LogPage>($"/api/repos/{id}/log?author={GitCli.AuthorEmail}&since=2024-01-15T09:01:00Z");
+
+        refs.Commits.Select(c => c.Id).ShouldBe([side, _second, _first], ignoreOrder: true);
+        range.Commits.Select(c => c.Id).ShouldBe([side]);
+        all.Commits.Select(c => c.Id).ShouldBe([side, _second], ignoreOrder: true);
+        text.Commits.ShouldHaveSingleItem().Id.ShouldBe(side);
+        caseSensitive.Commits.ShouldBeEmpty();
+        author.Commits.Select(c => c.Id).ShouldBe([_second]);
+    }
+
+    [Fact]
+    public async Task Log_with_an_invalid_regular_expression_is_400()
+    {
+        var id = await OpenAsync();
+
+        using var response = await _client.GetAsync($"/api/repos/{id}/log?text=%28unclosed&regex=true", Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("detail").GetString().ShouldNotBeNull().ShouldContain("regular expression");
+    }
+
+    [Fact]
+    public async Task Commit_returns_the_detail_and_its_files()
+    {
+        var id = await OpenAsync();
+
+        var byId = await GetAsync<CommitDetail>($"/api/repos/{id}/commit/{_second}");
+        var byName = await GetAsync<CommitDetail>($"/api/repos/{id}/commit/HEAD~1");
+
+        byId.Parents.ShouldBe([_first]);
+        byId.Message.ShouldBe("Second\n");
+        byId.Files.ShouldHaveSingleItem().Path.ShouldBe("b.txt");
+        byName.Id.ShouldBe(_first);
+    }
+
+    [Fact]
+    public async Task Commit_accepts_a_revision_with_a_slash_and_reports_an_unknown_one()
+    {
+        _repository.Git("branch", "feature/x", _first);
+        var id = await OpenAsync();
+
+        var branch = await GetAsync<CommitDetail>($"/api/repos/{id}/commit/feature/x");
+        using var missing = await _client.GetAsync($"/api/repos/{id}/commit/no-such", Ct);
+
+        branch.Id.ShouldBe(_first);
+        missing.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Authors_lists_the_authors()
+    {
+        var id = await OpenAsync();
+
+        var authors = await GetAsync<Authors>($"/api/repos/{id}/authors");
+
+        authors.All.ShouldBe([new Author(GitCli.AuthorName, GitCli.AuthorEmail, 2)]);
+    }
+
     private async Task<string> OpenAsync()
     {
         using var response = await _client.PostAsJsonAsync("/api/repos/open", new OpenRepositoryRequest(_repository.Path), Ct);

@@ -1128,7 +1128,7 @@
         "tags": [
           "History"
         ],
-        "description": "Local branches, remote-tracking branches and tags that point at commits, each sorted by name.",
+        "description": "Local branches (with their upstream), remote-tracking branches and tags that point at commits, each sorted by name.",
         "operationId": "GetRefs",
         "parameters": [
           {
@@ -1162,7 +1162,7 @@
         "tags": [
           "History"
         ],
-        "description": "A page of history, newest first in topological order.",
+        "description": "A page of history, newest first in topological order. Filters combine with AND, several values of one filter with OR.",
         "operationId": "GetLog",
         "parameters": [
           {
@@ -1177,14 +1177,74 @@
             "name": "ref",
             "in": "query",
             "schema": {
-              "type": "string"
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "all",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
             }
           },
           {
             "name": "path",
             "in": "query",
             "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "author",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "text",
+            "in": "query",
+            "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "regex",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "matchCase",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -1217,6 +1277,76 @@
           }
         }
       }
+    },
+    "/api/repos/{repoId}/commit/{revision}": {
+      "get": {
+        "tags": [
+          "History"
+        ],
+        "description": "One commit: message, author, committer, signature and the files it changed compared with its first parent.",
+        "operationId": "GetCommit",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommitDetail"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/authors": {
+      "get": {
+        "tags": [
+          "History"
+        ],
+        "description": "Authors of the commits on all refs, most commits first, and the configured user.email.",
+        "operationId": "GetAuthors",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Authors"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1238,6 +1368,54 @@
           }
         },
         "description": "Basic information about the running application."
+      },
+      "Author": {
+        "required": [
+          "name",
+          "email",
+          "commits"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The name of the author's newest commit."
+          },
+          "email": {
+            "type": "string",
+            "description": "E-mail as recorded."
+          },
+          "commits": {
+            "type": "integer",
+            "description": "Commits by this e-mail on all refs.",
+            "format": "int32"
+          }
+        },
+        "description": "An author of commits, identified by e-mail."
+      },
+      "Authors": {
+        "required": [
+          "all",
+          "me"
+        ],
+        "type": "object",
+        "properties": {
+          "all": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Author"
+            },
+            "description": "Authors, most commits first."
+          },
+          "me": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The configured `user.email`; `null` when not set."
+          }
+        },
+        "description": "The authors of a repository and the user's own e-mail."
       },
       "BranchStatus": {
         "required": [
@@ -1450,6 +1628,129 @@
           }
         },
         "description": "A repository-local config variable that makes git run a program."
+      },
+      "CommitDetail": {
+        "required": [
+          "id",
+          "parents",
+          "author",
+          "committer",
+          "message",
+          "signature",
+          "files"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Full commit id."
+          },
+          "parents": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Full ids of the parents; empty for a root commit."
+          },
+          "author": {
+            "description": "Author.",
+            "$ref": "#/components/schemas/Identity"
+          },
+          "committer": {
+            "description": "Committer.",
+            "$ref": "#/components/schemas/Identity"
+          },
+          "message": {
+            "type": "string",
+            "description": "The whole message."
+          },
+          "signature": {
+            "description": "The verified signature.",
+            "$ref": "#/components/schemas/CommitSignature"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommitFileChange"
+            },
+            "description": "Files changed compared with the first parent (with an empty tree for a root commit)."
+          }
+        },
+        "description": "One commit with its message, people, signature and changed files."
+      },
+      "CommitFileChange": {
+        "required": [
+          "type",
+          "path",
+          "originalPath",
+          "similarity",
+          "additions",
+          "deletions"
+        ],
+        "type": "object",
+        "properties": {
+          "type": {
+            "description": "How it changed.",
+            "$ref": "#/components/schemas/ChangeType"
+          },
+          "path": {
+            "type": "string",
+            "description": "Path in the commit (the old path for a deletion)."
+          },
+          "originalPath": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Path in the parent for a rename or copy."
+          },
+          "similarity": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "Renames and copies: similarity in percent.",
+            "format": "int32"
+          },
+          "additions": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "Added lines; `null` for a binary file.",
+            "format": "int32"
+          },
+          "deletions": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "Deleted lines; `null` for a binary file.",
+            "format": "int32"
+          }
+        },
+        "description": "A file a commit changed, compared with its first parent."
+      },
+      "CommitSignature": {
+        "required": [
+          "status",
+          "signer"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "description": "Result of the verification.",
+            "$ref": "#/components/schemas/SignatureStatus"
+          },
+          "signer": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The signer as the verification names them; `null` when unknown."
+          }
+        },
+        "description": "A commit's signature."
       },
       "CommitSummary": {
         "required": [
@@ -1858,6 +2159,17 @@
           "isHead": {
             "type": "boolean",
             "description": "The branch is checked out."
+          },
+          "upstream": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The branch's upstream; `null` when it has none (always for remote branches and tags).",
+                "$ref": "#/components/schemas/UpstreamTracking"
+              }
+            ]
           }
         },
         "description": "A branch, remote-tracking branch or tag that points at a commit."
@@ -1889,6 +2201,30 @@
           }
         },
         "description": "One hunk of a zero-context diff, in git's numbering: lines start at 1, and a side with count 0 is an empty range\nplaced after line `Start` (0 means before the first line)."
+      },
+      "Identity": {
+        "required": [
+          "name",
+          "email",
+          "date"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Name as recorded."
+          },
+          "email": {
+            "type": "string",
+            "description": "E-mail as recorded."
+          },
+          "date": {
+            "type": "string",
+            "description": "Date with the person's offset.",
+            "format": "date-time"
+          }
+        },
+        "description": "Who wrote or committed a commit, and when."
       },
       "IntralineHighlight": {
         "enum": [
@@ -2001,6 +2337,11 @@
           "hasMore": {
             "type": "boolean",
             "description": "More commits follow the page."
+          },
+          "suggestCommitGraph": {
+            "type": "boolean",
+            "description": "The first page was slow and the repository has no commit-graph file: `git commit-graph write` would help.",
+            "default": false
           }
         },
         "description": "Commits of a history page, newest first."
@@ -2370,6 +2711,19 @@
           }
         },
         "description": "The user's settings."
+      },
+      "SignatureStatus": {
+        "enum": [
+          "None",
+          "Good",
+          "GoodUnknownValidity",
+          "GoodExpiredSignature",
+          "GoodExpiredKey",
+          "GoodRevokedKey",
+          "Bad",
+          "CannotCheck"
+        ],
+        "description": "The result of verifying a commit signature (`%G?`)."
       },
       "SkippedTab": {
         "required": [
@@ -2844,6 +3198,36 @@
             "description": "Why the last check or download failed."
           }
         }
+      },
+      "UpstreamTracking": {
+        "required": [
+          "name",
+          "gone",
+          "ahead",
+          "behind"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Short name of the upstream, for example `origin/main`."
+          },
+          "gone": {
+            "type": "boolean",
+            "description": "The upstream is configured but no longer exists."
+          },
+          "ahead": {
+            "type": "integer",
+            "description": "Commits on the branch that the upstream does not have.",
+            "format": "int32"
+          },
+          "behind": {
+            "type": "integer",
+            "description": "Commits on the upstream that the branch does not have.",
+            "format": "int32"
+          }
+        },
+        "description": "How a local branch relates to its upstream."
       },
       "WatchFailureInfo": {
         "required": [
