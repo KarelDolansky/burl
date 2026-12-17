@@ -21,6 +21,7 @@ import {
   type HunkRanges,
 } from './hunks';
 import { createDiffModel, forgetModel, monaco } from './monaco';
+import { revertHunk } from './revert';
 import { splitLines } from './unified';
 import { useDiffEditor, type Editor } from './useDiffEditor';
 
@@ -41,9 +42,12 @@ export interface DiffEditorsProps {
   onChange?: (text: string) => void;
   /** Hunks that define the collapsed regions, when they differ from `hunks` (an edit in progress). */
   collapseHunks?: Hunk[];
+  /** `hunks` describe the new side's current text, so each ribbon offers an arrow that reverts its hunk. */
+  revertable?: boolean;
 }
 
 const gutterWidth = 56;
+const arrowSize = 16;
 const ribbonClass = { added: 'fill-add-strong', deleted: 'fill-del-strong', modified: 'fill-mod-strong' };
 
 interface Models {
@@ -64,6 +68,8 @@ interface Ribbon {
   key: number;
   d: string;
   kind: HunkKind;
+  /** Middle of the old side's lines, in gutter coordinates. */
+  oldMiddle: number;
 }
 
 /** The ribbons of the hunks that are at least partly inside the editors' visible range. */
@@ -86,7 +92,14 @@ function measureRibbons(oldEditor: Editor, newEditor: Editor, hunks: Hunk[], ran
     if (Math.max(oldBottom, newBottom) < 0 || Math.min(oldTop, newTop) > height) {
       return [];
     }
-    return [{ key: index, d: ribbonPath(oldTop, oldBottom, newTop, newBottom), kind: hunkKind(hunk) }];
+    return [
+      {
+        key: index,
+        d: ribbonPath(oldTop, oldBottom, newTop, newBottom),
+        kind: hunkKind(hunk),
+        oldMiddle: (oldTop + oldBottom) / 2,
+      },
+    ];
   });
 }
 
@@ -103,6 +116,7 @@ export function SideBySideDiff({
   editable = false,
   onChange,
   collapseHunks = hunks,
+  revertable = false,
 }: DiffEditorsProps) {
   const scheme = useColorScheme();
   const navigate = useRef(onNavigate);
@@ -321,6 +335,25 @@ export function SideBySideDiff({
     }
   }, [reveal, ranges, oldEditor, newEditor, syncScroll]);
 
+  // An ordinary edit with undo stops around it, so Ctrl+Z restores the reverted lines.
+  const revert = (index: number) => {
+    const hunk = hunks[index];
+    const model = models.current?.new;
+    if (hunk === undefined || model === undefined || newEditor === null) {
+      return;
+    }
+    const replacement = revertHunk(hunk, oldText, model.getValue(), model.getEOL());
+    const start = model.getPositionAt(replacement.start);
+    const end = model.getPositionAt(replacement.end);
+    const range = new monaco.Range(start.lineNumber, start.column, end.lineNumber, end.column);
+    newEditor.pushUndoStop();
+    newEditor.executeEdits('burl-revert', [{ range, text: replacement.text, forceMoveMarkers: true }]);
+    newEditor.pushUndoStop();
+    newEditor.setPosition(start);
+    newEditor.focus();
+  };
+  const gutterHeight = newEditor?.getLayoutInfo().height ?? 0;
+
   return (
     <div className="flex min-h-0 flex-1" data-testid="side-by-side-diff">
       <div
@@ -328,22 +361,47 @@ export function SideBySideDiff({
         className={`min-w-0 flex-1 ${editable ? 'burl-readonly' : ''}`}
         data-testid="diff-old"
       />
-      <svg
-        width={gutterWidth}
-        className="h-full shrink-0 border-x border-border bg-panel"
-        role="img"
-        aria-label={`${String(hunks.length)} ${hunks.length === 1 ? 'change' : 'changes'}`}
-        data-testid="diff-ribbons"
-      >
-        {ribbons.map((ribbon) => (
-          <path
-            key={ribbon.key}
-            d={ribbon.d}
-            className={`${ribbonClass[ribbon.kind]} opacity-80`}
-            data-kind={ribbon.kind}
-          />
-        ))}
-      </svg>
+      <div className="relative h-full shrink-0 overflow-hidden border-x border-border bg-panel">
+        <svg
+          width={gutterWidth}
+          className="h-full"
+          role="img"
+          aria-label={`${String(hunks.length)} ${hunks.length === 1 ? 'change' : 'changes'}`}
+          data-testid="diff-ribbons"
+        >
+          {ribbons.map((ribbon) => (
+            <path
+              key={ribbon.key}
+              d={ribbon.d}
+              className={`${ribbonClass[ribbon.kind]} opacity-80`}
+              data-kind={ribbon.kind}
+            />
+          ))}
+        </svg>
+        {revertable &&
+          ribbons.map((ribbon) => (
+            <button
+              key={ribbon.key}
+              type="button"
+              className="absolute left-0.5 flex items-center justify-center rounded-sm bg-bg text-xs leading-none text-text shadow-sm ring-1 ring-border hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
+              style={{
+                width: arrowSize,
+                height: arrowSize,
+                top: Math.min(
+                  Math.max(ribbon.oldMiddle - arrowSize / 2, 0),
+                  Math.max(gutterHeight - arrowSize, 0),
+                ),
+              }}
+              aria-label={`Revert change ${String(ribbon.key + 1)}`}
+              title="Revert this change (Ctrl+Z undoes it)"
+              onClick={() => {
+                revert(ribbon.key);
+              }}
+            >
+              »
+            </button>
+          ))}
+      </div>
       <div
         ref={newRef}
         className="min-w-0 flex-1"
