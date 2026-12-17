@@ -8,7 +8,9 @@ namespace Burl.Host.Cli;
 /// <summary>Command-line definition. Parsing and validation only; the launch itself is delegated.</summary>
 public static class BurlCommandLine
 {
-    public static RootCommand Create(Func<LaunchOptions, int> launch)
+    /// <param name="launch">Starts Burl.</param>
+    /// <param name="integrate">Runs <c>--integrate</c> (<see langword="true"/>) or <c>--unintegrate</c> and returns the exit code.</param>
+    public static RootCommand Create(Func<LaunchOptions, int> launch, Func<bool, TextWriter, TextWriter, int>? integrate = null)
     {
         ArgumentNullException.ThrowIfNull(launch);
 
@@ -50,6 +52,19 @@ public static class BurlCommandLine
             Recursive = true,
         };
 
+        // Documented in the README for the Linux AppImage; hidden from help and completion, which list everyday options.
+        var integrateOption = new Option<bool>("--integrate")
+        {
+            Description = "Add the burl command, a menu entry and 'Open in Burl' for the installed AppImage (Linux)",
+            Hidden = true,
+        };
+
+        var unintegrateOption = new Option<bool>("--unintegrate")
+        {
+            Description = "Remove what --integrate added (Linux)",
+            Hidden = true,
+        };
+
         // .NET build tooling (OpenAPI document generation via HostFactoryResolver) starts the entry point with
         // --applicationName=<assembly>; it then stops the app when the host is built. Accepted and ignored.
         var applicationName = new Option<string>("--applicationName")
@@ -83,9 +98,28 @@ public static class BurlCommandLine
             smokeTest,
             printStartUrl,
             applicationName,
+            integrateOption,
+            unintegrateOption,
         };
 
-        root.SetAction(parseResult => launch(new LaunchOptions(
+        root.Validators.Add(result =>
+        {
+            var desktop = new[] { integrateOption, unintegrateOption }.Count(option => result.GetValue(option));
+            var others = result.Children.Count(child =>
+                child is ArgumentResult { Tokens.Count: > 0 }
+                || (child is OptionResult { Implicit: false } option && option.Option != integrateOption && option.Option != unintegrateOption));
+            if (desktop > 1 || (desktop == 1 && others > 0))
+            {
+                result.AddError("--integrate and --unintegrate are used alone.");
+            }
+        });
+
+        root.SetAction(parseResult => parseResult.GetValue(integrateOption) || parseResult.GetValue(unintegrateOption)
+            ? (integrate ?? throw new InvalidOperationException("No desktop integration is configured."))(
+                parseResult.GetValue(integrateOption),
+                parseResult.InvocationConfiguration.Output,
+                parseResult.InvocationConfiguration.Error)
+            : launch(new LaunchOptions(
             Browser: parseResult.GetValue(browser) || parseResult.GetValue(printStartUrl),
             Port: parseResult.GetValue(port),
             SmokeTest: parseResult.GetValue(smokeTest),
