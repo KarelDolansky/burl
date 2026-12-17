@@ -8,6 +8,7 @@ describe('files URL', () => {
       path: null,
       tab: 'preview',
       line: null,
+      end: null,
       commit: null,
     });
   });
@@ -24,8 +25,9 @@ describe('files URL', () => {
     const location = {
       rev: 'v1.0',
       path: 'src/a b.ts',
-      tab: 'annotate' as const,
+      tab: 'lines' as const,
       line: 42,
+      end: 50,
       commit: 'abc123',
     };
     const written = writeFilesLocation(new URLSearchParams('other=1'), location);
@@ -35,13 +37,17 @@ describe('files URL', () => {
   });
 
   it('drops parameters that are back at their defaults', () => {
-    const written = writeFilesLocation(new URLSearchParams('rev=main&path=a&tab=history&line=3&commit=x'), {
-      rev: null,
-      path: 'a',
-      tab: 'preview',
-      line: null,
-      commit: null,
-    });
+    const written = writeFilesLocation(
+      new URLSearchParams('rev=main&path=a&tab=history&line=3&end=4&commit=x'),
+      {
+        rev: null,
+        path: 'a',
+        tab: 'preview',
+        line: null,
+        end: null,
+        commit: null,
+      },
+    );
 
     expect(written.toString()).toBe('path=a');
   });

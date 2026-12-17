@@ -24,3 +24,26 @@ public sealed record FileHistoryPage(string Commit, string Path, IReadOnlyList<F
 /// <param name="Commits">The commits of the page.</param>
 /// <param name="HasMore">More commits follow.</param>
 public sealed record LineHistoryPage(string Commit, string Path, int StartLine, int EndLine, IReadOnlyList<CommitSummary> Commits, bool HasMore);
+
+/// <summary>How a line of a patch relates to the two sides.</summary>
+public enum PatchLineKind
+{
+    Context,
+    Added,
+    Deleted,
+}
+
+/// <summary>One line of a patch hunk.</summary>
+/// <param name="Kind">Unchanged, added or deleted.</param>
+/// <param name="Text">The line without its line break.</param>
+/// <param name="OldLine">Line number in the parent; <see langword="null"/> for an added line.</param>
+/// <param name="NewLine">Line number in the commit; <see langword="null"/> for a deleted line.</param>
+public sealed record PatchLine(PatchLineKind Kind, string Text, int? OldLine, int? NewLine);
+
+/// <summary>A hunk of a patch with its lines, in git's numbering.</summary>
+public sealed record PatchHunk(int OldStart, int OldCount, int NewStart, int NewCount, IReadOnlyList<PatchLine> Lines);
+
+/// <summary>How one commit changed a range of lines that <c>git log -L</c> tracks.</summary>
+/// <param name="Commit">Full id of the commit.</param>
+/// <param name="Hunks">The hunks of the range; text is decoded as UTF-8.</param>
+public sealed record LineRangeDiff(string Commit, IReadOnlyList<PatchHunk> Hunks);

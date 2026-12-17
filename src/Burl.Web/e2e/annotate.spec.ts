@@ -109,3 +109,48 @@ test('annotate gutter columns can be chosen and a click opens the commit', async
     'Calm down',
   );
 });
+
+function gitLogL(repository: string, range: string, path: string): string[] {
+  return execFileSync('git', ['log', '-s', '--format=%s', `-L${range}:${path}`, 'HEAD'], {
+    cwd: repository,
+    encoding: 'utf8',
+    env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1' },
+  })
+    .split('\n')
+    .filter((line) => line !== '');
+}
+
+test('history for selection lists the commits git log -L lists and the diff of the range', async ({
+  openBurl,
+  workDirectory,
+}) => {
+  const { repository } = makeRenameHistory(workDirectory);
+  const page = await openBurl([repository]);
+  await page.getByRole('link', { name: 'Files' }).click();
+  await page.getByRole('tree', { name: 'Files' }).getByRole('treeitem', { name: 'second.txt' }).click();
+
+  const preview = page.getByTestId('file-preview');
+  await preview.getByText('Three!').click();
+  await page.keyboard.press('Alt+h');
+
+  await expect(page.getByRole('tab', { name: 'Line 3' })).toHaveAttribute('aria-selected', 'true');
+  const commits = page.getByRole('listbox', { name: 'Commits' });
+  const subjects = gitLogL(repository, '3,3', 'second.txt');
+  expect(subjects).toEqual(['Calm down', 'Rename and shout', 'Add the file']);
+  await expect(commits.getByRole('option')).toHaveCount(subjects.length);
+  await expect(commits.getByRole('option')).toContainText(subjects);
+  await commits.getByRole('option', { name: /Rename and shout/ }).click();
+  const diff = page.getByTestId('line-diff');
+  await expect(diff).toContainText('-three');
+  await expect(diff).toContainText('+THREE');
+
+  await page.getByRole('tab', { name: 'Annotate' }).click();
+  const text = page.getByTestId('annotate-text');
+  await text.getByText('one', { exact: true }).click();
+  await page.keyboard.press('Shift+ArrowDown');
+  await page.keyboard.press('Shift+ArrowDown');
+  await page.keyboard.press('Alt+h');
+
+  await expect(page.getByRole('tab', { name: 'Lines 1–3' })).toHaveAttribute('aria-selected', 'true');
+  await expect(commits.getByRole('option')).toHaveCount(gitLogL(repository, '1,3', 'second.txt').length);
+});

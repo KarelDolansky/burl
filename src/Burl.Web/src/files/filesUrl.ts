@@ -1,18 +1,23 @@
-/** What the file panel shows: the file's content, its annotation or the commits that changed it. */
-export type FileTab = 'preview' | 'annotate' | 'history';
+/**
+ * What the file panel shows: the file's content, its annotation, the commits that changed it or the commits that
+ * changed a range of its lines.
+ */
+export type FileTab = 'preview' | 'annotate' | 'history' | 'lines';
 
-const tabs: readonly FileTab[] = ['preview', 'annotate', 'history'];
+const tabs: readonly FileTab[] = ['preview', 'annotate', 'history', 'lines'];
 
 /**
  * State of the Files view in the URL: the revision of the tree (`?rev=`, HEAD when absent), the selected file
- * (`?path=`), the panel tab (`?tab=annotate` or `?tab=history`, the preview when absent), the line kept in view
- * (`?line=`) and the revision selected in the file's history (`?commit=`).
+ * (`?path=`), the panel tab (`?tab=annotate`, `history` or `lines`; the preview when absent), the line kept in view
+ * or the first line of the range whose history is shown (`?line=`), the last line of that range (`?end=`) and the
+ * commit selected in a history (`?commit=`).
  */
 export interface FilesLocation {
   rev: string | null;
   path: string | null;
   tab: FileTab;
   line: number | null;
+  end: number | null;
   commit: string | null;
 }
 
@@ -31,6 +36,7 @@ export function readFilesLocation(search: URLSearchParams): FilesLocation {
     path: nonEmpty(search.get('path')),
     tab: tabs.find((tab) => tab === search.get('tab')) ?? 'preview',
     line: lineOf(search.get('line')),
+    end: lineOf(search.get('end')),
     commit: nonEmpty(search.get('commit')),
   };
 }
@@ -43,6 +49,7 @@ export function writeFilesLocation(previous: URLSearchParams, location: FilesLoc
     ['path', location.path],
     ['tab', location.tab === 'preview' ? null : location.tab],
     ['line', location.line === null ? null : String(location.line)],
+    ['end', location.end === null ? null : String(location.end)],
     ['commit', location.commit],
   ];
   for (const [name, value] of values) {

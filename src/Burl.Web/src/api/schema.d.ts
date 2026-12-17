@@ -759,6 +759,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/{repoId}/line-history/diff': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description How one commit of a line history changed the range: the hunks git log -L prints for it. */
+    get: operations['GetLineDiff'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos/{repoId}/favourites': {
     parameters: {
       query?: never;
@@ -1312,6 +1329,13 @@ export interface components {
       /** @description More commits follow. */
       hasMore: boolean;
     };
+    /** @description How one commit changed a range of lines that `git log -L` tracks. */
+    LineRangeDiff: {
+      /** @description Full id of the commit. */
+      commit: string;
+      /** @description The hunks of the range; text is decoded as UTF-8. */
+      hunks: components['schemas']['PatchHunk'][];
+    };
     /** @description Commits of a history page, newest first. */
     LogPage: {
       /** @description The commits of the page. */
@@ -1344,6 +1368,40 @@ export interface components {
     };
     /** @enum {unknown} */
     OperationInProgress: 'Merge' | 'Rebase' | 'ApplyMailbox' | 'CherryPick' | 'Revert' | 'Bisect' | null;
+    /** @description A hunk of a patch with its lines, in git's numbering. */
+    PatchHunk: {
+      /** Format: int32 */
+      oldStart: number;
+      /** Format: int32 */
+      oldCount: number;
+      /** Format: int32 */
+      newStart: number;
+      /** Format: int32 */
+      newCount: number;
+      lines: components['schemas']['PatchLine'][];
+    };
+    /** @description One line of a patch hunk. */
+    PatchLine: {
+      /** @description Unchanged, added or deleted. */
+      kind: components['schemas']['PatchLineKind'];
+      /** @description The line without its line break. */
+      text: string;
+      /**
+       * Format: int32
+       * @description Line number in the parent; `null` for an added line.
+       */
+      oldLine: null | number;
+      /**
+       * Format: int32
+       * @description Line number in the commit; `null` for a deleted line.
+       */
+      newLine: null | number;
+    };
+    /**
+     * @description How a line of a patch relates to the two sides.
+     * @enum {unknown}
+     */
+    PatchLineKind: 'Context' | 'Added' | 'Deleted';
     PickedFolder: {
       /** @description The chosen directory; `null` when the user cancelled. */
       path: null | string;
@@ -2786,6 +2844,34 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['LineHistoryPage'];
+        };
+      };
+    };
+  };
+  GetLineDiff: {
+    parameters: {
+      query: {
+        rev: string;
+        path: string;
+        start: number;
+        end: number;
+        commit: string;
+      };
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['LineRangeDiff'];
         };
       };
     };

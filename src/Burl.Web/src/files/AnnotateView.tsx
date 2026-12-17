@@ -11,6 +11,7 @@ import { ErrorMessage } from '../ui/ErrorMessage';
 import { Toggle } from '../ui/Toggle';
 import type { AnnotateActions } from './AnnotatedText';
 import { ageOf, annotate, previousStep, type AnnotateStep } from './annotations';
+import type { LineRange } from './selectionLines';
 import { useBlame } from './useBlame';
 
 const AnnotatedText = lazy(() =>
@@ -43,6 +44,8 @@ export function AnnotateView({
   onStep,
   onBack,
   onForward,
+  onSelectLines,
+  onShowSelectionHistory,
 }: {
   repoId: string;
   commit: string;
@@ -55,6 +58,8 @@ export function AnnotateView({
   onStep: (step: AnnotateStep) => void;
   onBack: () => void;
   onForward: () => void;
+  onSelectLines: (range: LineRange) => void;
+  onShowSelectionHistory: () => void;
 }) {
   const navigate = useNavigate();
   const { preferences, update } = usePreferences();
@@ -110,6 +115,8 @@ export function AnnotateView({
         void navigate(`/repo/${repoId}/history?${search.toString()}`);
       }
     },
+    selectLines: onSelectLines,
+    showSelectionHistory: onShowSelectionHistory,
     copyCommit: (target) => {
       const found = at(target);
       if (found !== null) {

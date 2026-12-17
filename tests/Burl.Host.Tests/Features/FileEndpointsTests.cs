@@ -93,7 +93,19 @@ public sealed class FileEndpointsTests : IAsyncLifetime
         second.EndLine.ShouldBe(2);
     }
 
+    [Fact]
+    public async Task Line_diff_shows_the_range_in_one_commit()
+    {
+        var id = await OpenAsync();
+
+        var diff = await GetAsync<LineRangeDiff>($"/api/repos/{id}/line-history/diff?rev=HEAD&path=src%2Fa.txt&start=2&end=2&commit={_second}");
+
+        diff.Hunks.ShouldHaveSingleItem().Lines.Select(line => (line.Kind, line.Text)).ShouldBe(
+            [(PatchLineKind.Deleted, "two"), (PatchLineKind.Added, "TWO")]);
+    }
+
     [Theory]
+    [InlineData("line-history/diff?rev=HEAD&path=README.md&start=1&end=1&commit=abc", "invalid-argument")]
     [InlineData("file-history?rev=HEAD&path=src", "path-not-found")]
     [InlineData("file-history?rev=HEAD&path=README.md&take=0", "invalid-argument")]
     [InlineData("line-history?rev=HEAD&path=README.md&start=2&end=2", "invalid-argument")]

@@ -1,5 +1,7 @@
+using System.Buffers;
 using System.Globalization;
 using Burl.Core.Files;
+using Burl.Core.Git;
 using Burl.Core.Parsing;
 using Burl.Core.Repositories;
 
@@ -8,6 +10,8 @@ namespace Burl.Core.History;
 /// <summary>The history of one file (<c>git log --follow</c>) and of a range of its lines (<c>git log -L</c>).</summary>
 public static class FileHistoryService
 {
+    private static readonly SearchValues<char> HexDigits = SearchValues.Create("0123456789abcdef");
+
     /// <summary>
     /// A page of the commits that changed the file, newest first, following renames. As with <c>git log --follow</c>,
     /// merge commits are not listed.
@@ -71,19 +75,86 @@ public static class FileHistoryService
         CancellationToken cancellationToken)
     {
         ValidatePage(skip, take);
+        var (file, range, end) = await ResolveRangeAsync(repository, revision, path, startLine, endLine, cancellationToken);
+        var result = await repository.Runner.RunAsync(
+            repository.Request("log", "-z", "--format=" + LogParser.Format, "-s", range, Skip(skip), MaxCount(take), file.Commit, "--"),
+            cancellationToken);
+        var commits = LogParser.Parse(result.StandardOutput.Span);
+        return new LineHistoryPage(file.Commit, file.Entry.Path, startLine, end, [.. commits.Take(take)], commits.Count > take);
+    }
+
+    /// <summary>
+    /// How <paramref name="commit"/>, one of the commits of <see cref="GetLineHistoryAsync"/> for the same range, changed
+    /// the lines: the hunks of <c>git log -L … -p</c> for it, read until its patch ends.
+    /// </summary>
+    /// <exception cref="ArgumentException">The commit is not a full id or is not in the history of the lines.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The range is out of bounds.</exception>
+    /// <exception cref="RevisionNotFoundException">The revision does not name a commit.</exception>
+    /// <exception cref="PathNotFoundException">The path is not a file at that commit.</exception>
+    /// <exception cref="InvalidRepositoryPathException">The path is not allowed.</exception>
+    public static async Task<LineRangeDiff> GetLineDiffAsync(
+        RepositoryContext repository,
+        string revision,
+        string path,
+        int startLine,
+        int endLine,
+        string commit,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(commit);
+        if (commit.Length is not (40 or 64) || commit.AsSpan().ContainsAnyExcept(HexDigits))
+        {
+            throw new ArgumentException($"'{commit}' is not a full commit id.", nameof(commit));
+        }
+
+        var (file, range, _) = await ResolveRangeAsync(repository, revision, path, startLine, endLine, cancellationToken);
+        var parser = new LinePatchParser(commit);
+        using var found = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        try
+        {
+            await repository.Runner.RunStreamingAsync(
+                repository.Request("log", "--format=commit %H", "-p", range, file.Commit, "--"),
+                async (output, token) =>
+                {
+                    var reader = new BufferedResponseReader(output);
+                    while (await reader.ReadLineOrEndAsync(token) is { } line)
+                    {
+                        parser.Feed(line);
+                        if (parser.IsComplete)
+                        {
+                            await found.CancelAsync();
+                            return;
+                        }
+                    }
+                },
+                found.Token);
+        }
+        catch (OperationCanceledException) when (parser.IsComplete && !cancellationToken.IsCancellationRequested)
+        {
+        }
+
+        var hunks = parser.Complete();
+        return parser.Found
+            ? new LineRangeDiff(commit, hunks)
+            : throw new ArgumentException($"{commit[..12]} did not change lines {startLine}-{endLine} of {file.Entry.Path}.", nameof(commit));
+    }
+
+    /// <summary>The file, its <c>-L</c> argument and the range's last line after clamping to the end of the file.</summary>
+    private static async Task<(CommitFile File, string Range, int EndLine)> ResolveRangeAsync(
+        RepositoryContext repository,
+        string revision,
+        string path,
+        int startLine,
+        int endLine,
+        CancellationToken cancellationToken)
+    {
         ArgumentOutOfRangeException.ThrowIfLessThan(startLine, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(endLine, startLine);
         var file = await TreeService.ResolveFileAsync(repository, revision, path, cancellationToken);
         var lines = await CountLinesAsync(repository, file.Entry.ObjectId, cancellationToken);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(startLine, lines);
         endLine = Math.Min(endLine, lines);
-
-        var range = string.Create(CultureInfo.InvariantCulture, $"-L{startLine},{endLine}:{file.Entry.Path}");
-        var result = await repository.Runner.RunAsync(
-            repository.Request("log", "-z", "--format=" + LogParser.Format, "-s", range, Skip(skip), MaxCount(take), file.Commit, "--"),
-            cancellationToken);
-        var commits = LogParser.Parse(result.StandardOutput.Span);
-        return new LineHistoryPage(file.Commit, file.Entry.Path, startLine, endLine, [.. commits.Take(take)], commits.Count > take);
+        return (file, string.Create(CultureInfo.InvariantCulture, $"-L{startLine},{endLine}:{file.Entry.Path}"), endLine);
     }
 
     private static void ValidatePage(int skip, int take)

@@ -41,6 +41,7 @@ export const commands: readonly CommandDefinition[] = [
   global('view.history', 'Views', 'History', ['Ctrl+2']),
   global('view.files', 'Views', 'Files', ['Ctrl+3']),
   global('view.refresh', 'Views', 'Refresh', ['F5']),
+  global('file.selectionHistory', 'Files', 'Show history for selection', ['Alt+H']),
   global('navigation.back', 'Navigation', 'Back', ['Alt+Left']),
   global('navigation.forward', 'Navigation', 'Forward', ['Alt+Right']),
   global('diff.nextChange', 'Diff', 'Next change', ['F7']),

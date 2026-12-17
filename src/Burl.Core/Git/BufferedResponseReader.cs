@@ -13,12 +13,26 @@ internal sealed class BufferedResponseReader(Stream stream)
     /// <exception cref="EndOfStreamException">The stream ended first.</exception>
     public async ValueTask<string> ReadLineAsync(CancellationToken cancellationToken)
     {
+        var (line, complete) = await ReadToNewlineAsync(cancellationToken);
+        return complete ? line! : throw new EndOfStreamException("git closed its output.");
+    }
+
+    /// <summary>
+    /// Reads up to the next LF and returns the line without it; at the end of the stream, the last line without an LF,
+    /// or <see langword="null"/> when nothing is left.
+    /// </summary>
+    public async ValueTask<string?> ReadLineOrEndAsync(CancellationToken cancellationToken) =>
+        (await ReadToNewlineAsync(cancellationToken)).Line;
+
+    /// <summary>The bytes up to the next LF (complete) or to the end of the stream (null when there were none).</summary>
+    private async ValueTask<(string? Line, bool Complete)> ReadToNewlineAsync(CancellationToken cancellationToken)
+    {
         var line = new MemoryStream();
         while (true)
         {
-            if (_start == _end)
+            if (_start == _end && !await TryFillAsync(cancellationToken))
             {
-                await FillAsync(cancellationToken);
+                return (line.Length == 0 ? null : Decode(line), false);
             }
 
             var available = _buffer.AsSpan(_start, _end - _start);
@@ -27,13 +41,15 @@ internal sealed class BufferedResponseReader(Stream stream)
             {
                 line.Write(available[..newline]);
                 _start += newline + 1;
-                return Encoding.UTF8.GetString(line.GetBuffer(), 0, (int)line.Length);
+                return (Decode(line), true);
             }
 
             line.Write(available);
             _start = _end;
         }
     }
+
+    private static string Decode(MemoryStream line) => Encoding.UTF8.GetString(line.GetBuffer(), 0, (int)line.Length);
 
     /// <exception cref="EndOfStreamException">The stream ended first.</exception>
     public async ValueTask ReadExactlyAsync(Memory<byte> destination, CancellationToken cancellationToken)
@@ -70,11 +86,16 @@ internal sealed class BufferedResponseReader(Stream stream)
 
     private async ValueTask FillAsync(CancellationToken cancellationToken)
     {
-        _start = 0;
-        _end = await stream.ReadAsync(_buffer, cancellationToken);
-        if (_end == 0)
+        if (!await TryFillAsync(cancellationToken))
         {
             throw new EndOfStreamException("git closed its output.");
         }
+    }
+
+    private async ValueTask<bool> TryFillAsync(CancellationToken cancellationToken)
+    {
+        _start = 0;
+        _end = await stream.ReadAsync(_buffer, cancellationToken);
+        return _end > 0;
     }
 }

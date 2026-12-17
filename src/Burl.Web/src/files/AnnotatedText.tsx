@@ -7,6 +7,8 @@ import { createDiffModel, forgetModel, monaco } from '../diff/monaco';
 import { useDiffEditor, type Editor } from '../diff/useDiffEditor';
 import { monacoThemeName } from '../theme/monacoTheme';
 import type { Annotations, LineAnnotation } from './annotations';
+import type { LineRange } from './selectionLines';
+import { useLineSelection } from './useLineSelection';
 
 /** Which details the gutter shows for each group of lines. */
 export interface AnnotateColumns {
@@ -23,6 +25,8 @@ export interface AnnotateActions {
   annotatePrevious: (line: number) => void;
   showDiff: (line: number) => void;
   copyCommit: (line: number) => void;
+  selectLines: (range: LineRange) => void;
+  showSelectionHistory: () => void;
 }
 
 const authorWidth = 14;
@@ -104,6 +108,15 @@ export function AnnotatedText({
   const [editor, ref] = useDiffEditor();
   const highlight = preferences?.syntaxHighlighting ?? true;
   const view = useVisibleLines(editor);
+  useLineSelection(
+    editor,
+    (range) => {
+      actions.selectLines(range);
+    },
+    () => {
+      actions.showSelectionHistory();
+    },
+  );
 
   useEffect(() => {
     monaco.editor.setTheme(monacoThemeName[scheme]);

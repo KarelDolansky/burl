@@ -35,3 +35,43 @@ export async function fetchFileHistory(
     }),
   );
 }
+
+export type LineHistoryPage = components['schemas']['LineHistoryPage'];
+export type LineRangeDiff = components['schemas']['LineRangeDiff'];
+export type PatchHunk = components['schemas']['PatchHunk'];
+export type PatchLine = components['schemas']['PatchLine'];
+
+/** The commits that changed lines `start` to `end` of a file at a revision (`git log -L`). */
+export async function fetchLineHistory(
+  repoId: string,
+  rev: string,
+  path: string,
+  start: number,
+  end: number,
+  skip: number,
+  take: number,
+): Promise<LineHistoryPage> {
+  return unwrap(
+    'GET /api/repos/{repoId}/line-history',
+    await api.GET('/api/repos/{repoId}/line-history', {
+      params: { path: { repoId }, query: { rev, path, start, end, skip, take } },
+    }),
+  );
+}
+
+/** How one commit of a line history changed the range. */
+export async function fetchLineDiff(
+  repoId: string,
+  rev: string,
+  path: string,
+  start: number,
+  end: number,
+  commit: string,
+): Promise<LineRangeDiff> {
+  return unwrap(
+    'GET /api/repos/{repoId}/line-history/diff',
+    await api.GET('/api/repos/{repoId}/line-history/diff', {
+      params: { path: { repoId }, query: { rev, path, start, end, commit } },
+    }),
+  );
+}

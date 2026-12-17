@@ -4,11 +4,24 @@ import { queryKeys } from '../api/queryKeys';
 import { fetchFile } from '../api/repositories';
 import { describeContent } from '../diff/contentDescription';
 import { ErrorMessage } from '../ui/ErrorMessage';
+import type { LineRange } from './selectionLines';
 
 const TextPreview = lazy(() => import('./TextPreview').then((module) => ({ default: module.TextPreview })));
 
 /** The content of a file at a commit: text in a read-only editor, an image, or why there is nothing to show. */
-export function FilePreview({ repoId, commit, path }: { repoId: string; commit: string; path: string }) {
+export function FilePreview({
+  repoId,
+  commit,
+  path,
+  onSelectLines,
+  onShowSelectionHistory,
+}: {
+  repoId: string;
+  commit: string;
+  path: string;
+  onSelectLines: (range: LineRange) => void;
+  onShowSelectionHistory: () => void;
+}) {
   const [full, setFull] = useState(false);
   const content = useQuery({
     queryKey: queryKeys.file(repoId, commit, path, full, null),
@@ -32,7 +45,12 @@ export function FilePreview({ repoId, commit, path }: { repoId: string; commit: 
       <Suspense
         fallback={<div className="flex flex-1 items-center justify-center bg-bg text-muted">Loading…</div>}
       >
-        <TextPreview path={path} text={data.text ?? ''} />
+        <TextPreview
+          path={path}
+          text={data.text ?? ''}
+          onSelectLines={onSelectLines}
+          onShowSelectionHistory={onShowSelectionHistory}
+        />
       </Suspense>
     );
   }
