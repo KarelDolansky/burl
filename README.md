@@ -39,11 +39,40 @@ burl diff <rev>          # the working tree compared with any git revision (HEAD
 burl diff [...] -- <path>...  # any of the above, limited to paths relative to the current directory
 burl --browser           # open in the default browser instead of a window
 burl --port 5180         # listen on a fixed port
+burl completion <shell>  # print the completion script for zsh, bash or powershell
 burl --help
 ```
 
 Revisions and paths are validated with git before anything opens; invalid input prints an error and exits with 1.
 When Burl is already running, a later `burl …` opens the target in the running window and returns at once.
+
+### Shell completion
+
+Completion covers commands, options, branches, tags and remote branches for revisions, and files for paths.
+It is opt-in; Burl never edits shell configuration files.
+
+- **zsh** (oh-my-zsh, plain zsh or another framework): write the script to a directory on `fpath`, then restart the shell.
+  With oh-my-zsh:
+
+  ```sh
+  mkdir -p "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/burl"
+  burl completion zsh > "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/burl/_burl"
+  ```
+
+  and add `burl` to `plugins=(...)` in `~/.zshrc`. Plain zsh: `burl completion zsh > <dir>/_burl`
+  for any `<dir>` listed in `fpath` before `compinit` runs.
+
+- **bash**: add `eval "$(burl completion bash)"` to `~/.bashrc`.
+- **PowerShell**: add `burl completion powershell | Out-String | Invoke-Expression` to `$PROFILE`.
+
+### Aliases
+
+Burl installs no aliases. These short names fit next to the oh-my-zsh `git` plugin aliases without clashing:
+
+```sh
+alias gv='burl .'
+alias gvd='burl diff'
+```
 
 The window talks to a local server that listens only on `127.0.0.1` and requires a random per-session token.
 

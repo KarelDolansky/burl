@@ -172,3 +172,33 @@ jobs:
       - name: Install the Playwright browser
         run: pnpm --filter @burl/web exec playwright install --with-deps chromium-headless-shell
       - run: pnpm test:e2e
+
+  completion:
+    name: Shell completion (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install zsh
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh
+      - name: zsh
+        if: runner.os == 'Linux'
+        run: |
+          zsh -n src/Burl.Host/Cli/Completion/burl.zsh
+          timeout 120 zsh tests/completion/completion.test.zsh
+      - name: bash
+        if: runner.os == 'Linux'
+        run: |
+          bash -n src/Burl.Host/Cli/Completion/burl.bash
+          timeout 120 bash tests/completion/completion.test.bash
+      - name: PowerShell
+        shell: pwsh
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD/src/Burl.Host/Cli/Completion/burl.ps1", [ref] $null, [ref] $errors) | Out-Null
+          if ($errors) { $errors | ForEach-Object { Write-Error $_.ToString() }; exit 1 }
+          ./tests/completion/completion.test.ps1

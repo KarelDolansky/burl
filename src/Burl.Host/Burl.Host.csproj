@@ -50,6 +50,10 @@
     <EmbeddedResource Include="$(WebDistDir)**" Link="wwwroot$([System.IO.Path]::DirectorySeparatorChar)%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Cli/Completion/burl.*" LogicalName="Burl.Host.Cli.Completion.%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <!-- A published app without the frontend would open an empty window. -->
   <Target Name="RequireFrontendForPublish" BeforeTargets="PrepareForPublish">
     <Error Condition="!Exists('$(WebDistDir)index.html')" Text="The frontend is not built ($(WebDistDir)index.html is missing). Run 'pnpm build' first, or use scripts/build.sh / scripts/build.ps1." />

@@ -100,7 +100,6 @@ public static class BurlCommandLine
         var diffArguments = new Argument<string[]>("revision-and-paths")
         {
             Description = "A revision to compare the working tree with, then paths; '--' separates them as in git",
-            HelpName = "<rev>] [-- <path>...",
             Arity = ArgumentArity.ZeroOrMore,
         };
 
@@ -128,7 +127,30 @@ public static class BurlCommandLine
         });
 
         root.Subcommands.Add(diff);
+        root.Subcommands.Add(CreateCompletionCommand());
         return root;
+    }
+
+    private static Command CreateCompletionCommand()
+    {
+        var shell = new Argument<string>("shell")
+        {
+            Description = "The shell to print the completion script for",
+        };
+        shell.AcceptOnlyFromAmong([.. ShellCompletion.Shells]);
+
+        var completion = new Command("completion", "Print the shell completion script")
+        {
+            shell,
+        };
+
+        completion.SetAction(parseResult =>
+        {
+            parseResult.InvocationConfiguration.Output.Write(ShellCompletion.Script(parseResult.GetRequiredValue(shell)));
+            return 0;
+        });
+
+        return completion;
     }
 
     /// <summary>Arguments before and after <c>--</c>; the parser keeps them in order but drops the separator.</summary>
