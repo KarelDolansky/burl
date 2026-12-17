@@ -2,6 +2,12 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [0.1.2] - 2026-12-17
+
+### Bug fixes
+
+- **host:** Open the window without a console on Windows through burlw.exe
+
 ## [0.1.1] - 2026-12-17
 
 ### Documentation
