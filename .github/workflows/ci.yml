@@ -211,6 +211,13 @@ jobs:
       - name: Install the Playwright browser
         run: pnpm --filter @burl/web exec playwright install --with-deps chromium-headless-shell
       - run: pnpm test:e2e
+      - name: Upload the Playwright results
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-results-${{ matrix.os }}
+          path: src/Burl.Web/test-results
+          retention-days: 7
 
   completion:
     name: Shell completion (${{ matrix.os }})
