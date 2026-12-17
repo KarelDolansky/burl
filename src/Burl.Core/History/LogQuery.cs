@@ -53,4 +53,11 @@ public sealed record TextFilter(string Text, bool Regex = false, bool MatchCase 
 /// <param name="SuggestCommitGraph">
 /// The first page was slow and the repository has no commit-graph file: <c>git commit-graph write</c> would help.
 /// </param>
-public sealed record LogPage(IReadOnlyList<CommitSummary> Commits, bool HasMore, bool SuggestCommitGraph = false);
+public sealed record LogPage(IReadOnlyList<CommitSummary> Commits, bool HasMore, bool SuggestCommitGraph = false)
+{
+    /// <summary>
+    /// The graph row of each commit, continuing the previous pages; <see langword="null"/> when author, date or text
+    /// filters leave gaps in the parent chain.
+    /// </summary>
+    public IReadOnlyList<GraphRow>? Graph { get; init; }
+}

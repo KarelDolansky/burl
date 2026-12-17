@@ -50,6 +50,35 @@ public static class LogParser
         return commits;
     }
 
+    /// <summary>Parses <c>git log -z --format=tformat:%H%x00%P</c>: each commit's id and parent ids.</summary>
+    /// <exception cref="GitOutputException">The output is not NUL-terminated or has a partial commit.</exception>
+    public static IReadOnlyList<(string Id, IReadOnlyList<string> Parents)> ParseParents(ReadOnlySpan<byte> output)
+    {
+        if (output.IsEmpty)
+        {
+            return [];
+        }
+
+        if (output[^1] != 0)
+        {
+            throw new GitOutputException("git log output is not NUL-terminated.");
+        }
+
+        var fields = Encoding.UTF8.GetString(output[..^1]).Split('\0');
+        if (fields.Length % 2 != 0)
+        {
+            throw new GitOutputException($"git log printed {fields.Length} fields, which is not a whole number of commits.");
+        }
+
+        var commits = new List<(string, IReadOnlyList<string>)>(fields.Length / 2);
+        for (var i = 0; i < fields.Length; i += 2)
+        {
+            commits.Add((fields[i], fields[i + 1].Split(' ', StringSplitOptions.RemoveEmptyEntries)));
+        }
+
+        return commits;
+    }
+
     /// <summary>Reads the output of <see cref="MessageFormat"/> commit by commit while git produces it.</summary>
     /// <exception cref="GitOutputException">The output ends inside a commit or has a bad date.</exception>
     public static async IAsyncEnumerable<CommitWithMessage> ReadWithMessagesAsync(

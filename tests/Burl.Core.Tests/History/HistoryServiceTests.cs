@@ -19,7 +19,7 @@ public sealed class HistoryServiceTests : IDisposable
     {
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var page = await HistoryService.GetLogAsync(context, new LogQuery(), Options, Token);
+        var page = await HistoryService.GetLogAsync(context, new LogQuery(), Options, new GraphStateCache(), Token);
 
         page.ShouldBe(new LogPage([], HasMore: false));
     }
@@ -33,7 +33,7 @@ public sealed class HistoryServiceTests : IDisposable
         var second = _repository.Commit("Žluťoučký kůň\n\nBody that is not part of the subject.");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var page = await HistoryService.GetLogAsync(context, new LogQuery(), Options, Token);
+        var page = await HistoryService.GetLogAsync(context, new LogQuery(), Options, new GraphStateCache(), Token);
 
         page.HasMore.ShouldBeFalse();
         page.Commits.Count.ShouldBe(2);
@@ -58,7 +58,7 @@ public sealed class HistoryServiceTests : IDisposable
             "commit", "--quiet", "--message", "Offset");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var commit = (await HistoryService.GetLogAsync(context, new LogQuery(), Options, Token)).Commits.ShouldHaveSingleItem();
+        var commit = (await HistoryService.GetLogAsync(context, new LogQuery(), Options, new GraphStateCache(), Token)).Commits.ShouldHaveSingleItem();
 
         commit.AuthorDate.ShouldBe(new DateTimeOffset(2024, 3, 1, 14, 30, 0, TimeSpan.FromMinutes(330)));
         commit.AuthorDate.Offset.ShouldBe(TimeSpan.FromMinutes(330));
@@ -78,7 +78,7 @@ public sealed class HistoryServiceTests : IDisposable
         _repository.Git("merge", "--quiet", "--no-edit", "topic");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var merge = (await HistoryService.GetLogAsync(context, new LogQuery { Take = 1 }, Options, Token)).Commits.ShouldHaveSingleItem();
+        var merge = (await HistoryService.GetLogAsync(context, new LogQuery { Take = 1 }, Options, new GraphStateCache(), Token)).Commits.ShouldHaveSingleItem();
 
         merge.Parents.ShouldBe([main, topic]);
     }
@@ -95,8 +95,8 @@ public sealed class HistoryServiceTests : IDisposable
 
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var first = await HistoryService.GetLogAsync(context, new LogQuery { Take = 2 }, Options, Token);
-        var last = await HistoryService.GetLogAsync(context, new LogQuery { Skip = 4, Take = 2 }, Options, Token);
+        var first = await HistoryService.GetLogAsync(context, new LogQuery { Take = 2 }, Options, new GraphStateCache(), Token);
+        var last = await HistoryService.GetLogAsync(context, new LogQuery { Skip = 4, Take = 2 }, Options, new GraphStateCache(), Token);
 
         first.Commits.Select(c => c.Id).ShouldBe(commits[..2]);
         first.HasMore.ShouldBeTrue();
@@ -115,8 +115,8 @@ public sealed class HistoryServiceTests : IDisposable
         _repository.Commit("Three");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var fromRevision = await HistoryService.GetLogAsync(context, new LogQuery { Revisions = ["HEAD~1"] }, Options, Token);
-        var forPath = await HistoryService.GetLogAsync(context, new LogQuery { Paths = ["dir"] }, Options, Token);
+        var fromRevision = await HistoryService.GetLogAsync(context, new LogQuery { Revisions = ["HEAD~1"] }, Options, new GraphStateCache(), Token);
+        var forPath = await HistoryService.GetLogAsync(context, new LogQuery { Paths = ["dir"] }, Options, new GraphStateCache(), Token);
 
         fromRevision.Commits.Select(c => c.Id).ShouldBe([second, first]);
         forPath.Commits.Select(c => c.Id).ShouldBe([second]);
@@ -131,7 +131,7 @@ public sealed class HistoryServiceTests : IDisposable
         _repository.Commit("One");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await Should.ThrowAsync<RevisionNotFoundException>(() => HistoryService.GetLogAsync(context, new LogQuery { Revisions = [revision] }, Options, Token));
+        await Should.ThrowAsync<RevisionNotFoundException>(() => HistoryService.GetLogAsync(context, new LogQuery { Revisions = [revision] }, Options, new GraphStateCache(), Token));
     }
 
     [Theory]
@@ -142,7 +142,7 @@ public sealed class HistoryServiceTests : IDisposable
     {
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => HistoryService.GetLogAsync(context, new LogQuery { Skip = skip, Take = take }, Options, Token));
+        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => HistoryService.GetLogAsync(context, new LogQuery { Skip = skip, Take = take }, Options, new GraphStateCache(), Token));
     }
 
     [Fact]
@@ -150,6 +150,6 @@ public sealed class HistoryServiceTests : IDisposable
     {
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await Should.ThrowAsync<InvalidRepositoryPathException>(() => HistoryService.GetLogAsync(context, new LogQuery { Paths = ["../outside"] }, Options, Token));
+        await Should.ThrowAsync<InvalidRepositoryPathException>(() => HistoryService.GetLogAsync(context, new LogQuery { Paths = ["../outside"] }, Options, new GraphStateCache(), Token));
     }
 }

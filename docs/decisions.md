@@ -96,8 +96,9 @@ build machine.
 
 - **`tests/Burl.Benchmarks` is one tool for the whole of 4.10.** `make-large-repo` streams the synthetic repository into
   `git fast-import` (deterministic seed, about a minute at full size), `targets` times open-to-status, switching to a
-  changed file (both versions and hunks) and file reads through the same services the API uses, `micro` runs the
-  parser benchmarks with BenchmarkDotNet in process, and `compare` checks a run against the previous one.
+  changed file (both versions and hunks), file reads and the first and the following history pages with their graph
+  through the same services the API uses, `micro` runs the parser and graph layout benchmarks with BenchmarkDotNet in
+  process, and `compare` checks a run against the previous one.
 - **Regression rule with a noise floor.** A measurement regresses when it is more than 20 % slower than in the previous
   successful run _and_ slower by more than an absolute floor (1 ms end-to-end, 0.05 ms for parsers). Shared CI runners
   vary by more than 20 % on sub-millisecond timings; the floor keeps those from failing the workflow.
@@ -282,6 +283,14 @@ build machine.
   single git option does. `git log` with the other filters streams `%B` and Burl keeps the matches of the page,
   stopping git once the page is full; regular expressions are .NET ones with a match timeout. A later page scans
   from the start again.
+- **The graph is laid out in Burl, page by page.** Every row of an unfiltered (or only path-limited) page carries
+  the commit's lane and the line segments to the next row: lines that pass by, lines into the commit and lines from
+  it to its parents. A lane is held by the commit id it waits for; the first parent stays in the commit's lane, a
+  freed lane is reused, and a line already waiting for that parent further right moves left into it, so lines never
+  shift sideways otherwise. The lanes at the end of a page are cached (`GraphStateCache`, LRU of 256) under the git
+  directory, the resolved revisions, the paths, the page boundary and, for all refs, a hash of the ref targets; a
+  cache miss replays the skipped commits with one `git log --format=%H%x00%P`. A moved ref therefore starts a new
+  layout instead of continuing a stale one.
 - **Commit detail** is three `git show` calls run together: the header with `%G?`/`%GS` (git verifies the signature
   with the configured program; in an untrusted repository its own `gpg.*.program` is neutralised) and
   `--name-status` / `--numstat` against the first parent (`-m --first-parent`; a root commit against the empty tree).

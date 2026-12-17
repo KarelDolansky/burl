@@ -18,7 +18,7 @@ internal static class HistoryEndpoints
 
         repo.MapGet("/log", GetLogAsync)
             .WithName("GetLog")
-            .WithDescription("A page of history, newest first in topological order. Filters combine with AND, several values of one filter with OR.");
+            .WithDescription("A page of history, newest first in topological order, with its graph rows unless author, date or text filters are set. Filters combine with AND, several values of one filter with OR.");
 
         repo.MapGet("/commit/{**revision}", (string repoId, string revision, RepositoryRegistry registry, CancellationToken cancellationToken) =>
                 CommitService.GetAsync(registry.Get(repoId), revision, cancellationToken))
@@ -47,6 +47,7 @@ internal static class HistoryEndpoints
     /// <param name="take">Most commits to return (1 to 1000, default 100).</param>
     /// <param name="registry">Open repositories.</param>
     /// <param name="options">History settings.</param>
+    /// <param name="graphs">Graph state between pages.</param>
     /// <param name="cancellationToken">Request aborted.</param>
     private static Task<LogPage> GetLogAsync(
         string repoId,
@@ -63,6 +64,7 @@ internal static class HistoryEndpoints
         int? take,
         RepositoryRegistry registry,
         IOptions<HistoryOptions> options,
+        GraphStateCache graphs,
         CancellationToken cancellationToken) =>
         HistoryService.GetLogAsync(
             registry.Get(repoId),
@@ -79,5 +81,6 @@ internal static class HistoryEndpoints
                 Take = take ?? LogQuery.DefaultTake,
             },
             options.Value,
+            graphs,
             cancellationToken);
 }
