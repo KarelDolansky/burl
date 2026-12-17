@@ -1162,7 +1162,7 @@
         "tags": [
           "History"
         ],
-        "description": "A page of history, newest first in topological order. Filters combine with AND, several values of one filter with OR.",
+        "description": "A page of history, newest first in topological order, with its graph rows unless author, date or text filters are set. Filters combine with AND, several values of one filter with OR.",
         "operationId": "GetLog",
         "parameters": [
           {
@@ -2174,6 +2174,61 @@
         },
         "description": "A branch, remote-tracking branch or tag that points at a commit."
       },
+      "GraphLine": {
+        "required": [
+          "kind",
+          "from",
+          "to"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "description": "How the line crosses the row.",
+            "$ref": "#/components/schemas/GraphLineKind"
+          },
+          "from": {
+            "type": "integer",
+            "description": "Lane at the top of the row; the commit's lane for GraphLineKind.FromCommit.",
+            "format": "int32"
+          },
+          "to": {
+            "type": "integer",
+            "description": "Lane at the bottom of the row; the commit's lane for GraphLineKind.IntoCommit.",
+            "format": "int32"
+          }
+        },
+        "description": "One line segment of a row. Lanes are columns counted from 0 at the left."
+      },
+      "GraphLineKind": {
+        "enum": [
+          "Through",
+          "IntoCommit",
+          "FromCommit"
+        ],
+        "description": "How a line of the graph crosses one row."
+      },
+      "GraphRow": {
+        "required": [
+          "lane",
+          "lines"
+        ],
+        "type": "object",
+        "properties": {
+          "lane": {
+            "type": "integer",
+            "description": "Lane of the commit's node.",
+            "format": "int32"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GraphLine"
+            },
+            "description": "Line segments: those from the row above in lane order, then those to the parents."
+          }
+        },
+        "description": "The graph of one history row: the commit's lane and the lines that cross the row."
+      },
       "Hunk": {
         "required": [
           "oldStart",
@@ -2342,6 +2397,16 @@
             "type": "boolean",
             "description": "The first page was slow and the repository has no commit-graph file: `git commit-graph write` would help.",
             "default": false
+          },
+          "graph": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/GraphRow"
+            },
+            "description": "The graph row of each commit, continuing the previous pages; `null` when author, date or text\nfilters leave gaps in the parent chain."
           }
         },
         "description": "Commits of a history page, newest first."

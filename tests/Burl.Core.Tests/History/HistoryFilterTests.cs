@@ -62,7 +62,7 @@ public sealed class HistoryFilterTests : IDisposable
         ArgumentNullException.ThrowIfNull(gitArguments);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var page = await HistoryService.GetLogAsync(context, query with { Take = LogQuery.MaxTake }, Options, Token);
+        var page = await HistoryService.GetLogAsync(context, query with { Take = LogQuery.MaxTake }, Options, new GraphStateCache(), Token);
 
         page.Commits.Select(c => c.Id).ShouldBe(GitLog(gitArguments), name);
         page.Commits.ShouldNotBeEmpty(name);
@@ -73,7 +73,7 @@ public sealed class HistoryFilterTests : IDisposable
     {
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var page = await HistoryService.GetLogAsync(context, new LogQuery { Paths = ["src"] }, Options, Token);
+        var page = await HistoryService.GetLogAsync(context, new LogQuery { Paths = ["src"] }, Options, new GraphStateCache(), Token);
 
         page.Commits.Select(c => string.Join(' ', [c.Id, .. c.Parents]))
             .ShouldBe(_repository.Git("log", "--parents", "--topo-order", "--format=%H %P", "--", "src").Split('\n').Select(line => line.TrimEnd()));
@@ -90,7 +90,7 @@ public sealed class HistoryFilterTests : IDisposable
     {
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var page = await HistoryService.GetLogAsync(context, new LogQuery { Text = new TextFilter(text, regex, matchCase) }, Options, Token);
+        var page = await HistoryService.GetLogAsync(context, new LogQuery { Text = new TextFilter(text, regex, matchCase) }, Options, new GraphStateCache(), Token);
 
         page.Commits.Select(c => c.Subject).ShouldBe(subjects, ignoreOrder: true);
     }
@@ -101,8 +101,8 @@ public sealed class HistoryFilterTests : IDisposable
         var withBody = CommitAs("Alice Example", "alice@example.com", "2024-08-01T10:00:00+00:00", "Subject\n\nThe body mentions zebras.", ("z.txt", "1\n"));
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var byId = await HistoryService.GetLogAsync(context, new LogQuery { Text = new TextFilter(withBody[..10].ToUpperInvariant()) }, Options, Token);
-        var byBody = await HistoryService.GetLogAsync(context, new LogQuery { Text = new TextFilter("zebras") }, Options, Token);
+        var byId = await HistoryService.GetLogAsync(context, new LogQuery { Text = new TextFilter(withBody[..10].ToUpperInvariant()) }, Options, new GraphStateCache(), Token);
+        var byBody = await HistoryService.GetLogAsync(context, new LogQuery { Text = new TextFilter("zebras") }, Options, new GraphStateCache(), Token);
 
         byId.Commits.ShouldHaveSingleItem().Id.ShouldBe(withBody);
         byBody.Commits.ShouldHaveSingleItem().Id.ShouldBe(withBody);
@@ -114,8 +114,8 @@ public sealed class HistoryFilterTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         var all = GitLog(["--all", "--regexp-ignore-case", "--grep=parser"]);
 
-        var first = await HistoryService.GetLogAsync(context, new LogQuery { AllRefs = true, Text = new TextFilter("parser"), Take = 3 }, Options, Token);
-        var second = await HistoryService.GetLogAsync(context, new LogQuery { AllRefs = true, Text = new TextFilter("parser"), Skip = 3, Take = 3 }, Options, Token);
+        var first = await HistoryService.GetLogAsync(context, new LogQuery { AllRefs = true, Text = new TextFilter("parser"), Take = 3 }, Options, new GraphStateCache(), Token);
+        var second = await HistoryService.GetLogAsync(context, new LogQuery { AllRefs = true, Text = new TextFilter("parser"), Skip = 3, Take = 3 }, Options, new GraphStateCache(), Token);
 
         first.Commits.Select(c => c.Id).ShouldBe(all[..3]);
         first.HasMore.ShouldBeTrue();
@@ -132,6 +132,7 @@ public sealed class HistoryFilterTests : IDisposable
             context,
             new LogQuery { Authors = ["alice@example.com"], Paths = ["src"], Text = new TextFilter("parser") },
             Options,
+            new GraphStateCache(),
             Token);
 
         page.Commits.Select(c => c.Id).ShouldBe(GitLog(["--author=alice@example.com", "--regexp-ignore-case", "--grep=parser", "--", "src"]));
@@ -145,7 +146,7 @@ public sealed class HistoryFilterTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         await Should.ThrowAsync<ArgumentException>(() =>
-            HistoryService.GetLogAsync(context, new LogQuery { Text = new TextFilter(text, regex) }, Options, Token));
+            HistoryService.GetLogAsync(context, new LogQuery { Text = new TextFilter(text, regex) }, Options, new GraphStateCache(), Token));
     }
 
     [Theory]
@@ -156,7 +157,7 @@ public sealed class HistoryFilterTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         await Should.ThrowAsync<ArgumentException>(() =>
-            HistoryService.GetLogAsync(context, new LogQuery { Authors = [author] }, Options, Token));
+            HistoryService.GetLogAsync(context, new LogQuery { Authors = [author] }, Options, new GraphStateCache(), Token));
     }
 
     [Fact]
@@ -166,7 +167,7 @@ public sealed class HistoryFilterTests : IDisposable
         CommitAs("Other Example", "axb@example.com", "2024-08-02T10:00:00+00:00", "Other", ("e.txt", "1\n"));
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var page = await HistoryService.GetLogAsync(context, new LogQuery { Authors = ["a.b@example.com"] }, Options, Token);
+        var page = await HistoryService.GetLogAsync(context, new LogQuery { Authors = ["a.b@example.com"] }, Options, new GraphStateCache(), Token);
 
         page.Commits.ShouldHaveSingleItem().Subject.ShouldBe("Dot");
     }
@@ -180,7 +181,7 @@ public sealed class HistoryFilterTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         await Should.ThrowAsync<RevisionNotFoundException>(() =>
-            HistoryService.GetLogAsync(context, new LogQuery { Revisions = [revision] }, Options, Token));
+            HistoryService.GetLogAsync(context, new LogQuery { Revisions = [revision] }, Options, new GraphStateCache(), Token));
     }
 
     [Fact]
@@ -189,17 +190,69 @@ public sealed class HistoryFilterTests : IDisposable
         var slow = new HistoryOptions { SlowFirstPage = TimeSpan.Zero };
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var withoutGraph = await HistoryService.GetLogAsync(context, new LogQuery(), slow, Token);
-        var laterPage = await HistoryService.GetLogAsync(context, new LogQuery { Skip = 1 }, slow, Token);
-        var fast = await HistoryService.GetLogAsync(context, new LogQuery(), Options, Token);
+        var withoutGraph = await HistoryService.GetLogAsync(context, new LogQuery(), slow, new GraphStateCache(), Token);
+        var laterPage = await HistoryService.GetLogAsync(context, new LogQuery { Skip = 1 }, slow, new GraphStateCache(), Token);
+        var fast = await HistoryService.GetLogAsync(context, new LogQuery(), Options, new GraphStateCache(), Token);
         _repository.Git("commit-graph", "write", "--reachable");
-        var withGraph = await HistoryService.GetLogAsync(context, new LogQuery(), slow, Token);
+        var withGraph = await HistoryService.GetLogAsync(context, new LogQuery(), slow, new GraphStateCache(), Token);
 
         withoutGraph.SuggestCommitGraph.ShouldBeTrue();
         laterPage.SuggestCommitGraph.ShouldBeFalse();
         fast.SuggestCommitGraph.ShouldBeFalse();
         withGraph.SuggestCommitGraph.ShouldBeFalse();
     }
+
+    [Fact]
+    public async Task GraphComesWithEveryPageUnlessCommitFiltersLeaveGaps()
+    {
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var cache = new GraphStateCache();
+
+        var plain = await HistoryService.GetLogAsync(context, new LogQuery { AllRefs = true, Paths = ["src", "docs"] }, Options, cache, Token);
+        var byAuthor = await HistoryService.GetLogAsync(context, new LogQuery { Authors = ["bob@example.com"] }, Options, cache, Token);
+        var byText = await HistoryService.GetLogAsync(context, new LogQuery { Text = new TextFilter("parser") }, Options, cache, Token);
+
+        plain.Graph.ShouldNotBeNull().Count.ShouldBe(plain.Commits.Count);
+        byAuthor.Graph.ShouldBeNull();
+        byText.Graph.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task LaterPagesContinueTheGraphWithOrWithoutTheCache()
+    {
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var query = new LogQuery { AllRefs = true };
+        var whole = await HistoryService.GetLogAsync(context, query, Options, new GraphStateCache(), Token);
+        var cache = new GraphStateCache();
+
+        var first = await HistoryService.GetLogAsync(context, query with { Take = 3 }, Options, cache, Token);
+        var cached = await HistoryService.GetLogAsync(context, query with { Skip = 3, Take = 3 }, Options, cache, Token);
+        var replayed = await HistoryService.GetLogAsync(context, query with { Skip = 3, Take = 3 }, Options, new GraphStateCache(), Token);
+
+        var expected = whole.Graph.ShouldNotBeNull().Skip(3).Take(3).Select(Describe).ToList();
+        first.Graph.ShouldNotBeNull().Select(Describe).ShouldBe(whole.Graph.Take(3).Select(Describe));
+        cached.Graph.ShouldNotBeNull().Select(Describe).ShouldBe(expected);
+        replayed.Graph.ShouldNotBeNull().Select(Describe).ShouldBe(expected);
+    }
+
+    [Fact]
+    public async Task AMovedRefStartsANewGraph()
+    {
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var cache = new GraphStateCache();
+        var query = new LogQuery { AllRefs = true, Take = 2 };
+        await HistoryService.GetLogAsync(context, query, Options, cache, Token);
+        _repository.Git("switch", "--quiet", "side");
+        CommitAs("Alice Example", "alice@example.com", "2024-09-01T10:00:00+00:00", "More side work", ("side.txt", "2\n"));
+        _repository.Git("switch", "--quiet", "main");
+
+        var whole = await HistoryService.GetLogAsync(context, query with { Take = LogQuery.MaxTake }, Options, new GraphStateCache(), Token);
+        var second = await HistoryService.GetLogAsync(context, query with { Skip = 2 }, Options, cache, Token);
+
+        second.Graph.ShouldNotBeNull().Select(Describe).ShouldBe(whole.Graph.ShouldNotBeNull().Skip(2).Take(2).Select(Describe));
+    }
+
+    private static string Describe(GraphRow row) => $"{row.Lane}: {string.Join(", ", row.Lines)}";
 
     private static DateTimeOffset Date(string value) => DateTimeOffset.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
 

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Security.Cryptography;
 using Burl.Core.Parsing;
 using Burl.Core.Repositories;
 
@@ -21,11 +22,13 @@ public static class HistoryService
         RepositoryContext repository,
         LogQuery query,
         HistoryOptions options,
+        GraphStateCache graphs,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(graphs);
         ArgumentOutOfRangeException.ThrowIfNegative(query.Skip);
         ArgumentOutOfRangeException.ThrowIfLessThan(query.Take, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(query.Take, LogQuery.MaxTake);
@@ -43,6 +46,10 @@ public static class HistoryService
         var page = matcher is null
             ? await ReadPageAsync(repository, Arguments(query, filters, revisions, paths, LogParser.Format, paged: true), query.Take, cancellationToken)
             : await SearchPageAsync(repository, Arguments(query, filters, revisions, paths, LogParser.MessageFormat, paged: false), query, matcher, cancellationToken);
+        if (!query.HasCommitFilters)
+        {
+            page = page with { Graph = await LayOutAsync(repository, query, revisions, paths, page.Commits, graphs, cancellationToken) };
+        }
 
         var slow = query.Skip == 0 && Stopwatch.GetElapsedTime(started) > options.SlowFirstPage;
         return slow && !HasCommitGraph(repository) ? page with { SuggestCommitGraph = true } : page;
@@ -157,6 +164,71 @@ public static class HistoryService
         }
 
         return new LogPage(commits, hasMore);
+    }
+
+    /// <summary>
+    /// The graph of the page, starting from the state the previous page left: from the cache, or by laying out the
+    /// skipped commits again (ids and parents only) when the cache does not have it.
+    /// </summary>
+    private static async Task<IReadOnlyList<GraphRow>> LayOutAsync(
+        RepositoryContext repository,
+        LogQuery query,
+        IReadOnlyList<string> revisions,
+        IReadOnlyList<string> paths,
+        IReadOnlyList<CommitSummary> commits,
+        GraphStateCache graphs,
+        CancellationToken cancellationToken)
+    {
+        var key = await GraphKeyAsync(repository, query, revisions, paths, cancellationToken);
+        var start = GraphState.Empty;
+        if (query.Skip > 0)
+        {
+            start = graphs.Get(key + query.Skip.ToString(CultureInfo.InvariantCulture))
+                ?? await ReplayAsync(repository, revisions, paths, query.Skip, cancellationToken);
+        }
+
+        var (rows, end) = GraphLayout.Continue(start, commits);
+        graphs.Set(key + (query.Skip + commits.Count).ToString(CultureInfo.InvariantCulture), end);
+        return rows;
+    }
+
+    /// <summary>
+    /// Names a history by repository, start points and paths. Start points are commit ids, except for all refs, which
+    /// add a digest of the refs, so a moved ref names a new history.
+    /// </summary>
+    private static async Task<string> GraphKeyAsync(
+        RepositoryContext repository,
+        LogQuery query,
+        IReadOnlyList<string> revisions,
+        IReadOnlyList<string> paths,
+        CancellationToken cancellationToken)
+    {
+        var refs = string.Empty;
+        if (query.AllRefs)
+        {
+            var result = await repository.Runner.RunAsync(
+                repository.Request("for-each-ref", "--format=%(objectname)", "refs/heads", "refs/remotes", "refs/tags"),
+                cancellationToken);
+            refs = Convert.ToHexString(SHA256.HashData(result.StandardOutput.Span));
+        }
+
+        return string.Join('\0', [repository.GitDirectory, .. revisions, refs, .. paths, string.Empty]);
+    }
+
+    private static async Task<GraphState> ReplayAsync(
+        RepositoryContext repository,
+        IReadOnlyList<string> revisions,
+        IReadOnlyList<string> paths,
+        int count,
+        CancellationToken cancellationToken)
+    {
+        List<string> arguments =
+        [
+            "log", "-z", "--format=tformat:%H%x00%P", "--topo-order", "--parents",
+            "--max-count=" + count.ToString(CultureInfo.InvariantCulture), .. revisions, "--", .. paths,
+        ];
+        var result = await repository.Runner.RunAsync(repository.Request(arguments), cancellationToken);
+        return GraphLayout.Advance(GraphState.Empty, LogParser.ParseParents(result.StandardOutput.Span));
     }
 
     private static bool HasCommitGraph(RepositoryContext repository)

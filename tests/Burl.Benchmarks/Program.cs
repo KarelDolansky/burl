@@ -73,19 +73,20 @@ public static class Program
     {
         var output = new Option<string>("--output") { Required = true, Description = "JSON result file" };
         var quick = new Option<bool>("--quick") { Description = "Few iterations, to check that the benchmarks run (not for comparison)" };
-        var command = new Command("micro", "BenchmarkDotNet benchmarks of parsers") { output, quick };
+        var command = new Command("micro", "BenchmarkDotNet benchmarks of parsers and the graph layout") { output, quick };
         command.SetAction(result =>
         {
             // In-process: no generated project to build, so it runs from any directory and in CI without the SDK layout.
             var job = (result.GetValue(quick) ? Job.Dry.WithId("quick") : Job.Default.WithId("micro"))
                 .WithToolchain(InProcessEmitToolchain.Instance);
-            var summary = BenchmarkRunner.Run<ParserBenchmarks>(DefaultConfig.Instance.AddJob(job));
-            var measurements = summary.Reports
+            var summaries = BenchmarkRunner.Run([typeof(ParserBenchmarks), typeof(GraphBenchmarks)], DefaultConfig.Instance.AddJob(job));
+            var measurements = summaries
+                .SelectMany(s => s.Reports)
                 .Where(r => r.ResultStatistics is not null)
                 .Select(r => new Measurement("micro/" + r.BenchmarkCase.Descriptor.WorkloadMethod.Name, r.ResultStatistics!.Median / 1_000_000))
                 .ToList();
             new ResultFile(measurements).Write(result.GetValue(output)!);
-            return measurements.Count == summary.BenchmarksCases.Length ? 0 : 1;
+            return measurements.Count == summaries.Sum(s => s.BenchmarksCases.Length) ? 0 : 1;
         });
         return command;
     }

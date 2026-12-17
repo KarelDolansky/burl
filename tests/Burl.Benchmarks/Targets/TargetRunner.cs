@@ -4,6 +4,7 @@ using Burl.Benchmarks.Results;
 using Burl.Core.Content;
 using Burl.Core.Diff;
 using Burl.Core.Git;
+using Burl.Core.History;
 using Burl.Core.Repositories;
 using Burl.Core.Trust;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -44,6 +45,8 @@ public sealed class TargetRunner : IAsyncDisposable
         var commits = await RecentCommitsWithChangesAsync(context, 25, cancellationToken);
         measurements.Add(await DiffSwitchAsync(context, commits, cancellationToken));
         measurements.Add(await FileReadAsync(context, cancellationToken));
+        measurements.Add(await HistoryFirstPageAsync(context, cancellationToken));
+        measurements.Add(await HistoryNextPageAsync(context, cancellationToken));
 
         foreach (var m in measurements)
         {
@@ -103,6 +106,31 @@ public sealed class TargetRunner : IAsyncDisposable
         }
 
         return new Measurement("file-read", Median(times));
+    }
+
+    /// <summary>The first page of the history of all refs with its graph (4.10: &lt; 500 ms).</summary>
+    private static async Task<Measurement> HistoryFirstPageAsync(RepositoryContext context, CancellationToken cancellationToken)
+    {
+        var times = await TimeAsync(Iterations + 1, () =>
+            HistoryService.GetLogAsync(context, new LogQuery { AllRefs = true }, new HistoryOptions(), new GraphStateCache(), cancellationToken));
+        return new Measurement("history-first-page", Median(times.Skip(1)), 500);
+    }
+
+    /// <summary>The following pages, each continuing the graph from the previous one (4.10: &lt; 200 ms).</summary>
+    private static async Task<Measurement> HistoryNextPageAsync(RepositoryContext context, CancellationToken cancellationToken)
+    {
+        var graphs = new GraphStateCache();
+        var query = new LogQuery { AllRefs = true };
+        await HistoryService.GetLogAsync(context, query, new HistoryOptions(), graphs, cancellationToken);
+        var times = new List<double>();
+        for (var page = 1; page <= Iterations; page++)
+        {
+            var stopwatch = Stopwatch.StartNew();
+            await HistoryService.GetLogAsync(context, query with { Skip = page * query.Take }, new HistoryOptions(), graphs, cancellationToken);
+            times.Add(stopwatch.Elapsed.TotalMilliseconds);
+        }
+
+        return new Measurement("history-next-page", Median(times), 200);
     }
 
     /// <summary>Recent non-merge commits on the first-parent line, each with the first file it changed.</summary>
