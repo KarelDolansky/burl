@@ -596,7 +596,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description Local branches, remote-tracking branches and tags that point at commits, each sorted by name. */
+    /** @description Local branches (with their upstream), remote-tracking branches and tags that point at commits, each sorted by name. */
     get: operations['GetRefs'];
     put?: never;
     post?: never;
@@ -613,8 +613,42 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description A page of history, newest first in topological order. */
+    /** @description A page of history, newest first in topological order. Filters combine with AND, several values of one filter with OR. */
     get: operations['GetLog'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/commit/{revision}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description One commit: message, author, committer, signature and the files it changed compared with its first parent. */
+    get: operations['GetCommit'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/authors': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Authors of the commits on all refs, most commits first, and the configured user.email. */
+    get: operations['GetAuthors'];
     put?: never;
     post?: never;
     delete?: never;
@@ -633,6 +667,25 @@ export interface components {
       version: string;
       /** @description A native folder dialog is available (window mode). */
       canPickFolder: boolean;
+    };
+    /** @description An author of commits, identified by e-mail. */
+    Author: {
+      /** @description The name of the author's newest commit. */
+      name: string;
+      /** @description E-mail as recorded. */
+      email: string;
+      /**
+       * Format: int32
+       * @description Commits by this e-mail on all refs.
+       */
+      commits: number;
+    };
+    /** @description The authors of a repository and the user's own e-mail. */
+    Authors: {
+      /** @description Authors, most commits first. */
+      all: components['schemas']['Author'][];
+      /** @description The configured `user.email`; `null` when not set. */
+      me: null | string;
     };
     /** @description The `# branch.*` headers of `git status --porcelain=v2 --branch`. */
     BranchStatus: {
@@ -712,6 +765,54 @@ export interface components {
       value: string;
       /** @description The file that defines it. */
       origin: string;
+    };
+    /** @description One commit with its message, people, signature and changed files. */
+    CommitDetail: {
+      /** @description Full commit id. */
+      id: string;
+      /** @description Full ids of the parents; empty for a root commit. */
+      parents: string[];
+      /** @description Author. */
+      author: components['schemas']['Identity'];
+      /** @description Committer. */
+      committer: components['schemas']['Identity'];
+      /** @description The whole message. */
+      message: string;
+      /** @description The verified signature. */
+      signature: components['schemas']['CommitSignature'];
+      /** @description Files changed compared with the first parent (with an empty tree for a root commit). */
+      files: components['schemas']['CommitFileChange'][];
+    };
+    /** @description A file a commit changed, compared with its first parent. */
+    CommitFileChange: {
+      /** @description How it changed. */
+      type: components['schemas']['ChangeType'];
+      /** @description Path in the commit (the old path for a deletion). */
+      path: string;
+      /** @description Path in the parent for a rename or copy. */
+      originalPath: null | string;
+      /**
+       * Format: int32
+       * @description Renames and copies: similarity in percent.
+       */
+      similarity: null | number;
+      /**
+       * Format: int32
+       * @description Added lines; `null` for a binary file.
+       */
+      additions: null | number;
+      /**
+       * Format: int32
+       * @description Deleted lines; `null` for a binary file.
+       */
+      deletions: null | number;
+    };
+    /** @description A commit's signature. */
+    CommitSignature: {
+      /** @description Result of the verification. */
+      status: components['schemas']['SignatureStatus'];
+      /** @description The signer as the verification names them; `null` when unknown. */
+      signer: null | string;
     };
     /** @description One commit of a history list. */
     CommitSummary: {
@@ -873,6 +974,7 @@ export interface components {
       commit: string;
       /** @description The branch is checked out. */
       isHead: boolean;
+      upstream?: null | components['schemas']['UpstreamTracking'];
     };
     /**
      * @description One hunk of a zero-context diff, in git's numbering: lines start at 1, and a side with count 0 is an empty range
@@ -887,6 +989,18 @@ export interface components {
       newStart: number;
       /** Format: int32 */
       newCount: number;
+    };
+    /** @description Who wrote or committed a commit, and when. */
+    Identity: {
+      /** @description Name as recorded. */
+      name: string;
+      /** @description E-mail as recorded. */
+      email: string;
+      /**
+       * Format: date-time
+       * @description Date with the person's offset.
+       */
+      date: string;
     };
     /**
      * @description Which parts of a changed line pair the diff viewer highlights.
@@ -931,6 +1045,11 @@ export interface components {
       commits: components['schemas']['CommitSummary'][];
       /** @description More commits follow the page. */
       hasMore: boolean;
+      /**
+       * @description The first page was slow and the repository has no commit-graph file: `git commit-graph write` would help.
+       * @default false
+       */
+      suggestCommitGraph: boolean;
     };
     OpenInEditorRequest: {
       /** @description Repository-relative path of a working-tree file. */
@@ -1061,6 +1180,19 @@ export interface components {
       /** @description External editor settings. */
       editor: components['schemas']['EditorSettings'];
     };
+    /**
+     * @description The result of verifying a commit signature (`%G?`).
+     * @enum {unknown}
+     */
+    SignatureStatus:
+      | 'None'
+      | 'Good'
+      | 'GoodUnknownValidity'
+      | 'GoodExpiredSignature'
+      | 'GoodExpiredKey'
+      | 'GoodRevokedKey'
+      | 'Bad'
+      | 'CannotCheck';
     /** @description A tab of the last session that could not be opened again. */
     SkippedTab: {
       /** @description Directory the repository was opened from. */
@@ -1207,6 +1339,23 @@ export interface components {
       downloadProgress: null | number;
       /** @description Why the last check or download failed. */
       error: null | string;
+    };
+    /** @description How a local branch relates to its upstream. */
+    UpstreamTracking: {
+      /** @description Short name of the upstream, for example `origin/main`. */
+      name: string;
+      /** @description The upstream is configured but no longer exists. */
+      gone: boolean;
+      /**
+       * Format: int32
+       * @description Commits on the branch that the upstream does not have.
+       */
+      ahead: number;
+      /**
+       * Format: int32
+       * @description Commits on the upstream that the branch does not have.
+       */
+      behind: number;
     };
     /** @description Why changes are not reported live; the commands raise a Linux inotify limit. */
     WatchFailureInfo: {
@@ -2093,8 +2242,15 @@ export interface operations {
   GetLog: {
     parameters: {
       query?: {
-        ref?: string;
-        path?: string;
+        ref?: string[];
+        all?: boolean;
+        path?: string[];
+        author?: string[];
+        since?: string;
+        until?: string;
+        text?: string;
+        regex?: boolean;
+        matchCase?: boolean;
         skip?: number;
         take?: number;
       };
@@ -2113,6 +2269,51 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['LogPage'];
+        };
+      };
+    };
+  };
+  GetCommit: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+        revision: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CommitDetail'];
+        };
+      };
+    };
+  };
+  GetAuthors: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Authors'];
         };
       };
     };

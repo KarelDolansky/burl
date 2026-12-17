@@ -43,13 +43,42 @@ public sealed class RefServiceTests : IDisposable
 
         refs.ShouldBe(
         [
-            new GitRef(RefKind.Branch, "main", "refs/heads/main", second, IsHead: false),
+            new GitRef(RefKind.Branch, "main", "refs/heads/main", second, IsHead: false)
+            {
+                Upstream = new UpstreamTracking("origin/main", Gone: false, Ahead: 0, Behind: 0),
+            },
             new GitRef(RefKind.Branch, "topic", "refs/heads/topic", first, IsHead: true),
             new GitRef(RefKind.RemoteBranch, "origin/feature/login", "refs/remotes/origin/feature/login", first, IsHead: false),
             new GitRef(RefKind.RemoteBranch, "origin/main", "refs/remotes/origin/main", second, IsHead: false),
             new GitRef(RefKind.Tag, "v1.0", "refs/tags/v1.0", first, IsHead: false),
             new GitRef(RefKind.Tag, "v2.0", "refs/tags/v2.0", second, IsHead: false),
         ]);
+    }
+
+    [Fact]
+    public async Task LocalBranchesCarryTheirUpstreamState()
+    {
+        _repository.WriteFile("a.txt", "one\n");
+        _repository.Commit("One");
+        _repository.Git("branch", "feature");
+        var clonePath = Path.Combine(_directory.FullName, "clone");
+        GitCli.Expect(_directory.FullName, null, "clone", "--quiet", new Uri(_repository.Path).AbsoluteUri, "clone");
+        GitCli.Expect(clonePath, null, "branch", "--quiet", "--track", "feature", "origin/feature");
+        GitCli.Expect(clonePath, null, "branch", "--quiet", "lonely");
+        GitCli.Expect(clonePath, null, "commit", "--quiet", "--allow-empty", "--message", "Local");
+        _repository.WriteFile("a.txt", "two\n");
+        _repository.Commit("Remote 1");
+        _repository.WriteFile("a.txt", "three\n");
+        _repository.Commit("Remote 2");
+        _repository.Git("branch", "--delete", "--force", "feature");
+        GitCli.Expect(clonePath, null, "fetch", "--quiet", "--prune");
+        await using var context = await Infrastructure.Repositories.OpenAsync(clonePath);
+
+        var branches = (await RefService.ListAsync(context, Token)).Where(r => r.Kind == RefKind.Branch).ToDictionary(r => r.Name, r => r.Upstream);
+
+        branches["main"].ShouldBe(new UpstreamTracking("origin/main", Gone: false, Ahead: 1, Behind: 2));
+        branches["feature"].ShouldBe(new UpstreamTracking("origin/feature", Gone: true, Ahead: 0, Behind: 0));
+        branches["lonely"].ShouldBeNull();
     }
 
     [Fact]

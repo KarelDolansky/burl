@@ -1,6 +1,7 @@
 using Burl.Core.Content;
 using Burl.Core.Diff;
 using Burl.Core.Git;
+using Burl.Core.History;
 using Burl.Core.Repositories;
 using Burl.Core.Storage;
 using Burl.Core.Trust;
@@ -20,6 +21,10 @@ internal static class GitServiceRegistration
             .ValidateOnStart();
         services.AddOptions<ContentOptions>()
             .BindConfiguration(ContentOptions.SectionName)
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+        services.AddOptions<HistoryOptions>()
+            .BindConfiguration(HistoryOptions.SectionName)
             .ValidateDataAnnotations()
             .ValidateOnStart();
         services.AddOptions<WatcherOptions>()

@@ -143,8 +143,6 @@ build machine.
   expression can be typed and is resolved by `/log?ref=…&take=1`. The choice becomes the Changes view's
   `?rev=&label=&path=` scope (the old path of a rename is added, so the rename is detected), the same URL
   `burl diff <rev> -- <path>` opens. Untracked files are in no revision, so the action is disabled for them.
-  `/refs` and `/log` start with what the picker needs; phase 4 extends them with upstream tracking, decorations and
-  filters.
 - **Opening.** The window's native folder dialog (Photino), a typed path, the recent list, or drag and drop. A drop
   carries a path only where the web view exposes `text/uri-list` with `file://` URIs (WebKitGTK from a file
   manager); WebView2 and Chromium do not expose dropped paths to the page, so there the UI explains that the drop
@@ -267,6 +265,31 @@ build machine.
 - **Revert arrows** appear on the ribbons only while the hunks describe the current text (not while a newer edit
   waits for its hunks), so an arrow never replaces lines that have moved. Reverting replaces whole lines, line
   breaks included as git counts them, and is one editor edit that `Ctrl+Z` undoes.
+
+## History
+
+- **One `git log` per page.** `/log` pages with `--skip`/`--max-count` in `--topo-order`. Revisions, `^rev`
+  exclusions and `a..b` / `a...b` ranges are resolved to commit ids with `rev-parse` first, so nothing from a request
+  reaches git as an option. "All refs" means `--branches --remotes --tags` and HEAD (not `--all`, which also walks
+  the stash and notes).
+- **Filters stay in git where git has them.** Authors are e-mails, matched literally (`--author=<escaped>`,
+  `--basic-regexp --regexp-ignore-case`, so the repository's `grep.patternType` does not change them); dates are
+  `--max-age`/`--min-age` (the committer date, as `--since`/`--until`); paths are pathspecs. `--parents` turns on
+  parent rewriting, so a path-limited history keeps its merges and forks and can be drawn as a graph. Author, date
+  and text filters leave gaps in the parent chain (git rewrites parents only for paths), so such a list is not
+  drawn as a graph.
+- **Text search runs in Burl.** It covers the message, the commit id and the author's name and e-mail, which no
+  single git option does. `git log` with the other filters streams `%B` and Burl keeps the matches of the page,
+  stopping git once the page is full; regular expressions are .NET ones with a match timeout. A later page scans
+  from the start again.
+- **Commit detail** is three `git show` calls run together: the header with `%G?`/`%GS` (git verifies the signature
+  with the configured program; in an untrusted repository its own `gpg.*.program` is neutralised) and
+  `--name-status` / `--numstat` against the first parent (`-m --first-parent`; a root commit against the empty tree).
+- **Upstream state** comes from `for-each-ref` (`%(upstream:short)`, `%(upstream:track,nobracket)`) in the same call
+  that lists the refs.
+- **Commit-graph hint.** When the first page takes longer than `Burl:History:SlowFirstPage` (1 s) and the
+  repository has no `objects/info/commit-graph(s)`, the page says so and the UI shows the command that writes one;
+  Burl never writes it.
 
 ## Live updates
 
