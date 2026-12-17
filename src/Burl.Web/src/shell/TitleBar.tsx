@@ -137,8 +137,11 @@ export function TitleBar() {
       </div>
       {closing !== null && (
         <UnsavedChangesDialog
-          repoId={closing.id}
-          paths={[...buffers.dirtyPaths(closing.id)]}
+          files={[...buffers.dirtyPaths(closing.id)].map((path) => ({
+            repoId: closing.id,
+            path,
+            label: path,
+          }))}
           action={`Close ${repositoryName(closing.workingTree ?? closing.gitDirectory)}`}
           onProceed={() => {
             setClosing(null);

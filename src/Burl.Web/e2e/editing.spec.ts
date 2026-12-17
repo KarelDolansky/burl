@@ -165,3 +165,25 @@ test('merges an edit with a newer version on disk per change and saves the resul
   await expect(page.getByLabel('Unsaved changes')).toHaveCount(0);
   await expect(page.getByRole('alert').filter({ hasText: 'changed on disk' })).toHaveCount(0);
 });
+
+test('lets the browser ask before a tab with unsaved changes closes', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const page = await openBurl([fixtureRepository]);
+  await page
+    .getByRole('listbox', { name: 'Changed files' })
+    .getByRole('option', { name: /README\.md/ })
+    .click();
+  await page.getByTestId('diff-new').locator('.view-lines').click();
+  await page.keyboard.type('x');
+  await expect(page.getByLabel('Unsaved changes').first()).toBeVisible();
+
+  const dialog = page.waitForEvent('dialog');
+  await page.close({ runBeforeUnload: true });
+
+  const prompt = await dialog;
+  expect(prompt.type()).toBe('beforeunload');
+  await prompt.dismiss();
+  expect(page.isClosed()).toBe(false);
+});

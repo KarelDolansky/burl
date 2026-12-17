@@ -40,6 +40,37 @@ public sealed class AppEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Browser_mode_has_no_window_to_close()
+    {
+        using var report = await _client.PutAsJsonAsync("/api/app/unsaved-changes", new UnsavedChangesReport(true), Ct);
+        using var close = await _client.PostAsync("/api/app/close", null, Ct);
+
+        report.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        close.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var problem = await close.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        problem.GetProperty("type").GetString().ShouldEndWith("/no-window");
+    }
+
+    [Fact]
+    public async Task Closing_with_unsaved_changes_asks_the_connected_ui()
+    {
+        using var response = await _client.GetAsync(new Uri("/api/app/events", UriKind.Relative), HttpCompletionOption.ResponseHeadersRead, Ct);
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(Ct));
+        (await reader.ReadLineAsync(Ct)).ShouldBe("event: ready");
+        var guard = _host.Services.GetRequiredService<WindowCloseGuard>();
+
+        using var report = await _client.PutAsJsonAsync("/api/app/unsaved-changes", new UnsavedChangesReport(true), Ct);
+
+        guard.AllowClose().ShouldBeFalse();
+        while (await reader.ReadLineAsync(Ct) is { } line && line != "event: close-requested")
+        {
+        }
+
+        guard.Confirm();
+        guard.AllowClose().ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task A_launch_without_a_path_asks_for_the_current_directory_once()
     {
         using var first = await _client.PostAsync("/api/app/launch-requests/take", null, Ct);

@@ -25,5 +25,43 @@ export async function pickFolder(): Promise<string | null> {
   return unwrap('POST /api/app/pick-folder', await api.POST('/api/app/pick-folder')).path;
 }
 
-/** Server-sent events of the application: `ready`, then `launch-requested` for each forwarded launch. */
+/** While the UI reports unsaved edits, closing the window sends `close-requested` instead of closing it. */
+export async function reportUnsavedChanges(hasUnsavedChanges: boolean): Promise<void> {
+  ensureOk(
+    'PUT /api/app/unsaved-changes',
+    await api.PUT('/api/app/unsaved-changes', { body: { hasUnsavedChanges } }),
+  );
+}
+
+/** Closes the window without asking again, after the user decided about unsaved edits. */
+export async function closeWindow(): Promise<void> {
+  ensureOk('POST /api/app/close', await api.POST('/api/app/close'));
+}
+
+/**
+ * Server-sent events of the application: `ready`, then `launch-requested` for each forwarded launch and
+ * `close-requested` when the window is closed with unsaved edits.
+ */
 export const appEventsUrl = '/api/app/events';
+
+let events: EventSource | null = null;
+let listeners = 0;
+
+/**
+ * Listens to one event of the application's stream. All listeners share one connection, which closes with the last
+ * of them.
+ */
+export function subscribeAppEvent(name: string, listener: () => void): () => void {
+  events ??= new EventSource(appEventsUrl);
+  const source = events;
+  listeners += 1;
+  source.addEventListener(name, listener);
+  return () => {
+    source.removeEventListener(name, listener);
+    listeners -= 1;
+    if (listeners === 0) {
+      source.close();
+      events = null;
+    }
+  };
+}

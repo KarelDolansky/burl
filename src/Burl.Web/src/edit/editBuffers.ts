@@ -50,6 +50,15 @@ export class EditBuffers {
     return this.buffers.get(key(repoId, path));
   }
 
+  /** Every file with unsaved changes, in all repositories. */
+  dirtyFiles(): { repoId: string; path: string }[] {
+    return [...this.dirty].flatMap(([repoId, paths]) => [...paths].map((path) => ({ repoId, path })));
+  }
+
+  hasUnsavedChanges(): boolean {
+    return [...this.dirty.values()].some((paths) => paths.size > 0);
+  }
+
   /** Paths of the repository with unsaved changes; the same set until it changes. */
   dirtyPaths(repoId: string): ReadonlySet<string> {
     return this.dirty.get(repoId) ?? noPaths;

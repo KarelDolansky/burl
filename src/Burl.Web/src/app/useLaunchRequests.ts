@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { appEventsUrl, takeLaunchRequests } from '../api/appInfo';
+import { subscribeAppEvent, takeLaunchRequests } from '../api/appInfo';
 import { ApiError } from '../api/problem';
 import { queryKeys } from '../api/queryKeys';
 import { openRepository } from '../api/repositories';
@@ -54,20 +54,23 @@ export function useLaunchRequests(): Error | null {
       process();
     }
 
-    const source = new EventSource(appEventsUrl);
     let interrupted = false;
-    source.addEventListener('ready', () => {
-      if (interrupted) {
-        interrupted = false;
-        process();
-      }
-    });
-    source.addEventListener('error', () => {
-      interrupted = true;
-    });
-    source.addEventListener('launch-requested', process);
+    const subscriptions = [
+      subscribeAppEvent('ready', () => {
+        if (interrupted) {
+          interrupted = false;
+          process();
+        }
+      }),
+      subscribeAppEvent('error', () => {
+        interrupted = true;
+      }),
+      subscribeAppEvent('launch-requested', process),
+    ];
     return () => {
-      source.close();
+      subscriptions.forEach((unsubscribe) => {
+        unsubscribe();
+      });
     };
   }, [navigate, queryClient]);
 

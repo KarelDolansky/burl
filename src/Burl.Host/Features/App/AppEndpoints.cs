@@ -31,7 +31,20 @@ internal static class AppEndpoints
         group.MapGet("/events", (AppNotifications notifications, IHostApplicationLifetime lifetime, CancellationToken cancellationToken) =>
                 TypedResults.ServerSentEvents(StreamAsync(notifications.Subscribe(), cancellationToken).EndWhenStopping(lifetime)))
             .WithName("GetAppEvents")
-            .WithSummary("Server-sent events: ready, then launch-requested whenever a later launch was forwarded.");
+            .WithSummary("Server-sent events: ready, then launch-requested whenever a later launch was forwarded, "
+                + "and close-requested when the window is closed while the UI reported unsaved edits.");
+
+        group.MapPut("/unsaved-changes", (UnsavedChangesReport report, WindowCloseGuard guard) =>
+            {
+                guard.ReportUnsavedChanges(report.HasUnsavedChanges);
+                return TypedResults.NoContent();
+            })
+            .WithName("ReportUnsavedChanges")
+            .WithDescription("While the UI reports unsaved edits, closing the window sends close-requested instead.");
+
+        group.MapPost("/close", CloseWindow)
+            .WithName("CloseWindow")
+            .WithDescription("Closes the window without asking again, after the user decided about unsaved edits.");
 
         group.MapPost("/pick-folder", PickFolderAsync)
             .WithName("PickFolder")
@@ -54,6 +67,15 @@ internal static class AppEndpoints
         }
     }
 
+    private static Results<NoContent, ProblemHttpResult> CloseWindow(IAppShell shell) =>
+        shell.Close()
+            ? TypedResults.NoContent()
+            : TypedResults.Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "No window",
+                detail: "Only the window can be closed this way; a browser tab is closed by the browser.",
+                type: ProblemTypes.Base + "no-window");
+
     private static async Task<Results<Ok<PickedFolder>, ProblemHttpResult>> PickFolderAsync(IFolderPicker folderPicker)
     {
         if (!folderPicker.IsAvailable)
@@ -73,6 +95,9 @@ internal static class AppEndpoints
 /// <param name="Version">Semantic version of the build.</param>
 /// <param name="CanPickFolder">A native folder dialog is available (window mode).</param>
 public sealed record AppInfoResponse(string Version, bool CanPickFolder);
+
+/// <param name="HasUnsavedChanges">Some edit in the UI is not saved.</param>
+public sealed record UnsavedChangesReport(bool HasUnsavedChanges);
 
 /// <param name="Path">The chosen directory; <see langword="null"/> when the user cancelled.</param>
 public sealed record PickedFolder(string? Path);

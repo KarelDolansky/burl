@@ -3,6 +3,13 @@ import { ErrorMessage } from '../ui/ErrorMessage';
 import { saveBuffer } from './saveBuffer';
 import { useEditBuffers } from './useEditBuffers';
 
+/** A file with unsaved changes; `label` names it in the list. */
+export interface UnsavedFile {
+  repoId: string;
+  path: string;
+  label: string;
+}
+
 const buttonClass = 'h-7 rounded-ui border border-border px-3 hover:bg-hover disabled:text-muted';
 
 /**
@@ -10,14 +17,12 @@ const buttonClass = 'h-7 rounded-ui border border-border px-3 hover:bg-hover dis
  * that changed on disk or cannot be saved stops the action, so nothing is lost without the user seeing it.
  */
 export function UnsavedChangesDialog({
-  repoId,
-  paths,
+  files,
   action,
   onProceed,
   onCancel,
 }: {
-  repoId: string;
-  paths: readonly string[];
+  files: readonly UnsavedFile[];
   /** What happens afterwards, for the title: "Close example". */
   action: string;
   onProceed: () => void;
@@ -36,10 +41,12 @@ export function UnsavedChangesDialog({
     setBusy(true);
     setProblem(null);
     try {
-      for (const path of paths) {
-        if ((await saveBuffer(buffers, repoId, path)) === 'changed-on-disk') {
+      for (const file of files) {
+        if ((await saveBuffer(buffers, file.repoId, file.path)) === 'changed-on-disk') {
           setProblem(
-            new Error(`${path} changed on disk while you were editing. Open it to decide what to keep.`),
+            new Error(
+              `${file.label} changed on disk while you were editing. Open it to decide what to keep.`,
+            ),
           );
           return;
         }
@@ -74,14 +81,14 @@ export function UnsavedChangesDialog({
         </h2>
         <div id="unsaved-files">
           <p className="text-muted">
-            {paths.length === 1
+            {files.length === 1
               ? 'This file has unsaved changes:'
-              : `${String(paths.length)} files have unsaved changes:`}
+              : `${String(files.length)} files have unsaved changes:`}
           </p>
           <ul className="mt-1 max-h-40 overflow-y-auto font-mono text-small">
-            {paths.map((path) => (
-              <li key={path} className="truncate" title={path}>
-                {path}
+            {files.map((file) => (
+              <li key={`${file.repoId}/${file.path}`} className="truncate" title={file.label}>
+                {file.label}
               </li>
             ))}
           </ul>
@@ -97,15 +104,15 @@ export function UnsavedChangesDialog({
               void saveAll();
             }}
           >
-            {busy ? 'Saving…' : paths.length === 1 ? 'Save' : 'Save all'}
+            {busy ? 'Saving…' : files.length === 1 ? 'Save' : 'Save all'}
           </button>
           <button
             type="button"
             disabled={busy}
             className={buttonClass}
             onClick={() => {
-              for (const path of paths) {
-                buffers.discard(repoId, path);
+              for (const file of files) {
+                buffers.discard(file.repoId, file.path);
               }
               onProceed();
             }}

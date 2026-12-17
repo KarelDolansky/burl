@@ -16,6 +16,9 @@ internal sealed class BrowserShell(IHostApplicationLifetime lifetime, LaunchOpti
     {
     }
 
+    /// <summary>A browser tab is closed by the browser, which asks about unsaved changes itself.</summary>
+    public bool Close() => false;
+
     public void Run(Uri startUrl)
     {
         ArgumentNullException.ThrowIfNull(startUrl);
