@@ -1,6 +1,7 @@
-import type { FileChange, StatusEntry } from '../api/repositories';
+import type { ChangedFile, FileChange, StatusEntry } from '../api/repositories';
+import { withinPaths } from './scope';
 
-export type ChangeGroupId = 'conflicts' | 'staged' | 'unstaged' | 'untracked';
+export type ChangeGroupId = 'conflicts' | 'staged' | 'unstaged' | 'untracked' | 'revision';
 
 /** What the badge shows: a change of a tracked path, a conflict, or an untracked path. */
 export type ChangeType = Exclude<FileChange, 'Unmodified' | 'Unmerged'> | 'Conflict' | 'Untracked';
@@ -17,6 +18,8 @@ export interface ChangeItem {
   isDirectory: boolean;
   /** Path of the expanded untracked directory this file was listed under. */
   parent?: string;
+  /** The revision the working tree is compared with (group `revision`). */
+  revision?: { rev: string; label: string };
 }
 
 export interface ChangeGroup {
@@ -30,6 +33,7 @@ const labels: Record<ChangeGroupId, string> = {
   staged: 'Staged',
   unstaged: 'Unstaged',
   untracked: 'Untracked',
+  revision: 'Changes',
 };
 
 const order: ChangeGroupId[] = ['conflicts', 'staged', 'unstaged', 'untracked'];
@@ -65,6 +69,7 @@ export function groupChanges(entries: readonly StatusEntry[]): ChangeGroup[] {
     staged: [],
     unstaged: [],
     untracked: [],
+    revision: [],
   };
 
   for (const entry of entries) {
@@ -134,6 +139,48 @@ export function expandUntracked(
           ]),
         },
   );
+}
+
+/** The files that differ between a revision and the working tree, as the single group of the Changes view. */
+export function revisionGroup(
+  files: readonly ChangedFile[],
+  revision: { rev: string; label: string },
+): ChangeGroup[] {
+  if (files.length === 0) {
+    return [];
+  }
+  return [
+    {
+      id: 'revision',
+      label: `Since ${revision.label}`,
+      items: files.map((file) => ({
+        key: `revision:${file.path}`,
+        group: 'revision',
+        path: file.path,
+        originalPath: file.originalPath ?? null,
+        type: file.type === 'Unmerged' ? 'Conflict' : file.type,
+        isDirectory: false,
+        revision,
+      })),
+    },
+  ];
+}
+
+/** Keeps the items within the paths (also by their original path); empty groups are left out. */
+export function limitToPaths(groups: ChangeGroup[], paths: readonly string[]): ChangeGroup[] {
+  if (paths.length === 0) {
+    return groups;
+  }
+  return groups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter(
+        (item) =>
+          withinPaths(item.path, paths) ||
+          (item.originalPath !== null && withinPaths(item.originalPath, paths)),
+      ),
+    }))
+    .filter((group) => group.items.length > 0);
 }
 
 /** The single letter of a change badge. */

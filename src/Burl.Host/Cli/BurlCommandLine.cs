@@ -1,4 +1,5 @@
 using System.CommandLine;
+using System.CommandLine.Parsing;
 using System.Globalization;
 using System.Net;
 
@@ -14,12 +15,14 @@ public static class BurlCommandLine
         var browser = new Option<bool>("--browser")
         {
             Description = "Open in the default browser instead of a window",
+            Recursive = true,
         };
 
         var port = new Option<int?>("--port")
         {
             Description = "Listen on a fixed port (default: a random free port)",
             HelpName = "n",
+            Recursive = true,
             CustomParser = result =>
             {
                 var text = result.Tokens.Single().Value;
@@ -44,6 +47,7 @@ public static class BurlCommandLine
         {
             Description = "Serve in browser mode without opening a browser; print the start URL, which carries the session token",
             Hidden = true,
+            Recursive = true,
         };
 
         // .NET build tooling (OpenAPI document generation via HostFactoryResolver) starts the entry point with
@@ -88,6 +92,71 @@ public static class BurlCommandLine
             Path: parseResult.GetValue(path),
             PrintStartUrl: parseResult.GetValue(printStartUrl))));
 
+        var staged = new Option<bool>("--staged", "--cached")
+        {
+            Description = "Focus on staged changes (index vs HEAD)",
+        };
+
+        var diffArguments = new Argument<string[]>("revision-and-paths")
+        {
+            Description = "A revision to compare the working tree with, then paths; '--' separates them as in git",
+            HelpName = "<rev>] [-- <path>...",
+            Arity = ArgumentArity.ZeroOrMore,
+        };
+
+        var diff = new Command("diff", "Show the Changes view of the repository in the current directory")
+        {
+            staged,
+            diffArguments,
+        };
+
+        diff.SetAction(parseResult =>
+        {
+            var (before, after) = SplitAtDoubleDash(parseResult, diffArguments);
+            if (before.FirstOrDefault(argument => argument.Length > 1 && argument.StartsWith('-')) is { } unsupported)
+            {
+                parseResult.InvocationConfiguration.Error.WriteLine($"burl: burl diff does not support the git option '{unsupported}'.");
+                return 1;
+            }
+
+            return launch(new LaunchOptions(
+                Browser: parseResult.GetValue(browser) || parseResult.GetValue(printStartUrl),
+                Port: parseResult.GetValue(port),
+                SmokeTest: false,
+                PrintStartUrl: parseResult.GetValue(printStartUrl),
+                Diff: new DiffCommand(parseResult.GetValue(staged), before, after)));
+        });
+
+        root.Subcommands.Add(diff);
         return root;
+    }
+
+    /// <summary>Arguments before and after <c>--</c>; the parser keeps them in order but drops the separator.</summary>
+    private static (string[] Before, string[] After) SplitAtDoubleDash(ParseResult parseResult, Argument<string[]> argument)
+    {
+        var values = parseResult.GetValue(argument) ?? [];
+        var tokens = parseResult.Tokens;
+        var separator = tokens.ToList().FindIndex(token => token.Type == TokenType.DoubleDash);
+        if (separator < 0)
+        {
+            return (values, []);
+        }
+
+        var argumentTokens = parseResult.GetResult(argument)?.Tokens ?? [];
+        var before = argumentTokens.Count(token => IndexOf(tokens, token) < separator);
+        return (values[..before], values[before..]);
+    }
+
+    private static int IndexOf(IReadOnlyList<Token> tokens, Token token)
+    {
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            if (ReferenceEquals(tokens[i], token))
+            {
+                return i;
+            }
+        }
+
+        return -1;
     }
 }

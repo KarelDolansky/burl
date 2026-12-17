@@ -336,6 +336,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/{repoId}/diff/files': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Files that differ between two sides (renames detected, untracked files not included). */
+    get: operations['GetChangedFiles'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos/{repoId}/trust': {
     parameters: {
       query?: never;
@@ -411,6 +428,25 @@ export interface components {
       untracked: number;
       /** Format: int32 */
       conflicted: number;
+    };
+    /**
+     * @description The status letter of `git diff --name-status`.
+     * @enum {unknown}
+     */
+    ChangeType: 'Added' | 'Copied' | 'Deleted' | 'Modified' | 'Renamed' | 'TypeChanged' | 'Unmerged';
+    /** @description A file that differs between two sides. */
+    ChangedFile: {
+      /** @description How it changed. */
+      type: components['schemas']['ChangeType'];
+      /** @description Repository-relative path on the new side (the old side for a deletion). */
+      path: string;
+      /** @description Path on the old side of a rename or copy. */
+      originalPath?: null | string;
+      /**
+       * Format: int32
+       * @description Renames and copies: similarity in percent.
+       */
+      similarity?: null | number;
     };
     /** @description A repository-local config variable that makes git run a program. */
     CommandSetting: {
@@ -547,6 +583,18 @@ export interface components {
        *     is dropped by the UI when the directory is not a repository.
        */
       isExplicit: boolean;
+      target?: null | components['schemas']['LaunchTarget'];
+    };
+    /** @description Where `burl diff` points the Changes view; validated by git in the launching process. */
+    LaunchTarget: {
+      /** @description Focus on the staged changes. */
+      staged: boolean;
+      /** @description Full commit id the working tree is compared with; `null` for the usual groups. */
+      revision: null | string;
+      /** @description The revision as typed (`HEAD~2`), shown in the UI. */
+      revisionLabel: null | string;
+      /** @description Repository-relative files or directories the view is limited to; empty for all. */
+      paths: string[];
     };
     /** @description A Git LFS pointer (`version https://git-lfs.github.com/spec/v1`). */
     LfsPointer: {
@@ -1182,6 +1230,32 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['FileHunks'];
+        };
+      };
+    };
+  };
+  GetChangedFiles: {
+    parameters: {
+      query: {
+        from: string;
+        to: string;
+        path?: string[];
+      };
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ChangedFile'][];
         };
       };
     };

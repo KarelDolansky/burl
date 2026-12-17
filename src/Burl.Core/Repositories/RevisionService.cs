@@ -1,0 +1,53 @@
+using System.Text;
+
+namespace Burl.Core.Repositories;
+
+/// <summary>Resolves revisions and checks paths, for validating command-line targets (plan 4.7).</summary>
+public static class RevisionService
+{
+    /// <summary>The full commit id of any git revision expression (<c>HEAD~3</c>, <c>@{u}</c>, a tag, a short id).</summary>
+    /// <returns><see langword="null"/> when the expression does not name a commit.</returns>
+    public static async Task<string?> ResolveCommitAsync(RepositoryContext repository, string revision, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        if (string.IsNullOrWhiteSpace(revision) || revision.StartsWith('-') || revision.Any(char.IsControl))
+        {
+            return null;
+        }
+
+        var result = await repository.Runner.RunAsync(
+            repository.Request("rev-parse", "--verify", "--quiet", revision + "^{commit}") with { SuccessExitCodes = new HashSet<int> { 0, 1, 128 } },
+            cancellationToken);
+        var output = Encoding.UTF8.GetString(result.StandardOutput.Span).Trim();
+        return result.ExitCode == 0 && output.Length > 0 ? output : null;
+    }
+
+    /// <summary>The path (file or directory) is in the working tree, the index or the given commit.</summary>
+    /// <exception cref="InvalidRepositoryPathException">The path is not allowed.</exception>
+    public static async Task<bool> IsKnownPathAsync(RepositoryContext repository, string path, string? commit, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        path = RepositoryPath.Validate(path);
+        if (repository.WorkingTree is { } workingTree)
+        {
+            var location = RepositoryPath.ResolveInWorkingTree(workingTree, path);
+            if (File.Exists(location) || Directory.Exists(location))
+            {
+                return true;
+            }
+
+            if (await HasOutputAsync(repository, ["ls-files", "-z", "--", path], cancellationToken))
+            {
+                return true;
+            }
+        }
+
+        return commit is not null && await HasOutputAsync(repository, ["ls-tree", "-r", "--name-only", "-z", commit, "--", path], cancellationToken);
+    }
+
+    private static async Task<bool> HasOutputAsync(RepositoryContext repository, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
+    {
+        var result = await repository.Runner.RunAsync(repository.Request(arguments), cancellationToken);
+        return !result.StandardOutput.IsEmpty;
+    }
+}

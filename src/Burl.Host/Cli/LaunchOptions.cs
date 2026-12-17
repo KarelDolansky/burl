@@ -6,4 +6,5 @@ namespace Burl.Host.Cli;
 /// <param name="SmokeTest">Open the UI, wait for the frontend's ready signal, then exit.</param>
 /// <param name="Path">Absolute path given on the command line; <c>null</c> when none was given.</param>
 /// <param name="PrintStartUrl">Browser mode without opening a browser: print the start URL (automated UI tests).</param>
-public sealed record LaunchOptions(bool Browser, int? Port, bool SmokeTest, string? Path = null, bool PrintStartUrl = false);
+/// <param name="Diff"><c>burl diff</c>: the Changes view of the repository in the current directory.</param>
+public sealed record LaunchOptions(bool Browser, int? Port, bool SmokeTest, string? Path = null, bool PrintStartUrl = false, DiffCommand? Diff = null);

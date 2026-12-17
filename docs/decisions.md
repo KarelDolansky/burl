@@ -115,7 +115,7 @@ build machine.
   carries a path only where the web view exposes `text/uri-list` with `file://` URIs (WebKitGTK from a file
   manager); WebView2 and Chromium do not expose dropped paths to the page, so there the UI explains that the drop
   had no path.
-- **Launch requests.** `burl <path>` queues the path; the UI takes the queue once it has loaded
+- **Launch requests.** `burl <path>` and `burl diff` queue a request; the UI takes the queue once it has loaded
   (`POST /api/app/launch-requests/take`). A launch without a path queues the current directory as an implicit
   request, which the UI drops silently when it is not inside a repository (for example a start from the desktop
   menu).
@@ -188,6 +188,21 @@ build machine.
 - **Watch limits.** On Linux the runtime reports an exhausted inotify limit as an `IOException` whose HResult is the
   errno (ENOSPC for watches, EMFILE for instances). The `watch-failed` event carries the setting, its current value
   and the `sysctl` commands; the UI shows them and refreshes the repository whenever the window regains focus.
+
+## Command line
+
+- **`burl diff`** follows git's argument forms (plan 4.7): `--staged`/`--cached`, one revision, `--` before paths.
+  Without `--`, arguments are revisions until the first one that is not, like git; one that is both a commit and an
+  existing path is refused as ambiguous. Any other git option (`--stat`, `-w`, …) is refused by name, never ignored.
+  `<a>..<b>`, two revisions and `--staged <rev>` are refused with a message until the Compare view exists.
+- **Validation in the launching process.** The repository of the current directory is opened under its trust
+  decision; revisions resolve with `git rev-parse --verify <rev>^{commit}` and paths, relative to the current
+  directory (`git rev-parse --show-prefix`), must exist in the working tree, the index or the compared commit.
+  Errors go to stderr with exit code 1, before a window opens or anything is forwarded.
+- **Target.** The launch request carries the resolved commit id, the revision as typed and repository-relative
+  paths. The UI turns it into the Changes view's query string (`?rev=&label=&path=&staged=1`), so a reload keeps it.
+  `burl diff <rev>` lists `git diff --name-status -z -M <rev>` (untracked files are not included, as in git) and
+  diffs each file from that commit to the working tree.
 
 ## External editor
 

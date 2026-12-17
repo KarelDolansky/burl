@@ -8,7 +8,14 @@ export const repositoryChangeEvents = ['status-changed', 'refs-changed', 'head-c
 export type RepositoryChangeEvent = (typeof repositoryChangeEvents)[number];
 
 /** Query kinds (the key segment after the repository id) that depend on the working tree and the index. */
-const workingTreeKinds = new Set<unknown>(['summary', 'status', 'untracked', 'file', 'hunks']);
+const workingTreeKinds = new Set<unknown>([
+  'summary',
+  'status',
+  'untracked',
+  'file',
+  'hunks',
+  'changed-files',
+]);
 
 /** Whether a query of `repoId` is stale after `event`. Refs and HEAD change what every revision name resolves to. */
 export function isStaleAfter(event: RepositoryChangeEvent, repoId: string, queryKey: QueryKey): boolean {

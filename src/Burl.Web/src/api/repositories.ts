@@ -85,3 +85,20 @@ export async function fetchUntracked(repoId: string, dir: string): Promise<strin
     await api.GET('/api/repos/{repoId}/untracked', { params: { path: { repoId }, query: { dir } } }),
   );
 }
+
+export type ChangedFile = components['schemas']['ChangedFile'];
+
+/** Files that differ between two sides; untracked files are not included. */
+export async function fetchChangedFiles(
+  repoId: string,
+  from: Revision,
+  to: Revision,
+  paths: readonly string[],
+): Promise<ChangedFile[]> {
+  return unwrap(
+    'GET /api/repos/{repoId}/diff/files',
+    await api.GET('/api/repos/{repoId}/diff/files', {
+      params: { path: { repoId }, query: { from, to, path: [...paths] } },
+    }),
+  );
+}

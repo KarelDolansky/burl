@@ -1,14 +1,22 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
-import { useParams, useSearchParams } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
 import { queryKeys } from '../api/queryKeys';
-import { fetchStatus, fetchUntracked } from '../api/repositories';
+import { fetchChangedFiles, fetchStatus, fetchUntracked } from '../api/repositories';
 import type { Direction } from '../diff/navigation';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { SplitPane } from '../ui/SplitPane';
 import { ChangeDiff } from './ChangeDiff';
 import { ChangeList } from './ChangeList';
-import { expandUntracked, groupChanges, type ChangeItem } from './changeGroups';
+import { expandUntracked, groupChanges, limitToPaths, revisionGroup, type ChangeItem } from './changeGroups';
+import { isScoped, readScope, type ChangesScope } from './scope';
+
+function emptyText(scope: ChangesScope): string {
+  if (scope.rev !== null) {
+    return `No differences. The working tree matches ${scope.label ?? scope.rev}.`;
+  }
+  return scope.paths.length > 0 ? 'No changes in these paths.' : 'No changes. The working tree matches HEAD.';
+}
 
 function PaneHeader({ title, detail }: { title: string; detail?: string | undefined }) {
   return (
@@ -19,16 +27,45 @@ function PaneHeader({ title, detail }: { title: string; detail?: string | undefi
   );
 }
 
+/** States what the list is limited to (set by `burl diff`), with a way back to all changes. */
+function ScopeBar({ repoId, scope }: { repoId: string; scope: ChangesScope }) {
+  const parts = [
+    scope.rev === null ? null : `Working tree vs ${scope.label ?? ''} (${scope.rev.slice(0, 7)})`,
+    scope.paths.length === 0 ? null : `Limited to ${scope.paths.join(', ')}`,
+  ].filter((part) => part !== null);
+  return (
+    <div
+      role="status"
+      className="flex shrink-0 items-center gap-2 border-b border-border bg-select px-pad py-0.5 text-small"
+    >
+      <span className="min-w-0 flex-1 truncate" title={parts.join(' · ')}>
+        {parts.join(' · ')}
+      </span>
+      <Link to={`/repo/${repoId}/changes`} className="shrink-0 text-accent hover:underline">
+        Show all changes
+      </Link>
+    </div>
+  );
+}
+
 /**
  * Changes view (section 5): grouped change list on the left, the diff of the selection (`?change=`, kept in the
- * URL) on the right. F7 past the last change of a file continues with the next file of the list.
+ * URL) on the right. F7 past the last change of a file continues with the next file of the list. The URL can
+ * compare the working tree with a revision (`?rev=`), limit the list to paths (`?path=`) and select the first
+ * staged change (`?staged=1`), as `burl diff` asks.
  */
 export function ChangesView() {
   const { repoId = '' } = useParams();
   const [search, setSearch] = useSearchParams();
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [entry, setEntry] = useState<{ key: string; at: 'first' | 'last' } | null>(null);
+  const scope = useMemo(() => readScope(search), [search]);
   const status = useQuery({ queryKey: queryKeys.status(repoId), queryFn: () => fetchStatus(repoId) });
+  const changed = useQuery({
+    queryKey: queryKeys.changedFiles(repoId, scope.rev ?? '', 'worktree', scope.paths),
+    queryFn: () => fetchChangedFiles(repoId, scope.rev ?? '', 'worktree', scope.paths),
+    enabled: scope.rev !== null,
+  });
   const untracked = useQueries({
     queries: [...expanded].map((dir) => ({
       queryKey: queryKeys.untracked(repoId, dir),
@@ -40,12 +77,18 @@ export function ChangesView() {
     [expanded, untracked],
   );
   const groups = useMemo(
-    () => expandUntracked(groupChanges(status.data?.entries ?? []), untrackedFiles),
-    [status.data, untrackedFiles],
+    () =>
+      scope.rev === null
+        ? limitToPaths(expandUntracked(groupChanges(status.data?.entries ?? []), untrackedFiles), scope.paths)
+        : revisionGroup(changed.data ?? [], { rev: scope.rev, label: scope.label ?? scope.rev }),
+    [scope, status.data, changed.data, untrackedFiles],
   );
+  const listQuery = scope.rev === null ? status : changed;
   const items = useMemo(() => groups.flatMap((group) => group.items), [groups]);
   const selectedKey = search.get('change');
-  const selected = items.find((item) => item.key === selectedKey) ?? null;
+  const selected =
+    items.find((item) => item.key === selectedKey) ??
+    (selectedKey === null && scope.staged ? (items.find((item) => item.group === 'staged') ?? null) : null);
   const count = groups.reduce(
     (total, group) => total + group.items.filter((item) => item.parent === undefined).length,
     0,
@@ -55,7 +98,14 @@ export function ChangesView() {
   const select = (item: ChangeItem, at: 'first' | 'last' | null = null) => {
     setEntry(at === null ? null : { key: item.key, at });
     // Synchronous, so a key pressed right after a click moves on from the new selection.
-    setSearch({ change: item.key }, { replace: true, flushSync: true });
+    setSearch(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.set('change', item.key);
+        return next;
+      },
+      { replace: true, flushSync: true },
+    );
   };
 
   const toggleDirectory = (item: ChangeItem) => {
@@ -85,14 +135,15 @@ export function ChangesView() {
       defaultWidth={300}
       left={
         <>
-          <PaneHeader title="Changes" detail={status.data === undefined ? undefined : String(count)} />
-          {status.error !== null && (
+          <PaneHeader title="Changes" detail={listQuery.data === undefined ? undefined : String(count)} />
+          {isScoped(scope) && <ScopeBar repoId={repoId} scope={scope} />}
+          {listQuery.error !== null && (
             <div className="p-pad">
-              <ErrorMessage error={status.error} />
+              <ErrorMessage error={listQuery.error} />
             </div>
           )}
-          {status.data !== undefined && count === 0 && (
-            <p className="p-pad text-muted">No changes. The working tree matches HEAD.</p>
+          {listQuery.data !== undefined && count === 0 && (
+            <p className="p-pad text-muted">{emptyText(scope)}</p>
           )}
           {count > 0 && (
             <ChangeList

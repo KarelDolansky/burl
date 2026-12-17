@@ -47,6 +47,7 @@ internal static partial class BurlApplication
         builder.Services.AddSingleton<StartUrlFactory>();
         builder.Services.AddSingleton<AppNotifications>();
         builder.Services.AddSingleton<LaunchRequests>();
+        builder.Services.AddSingleton<LaunchRequestResolver>();
         builder.Services.AddSingleton<SingleInstance>();
         builder.Services.AddSingleton(provider => InstanceEndpoint.For(provider.GetRequiredService<AppPaths>().InstanceDirectory));
         builder.Services.AddHostedService<InstanceServer>();

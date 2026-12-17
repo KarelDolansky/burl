@@ -101,4 +101,56 @@ public sealed class BurlCommandLineTests
         help.ShouldNotContain("--smoke-test");
         help.ShouldNotContain("--applicationName");
     }
+
+    [Theory]
+    [InlineData("--staged")]
+    [InlineData("--cached")]
+    public void Diff_staged_focuses_on_staged_changes(string flag)
+    {
+        Invoke("diff", flag).ShouldBe(0);
+
+        _launched!.Diff.ShouldBe(new DiffCommand(Staged: true, [], []), new DiffCommandComparer());
+    }
+
+    [Fact]
+    public void Diff_separates_revisions_from_paths_at_the_double_dash()
+    {
+        Invoke("diff", "--port", "5180", "HEAD~1", "--", "src", "--staged").ShouldBe(0);
+
+        _launched!.Port.ShouldBe(5180);
+        _launched.Diff.ShouldBe(new DiffCommand(Staged: false, ["HEAD~1"], ["src", "--staged"]), new DiffCommandComparer());
+    }
+
+    [Fact]
+    public void Diff_without_a_double_dash_leaves_revisions_and_paths_to_git()
+    {
+        Invoke("diff", "main", "README.md", "--browser").ShouldBe(0);
+
+        _launched!.Browser.ShouldBeTrue();
+        _launched.Diff.ShouldBe(new DiffCommand(Staged: false, ["main", "README.md"], []), new DiffCommandComparer());
+    }
+
+    [Fact]
+    public void Diff_rejects_an_unknown_git_flag_by_name()
+    {
+        var error = new StringWriter();
+        var root = BurlCommandLine.Create(options =>
+        {
+            _launched = options;
+            return 0;
+        });
+
+        root.Parse(["diff", "--stat"]).Invoke(new InvocationConfiguration { Output = TextWriter.Null, Error = error }).ShouldNotBe(0);
+
+        _launched.ShouldBeNull();
+        error.ToString().ShouldContain("--stat");
+    }
+
+    private sealed class DiffCommandComparer : IEqualityComparer<DiffCommand?>
+    {
+        public bool Equals(DiffCommand? x, DiffCommand? y) =>
+            x is not null && y is not null && x.Staged == y.Staged && x.Arguments.SequenceEqual(y.Arguments) && x.Paths.SequenceEqual(y.Paths);
+
+        public int GetHashCode(DiffCommand? obj) => obj?.Staged.GetHashCode() ?? 0;
+    }
 }

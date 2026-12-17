@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { FileChange, StatusEntry } from '../api/repositories';
-import { badgeLetter, expandUntracked, groupChanges, splitPath } from './changeGroups';
+import {
+  badgeLetter,
+  expandUntracked,
+  groupChanges,
+  limitToPaths,
+  revisionGroup,
+  splitPath,
+} from './changeGroups';
 
 function changed(path: string, index: FileChange, worktree: FileChange): StatusEntry {
   return { kind: 'Changed', path, index, worktree };
@@ -81,5 +88,50 @@ describe('expandUntracked', () => {
       ['untracked:new/deep/b.txt', 'new/'],
       ['untracked:other.txt', undefined],
     ]);
+  });
+});
+
+describe('revisionGroup', () => {
+  it('lists the files against a revision as one group that knows the revision', () => {
+    const revision = { rev: 'c4653c6aa', label: 'HEAD~1' };
+
+    const groups = revisionGroup(
+      [
+        { type: 'Renamed', path: 'b.txt', originalPath: 'a.txt', similarity: 100 },
+        { type: 'Unmerged', path: 'c.txt' },
+      ],
+      revision,
+    );
+
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.label).toBe('Since HEAD~1');
+    expect(groups[0]?.items.map((item) => [item.key, item.type, item.originalPath, item.revision])).toEqual([
+      ['revision:b.txt', 'Renamed', 'a.txt', revision],
+      ['revision:c.txt', 'Conflict', null, revision],
+    ]);
+    expect(revisionGroup([], revision)).toEqual([]);
+  });
+});
+
+describe('limitToPaths', () => {
+  it('keeps items within the paths, also renamed away from them, and drops empty groups', () => {
+    const groups = groupChanges([
+      changed('src/app.ts', 'Modified', 'Unmodified'),
+      {
+        kind: 'RenamedOrCopied',
+        path: 'lib/moved.ts',
+        originalPath: 'src/old.ts',
+        index: 'Renamed',
+        worktree: 'Unmodified',
+      },
+      changed('README.md', 'Unmodified', 'Modified'),
+    ]);
+
+    const limited = limitToPaths(groups, ['src']);
+
+    expect(limited.map((group) => [group.id, group.items.map((item) => item.path)])).toEqual([
+      ['staged', ['src/app.ts', 'lib/moved.ts']],
+    ]);
+    expect(limitToPaths(groups, [])).toBe(groups);
   });
 });

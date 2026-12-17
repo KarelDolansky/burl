@@ -32,11 +32,18 @@ Burl collects nothing. The only network requests are update checks against this 
 ## Usage
 
 ```sh
-burl                     # open the native window
-burl --browser           # open in the default browser instead
+burl [<path>]            # open the repository containing <path> (default: the current directory)
+burl diff                # Changes view of the repository in the current directory
+burl diff --staged       # ... with the first staged change selected (also --cached)
+burl diff <rev>          # the working tree compared with any git revision (HEAD~2, main, @{u}, a tag)
+burl diff [...] -- <path>...  # any of the above, limited to paths relative to the current directory
+burl --browser           # open in the default browser instead of a window
 burl --port 5180         # listen on a fixed port
 burl --help
 ```
+
+Revisions and paths are validated with git before anything opens; invalid input prints an error and exits with 1.
+When Burl is already running, a later `burl …` opens the target in the running window and returns at once.
 
 The window talks to a local server that listens only on `127.0.0.1` and requires a random per-session token.
 

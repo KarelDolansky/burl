@@ -17,4 +17,6 @@ export const queryKeys = {
     whitespace: string,
   ) => ['repo', repoId, 'hunks', from, to, path, oldPath, whitespace] as const,
   untracked: (repoId: string, dir: string) => ['repo', repoId, 'untracked', dir] as const,
+  changedFiles: (repoId: string, from: string, to: string, paths: readonly string[]) =>
+    ['repo', repoId, 'changed-files', from, to, paths] as const,
 };

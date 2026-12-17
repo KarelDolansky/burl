@@ -1,4 +1,5 @@
 using Burl.Host.Cli;
+using Burl.Host.Features.App;
 using Burl.Host.Hosting;
 using Burl.Host.Instance;
 using Burl.Host.Security;
@@ -42,7 +43,8 @@ internal sealed class TestBurlHost : IAsyncDisposable
         Action<IServiceCollection>? services = null)
     {
         var stateDirectory = Directory.CreateTempSubdirectory("burl-host-tests-").FullName;
-        var app = BurlApplication.Build(new LaunchOptions(Browser: true, Port: null, SmokeTest: false), builder =>
+        var options = new LaunchOptions(Browser: true, Port: null, SmokeTest: false);
+        var app = BurlApplication.Build(options, builder =>
         {
             builder.WebHost.UseTestServer();
             var settings = new Dictionary<string, string?>(configuration ?? new Dictionary<string, string?>())
@@ -55,6 +57,7 @@ internal sealed class TestBurlHost : IAsyncDisposable
             services?.Invoke(builder.Services);
         });
 
+        app.Services.GetRequiredService<LaunchRequests>().Add(LaunchRequest.For(options));
         if (claimInstance)
         {
             app.Services.GetRequiredService<SingleInstance>().Claim();

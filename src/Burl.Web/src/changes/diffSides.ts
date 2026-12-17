@@ -23,7 +23,8 @@ export interface DiffSpec {
 
 /**
  * The comparison of the Changes view for one item (section 5): staged = HEAD → index, unstaged = index → working
- * tree, untracked = nothing → working tree, conflict = HEAD → working tree (the file with its conflict markers).
+ * tree, untracked = nothing → working tree, conflict = HEAD → working tree (the file with its conflict markers),
+ * revision (`burl diff <rev>`) = that revision → working tree.
  */
 export function diffSpec(item: ChangeItem, hasCommits: boolean): DiffSpec {
   const oldPath = item.originalPath ?? item.path;
@@ -53,6 +54,19 @@ export function diffSpec(item: ChangeItem, hasCommits: boolean): DiffSpec {
       };
     case 'untracked':
       return { old: null, new: worktree, hunks: 'added', from: 'index', to: 'worktree' };
+    case 'revision': {
+      const base = item.revision;
+      if (base === undefined) {
+        throw new Error(`The change ${item.key} has no revision to compare with.`);
+      }
+      return {
+        old: item.type === 'Added' ? null : { rev: base.rev, path: oldPath, label: base.label },
+        new: item.type === 'Deleted' ? null : worktree,
+        hunks: 'git',
+        from: base.rev,
+        to: 'worktree',
+      };
+    }
     case 'conflicts':
       return {
         old: hasCommits ? head : null,

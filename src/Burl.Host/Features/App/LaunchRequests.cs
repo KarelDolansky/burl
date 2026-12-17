@@ -2,13 +2,21 @@ using Burl.Host.Cli;
 
 namespace Burl.Host.Features.App;
 
+/// <summary>Where <c>burl diff</c> points the Changes view; validated by git in the launching process.</summary>
+/// <param name="Staged">Focus on the staged changes.</param>
+/// <param name="Revision">Full commit id the working tree is compared with; <see langword="null"/> for the usual groups.</param>
+/// <param name="RevisionLabel">The revision as typed (<c>HEAD~2</c>), shown in the UI.</param>
+/// <param name="Paths">Repository-relative files or directories the view is limited to; empty for all.</param>
+public sealed record LaunchTarget(bool Staged, string? Revision, string? RevisionLabel, IReadOnlyList<string> Paths);
+
 /// <summary>A repository the UI should open because Burl was started for it.</summary>
 /// <param name="Path">Absolute directory or file inside the repository.</param>
 /// <param name="IsExplicit">
 /// The path was given on the command line. An implicit request (the current directory of a launch without a path)
 /// is dropped by the UI when the directory is not a repository.
 /// </param>
-public sealed record LaunchRequest(string Path, bool IsExplicit)
+/// <param name="Target">What to show; <see langword="null"/> for the Changes view as it is.</param>
+public sealed record LaunchRequest(string Path, bool IsExplicit, LaunchTarget? Target = null)
 {
     /// <summary>The request of a launch: its path, or else the current directory.</summary>
     public static LaunchRequest For(LaunchOptions options)
@@ -21,19 +29,12 @@ public sealed record LaunchRequest(string Path, bool IsExplicit)
 }
 
 /// <summary>Launch requests waiting for the UI to take them: this launch's own, then forwarded ones.</summary>
-internal sealed class LaunchRequests
+internal sealed class LaunchRequests(AppNotifications notifications)
 {
     private readonly Lock _lock = new();
     private readonly List<LaunchRequest> _pending = [];
-    private readonly AppNotifications _notifications;
 
-    public LaunchRequests(LaunchOptions options, AppNotifications notifications)
-    {
-        _pending.Add(LaunchRequest.For(options));
-        _notifications = notifications;
-    }
-
-    /// <summary>Queues a forwarded request and tells the UI to take it.</summary>
+    /// <summary>Queues a request and tells the UI to take it.</summary>
     public void Add(LaunchRequest request)
     {
         lock (_lock)
@@ -41,7 +42,7 @@ internal sealed class LaunchRequests
             _pending.Add(request);
         }
 
-        _notifications.Publish(AppNotifications.LaunchRequested);
+        notifications.Publish(AppNotifications.LaunchRequested);
     }
 
     /// <summary>Returns the pending requests, oldest first, and forgets them.</summary>

@@ -1,6 +1,7 @@
 using System.Text;
 using Burl.Core.Content;
 using Burl.Core.Git;
+using Burl.Core.Parsing;
 using Burl.Core.Repositories;
 
 namespace Burl.Core.Diff;
@@ -51,6 +52,38 @@ public static class DiffService
 
         var result = await repository.Runner.RunAsync(repository.Request(arguments), cancellationToken);
         return HunkParser.Parse(result.StandardOutput.Span);
+    }
+
+    /// <summary>The files that differ between two sides, with renames detected; untracked files are not included.</summary>
+    /// <param name="repository">The open repository.</param>
+    /// <param name="from">The old side.</param>
+    /// <param name="to">The new side.</param>
+    /// <param name="paths">Limit to these repository-relative paths (files or directories); empty for all.</param>
+    /// <param name="cancellationToken">Cancels git.</param>
+    /// <exception cref="ArgumentException">The two sides cannot be compared.</exception>
+    /// <exception cref="InvalidRepositoryPathException">A path is not allowed.</exception>
+    public static async Task<IReadOnlyList<ChangedFile>> GetChangedFilesAsync(
+        RepositoryContext repository,
+        FileSide from,
+        FileSide to,
+        IReadOnlyList<string> paths,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        ArgumentNullException.ThrowIfNull(paths);
+        var validated = paths.Select(RepositoryPath.Validate).ToList();
+        if (repository.IsBare && (from.Kind != FileSideKind.Revision || to.Kind != FileSideKind.Revision))
+        {
+            throw new ArgumentException("A bare repository has no working tree or index to compare.");
+        }
+
+        List<string> arguments = ["diff", "--name-status", "-z", "-M"];
+        arguments.AddRange(SideArguments(from, to));
+        arguments.Add("--");
+        arguments.AddRange(validated);
+
+        var result = await repository.Runner.RunAsync(repository.Request(arguments), cancellationToken);
+        return NameStatusParser.Parse(result.StandardOutput.Span);
     }
 
     /// <summary>The user's <c>diff.algorithm</c>, histogram when unset or unknown.</summary>

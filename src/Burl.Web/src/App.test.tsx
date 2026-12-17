@@ -127,6 +127,41 @@ describe('App', () => {
     expect(window.location.pathname).toBe('/repo/00000000000000aa/changes');
   });
 
+  it('shows the working tree against the revision and paths of a burl diff launch', async () => {
+    const calls = mockApi(
+      baseHandlers({
+        'POST /api/app/launch-requests/take': () =>
+          json([
+            {
+              path: '/home/alice/projects/example',
+              isExplicit: true,
+              target: { staged: false, revision: 'c4653c6aa0', revisionLabel: 'HEAD~1', paths: ['src'] },
+            },
+          ]),
+        'GET /api/repos/00000000000000aa/diff/files': () => json([{ type: 'Modified', path: 'src/app.ts' }]),
+      }),
+    );
+
+    renderApp();
+
+    const list = await screen.findByRole('listbox', { name: 'Changed files' });
+    expect(within(list).getByText('Since HEAD~1')).toBeDefined();
+    expect(within(list).getByText('app.ts')).toBeDefined();
+    expect(screen.getByRole('status').textContent).toContain(
+      'Working tree vs HEAD~1 (c4653c6) · Limited to src',
+    );
+    expect(window.location.search).toBe('?rev=c4653c6aa0&label=HEAD%7E1&path=src');
+    expect(calls).toContain(
+      'GET /api/repos/00000000000000aa/diff/files?from=c4653c6aa0&to=worktree&path=src',
+    );
+
+    fireEvent.click(screen.getByRole('link', { name: 'Show all changes' }));
+
+    expect(await within(list).findByText('Staged')).toBeDefined();
+    expect(within(list).getByText('notes.txt')).toBeDefined();
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
   it('opens the repository of a launch forwarded to the running instance', async () => {
     const pending = [[], [{ path: '/home/alice/projects/example', isExplicit: true }]];
     mockApi(
