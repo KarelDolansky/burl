@@ -1,5 +1,6 @@
 import { useContext, useSyncExternalStore } from 'react';
 import type { SkippedTab } from '../api/appState';
+import type { TabLayout } from './tabGroups';
 import type { TabSession } from './tabSession';
 import { TabSessionContext } from './tabSessionContext';
 
@@ -24,4 +25,9 @@ export function useSkippedTabs(): readonly SkippedTab[] {
 export function useStartupSettled(): boolean {
   const store = useTabSession();
   return useSyncExternalStore(store.subscribe, store.isStartupSettled);
+}
+
+export function useTabLayout(): TabLayout {
+  const store = useTabSession();
+  return useSyncExternalStore(store.subscribe, store.layout);
 }

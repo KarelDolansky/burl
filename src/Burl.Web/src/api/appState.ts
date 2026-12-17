@@ -6,6 +6,7 @@ export type RestoredTabs = components['schemas']['RestoredTabs'];
 export type SkippedTab = components['schemas']['SkippedTab'];
 export type PreviousTabs = components['schemas']['PreviousTabsResponse'];
 export type TabEntry = components['schemas']['TabEntry'];
+export type TabGroupEntry = components['schemas']['TabGroupEntry'];
 
 /** The tabs open when the last session ended, until they are restored. */
 export async function fetchPreviousTabs(): Promise<PreviousTabs> {
@@ -28,7 +29,14 @@ export async function restorePreviousTabsAtStartup(): Promise<RestoredTabs> {
   );
 }
 
-/** Saves the open tabs, in the order shown, for the next start. */
-export async function saveTabs(tabs: TabEntry[], activeRepoId: string | null): Promise<void> {
-  ensureOk('PUT /api/app-state/tabs', await api.PUT('/api/app-state/tabs', { body: { tabs, activeRepoId } }));
+/** Saves the open tabs, in the order shown, and their groups for the next start. */
+export async function saveTabs(
+  tabs: TabEntry[],
+  activeRepoId: string | null,
+  groups: TabGroupEntry[],
+): Promise<void> {
+  ensureOk(
+    'PUT /api/app-state/tabs',
+    await api.PUT('/api/app-state/tabs', { body: { tabs, activeRepoId, groups } }),
+  );
 }

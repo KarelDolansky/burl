@@ -5,7 +5,7 @@ import type { RestoredTabs } from '../api/appState';
 import { queryKeys } from '../api/queryKeys';
 import { useTabSession } from './useTabSession';
 
-/** Shows restored tabs: remembers their views, reports the skipped ones and opens the active tab. */
+/** Shows restored tabs: remembers their views and groups, reports the skipped ones and opens the active tab. */
 export function useApplyRestoredTabs(): (restored: RestoredTabs) => Promise<void> {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -17,6 +17,12 @@ export function useApplyRestoredTabs(): (restored: RestoredTabs) => Promise<void
           session.setView(tab.repoId, tab.view);
         }
       }
+      session.restoreGroups(
+        restored.groups,
+        restored.tabs.flatMap((tab) =>
+          tab.groupId === null ? [] : [{ repoId: tab.repoId, groupId: tab.groupId }],
+        ),
+      );
       session.setSkipped(restored.skipped);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.repositories }),

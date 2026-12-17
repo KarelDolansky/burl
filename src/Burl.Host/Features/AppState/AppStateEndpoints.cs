@@ -47,12 +47,17 @@ internal static class AppStateEndpoints
         CancellationToken cancellationToken)
     {
         var open = registry.List().ToDictionary(repository => repository.Id, repository => repository.Context.CommandDirectory, StringComparer.Ordinal);
+        var groups = (request.Groups ?? [])
+            .DistinctBy(group => group.Id, StringComparer.Ordinal)
+            .Select(group => new SavedTabGroup(group.Id, group.Name, group.Color, group.Collapsed))
+            .ToList();
+        var groupIds = groups.Select(group => group.Id).ToHashSet(StringComparer.Ordinal);
         var tabs = request.Tabs
             .Where(tab => open.ContainsKey(tab.RepoId))
-            .Select(tab => new SavedTab(open[tab.RepoId], tab.View))
+            .Select(tab => new SavedTab(open[tab.RepoId], tab.View, tab.GroupId is { } groupId && groupIds.Contains(groupId) ? groupId : null))
             .ToList();
         var active = request.ActiveRepoId is { } id && open.TryGetValue(id, out var path) ? path : null;
-        await store.SaveTabsAsync(tabs, active, cancellationToken);
+        await store.SaveTabsAsync(tabs, active, groups, cancellationToken);
         return TypedResults.NoContent();
     }
 }
@@ -63,9 +68,25 @@ public sealed record PreviousTabsResponse(IReadOnlyList<RecentRepository> Tabs);
 /// <summary>The open tabs in the order shown.</summary>
 /// <param name="Tabs">One entry per tab.</param>
 /// <param name="ActiveRepoId">The tab shown, if any.</param>
-public sealed record TabsRequest([property: MaxLength(500)] IReadOnlyList<TabEntry> Tabs, string? ActiveRepoId);
+/// <param name="Groups">The tab groups; a tab naming no listed group is ungrouped.</param>
+public sealed record TabsRequest(
+    [property: MaxLength(500)] IReadOnlyList<TabEntry> Tabs,
+    string? ActiveRepoId,
+    [property: MaxLength(500)] IReadOnlyList<TabGroupEntry>? Groups);
 
 /// <summary>A tab and the view it shows.</summary>
 /// <param name="RepoId">Id of the open repository.</param>
 /// <param name="View">The route below <c>/repo/{id}/</c>, with its query.</param>
-public sealed record TabEntry(string RepoId, [property: MaxLength(4096)] string? View);
+/// <param name="GroupId">The group the tab belongs to, if any.</param>
+public sealed record TabEntry(string RepoId, [property: MaxLength(4096)] string? View, [property: MaxLength(64)] string? GroupId);
+
+/// <summary>A group of tabs.</summary>
+/// <param name="Id">Id of the group.</param>
+/// <param name="Name">Name shown on the group's label; may be empty.</param>
+/// <param name="Color">Index of the lane colour (0–7).</param>
+/// <param name="Collapsed">Whether the group's tabs are hidden behind its label.</param>
+public sealed record TabGroupEntry(
+    [property: Required, MaxLength(64)] string Id,
+    [property: MaxLength(100)] string Name,
+    [property: Range(0, 7)] int Color,
+    bool Collapsed);

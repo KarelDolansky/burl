@@ -44,7 +44,7 @@ public sealed class AppStateEndpointsTests : IAsyncLifetime
         {
             var first = await OpenAsync(client, _first.Path);
             var second = await OpenAsync(client, _second.Path);
-            await SaveTabsAsync(client, new TabsRequest([new TabEntry(second, "changes?change=b.txt"), new TabEntry(first, "changes")], first));
+            await SaveTabsAsync(client, new TabsRequest([new TabEntry(second, "changes?change=b.txt", null), new TabEntry(first, "changes", null)], first, null));
         });
 
         await RunSessionAsync(async client =>
@@ -70,7 +70,7 @@ public sealed class AppStateEndpointsTests : IAsyncLifetime
         await RunSessionAsync(async client =>
         {
             var first = await OpenAsync(client, _first.Path);
-            await SaveTabsAsync(client, new TabsRequest([new TabEntry(first, null)], first));
+            await SaveTabsAsync(client, new TabsRequest([new TabEntry(first, null, null)], first, null));
         });
 
         await RunSessionAsync(async client =>
@@ -90,7 +90,7 @@ public sealed class AppStateEndpointsTests : IAsyncLifetime
         await RunSessionAsync(async client =>
         {
             var first = await OpenAsync(client, _first.Path);
-            await SaveTabsAsync(client, new TabsRequest([new TabEntry(first, null)], first));
+            await SaveTabsAsync(client, new TabsRequest([new TabEntry(first, null, null)], first, null));
         });
 
         await RunSessionAsync(async client =>
@@ -117,7 +117,7 @@ public sealed class AppStateEndpointsTests : IAsyncLifetime
         {
             var removed = await OpenAsync(client, gone.Path);
             var first = await OpenAsync(client, _first.Path);
-            await SaveTabsAsync(client, new TabsRequest([new TabEntry(removed, null), new TabEntry(first, null)], removed));
+            await SaveTabsAsync(client, new TabsRequest([new TabEntry(removed, null, null), new TabEntry(first, null, null)], removed, null));
         });
         gone.Dispose();
 
@@ -137,7 +137,7 @@ public sealed class AppStateEndpointsTests : IAsyncLifetime
         await RunSessionAsync(async client =>
         {
             var first = await OpenAsync(client, _first.Path);
-            await SaveTabsAsync(client, new TabsRequest([new TabEntry("unknown", "changes"), new TabEntry(first, null)], "unknown"));
+            await SaveTabsAsync(client, new TabsRequest([new TabEntry("unknown", "changes", null), new TabEntry(first, null, null)], "unknown", null));
         });
 
         await RunSessionAsync(async client =>
@@ -146,6 +146,43 @@ public sealed class AppStateEndpointsTests : IAsyncLifetime
 
             restored.Tabs.Count.ShouldBe(1);
             restored.ActiveRepoId.ShouldBe(restored.Tabs[0].RepoId);
+        });
+    }
+
+    [Fact]
+    public async Task Groups_of_the_tabs_come_back_with_their_tabs()
+    {
+        var group = new TabGroupEntry("g1", "Work", 3, Collapsed: true);
+        var unused = new TabGroupEntry("g2", "Empty", 1, Collapsed: false);
+        await RunSessionAsync(async client =>
+        {
+            var first = await OpenAsync(client, _first.Path);
+            var second = await OpenAsync(client, _second.Path);
+            await SaveTabsAsync(client, new TabsRequest([new TabEntry(first, null, "g1"), new TabEntry(second, null, "missing")], first, [group, unused]));
+        });
+
+        await RunSessionAsync(async client =>
+        {
+            var restored = await RestoreAtStartupAsync(client);
+
+            restored.Tabs.Select(tab => tab.GroupId).ShouldBe(["g1", null]);
+            restored.Groups.ShouldBe([new SavedTabGroup("g1", "Work", 3, Collapsed: true)]);
+        });
+    }
+
+    [Fact]
+    public async Task A_group_with_an_unknown_colour_is_refused()
+    {
+        await RunSessionAsync(async client =>
+        {
+            var first = await OpenAsync(client, _first.Path);
+            using var response = await client.PutAsJsonAsync(
+                "/api/app-state/tabs",
+                new TabsRequest([new TabEntry(first, null, "g1")], first, [new TabGroupEntry("g1", "Work", 9, Collapsed: false)]),
+                Json,
+                Ct);
+
+            response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         });
     }
 

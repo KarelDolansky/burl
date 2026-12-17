@@ -1024,6 +1024,8 @@ export interface components {
       repoId: string;
       /** @description The view the tab showed, below `/repo/{id}/`. */
       view: null | string;
+      /** @description The group the tab belongs to, if any. */
+      groupId: null | string;
     };
     /** @description The result of restoring the last session's tabs. */
     RestoredTabs: {
@@ -1033,6 +1035,22 @@ export interface components {
       activeRepoId: null | string;
       /** @description Tabs whose repository is gone or cannot be opened. */
       skipped: components['schemas']['SkippedTab'][];
+      /** @description The groups of the opened tabs. */
+      groups: components['schemas']['SavedTabGroup'][];
+    };
+    /** @description A named, coloured group of tabs in the title bar. */
+    SavedTabGroup: {
+      /** @description Id of the group, unique among the groups. */
+      id: string;
+      /** @description Name shown on the group's label; may be empty. */
+      name: string;
+      /**
+       * Format: int32
+       * @description Index of the lane colour (0–7).
+       */
+      color: number;
+      /** @description Whether the group's tabs are hidden behind its label. */
+      collapsed: boolean;
     };
     /** @description The user's settings. */
     SettingsResponse: {
@@ -1111,6 +1129,22 @@ export interface components {
       repoId: string;
       /** @description The route below `/repo/{id}/`, with its query. */
       view: null | string;
+      /** @description The group the tab belongs to, if any. */
+      groupId: null | string;
+    };
+    /** @description A group of tabs. */
+    TabGroupEntry: {
+      /** @description Id of the group. */
+      id: string;
+      /** @description Name shown on the group's label; may be empty. */
+      name: string;
+      /**
+       * Format: int32
+       * @description Index of the lane colour (0–7).
+       */
+      color: number;
+      /** @description Whether the group's tabs are hidden behind its label. */
+      collapsed: boolean;
     };
     /** @description The open tabs in the order shown. */
     TabsRequest: {
@@ -1118,6 +1152,8 @@ export interface components {
       tabs: components['schemas']['TabEntry'][];
       /** @description The tab shown, if any. */
       activeRepoId: null | string;
+      /** @description The tab groups; a tab naming no listed group is ungrouped. */
+      groups: null | components['schemas']['TabGroupEntry'][];
     };
     TerminalInfo: {
       /** @description Terminal name. */

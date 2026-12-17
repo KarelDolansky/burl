@@ -120,3 +120,65 @@ test('a start without a repository reports tabs whose folder is gone', async ({
   await notice.getByRole('button', { name: 'Dismiss' }).click();
   await expect(notice).toHaveCount(0);
 });
+
+function savedGroups(workDirectory: string): string[] {
+  try {
+    const state = JSON.parse(readFileSync(join(workDirectory, 'state', 'app-state.json'), 'utf8')) as {
+      Groups: { Name: string }[];
+    };
+    return state.Groups.map((group) => group.Name);
+  } catch {
+    return [];
+  }
+}
+
+test('tabs can be grouped, and a group keeps its name, colour and state across a restart', async ({
+  openBurl,
+  restartBurl,
+  launchBurlAgain,
+  fixtureRepository,
+  workDirectory,
+}) => {
+  const second = makeSecondRepository(workDirectory);
+  let page = await openBurl([fixtureRepository]);
+  expect(await launchBurlAgain([second])).toEqual({ exitCode: 0, stderr: '' });
+  const tabs = page.getByRole('navigation', { name: 'Repositories' });
+  const tabLinks = tabs.getByRole('list').getByRole('link');
+  await expect(tabLinks).toHaveText(['fixture', 'second']);
+
+  await tabs.getByRole('link', { name: 'second' }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Add to new group' }).click();
+  const editor = page.getByRole('dialog', { name: 'Tab group' });
+  await editor.getByRole('textbox', { name: 'Name' }).fill('Work');
+  await editor.getByRole('radio', { name: 'Green' }).click();
+  await expect(editor.getByRole('radio', { name: 'Green' })).toHaveAttribute('aria-checked', 'true');
+  await editor.getByRole('textbox', { name: 'Name' }).press('Enter');
+  await expect(editor).toHaveCount(0);
+
+  await tabs.getByRole('link', { name: 'fixture' }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Add to group “Work”' }).click();
+  const group = tabs.getByRole('button', { name: 'Group Work, 2 tabs' });
+  await expect(group).toHaveAttribute('aria-expanded', 'true');
+
+  await group.click();
+  await expect(group).toHaveAttribute('aria-expanded', 'false');
+  await expect(tabLinks).toHaveCount(0);
+  await expect.poll(() => savedGroups(workDirectory)).toEqual(['Work']);
+
+  page = await restartBurl([], workDirectory);
+
+  await expect(group).toHaveAttribute('aria-expanded', 'false');
+  await group.click();
+  await expect(tabLinks).toHaveText(['fixture', 'second']);
+  await group.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Edit group…' }).click();
+  await expect(editor.getByRole('textbox', { name: 'Name' })).toHaveValue('Work');
+  await expect(editor.getByRole('radio', { name: 'Green' })).toHaveAttribute('aria-checked', 'true');
+  await editor.getByRole('textbox', { name: 'Name' }).press('Escape');
+
+  await group.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Ungroup' }).click();
+  await expect(tabs.getByRole('button', { name: /^Group / })).toHaveCount(0);
+  await expect(tabLinks).toHaveText(['fixture', 'second']);
+  await expect.poll(() => savedGroups(workDirectory)).toEqual([]);
+});

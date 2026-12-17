@@ -73,7 +73,7 @@ opaque colour would hide the selection on changed lines.
 
 ### Commit graph lanes
 
-Lane colours repeat by lane index modulo 8.
+Lane colours repeat by lane index modulo 8. Tab groups use the same eight colours.
 
 | Token      | Light     | Dark      | Use                              |
 | ---------- | --------- | --------- | -------------------------------- |
@@ -112,6 +112,10 @@ and the surface tokens; the diff editor uses the diff tokens.
 
 - **Title bar** (34 px, `--titlebar`): app icon at 16 px, repository tabs (active tab: `--panel` background, weight 600,
   top corners rounded), window buttons on the right.
+- **Tab group label** (20 px pill before the group's tabs, `--fs-small`, weight 600, `--text`): lane colour as a
+  1 px border over a 22 % tint of it; the name, or the tab count when it has no name or is collapsed. Its tabs carry
+  a 2 px bottom border in the lane colour. Clicking the label collapses or shows the tabs; a collapsed group that
+  holds the active tab gets the focus outline.
 - **Navigation rail** (`--nav-w`, `--panel-2`): 16 px line icons (stroke 1.6, `currentColor`) in 32 px items;
   the active item uses `--select` and `--text`, others `--muted`. Shortcuts (`Ctrl+1` …) appear in the tooltip.
 - **Pane header** (`--pane-head-h`, `--panel-2`, bottom border): title in weight 600 and a muted count or path.

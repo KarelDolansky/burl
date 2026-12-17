@@ -130,6 +130,10 @@ build machine.
   restores it at most once, and decides about the automatic restore once per run (a reload of the page does not
   restore again). Tabs whose folder is gone or that cannot be opened are listed in a notice. Unsaved edits are
   not restored; closing still asks about them. Switching tabs returns to the tab's last view.
+- **Tab groups** are UI state, not settings: a group has a name (may be empty, then its colour names it), one of
+  the eight lane colours and a collapsed flag. A group's tabs stand together where its first tab is, so the strip
+  never splits a group; a group left without tabs is dropped. Groups are saved with the tabs of the session and
+  come back with them; the host keeps only groups that still have a tab and refuses an unknown colour.
 - **Change list layout.** Flat (git's order, directory beside the name) or a directory tree (directories first,
   then files, by name; single-child directory chains joined as `src/app`). The layout is a saved preference;
   collapsed tree directories are per window session. Keyboard navigation and F7 follow the rows shown, so
