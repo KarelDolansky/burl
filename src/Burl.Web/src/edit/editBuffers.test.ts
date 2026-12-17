@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { EditBuffers, isDirty, type DiskVersion } from './editBuffers';
+import { EditBuffers, isDirty, sameContent, type DiskVersion } from './editBuffers';
 
 const repoId = 'r1';
 const disk: DiskVersion = { text: 'one\n', hash: 'h1', encoding: 'utf-8', hasByteOrderMark: false };
@@ -12,6 +12,26 @@ function opened() {
 }
 
 describe('EditBuffers', () => {
+  it('does not count joined line breaks of a file with mixed line breaks as an edit', () => {
+    const mixed: DiskVersion = { ...disk, text: 'one\r\ntwo\nthree\r\n', hash: 'h3' };
+    const newer: DiskVersion = { ...disk, text: 'one\r\nTWO\r\nthree\r\n', hash: 'h4' };
+    const store = new EditBuffers();
+    store.sync(repoId, 'a.cs', mixed);
+
+    store.edit(repoId, 'a.cs', 'one\r\ntwo\r\nthree\r\n');
+    expect(store.dirtyPaths(repoId).size).toBe(0);
+
+    store.sync(repoId, 'a.cs', newer);
+    expect(store.get(repoId, 'a.cs')?.text).toBe(newer.text);
+    expect(store.get(repoId, 'a.cs')?.changedOnDisk).toBeNull();
+  });
+
+  it('compares texts apart from their line breaks', () => {
+    expect(sameContent('a\r\nb\rc\n', 'a\nb\nc\n')).toBe(true);
+    expect(sameContent('a\r\nb\n', 'a\nb \n')).toBe(false);
+    expect(sameContent('a\n', 'a')).toBe(false);
+  });
+
   it('starts clean from a read and becomes dirty with an edit', () => {
     const store = opened();
     expect(isDirty(store.get(repoId, 'a.txt'))).toBe(false);

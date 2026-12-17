@@ -37,6 +37,33 @@ test('edits the working-tree side, follows the edit with hunks and saves it with
   await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
 });
 
+test('follows the file on disk after an edit that only joined its mixed line breaks', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const file = path.join(fixtureRepository, 'mixed.cs');
+  await writeFile(file, 'class A\r\n{\r\n    int a;\n}\r\n');
+  execFileSync('git', ['-C', fixtureRepository, 'add', 'mixed.cs']);
+  await writeFile(file, 'class A\r\n{\r\n    int a;\n    int b;\r\n}\r\n');
+  const page = await openBurl([fixtureRepository]);
+  await page
+    .getByRole('listbox', { name: 'Changed files' })
+    .getByRole('option', { name: /mixed\.cs/ })
+    .last()
+    .click();
+  const editor = page.getByTestId('diff-new');
+  await expect(editor).toHaveAttribute('data-editable', 'true');
+  await editor.locator('.view-lines').click();
+  await page.keyboard.type('x');
+  await page.keyboard.press('Backspace');
+  await expect(page.getByLabel('Unsaved changes')).toHaveCount(0);
+
+  await writeFile(file, 'class A\r\n{\r\n    int a;\n    int changed;\r\n}\r\n');
+
+  await expect(editor).toContainText('int changed;');
+  await expect(page.getByRole('alert').filter({ hasText: 'changed on disk' })).toHaveCount(0);
+});
+
 test('keeps unsaved edits when the file changes on disk and reloads on request', async ({
   openBurl,
   fixtureRepository,

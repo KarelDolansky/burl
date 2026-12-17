@@ -20,8 +20,16 @@ export interface EditBuffer {
   changedOnDisk: DiskVersion | null;
 }
 
+/**
+ * Whether two texts are the same apart from their line breaks. The editor joins mixed line breaks into one kind as
+ * it loads a file, and saving writes the file's dominant kind anyway, so a line-break difference is no edit.
+ */
+export function sameContent(a: string, b: string): boolean {
+  return a === b || a.replace(/\r\n?/g, '\n') === b.replace(/\r\n?/g, '\n');
+}
+
 export function isDirty(buffer: EditBuffer | undefined): boolean {
-  return buffer !== undefined && buffer.text !== buffer.base.text;
+  return buffer !== undefined && !sameContent(buffer.text, buffer.base.text);
 }
 
 function key(repoId: string, path: string): string {
