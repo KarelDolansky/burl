@@ -922,6 +922,13 @@
         },
         "description": "Numbers of changed paths, as the status list groups them."
       },
+      "ChangeListLayout": {
+        "enum": [
+          "Flat",
+          "Tree"
+        ],
+        "description": "How the Changes view lists paths."
+      },
       "ChangeType": {
         "enum": [
           "Added",
@@ -1492,6 +1499,10 @@
           },
           "syntaxHighlighting": {
             "type": "boolean"
+          },
+          "changeListLayout": {
+            "description": "Flat list or directory tree in the Changes view.",
+            "$ref": "#/components/schemas/ChangeListLayout"
           }
         },
         "description": "Choices the user makes in the UI. Properties missing from an older settings file keep their defaults."

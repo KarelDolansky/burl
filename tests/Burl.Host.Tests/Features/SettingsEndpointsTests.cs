@@ -57,10 +57,11 @@ public sealed class SettingsEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Diff_preferences_are_saved()
+    public async Task View_preferences_are_saved()
     {
         var preferences = Preferences.Default with
         {
+            ChangeListLayout = ChangeListLayout.Tree,
             DiffLayout = DiffLayout.Unified,
             Highlight = IntralineHighlight.Characters,
             Whitespace = WhitespaceMode.IgnoreAll,

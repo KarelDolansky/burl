@@ -115,6 +115,10 @@ build machine.
   click acts on the new selection.
 - **Settings** live in `settings.json` next to the trust store (`%APPDATA%\Burl`, `$XDG_CONFIG_HOME/burl`):
   UI preferences and the ten most recently opened repositories, written atomically.
+- **Change list layout.** Flat (git's order, directory beside the name) or a directory tree (directories first,
+  then files, by name; single-child directory chains joined as `src/app`). The layout is a saved preference;
+  collapsed tree directories are per window session. Keyboard navigation and F7 follow the rows shown, so
+  collapsed paths are skipped.
 - **Opening.** The window's native folder dialog (Photino), a typed path, the recent list, or drag and drop. A drop
   carries a path only where the web view exposes `text/uri-list` with `file://` URIs (WebKitGTK from a file
   manager); WebView2 and Chromium do not expose dropped paths to the page, so there the UI explains that the drop

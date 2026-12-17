@@ -14,6 +14,7 @@ export type ThemePreference = components['schemas']['ThemePreference'];
 export type DiffLayout = components['schemas']['DiffLayout'];
 export type IntralineHighlight = components['schemas']['IntralineHighlight'];
 export type WhitespaceMode = components['schemas']['WhitespaceMode'];
+export type ChangeListLayout = components['schemas']['ChangeListLayout'];
 export type RecentRepository = components['schemas']['RecentRepository'];
 
 function complete<T extends { preferences: components['schemas']['Preferences'] }>(

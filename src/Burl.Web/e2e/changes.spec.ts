@@ -37,3 +37,25 @@ test('lists the repository under Recent and reopens it from there', async ({
   await page.getByRole('button', { name: /^fixture/ }).click();
   await expect(page.getByRole('listbox', { name: 'Changed files' })).toBeVisible();
 });
+
+test('groups the changes by directory and keeps the layout after a reload', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const page = await openBurl([fixtureRepository]);
+  const list = page.getByRole('listbox', { name: 'Changed files' });
+  await expect(list.getByRole('option', { name: /app\.ts/ })).toHaveCount(2);
+
+  await page.getByRole('button', { name: 'Tree' }).click();
+  const sourceDirectories = list.getByRole('button', { name: /^src \d/ });
+  await expect(sourceDirectories).toHaveCount(2);
+  await expect(list.getByRole('option', { name: /app\.ts/ }).first()).toContainText(/^Mapp\.ts$/);
+
+  await sourceDirectories.first().click();
+  await expect(sourceDirectories.first()).toHaveAttribute('aria-expanded', 'false');
+  await expect(list.getByRole('option', { name: /app\.ts/ })).toHaveCount(1);
+
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Tree' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(list.getByRole('button', { name: /^src \d/, expanded: true })).toHaveCount(2);
+});
