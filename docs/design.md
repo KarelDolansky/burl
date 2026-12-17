@@ -157,12 +157,12 @@ and the surface tokens; the diff editor uses the diff tokens. Every syntax colou
   1 px `--border`; `--accent` border and `--select` when their filter is set) opening a 288 px `--panel` panel with
   a search box and checkbox rows, then the text search with `.*` and `Aa` toggles. Active filters follow as
   removable chips (20 px, fully rounded, 1 px `--border`) and a "Clear all" link.
-- **Settings page** (`--bg`, centred column up to 768 px): title at 18 px weight 600, sections with a weight 600 heading.
-  Keyboard shortcuts are a table grouped by category (small upper case `--muted` headers): the command, its
+- **Settings page** (`--bg`, centred column up to 768 px): title at 18 px weight 600, sections with a weight 600
+  heading. Keyboard shortcuts are a table grouped by category (small upper case `--muted` headers): the command, its
   combinations as chips (20 px, monospace `--fs-small`, `--panel`, 1 px `--border`, a remove button), a dashed "+"
   that turns into a recording field with an `--accent` border, and "Reset" (`--accent` link) when changed. A
-  conflict is an alert on `--mod-bg` with Replace and Cancel; a row whose combination another command shares says
-  so in `--del-strong`.
+  conflict is an alert on `--mod-bg` under the row's combinations, with Replace (focused) and Cancel; a row whose
+  combination another command shares says so in `--del-strong`.
 - **Notice bar** (full width under the title bar or the toolbar, `--fs-small`, bottom border): a sentence, then
   small buttons (`--bg`, 1 px `--border`). The update offer uses `--panel-2`; a file changed on disk `--mod-bg`; a
   deleted file or a failed update `--del-bg`.
