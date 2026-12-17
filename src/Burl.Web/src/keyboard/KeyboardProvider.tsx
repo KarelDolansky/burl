@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { belongsToTextField, chordOf } from './chords';
 import { commands, type CommandId } from './commands';
 import { KeyboardContext, type KeyboardContextValue } from './keyboardContext';
@@ -54,7 +54,7 @@ export function KeyboardProvider({
     };
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) {
         return;

@@ -1,3 +1,4 @@
+import type { HistoryTarget } from '../api/appInfo';
 import type { LogQuery } from '../api/history';
 
 /** The filters of the history view, kept in the URL so that `burl log` and the tab session can open them. */
@@ -59,6 +60,20 @@ export function writeFilters(search: URLSearchParams, filters: HistoryFilters): 
     }
   }
   return next;
+}
+
+/** The query string of the History view for a `burl log` or `burl show` target. */
+export function historyTargetSearch(target: HistoryTarget): string {
+  const search = writeFilters(new URLSearchParams(), {
+    ...readFilters(new URLSearchParams()),
+    refs: target.revisions,
+    paths: target.paths,
+  });
+  if (target.commit !== null) {
+    search.set('commit', target.commit);
+  }
+  const text = search.toString();
+  return text === '' ? '' : `?${text}`;
 }
 
 /**

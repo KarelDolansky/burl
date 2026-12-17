@@ -30,9 +30,23 @@ Register-ArgumentCompleter -Native -CommandName 'burl', 'burl.exe' -ScriptBlock 
         }
     }
 
+    function Get-RevisionNames {
+        @('HEAD') + @(git --no-optional-locks for-each-ref --format='%(refname:short)' refs/heads refs/tags refs/remotes 2>$null)
+    }
+
     function Get-Revisions {
-        $revisions = @('HEAD') + @(git --no-optional-locks for-each-ref --format='%(refname:short)' refs/heads refs/tags refs/remotes 2>$null)
-        Get-Values $revisions 'Revision'
+        Get-Values (Get-RevisionNames) 'Revision'
+    }
+
+    function Get-RevisionExpressions {
+        $prefix = ''
+        if ($wordToComplete.StartsWith('^')) {
+            $prefix = '^'
+        }
+        elseif ($wordToComplete.Contains('..')) {
+            $prefix = $wordToComplete.Substring(0, $wordToComplete.LastIndexOf('..') + 2)
+        }
+        Get-Values @(Get-RevisionNames | ForEach-Object { $prefix + $_ }) 'Revision'
     }
 
     function Get-Files {
@@ -79,6 +93,8 @@ Register-ArgumentCompleter -Native -CommandName 'burl', 'burl.exe' -ScriptBlock 
             }
             else {
                 Get-Values @('diff') 'Show the Changes view of the repository in the current directory'
+                Get-Values @('log') 'Show the History view of the repository in the current directory'
+                Get-Values @('show') 'Show a commit in the History view of the repository in the current directory'
                 Get-Values @('completion') 'Print the shell completion script'
                 Get-Files
             }
@@ -99,6 +115,26 @@ Register-ArgumentCompleter -Native -CommandName 'burl', 'burl.exe' -ScriptBlock 
             }
             else {
                 Get-Files
+            }
+        }
+        'log' {
+            if ($separator) {
+                Get-Files
+            }
+            elseif ($wordToComplete.StartsWith('-')) {
+                Get-Options $commonOptions
+            }
+            else {
+                Get-RevisionExpressions
+                Get-Files
+            }
+        }
+        'show' {
+            if ($wordToComplete.StartsWith('-')) {
+                Get-Options $commonOptions
+            }
+            elseif ($positional -eq 0 -and -not $separator) {
+                Get-Revisions
             }
         }
         'completion' {

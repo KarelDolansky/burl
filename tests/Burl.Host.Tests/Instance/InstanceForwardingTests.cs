@@ -54,6 +54,54 @@ public sealed class InstanceForwardingTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_forwarded_history_launch_keeps_its_target()
+    {
+        var path = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "some-repository"));
+        var commit = new string('a', 40);
+        await TakeAsync();
+
+        await InstanceClient.ForwardAsync(
+            Endpoint,
+            new LaunchRequest(path, IsExplicit: true, History: new HistoryTarget(["main..topic"], ["src"], commit)),
+            Timeout,
+            Ct);
+
+        var taken = (await TakeAsync()).ShouldHaveSingleItem();
+        taken.History.ShouldNotBeNull();
+        taken.History.Revisions.ShouldBe(["main..topic"]);
+        taken.History.Paths.ShouldBe(["src"]);
+        taken.History.Commit.ShouldBe(commit);
+    }
+
+    [Fact]
+    public void A_launch_is_sent_with_the_oldest_protocol_that_carries_it()
+    {
+        InstanceProtocol.VersionOf(new LaunchRequest(Path.GetTempPath(), IsExplicit: true)).ShouldBe(InstanceProtocol.MinVersion);
+        InstanceProtocol.VersionOf(new LaunchRequest(Path.GetTempPath(), IsExplicit: true, History: new HistoryTarget(["HEAD"], [], null)))
+            .ShouldBe(InstanceProtocol.Version);
+    }
+
+    [Theory]
+    [InlineData(InstanceProtocol.MinVersion, true)]
+    [InlineData(InstanceProtocol.Version, true)]
+    [InlineData(InstanceProtocol.Version + 1, false)]
+    [InlineData(InstanceProtocol.MinVersion - 1, false)]
+    public async Task The_running_instance_takes_the_protocols_it_speaks(int version, bool accepted)
+    {
+        var path = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "some-repository"));
+        await using var stream = await Endpoint.ConnectAsync(Ct);
+
+        await InstanceProtocol.WriteAsync(stream, new ForwardRequest(version, new LaunchRequest(path, IsExplicit: true)), Ct);
+        var response = await InstanceProtocol.ReadAsync<ForwardResponse>(stream, Ct);
+
+        response.Accepted.ShouldBe(accepted);
+        if (!accepted)
+        {
+            response.Error.ShouldNotBeNull().ShouldContain($"not {version}");
+        }
+    }
+
+    [Fact]
     public async Task A_relative_path_is_refused()
     {
         var exception = await Should.ThrowAsync<InstanceUnavailableException>(

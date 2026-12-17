@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { logQuery, readFilters, writeFilters, type HistoryFilters } from './historyUrl';
+import { historyTargetSearch, logQuery, readFilters, writeFilters, type HistoryFilters } from './historyUrl';
 
 const none: HistoryFilters = {
   refs: [],
@@ -64,5 +64,30 @@ describe('logQuery', () => {
       regex: false,
       matchCase: false,
     });
+  });
+});
+
+describe('historyTargetSearch', () => {
+  it('lists the revisions and paths of burl log', () => {
+    const search = historyTargetSearch({
+      revisions: ['main..topic', '^v1.0'],
+      paths: ['src', 'README.md'],
+      commit: null,
+    });
+
+    expect(search).toBe('?ref=main..topic&ref=%5Ev1.0&path=src&path=README.md');
+    expect(readFilters(new URLSearchParams(search))).toEqual({
+      ...none,
+      refs: ['main..topic', '^v1.0'],
+      paths: ['src', 'README.md'],
+    });
+  });
+
+  it('selects the commit of burl show', () => {
+    const commit = 'a'.repeat(40);
+
+    expect(historyTargetSearch({ revisions: [commit], paths: [], commit })).toBe(
+      `?ref=${commit}&commit=${commit}`,
+    );
   });
 });

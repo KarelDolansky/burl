@@ -1,4 +1,5 @@
 import { cleanup, render } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { KeyboardProvider } from './KeyboardProvider';
 import { noOverrides, type ShortcutOverrides } from './keymap';
@@ -15,6 +16,16 @@ function press(init: KeyboardEventInit, target: EventTarget = document.body): bo
 }
 
 const ctrlW = { key: 'w', code: 'KeyW', ctrlKey: true };
+
+/** Presses the combination when React commits a new `round`, before effects that wait for the browser to paint. */
+function PressOnCommit({ round, init }: { round: number; init: KeyboardEventInit }) {
+  useLayoutEffect(() => {
+    if (round > 0) {
+      press(init);
+    }
+  }, [round, init]);
+  return null;
+}
 
 describe('KeyboardProvider', () => {
   afterEach(() => {
@@ -68,6 +79,26 @@ describe('KeyboardProvider', () => {
 
     expect(inner).toHaveBeenCalledOnce();
     expect(outer).toHaveBeenCalledOnce();
+  });
+
+  it('runs the handler of the last commit for a key pressed before the browser paints', () => {
+    const calls: string[] = [];
+    const tree = (repoId: string, round: number) => (
+      <KeyboardProvider overrides={noOverrides}>
+        <Handler
+          id="tab.close"
+          run={() => {
+            calls.push(repoId);
+          }}
+        />
+        <PressOnCommit round={round} init={ctrlW} />
+      </KeyboardProvider>
+    );
+    const view = render(tree('fixture', 0));
+
+    view.rerender(tree('second', 1));
+
+    expect(calls).toEqual(['second']);
   });
 
   it('leaves the key alone when no enabled handler exists', () => {

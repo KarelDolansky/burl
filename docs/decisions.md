@@ -149,7 +149,7 @@ build machine.
   carries a path only where the web view exposes `text/uri-list` with `file://` URIs (WebKitGTK from a file
   manager); WebView2 and Chromium do not expose dropped paths to the page, so there the UI explains that the drop
   had no path.
-- **Launch requests.** `burl <path>` and `burl diff` queue a request; the UI takes the queue once it has loaded
+- **Launch requests.** `burl <path>`, `burl diff`, `burl log` and `burl show` queue a request; the UI takes the queue once it has loaded
   (`POST /api/app/launch-requests/take`). A launch without a path queues the current directory as an implicit
   request, which the UI drops silently when it is not inside a repository (for example a start from the desktop
   menu).
@@ -193,7 +193,10 @@ build machine.
   `GET /api/app/events` and the UI opens the repository in a tab. When the instance does not answer within 10 s,
   the launch exits with 1 and a message on stderr.
 - **Protocol.** One JSON line each way: `{version, launch}` and `{accepted, error}`, at most 64 KiB, 5 s per
-  client. The running instance refuses another protocol version and a path that is not absolute.
+  client. A launch is sent with the oldest protocol version that carries it: 1 for a repository or `burl diff`,
+  2 for the history target of `burl log` and `burl show`. A running instance of an earlier release keeps taking the
+  launches it understands and refuses the others with a message, instead of showing the wrong view. The running
+  instance refuses versions outside the range it speaks and a path that is not absolute.
 - **Access.** The instance directory is created with mode 0700 on Unix, so only the user can reach the socket; a
   socket file left by a crashed instance is replaced by the next lock holder. On Windows the lock lies in the
   user's local application data and the pipe accepts only the current user.
@@ -367,12 +370,20 @@ build machine.
   Without `--`, arguments are revisions until the first one that is not, like git; one that is both a commit and an
   existing path is refused as ambiguous. Any other git option (`--stat`, `-w`, …) is refused by name, never ignored.
   `<a>..<b>`, two revisions and `--staged <rev>` are refused with a message until the Compare view exists.
+- **`burl log` and `burl show`** follow `git log` and `git show`. `burl log` takes revisions, `^rev` exclusions and
+  `a..b` / `a...b` ranges (HEAD when none, as in git) and paths; a path before `--` must exist, one after it need
+  not, so the history of a deleted file can be asked for. In a bare repository every argument before `--` is a
+  revision. The revisions travel as typed and the History view resolves them, like the branch filter it shows them
+  in. `burl show [<rev>]` takes one commit: the History view lists from that commit (its full id) with its detail
+  open. A range is refused with a pointer to `burl log`; paths and further revisions are refused.
 - **Validation in the launching process.** The repository of the current directory is opened under its trust
   decision; revisions resolve with `git rev-parse --verify <rev>^{commit}` and paths, relative to the current
   directory (`git rev-parse --show-prefix`), must exist in the working tree, the index or the compared commit.
   Errors go to stderr with exit code 1, before a window opens or anything is forwarded.
 - **Target.** The launch request carries the resolved commit id, the revision as typed and repository-relative
   paths. The UI turns it into the Changes view's query string (`?rev=&label=&path=&staged=1`), so a reload keeps it.
+  `burl log` and `burl show` carry a history target instead, which becomes the History view's query string
+  (`?ref=&path=&commit=`).
   `burl diff <rev>` lists `git diff --name-status -z -M <rev>` (untracked files are not included, as in git) and
   diffs each file from that commit to the working tree.
 - **Shell completion.** Hand-written scripts for zsh, bash and PowerShell in `src/Burl.Host/Cli/Completion/`,
