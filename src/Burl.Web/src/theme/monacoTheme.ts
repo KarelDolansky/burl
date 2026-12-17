@@ -43,7 +43,7 @@ export function createMonacoTheme(
       'editor.foreground': color('text'),
       'editorLineNumber.foreground': color('muted'),
       'editorLineNumber.activeForeground': color('text'),
-      'editor.selectionBackground': color('select'),
+      'editor.selectionBackground': color('text-select'),
       'editor.lineHighlightBackground': color('hover'),
       'editorGutter.background': color('bg'),
       'editorWidget.background': color('panel'),
