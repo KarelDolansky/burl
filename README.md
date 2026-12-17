@@ -41,8 +41,8 @@ Burl ships as a single `Burl.AppImage` that updates itself in place. It needs gl
 and Ubuntu 22.04 are not supported.
 
 1. Install the runtime packages:
-   - Debian/Ubuntu: `sudo apt install libwebkit2gtk-4.1-0 libnotify4 libfuse2t64`
-   - Fedora: `sudo dnf install webkit2gtk4.1 libnotify fuse-libs`
+   - Debian/Ubuntu: `sudo apt install libwebkit2gtk-4.1-0 libnotify4 fuse3`
+   - Fedora: `sudo dnf install webkit2gtk4.1 libnotify fuse3`
 2. Download `Burl.AppImage` from the [latest release](https://github.com/KarelDolansky/burl/releases/latest) into a
    directory you own (for example `~/Applications`), so that updates can replace it, and make it executable:
    `chmod +x ~/Applications/Burl.AppImage`.
@@ -75,7 +75,7 @@ Burl collects nothing. The only network requests are update checks against this 
 
 - git 2.30 or newer on `PATH`
 - **Windows 10/11 (x64):** WebView2 runtime (preinstalled)
-- **Linux (x64):** glibc 2.38 or newer, WebKitGTK 4.1, libnotify and FUSE 2 (see [Install](#linux-x64-debian-13-ubuntu-2404-fedora))
+- **Linux (x64):** glibc 2.38 or newer, WebKitGTK 4.1, libnotify and FUSE (`fusermount3`, see [Install](#linux-x64-debian-13-ubuntu-2404-fedora))
 
 ## Usage
 
