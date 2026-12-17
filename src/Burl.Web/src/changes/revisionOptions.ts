@@ -33,6 +33,7 @@ export function pickerSections(
   refs: readonly GitRef[],
   commits: readonly CommitSummary[],
   filter: string,
+  commitsTitle: string,
 ): RevisionSection[] {
   const text = filter.trim().toLowerCase();
   const sections = refSections.map(({ kind, title }) =>
@@ -45,7 +46,7 @@ export function pickerSections(
   );
   sections.push(
     limit(
-      'Recent commits of this file',
+      commitsTitle,
       commits
         .filter(
           (commit) =>

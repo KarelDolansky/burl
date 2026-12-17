@@ -47,8 +47,9 @@ function OptionContent({ option }: { option: RevisionOption }) {
 }
 
 /**
- * Modal picker of a revision to compare a file with (section 5, Changes): branches, remote branches, tags, the
- * file's recent commits, or any revision expression typed in. Enter chooses, Escape closes.
+ * Modal picker of a revision: branches, remote branches, tags, recent commits, or any revision expression typed in.
+ * With a path it picks the revision to compare that file with (section 5, Changes) and offers the file's recent
+ * commits; without one it picks the revision whose files are shown. Enter chooses, Escape closes.
  */
 export function RevisionPicker({
   repoId,
@@ -57,7 +58,7 @@ export function RevisionPicker({
   onClose,
 }: {
   repoId: string;
-  path: string;
+  path: string | null;
   onChoose: (revision: ChosenRevision) => void;
   onClose: () => void;
 }) {
@@ -68,13 +69,15 @@ export function RevisionPicker({
   const [resolving, setResolving] = useState(false);
   const [failure, setFailure] = useState<Error | null>(null);
   const refs = useQuery({ queryKey: queryKeys.refs(repoId), queryFn: () => fetchRefs(repoId) });
+  const logQuery = path === null ? { take: recentCommits } : { path: [path], take: recentCommits };
   const log = useQuery({
-    queryKey: queryKeys.log(repoId, { path: [path], take: recentCommits }),
-    queryFn: () => fetchLog(repoId, { path: [path], take: recentCommits }),
+    queryKey: queryKeys.log(repoId, logQuery),
+    queryFn: () => fetchLog(repoId, logQuery),
   });
+  const commitsTitle = path === null ? 'Recent commits' : 'Recent commits of this file';
   const sections = useMemo(
-    () => pickerSections(refs.data ?? [], log.data?.commits ?? [], filter),
-    [refs.data, log.data, filter],
+    () => pickerSections(refs.data ?? [], log.data?.commits ?? [], filter, commitsTitle),
+    [refs.data, log.data, filter, commitsTitle],
   );
   const options = useMemo(() => sections.flatMap((section) => section.options), [sections]);
   const current = Math.min(active, options.length - 1);
@@ -150,13 +153,21 @@ export function RevisionPicker({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={`Compare ${path} with branch or revision`}
+        aria-label={
+          path === null ? 'Show the files at a branch or revision' : `Compare ${path} with branch or revision`
+        }
         className="flex max-h-[70vh] w-[560px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-ui border border-border bg-panel shadow-lg"
         onKeyDown={onKeyDown}
       >
         <div className="border-b border-border p-pad">
           <div className="mb-1 truncate text-small text-muted">
-            Compare <span className="font-mono">{path}</span> with
+            {path === null ? (
+              'Show the files at'
+            ) : (
+              <>
+                Compare <span className="font-mono">{path}</span> with
+              </>
+            )}
           </div>
           <input
             ref={input}

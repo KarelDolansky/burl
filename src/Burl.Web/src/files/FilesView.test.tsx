@@ -1,0 +1,175 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createMemoryRouter, RouterProvider, useLocation } from 'react-router';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { FileHistoryPage, TreeEntry, TreeListing } from '../api/files';
+import { json, mockApi, problem, type Handler } from '../test/mockApi';
+import { FilesView } from './FilesView';
+
+const repoId = '00000000000000aa';
+const head = 'a'.repeat(40);
+
+function entry(path: string, kind: TreeEntry['kind'] = 'File'): TreeEntry {
+  return {
+    name: path.split('/').pop() ?? path,
+    path,
+    kind,
+    objectId: '0'.repeat(40),
+    size: kind === 'Directory' ? null : 10,
+  };
+}
+
+const listings: Record<string, TreeListing> = {
+  '': { commit: head, path: '', entries: [entry('src', 'Directory'), entry('README.md')] },
+  src: { commit: head, path: 'src', entries: [entry('src/lib', 'Directory'), entry('src/main.ts')] },
+  'src/lib': { commit: head, path: 'src/lib', entries: [entry('src/lib/util.ts')] },
+};
+
+const history: FileHistoryPage = {
+  commit: head,
+  path: 'README.md',
+  hasMore: false,
+  revisions: [
+    {
+      commit: {
+        id: 'b'.repeat(40),
+        parents: ['c'.repeat(40)],
+        authorName: 'Alice Example',
+        authorEmail: 'alice@example.com',
+        authorDate: '2026-01-05T09:00:00Z',
+        subject: 'Rename the readme',
+      },
+      change: 'Renamed',
+      path: 'README.md',
+      previousPath: 'readme.txt',
+    },
+  ],
+};
+
+function handlers(overrides: Record<string, Handler> = {}): Record<string, Handler> {
+  return {
+    'GET /api/settings': () =>
+      json({ preferences: { theme: 'System', changeListLayout: 'Flat' }, recentRepositories: [] }),
+    [`GET /api/repos/${repoId}/refs`]: () => json([]),
+    [`GET /api/repos/${repoId}/tree`]: (_, url) => {
+      const listing = listings[url.searchParams.get('path') ?? ''];
+      return listing === undefined ? problem(404, 'path-not-found', 'missing') : json(listing);
+    },
+    [`GET /api/repos/${repoId}/file`]: () => json({ kind: 'Binary', size: 2048, hasByteOrderMark: false }),
+    [`GET /api/repos/${repoId}/file-history`]: () => json(history),
+    ...overrides,
+  };
+}
+
+function LocationProbe() {
+  const current = useLocation();
+  return <span data-testid="location">{current.search}</span>;
+}
+
+function search(): URLSearchParams {
+  return new URLSearchParams(screen.getByTestId('location').textContent);
+}
+
+function renderFiles(query = '') {
+  const router = createMemoryRouter(
+    [
+      {
+        path: '/repo/:repoId/files',
+        element: (
+          <>
+            <FilesView />
+            <LocationProbe />
+          </>
+        ),
+      },
+    ],
+    { initialEntries: [`/repo/${repoId}/files${query}`] },
+  );
+  return render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+}
+
+function treeItems(): string[] {
+  return within(screen.getByRole('tree', { name: 'Files' }))
+    .getAllByRole('treeitem')
+    .map((item) => item.title);
+}
+
+describe('FilesView', () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('loads a directory when it is expanded', async () => {
+    const calls = mockApi(handlers());
+    renderFiles();
+
+    await waitFor(() => {
+      expect(treeItems()).toEqual(['src', 'README.md']);
+    });
+    expect(calls.filter((call) => call.includes('/tree'))).toEqual([`GET /api/repos/${repoId}/tree`]);
+
+    fireEvent.click(screen.getByRole('treeitem', { name: /src/ }));
+
+    await waitFor(() => {
+      expect(treeItems()).toEqual(['src', 'src/lib', 'src/main.ts', 'README.md']);
+    });
+    expect(calls).toContain(`GET /api/repos/${repoId}/tree?path=src`);
+  });
+
+  it('opens a file from the URL with its directories expanded', async () => {
+    mockApi(handlers());
+    renderFiles('?path=src%2Flib%2Futil.ts');
+
+    await waitFor(() => {
+      expect(treeItems()).toEqual(['src', 'src/lib', 'src/lib/util.ts', 'src/main.ts', 'README.md']);
+    });
+    expect(screen.getByRole('treeitem', { name: /util\.ts/ }).getAttribute('aria-selected')).toBe('true');
+    expect(await screen.findByText('Binary file, 2.0 KB')).toBeTruthy();
+  });
+
+  it('moves through the tree with the keyboard', async () => {
+    mockApi(handlers());
+    renderFiles();
+    const tree = await screen.findByRole('tree', { name: 'Files' });
+    await waitFor(() => {
+      expect(treeItems()).toHaveLength(2);
+    });
+
+    fireEvent.keyDown(tree, { key: 'ArrowDown' });
+    fireEvent.keyDown(tree, { key: 'ArrowRight' });
+    await waitFor(() => {
+      expect(treeItems()).toContain('src/main.ts');
+    });
+    fireEvent.keyDown(tree, { key: 'ArrowRight' });
+    fireEvent.keyDown(tree, { key: 'ArrowDown' });
+
+    expect(search().get('path')).toBe('src/main.ts');
+
+    fireEvent.keyDown(tree, { key: 'ArrowLeft' });
+    fireEvent.keyDown(tree, { key: 'ArrowLeft' });
+
+    await waitFor(() => {
+      expect(treeItems()).toEqual(['src', 'README.md']);
+    });
+    expect(screen.getByRole('treeitem', { name: /src/ }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('lists the commits of the file in the history tab', async () => {
+    const calls = mockApi(handlers());
+    renderFiles('?path=README.md');
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'History' }));
+
+    const commits = await screen.findByRole('listbox', { name: 'Commits' });
+    expect(within(commits).getByText('Rename the readme')).toBeTruthy();
+    expect(search().get('tab')).toBe('history');
+    expect(calls).toContain(
+      `GET /api/repos/${repoId}/file-history?rev=${head}&path=README.md&skip=0&take=100`,
+    );
+  });
+});

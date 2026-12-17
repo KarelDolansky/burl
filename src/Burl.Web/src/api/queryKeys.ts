@@ -48,4 +48,7 @@ export const queryKeys = {
   authors: (repoId: string) => ['repo', repoId, 'authors'] as const,
   tracking: (repoId: string, branches: readonly string[]) => ['repo', repoId, 'tracking', branches] as const,
   favourites: (repoId: string) => ['repo', repoId, 'favourites'] as const,
+  tree: (repoId: string, rev: string | null, dir: string) => ['repo', repoId, 'tree', rev, dir] as const,
+  fileHistory: (repoId: string, rev: string, path: string) =>
+    ['repo', repoId, 'file-history', rev, path] as const,
 };
