@@ -2,7 +2,29 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [0.3.0] - 2026-12-17
+
+### Features
+
+- **core:** Lay out the commit graph for history pages
+- **web:** Add the history view with the commit graph and commit detail
+- **host:** Count ahead/behind for chosen branches and keep favourite branches
+- **web:** Add the branch tree and the history filter bar
+- Add keyboard shortcuts with a registry and a settings page
+- **cli:** Add burl log and burl show
+- **web:** Show the diffs of a commit's files in the history view
+
+### Bug fixes
+
+- **core:** Report a stopped git run as cancelled when its reads end normally
+- **web:** Save preference changes in order so the last one wins
+- **web:** Update shortcut handlers when React commits
+
 ## [0.2.1] - 2026-12-17
+
+### Features
+
+- Filter the history and add commit detail, authors and upstream tracking
 
 ### Bug fixes
 
