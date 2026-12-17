@@ -132,8 +132,8 @@ and the surface tokens; the diff editor uses the diff tokens.
 
 The knot monogram: a lower-case "b" drawn as one branch line that loops back into itself and ends in a commit dot,
 white on an accent-blue rounded square (`#2f6fde`, radius 14 of 64). Source: `design/icon.svg` (also the favicon).
-It becomes the window, installer and tray icon; the ICO and PNG sizes (16, 24, 32, 48, 256) are generated from the SVG
-when packaging is set up.
+It is the window, executable and installer icon. `pnpm icons` renders the SVG to `src/Burl.Host/Assets`: `burl.ico`
+(16, 24, 32, 48, 64 and 256 px) and `burl-48.png`, `burl-256.png`, `burl-512.png`.
 
 ## Platform requirements
 
