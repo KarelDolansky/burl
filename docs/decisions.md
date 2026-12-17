@@ -115,6 +115,13 @@ build machine.
   click acts on the new selection.
 - **Settings** live in `settings.json` next to the trust store (`%APPDATA%\Burl`, `$XDG_CONFIG_HOME/burl`):
   UI preferences and the ten most recently opened repositories, written atomically.
+- **App state** is not a setting: `app-state.json` in the state directory (`%LOCALAPPDATA%\Burl`,
+  `$XDG_STATE_HOME/burl`) keeps what the next start restores, so deleting it loses no preference. A damaged file
+  is logged and replaced. The window's normal bounds and maximised state are saved when it closes; while it is
+  maximised or minimised the last normal bounds are kept. At start the saved window must have its top edge
+  (120 × 32 px) on a monitor's work area, else it opens centred on the primary monitor; a window larger than its
+  monitor is shrunk into it. Wayland does not let applications read or set a window position, so there only the
+  size and the maximised state come back.
 - **Change list layout.** Flat (git's order, directory beside the name) or a directory tree (directories first,
   then files, by name; single-child directory chains joined as `src/app`). The layout is a saved preference;
   collapsed tree directories are per window session. Keyboard navigation and F7 follow the rows shown, so

@@ -25,6 +25,9 @@ internal sealed class AppPaths
 
     public string SettingsFile => Path.Combine(ConfigDirectory, "settings.json");
 
+    /// <summary>Window placement and open tabs, restored at the next start.</summary>
+    public string AppStateFile => Path.Combine(StateDirectory, "app-state.json");
+
     /// <summary>Private directory of the single-instance lock and, outside Windows, its socket.</summary>
     public string InstanceDirectory => Path.Combine(StateDirectory, "instance");
 
