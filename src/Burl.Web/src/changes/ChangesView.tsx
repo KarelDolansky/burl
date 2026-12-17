@@ -3,12 +3,14 @@ import { useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { queryKeys } from '../api/queryKeys';
 import { fetchChangedFiles, fetchStatus, fetchUntracked } from '../api/repositories';
+import { usePreferences } from '../app/usePreferences';
 import type { Direction } from '../diff/navigation';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { SplitPane } from '../ui/SplitPane';
 import { ChangeDiff } from './ChangeDiff';
 import { ChangeList } from './ChangeList';
 import { expandUntracked, groupChanges, limitToPaths, revisionGroup, type ChangeItem } from './changeGroups';
+import { flatRows, treeRows, visibleItems } from './changeRows';
 import { isScoped, readScope, type ChangesScope } from './scope';
 
 function emptyText(scope: ChangesScope): string {
@@ -18,11 +20,21 @@ function emptyText(scope: ChangesScope): string {
   return scope.paths.length > 0 ? 'No changes in these paths.' : 'No changes. The working tree matches HEAD.';
 }
 
-function PaneHeader({ title, detail }: { title: string; detail?: string | undefined }) {
+function PaneHeader({
+  title,
+  detail,
+  children,
+}: {
+  title: string;
+  detail?: string | undefined;
+  children?: React.ReactNode;
+}) {
   return (
     <div className="flex h-pane-head shrink-0 items-center gap-2 border-b border-border bg-panel-2 px-pad text-small">
       <span className="font-semibold">{title}</span>
       {detail !== undefined && <span className="truncate text-muted">{detail}</span>}
+      <span className="flex-1" />
+      {children}
     </div>
   );
 }
@@ -58,6 +70,9 @@ export function ChangesView() {
   const { repoId = '' } = useParams();
   const [search, setSearch] = useSearchParams();
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const { preferences, update } = usePreferences();
+  const tree = preferences?.changeListLayout === 'Tree';
   const [entry, setEntry] = useState<{ key: string; at: 'first' | 'last' } | null>(null);
   const scope = useMemo(() => readScope(search), [search]);
   const status = useQuery({ queryKey: queryKeys.status(repoId), queryFn: () => fetchStatus(repoId) });
@@ -84,7 +99,12 @@ export function ChangesView() {
     [scope, status.data, changed.data, untrackedFiles],
   );
   const listQuery = scope.rev === null ? status : changed;
+  const rows = useMemo(
+    () => (tree ? treeRows(groups, collapsed) : flatRows(groups)),
+    [tree, groups, collapsed],
+  );
   const items = useMemo(() => groups.flatMap((group) => group.items), [groups]);
+  const shown = useMemo(() => visibleItems(rows), [rows]);
   const selectedKey = search.get('change');
   const selected =
     items.find((item) => item.key === selectedKey) ??
@@ -118,8 +138,18 @@ export function ChangesView() {
     });
   };
 
+  const toggleTreeDirectory = (key: string) => {
+    setCollapsed((current) => {
+      const next = new Set(current);
+      if (!next.delete(key)) {
+        next.add(key);
+      }
+      return next;
+    });
+  };
+
   const navigateFile = (direction: Direction): boolean => {
-    const files = items.filter((item) => !item.isDirectory);
+    const files = shown.filter((item) => !item.isDirectory);
     const index = files.findIndex((item) => item.key === selected?.key);
     const next = files[index + direction];
     if (next === undefined) {
@@ -135,7 +165,21 @@ export function ChangesView() {
       defaultWidth={300}
       left={
         <>
-          <PaneHeader title="Changes" detail={listQuery.data === undefined ? undefined : String(count)} />
+          <PaneHeader title="Changes" detail={listQuery.data === undefined ? undefined : String(count)}>
+            {preferences !== undefined && (
+              <button
+                type="button"
+                aria-pressed={tree}
+                title={tree ? 'Show as a flat list' : 'Group by directory'}
+                className={`h-5 rounded-ui border px-1.5 ${tree ? 'border-accent bg-select text-text' : 'border-border text-muted hover:bg-hover'}`}
+                onClick={() => {
+                  update({ changeListLayout: tree ? 'Flat' : 'Tree' });
+                }}
+              >
+                Tree
+              </button>
+            )}
+          </PaneHeader>
           {isScoped(scope) && <ScopeBar repoId={repoId} scope={scope} />}
           {listQuery.error !== null && (
             <div className="p-pad">
@@ -147,9 +191,10 @@ export function ChangesView() {
           )}
           {count > 0 && (
             <ChangeList
-              groups={groups}
+              rows={rows}
               selectedKey={selected?.key ?? null}
               expanded={expanded}
+              onToggleDirectory={toggleTreeDirectory}
               onSelect={(item) => {
                 if (item.isDirectory) {
                   toggleDirectory(item);

@@ -447,6 +447,11 @@ export interface components {
       conflicted: number;
     };
     /**
+     * @description How the Changes view lists paths.
+     * @enum {unknown}
+     */
+    ChangeListLayout: 'Flat' | 'Tree';
+    /**
      * @description The status letter of `git diff --name-status`.
      * @enum {unknown}
      */
@@ -672,6 +677,8 @@ export interface components {
       syncScroll?: boolean;
       wordWrap?: boolean;
       syntaxHighlighting?: boolean;
+      /** @description Flat list or directory tree in the Changes view. */
+      changeListLayout?: components['schemas']['ChangeListLayout'];
     };
     /** @description A recently opened repository. */
     RecentRepository: {

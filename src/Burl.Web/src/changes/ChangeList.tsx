@@ -1,34 +1,32 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useMemo, useRef, type KeyboardEvent } from 'react';
 import { ChangeBadge } from './ChangeBadge';
-import { splitPath, type ChangeGroup, type ChangeItem } from './changeGroups';
-
-type Row = { kind: 'group'; group: ChangeGroup } | { kind: 'item'; item: ChangeItem };
+import type { ChangeItem } from './changeGroups';
+import { visibleItems, type ChangeRow } from './changeRows';
 
 const rowHeight = 22;
+const indent = 12;
 
-/** Grouped, virtualised list of changed paths. Arrow keys, Home and End move the selection. */
+/**
+ * Grouped, virtualised list of changed paths, flat or as a directory tree. Arrow keys, Home and End move the
+ * selection through the paths shown.
+ */
 export function ChangeList({
-  groups,
+  rows,
   selectedKey,
   expanded,
   onSelect,
+  onToggleDirectory,
 }: {
-  groups: ChangeGroup[];
+  rows: ChangeRow[];
   selectedKey: string | null;
   /** Untracked directories whose files are listed. */
   expanded: ReadonlySet<string>;
   onSelect: (item: ChangeItem) => void;
+  /** Collapses or expands a directory of the tree, by row key. */
+  onToggleDirectory: (key: string) => void;
 }) {
-  const rows = useMemo<Row[]>(
-    () =>
-      groups.flatMap<Row>((group) => [
-        { kind: 'group', group },
-        ...group.items.map<Row>((item) => ({ kind: 'item', item })),
-      ]),
-    [groups],
-  );
-  const items = useMemo(() => groups.flatMap((group) => group.items), [groups]);
+  const items = useMemo(() => visibleItems(rows), [rows]);
   const scroller = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -93,10 +91,34 @@ export function ChangeList({
               </div>
             );
           }
-          const { item } = row;
-          const { name, directory } = splitPath(
-            item.parent === undefined ? item.path : item.path.slice(item.parent.length),
-          );
+          if (row.kind === 'directory') {
+            return (
+              <div
+                key={row.key}
+                role="presentation"
+                style={style}
+                className="absolute top-0 left-0 flex w-full items-center"
+              >
+                <button
+                  type="button"
+                  aria-expanded={!row.collapsed}
+                  title={row.path}
+                  className="flex h-full min-w-0 flex-1 items-center gap-1 px-pad text-left hover:bg-hover"
+                  style={{ paddingLeft: `calc(var(--pad) + ${String(row.depth * indent)}px)` }}
+                  onClick={() => {
+                    onToggleDirectory(row.key);
+                  }}
+                >
+                  <span aria-hidden="true" className="inline-block w-2 shrink-0 text-muted">
+                    {row.collapsed ? '▸' : '▾'}
+                  </span>
+                  <span className="truncate">{row.name}</span>
+                  <span className="font-mono text-small text-muted">{row.count}</span>
+                </button>
+              </div>
+            );
+          }
+          const { item, name, detail, depth } = row;
           const selected = item.key === selectedKey;
           return (
             <div
@@ -106,7 +128,7 @@ export function ChangeList({
               aria-selected={selected}
               aria-expanded={item.isDirectory ? expanded.has(item.path) : undefined}
               title={item.originalPath === null ? item.path : `${item.originalPath} → ${item.path}`}
-              style={style}
+              style={{ ...style, paddingLeft: `calc(var(--pad) + ${String(depth * indent)}px)` }}
               className={`absolute top-0 left-0 flex w-full cursor-default items-center gap-2 px-pad ${
                 selected ? 'bg-select' : 'hover:bg-hover'
               }`}
@@ -115,7 +137,6 @@ export function ChangeList({
                 onSelect(item);
               }}
             >
-              {item.parent !== undefined && <span className="w-4 shrink-0" />}
               <ChangeBadge type={item.type} />
               <span className="shrink-0">
                 {item.isDirectory && (
@@ -126,9 +147,7 @@ export function ChangeList({
                 {name}
                 {item.isDirectory ? '/' : ''}
               </span>
-              <span className="truncate text-muted">
-                {item.originalPath === null ? directory : `← ${item.originalPath}`}
-              </span>
+              <span className="truncate text-muted">{detail}</span>
             </div>
           );
         })}

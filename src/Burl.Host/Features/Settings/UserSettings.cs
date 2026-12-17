@@ -29,6 +29,16 @@ public enum IntralineHighlight
     None,
 }
 
+/// <summary>How the Changes view lists paths.</summary>
+public enum ChangeListLayout
+{
+    /// <summary>One row per path, with its directory beside the name.</summary>
+    Flat,
+
+    /// <summary>Paths nested under their directories.</summary>
+    Tree,
+}
+
 /// <summary>
 /// Choices the user makes in the UI. Properties missing from an older settings file keep their defaults.
 /// </summary>
@@ -63,6 +73,9 @@ public sealed record Preferences
     public bool WordWrap { get; init; }
 
     public bool SyntaxHighlighting { get; init; } = true;
+
+    /// <summary>Flat list or directory tree in the Changes view.</summary>
+    public ChangeListLayout ChangeListLayout { get; init; } = ChangeListLayout.Flat;
 }
 
 /// <summary>The settings file. Properties missing from an older file keep their defaults.</summary>
