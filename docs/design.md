@@ -53,19 +53,23 @@ upper case with 0.04 em letter spacing.
 | `--accent`      | `#2f6fde` | `#3d8bfd` | The one accent: active tab marker, HEAD ref, primary button, focus |
 | `--accent-text` | `#ffffff` | `#ffffff` | Text on the accent                                                 |
 | `--select`      | `#d3e0fa` | `#2a4170` | Selected row, active rail item                                     |
+| `--text-select` | `#a9c6f7` | `#2c5a9e` | Text selection in the editors                                      |
 | `--hover`       | `#eaecf0` | `#2d3036` | Hovered row, current line                                          |
 | `--focus`       | `#2f6fde` | `#6aa6ff` | Keyboard focus ring (2 px)                                         |
 
 ### Diff
 
-| Token          | Light     | Dark      | Use                                                                |
-| -------------- | --------- | --------- | ------------------------------------------------------------------ |
-| `--add-bg`     | `#e1f2e3` | `#233a2a` | Added lines                                                        |
-| `--add-strong` | `#b1dbb5` | `#39683f` | Added ribbon, marker strip, intra-line change, `A` badge           |
-| `--del-bg`     | `#fae4e4` | `#42262a` | Deleted lines                                                      |
-| `--del-strong` | `#efb6b6` | `#7b3a40` | Deleted ribbon, marker, intra-line change, `D` badge, minus counts |
-| `--mod-bg`     | `#e1eafa` | `#23324a` | Modified lines                                                     |
-| `--mod-strong` | `#b5caf1` | `#375a8c` | Modified ribbon, marker, `M` badge                                 |
+| Token          | Light       | Dark        | Use                                                                |
+| -------------- | ----------- | ----------- | ------------------------------------------------------------------ |
+| `--add-bg`     | `#3a94434d` | `#5cb46a4d` | Added lines                                                        |
+| `--add-strong` | `#3a94438c` | `#5cb46a8c` | Added ribbon, marker strip, intra-line change, `A` badge           |
+| `--del-bg`     | `#cc3f4842` | `#e2686f4d` | Deleted lines                                                      |
+| `--del-strong` | `#cc3f4880` | `#e2686f8c` | Deleted ribbon, marker, intra-line change, `D` badge, minus counts |
+| `--mod-bg`     | `#2f6fde33` | `#3d8bfd42` | Modified lines                                                     |
+| `--mod-strong` | `#2f6fde73` | `#3d8bfd8c` | Modified ribbon, marker, `M` badge                                 |
+
+The diff colours are translucent: the editor draws line and intra-line backgrounds over the text selection, so an
+opaque colour would hide the selection on changed lines.
 
 ### Commit graph lanes
 
