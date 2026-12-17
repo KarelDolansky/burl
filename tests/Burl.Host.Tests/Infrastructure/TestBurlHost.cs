@@ -32,7 +32,7 @@ internal sealed class TestBurlHost : IAsyncDisposable
 
     public string CookieName => Services.GetRequiredService<SessionCookie>().Name;
 
-    /// <param name="configuration">Extra configuration.</param>
+    /// <param name="configuration">Extra configuration; a state directory given here is used instead of a new temp one.</param>
     /// <param name="deleteStateDirectory">Delete the temp state directory on dispose.</param>
     /// <param name="claimInstance">Claim the single-instance lock before starting, as a real launch does.</param>
     /// <param name="services">Replaces services after the real registrations.</param>
@@ -42,7 +42,9 @@ internal sealed class TestBurlHost : IAsyncDisposable
         bool claimInstance = false,
         Action<IServiceCollection>? services = null)
     {
-        var stateDirectory = Directory.CreateTempSubdirectory("burl-host-tests-").FullName;
+        var stateDirectory = configuration?.TryGetValue(AppPaths.StateDirectoryKey, out var given) == true && given is not null
+            ? given
+            : Directory.CreateTempSubdirectory("burl-host-tests-").FullName;
         var options = new LaunchOptions(Browser: true, Port: null, SmokeTest: false);
         var app = BurlApplication.Build(options, builder =>
         {

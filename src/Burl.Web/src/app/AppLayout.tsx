@@ -7,6 +7,8 @@ import { fetchSettings } from '../api/settings';
 import { QuitGuard } from '../edit/QuitGuard';
 import { TitleBar } from '../shell/TitleBar';
 import { UpdateBanner } from '../shell/UpdateBanner';
+import { RestoreNotice } from '../tabs/RestoreNotice';
+import { useTabPersistence } from '../tabs/useTabPersistence';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { applyTheme } from './theme';
 import { useLaunchRequests } from './useLaunchRequests';
@@ -16,6 +18,7 @@ export function AppLayout() {
   const info = useQuery({ queryKey: queryKeys.appInfo, queryFn: fetchAppInfo });
   const settings = useQuery({ queryKey: queryKeys.settings, queryFn: fetchSettings });
   const launchError = useLaunchRequests();
+  useTabPersistence();
   const loaded = info.isSuccess;
   const theme = settings.data?.preferences.theme;
 
@@ -44,6 +47,7 @@ export function AppLayout() {
       <TitleBar />
       <QuitGuard />
       <UpdateBanner />
+      <RestoreNotice />
       {launchError !== null && (
         <div className="border-b border-border p-pad">
           <ErrorMessage error={launchError} />

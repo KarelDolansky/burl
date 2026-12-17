@@ -1,0 +1,178 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Burl.Host.Features.AppState;
+using Burl.Host.Features.Repositories;
+using Burl.Host.Hosting;
+using Burl.Host.Tests.Infrastructure;
+using Burl.Testing;
+
+namespace Burl.Host.Tests.Features.AppState;
+
+public sealed class AppStateEndpointsTests : IAsyncLifetime
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+
+    private readonly string _stateDirectory = Directory.CreateTempSubdirectory("burl-app-state-").FullName;
+    private readonly TestRepository _first = TestRepository.Create();
+    private readonly TestRepository _second = TestRepository.Create();
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private Dictionary<string, string?> Configuration => new() { [AppPaths.StateDirectoryKey] = _stateDirectory };
+
+    public ValueTask InitializeAsync()
+    {
+        _first.WriteFile("a.txt", "a\n").Commit("Initial");
+        _second.WriteFile("b.txt", "b\n").Commit("Initial");
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        _first.Dispose();
+        _second.Dispose();
+        TestDirectory.Delete(_stateDirectory);
+        return ValueTask.CompletedTask;
+    }
+
+    [Fact]
+    public async Task A_new_start_restores_the_tabs_in_order_with_their_views_and_the_active_tab()
+    {
+        await RunSessionAsync(async client =>
+        {
+            var first = await OpenAsync(client, _first.Path);
+            var second = await OpenAsync(client, _second.Path);
+            await SaveTabsAsync(client, new TabsRequest([new TabEntry(second, "changes?change=b.txt"), new TabEntry(first, "changes")], first));
+        });
+
+        await RunSessionAsync(async client =>
+        {
+            var previous = await client.GetFromJsonAsync<PreviousTabsResponse>("/api/app-state/previous-tabs", Json, Ct);
+            previous!.Tabs.Select(tab => tab.Path).ShouldBe([_second.Path, _first.Path]);
+
+            var restored = await RestoreAtStartupAsync(client);
+
+            restored.Skipped.ShouldBeEmpty();
+            restored.Tabs.Select(tab => tab.View).ShouldBe(["changes?change=b.txt", "changes"]);
+            var open = await client.GetFromJsonAsync<List<RepositoryInfo>>("/api/repos", Json, Ct);
+            open.ShouldNotBeNull();
+            open.Select(repository => repository.WorkingTree).ShouldBe([_second.Path, _first.Path]);
+            restored.ActiveRepoId.ShouldBe(open[1].Id);
+            restored.Tabs.Select(tab => tab.RepoId).ShouldBe([open[0].Id, open[1].Id]);
+        });
+    }
+
+    [Fact]
+    public async Task The_last_session_is_restored_at_most_once()
+    {
+        await RunSessionAsync(async client =>
+        {
+            var first = await OpenAsync(client, _first.Path);
+            await SaveTabsAsync(client, new TabsRequest([new TabEntry(first, null)], first));
+        });
+
+        await RunSessionAsync(async client =>
+        {
+            (await RestoreAtStartupAsync(client)).Tabs.Count.ShouldBe(1);
+
+            (await RestoreAtStartupAsync(client)).Tabs.ShouldBeEmpty();
+            using var again = await client.PostAsync("/api/app-state/previous-tabs/restore", null, Ct);
+            (await again.Content.ReadFromJsonAsync<RestoredTabs>(Json, Ct))!.Tabs.ShouldBeEmpty();
+            (await client.GetFromJsonAsync<PreviousTabsResponse>("/api/app-state/previous-tabs", Json, Ct))!.Tabs.ShouldBeEmpty();
+        });
+    }
+
+    [Fact]
+    public async Task A_launch_that_opened_a_repository_keeps_the_last_session_for_later()
+    {
+        await RunSessionAsync(async client =>
+        {
+            var first = await OpenAsync(client, _first.Path);
+            await SaveTabsAsync(client, new TabsRequest([new TabEntry(first, null)], first));
+        });
+
+        await RunSessionAsync(async client =>
+        {
+            await OpenAsync(client, _second.Path);
+
+            (await RestoreAtStartupAsync(client)).Tabs.ShouldBeEmpty();
+            (await client.GetFromJsonAsync<PreviousTabsResponse>("/api/app-state/previous-tabs", Json, Ct))!.Tabs
+                .Select(tab => tab.Path).ShouldBe([_first.Path]);
+
+            using var restore = await client.PostAsync("/api/app-state/previous-tabs/restore", null, Ct);
+            var restored = await restore.Content.ReadFromJsonAsync<RestoredTabs>(Json, Ct);
+            restored!.Tabs.Count.ShouldBe(1);
+            (await client.GetFromJsonAsync<List<RepositoryInfo>>("/api/repos", Json, Ct))!.Count.ShouldBe(2);
+        });
+    }
+
+    [Fact]
+    public async Task A_tab_whose_folder_is_gone_is_skipped()
+    {
+        var gone = TestRepository.Create();
+        gone.WriteFile("c.txt", "c\n").Commit("Initial");
+        await RunSessionAsync(async client =>
+        {
+            var removed = await OpenAsync(client, gone.Path);
+            var first = await OpenAsync(client, _first.Path);
+            await SaveTabsAsync(client, new TabsRequest([new TabEntry(removed, null), new TabEntry(first, null)], removed));
+        });
+        gone.Dispose();
+
+        await RunSessionAsync(async client =>
+        {
+            var restored = await RestoreAtStartupAsync(client);
+
+            restored.Skipped.Select(tab => tab.Path).ShouldBe([gone.Path]);
+            restored.Tabs.Count.ShouldBe(1);
+            restored.ActiveRepoId.ShouldBe(restored.Tabs[0].RepoId);
+        });
+    }
+
+    [Fact]
+    public async Task Saving_ignores_tabs_of_repositories_that_are_not_open()
+    {
+        await RunSessionAsync(async client =>
+        {
+            var first = await OpenAsync(client, _first.Path);
+            await SaveTabsAsync(client, new TabsRequest([new TabEntry("unknown", "changes"), new TabEntry(first, null)], "unknown"));
+        });
+
+        await RunSessionAsync(async client =>
+        {
+            var restored = await RestoreAtStartupAsync(client);
+
+            restored.Tabs.Count.ShouldBe(1);
+            restored.ActiveRepoId.ShouldBe(restored.Tabs[0].RepoId);
+        });
+    }
+
+    private async Task RunSessionAsync(Func<HttpClient, Task> session)
+    {
+        await using var host = await TestBurlHost.StartAsync(Configuration, deleteStateDirectory: false);
+        using var client = host.CreateAuthenticatedClient();
+        await session(client);
+    }
+
+    private static async Task<string> OpenAsync(HttpClient client, string path)
+    {
+        using var response = await client.PostAsJsonAsync("/api/repos/open", new OpenRepositoryRequest(path), Ct);
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<RepositoryInfo>(Json, Ct))!.Id;
+    }
+
+    private static async Task SaveTabsAsync(HttpClient client, TabsRequest request)
+    {
+        using var response = await client.PutAsJsonAsync("/api/app-state/tabs", request, Json, Ct);
+        response.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+    }
+
+    private static async Task<RestoredTabs> RestoreAtStartupAsync(HttpClient client)
+    {
+        using var response = await client.PostAsync("/api/app-state/previous-tabs/restore-at-startup", null, Ct);
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<RestoredTabs>(Json, Ct))!;
+    }
+}

@@ -5,13 +5,17 @@ import { subscribeAppEvent, takeLaunchRequests } from '../api/appInfo';
 import { ApiError } from '../api/problem';
 import { queryKeys } from '../api/queryKeys';
 import { openRepository } from '../api/repositories';
+import { restorePreviousTabsAtStartup } from '../api/appState';
 import { targetSearch } from '../changes/scope';
+import { useApplyRestoredTabs } from '../tabs/useApplyRestoredTabs';
+import { useTabSession } from '../tabs/useTabSession';
 
 /**
  * Opens the repositories Burl was started for: once per page load, and again whenever a later launch was forwarded
  * to this instance (`launch-requested`, or `ready` after a lost connection). Shows the last opened one. An implicit
  * request (the current directory of a launch without a path) that is not a repository is dropped silently.
- * A `burl diff` target becomes the query string of the Changes view.
+ * A `burl diff` target becomes the query string of the Changes view. At the start of the window, a launch that
+ * opened no repository restores the tabs of the last session instead.
  */
 export function useLaunchRequests(): Error | null {
   const queryClient = useQueryClient();
@@ -19,9 +23,11 @@ export function useLaunchRequests(): Error | null {
   const [error, setError] = useState<Error | null>(null);
   const started = useRef(false);
   const queue = useRef(Promise.resolve());
+  const session = useTabSession();
+  const applyRestoredTabs = useApplyRestoredTabs();
 
   useEffect(() => {
-    const openRequested = async () => {
+    const openRequested = async (atStartup: boolean) => {
       try {
         let lastRoute: string | null = null;
         for (const request of await takeLaunchRequests()) {
@@ -34,6 +40,12 @@ export function useLaunchRequests(): Error | null {
             }
           }
         }
+        if (atStartup) {
+          const restored = await restorePreviousTabsAtStartup();
+          if (restored.tabs.length > 0 || restored.skipped.length > 0) {
+            await applyRestoredTabs(restored);
+          }
+        }
         if (lastRoute !== null) {
           await Promise.all([
             queryClient.invalidateQueries({ queryKey: queryKeys.repositories }),
@@ -43,15 +55,19 @@ export function useLaunchRequests(): Error | null {
         }
       } catch (failure) {
         setError(failure instanceof Error ? failure : new Error(String(failure)));
+      } finally {
+        if (atStartup) {
+          session.settleStartup();
+        }
       }
     };
-    const process = () => {
-      queue.current = queue.current.then(openRequested);
+    const process = (atStartup = false) => {
+      queue.current = queue.current.then(() => openRequested(atStartup));
     };
 
     if (!started.current) {
       started.current = true;
-      process();
+      process(true);
     }
 
     let interrupted = false;
@@ -65,14 +81,16 @@ export function useLaunchRequests(): Error | null {
       subscribeAppEvent('error', () => {
         interrupted = true;
       }),
-      subscribeAppEvent('launch-requested', process),
+      subscribeAppEvent('launch-requested', () => {
+        process();
+      }),
     ];
     return () => {
       subscriptions.forEach((unsubscribe) => {
         unsubscribe();
       });
     };
-  }, [navigate, queryClient]);
+  }, [applyRestoredTabs, navigate, queryClient, session]);
 
   return error;
 }

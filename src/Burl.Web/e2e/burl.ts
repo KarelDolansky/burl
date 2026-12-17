@@ -33,12 +33,14 @@ function burlEnvironment(directory: string): NodeJS.ProcessEnv {
   };
 }
 
-/** Starts Burl for `args` with its own config and state directories; resolves with the start URL. */
+/** Starts Burl for `args` in `cwd` with its own config and state directories; resolves with the start URL. */
 async function startBurl(
   args: string[],
   directory: string,
+  cwd?: string,
 ): Promise<{ process: ChildProcess; startUrl: string }> {
   const child = spawn(executable, [...args, '--print-start-url'], {
+    cwd,
     env: burlEnvironment(directory),
     stdio: ['ignore', 'pipe', 'inherit'],
   });
@@ -113,11 +115,16 @@ interface BurlFixtures {
   fixtureRepository: string;
   /** Starts Burl with the given arguments and opens its UI in the page. */
   openBurl: (args: string[]) => Promise<Page>;
+  /**
+   * Ends the running Burl as closing its window does, with its repositories still open, then starts it again in
+   * `cwd` with the same config and state directories and opens its UI in the page.
+   */
+  restartBurl: (args: string[], cwd?: string) => Promise<Page>;
   /** Launches Burl again while it runs, as a second `burl …` in `cwd` on the command line does. */
   launchBurlAgain: (args: string[], cwd?: string) => Promise<{ exitCode: number | null; stderr: string }>;
 }
 
-export const test = base.extend<BurlFixtures & { workDirectory: string }>({
+export const test = base.extend<BurlFixtures & { workDirectory: string; burlProcesses: ChildProcess[] }>({
   workDirectory: async ({}, use) => {
     const directory = mkdtempSync(join(tmpdir(), 'burl-e2e-'));
     await use(directory);
@@ -126,16 +133,28 @@ export const test = base.extend<BurlFixtures & { workDirectory: string }>({
   fixtureRepository: async ({ workDirectory }, use) => {
     await use(makeFixtureRepository(workDirectory));
   },
-  openBurl: async ({ page, workDirectory }, use) => {
-    const started: ChildProcess[] = [];
+  burlProcesses: async ({}, use) => {
+    await use([]);
+  },
+  openBurl: async ({ page, workDirectory, burlProcesses }, use) => {
     await use(async (args) => {
       const burl = await startBurl(args, workDirectory);
-      started.push(burl.process);
+      burlProcesses.push(burl.process);
       await page.goto(burl.startUrl);
       return page;
     });
     await closeRepositories(page);
-    await Promise.all(started.map(stop));
+    await Promise.all(burlProcesses.map(stop));
+  },
+  restartBurl: async ({ page, workDirectory, burlProcesses }, use) => {
+    await use(async (args, cwd) => {
+      await page.goto('about:blank');
+      await Promise.all(burlProcesses.map(stop));
+      const burl = await startBurl(args, workDirectory, cwd);
+      burlProcesses.push(burl.process);
+      await page.goto(burl.startUrl);
+      return page;
+    });
   },
   launchBurlAgain: async ({ workDirectory }, use) => {
     await use((args, cwd) => launchAgain(args, workDirectory, cwd));
