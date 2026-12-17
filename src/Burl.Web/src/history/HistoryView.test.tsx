@@ -370,9 +370,11 @@ describe('HistoryView', () => {
     await waitFor(() => {
       expect(location()).toContain('text=fix');
     });
-    expect(
-      calls.some((call) => call.includes('author=alice%40example.com') && call.includes('text=fix')),
-    ).toBe(true);
+    await waitFor(() => {
+      expect(
+        calls.some((call) => call.includes('author=alice%40example.com') && call.includes('text=fix')),
+      ).toBe(true);
+    });
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove Text: fix' }));
     await waitFor(() => {
