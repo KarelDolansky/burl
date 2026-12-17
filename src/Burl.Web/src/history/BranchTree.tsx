@@ -6,7 +6,7 @@ import { queryKeys } from '../api/queryKeys';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { PaneHeader } from '../ui/PaneHeader';
 import { useDebouncedValue } from '../ui/useDebouncedValue';
-import { branchTreeRows, initiallyCollapsed, type BranchTreeRow } from './branchTree';
+import { branchTreeRows, initiallyCollapsed, type BranchTreeRow } from './branchTreeRows';
 
 const rowHeight = 22;
 const indent = 12;
