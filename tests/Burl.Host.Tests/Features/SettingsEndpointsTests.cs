@@ -70,6 +70,8 @@ public sealed class SettingsEndpointsTests : IAsyncLifetime
             SyncScroll = false,
             WordWrap = true,
             SyntaxHighlighting = false,
+            AnnotateAuthor = false,
+            AnnotateCommit = true,
         };
 
         using var put = await _client.PutAsJsonAsync("/api/settings/preferences", preferences, Json, Ct);

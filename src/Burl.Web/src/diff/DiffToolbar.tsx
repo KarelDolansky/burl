@@ -1,6 +1,7 @@
 import type { DiffLayout, IntralineHighlight, Preferences, WhitespaceMode } from '../api/settings';
 import { ArrowDownIcon, ArrowUpIcon, ExternalIcon } from '../ui/icons';
 import { useKeymap } from '../keyboard/useCommand';
+import { Toggle } from '../ui/Toggle';
 
 const highlightLabels: Record<IntralineHighlight, string> = {
   Words: 'Highlight words',
@@ -19,29 +20,6 @@ const whitespaceLabels: Record<WhitespaceMode, string> = {
 const contextChoices = [0, 2, 4, 8, 16];
 
 const controlClass = 'h-6 rounded-ui border border-border bg-bg px-1 text-small';
-
-function Toggle({
-  label,
-  pressed,
-  onChange,
-}: {
-  label: string;
-  pressed: boolean;
-  onChange: (value: boolean) => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={pressed}
-      className={`h-6 rounded-ui border px-2 text-small ${pressed ? 'border-accent bg-select text-text' : 'border-border text-muted hover:bg-hover'}`}
-      onClick={() => {
-        onChange(!pressed);
-      }}
-    >
-      {label}
-    </button>
-  );
-}
 
 function Segmented({ value, onChange }: { value: DiffLayout; onChange: (value: DiffLayout) => void }) {
   const options: [DiffLayout, string][] = [

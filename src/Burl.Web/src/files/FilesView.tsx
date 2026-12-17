@@ -7,6 +7,8 @@ import { RevisionPicker, type ChosenRevision } from '../changes/RevisionPicker';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { PaneHeader } from '../ui/PaneHeader';
 import { SplitPane } from '../ui/SplitPane';
+import type { AnnotateStep } from './annotations';
+import { AnnotateView } from './AnnotateView';
 import { FileHistory } from './FileHistory';
 import { FilePreview } from './FilePreview';
 import { FileTree } from './FileTree';
@@ -21,8 +23,17 @@ import { treeRows } from './treeRows';
 
 const tabs: { id: FileTab; label: string }[] = [
   { id: 'preview', label: 'Preview' },
+  { id: 'annotate', label: 'Annotate' },
   { id: 'history', label: 'History' },
 ];
+
+/** The annotate steps before and after the one shown, for Back and Forward. */
+interface AnnotateTrail {
+  back: FilesLocation[];
+  forward: FilesLocation[];
+}
+
+const emptyTrail: AnnotateTrail = { back: [], forward: [] };
 
 /** The revision to keep in the URL for a choice: a name follows its ref, a picked commit stays that commit. */
 function revisionOf(choice: ChosenRevision): string {
@@ -47,6 +58,7 @@ export function FilesView() {
   );
   const [cursor, setCursor] = useState<string | null>(location.path);
   const [picking, setPicking] = useState(false);
+  const [trail, setTrail] = useState<AnnotateTrail>(emptyTrail);
 
   const [shownPath, setShownPath] = useState(location.path);
   if (location.path !== shownPath) {
@@ -91,7 +103,29 @@ export function FilesView() {
   const select = (entry: TreeEntry) => {
     setCursor(entry.path);
     if (entry.kind !== 'Directory' && entry.path !== location.path) {
-      navigate({ path: entry.path, commit: null });
+      setTrail(emptyTrail);
+      navigate({ path: entry.path, line: null, commit: null });
+    }
+  };
+
+  const step = (to: AnnotateStep) => {
+    setTrail({ back: [...trail.back, location], forward: [] });
+    navigate({ rev: to.rev, path: to.path, line: to.line, tab: 'annotate', commit: null });
+  };
+
+  const goBack = () => {
+    const target = trail.back.at(-1);
+    if (target !== undefined) {
+      setTrail({ back: trail.back.slice(0, -1), forward: [location, ...trail.forward] });
+      navigate(target);
+    }
+  };
+
+  const goForward = () => {
+    const [target, ...rest] = trail.forward;
+    if (target !== undefined) {
+      setTrail({ back: [...trail.back, location], forward: rest });
+      navigate(target);
     }
   };
 
@@ -165,14 +199,29 @@ export function FilesView() {
             ))}
           </div>
         </PaneHeader>
-        {location.tab === 'preview' ? (
+        {location.tab === 'preview' && (
           <FilePreview
             key={`${commit}:${location.path}`}
             repoId={repoId}
             commit={commit}
             path={location.path}
           />
-        ) : (
+        )}
+        {location.tab === 'annotate' && (
+          <AnnotateView
+            key={`${commit}:${location.path}`}
+            repoId={repoId}
+            commit={commit}
+            path={location.path}
+            line={location.line}
+            canGoBack={trail.back.length > 0}
+            canGoForward={trail.forward.length > 0}
+            onStep={step}
+            onBack={goBack}
+            onForward={goForward}
+          />
+        )}
+        {location.tab === 'history' && (
           <FileHistory
             repoId={repoId}
             commit={commit}

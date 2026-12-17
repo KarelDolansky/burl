@@ -1371,6 +1371,12 @@ export interface components {
       syntaxHighlighting?: boolean;
       /** @description Flat list or directory tree in the Changes view. */
       changeListLayout?: components['schemas']['ChangeListLayout'];
+      /** @description Annotate gutter: the author of each group of lines. */
+      annotateAuthor?: boolean;
+      /** @description Annotate gutter: the author date of each group of lines. */
+      annotateDate?: boolean;
+      /** @description Annotate gutter: the short commit id of each group of lines. */
+      annotateCommit?: boolean;
       /** @description Look for a newer release at startup and every few hours (installed builds only). */
       checkForUpdates?: boolean;
     };
