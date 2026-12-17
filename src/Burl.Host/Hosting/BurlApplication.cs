@@ -56,6 +56,7 @@ internal static partial class BurlApplication
         builder.Services.AddHostedService<InstanceServer>();
         builder.Services.AddSingleton<SettingsStore>();
         builder.Services.AddSingleton<AppStateStore>();
+        builder.Services.AddSingleton<TabRestorer>();
         builder.Services.AddSingleton<ISystemEnvironment, ProcessSystemEnvironment>();
         builder.Services.AddSingleton<ExecutableLocator>();
         builder.Services.AddSingleton<EditorResolver>();
@@ -139,6 +140,7 @@ internal static partial class BurlApplication
         app.MapAppEndpoints();
         app.MapUpdateEndpoints();
         app.MapSettingsEndpoints();
+        app.MapAppStateEndpoints();
         app.MapRepositoryEndpoints();
         app.MapEventsEndpoints();
         app.MapEditorEndpoints();

@@ -8,6 +8,23 @@ namespace Burl.Host.Features.AppState;
 public sealed record SavedAppState
 {
     public WindowPlacement? Window { get; init; }
+
+    /// <summary>The open repository tabs, in the order shown.</summary>
+    public IReadOnlyList<SavedTab> Tabs { get; init; } = [];
+
+    /// <summary>Path of the active tab.</summary>
+    public string? ActiveTab { get; init; }
+}
+
+/// <summary>A repository tab: the directory it was opened from and the view it showed.</summary>
+/// <param name="Path">Directory the repository was opened from.</param>
+/// <param name="View">The tab's route below <c>/repo/{id}/</c>, with its query, for example <c>changes?change=…</c>.</param>
+public sealed record SavedTab(string Path, string? View);
+
+/// <summary>The tabs of the last session.</summary>
+public sealed record PreviousTabs(IReadOnlyList<SavedTab> Tabs, string? ActiveTab)
+{
+    public static readonly PreviousTabs None = new([], null);
 }
 
 /// <summary>
@@ -18,12 +35,34 @@ internal sealed partial class AppStateStore(AppPaths paths, ILogger<AppStateStor
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private SavedAppState? _state;
+    private PreviousTabs _previous = PreviousTabs.None;
+    private int _startupRestoreClaimed;
 
     public async Task<WindowPlacement?> GetWindowAsync(CancellationToken cancellationToken) =>
         (await UpdateAsync(state => state, save: false, cancellationToken)).Window;
 
     public Task SaveWindowAsync(WindowPlacement placement, CancellationToken cancellationToken) =>
         UpdateAsync(state => state with { Window = placement }, save: true, cancellationToken);
+
+    /// <summary>The tabs open when the last session ended, until they are taken.</summary>
+    public async Task<PreviousTabs> GetPreviousTabsAsync(CancellationToken cancellationToken)
+    {
+        await UpdateAsync(state => state, save: false, cancellationToken);
+        return _previous;
+    }
+
+    /// <summary>Returns the tabs of the last session and forgets them, so they are restored at most once.</summary>
+    public async Task<PreviousTabs> TakePreviousTabsAsync(CancellationToken cancellationToken)
+    {
+        await UpdateAsync(state => state, save: false, cancellationToken);
+        return Interlocked.Exchange(ref _previous, PreviousTabs.None);
+    }
+
+    public Task SaveTabsAsync(IReadOnlyList<SavedTab> tabs, string? activeTab, CancellationToken cancellationToken) =>
+        UpdateAsync(state => state with { Tabs = tabs, ActiveTab = activeTab }, save: true, cancellationToken);
+
+    /// <summary><see langword="true"/> for the first caller only: the start of the UI decides once about restoring.</summary>
+    public bool ClaimStartupRestore() => Interlocked.Exchange(ref _startupRestoreClaimed, 1) == 0;
 
     public void Dispose() => _gate.Dispose();
 
@@ -32,7 +71,13 @@ internal sealed partial class AppStateStore(AppPaths paths, ILogger<AppStateStor
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            var current = _state ?? await LoadAsync(cancellationToken);
+            if (_state is null)
+            {
+                _state = await LoadAsync(cancellationToken);
+                _previous = new PreviousTabs(_state.Tabs, _state.ActiveTab);
+            }
+
+            var current = _state;
             var updated = change(current);
             if (save)
             {

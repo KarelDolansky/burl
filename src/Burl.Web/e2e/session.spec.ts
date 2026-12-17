@@ -1,0 +1,122 @@
+import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { expect, test } from './burl';
+
+function makeSecondRepository(workDirectory: string): string {
+  const second = join(workDirectory, 'second');
+  execFileSync('git', ['init', '--quiet', second]);
+  writeFileSync(join(second, 'notes.txt'), 'one\n');
+  execFileSync('git', ['-C', second, 'add', 'notes.txt']);
+  execFileSync('git', [
+    '-C',
+    second,
+    '-c',
+    'user.name=Alice Example',
+    '-c',
+    'user.email=alice@example.com',
+    'commit',
+    '--quiet',
+    '-m',
+    'Initial',
+  ]);
+  writeFileSync(join(second, 'notes.txt'), 'two\n');
+  return second;
+}
+
+function savedTabs(workDirectory: string): string[] {
+  try {
+    const state = JSON.parse(readFileSync(join(workDirectory, 'state', 'app-state.json'), 'utf8')) as {
+      Tabs: { Path: string }[];
+    };
+    return state.Tabs.map((tab) => tab.Path);
+  } catch {
+    return [];
+  }
+}
+
+test('a start without a repository restores the tabs, their views and the active tab', async ({
+  openBurl,
+  restartBurl,
+  launchBurlAgain,
+  fixtureRepository,
+  workDirectory,
+}) => {
+  const second = makeSecondRepository(workDirectory);
+  let page = await openBurl([fixtureRepository]);
+  await page
+    .getByRole('listbox', { name: 'Changed files' })
+    .getByRole('option', { name: /README\.md/ })
+    .click();
+  await expect(page).toHaveURL(/change=/);
+  expect(await launchBurlAgain([second])).toEqual({ exitCode: 0, stderr: '' });
+  const tabs = page.getByRole('navigation', { name: 'Repositories' });
+  await expect(tabs.getByRole('link', { name: 'second' })).toHaveAttribute('aria-current', 'page');
+  await expect.poll(() => savedTabs(workDirectory)).toHaveLength(2);
+
+  page = await restartBurl([], workDirectory);
+
+  await expect(tabs.getByRole('list').getByRole('link')).toHaveText(['fixture', 'second']);
+  await expect(tabs.getByRole('link', { name: 'second' })).toHaveAttribute('aria-current', 'page');
+  await tabs.getByRole('link', { name: 'fixture' }).click();
+  await expect(page).toHaveURL(/change=.*README/);
+  await expect(
+    page.getByRole('listbox', { name: 'Changed files' }).getByRole('option', { selected: true }),
+  ).toContainText('README.md');
+});
+
+test('a start with a repository opens only it and offers the last session on the start page', async ({
+  openBurl,
+  restartBurl,
+  launchBurlAgain,
+  fixtureRepository,
+  workDirectory,
+}) => {
+  const second = makeSecondRepository(workDirectory);
+  await openBurl([fixtureRepository]);
+  expect(await launchBurlAgain([second])).toEqual({ exitCode: 0, stderr: '' });
+  await expect.poll(() => savedTabs(workDirectory)).toHaveLength(2);
+
+  const page = await restartBurl([second], workDirectory);
+  const tabs = page.getByRole('navigation', { name: 'Repositories' });
+  await expect(tabs.getByRole('list').getByRole('link')).toHaveText(['second']);
+
+  await page.getByRole('link', { name: 'Open a repository' }).click();
+  await page.getByRole('button', { name: 'Reopen 2 tabs' }).click();
+
+  await expect(tabs.getByRole('list').getByRole('link')).toHaveText(['second', 'fixture']);
+  await page.getByRole('link', { name: 'Open a repository' }).click();
+  await expect(page.getByRole('button', { name: /Reopen/ })).toHaveCount(0);
+});
+
+test('a start without a repository reports tabs whose folder is gone', async ({
+  openBurl,
+  restartBurl,
+  launchBurlAgain,
+  fixtureRepository,
+  workDirectory,
+}) => {
+  const second = makeSecondRepository(workDirectory);
+  const page = await openBurl([fixtureRepository]);
+  expect(await launchBurlAgain([second])).toEqual({ exitCode: 0, stderr: '' });
+  await expect.poll(() => savedTabs(workDirectory)).toHaveLength(2);
+  await page.goto('about:blank');
+  const saved = join(workDirectory, 'state', 'app-state.json');
+  const state = JSON.parse(readFileSync(saved, 'utf8')) as { Tabs: { Path: string }[] };
+  for (const tab of state.Tabs) {
+    if (basename(tab.Path) === basename(second)) {
+      tab.Path = `${tab.Path}-moved`;
+    }
+  }
+  writeFileSync(saved, JSON.stringify(state));
+
+  await restartBurl([], workDirectory);
+
+  const notice = page.getByRole('status').filter({ hasText: 'could not be reopened' });
+  await expect(notice).toContainText('second-moved');
+  await expect(
+    page.getByRole('navigation', { name: 'Repositories' }).getByRole('list').getByRole('link'),
+  ).toHaveText(['fixture']);
+  await notice.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(notice).toHaveCount(0);
+});

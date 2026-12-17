@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type DragEvent, type SyntheticEvent } from 'react';
 import { fetchAppInfo, pickFolder } from '../api/appInfo';
+import { fetchPreviousTabs, restorePreviousTabs } from '../api/appState';
 import { queryKeys } from '../api/queryKeys';
 import { fetchSettings, removeRecentRepository } from '../api/settings';
 import { droppedPaths } from '../app/paths';
 import { useOpenRepository } from '../app/useOpenRepository';
+import { useApplyRestoredTabs } from '../tabs/useApplyRestoredTabs';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { CloseIcon, FolderIcon } from '../ui/icons';
 
@@ -60,6 +62,41 @@ function RecentRepositories({ onOpen, disabled }: { onOpen: (path: string) => vo
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+function LastSession({ disabled }: { disabled: boolean }) {
+  const previous = useQuery({ queryKey: queryKeys.previousTabs, queryFn: fetchPreviousTabs });
+  const applyRestoredTabs = useApplyRestoredTabs();
+  const restore = useMutation({ mutationFn: restorePreviousTabs, onSuccess: applyRestoredTabs });
+  const tabs = previous.data?.tabs ?? [];
+
+  if (tabs.length === 0) {
+    return null;
+  }
+
+  return (
+    <section aria-labelledby="last-session-heading" className="flex flex-col gap-2">
+      <h2
+        id="last-session-heading"
+        className="text-small font-semibold tracking-[0.04em] text-muted uppercase"
+      >
+        Last session
+      </h2>
+      <button
+        type="button"
+        className={`${buttonClass} self-start`}
+        disabled={disabled || restore.isPending}
+        title={tabs.map((tab) => tab.path).join('\n')}
+        onClick={() => {
+          restore.mutate();
+        }}
+      >
+        {tabs.length === 1 ? 'Reopen 1 tab' : `Reopen ${String(tabs.length)} tabs`}
+      </button>
+      <p className="truncate text-muted">{tabs.map((tab) => tab.name).join(', ')}</p>
+      {restore.error !== null && <ErrorMessage error={restore.error} />}
     </section>
   );
 }
@@ -149,6 +186,8 @@ export function StartPage() {
         {dropHint !== null && <p className="text-muted">{dropHint}</p>}
         {open.error !== null && <ErrorMessage error={open.error} />}
         {pick.error !== null && <ErrorMessage error={pick.error} />}
+
+        <LastSession disabled={busy} />
 
         <RecentRepositories
           disabled={busy}

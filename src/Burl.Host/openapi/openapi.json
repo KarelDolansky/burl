@@ -420,6 +420,93 @@
         }
       }
     },
+    "/api/app-state/previous-tabs": {
+      "get": {
+        "tags": [
+          "App state"
+        ],
+        "description": "The tabs open when the last session ended, until they are restored.",
+        "operationId": "GetPreviousTabs",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviousTabsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app-state/previous-tabs/restore": {
+      "post": {
+        "tags": [
+          "App state"
+        ],
+        "description": "Opens the repositories of the last session's tabs again; afterwards there are no previous tabs.",
+        "operationId": "RestorePreviousTabs",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestoredTabs"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app-state/previous-tabs/restore-at-startup": {
+      "post": {
+        "tags": [
+          "App state"
+        ],
+        "description": "Restores the last session's tabs once per run, and only when the launch opened no repository.",
+        "operationId": "RestorePreviousTabsAtStartup",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestoredTabs"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app-state/tabs": {
+      "put": {
+        "tags": [
+          "App state"
+        ],
+        "description": "Saves the open tabs and their views for the next start.",
+        "operationId": "SaveTabs",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TabsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
     "/api/repos": {
       "get": {
         "tags": [
@@ -2028,6 +2115,21 @@
         },
         "description": "Choices the user makes in the UI. Properties missing from an older settings file keep their defaults."
       },
+      "PreviousTabsResponse": {
+        "required": [
+          "tabs"
+        ],
+        "type": "object",
+        "properties": {
+          "tabs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecentRepository"
+            }
+          }
+        },
+        "description": "The tabs of the last session, with whether their folders still exist."
+      },
       "RecentRepository": {
         "required": [
           "path",
@@ -2145,6 +2247,59 @@
         },
         "description": "HEAD, branch, upstream, operation in progress and change counts of a repository."
       },
+      "RestoredTab": {
+        "required": [
+          "repoId",
+          "view"
+        ],
+        "type": "object",
+        "properties": {
+          "repoId": {
+            "type": "string",
+            "description": "Id of the opened repository."
+          },
+          "view": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The view the tab showed, below `/repo/{id}/`."
+          }
+        },
+        "description": "A tab opened again from the last session."
+      },
+      "RestoredTabs": {
+        "required": [
+          "tabs",
+          "activeRepoId",
+          "skipped"
+        ],
+        "type": "object",
+        "properties": {
+          "tabs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RestoredTab"
+            },
+            "description": "The opened tabs, in the saved order."
+          },
+          "activeRepoId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The tab to show: the saved active tab, or else the last opened one."
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkippedTab"
+            },
+            "description": "Tabs whose repository is gone or cannot be opened."
+          }
+        },
+        "description": "The result of restoring the last session's tabs."
+      },
       "SettingsResponse": {
         "required": [
           "preferences",
@@ -2170,6 +2325,24 @@
           }
         },
         "description": "The user's settings."
+      },
+      "SkippedTab": {
+        "required": [
+          "path",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Directory the repository was opened from."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why it was not opened."
+          }
+        },
+        "description": "A tab of the last session that could not be opened again."
       },
       "SseItemOfWatchFailureInfo": {
         "type": "object",
@@ -2371,6 +2544,53 @@
           }
         },
         "description": "State of a submodule entry (porcelain field `S&lt;c&gt;&lt;m&gt;&lt;u&gt;`)."
+      },
+      "TabEntry": {
+        "required": [
+          "repoId",
+          "view"
+        ],
+        "type": "object",
+        "properties": {
+          "repoId": {
+            "type": "string",
+            "description": "Id of the open repository."
+          },
+          "view": {
+            "maxLength": 4096,
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The route below `/repo/{id}/`, with its query."
+          }
+        },
+        "description": "A tab and the view it shows."
+      },
+      "TabsRequest": {
+        "required": [
+          "tabs",
+          "activeRepoId"
+        ],
+        "type": "object",
+        "properties": {
+          "tabs": {
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TabEntry"
+            },
+            "description": "One entry per tab."
+          },
+          "activeRepoId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The tab shown, if any."
+          }
+        },
+        "description": "The open tabs in the order shown."
       },
       "TerminalInfo": {
         "required": [
@@ -2611,6 +2831,9 @@
     },
     {
       "name": "Settings"
+    },
+    {
+      "name": "App state"
     },
     {
       "name": "History"

@@ -9,6 +9,7 @@ import { usePreferences } from '../app/usePreferences';
 import { repositoryName } from '../app/paths';
 import { UnsavedChangesDialog } from '../edit/UnsavedChangesDialog';
 import { useDirtyPaths, useEditBuffers } from '../edit/useEditBuffers';
+import { useTabSession, useTabViews } from '../tabs/useTabSession';
 import { AppIcon, CloseIcon, MonitorIcon, MoonIcon, PlusIcon, SunIcon } from '../ui/icons';
 
 const themeLabels: Record<ThemePreference, string> = {
@@ -43,6 +44,7 @@ function RepositoryTab({ repository, onClose }: { repository: RepositoryInfo; on
   const name = repositoryName(directory);
   const isActive = useMatch(`/repo/${repository.id}/*`) !== null;
   const unsaved = useDirtyPaths(repository.id).size > 0;
+  const view = useTabViews().get(repository.id) ?? 'changes';
   return (
     <li
       className={`flex h-[28px] items-center gap-1 rounded-t-ui pr-1 ${
@@ -50,7 +52,7 @@ function RepositoryTab({ repository, onClose }: { repository: RepositoryInfo; on
       }`}
     >
       <Link
-        to={`/repo/${repository.id}`}
+        to={`/repo/${repository.id}/${view}`}
         title={directory}
         aria-current={isActive ? 'page' : undefined}
         className="flex h-full max-w-48 items-center truncate rounded-t-ui pl-3"
@@ -82,17 +84,19 @@ export function TitleBar() {
   const active = useMatch('/repo/:repoId/*')?.params.repoId;
   const repositories = useQuery({ queryKey: queryKeys.repositories, queryFn: listRepositories });
   const buffers = useEditBuffers();
+  const session = useTabSession();
   const [closing, setClosing] = useState<RepositoryInfo | null>(null);
   const close = useMutation({
     mutationFn: closeRepository,
     onSuccess: async (_, repoId) => {
       buffers.forget(repoId);
+      session.forget(repoId);
       queryClient.removeQueries({ queryKey: queryKeys.repository(repoId) });
       const remaining = (repositories.data ?? []).filter((repository) => repository.id !== repoId);
       await queryClient.invalidateQueries({ queryKey: queryKeys.repositories });
       if (repoId === active) {
         const next = remaining.at(-1);
-        await navigate(next === undefined ? '/' : `/repo/${next.id}`);
+        await navigate(next === undefined ? '/' : `/repo/${next.id}/${session.view(next.id) ?? 'changes'}`);
       }
     },
   });
