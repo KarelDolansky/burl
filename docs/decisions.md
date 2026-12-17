@@ -97,8 +97,8 @@ build machine.
 - **`tests/Burl.Benchmarks` is one tool for the whole of 4.10.** `make-large-repo` streams the synthetic repository into
   `git fast-import` (deterministic seed, about a minute at full size; the extra branches track main), `targets` times
   open-to-status, switching to a changed file (both versions and hunks), file reads, the first and the following
-  history pages with their graph and ahead/behind of the 200 branches through the same services the API uses,
-  `micro` runs the parser and graph layout benchmarks with BenchmarkDotNet in process, and `compare` checks a run
+  history pages with their graph, ahead/behind of the 200 branches, expanding tree directories and a long blame
+  through the same services the API uses, `micro` runs the parser and graph layout benchmarks with BenchmarkDotNet in process, and `compare` checks a run
   against the previous one.
 - **Regression rule with a noise floor.** A measurement regresses when it is more than 20 % slower than in the previous
   successful run _and_ slower by more than an absolute floor (1 ms end-to-end, 0.05 ms for parsers). Shared CI runners
@@ -343,6 +343,23 @@ build machine.
 - **Commit-graph hint.** When the first page takes longer than `Burl:History:SlowFirstPage` (1 s) and the
   repository has no `objects/info/commit-graph(s)`, the page says so and the UI shows the command that writes one;
   Burl never writes it.
+
+## Files and blame
+
+- **Tree one directory at a time.** `GET /tree?rev=&path=` runs `git ls-tree -z -l <commit> -- <dir>/` for one
+  directory, so a tree of 100k files loads as it is expanded. Entries come sorted for display: directories first,
+  then by name ignoring case. Without `rev` the tree is HEAD's; an unborn HEAD gives an empty tree. A directory that
+  does not exist at the commit is `404 path-not-found`.
+- **Blame is streamed.** `GET /blame?rev=&path=` checks the revision and that the path is a file there (errors are
+  problem details before anything streams), then runs `git blame --incremental` and sends each group as soon as git
+  finds it, as a JSON array written while git runs. Chunks arrive in git's order, not by line number; the first
+  chunk of a commit carries its details (author, committer, summary, boundary, `previous` commit and path), later
+  ones only its id. All files use `--incremental`, small or large, so there is one code path; the line text comes
+  from `GET /file` like any other file version. Paths that git quotes (a double quote, a backslash or a control
+  character; `core.quotePath=false` keeps other characters as they are) are unquoted.
+- **Measured.** The `tree-expand` target lists ten directories and one subdirectory of each on the synthetic large
+  repository (< 100 ms). `blame-5000-lines` builds a separate repository with one 5,000-line file changed by 2,000
+  commits and blames it to the last chunk (< 2 s).
 
 ## Live updates
 

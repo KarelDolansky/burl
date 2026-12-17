@@ -1,8 +1,11 @@
 using System.Diagnostics;
 using System.Text;
+using Burl.Benchmarks.Generation;
 using Burl.Benchmarks.Results;
+using Burl.Core.Blame;
 using Burl.Core.Content;
 using Burl.Core.Diff;
+using Burl.Core.Files;
 using Burl.Core.Git;
 using Burl.Core.History;
 using Burl.Core.Refs;
@@ -49,6 +52,8 @@ public sealed class TargetRunner : IAsyncDisposable
         measurements.Add(await HistoryFirstPageAsync(context, cancellationToken));
         measurements.Add(await HistoryNextPageAsync(context, cancellationToken));
         measurements.Add(await UpstreamTrackingAsync(context, cancellationToken));
+        measurements.Add(await TreeExpandAsync(context, cancellationToken));
+        measurements.Add(await BlameLongFileAsync(cancellationToken));
 
         foreach (var m in measurements)
         {
@@ -145,6 +150,66 @@ public sealed class TargetRunner : IAsyncDisposable
             .ToList();
         var times = await TimeAsync(Iterations + 1, () => UpstreamTrackingService.GetAsync(context, branches, cancellationToken));
         return new Measurement("upstream-tracking", Median(times.Skip(1)), 1000);
+    }
+
+    /// <summary>List directories at HEAD one level at a time, as expanding them in the tree does (4.10: &lt; 100 ms).</summary>
+    private static async Task<Measurement> TreeExpandAsync(RepositoryContext context, CancellationToken cancellationToken)
+    {
+        var top = await TreeService.ListAsync(context, null, null, cancellationToken);
+        var directories = top.Entries.Where(entry => entry.Kind == TreeEntryKind.Directory).Take(10).Select(entry => entry.Path).ToList();
+        var times = new List<double>();
+        foreach (var directory in directories)
+        {
+            var stopwatch = Stopwatch.StartNew();
+            var listing = await TreeService.ListAsync(context, null, directory, cancellationToken);
+            times.Add(stopwatch.Elapsed.TotalMilliseconds);
+            if (listing.Entries.FirstOrDefault(entry => entry.Kind == TreeEntryKind.Directory) is { } inner)
+            {
+                stopwatch.Restart();
+                await TreeService.ListAsync(context, null, inner.Path, cancellationToken);
+                times.Add(stopwatch.Elapsed.TotalMilliseconds);
+            }
+        }
+
+        return new Measurement("tree-expand", Median(times), 100);
+    }
+
+    /// <summary>Blame of a 5,000-line file changed by 2,000 commits, until the last chunk (phase 5: &lt; 2 s).</summary>
+    private async Task<Measurement> BlameLongFileAsync(CancellationToken cancellationToken)
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"burl-benchmark-blame-{Environment.ProcessId}");
+        try
+        {
+            BlameFileGenerator.Generate(directory, lines: 5000, commits: 2000, linesPerCommit: 5);
+            await using var context = await _opener.OpenAsync(directory, cancellationToken);
+            var times = await TimeAsync(Iterations, async () =>
+            {
+                var commit = await BlameService.ResolveAsync(context, "HEAD", BlameFileGenerator.FilePath, cancellationToken);
+                await foreach (var _ in BlameService.StreamAsync(context, commit, BlameFileGenerator.FilePath, cancellationToken))
+                {
+                }
+            });
+            return new Measurement("blame-5000-lines", Median(times), 2000);
+        }
+        finally
+        {
+            DeleteDirectory(directory);
+        }
+    }
+
+    private static void DeleteDirectory(string directory)
+    {
+        if (!Directory.Exists(directory))
+        {
+            return;
+        }
+
+        foreach (var file in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
+        {
+            File.SetAttributes(file, FileAttributes.Normal);
+        }
+
+        Directory.Delete(directory, recursive: true);
     }
 
     /// <summary>Recent non-merge commits on the first-parent line, each with the first file it changed.</summary>

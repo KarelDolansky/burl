@@ -1,0 +1,41 @@
+using Burl.Core.Parsing;
+using Burl.Core.Repositories;
+
+namespace Burl.Core.Files;
+
+/// <summary>The file tree at a commit, one directory at a time (<c>git ls-tree</c>), so large trees load on demand.</summary>
+public static class TreeService
+{
+    /// <summary>The entries of <paramref name="directory"/> at <paramref name="revision"/>.</summary>
+    /// <param name="repository">The repository.</param>
+    /// <param name="revision">Any revision; HEAD when <see langword="null"/>. An unborn HEAD gives an empty listing.</param>
+    /// <param name="directory">Repository-relative directory; the top when empty.</param>
+    /// <param name="cancellationToken">Stops git.</param>
+    /// <exception cref="RevisionNotFoundException">The revision does not name a commit.</exception>
+    /// <exception cref="PathNotFoundException">The directory does not exist at that commit.</exception>
+    /// <exception cref="InvalidRepositoryPathException">The directory is not allowed.</exception>
+    public static async Task<TreeListing> ListAsync(RepositoryContext repository, string? revision, string? directory, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        var path = string.IsNullOrEmpty(directory) ? string.Empty : RepositoryPath.Validate(directory.TrimEnd('/'));
+        var commit = await RevisionService.ResolveCommitAsync(repository, revision ?? "HEAD", cancellationToken);
+        if (commit is null)
+        {
+            return revision is null && path.Length == 0
+                ? new TreeListing(null, path, [])
+                : throw new RevisionNotFoundException($"'{revision ?? "HEAD"}' does not name a commit.");
+        }
+
+        var arguments = path.Length == 0 ? new[] { "ls-tree", "-z", "-l", commit } : ["ls-tree", "-z", "-l", commit, "--", path + "/"];
+        var result = await repository.Runner.RunAsync(repository.Request(arguments), cancellationToken);
+        var entries = TreeParser.Parse(result.StandardOutput.Span);
+        if (entries.Count == 0 && path.Length > 0)
+        {
+            throw new PathNotFoundException($"'{path}' is not a directory at {commit[..12]}.");
+        }
+
+        return new TreeListing(commit, path, [.. entries.OrderBy(Order).ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ThenBy(e => e.Name, StringComparer.Ordinal)]);
+    }
+
+    private static int Order(TreeEntry entry) => entry.Kind == TreeEntryKind.Directory ? 0 : 1;
+}
