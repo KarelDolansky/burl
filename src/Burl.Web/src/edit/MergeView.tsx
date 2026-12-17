@@ -19,6 +19,7 @@ import { splitLines } from '../diff/unified';
 import { useDiffEditor, type Editor } from '../diff/useDiffEditor';
 import { monacoThemeName } from '../theme/monacoTheme';
 import { useDebouncedValue } from '../ui/useDebouncedValue';
+import { sameContent } from './editBuffers';
 
 const hunksDelay = 300;
 const noHunks: Hunk[] = [];
@@ -208,14 +209,14 @@ export function MergeView({
 
   useEffect(() => {
     const model = models.current?.disk;
-    if (model !== undefined && model.getValue() !== disk.text) {
+    if (model !== undefined && !sameContent(model.getValue(), disk.text)) {
       model.setValue(disk.text);
     }
   }, [disk.text, diskEditor, resultEditor, mineEditor, path, syntaxHighlighting]);
 
   useEffect(() => {
     const model = models.current?.mine;
-    if (model !== undefined && model.getValue() !== mine.text) {
+    if (model !== undefined && !sameContent(model.getValue(), mine.text)) {
       model.setValue(mine.text);
     }
   }, [mine.text, diskEditor, resultEditor, mineEditor, path, syntaxHighlighting]);

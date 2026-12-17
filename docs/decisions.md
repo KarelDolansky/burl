@@ -224,7 +224,9 @@ build machine.
   views and repository tabs, so switching asks nothing. Closing a repository tab with unsaved files asks to save
   all, discard or cancel. A clean buffer follows the file on disk; an edited one keeps the user's text and shows a
   banner when the file changes (reload from disk) or disappears (discard). The hash the edit started from goes with
-  the save, so a change on disk between the banner and the save is still refused.
+  the save, so a change on disk between the banner and the save is still refused. A buffer that differs from its
+  file only in line breaks is clean: the editor joins mixed line breaks into one kind as it loads a file, so a
+  typed and deleted character would otherwise hold the old text against later changes on disk.
 - **Quitting with unsaved edits.** The UI reports to the host whether it holds unsaved edits
   (`PUT /api/app/unsaved-changes`). While it does, closing the window sends `close-requested` on the app event
   stream instead; the UI asks to save all, discard or cancel (listing the files of every repository) and closes the

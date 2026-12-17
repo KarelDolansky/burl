@@ -5,7 +5,7 @@ import { fetchBufferHunks, fetchFile, fetchHunks, type FileContent, type Hunk } 
 import { useOpenInEditor } from '../app/useOpenInEditor';
 import { usePreferences } from '../app/usePreferences';
 import { DiffView } from '../diff/DiffView';
-import { isDirty } from '../edit/editBuffers';
+import { isDirty, sameContent } from '../edit/editBuffers';
 import { EditNotice } from '../edit/EditNotice';
 import { saveBuffer, type SaveOutcome } from '../edit/saveBuffer';
 import { useEditBuffer, useEditBuffers } from '../edit/useEditBuffers';
@@ -115,7 +115,9 @@ export function ChangeDiff({
   );
 
   const editing = canEdit && buffer !== undefined ? buffer : undefined;
-  const bufferActive = editing !== undefined && editing.text !== disk?.text;
+  const diskText = disk?.text;
+  const bufferActive =
+    editing !== undefined && (typeof diskText !== 'string' || !sameContent(editing.text, diskText));
   const settledVersion = useDebouncedValue(editing?.version ?? 0, bufferDiffDelay);
   const oldPath = spec.old?.path ?? null;
   const bufferHunks = useQuery({
