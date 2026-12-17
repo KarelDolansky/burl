@@ -61,15 +61,21 @@ upper case with 0.04 em letter spacing.
 
 | Token          | Light       | Dark        | Use                                                                |
 | -------------- | ----------- | ----------- | ------------------------------------------------------------------ |
-| `--add-bg`     | `#3a94434d` | `#5cb46a4d` | Added lines                                                        |
-| `--add-strong` | `#3a94438c` | `#5cb46a8c` | Added ribbon, marker strip, intra-line change, `A` badge           |
-| `--del-bg`     | `#cc3f4842` | `#e2686f4d` | Deleted lines                                                      |
-| `--del-strong` | `#cc3f4880` | `#e2686f8c` | Deleted ribbon, marker, intra-line change, `D` badge, minus counts |
-| `--mod-bg`     | `#2f6fde33` | `#3d8bfd42` | Modified lines                                                     |
-| `--mod-strong` | `#2f6fde73` | `#3d8bfd8c` | Modified ribbon, marker, `M` badge                                 |
+| `--add-bg`     | `#9ee89e59` | `#0d5c1059` | Added lines                                                        |
+| `--add-strong` | `#8bda8d73` | `#0d5b1f73` | Added ribbon, marker strip, intra-line change, `A` badge           |
+| `--del-bg`     | `#ffafa959` | `#8d231e59` | Deleted lines                                                      |
+| `--del-strong` | `#ffa09c73` | `#7f2a3073` | Deleted ribbon, marker, intra-line change, `D` badge, minus counts |
+| `--mod-bg`     | `#a1d4ff59` | `#18458b59` | Modified lines                                                     |
+| `--mod-strong` | `#90c4ff73` | `#1c4a8b73` | Modified ribbon, marker, `M` badge                                 |
 
 The diff colours are translucent: the editor draws line and intra-line backgrounds over the text selection, so an
 opaque colour would hide the selection on changed lines.
+
+Code must stay readable on them, on `--bg` and on `--panel` (the read-only side), with the intra-line highlight
+painted over the line background. Every syntax colour keeps 4.5:1 on a changed line and 3.5:1 under the highlight;
+plain text keeps 7:1 on both. The colours therefore keep the background's lightness and show the change through
+their hue: light tints in the light theme, dark saturated ones in the dark theme. `tokens.test.ts` checks these
+ratios.
 
 ### Commit graph lanes
 
@@ -89,17 +95,17 @@ Lane colours repeat by lane index modulo 8. Tab groups use the same eight colour
 ### Syntax
 
 The Monaco themes `burl-light` and `burl-dark` (`src/Burl.Web/src/theme/monacoTheme.ts`) are built from these tokens
-and the surface tokens; the diff editor uses the diff tokens.
+and the surface tokens; the diff editor uses the diff tokens. Every syntax colour keeps 4.5:1 on `--bg` and `--panel`.
 
 | Token            | Light     | Dark      | Use                |
 | ---------------- | --------- | --------- | ------------------ |
 | `--syn-keyword`  | `#a03d84` | `#d68fbf` | Keywords           |
-| `--syn-string`   | `#3b7a2a` | `#8fc27a` | Strings            |
-| `--syn-comment`  | `#858a93` | `#747b86` | Comments (italic)  |
-| `--syn-number`   | `#a5640c` | `#e1b45e` | Numbers, constants |
-| `--syn-type`     | `#1d7c86` | `#6cc4cb` | Types, classes     |
+| `--syn-string`   | `#337221` | `#8fc27a` | Strings            |
+| `--syn-comment`  | `#5f646d` | `#979faa` | Comments (italic)  |
+| `--syn-number`   | `#915704` | `#e1b45e` | Numbers, constants |
+| `--syn-type`     | `#016f79` | `#6cc4cb` | Types, classes     |
 | `--syn-function` | `#2b5fbf` | `#8fb7ff` | Functions, methods |
-| `--syn-tag`      | `#b23a43` | `#e2868c` | Markup tags        |
+| `--syn-tag`      | `#b13942` | `#e2868c` | Markup tags        |
 
 ### Blame age
 

@@ -37,12 +37,12 @@
   --titlebar: light-dark(#e9ebef, #25282d);
 
   /* Diff: added, deleted, modified (background and stronger ribbon/marker) */
-  --add-bg: light-dark(#3a94434d, #5cb46a4d);
-  --add-strong: light-dark(#3a94438c, #5cb46a8c);
-  --del-bg: light-dark(#cc3f4842, #e2686f4d);
-  --del-strong: light-dark(#cc3f4880, #e2686f8c);
-  --mod-bg: light-dark(#2f6fde33, #3d8bfd42);
-  --mod-strong: light-dark(#2f6fde73, #3d8bfd8c);
+  --add-bg: light-dark(#9ee89e59, #0d5c1059);
+  --add-strong: light-dark(#8bda8d73, #0d5b1f73);
+  --del-bg: light-dark(#ffafa959, #8d231e59);
+  --del-strong: light-dark(#ffa09c73, #7f2a3073);
+  --mod-bg: light-dark(#a1d4ff59, #18458b59);
+  --mod-strong: light-dark(#90c4ff73, #1c4a8b73);
 
   /* Commit graph lanes, by lane index modulo 8 */
   --lane-0: light-dark(#2f6fde, #3d8bfd);
@@ -56,12 +56,12 @@
 
   /* Syntax highlighting (also the Monaco theme) */
   --syn-keyword: light-dark(#a03d84, #d68fbf);
-  --syn-string: light-dark(#3b7a2a, #8fc27a);
-  --syn-comment: light-dark(#858a93, #747b86);
-  --syn-number: light-dark(#a5640c, #e1b45e);
-  --syn-type: light-dark(#1d7c86, #6cc4cb);
+  --syn-string: light-dark(#337221, #8fc27a);
+  --syn-comment: light-dark(#5f646d, #979faa);
+  --syn-number: light-dark(#915704, #e1b45e);
+  --syn-type: light-dark(#016f79, #6cc4cb);
   --syn-function: light-dark(#2b5fbf, #8fb7ff);
-  --syn-tag: light-dark(#b23a43, #e2868c);
+  --syn-tag: light-dark(#b13942, #e2868c);
 
   /* Blame age scale: newest to oldest */
   --age-new: light-dark(#2f6fde, #3d8bfd);

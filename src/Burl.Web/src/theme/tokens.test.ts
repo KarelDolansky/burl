@@ -2,6 +2,37 @@ import { describe, expect, it } from 'vitest';
 import { createMonacoTheme } from './monacoTheme';
 import { colorTokens, parseColorTokens } from './tokens';
 
+type Rgb = [number, number, number];
+
+function rgba(hex: string): { rgb: Rgb; alpha: number } {
+  const channel = (start: number) => Number.parseInt(hex.slice(start, start + 2), 16);
+  return { rgb: [channel(1), channel(3), channel(5)], alpha: hex.length === 9 ? channel(7) / 255 : 1 };
+}
+
+/** `top` painted over the opaque `base`. */
+function over(top: string, base: Rgb): Rgb {
+  const { rgb, alpha } = rgba(top);
+  const mix = (a: number, b: number) => a * alpha + b * (1 - alpha);
+  return [mix(rgb[0], base[0]), mix(rgb[1], base[1]), mix(rgb[2], base[2])];
+}
+
+/** WCAG 2 contrast ratio of two opaque colours. */
+function contrast(a: Rgb, b: Rgb): number {
+  const luminance = (rgb: Rgb) => {
+    const [r, g, bl] = rgb.map((value) => {
+      const c = value / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    }) as Rgb;
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
+  return (light + 0.05) / (dark + 0.05);
+}
+
+const syntaxTokens = ['keyword', 'string', 'comment', 'number', 'type', 'function', 'tag'].map(
+  (name) => `syn-${name}`,
+);
+
 describe('design tokens', () => {
   it('defines every colour for both schemes', () => {
     expect(Object.keys(colorTokens.light).length).toBeGreaterThan(30);
@@ -31,6 +62,51 @@ describe('design tokens', () => {
       for (const name of ['add-bg', 'add-strong', 'del-bg', 'del-strong', 'mod-bg', 'mod-strong']) {
         const alpha = Number.parseInt(colorTokens[scheme][name]?.slice(7) ?? 'ff', 16);
         expect(alpha, `${scheme} --${name}`).toBeLessThan(0xff);
+      }
+    }
+  });
+});
+
+describe('code on diff colours', () => {
+  const schemes = ['light', 'dark'] as const;
+  const surfaces = ['bg', 'panel'];
+  const kinds = ['add', 'del', 'mod'];
+
+  function token(scheme: (typeof schemes)[number], name: string): string {
+    const value = colorTokens[scheme][name];
+    if (value === undefined) {
+      throw new Error(`--${name} is missing`);
+    }
+    return value;
+  }
+
+  it('keeps every syntax colour at 4.5:1 on the editor surfaces', () => {
+    for (const scheme of schemes) {
+      for (const surface of surfaces) {
+        for (const name of syntaxTokens) {
+          const ratio = contrast(rgba(token(scheme, name)).rgb, rgba(token(scheme, surface)).rgb);
+          expect(ratio, `${scheme} --${name} on --${surface}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+  });
+
+  it('keeps code readable on a changed line and under the intra-line highlight on top of it', () => {
+    for (const scheme of schemes) {
+      for (const surface of surfaces) {
+        for (const kind of kinds) {
+          const line = over(token(scheme, `${kind}-bg`), rgba(token(scheme, surface)).rgb);
+          const highlight = over(token(scheme, `${kind}-strong`), line);
+          const text = rgba(token(scheme, 'text')).rgb;
+          const where = `${scheme} --${kind} on --${surface}`;
+          expect(contrast(text, line), `text, ${where}`).toBeGreaterThanOrEqual(7);
+          expect(contrast(text, highlight), `text, ${where}-strong`).toBeGreaterThanOrEqual(7);
+          for (const name of syntaxTokens) {
+            const color = rgba(token(scheme, name)).rgb;
+            expect(contrast(color, line), `--${name}, ${where}`).toBeGreaterThanOrEqual(4.5);
+            expect(contrast(color, highlight), `--${name}, ${where}-strong`).toBeGreaterThanOrEqual(3.5);
+          }
+        }
       }
     }
   });
