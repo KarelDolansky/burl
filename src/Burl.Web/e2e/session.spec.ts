@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { expect, test } from './burl';
 
 function makeSecondRepository(workDirectory: string): string {
@@ -102,10 +102,13 @@ test('a start without a repository reports tabs whose folder is gone', async ({
   await expect.poll(() => savedTabs(workDirectory)).toHaveLength(2);
   await page.goto('about:blank');
   const saved = join(workDirectory, 'state', 'app-state.json');
-  writeFileSync(
-    saved,
-    readFileSync(saved, 'utf8').replaceAll(JSON.stringify(second).slice(1, -1), `${second}-moved`),
-  );
+  const state = JSON.parse(readFileSync(saved, 'utf8')) as { Tabs: { Path: string }[] };
+  for (const tab of state.Tabs) {
+    if (basename(tab.Path) === basename(second)) {
+      tab.Path = `${tab.Path}-moved`;
+    }
+  }
+  writeFileSync(saved, JSON.stringify(state));
 
   await restartBurl([], workDirectory);
 
