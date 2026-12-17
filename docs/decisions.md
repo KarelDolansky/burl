@@ -229,6 +229,14 @@ build machine.
   with a revision), side by side. The unified
   layout shows the edited text read-only. Collapsed regions come from the hunks of the file on disk, so typing does
   not fold or unfold the text around the cursor; the colours and ribbons follow the buffer.
+- **Merging with a newer file on disk.** The banner for a file that changed on disk offers **Merge…** next to
+  **Reload from disk**. The merge view shows the file on disk, the result and the edit as it was when the merge
+  started; the result is the edit buffer itself and starts as the edit, so nothing is lost by opening the view.
+  Arrows copy a change from either side into the result (one undoable edit each); the result can also be edited.
+  Both gutters get their hunks from git (`POST …/diff/hunks-for-texts`, the same scratch-directory comparison as
+  the buffer hunks). Saving bases the buffer on the version on disk shown on the left and saves it with that
+  version's hash, so a further change on disk is refused again instead of being overwritten. The merge view shows
+  whole files (no collapsed regions) and follows the result's scroll position on both sides.
 - **Revert arrows** appear on the ribbons only while the hunks describe the current text (not while a newer edit
   waits for its hunks), so an arrow never replaces lines that have moved. Reverting replaces whole lines, line
   breaks included as git counts them, and is one editor edit that `Ctrl+Z` undoes.

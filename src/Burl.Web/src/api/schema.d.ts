@@ -371,6 +371,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/{repoId}/diff/hunks-for-texts': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Hunks between two unsaved texts, with git's diff algorithm (merging an edit with the file on disk). */
+    post: operations['GetTextHunks'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos/{repoId}/diff/files': {
     parameters: {
       query?: never;
@@ -912,6 +929,13 @@ export interface components {
       name: string;
       /** @description Why no terminal can be used; `null` when one can. */
       problem: null | string;
+    };
+    TextHunksRequest: {
+      /** @description Old side. */
+      oldContent: string;
+      /** @description New side. */
+      newContent: string;
+      whitespace: null | components['schemas']['WhitespaceMode'];
     };
     /**
      * @description Colour scheme of the UI.
@@ -1455,6 +1479,32 @@ export interface operations {
     requestBody: {
       content: {
         'application/json': components['schemas']['BufferHunksRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FileHunks'];
+        };
+      };
+    };
+  };
+  GetTextHunks: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TextHunksRequest'];
       };
     };
     responses: {

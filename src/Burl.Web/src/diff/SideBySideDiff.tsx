@@ -3,25 +3,12 @@ import type { Preferences } from '../api/settings';
 import { useColorScheme } from '../app/useColorScheme';
 import { monacoThemeName } from '../theme/monacoTheme';
 import { applyCollapsedRegions } from './collapsedRegions';
-import {
-  highlightMode,
-  positionAtScrollTop,
-  scrollTopForPosition,
-  sideDecorations,
-  topOfLine,
-} from './editorTools';
-import {
-  hunkKind,
-  hunkRanges,
-  mapLine,
-  unchangedRegions,
-  type DiffSide,
-  type Hunk,
-  type HunkKind,
-  type HunkRanges,
-} from './hunks';
+import { highlightMode, positionAtScrollTop, scrollTopForPosition, sideDecorations } from './editorTools';
+import { hunkRanges, mapLine, unchangedRegions, type DiffSide, type Hunk } from './hunks';
 import { createDiffModel, forgetModel, monaco } from './monaco';
 import { revertHunk } from './revert';
+import { RibbonGutter } from './RibbonGutter';
+import { measureRibbons, type Ribbon } from './ribbons';
 import { splitLines } from './unified';
 import { useDiffEditor, type Editor } from './useDiffEditor';
 
@@ -46,61 +33,9 @@ export interface DiffEditorsProps {
   revertable?: boolean;
 }
 
-const gutterWidth = 56;
-const arrowSize = 16;
-const ribbonClass = { added: 'fill-add-strong', deleted: 'fill-del-strong', modified: 'fill-mod-strong' };
-
 interface Models {
   old: monaco.editor.ITextModel;
   new: monaco.editor.ITextModel;
-}
-
-function ribbonPath(oldTop: number, oldBottom: number, newTop: number, newBottom: number): string {
-  const middle = String(gutterWidth / 2);
-  const right = String(gutterWidth);
-  return (
-    `M0,${String(oldTop)} C${middle},${String(oldTop)} ${middle},${String(newTop)} ${right},${String(newTop)} ` +
-    `L${right},${String(newBottom)} C${middle},${String(newBottom)} ${middle},${String(oldBottom)} 0,${String(oldBottom)} Z`
-  );
-}
-
-interface Ribbon {
-  key: number;
-  d: string;
-  kind: HunkKind;
-  /** Middle of the old side's lines, in gutter coordinates. */
-  oldMiddle: number;
-}
-
-/** The ribbons of the hunks that are at least partly inside the editors' visible range. */
-function measureRibbons(oldEditor: Editor, newEditor: Editor, hunks: Hunk[], ranges: HunkRanges[]): Ribbon[] {
-  if (oldEditor.getModel() === null || newEditor.getModel() === null) {
-    return [];
-  }
-  const oldScroll = oldEditor.getScrollTop();
-  const newScroll = newEditor.getScrollTop();
-  const height = Math.max(oldEditor.getLayoutInfo().height, newEditor.getLayoutInfo().height);
-  return hunks.flatMap((hunk, index) => {
-    const range = ranges[index];
-    if (range === undefined) {
-      return [];
-    }
-    const oldTop = topOfLine(oldEditor, range.oldStart) - oldScroll;
-    const oldBottom = topOfLine(oldEditor, range.oldEnd) - oldScroll;
-    const newTop = topOfLine(newEditor, range.newStart) - newScroll;
-    const newBottom = topOfLine(newEditor, range.newEnd) - newScroll;
-    if (Math.max(oldBottom, newBottom) < 0 || Math.min(oldTop, newTop) > height) {
-      return [];
-    }
-    return [
-      {
-        key: index,
-        d: ribbonPath(oldTop, oldBottom, newTop, newBottom),
-        kind: hunkKind(hunk),
-        oldMiddle: (oldTop + oldBottom) / 2,
-      },
-    ];
-  });
 }
 
 /** Two editors with ribbons between them; scrolling one scrolls the other through the hunk mapping (4.9). */
@@ -361,47 +296,22 @@ export function SideBySideDiff({
         className={`min-w-0 flex-1 ${editable ? 'burl-readonly' : ''}`}
         data-testid="diff-old"
       />
-      <div className="relative h-full shrink-0 overflow-hidden border-x border-border bg-panel">
-        <svg
-          width={gutterWidth}
-          className="h-full"
-          role="img"
-          aria-label={`${String(hunks.length)} ${hunks.length === 1 ? 'change' : 'changes'}`}
-          data-testid="diff-ribbons"
-        >
-          {ribbons.map((ribbon) => (
-            <path
-              key={ribbon.key}
-              d={ribbon.d}
-              className={`${ribbonClass[ribbon.kind]} opacity-80`}
-              data-kind={ribbon.kind}
-            />
-          ))}
-        </svg>
-        {revertable &&
-          ribbons.map((ribbon) => (
-            <button
-              key={ribbon.key}
-              type="button"
-              className="absolute left-0.5 flex items-center justify-center rounded-sm bg-bg text-xs leading-none text-text shadow-sm ring-1 ring-border hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus"
-              style={{
-                width: arrowSize,
-                height: arrowSize,
-                top: Math.min(
-                  Math.max(ribbon.oldMiddle - arrowSize / 2, 0),
-                  Math.max(gutterHeight - arrowSize, 0),
-                ),
-              }}
-              aria-label={`Revert change ${String(ribbon.key + 1)}`}
-              title="Revert this change (Ctrl+Z undoes it)"
-              onClick={() => {
-                revert(ribbon.key);
-              }}
-            >
-              »
-            </button>
-          ))}
-      </div>
+      <RibbonGutter
+        ribbons={ribbons}
+        hunkCount={hunks.length}
+        height={gutterHeight}
+        arrows={
+          revertable
+            ? {
+                from: 'old',
+                label: (index) => `Revert change ${String(index + 1)}`,
+                title: 'Revert this change (Ctrl+Z undoes it)',
+                onApply: revert,
+              }
+            : null
+        }
+        testId="diff-ribbons"
+      />
       <div
         ref={newRef}
         className="min-w-0 flex-1"

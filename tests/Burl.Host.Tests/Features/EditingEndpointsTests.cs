@@ -47,6 +47,9 @@ public sealed class EditingEndpointsTests : IAsyncLifetime
         var hunks = await PostAsync<FileHunks>(
             $"/api/repos/{_id}/diff/hunks-for-buffer",
             new BufferHunksRequest("index", "src/a.txt", null, "one\n2\nthree\nfour\n", WhitespaceMode.None, null));
+        var merged = await PostAsync<FileHunks>(
+            $"/api/repos/{_id}/diff/hunks-for-texts",
+            new TextHunksRequest("one\ntwo\n", "one\nthree\n", null));
         var saved = await PutAsync<FileSaveResult>(
             $"/api/repos/{_id}/file?path=src/a.txt",
             new FileSaveRequest("one\n2\nthree\nfour\n", file.Encoding!, file.HasByteOrderMark, file.ContentHash!));
@@ -54,6 +57,7 @@ public sealed class EditingEndpointsTests : IAsyncLifetime
 
         file.ContentHash.ShouldBe(ContentHash.Of("one\r\ntwo\r\nthree\r\n"u8));
         hunks.Hunks.ShouldBe([new Hunk(2, 1, 2, 1), new Hunk(3, 0, 4, 1)]);
+        merged.Hunks.ShouldBe([new Hunk(2, 1, 2, 1)]);
         (await File.ReadAllTextAsync(_repository.FullPath("src/a.txt"), Ct)).ShouldBe("one\r\n2\r\nthree\r\nfour\r\n");
         saved.ContentHash.ShouldBe(reread.ContentHash);
         GitDirectorySnapshot().ShouldBe(before);
