@@ -7,12 +7,27 @@ describe('files URL', () => {
       rev: null,
       path: null,
       tab: 'preview',
+      line: null,
       commit: null,
     });
   });
 
+  it('ignores an unknown tab and a line that is not a positive whole number', () => {
+    const location = readFilesLocation(new URLSearchParams('tab=blame&line=1.5'));
+
+    expect(location.tab).toBe('preview');
+    expect(location.line).toBeNull();
+    expect(readFilesLocation(new URLSearchParams('line=0')).line).toBeNull();
+  });
+
   it('round-trips a location and keeps other parameters', () => {
-    const location = { rev: 'v1.0', path: 'src/a b.ts', tab: 'history' as const, commit: 'abc123' };
+    const location = {
+      rev: 'v1.0',
+      path: 'src/a b.ts',
+      tab: 'annotate' as const,
+      line: 42,
+      commit: 'abc123',
+    };
     const written = writeFilesLocation(new URLSearchParams('other=1'), location);
 
     expect(readFilesLocation(written)).toEqual(location);
@@ -20,10 +35,11 @@ describe('files URL', () => {
   });
 
   it('drops parameters that are back at their defaults', () => {
-    const written = writeFilesLocation(new URLSearchParams('rev=main&path=a&tab=history&commit=x'), {
+    const written = writeFilesLocation(new URLSearchParams('rev=main&path=a&tab=history&line=3&commit=x'), {
       rev: null,
       path: 'a',
       tab: 'preview',
+      line: null,
       commit: null,
     });
 

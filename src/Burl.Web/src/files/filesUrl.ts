@@ -1,15 +1,18 @@
-/** What the file panel shows: the file's content or the commits that changed it. */
-export type FileTab = 'preview' | 'history';
+/** What the file panel shows: the file's content, its annotation or the commits that changed it. */
+export type FileTab = 'preview' | 'annotate' | 'history';
+
+const tabs: readonly FileTab[] = ['preview', 'annotate', 'history'];
 
 /**
  * State of the Files view in the URL: the revision of the tree (`?rev=`, HEAD when absent), the selected file
- * (`?path=`), the panel tab (`?tab=history`, the preview when absent) and the revision selected in the file's
- * history (`?commit=`).
+ * (`?path=`), the panel tab (`?tab=annotate` or `?tab=history`, the preview when absent), the line kept in view
+ * (`?line=`) and the revision selected in the file's history (`?commit=`).
  */
 export interface FilesLocation {
   rev: string | null;
   path: string | null;
   tab: FileTab;
+  line: number | null;
   commit: string | null;
 }
 
@@ -17,11 +20,17 @@ function nonEmpty(value: string | null): string | null {
   return value === null || value === '' ? null : value;
 }
 
+function lineOf(value: string | null): number | null {
+  const line = Number(value);
+  return value !== null && Number.isInteger(line) && line >= 1 ? line : null;
+}
+
 export function readFilesLocation(search: URLSearchParams): FilesLocation {
   return {
     rev: nonEmpty(search.get('rev')),
     path: nonEmpty(search.get('path')),
-    tab: search.get('tab') === 'history' ? 'history' : 'preview',
+    tab: tabs.find((tab) => tab === search.get('tab')) ?? 'preview',
+    line: lineOf(search.get('line')),
     commit: nonEmpty(search.get('commit')),
   };
 }
@@ -32,7 +41,8 @@ export function writeFilesLocation(previous: URLSearchParams, location: FilesLoc
   const values: [string, string | null][] = [
     ['rev', location.rev],
     ['path', location.path],
-    ['tab', location.tab === 'history' ? 'history' : null],
+    ['tab', location.tab === 'preview' ? null : location.tab],
+    ['line', location.line === null ? null : String(location.line)],
     ['commit', location.commit],
   ];
   for (const [name, value] of values) {

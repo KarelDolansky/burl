@@ -77,6 +77,15 @@ public sealed record Preferences
     /// <summary>Flat list or directory tree in the Changes view.</summary>
     public ChangeListLayout ChangeListLayout { get; init; } = ChangeListLayout.Flat;
 
+    /// <summary>Annotate gutter: the author of each group of lines.</summary>
+    public bool AnnotateAuthor { get; init; } = true;
+
+    /// <summary>Annotate gutter: the author date of each group of lines.</summary>
+    public bool AnnotateDate { get; init; } = true;
+
+    /// <summary>Annotate gutter: the short commit id of each group of lines.</summary>
+    public bool AnnotateCommit { get; init; }
+
     /// <summary>Look for a newer release at startup and every few hours (installed builds only).</summary>
     public bool CheckForUpdates { get; init; } = true;
 }

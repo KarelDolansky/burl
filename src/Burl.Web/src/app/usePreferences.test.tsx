@@ -18,6 +18,9 @@ const defaults: Preferences = {
   wordWrap: false,
   syntaxHighlighting: true,
   changeListLayout: 'Flat',
+  annotateAuthor: true,
+  annotateDate: true,
+  annotateCommit: false,
   checkForUpdates: true,
 };
 

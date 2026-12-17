@@ -3202,6 +3202,18 @@
             "description": "Flat list or directory tree in the Changes view.",
             "$ref": "#/components/schemas/ChangeListLayout"
           },
+          "annotateAuthor": {
+            "type": "boolean",
+            "description": "Annotate gutter: the author of each group of lines."
+          },
+          "annotateDate": {
+            "type": "boolean",
+            "description": "Annotate gutter: the author date of each group of lines."
+          },
+          "annotateCommit": {
+            "type": "boolean",
+            "description": "Annotate gutter: the short commit id of each group of lines."
+          },
           "checkForUpdates": {
             "type": "boolean",
             "description": "Look for a newer release at startup and every few hours (installed builds only)."

@@ -365,6 +365,18 @@ build machine.
   which tracks the range back through edits, moves and renames. git 2.30 refuses `-L` together with `--name-status`,
   so the result is commits only. The line count of the file is read first (`cat-file blob`), so a start past the
   last line is `400` before git runs; the end is clamped to the last line, as git does.
+- **Files view state is in the URL.** `/files?rev=&path=&tab=&line=&commit=`: the tree's revision (HEAD when
+  absent; a picked branch name follows the branch), the open file, the tab (Preview, Annotate, History), the line kept
+  in view and the commit selected in the file's history. Expanded directories are view state, not URL state.
+- **Annotate reads the blame stream as it arrives.** The client parses the JSON array incrementally
+  (`JsonArrayReader`) and fills the gutter batch by batch; the text comes from `GET /file`. The gutter is a React
+  column beside a read-only Monaco editor, positioned from the editor's line tops, so it can show several columns,
+  age colours (by rank of author date, newest strongest), group borders, tooltips and a context menu. The same
+  actions are in the editor's own context menu, for the keyboard.
+- **Annotate steps are a trail, not browser history.** "Annotate previous revision" moves the whole view (tree
+  revision, file, line) to the parent and path that `previous` names and keeps the line number of the commit's
+  version. Back and Forward (`Alt+Left` / `Alt+Right` while there are steps) walk the trail; without steps the keys
+  go back and forward in the app as everywhere else. Picking another file clears the trail.
 - **Measured.** The `tree-expand` target lists ten directories and one subdirectory of each on the synthetic large
   repository (< 100 ms). `blame-5000-lines` builds a separate repository with one 5,000-line file changed by 2,000
   commits and blames it to the last chunk (< 2 s).
