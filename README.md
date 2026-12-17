@@ -5,7 +5,57 @@ working changes, diffs, history with a graph, branches, blame and file history.
 
 > A _burl_ is a knot in wood where branches grow together.
 
-> **Status:** early development. The application skeleton runs; repository views are being built.
+> **Status:** early development (0.x). Updates arrive automatically; nothing is installed without your click.
+
+## What works so far
+
+- **Changes view:** staged, unstaged, untracked and conflicted files as a flat list or a directory tree, refreshed
+  live when anything changes the repository.
+- **Diff viewer:** side by side with connecting ribbons or unified, change navigation (`F7`), whitespace and highlight
+  modes, collapsed unchanged lines, word wrap, syntax highlighting, encoding picker, comparison with any revision.
+- **Editing in the diff:** edit the working-tree side, revert a change with its arrow, save with `Ctrl+S`, merge
+  your edit with a newer version on disk; Burl asks before unsaved edits would be lost.
+- **Command line:** `burl .`, `burl diff` with staged, revision and path targets, shell completion, a single
+  running instance.
+- **External editor:** open the file at the change (`F4`).
+- **Untrusted repositories** open restricted until you trust them.
+
+History with a graph, branches, blame and file history follow in later versions.
+
+## Install
+
+### Windows 10/11 (x64)
+
+1. Download `Burl-win-Setup.exe` from the [latest release](https://github.com/KarelDolansky/burl/releases/latest)
+   and run it. It installs for the current user into `%LOCALAPPDATA%\Burl`, without administrator rights.
+2. The installer is not code-signed, so Microsoft Defender SmartScreen may show "Windows protected your PC".
+   Choose **More info → Run anyway**.
+
+The installer adds `burl` to your user `PATH` (open a new terminal) and "Open in Burl" to the folder context menu,
+and creates a Start menu shortcut. Uninstall it from **Settings → Apps → Installed apps**; that removes the `PATH`
+entry and the context menu as well.
+
+### Linux (x64): Debian 13, Ubuntu 24.04, Fedora
+
+Burl ships as a single `Burl.AppImage` that updates itself in place. It needs glibc 2.38 or newer, so Debian 12
+and Ubuntu 22.04 are not supported.
+
+1. Install the runtime packages:
+   - Debian/Ubuntu: `sudo apt install libwebkit2gtk-4.1-0 libnotify4 libfuse2t64`
+   - Fedora: `sudo dnf install webkit2gtk4.1 libnotify fuse-libs`
+2. Download `Burl.AppImage` from the [latest release](https://github.com/KarelDolansky/burl/releases/latest) into a
+   directory you own (for example `~/Applications`), so that updates can replace it, and make it executable:
+   `chmod +x ~/Applications/Burl.AppImage`.
+3. Integrate it with the desktop: `~/Applications/Burl.AppImage --integrate`. This creates the `~/.local/bin/burl`
+   link (`~/.local/bin` must be on `PATH`), a menu entry with the icon and "Open in Burl" for folders in Nautilus
+   (Scripts menu) and Dolphin. `burl --unintegrate` removes all of it; then delete the AppImage.
+
+### Updates
+
+Burl checks this repository's releases at startup and every 6 hours. When a newer version exists, a bar offers
+**Restart to update**; Burl downloads it only after that click and starts the new version. Turn the automatic
+check off with `"CheckForUpdates": false` under `"Preferences"` in the settings file (`%APPDATA%\Burl\settings.json`,
+`~/.config/burl/settings.json`).
 
 ## Goals
 
@@ -25,9 +75,7 @@ Burl collects nothing. The only network requests are update checks against this 
 
 - git 2.30 or newer on `PATH`
 - **Windows 10/11 (x64):** WebView2 runtime (preinstalled)
-- **Linux (x64):** WebKitGTK 4.1 and libnotify
-  - Debian/Ubuntu: `sudo apt install libwebkit2gtk-4.1-0 libnotify4`
-  - Fedora: `sudo dnf install webkit2gtk4.1 libnotify`
+- **Linux (x64):** glibc 2.38 or newer, WebKitGTK 4.1, libnotify and FUSE 2 (see [Install](#linux-x64-debian-13-ubuntu-2404-fedora))
 
 ## Usage
 
