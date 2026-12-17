@@ -19,6 +19,21 @@ describe('design tokens', () => {
 
     expect(parsed).toEqual({ light: { bg: '#ffffff' }, dark: { bg: '#101010' } });
   });
+
+  it('reads colours with an alpha channel', () => {
+    const parsed = parseColorTokens(':root { --add-bg: light-dark(#3A944340, #5cb46a4d); }');
+
+    expect(parsed).toEqual({ light: { 'add-bg': '#3a944340' }, dark: { 'add-bg': '#5cb46a4d' } });
+  });
+
+  it('keeps the diff colours translucent so a text selection under them stays visible', () => {
+    for (const scheme of ['light', 'dark'] as const) {
+      for (const name of ['add-bg', 'add-strong', 'del-bg', 'del-strong', 'mod-bg', 'mod-strong']) {
+        const alpha = Number.parseInt(colorTokens[scheme][name]?.slice(7) ?? 'ff', 16);
+        expect(alpha, `${scheme} --${name}`).toBeLessThan(0xff);
+      }
+    }
+  });
 });
 
 describe('Monaco theme', () => {
@@ -29,6 +44,7 @@ describe('Monaco theme', () => {
     expect(dark.base).toBe('vs-dark');
     expect(dark.colors['editor.background']).toBe(colorTokens.dark['bg']);
     expect(light.colors['diffEditor.insertedLineBackground']).toBe(colorTokens.light['add-bg']);
+    expect(light.colors['editor.selectionBackground']).toBe(colorTokens.light['text-select']);
     expect(dark.rules.find((r) => r.token === 'keyword')?.foreground).toBe(
       colorTokens.dark['syn-keyword']?.slice(1),
     );
