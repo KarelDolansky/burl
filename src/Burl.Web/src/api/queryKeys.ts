@@ -51,4 +51,8 @@ export const queryKeys = {
   tree: (repoId: string, rev: string | null, dir: string) => ['repo', repoId, 'tree', rev, dir] as const,
   fileHistory: (repoId: string, rev: string, path: string) =>
     ['repo', repoId, 'file-history', rev, path] as const,
+  lineHistory: (repoId: string, rev: string, path: string, start: number, end: number) =>
+    ['repo', repoId, 'line-history', rev, path, start, end] as const,
+  lineDiff: (repoId: string, rev: string, path: string, start: number, end: number, commit: string) =>
+    ['repo', repoId, 'line-diff', rev, path, start, end, commit] as const,
 };

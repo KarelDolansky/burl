@@ -4,14 +4,27 @@ import { usePreferences } from '../app/usePreferences';
 import { createDiffModel, forgetModel, monaco } from '../diff/monaco';
 import { useDiffEditor } from '../diff/useDiffEditor';
 import { monacoThemeName } from '../theme/monacoTheme';
+import type { LineRange } from './selectionLines';
+import { useLineSelection } from './useLineSelection';
 
 /** Read-only, syntax-highlighted text of a file. */
-export function TextPreview({ path, text }: { path: string; text: string }) {
+export function TextPreview({
+  path,
+  text,
+  onSelectLines,
+  onShowSelectionHistory,
+}: {
+  path: string;
+  text: string;
+  onSelectLines: (range: LineRange) => void;
+  onShowSelectionHistory: () => void;
+}) {
   const scheme = useColorScheme();
   const { preferences } = usePreferences();
   const [editor, ref] = useDiffEditor();
   const highlight = preferences?.syntaxHighlighting ?? true;
   const wordWrap = preferences?.wordWrap ?? false;
+  useLineSelection(editor, onSelectLines, onShowSelectionHistory);
 
   useEffect(() => {
     monaco.editor.setTheme(monacoThemeName[scheme]);

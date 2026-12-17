@@ -111,6 +111,7 @@ public sealed class UntrustedRepositoryTests : IDisposable
             ["ls-tree", "-z", "-l", "HEAD"],
             ["log", "-z", "--name-status", "--follow", "-M", "HEAD", "--", "data.txt"],
             ["log", "-z", "-s", "-L1,1:data.txt", "HEAD", "--"],
+            ["log", "--format=commit %H", "-p", "-L1,1:data.txt", "HEAD", "--"],
             ["cat-file", "blob", "HEAD:data.txt"],
         ];
 

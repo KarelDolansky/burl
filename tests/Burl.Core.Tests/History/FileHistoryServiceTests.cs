@@ -130,6 +130,42 @@ public sealed class FileHistoryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task LineDiffShowsHowEachCommitChangedTheRange()
+    {
+        const string Tail = "g\nh\ni\nj\nk\nl\n";
+        _repository.WriteFile("src/util.ts", "a\nb\nc\nd\ne\nf\n" + Tail);
+        var added = _repository.Commit("Add util");
+        _repository.WriteFile("src/util.ts", "a\nB\nc\nd\ne\nf\n" + Tail);
+        var changed = _repository.Commit("Change b");
+        _repository.Git("mv", "src/util.ts", "src/helpers.ts");
+        _repository.WriteFile("src/helpers.ts", "header\na\nB\nc\nd\ne\nf\n" + Tail);
+        _repository.Commit("Rename util to helpers and add a header");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var change = await FileHistoryService.GetLineDiffAsync(context, "HEAD", "src/helpers.ts", 3, 3, changed, Token);
+        var addition = await FileHistoryService.GetLineDiffAsync(context, "HEAD", "src/helpers.ts", 3, 3, added, Token);
+
+        change.Commit.ShouldBe(changed);
+        var hunk = change.Hunks.ShouldHaveSingleItem();
+        (hunk.OldStart, hunk.OldCount, hunk.NewStart, hunk.NewCount).ShouldBe((2, 1, 2, 1));
+        hunk.Lines.ShouldBe([new PatchLine(PatchLineKind.Deleted, "b", 2, null), new PatchLine(PatchLineKind.Added, "B", null, 2)]);
+        addition.Hunks.ShouldHaveSingleItem().Lines.ShouldBe([new PatchLine(PatchLineKind.Added, "b", null, 2)]);
+    }
+
+    [Fact]
+    public async Task LineDiffRefusesACommitOutsideTheHistoryOfTheLines()
+    {
+        _repository.WriteFile("a.txt", "one\ntwo\n");
+        _repository.Commit("Add a");
+        _repository.WriteFile("b.txt", "b\n");
+        var unrelated = _repository.Commit("Add b");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await Should.ThrowAsync<ArgumentException>(() => FileHistoryService.GetLineDiffAsync(context, "HEAD", "a.txt", 1, 1, unrelated, Token));
+        await Should.ThrowAsync<ArgumentException>(() => FileHistoryService.GetLineDiffAsync(context, "HEAD", "a.txt", 1, 1, "HEAD", Token));
+    }
+
+    [Fact]
     public async Task LineHistoryPages()
     {
         var commits = Enumerable.Range(1, 4).Select(index =>

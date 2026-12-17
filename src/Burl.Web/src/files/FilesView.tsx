@@ -4,6 +4,7 @@ import { useParams, useSearchParams } from 'react-router';
 import { fetchTree, type TreeEntry, type TreeListing } from '../api/files';
 import { queryKeys } from '../api/queryKeys';
 import { RevisionPicker, type ChosenRevision } from '../changes/RevisionPicker';
+import { useCommand } from '../keyboard/useCommand';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { PaneHeader } from '../ui/PaneHeader';
 import { SplitPane } from '../ui/SplitPane';
@@ -12,6 +13,8 @@ import { AnnotateView } from './AnnotateView';
 import { FileHistory } from './FileHistory';
 import { FilePreview } from './FilePreview';
 import { FileTree } from './FileTree';
+import { LineHistory } from './LineHistory';
+import type { LineRange } from './selectionLines';
 import {
   parentDirectories,
   readFilesLocation,
@@ -59,6 +62,7 @@ export function FilesView() {
   const [cursor, setCursor] = useState<string | null>(location.path);
   const [picking, setPicking] = useState(false);
   const [trail, setTrail] = useState<AnnotateTrail>(emptyTrail);
+  const [selection, setSelection] = useState<LineRange | null>(null);
 
   const [shownPath, setShownPath] = useState(location.path);
   if (location.path !== shownPath) {
@@ -104,14 +108,32 @@ export function FilesView() {
     setCursor(entry.path);
     if (entry.kind !== 'Directory' && entry.path !== location.path) {
       setTrail(emptyTrail);
-      navigate({ path: entry.path, line: null, commit: null });
+      setSelection(null);
+      navigate({
+        path: entry.path,
+        tab: location.tab === 'lines' ? 'preview' : location.tab,
+        line: null,
+        end: null,
+        commit: null,
+      });
     }
   };
 
   const step = (to: AnnotateStep) => {
     setTrail({ back: [...trail.back, location], forward: [] });
-    navigate({ rev: to.rev, path: to.path, line: to.line, tab: 'annotate', commit: null });
+    navigate({ rev: to.rev, path: to.path, line: to.line, end: null, tab: 'annotate', commit: null });
   };
+
+  const showSelectionHistory = () => {
+    if (selection !== null) {
+      navigate({ tab: 'lines', line: selection.start, end: selection.end, commit: null });
+    }
+  };
+  useCommand(
+    'file.selectionHistory',
+    showSelectionHistory,
+    selection !== null && (location.tab === 'preview' || location.tab === 'annotate'),
+  );
 
   const goBack = () => {
     const target = trail.back.at(-1);
@@ -174,6 +196,22 @@ export function FilesView() {
     </>
   );
 
+  const range =
+    location.line !== null && location.end !== null ? { start: location.line, end: location.end } : null;
+  const visibleTabs =
+    range === null
+      ? tabs
+      : [
+          ...tabs,
+          {
+            id: 'lines' as const,
+            label:
+              range.start === range.end
+                ? `Line ${String(range.start)}`
+                : `Lines ${String(range.start)}–${String(range.end)}`,
+          },
+        ];
+
   const panel =
     location.path === null || commit === null ? (
       <p className="p-pad text-muted">Select a file to see its content and history.</p>
@@ -181,7 +219,7 @@ export function FilesView() {
       <>
         <PaneHeader title={location.path.split('/').pop() ?? location.path} detail={location.path}>
           <div role="tablist" aria-label="File panel" className="flex gap-1">
-            {tabs.map((tab) => (
+            {visibleTabs.map((tab) => (
               <button
                 key={tab.id}
                 type="button"
@@ -205,6 +243,8 @@ export function FilesView() {
             repoId={repoId}
             commit={commit}
             path={location.path}
+            onSelectLines={setSelection}
+            onShowSelectionHistory={showSelectionHistory}
           />
         )}
         {location.tab === 'annotate' && (
@@ -219,6 +259,20 @@ export function FilesView() {
             onStep={step}
             onBack={goBack}
             onForward={goForward}
+            onSelectLines={setSelection}
+            onShowSelectionHistory={showSelectionHistory}
+          />
+        )}
+        {location.tab === 'lines' && range !== null && (
+          <LineHistory
+            repoId={repoId}
+            commit={commit}
+            path={location.path}
+            range={range}
+            selectedId={location.commit}
+            onSelect={(id) => {
+              navigate({ commit: id });
+            }}
           />
         )}
         {location.tab === 'history' && (

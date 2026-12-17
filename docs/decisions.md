@@ -377,6 +377,12 @@ build machine.
   revision, file, line) to the parent and path that `previous` names and keeps the line number of the commit's
   version. Back and Forward (`Alt+Left` / `Alt+Right` while there are steps) walk the trail; without steps the keys
   go back and forward in the app as everywhere else. Picking another file clears the trail.
+- **History for selection shows the range's own diff.** `GET /line-history/diff?…&commit=` runs
+  `git log -L<range>:<path> -p --format=commit %H` from the same revision and keeps the hunks of the one commit,
+  stopping git once its patch ends: `-L` tracks the range through every newer commit, so the range at an older commit
+  is only known by walking there. Patch content lines start with a space, `+`, `-` or `\`, so a line
+  `commit <id>` always starts a commit. The selection is the editor's lines (an empty selection is the cursor's
+  line); `Alt+H` works in the preview and in annotate.
 - **Measured.** The `tree-expand` target lists ten directories and one subdirectory of each on the synthetic large
   repository (< 100 ms). `blame-5000-lines` builds a separate repository with one 5,000-line file changed by 2,000
   commits and blames it to the last chunk (< 2 s).

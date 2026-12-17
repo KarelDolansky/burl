@@ -27,6 +27,10 @@ internal static class FileEndpoints
             .WithName("GetLineHistory")
             .WithDescription("A page of the commits that changed a range of lines of a file, newest first, as git log -L tracks the range back through edits and renames.");
 
+        repo.MapGet("/line-history/diff", GetLineDiffAsync)
+            .WithName("GetLineDiff")
+            .WithDescription("How one commit of a line history changed the range: the hunks git log -L prints for it.");
+
         return app;
     }
 
@@ -97,4 +101,23 @@ internal static class FileEndpoints
         RepositoryRegistry registry,
         CancellationToken cancellationToken) =>
         FileHistoryService.GetLineHistoryAsync(registry.Get(repoId), rev, path, start, end, skip ?? 0, take ?? LogQuery.DefaultTake, cancellationToken);
+
+    /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
+    /// <param name="rev">The revision of the line history.</param>
+    /// <param name="path">Repository-relative path of a file at that revision.</param>
+    /// <param name="start">First line of the range, as for the line history.</param>
+    /// <param name="end">Last line of the range.</param>
+    /// <param name="commit">Full id of a commit of the line history.</param>
+    /// <param name="registry">Open repositories.</param>
+    /// <param name="cancellationToken">Request aborted.</param>
+    private static Task<LineRangeDiff> GetLineDiffAsync(
+        string repoId,
+        string rev,
+        string path,
+        int start,
+        int end,
+        string commit,
+        RepositoryRegistry registry,
+        CancellationToken cancellationToken) =>
+        FileHistoryService.GetLineDiffAsync(registry.Get(repoId), rev, path, start, end, commit, cancellationToken);
 }

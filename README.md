@@ -19,12 +19,14 @@ working changes, diffs, history with a graph, branches, blame and file history.
   the history, shell completion, a single running instance.
 - **History:** the commits of all refs with a graph, commit detail with its files, a branch tree with favourites and
   ahead/behind, filters by branch, author, date, path and text.
+- **Files:** the tree at any revision with a syntax-highlighted preview, the file's history across renames,
+  annotate (blame) with age colours and "Annotate previous revision", and the history of selected lines (`Alt+H`).
 - **External editor:** open the file at the change (`F4`).
 - **Keyboard shortcuts:** tabs (`Ctrl+Tab`, `Ctrl+W`, `Ctrl+Shift+T`, `Alt+1`…`9`), views, refresh and back/forward;
   every shortcut can be changed in Settings (`Ctrl+,`).
 - **Untrusted repositories** open restricted until you trust them.
 
-Blame, file history and more branch tools follow in later versions.
+More branch tools, stashes and comparison of refs follow in later versions.
 
 ## Install
 
