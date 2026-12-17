@@ -1,4 +1,5 @@
 import { isFolded } from './editorTools';
+import { setFolded } from './folding';
 import { monaco, setCollapsibleRanges } from './monaco';
 
 type Editor = monaco.editor.ICodeEditor;
@@ -24,10 +25,12 @@ function bar(hiddenLines: number): HTMLElement {
  * The editor's text layer covers view zones, so clicks and hover reach a bar through the editor's mouse events.
  * Clicking a bar (or unfolding in one editor) expands the region in every editor. Regions are given in the same
  * order for every editor, so region `i` is the same stretch of lines on each side. Registering the ranges makes
- * each editor recompute its folding model, and the fold command waits for that model. Returns the cleanup, which
+ * each editor recompute its folding model, and folding waits for that model. Returns the cleanup, which
  * removes the bars and listeners.
  */
 export function applyCollapsedRegions(targets: CollapseTarget[], enabled: boolean): () => void {
+  let active = true;
+  const isActive = () => active;
   const expanded = new Set<number>();
   // A region counts as unfolded by the user only after it was seen folded: folding is asynchronous.
   const seenFolded = targets.map(() => new Set<number>());
@@ -55,7 +58,7 @@ export function applyCollapsedRegions(targets: CollapseTarget[], enabled: boolea
     for (const target of targets) {
       const region = target.regions[index];
       if (region !== undefined && isFolded(target.editor, region.foldStart)) {
-        target.editor.trigger('burl', 'editor.unfold', { levels: 1, selectionLines: [region.foldStart - 1] });
+        void setFolded(target.editor, [region.foldStart], false, isActive);
       }
     }
   };
@@ -69,16 +72,20 @@ export function applyCollapsedRegions(targets: CollapseTarget[], enabled: boolea
 
   if (!enabled) {
     for (const target of targets) {
-      target.editor.trigger('burl', 'editor.unfoldAll', null);
+      void setFolded(target.editor, 'all', false, isActive);
     }
-    return () => undefined;
+    return () => {
+      active = false;
+    };
   }
 
   targets.forEach((target, editorIndex) => {
-    target.editor.trigger('burl', 'editor.fold', {
-      levels: 1,
-      selectionLines: target.regions.map((region) => region.foldStart - 1),
-    });
+    void setFolded(
+      target.editor,
+      target.regions.map((region) => region.foldStart),
+      true,
+      isActive,
+    );
     const bars = new Map<string, { index: number; node: HTMLElement }>();
     target.editor.changeViewZones((accessor) => {
       target.regions.forEach((region, index) => {
@@ -130,6 +137,7 @@ export function applyCollapsedRegions(targets: CollapseTarget[], enabled: boolea
   });
 
   return () => {
+    active = false;
     subscriptions.forEach((subscription) => {
       subscription.dispose();
     });

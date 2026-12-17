@@ -162,6 +162,11 @@ build machine.
 - **Collapsed unchanged lines** are folding ranges from a provider registered for the viewer's own model scheme,
   folded with `editor.fold`. An "N unchanged lines" view zone under each fold expands the region in both editors.
   Monaco's text layer covers view zones, so the bar reacts to the editor's mouse events, not DOM listeners.
+  Regions are collapsed and expanded through the folding contribution's model (`editor.contrib.folding`,
+  `getFoldingModel`), not the fold commands: the commands reveal the cursor when they complete, which moved a side
+  the user had scrolled in the meantime back to its cursor. Monaco offers no public API for this, so
+  `diff/folding.ts` checks the contribution at run time and fails with a clear error after a Monaco upgrade that
+  changes it; the E2E tests of collapsing and synchronised scrolling cover it.
 - **Synchronised scrolling** maps a line on one side to the other with a piecewise-linear function over the hunk
   ranges (binary search, O(log n) per scroll event). Ribbons between the editors are SVG paths drawn for the visible
   range only.
