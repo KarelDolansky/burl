@@ -332,6 +332,16 @@ build machine.
   "Version X is available"): it is downloaded when the user chooses "Restart to update", after the unsaved-changes
   dialog, and the Velopack updater applies it once Burl has exited and starts Burl again. The status is
   `GET /api/app/update`, and every change is announced as the `update-changed` app event.
+- **Linux minimum: glibc 2.38** (Debian 13, Ubuntu 24.04, current Fedora). The window library's native part from
+  NuGet is built against it, and Burl ships it unchanged rather than building its own. CI runs the AppImage's window
+  smoke test in a clean `debian:13` container with only the documented runtime packages
+  (`scripts/appimage-smoke-test.sh`).
+- **Releases** (`release.yml`, on a `vX.Y.Z` tag): the full CI workflow runs first; the tag's commit must already
+  list the version in `CHANGELOG.md` (`pnpm changelog vX.Y.Z`, merged before tagging, since `main` takes changes only
+  through pull requests). Each platform is published and packed on its own runner (`scripts/build.sh`,
+  `scripts/pack.sh`) against the previous release for delta packages; the GitHub release is then created as a draft
+  with the Linux packages and published once the Windows packages are added, so it never appears half-uploaded. Its
+  notes are the version's git-cliff section.
 
 ## End-to-end tests
 

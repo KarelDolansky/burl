@@ -1,0 +1,149 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  tests:
+    name: Tests
+    uses: ./.github/workflows/ci.yml
+
+  notes:
+    name: Release notes
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Version from the tag
+        id: version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Tag '$GITHUB_REF_NAME' is not vMAJOR.MINOR.PATCH."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: CHANGELOG.md lists this version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if ! grep -q "^## \[$VERSION\]" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no section for $VERSION. Run 'pnpm changelog v$VERSION' and merge it before tagging."
+            exit 1
+          fi
+      - name: Notes of this release
+        run: pnpm exec git-cliff --latest --strip all --output release-notes.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: release-notes.md
+
+  pack:
+    name: Pack (${{ matrix.rid }})
+    needs: [tests, notes]
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+            channel: win
+          - os: ubuntu-latest
+            rid: linux-x64
+            channel: linux
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.notes.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - name: Install squashfs-tools (AppImage)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends squashfs-tools
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-notes
+      - name: Publish
+        run: scripts/build.sh ${{ matrix.rid }}
+      - name: Previous release (delta packages)
+        run: |
+          dotnet tool restore
+          if gh release view --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            dotnet vpk download github --repoUrl "https://github.com/$GITHUB_REPOSITORY" \
+              --channel ${{ matrix.channel }} --outputDir artifacts/releases/${{ matrix.channel }} --token "$GH_TOKEN"
+          else
+            echo "No earlier release: full packages only."
+          fi
+      - name: Pack
+        run: scripts/pack.sh ${{ matrix.rid }} "$VERSION" release-notes.md
+      - name: AppImage smoke test (Debian 13)
+        if: runner.os == 'Linux'
+        run: scripts/appimage-smoke-test.sh artifacts/releases/linux/Burl.AppImage
+      - uses: actions/upload-artifact@v7
+        with:
+          name: releases-${{ matrix.channel }}
+          path: artifacts/releases/${{ matrix.channel }}
+          if-no-files-found: error
+
+  publish:
+    name: Publish the GitHub release
+    needs: [notes, pack]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.notes.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: dotnet tool restore
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: releases-*
+          path: artifacts/releases
+      - name: Upload the Linux packages as a draft
+        run: >-
+          dotnet vpk upload github --repoUrl "https://github.com/$GITHUB_REPOSITORY" --token "$GH_TOKEN"
+          --channel linux --outputDir artifacts/releases/releases-linux
+          --tag "$GITHUB_REF_NAME" --releaseName "Burl $VERSION"
+      - name: Add the Windows packages and publish
+        run: >-
+          dotnet vpk upload github --repoUrl "https://github.com/$GITHUB_REPOSITORY" --token "$GH_TOKEN"
+          --channel win --outputDir artifacts/releases/releases-win
+          --tag "$GITHUB_REF_NAME" --releaseName "Burl $VERSION" --merge --publish

@@ -47,6 +47,18 @@ CI fails when they are out of date.
 `scripts/build.sh` (Linux) or `scripts/build.ps1` (Windows) builds the frontend and publishes self-contained
 executables for `linux-x64` and `win-x64` into `artifacts/publish/`.
 
+`scripts/pack.sh <rid> <version>` packs a published build with Velopack into `artifacts/releases/<channel>/`
+(`Burl-win-Setup.exe` or `Burl.AppImage`); the AppImage needs `mksquashfs` (`squashfs-tools`).
+`scripts/appimage-smoke-test.sh artifacts/releases/linux/Burl.AppImage` opens its window in a clean Debian 13
+container (Docker).
+
+## Releasing
+
+1. On a branch, run `pnpm changelog vX.Y.Z`, review `CHANGELOG.md` and merge it through a pull request.
+2. Tag the merge commit on `main` and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+3. `release.yml` runs the CI workflow, packs both platforms and publishes the GitHub release with the version's
+   notes. Installed copies offer the update from then on.
+
 ## Commits and pull requests
 
 - [Conventional Commits](https://www.conventionalcommits.org/): `<type>(<scope>)?: <summary>`, types

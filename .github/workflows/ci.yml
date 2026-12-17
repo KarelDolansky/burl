@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -146,6 +147,27 @@ jobs:
       - name: Smoke test (Windows)
         if: runner.os == 'Windows'
         run: src/Burl.Host/bin/Release/net10.0/burl.exe --smoke-test
+
+  appimage:
+    name: AppImage smoke test (Debian 13)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - name: Install squashfs-tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends squashfs-tools
+      - run: scripts/build.sh linux-x64
+      - run: scripts/pack.sh linux-x64 0.0.1-ci
+      - run: scripts/appimage-smoke-test.sh artifacts/releases/linux/Burl.AppImage
 
   e2e:
     name: E2E (${{ matrix.os }})

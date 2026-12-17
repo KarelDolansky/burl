@@ -16,6 +16,7 @@
     "test": "pnpm -r test",
     "test:e2e": "pnpm --filter @burl/web test:e2e",
     "build": "pnpm -r build",
+    "changelog": "git-cliff --output CHANGELOG.md --tag",
     "prepare": "lefthook install"
   },
   "devDependencies": {
@@ -23,6 +24,7 @@
     "eslint": "10.16.0",
     "eslint-plugin-react-hooks": "7.1.1",
     "eslint-plugin-react-refresh": "0.5.8",
+    "git-cliff": "2.14.2",
     "globals": "17.14.0",
     "lefthook": "2.2.4",
     "prettier": "3.10.1",

@@ -7,3 +7,4 @@ src/Burl.Host/openapi/
 PLAN.md
 local/
 **/packages.lock.json
+CHANGELOG.md

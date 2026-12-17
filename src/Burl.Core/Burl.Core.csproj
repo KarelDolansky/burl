@@ -4,6 +4,7 @@
     <RootNamespace>Burl.Core</RootNamespace>
     <!-- Source-generated P/Invoke (LibraryImport) for the Windows process snapshot and the Linux file type check. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RuntimeIdentifiers>win-x64;linux-x64</RuntimeIdentifiers>
   </PropertyGroup>
 
   <ItemGroup>
