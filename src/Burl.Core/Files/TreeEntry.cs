@@ -23,3 +23,8 @@ public sealed record TreeEntry(string Name, string Path, TreeEntryKind Kind, str
 /// <param name="Path">The directory, repository-relative; empty for the top.</param>
 /// <param name="Entries">The entries, not recursive.</param>
 public sealed record TreeListing(string? Commit, string Path, IReadOnlyList<TreeEntry> Entries);
+
+/// <summary>A file at a commit.</summary>
+/// <param name="Commit">Full commit id.</param>
+/// <param name="Entry">The file's tree entry.</param>
+public sealed record CommitFile(string Commit, TreeEntry Entry);

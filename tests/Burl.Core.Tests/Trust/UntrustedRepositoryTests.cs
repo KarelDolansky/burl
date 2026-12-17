@@ -91,7 +91,7 @@ public sealed class UntrustedRepositoryTests : IDisposable
 
     private RepositoryTrust CreateTrust() => new(Runners.Create(), _store);
 
-    /// <summary>The operations of opening a repository and viewing status, files, history, signatures and blame.</summary>
+    /// <summary>The operations of opening a repository and viewing status, files, history, file and line history, signatures and blame.</summary>
     private async Task RunReadOperationsAsync(IGitRunner runner)
     {
         string[][] commands =
@@ -109,6 +109,9 @@ public sealed class UntrustedRepositoryTests : IDisposable
             ["blame", "--porcelain", "HEAD", "--", "data.txt"],
             ["blame", "--incremental", "HEAD", "--", "data.txt"],
             ["ls-tree", "-z", "-l", "HEAD"],
+            ["log", "-z", "--name-status", "--follow", "-M", "HEAD", "--", "data.txt"],
+            ["log", "-z", "-s", "-L1,1:data.txt", "HEAD", "--"],
+            ["cat-file", "blob", "HEAD:data.txt"],
         ];
 
         foreach (var command in commands)

@@ -28,38 +28,43 @@ public static class NameStatusParser
         var i = 0;
         while (i < fields.Length)
         {
-            var status = fields[i++];
-            if (status.Length == 0)
-            {
-                throw new GitOutputException("git diff --name-status output has an empty status.");
-            }
-
-            var type = status[0] switch
-            {
-                'A' => ChangeType.Added,
-                'C' => ChangeType.Copied,
-                'D' => ChangeType.Deleted,
-                'M' => ChangeType.Modified,
-                'R' => ChangeType.Renamed,
-                'T' => ChangeType.TypeChanged,
-                'U' => ChangeType.Unmerged,
-                _ => throw new GitOutputException($"Unknown git diff status '{status}'."),
-            };
-
-            if (type is ChangeType.Renamed or ChangeType.Copied)
-            {
-                var similarity = int.TryParse(status.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var value) ? value : (int?)null;
-                files.Add(new ChangedFile(type, Field(fields, i + 1, status), Field(fields, i, status), similarity));
-                i += 2;
-            }
-            else
-            {
-                files.Add(new ChangedFile(type, Field(fields, i, status)));
-                i += 1;
-            }
+            files.Add(ReadEntry(fields, ref i));
         }
 
         return files;
+    }
+
+    /// <summary>Reads the entry that starts at <paramref name="index"/> and moves past it.</summary>
+    /// <exception cref="GitOutputException">The entry has an unknown status or a missing path.</exception>
+    internal static ChangedFile ReadEntry(string[] fields, ref int index)
+    {
+        var status = fields[index++];
+        if (status.Length == 0)
+        {
+            throw new GitOutputException("git diff --name-status output has an empty status.");
+        }
+
+        var type = status[0] switch
+        {
+            'A' => ChangeType.Added,
+            'C' => ChangeType.Copied,
+            'D' => ChangeType.Deleted,
+            'M' => ChangeType.Modified,
+            'R' => ChangeType.Renamed,
+            'T' => ChangeType.TypeChanged,
+            'U' => ChangeType.Unmerged,
+            _ => throw new GitOutputException($"Unknown git diff status '{status}'."),
+        };
+
+        if (type is not (ChangeType.Renamed or ChangeType.Copied))
+        {
+            return new ChangedFile(type, Field(fields, index++, status));
+        }
+
+        var similarity = int.TryParse(status.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var value) ? value : (int?)null;
+        var file = new ChangedFile(type, Field(fields, index + 1, status), Field(fields, index, status), similarity);
+        index += 2;
+        return file;
     }
 
     private static string Field(string[] fields, int index, string status) =>

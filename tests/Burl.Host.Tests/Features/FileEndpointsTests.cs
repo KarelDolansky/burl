@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Burl.Core.Blame;
 using Burl.Core.Files;
+using Burl.Core.History;
 using Burl.Host.Features.Repositories;
 using Burl.Host.Tests.Infrastructure;
 using Burl.Testing;
@@ -67,7 +68,36 @@ public sealed class FileEndpointsTests : IAsyncLifetime
         changed.Commit.ShouldNotBeNull().PreviousCommit.ShouldBe(_first);
     }
 
+    [Fact]
+    public async Task File_history_lists_the_commits_that_changed_the_file()
+    {
+        var id = await OpenAsync();
+
+        var page = await GetAsync<FileHistoryPage>($"/api/repos/{id}/file-history?rev=HEAD&path=src%2Fa.txt&take=1");
+
+        page.Commit.ShouldBe(_second);
+        page.Revisions.ShouldHaveSingleItem().Commit.Id.ShouldBe(_second);
+        page.HasMore.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Line_history_lists_the_commits_that_changed_the_lines()
+    {
+        var id = await OpenAsync();
+
+        var first = await GetAsync<LineHistoryPage>($"/api/repos/{id}/line-history?rev=HEAD&path=src%2Fa.txt&start=1&end=1");
+        var second = await GetAsync<LineHistoryPage>($"/api/repos/{id}/line-history?rev=HEAD&path=src%2Fa.txt&start=2&end=9");
+
+        first.Commits.Select(commit => commit.Id).ShouldBe([_first]);
+        second.Commits.Select(commit => commit.Id).ShouldBe([_second, _first]);
+        second.EndLine.ShouldBe(2);
+    }
+
     [Theory]
+    [InlineData("file-history?rev=HEAD&path=src", "path-not-found")]
+    [InlineData("file-history?rev=HEAD&path=README.md&take=0", "invalid-argument")]
+    [InlineData("line-history?rev=HEAD&path=README.md&start=2&end=2", "invalid-argument")]
+    [InlineData("line-history?rev=no-such-branch&path=README.md&start=1&end=1", "revision-not-found")]
     [InlineData("tree?path=missing", "path-not-found")]
     [InlineData("tree?rev=no-such-branch", "revision-not-found")]
     [InlineData("tree?path=..%2Foutside", "invalid-path")]

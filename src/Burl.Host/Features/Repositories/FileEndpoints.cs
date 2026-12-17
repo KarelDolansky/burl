@@ -1,5 +1,6 @@
 using Burl.Core.Blame;
 using Burl.Core.Files;
+using Burl.Core.History;
 using Burl.Core.Repositories;
 
 namespace Burl.Host.Features.Repositories;
@@ -17,6 +18,14 @@ internal static class FileEndpoints
         repo.MapGet("/blame", GetBlameAsync)
             .WithName("GetBlame")
             .WithDescription("Who last changed each line of a file at a commit, streamed in the order git finds the lines (not by line number). The first chunk of each commit carries its details.");
+
+        repo.MapGet("/file-history", GetFileHistoryAsync)
+            .WithName("GetFileHistory")
+            .WithDescription("A page of the commits that changed a file, newest first, following renames. Merge commits are not listed, as with git log --follow.");
+
+        repo.MapGet("/line-history", GetLineHistoryAsync)
+            .WithName("GetLineHistory")
+            .WithDescription("A page of the commits that changed a range of lines of a file, newest first, as git log -L tracks the range back through edits and renames.");
 
         return app;
     }
@@ -50,4 +59,42 @@ internal static class FileEndpoints
         var commit = await BlameService.ResolveAsync(repository, rev, path, cancellationToken);
         return BlameService.StreamAsync(repository, commit, path, cancellationToken);
     }
+
+    /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
+    /// <param name="rev">Any revision; the history starts there.</param>
+    /// <param name="path">Repository-relative path of a file at that revision.</param>
+    /// <param name="skip">Commits to skip from the start.</param>
+    /// <param name="take">Most commits to return (1 to 1000, default 100).</param>
+    /// <param name="registry">Open repositories.</param>
+    /// <param name="cancellationToken">Request aborted.</param>
+    private static Task<FileHistoryPage> GetFileHistoryAsync(
+        string repoId,
+        string rev,
+        string path,
+        int? skip,
+        int? take,
+        RepositoryRegistry registry,
+        CancellationToken cancellationToken) =>
+        FileHistoryService.GetFileHistoryAsync(registry.Get(repoId), rev, path, skip ?? 0, take ?? LogQuery.DefaultTake, cancellationToken);
+
+    /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
+    /// <param name="rev">Any revision; the lines are those of the file there.</param>
+    /// <param name="path">Repository-relative path of a file at that revision.</param>
+    /// <param name="start">First line, from 1.</param>
+    /// <param name="end">Last line, at least start; clamped to the end of the file.</param>
+    /// <param name="skip">Commits to skip from the start.</param>
+    /// <param name="take">Most commits to return (1 to 1000, default 100).</param>
+    /// <param name="registry">Open repositories.</param>
+    /// <param name="cancellationToken">Request aborted.</param>
+    private static Task<LineHistoryPage> GetLineHistoryAsync(
+        string repoId,
+        string rev,
+        string path,
+        int start,
+        int end,
+        int? skip,
+        int? take,
+        RepositoryRegistry registry,
+        CancellationToken cancellationToken) =>
+        FileHistoryService.GetLineHistoryAsync(registry.Get(repoId), rev, path, start, end, skip ?? 0, take ?? LogQuery.DefaultTake, cancellationToken);
 }
