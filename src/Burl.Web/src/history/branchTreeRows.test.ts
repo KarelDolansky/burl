@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GitRef } from '../api/history';
-import { branchTreeRows, initiallyCollapsed, type BranchTreeRow } from './branchTree';
+import { branchTreeRows, initiallyCollapsed, type BranchTreeRow } from './branchTreeRows';
 
 function ref(kind: GitRef['kind'], name: string, isHead = false): GitRef {
   const prefix = kind === 'Branch' ? 'refs/heads/' : kind === 'RemoteBranch' ? 'refs/remotes/' : 'refs/tags/';
