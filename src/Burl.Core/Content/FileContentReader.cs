@@ -96,7 +96,8 @@ public sealed class FileContentReader(IOptions<ContentOptions> contentOptions, I
             Encoding: decoded.Encoding.WebName,
             HasByteOrderMark: decoded.HasByteOrderMark,
             EncodingSource: decoded.Source,
-            Lfs: lfs);
+            Lfs: lfs,
+            ContentHash: side.Kind == FileSideKind.WorkingTree && lfs is null && !raw.IsSymbolicLink ? Content.ContentHash.Of(bytes) : null);
     }
 
     private static async Task<RawContent> ReadWorkingTreeAsync(RepositoryContext repository, string path, int limit, CancellationToken cancellationToken)
@@ -111,12 +112,18 @@ public sealed class FileContentReader(IOptions<ContentOptions> contentOptions, I
         if (file.LinkTarget is { } target)
         {
             // Like git: the content of a symlink is its target path.
-            return new RawContent(Encoding.UTF8.GetBytes(target.Replace('\\', '/')), null);
+            return new RawContent(Encoding.UTF8.GetBytes(target.Replace('\\', '/')), null, IsSymbolicLink: true);
         }
 
         if (!file.Exists)
         {
             return new RawContent(null, new FileContent(ContentKind.Missing, 0));
+        }
+
+        if (FileType.Of(location) == FileKind.Other)
+        {
+            // Opening a FIFO would block; git does not track such files either.
+            throw new InvalidRepositoryPathException($"The path '{path}' is not allowed: it is not a regular file.");
         }
 
         if (file.Length > limit)
@@ -183,5 +190,5 @@ public sealed class FileContentReader(IOptions<ContentOptions> contentOptions, I
         }
     }
 
-    private sealed record RawContent(byte[]? Content, FileContent? Result);
+    private sealed record RawContent(byte[]? Content, FileContent? Result, bool IsSymbolicLink = false);
 }

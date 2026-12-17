@@ -43,8 +43,15 @@ internal static class RepositoryEndpoints
             .WithDescription("All tracked paths, streamed while git lists them.");
 
         repo.MapGet("/file", ReadFileAsync).WithName("GetFileContent");
+        repo.MapPut("/file", SaveFileAsync)
+            .WithName("SaveFile")
+            .WithDescription("Saves a working-tree file edited in the diff viewer; 409 when it changed on disk since baseHash.");
 
         repo.MapGet("/diff/hunks", GetHunksAsync).WithName("GetDiffHunks");
+
+        repo.MapPost("/diff/hunks-for-buffer", GetBufferHunksAsync)
+            .WithName("GetBufferHunks")
+            .WithDescription("Hunks of an unsaved buffer against the index or a revision, with git's diff algorithm.");
 
         repo.MapGet("/diff/files", GetChangedFilesAsync)
             .WithName("GetChangedFiles")
@@ -95,6 +102,35 @@ internal static class RepositoryEndpoints
         FileContentReader reader,
         CancellationToken cancellationToken) =>
         reader.ReadAsync(registry.Get(repoId), FileSide.Parse(rev), path, full ?? false, encoding, cancellationToken);
+
+    /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
+    /// <param name="path">Repository-relative path of the working-tree file.</param>
+    /// <param name="request">The edited text and how to write it.</param>
+    /// <param name="registry">Open repositories.</param>
+    /// <param name="cancellationToken">Request aborted.</param>
+    private static Task<FileSaveResult> SaveFileAsync(
+        string repoId,
+        string path,
+        FileSaveRequest request,
+        RepositoryRegistry registry,
+        CancellationToken cancellationToken) =>
+        WorkingTreeFileWriter.SaveAsync(registry.Get(repoId), path, request, cancellationToken);
+
+    /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
+    /// <param name="request">The buffer and the side to compare it with.</param>
+    /// <param name="registry">Open repositories.</param>
+    /// <param name="service">Compares buffers.</param>
+    /// <param name="cancellationToken">Request aborted.</param>
+    private static Task<FileHunks> GetBufferHunksAsync(
+        string repoId,
+        BufferHunksRequest request,
+        RepositoryRegistry registry,
+        BufferDiffService service,
+        CancellationToken cancellationToken) =>
+        service.GetHunksAsync(
+            registry.Get(repoId),
+            new BufferDiffRequest(FileSide.Parse(request.From), request.Path, request.OldPath, request.Content, request.Whitespace ?? WhitespaceMode.None, request.Encoding),
+            cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
     /// <param name="from">Old side: <c>worktree</c>, <c>index</c> or a revision.</param>
@@ -152,6 +188,14 @@ internal static class RepositoryEndpoints
 
 /// <param name="Path">A directory or file inside the repository.</param>
 public sealed record OpenRepositoryRequest(string Path);
+
+/// <param name="From">Old side: <c>index</c> or a revision.</param>
+/// <param name="Path">Repository-relative path of the edited working-tree file.</param>
+/// <param name="OldPath">Path on the old side of a rename.</param>
+/// <param name="Content">The unsaved text.</param>
+/// <param name="Whitespace">Which whitespace changes to ignore; none when absent.</param>
+/// <param name="Encoding">Encoding the old side is shown with (web name); detected when absent.</param>
+public sealed record BufferHunksRequest(string From, string Path, string? OldPath, string Content, WhitespaceMode? Whitespace, string? Encoding);
 
 /// <summary>An open repository.</summary>
 /// <param name="Id">Id for all other repository endpoints.</param>

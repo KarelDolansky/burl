@@ -575,6 +575,53 @@
             }
           }
         }
+      },
+      "put": {
+        "tags": [
+          "Repositories"
+        ],
+        "description": "Saves a working-tree file edited in the diff viewer; 409 when it changed on disk since baseHash.",
+        "operationId": "SaveFile",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileSaveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileSaveResult"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/repos/{repoId}/diff/hunks": {
@@ -631,6 +678,47 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileHunks"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/diff/hunks-for-buffer": {
+      "post": {
+        "tags": [
+          "Repositories"
+        ],
+        "description": "Hunks of an unsaved buffer against the index or a revision, with git's diff algorithm.",
+        "operationId": "GetBufferHunks",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BufferHunksRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "OK",
@@ -988,6 +1076,56 @@
           }
         },
         "description": "The `# branch.*` headers of `git status --porcelain=v2 --branch`."
+      },
+      "BufferHunksRequest": {
+        "required": [
+          "from",
+          "path",
+          "oldPath",
+          "content",
+          "whitespace",
+          "encoding"
+        ],
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "Old side: `index` or a revision."
+          },
+          "path": {
+            "type": "string",
+            "description": "Repository-relative path of the edited working-tree file."
+          },
+          "oldPath": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Path on the old side of a rename."
+          },
+          "content": {
+            "type": "string",
+            "description": "The unsaved text."
+          },
+          "whitespace": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "Which whitespace changes to ignore; none when absent.",
+                "$ref": "#/components/schemas/WhitespaceMode"
+              }
+            ]
+          },
+          "encoding": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Encoding the old side is shown with (web name); detected when absent."
+          }
+        }
       },
       "ChangeCounts": {
         "required": [
@@ -1393,6 +1531,13 @@
                 "$ref": "#/components/schemas/LfsPointer"
               }
             ]
+          },
+          "contentHash": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "For working-tree text: hash of the bytes on disk, the base of a save."
           }
         },
         "description": "Content of one side of a diff, decoded for display."
@@ -1415,6 +1560,53 @@
           }
         },
         "description": "Hunks of one file. Binary files have none; git only reports that they differ."
+      },
+      "FileSaveRequest": {
+        "required": [
+          "content",
+          "encoding",
+          "hasByteOrderMark",
+          "baseHash"
+        ],
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "The edited text; its line breaks are rewritten to the file's dominant style."
+          },
+          "encoding": {
+            "type": "string",
+            "description": "Web name of the encoding to write."
+          },
+          "hasByteOrderMark": {
+            "type": "boolean",
+            "description": "Write the encoding's byte order mark first."
+          },
+          "baseHash": {
+            "type": "string",
+            "description": "Hash of the bytes the edit started from: the `contentHash` of the working-tree read."
+          }
+        },
+        "description": "A working-tree file edited in the diff viewer, to be saved."
+      },
+      "FileSaveResult": {
+        "required": [
+          "contentHash",
+          "size"
+        ],
+        "type": "object",
+        "properties": {
+          "contentHash": {
+            "type": "string",
+            "description": "Hash of the bytes written, the base of the next save."
+          },
+          "size": {
+            "type": "integer",
+            "description": "Size in bytes.",
+            "format": "int64"
+          }
+        },
+        "description": "A saved file."
       },
       "GitRef": {
         "required": [

@@ -1,0 +1,241 @@
+using System.Text;
+using Burl.Core.Content;
+using Burl.Core.Git;
+using Burl.Core.Repositories;
+using Burl.Testing;
+using Microsoft.Extensions.Options;
+
+namespace Burl.Core.Tests.Content;
+
+public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
+{
+    private readonly TestRepository _repository = TestRepository.Create();
+    private readonly FileContentReader _reader = new(Options.Create(new ContentOptions()), Options.Create(new GitOptions()));
+    private RepositoryContext _context = null!;
+
+    static WorkingTreeFileWriterTests()
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+    }
+
+    public async ValueTask InitializeAsync()
+    {
+        _repository.WriteFile("README.md", "readme\n");
+        _repository.Commit("Initial");
+        _context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _context.DisposeAsync();
+        _repository.Dispose();
+    }
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    public static TheoryData<string, byte[], string, byte[]> Encodings => new()
+    {
+        { "utf-8", Bytes("one\ntwo\n"), "one\n2\n", Bytes("one\n2\n") },
+        { "utf-8 BOM", [0xEF, 0xBB, 0xBF, .. Bytes("one\ntwo\n")], "one\nž\n", [0xEF, 0xBB, 0xBF, .. Bytes("one\nž\n")] },
+        { "windows-1250", [0x9E, 0x6C, 0x75, 0x9D, 0x6F, 0x75, 0xE8, 0x6B, 0xFD, 0x0A], "kůň\n", [0x6B, 0xF9, 0xF2, 0x0A] },
+        { "utf-16 BOM", [0xFF, 0xFE, .. Encoding.Unicode.GetBytes("a\r\nb\r\n")], "a\nž\n", [0xFF, 0xFE, .. Encoding.Unicode.GetBytes("a\r\nž\r\n")] },
+        { "crlf", Bytes("one\r\ntwo\r\nthree\n"), "1\n2\r\n3\n4", Bytes("1\r\n2\r\n3\r\n4") },
+        { "lf with stray cr", Bytes("one\ntwo\r\nthree\n"), "a\r\nb\n", Bytes("a\nb\n") },
+    };
+
+    [Theory]
+    [MemberData(nameof(Encodings))]
+    public async Task SavesExactlyTheExpectedBytes(string name, byte[] original, string edited, byte[] expected)
+    {
+        var path = $"files/{name}.txt";
+        var encoding = name == "windows-1250" ? "windows-1250" : null;
+        _repository.WriteFile(path, original);
+        var read = await _reader.ReadAsync(_context, FileSide.WorkingTree, path, full: false, encoding, Token);
+
+        var result = await WorkingTreeFileWriter.SaveAsync(
+            _context,
+            path,
+            new FileSaveRequest(edited, read.Encoding!, read.HasByteOrderMark, read.ContentHash!),
+            Token);
+
+        var written = await File.ReadAllBytesAsync(_repository.FullPath(path), Token);
+        written.ShouldBe(expected);
+        result.ShouldBe(new FileSaveResult(ContentHash.Of(written), written.Length));
+        Directory.EnumerateFiles(_repository.FullPath("files")).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task KeepsTheExecutableBit()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        _repository.WriteFile("run.sh", "#!/bin/sh\necho one\n");
+        var mode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute;
+        File.SetUnixFileMode(_repository.FullPath("run.sh"), mode);
+
+        await SaveAsync("run.sh", "#!/bin/sh\necho two\n");
+
+        File.GetUnixFileMode(_repository.FullPath("run.sh")).ShouldBe(mode);
+        (await File.ReadAllTextAsync(_repository.FullPath("run.sh"), Token)).ShouldBe("#!/bin/sh\necho two\n");
+    }
+
+    [Fact]
+    public async Task RefusesWhenTheFileChangedOnDisk()
+    {
+        _repository.WriteFile("a.txt", "mine\n");
+        var read = await _reader.ReadAsync(_context, FileSide.WorkingTree, "a.txt", full: false, null, Token);
+        _repository.WriteFile("a.txt", "theirs\n");
+
+        var error = await Should.ThrowAsync<FileChangedOnDiskException>(() =>
+            WorkingTreeFileWriter.SaveAsync(_context, "a.txt", new FileSaveRequest("edited\n", "utf-8", false, read.ContentHash!), Token));
+
+        error.CurrentHash.ShouldBe(ContentHash.Of(Bytes("theirs\n")));
+        (await File.ReadAllTextAsync(_repository.FullPath("a.txt"), Token)).ShouldBe("theirs\n");
+    }
+
+    [Fact]
+    public async Task RefusesWhenTheFileWasDeleted()
+    {
+        _repository.WriteFile("a.txt", "mine\n");
+        var read = await _reader.ReadAsync(_context, FileSide.WorkingTree, "a.txt", full: false, null, Token);
+        _repository.DeleteFile("a.txt");
+
+        var error = await Should.ThrowAsync<FileChangedOnDiskException>(() =>
+            WorkingTreeFileWriter.SaveAsync(_context, "a.txt", new FileSaveRequest("edited\n", "utf-8", false, read.ContentHash!), Token));
+
+        error.CurrentHash.ShouldBeNull();
+        File.Exists(_repository.FullPath("a.txt")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task RefusesCharactersTheEncodingCannotRepresent()
+    {
+        _repository.WriteFile("cz.txt", [0x9E, 0x0A]);
+        var read = await _reader.ReadAsync(_context, FileSide.WorkingTree, "cz.txt", full: false, "windows-1250", Token);
+
+        var error = await Should.ThrowAsync<UnrepresentableCharactersException>(() =>
+            WorkingTreeFileWriter.SaveAsync(_context, "cz.txt", new FileSaveRequest("ž € 日本 😀 日\n", "windows-1250", false, read.ContentHash!), Token));
+
+        error.Encoding.ShouldBe("windows-1250");
+        error.Characters.ShouldBe(["日", "本", "😀"]);
+        error.Message.ShouldContain("'😀' (U+1F600)");
+        (await File.ReadAllBytesAsync(_repository.FullPath("cz.txt"), Token)).ShouldBe([0x9E, 0x0A]);
+    }
+
+    [Fact]
+    public async Task RefusesAByteOrderMarkForAnEncodingWithoutOne()
+    {
+        _repository.WriteFile("a.txt", "a\n");
+
+        await Should.ThrowAsync<ArgumentException>(() =>
+            WorkingTreeFileWriter.SaveAsync(_context, "a.txt", new FileSaveRequest("b\n", "windows-1250", true, ContentHash.Of(Bytes("a\n"))), Token));
+    }
+
+    [Fact]
+    public async Task RefusesAReadOnlyFile()
+    {
+        _repository.WriteFile("locked.txt", "a\n");
+        File.SetAttributes(_repository.FullPath("locked.txt"), FileAttributes.ReadOnly);
+
+        await Should.ThrowAsync<ReadOnlyFileException>(() => SaveAsync("locked.txt", "b\n"));
+
+        File.SetAttributes(_repository.FullPath("locked.txt"), FileAttributes.Normal);
+        (await File.ReadAllTextAsync(_repository.FullPath("locked.txt"), Token)).ShouldBe("a\n");
+    }
+
+    [Theory]
+    [InlineData("../outside.txt")]
+    [InlineData(".git/config")]
+    [InlineData("files/../../outside.txt")]
+    [InlineData("/etc/passwd")]
+    public async Task RefusesPathsOutsideTheWorkingTree(string path)
+    {
+        var config = await File.ReadAllBytesAsync(Path.Combine(_repository.GitDirectory, "config"), Token);
+
+        await Should.ThrowAsync<InvalidRepositoryPathException>(() =>
+            WorkingTreeFileWriter.SaveAsync(_context, path, new FileSaveRequest("x", "utf-8", false, ContentHash.Of(config)), Token));
+
+        (await File.ReadAllBytesAsync(Path.Combine(_repository.GitDirectory, "config"), Token)).ShouldBe(config);
+    }
+
+    [Fact]
+    public async Task RefusesADirectoryLinkThatLeadsOutside()
+    {
+        var outside = Directory.CreateTempSubdirectory("burl-outside-");
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(outside.FullName, "secret.txt"), "secret\n", Token);
+            Directory.CreateSymbolicLink(_repository.FullPath("escape"), outside.FullName);
+
+            await Should.ThrowAsync<InvalidRepositoryPathException>(() => SaveAsync("escape/secret.txt", "changed\n", "secret\n"));
+
+            (await File.ReadAllTextAsync(Path.Combine(outside.FullName, "secret.txt"), Token)).ShouldBe("secret\n");
+        }
+        finally
+        {
+            outside.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RefusesASymbolicLinkAndADirectory()
+    {
+        _repository.WriteFile("target.txt", "target\n");
+        File.CreateSymbolicLink(_repository.FullPath("link.txt"), "target.txt");
+        Directory.CreateDirectory(_repository.FullPath("folder"));
+
+        await Should.ThrowAsync<InvalidRepositoryPathException>(() => SaveAsync("link.txt", "changed\n", "target\n"));
+        await Should.ThrowAsync<InvalidRepositoryPathException>(() => SaveAsync("folder", "changed\n", ""));
+
+        (await File.ReadAllTextAsync(_repository.FullPath("target.txt"), Token)).ShouldBe("target\n");
+    }
+
+    [Fact]
+    public async Task RefusesAFifoWithoutOpeningIt()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        var fifo = _repository.FullPath("pipe");
+        using (var mkfifo = System.Diagnostics.Process.Start("mkfifo", [fifo]))
+        {
+            await mkfifo.WaitForExitAsync(Token);
+            mkfifo.ExitCode.ShouldBe(0);
+        }
+
+        await Should.ThrowAsync<InvalidRepositoryPathException>(() => SaveAsync("pipe", "changed\n", ""));
+        await Should.ThrowAsync<InvalidRepositoryPathException>(() =>
+            _reader.ReadAsync(_context, FileSide.WorkingTree, "pipe", full: false, null, Token));
+    }
+
+    [Fact]
+    public async Task RefusesABareRepository()
+    {
+        var bare = Directory.CreateTempSubdirectory("burl-bare-");
+        try
+        {
+            GitCli.Expect(bare.FullName, null, "init", "--quiet", "--bare");
+            await using var context = await Infrastructure.Repositories.OpenAsync(bare.FullName);
+
+            await Should.ThrowAsync<ArgumentException>(() =>
+                WorkingTreeFileWriter.SaveAsync(context, "a.txt", new FileSaveRequest("x", "utf-8", false, ""), Token));
+        }
+        finally
+        {
+            TestDirectory.Delete(bare.FullName);
+        }
+    }
+
+    private async Task SaveAsync(string path, string content, string? original = null)
+    {
+        var hash = ContentHash.Of(original is null ? await File.ReadAllBytesAsync(_repository.FullPath(path), Token) : Bytes(original));
+        await WorkingTreeFileWriter.SaveAsync(_context, path, new FileSaveRequest(content, "utf-8", false, hash), Token);
+    }
+
+    private static byte[] Bytes(string text) => new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(text);
+}
