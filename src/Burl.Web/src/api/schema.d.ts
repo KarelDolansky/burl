@@ -329,7 +329,8 @@ export interface paths {
       cookie?: never;
     };
     get: operations['GetFileContent'];
-    put?: never;
+    /** @description Saves a working-tree file edited in the diff viewer; 409 when it changed on disk since baseHash. */
+    put: operations['SaveFile'];
     post?: never;
     delete?: never;
     options?: never;
@@ -347,6 +348,23 @@ export interface paths {
     get: operations['GetDiffHunks'];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/diff/hunks-for-buffer': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Hunks of an unsaved buffer against the index or a revision, with git's diff algorithm. */
+    post: operations['GetBufferHunks'];
     delete?: never;
     options?: never;
     head?: never;
@@ -468,6 +486,19 @@ export interface components {
       isDetached?: boolean;
       isUnborn?: boolean;
       isUpstreamGone?: boolean;
+    };
+    BufferHunksRequest: {
+      /** @description Old side: `index` or a revision. */
+      from: string;
+      /** @description Repository-relative path of the edited working-tree file. */
+      path: string;
+      /** @description Path on the old side of a rename. */
+      oldPath: null | string;
+      /** @description The unsaved text. */
+      content: string;
+      whitespace: null | components['schemas']['WhitespaceMode'];
+      /** @description Encoding the old side is shown with (web name); detected when absent. */
+      encoding: null | string;
     };
     /** @description Numbers of changed paths, as the status list groups them. */
     ChangeCounts: {
@@ -632,11 +663,34 @@ export interface components {
       /** @description Media type of an image. */
       mediaType?: null | string;
       lfs?: null | components['schemas']['LfsPointer'];
+      /** @description For working-tree text: hash of the bytes on disk, the base of a save. */
+      contentHash?: null | string;
     };
     /** @description Hunks of one file. Binary files have none; git only reports that they differ. */
     FileHunks: {
       hunks: components['schemas']['Hunk'][];
       isBinary: boolean;
+    };
+    /** @description A working-tree file edited in the diff viewer, to be saved. */
+    FileSaveRequest: {
+      /** @description The edited text; its line breaks are rewritten to the file's dominant style. */
+      content: string;
+      /** @description Web name of the encoding to write. */
+      encoding: string;
+      /** @description Write the encoding's byte order mark first. */
+      hasByteOrderMark: boolean;
+      /** @description Hash of the bytes the edit started from: the `contentHash` of the working-tree read. */
+      baseHash: string;
+    };
+    /** @description A saved file. */
+    FileSaveResult: {
+      /** @description Hash of the bytes written, the base of the next save. */
+      contentHash: string;
+      /**
+       * Format: int64
+       * @description Size in bytes.
+       */
+      size: number;
     };
     /** @description A branch, remote-tracking branch or tag that points at a commit. */
     GitRef: {
@@ -1333,6 +1387,34 @@ export interface operations {
       };
     };
   };
+  SaveFile: {
+    parameters: {
+      query: {
+        path: string;
+      };
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FileSaveRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FileSaveResult'];
+        };
+      };
+    };
+  };
   GetDiffHunks: {
     parameters: {
       query: {
@@ -1349,6 +1431,32 @@ export interface operations {
       cookie?: never;
     };
     requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FileHunks'];
+        };
+      };
+    };
+  };
+  GetBufferHunks: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BufferHunksRequest'];
+      };
+    };
     responses: {
       /** @description OK */
       200: {

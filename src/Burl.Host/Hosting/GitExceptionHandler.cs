@@ -1,3 +1,4 @@
+using Burl.Core.Content;
 using Burl.Core.Git;
 using Burl.Core.Parsing;
 using Burl.Core.Repositories;
@@ -30,6 +31,14 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 ("command", failed.Command),
                 ("exitCode", failed.ExitCode),
                 ("standardError", failed.StandardError)),
+            FileChangedOnDiskException changed => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "file-changed-on-disk", "File changed on disk", changed.Message),
+                ("currentHash", changed.CurrentHash)),
+            UnrepresentableCharactersException unrepresentable => WithExtensions(
+                Problem(StatusCodes.Status422UnprocessableEntity, "unrepresentable-characters", "Characters not representable", unrepresentable.Message),
+                ("encoding", unrepresentable.Encoding),
+                ("characters", unrepresentable.Characters)),
+            ReadOnlyFileException => Problem(StatusCodes.Status422UnprocessableEntity, "file-read-only", "File is read-only", exception.Message),
             GitTimeoutException => Problem(StatusCodes.Status504GatewayTimeout, "git-timeout", "git did not finish in time", exception.Message),
             GitUnavailableException => Problem(StatusCodes.Status503ServiceUnavailable, "git-unavailable", "git is not available", exception.Message),
             GitObjectTooLargeException => Problem(StatusCodes.Status413PayloadTooLarge, "object-too-large", "Object too large", exception.Message),
@@ -65,7 +74,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
         Detail = detail,
     };
 
-    private static ProblemDetails WithExtensions(ProblemDetails problem, params (string Key, object Value)[] extensions)
+    private static ProblemDetails WithExtensions(ProblemDetails problem, params (string Key, object? Value)[] extensions)
     {
         foreach (var (key, value) in extensions)
         {

@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <RootNamespace>Burl.Core</RootNamespace>
-    <!-- Source-generated P/Invoke (LibraryImport) for the Windows process snapshot. -->
+    <!-- Source-generated P/Invoke (LibraryImport) for the Windows process snapshot and the Linux file type check. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 

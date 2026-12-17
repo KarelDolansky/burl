@@ -34,6 +34,7 @@ public sealed record LfsPointer(string Oid, long Size);
 /// <param name="ImageBase64">Image bytes when <see cref="Kind"/> is <see cref="ContentKind.Image"/>.</param>
 /// <param name="MediaType">Media type of an image.</param>
 /// <param name="Lfs">The LFS pointer when the content came from (or is missing in) the LFS store.</param>
+/// <param name="ContentHash">For working-tree text: hash of the bytes on disk, the base of a save.</param>
 public sealed record FileContent(
     ContentKind Kind,
     long Size,
@@ -43,7 +44,8 @@ public sealed record FileContent(
     EncodingSource? EncodingSource = null,
     string? ImageBase64 = null,
     string? MediaType = null,
-    LfsPointer? Lfs = null);
+    LfsPointer? Lfs = null,
+    string? ContentHash = null);
 
 public enum EncodingSource
 {

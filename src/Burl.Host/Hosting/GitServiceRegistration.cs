@@ -1,6 +1,8 @@
 using Burl.Core.Content;
+using Burl.Core.Diff;
 using Burl.Core.Git;
 using Burl.Core.Repositories;
+using Burl.Core.Storage;
 using Burl.Core.Trust;
 using Burl.Core.Watching;
 using Microsoft.Extensions.Options;
@@ -9,7 +11,7 @@ namespace Burl.Host.Hosting;
 
 internal static class GitServiceRegistration
 {
-    /// <summary>The git layer: runner, object cache, trust, repository registry, watchers and content reading.</summary>
+    /// <summary>The git layer: runner, object cache, trust, repository registry, watchers, content reading and buffer diffs.</summary>
     public static IServiceCollection AddGit(this IServiceCollection services)
     {
         services.AddOptions<GitOptions>()
@@ -37,6 +39,8 @@ internal static class GitServiceRegistration
         services.AddSingleton<RepositoryRegistry>();
         services.AddSingleton<RepositoryWatchers>();
         services.AddSingleton<FileContentReader>();
+        services.AddSingleton<SessionTempDirectory>();
+        services.AddSingleton<BufferDiffService>();
         services.AddSingleton<IValidateOptions<ContentOptions>, ContentOptionsValidator>();
         return services;
     }

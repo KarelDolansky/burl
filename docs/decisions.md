@@ -195,6 +195,32 @@ build machine.
   plus the configured fallback) under the web names that `/file` accepts and reports. Hunks still come from git,
   which compares bytes, so a different encoding changes the text shown, not the lines that changed.
 
+## Editing in the diff viewer
+
+- **Saving** (`PUT …/file?path=`) is the only write Burl v1 makes. The request carries the text, the encoding (web
+  name), whether to write a byte order mark, and the SHA-256 of the bytes the edit started from (`contentHash` of
+  the working-tree read). A different hash on disk, or a deleted file, answers 409 `file-changed-on-disk` with the
+  current hash; nothing is written.
+- **Bytes.** Line breaks of the text are rewritten to the file's dominant style on disk (LF on ties and for files
+  without line breaks; NEL, LS, PS and form feeds are content). Characters the encoding cannot hold answer 422
+  `unrepresentable-characters` with the list, instead of a replacement character.
+- **Atomic replace.** A temporary file next to the target, flushed to disk, then `File.Replace` (`ReplaceFile` on
+  Windows keeps attributes and the ACL; `rename(2)` on Unix, after copying the permission bits, so an executable
+  script stays executable). Hard links to the file are not kept, as with any editor that saves atomically.
+  Read-only files answer 422 `file-read-only`.
+- **Allowed targets.** A path inside the working tree (the same validation as reads: no `.git`, no directory link
+  leading outside) that is a regular file. Symbolic links, directories, FIFOs, sockets and devices are refused.
+  .NET reports FIFOs and devices as normal files on Linux, so the type comes from `statx(2)`, whose structure layout
+  is the same on every Linux architecture; reads refuse such files too, because opening a FIFO blocks.
+- **Hunks while typing** (`POST …/diff/hunks-for-buffer`): the old side (as shown, with the chosen encoding) and the
+  buffer are written as UTF-8 with LF line breaks to a scratch directory and compared with
+  `git diff --no-index -U0` with the user's diff algorithm and whitespace mode. The texts are compared, not the
+  bytes, because the buffer's line breaks are rewritten on save; a line-ending-only difference between the old side
+  and the file on disk shows again once the file is saved.
+- **Scratch files** live in a per-process directory under the system temp directory (mode 0700 on Unix), deleted
+  after each comparison and, with the directory, when Burl exits. A crash leaves the directory to the system's temp
+  cleanup; Burl does not delete directories of other running instances.
+
 ## Live updates
 
 - **One watcher per repository with subscribers.** `RepositoryWatchers` starts a `RepositoryWatcher` with the first
