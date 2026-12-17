@@ -725,6 +725,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/{repoId}/file-history': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description A page of the commits that changed a file, newest first, following renames. Merge commits are not listed, as with git log --follow. */
+    get: operations['GetFileHistory'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/line-history': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description A page of the commits that changed a range of lines of a file, newest first, as git log -L tracks the range back through edits and renames. */
+    get: operations['GetLineHistory'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos/{repoId}/favourites': {
     parameters: {
       query?: never;
@@ -1081,10 +1115,32 @@ export interface components {
       /** @description For working-tree text: hash of the bytes on disk, the base of a save. */
       contentHash?: null | string;
     };
+    /** @description A page of the commits that changed a file, newest first, across renames. */
+    FileHistoryPage: {
+      /** @description Full id of the commit the history starts from. */
+      commit: string;
+      /** @description The file's path in that commit. */
+      path: string;
+      /** @description The commits of the page. */
+      revisions: components['schemas']['FileRevision'][];
+      /** @description More commits follow. */
+      hasMore: boolean;
+    };
     /** @description Hunks of one file. Binary files have none; git only reports that they differ. */
     FileHunks: {
       hunks: components['schemas']['Hunk'][];
       isBinary: boolean;
+    };
+    /** @description A commit that changed a file, with the file's path in that commit. */
+    FileRevision: {
+      /** @description The commit. */
+      commit: components['schemas']['CommitSummary'];
+      /** @description How the commit changed the file, compared with its parent. */
+      change: components['schemas']['ChangeType'];
+      /** @description The file's path in the commit (the old path for a deletion). */
+      path: string;
+      /** @description The file's path in the parent when the commit renamed or copied it. */
+      previousPath: null | string;
     };
     /** @description A working-tree file edited in the diff viewer, to be saved. */
     FileSaveRequest: {
@@ -1234,6 +1290,27 @@ export interface components {
        * @description Size of the real content in bytes.
        */
       size: number;
+    };
+    /** @description A page of the commits that changed a range of lines, newest first, across renames and moves. */
+    LineHistoryPage: {
+      /** @description Full id of the commit the history starts from. */
+      commit: string;
+      /** @description The file's path in that commit. */
+      path: string;
+      /**
+       * Format: int32
+       * @description First line of the range in that commit, from 1.
+       */
+      startLine: number;
+      /**
+       * Format: int32
+       * @description Last line of the range, after clamping to the end of the file.
+       */
+      endLine: number;
+      /** @description The commits of the page. */
+      commits: components['schemas']['CommitSummary'][];
+      /** @description More commits follow. */
+      hasMore: boolean;
     };
     /** @description Commits of a history page, newest first. */
     LogPage: {
@@ -2647,6 +2724,62 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['BlameChunk'][];
+        };
+      };
+    };
+  };
+  GetFileHistory: {
+    parameters: {
+      query: {
+        rev: string;
+        path: string;
+        skip?: number;
+        take?: number;
+      };
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FileHistoryPage'];
+        };
+      };
+    };
+  };
+  GetLineHistory: {
+    parameters: {
+      query: {
+        rev: string;
+        path: string;
+        start: number;
+        end: number;
+        skip?: number;
+        take?: number;
+      };
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['LineHistoryPage'];
         };
       };
     };

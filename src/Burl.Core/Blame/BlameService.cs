@@ -14,21 +14,8 @@ public static class BlameService
     /// <exception cref="RevisionNotFoundException">The revision does not name a commit.</exception>
     /// <exception cref="PathNotFoundException">The path is not a file at that commit.</exception>
     /// <exception cref="InvalidRepositoryPathException">The path is not allowed.</exception>
-    public static async Task<string> ResolveAsync(RepositoryContext repository, string revision, string path, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(repository);
-        path = RepositoryPath.Validate(path);
-        var commit = await RevisionService.ResolveCommitAsync(repository, revision, cancellationToken)
-            ?? throw new RevisionNotFoundException($"'{revision}' does not name a commit.");
-        var listed = await repository.Runner.RunAsync(repository.Request("ls-tree", "-z", "-l", commit, "--", path), cancellationToken);
-        var entry = TreeParser.Parse(listed.StandardOutput.Span).FirstOrDefault(candidate => candidate.Path == path);
-        if (entry is null || entry.Kind is TreeEntryKind.Directory or TreeEntryKind.Submodule)
-        {
-            throw new PathNotFoundException($"'{path}' is not a file at {commit[..12]}.");
-        }
-
-        return commit;
-    }
+    public static async Task<string> ResolveAsync(RepositoryContext repository, string revision, string path, CancellationToken cancellationToken) =>
+        (await TreeService.ResolveFileAsync(repository, revision, path, cancellationToken)).Commit;
 
     /// <summary>
     /// The chunks of <paramref name="path"/> at <paramref name="commit"/> (a full id from <see cref="ResolveAsync"/>),

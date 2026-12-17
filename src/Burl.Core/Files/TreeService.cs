@@ -37,5 +37,22 @@ public static class TreeService
         return new TreeListing(commit, path, [.. entries.OrderBy(Order).ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ThenBy(e => e.Name, StringComparer.Ordinal)]);
     }
 
+    /// <summary>The commit a revision names and the entry of <paramref name="path"/> there, which must be a file.</summary>
+    /// <exception cref="RevisionNotFoundException">The revision does not name a commit.</exception>
+    /// <exception cref="PathNotFoundException">The path is not a file at that commit.</exception>
+    /// <exception cref="InvalidRepositoryPathException">The path is not allowed.</exception>
+    public static async Task<CommitFile> ResolveFileAsync(RepositoryContext repository, string revision, string path, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        path = RepositoryPath.Validate(path);
+        var commit = await RevisionService.ResolveCommitAsync(repository, revision, cancellationToken)
+            ?? throw new RevisionNotFoundException($"'{revision}' does not name a commit.");
+        var listed = await repository.Runner.RunAsync(repository.Request("ls-tree", "-z", "-l", commit, "--", path), cancellationToken);
+        var entry = TreeParser.Parse(listed.StandardOutput.Span).FirstOrDefault(candidate => candidate.Path == path);
+        return entry is null || entry.Kind is TreeEntryKind.Directory or TreeEntryKind.Submodule
+            ? throw new PathNotFoundException($"'{path}' is not a file at {commit[..12]}.")
+            : new CommitFile(commit, entry);
+    }
+
     private static int Order(TreeEntry entry) => entry.Kind == TreeEntryKind.Directory ? 0 : 1;
 }

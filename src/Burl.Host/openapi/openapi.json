@@ -1518,6 +1518,150 @@
         }
       }
     },
+    "/api/repos/{repoId}/file-history": {
+      "get": {
+        "tags": [
+          "Files"
+        ],
+        "description": "A page of the commits that changed a file, newest first, following renames. Merge commits are not listed, as with git log --follow.",
+        "operationId": "GetFileHistory",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rev",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "skip",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "take",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileHistoryPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/line-history": {
+      "get": {
+        "tags": [
+          "Files"
+        ],
+        "description": "A page of the commits that changed a range of lines of a file, newest first, as git log -L tracks the range back through edits and renames.",
+        "operationId": "GetLineHistory",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rev",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "skip",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "take",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LineHistoryPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/repos/{repoId}/favourites": {
       "get": {
         "tags": [
@@ -2445,6 +2589,37 @@
         },
         "description": "Content of one side of a diff, decoded for display."
       },
+      "FileHistoryPage": {
+        "required": [
+          "commit",
+          "path",
+          "revisions",
+          "hasMore"
+        ],
+        "type": "object",
+        "properties": {
+          "commit": {
+            "type": "string",
+            "description": "Full id of the commit the history starts from."
+          },
+          "path": {
+            "type": "string",
+            "description": "The file's path in that commit."
+          },
+          "revisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FileRevision"
+            },
+            "description": "The commits of the page."
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "More commits follow."
+          }
+        },
+        "description": "A page of the commits that changed a file, newest first, across renames."
+      },
       "FileHunks": {
         "required": [
           "hunks",
@@ -2463,6 +2638,37 @@
           }
         },
         "description": "Hunks of one file. Binary files have none; git only reports that they differ."
+      },
+      "FileRevision": {
+        "required": [
+          "commit",
+          "change",
+          "path",
+          "previousPath"
+        ],
+        "type": "object",
+        "properties": {
+          "commit": {
+            "description": "The commit.",
+            "$ref": "#/components/schemas/CommitSummary"
+          },
+          "change": {
+            "description": "How the commit changed the file, compared with its parent.",
+            "$ref": "#/components/schemas/ChangeType"
+          },
+          "path": {
+            "type": "string",
+            "description": "The file's path in the commit (the old path for a deletion)."
+          },
+          "previousPath": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The file's path in the parent when the commit renamed or copied it."
+          }
+        },
+        "description": "A commit that changed a file, with the file's path in that commit."
       },
       "FileSaveRequest": {
         "required": [
@@ -2813,6 +3019,49 @@
           }
         },
         "description": "A Git LFS pointer (`version https://git-lfs.github.com/spec/v1`)."
+      },
+      "LineHistoryPage": {
+        "required": [
+          "commit",
+          "path",
+          "startLine",
+          "endLine",
+          "commits",
+          "hasMore"
+        ],
+        "type": "object",
+        "properties": {
+          "commit": {
+            "type": "string",
+            "description": "Full id of the commit the history starts from."
+          },
+          "path": {
+            "type": "string",
+            "description": "The file's path in that commit."
+          },
+          "startLine": {
+            "type": "integer",
+            "description": "First line of the range in that commit, from 1.",
+            "format": "int32"
+          },
+          "endLine": {
+            "type": "integer",
+            "description": "Last line of the range, after clamping to the end of the file.",
+            "format": "int32"
+          },
+          "commits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommitSummary"
+            },
+            "description": "The commits of the page."
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "More commits follow."
+          }
+        },
+        "description": "A page of the commits that changed a range of lines, newest first, across renames and moves."
       },
       "LogPage": {
         "required": [

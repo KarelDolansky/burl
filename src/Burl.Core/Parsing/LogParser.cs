@@ -18,7 +18,8 @@ public static class LogParser
     /// <summary><see cref="Format"/> followed by the whole message.</summary>
     public const string MessageFormat = Format + "%x00%B";
 
-    private const int FieldCount = 6;
+    /// <summary>The number of NUL-terminated fields <see cref="Format"/> prints per commit.</summary>
+    internal const int FieldCount = 6;
 
     private const int MessageFieldCount = FieldCount + 1;
 
@@ -121,7 +122,9 @@ public static class LogParser
         }
     }
 
-    private static CommitSummary ToSummary(ReadOnlySpan<string> fields)
+    /// <summary>The commit that the <see cref="FieldCount"/> fields of <see cref="Format"/> describe.</summary>
+    /// <exception cref="GitOutputException">The date is not a strict ISO 8601 date.</exception>
+    internal static CommitSummary ToSummary(ReadOnlySpan<string> fields)
     {
         if (!DateTimeOffset.TryParseExact(fields[4], "yyyy-MM-dd'T'HH:mm:ssK", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
         {

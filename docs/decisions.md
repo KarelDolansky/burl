@@ -357,6 +357,14 @@ build machine.
   ones only its id. All files use `--incremental`, small or large, so there is one code path; the line text comes
   from `GET /file` like any other file version. Paths that git quotes (a double quote, a backslash or a control
   character; `core.quotePath=false` keeps other characters as they are) are unquoted.
+- **File history is `git log --follow`.** `GET /file-history?rev=&path=` lists the commits that changed a file
+  (`--name-status --follow -M`), each with the file's path in that commit and the old path of a rename, so the UI
+  can show the right version of every revision. Like `git log --follow`, it does not list merge commits: listing
+  them needs `--diff-merges=first-parent` (git 2.31), and Burl supports git 2.30.
+- **Line history is `git log -L`.** `GET /line-history?rev=&path=&start=&end=` runs `git log -s -L<start>,<end>:<path>`,
+  which tracks the range back through edits, moves and renames. git 2.30 refuses `-L` together with `--name-status`,
+  so the result is commits only. The line count of the file is read first (`cat-file blob`), so a start past the
+  last line is `400` before git runs; the end is clamped to the last line, as git does.
 - **Measured.** The `tree-expand` target lists ten directories and one subdirectory of each on the synthetic large
   repository (< 100 ms). `blame-5000-lines` builds a separate repository with one 5,000-line file changed by 2,000
   commits and blames it to the last chunk (< 2 s).
