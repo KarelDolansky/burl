@@ -35,6 +35,12 @@ export interface DiffEditorsProps {
   reveal: { index: number } | null;
   /** Called with F7 (`1`) and Shift+F7 (`-1`) while an editor has focus. */
   onNavigate: (direction: 1 | -1) => void;
+  /** The new side can be edited; `newText` then follows the edits and only other changes replace the text. */
+  editable?: boolean;
+  /** Receives the new side's text after each edit. */
+  onChange?: (text: string) => void;
+  /** Hunks that define the collapsed regions, when they differ from `hunks` (an edit in progress). */
+  collapseHunks?: Hunk[];
 }
 
 const gutterWidth = 56;
@@ -94,22 +100,32 @@ export function SideBySideDiff({
   preferences,
   reveal,
   onNavigate,
+  editable = false,
+  onChange,
+  collapseHunks = hunks,
 }: DiffEditorsProps) {
   const scheme = useColorScheme();
   const navigate = useRef(onNavigate);
+  const change = useRef(onChange);
+  const latestNewText = useRef(newText);
   useEffect(() => {
     navigate.current = onNavigate;
+    change.current = onChange;
+    latestNewText.current = newText;
   });
+  // While editing, the model owns the text: typing must not recreate it.
+  const newModelKey = editable ? null : newText;
   const [oldEditor, oldRef] = useDiffEditor(navigate);
   const [newEditor, newRef] = useDiffEditor(navigate);
   const models = useRef<Models | null>(null);
+  const externalText = useRef<(() => void) | null>(null);
   const [ribbons, setRibbons] = useState<Ribbon[]>([]);
   const ranges = useMemo(() => hunks.map(hunkRanges), [hunks]);
   const oldLines = useMemo(() => splitLines(oldText), [oldText]);
   const newLines = useMemo(() => splitLines(newText), [newText]);
   const regions = useMemo(
-    () => unchangedRegions(hunks, oldLines.length, preferences.contextLines),
-    [hunks, oldLines.length, preferences.contextLines],
+    () => unchangedRegions(collapseHunks, oldLines.length, preferences.contextLines),
+    [collapseHunks, oldLines.length, preferences.contextLines],
   );
   const { syntaxHighlighting, highlight, wordWrap, syncScroll, collapseUnchanged } = preferences;
 
@@ -123,6 +139,10 @@ export function SideBySideDiff({
     }
   }, [oldEditor, newEditor, wordWrap]);
 
+  useEffect(() => {
+    newEditor?.updateOptions({ readOnly: !editable });
+  }, [newEditor, editable]);
+
   // Models of the current file. The effects below list the same inputs, so they run again after this one.
   useEffect(() => {
     if (oldEditor === null || newEditor === null) {
@@ -130,7 +150,7 @@ export function SideBySideDiff({
     }
     const created = {
       old: createDiffModel(oldText, oldPath, 'old', syntaxHighlighting),
-      new: createDiffModel(newText, path, 'new', syntaxHighlighting),
+      new: createDiffModel(latestNewText.current, path, 'new', syntaxHighlighting),
     };
     oldEditor.setModel(created.old);
     newEditor.setModel(created.new);
@@ -142,7 +162,41 @@ export function SideBySideDiff({
       forgetModel(created.old);
       forgetModel(created.new);
     };
-  }, [oldEditor, newEditor, oldText, newText, path, oldPath, syntaxHighlighting]);
+  }, [oldEditor, newEditor, oldText, newModelKey, path, oldPath, syntaxHighlighting]);
+
+  // Edits go out through onChange; a text that did not come from the editor (reload from disk) replaces the model's.
+  useEffect(() => {
+    const model = models.current?.new;
+    if (!editable || model === undefined) {
+      return;
+    }
+    // The text the model was created from or last sent; Monaco may have normalised its line breaks.
+    let emitted = latestNewText.current;
+    let applying = false;
+    const subscription = model.onDidChangeContent(() => {
+      if (!applying) {
+        emitted = model.getValue();
+        change.current?.(emitted);
+      }
+    });
+    const replaceIfForeign = () => {
+      if (latestNewText.current !== emitted) {
+        applying = true;
+        model.setValue(latestNewText.current);
+        applying = false;
+        emitted = latestNewText.current;
+      }
+    };
+    externalText.current = replaceIfForeign;
+    return () => {
+      externalText.current = null;
+      subscription.dispose();
+    };
+  }, [editable, oldEditor, newEditor, oldText, newModelKey, path, oldPath, syntaxHighlighting]);
+
+  useEffect(() => {
+    externalText.current?.();
+  }, [newText]);
 
   useEffect(() => {
     if (oldEditor === null || newEditor === null || models.current === null) {
@@ -190,7 +244,17 @@ export function SideBySideDiff({
       ],
       collapseUnchanged,
     );
-  }, [oldEditor, newEditor, oldText, newText, path, oldPath, syntaxHighlighting, regions, collapseUnchanged]);
+  }, [
+    oldEditor,
+    newEditor,
+    oldText,
+    newModelKey,
+    path,
+    oldPath,
+    syntaxHighlighting,
+    regions,
+    collapseUnchanged,
+  ]);
 
   // Scroll synchronisation and ribbon redraws.
   useEffect(() => {
@@ -259,7 +323,11 @@ export function SideBySideDiff({
 
   return (
     <div className="flex min-h-0 flex-1" data-testid="side-by-side-diff">
-      <div ref={oldRef} className="min-w-0 flex-1" data-testid="diff-old" />
+      <div
+        ref={oldRef}
+        className={`min-w-0 flex-1 ${editable ? 'burl-readonly' : ''}`}
+        data-testid="diff-old"
+      />
       <svg
         width={gutterWidth}
         className="h-full shrink-0 border-x border-border bg-panel"
@@ -276,7 +344,12 @@ export function SideBySideDiff({
           />
         ))}
       </svg>
-      <div ref={newRef} className="min-w-0 flex-1" data-testid="diff-new" />
+      <div
+        ref={newRef}
+        className="min-w-0 flex-1"
+        data-testid="diff-new"
+        data-editable={editable ? 'true' : undefined}
+      />
     </div>
   );
 }

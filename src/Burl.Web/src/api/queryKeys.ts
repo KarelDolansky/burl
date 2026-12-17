@@ -17,6 +17,15 @@ export const queryKeys = {
     oldPath: string | null,
     whitespace: string,
   ) => ['repo', repoId, 'hunks', from, to, path, oldPath, whitespace] as const,
+  bufferHunks: (
+    repoId: string,
+    from: string,
+    path: string,
+    oldPath: string | null,
+    whitespace: string,
+    encoding: string | null,
+    version: number,
+  ) => ['repo', repoId, 'buffer-hunks', from, path, oldPath, whitespace, encoding, version] as const,
   untracked: (repoId: string, dir: string) => ['repo', repoId, 'untracked', dir] as const,
   changedFiles: (repoId: string, from: string, to: string, paths: readonly string[]) =>
     ['repo', repoId, 'changed-files', from, to, paths] as const,

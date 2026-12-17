@@ -5,6 +5,7 @@ import { queryKeys } from '../api/queryKeys';
 import { fetchChangedFiles, fetchStatus, fetchUntracked } from '../api/repositories';
 import { usePreferences } from '../app/usePreferences';
 import type { Direction } from '../diff/navigation';
+import { useDirtyPaths } from '../edit/useEditBuffers';
 import { ContextMenu } from '../ui/ContextMenu';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { SplitPane } from '../ui/SplitPane';
@@ -87,6 +88,7 @@ export function ChangesView() {
   const [menu, setMenu] = useState<{ item: ChangeItem; x: number; y: number } | null>(null);
   const [comparing, setComparing] = useState<ChangeItem | null>(null);
   const list = useRef<ChangeListHandle>(null);
+  const dirtyPaths = useDirtyPaths(repoId);
   /** The query string after which the list takes the focus once it is loaded. */
   const focusListAt = useRef<string | null>(null);
   const navigate = useNavigate();
@@ -221,6 +223,7 @@ export function ChangesView() {
               rows={rows}
               selectedKey={selected?.key ?? null}
               expanded={expanded}
+              dirtyPaths={dirtyPaths}
               ref={list}
               onToggleDirectory={toggleTreeDirectory}
               onContextMenu={(item, position) => {

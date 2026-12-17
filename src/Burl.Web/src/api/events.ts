@@ -14,6 +14,7 @@ const workingTreeKinds = new Set<unknown>([
   'untracked',
   'file',
   'hunks',
+  'buffer-hunks',
   'changed-files',
 ]);
 

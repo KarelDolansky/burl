@@ -18,6 +18,18 @@ export interface DiffSideContent {
   content: FileContent;
 }
 
+/** An edit of the working-tree side (plan 4.9 Editing). */
+export interface DiffEditing {
+  /** The buffer's text, shown on the new side. */
+  text: string;
+  dirty: boolean;
+  saving: boolean;
+  onChange: (text: string) => void;
+  onSave: () => void;
+  /** Hunks of the file on disk, which keep the collapsed regions steady while typing. */
+  collapseHunks: Hunk[];
+}
+
 export interface DiffViewProps {
   /** Changes when another file is shown; navigation state resets. */
   fileKey: string;
@@ -37,6 +49,8 @@ export interface DiffViewProps {
   onPickEncoding: (encoding: string | null) => void;
   /** Opens the file at a new-side line; absent when the file is not in the working tree. */
   onOpenInEditor?: ((line: number) => void) | undefined;
+  /** Present when the new side is the working-tree file and can be edited. */
+  editing?: DiffEditing | undefined;
 }
 
 const hintText: Record<Direction, string> = {
@@ -69,6 +83,7 @@ export function DiffView({
   pickedEncoding,
   onPickEncoding,
   onOpenInEditor,
+  editing,
 }: DiffViewProps) {
   const { preferences, update } = usePreferences();
   const [state, setState] = useState<{ index: number | null; hint: Direction | null }>(() => ({
@@ -82,6 +97,7 @@ export function DiffView({
   const [shownFileKey, setShownFileKey] = useState(fileKey);
   const navigateRef = useRef<(direction: Direction) => void>(() => undefined);
   const openInEditorRef = useRef<(() => void) | undefined>(undefined);
+  const saveRef = useRef<(() => void) | undefined>(undefined);
 
   if (fileKey !== shownFileKey) {
     setShownFileKey(fileKey);
@@ -110,6 +126,7 @@ export function DiffView({
   useEffect(() => {
     navigateRef.current = navigate;
     openInEditorRef.current = openInEditor;
+    saveRef.current = editing?.onSave;
   });
 
   useEffect(() => {
@@ -124,9 +141,20 @@ export function DiffView({
     };
   }, [state.hint]);
 
-  // F7 outside the editors (the editors handle it themselves while focused); F4 everywhere.
+  // F7 outside the editors (the editors handle it themselves while focused); F4 and Ctrl+S everywhere.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === 's' &&
+        saveRef.current !== undefined
+      ) {
+        event.preventDefault();
+        saveRef.current();
+        return;
+      }
       if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) {
         return;
       }
@@ -156,7 +184,7 @@ export function DiffView({
     path: current?.path ?? old?.path ?? title,
     oldPath: old?.path ?? current?.path ?? title,
     oldText: old?.content.text ?? '',
-    newText: current?.content.text ?? '',
+    newText: editing?.text ?? current?.content.text ?? '',
     hunks,
     preferences,
     reveal,
@@ -173,6 +201,16 @@ export function DiffView({
         onPreferences={update}
         onNavigate={navigate}
         onOpenInEditor={openInEditor}
+        editing={
+          editing === undefined
+            ? undefined
+            : {
+                dirty: editing.dirty,
+                saving: editing.saving,
+                inUnifiedLayout: preferences.diffLayout === 'Unified',
+                onSave: editing.onSave,
+              }
+        }
         encoding={
           <EncodingPicker
             old={old?.content ?? null}
@@ -203,7 +241,13 @@ export function DiffView({
           {preferences.diffLayout === 'Unified' ? (
             <UnifiedDiff {...editorProps} />
           ) : (
-            <SideBySideDiff {...editorProps} />
+            <SideBySideDiff
+              {...editorProps}
+              editable={editing !== undefined}
+              {...(editing === undefined
+                ? {}
+                : { onChange: editing.onChange, collapseHunks: editing.collapseHunks })}
+            />
           )}
         </Suspense>
       )}

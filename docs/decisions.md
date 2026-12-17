@@ -220,6 +220,15 @@ build machine.
 - **Scratch files** live in a per-process directory under the system temp directory (mode 0700 on Unix), deleted
   after each comparison and, with the directory, when Burl exits. A crash leaves the directory to the system's temp
   cleanup; Burl does not delete directories of other running instances.
+- **Edit buffers** live in one store in the web app, per repository and path, and outlast switching files,
+  views and repository tabs, so switching asks nothing. Closing a repository tab with unsaved files asks to save
+  all, discard or cancel. A clean buffer follows the file on disk; an edited one keeps the user's text and shows a
+  banner when the file changes (reload from disk) or disappears (discard). The hash the edit started from goes with
+  the save, so a change on disk between the banner and the save is still refused.
+- **Where editing applies**: the working-tree side of a text file (unstaged and untracked changes, comparisons
+  with a revision), side by side. The unified
+  layout shows the edited text read-only. Collapsed regions come from the hunks of the file on disk, so typing does
+  not fold or unfold the text around the cursor; the colours and ribbons follow the buffer.
 
 ## Live updates
 

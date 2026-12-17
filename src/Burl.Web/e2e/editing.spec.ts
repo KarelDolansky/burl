@@ -1,0 +1,94 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { expect, test } from './burl';
+
+test('edits the working-tree side, follows the edit with hunks and saves it with Ctrl+S', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const page = await openBurl([fixtureRepository]);
+  const list = page.getByRole('listbox', { name: 'Changed files' });
+  await list
+    .getByRole('option', { name: /app\.ts/ })
+    .last()
+    .click();
+  const editor = page.getByTestId('diff-new');
+  await expect(editor).toHaveAttribute('data-editable', 'true');
+  await expect(page.getByTestId('diff-old')).toHaveClass(/burl-readonly/);
+  await expect(page.getByText('Editable', { exact: true })).toBeVisible();
+  await expect(page.getByRole('img', { name: '1 change' })).toBeVisible();
+
+  await editor.locator('.view-lines').click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.type('// edited in Burl\n');
+
+  await expect(page.getByRole('img', { name: '2 changes' })).toBeVisible();
+  await expect(page.getByLabel('Unsaved changes').first()).toBeVisible();
+  await expect(list.getByRole('option', { selected: true })).toContainText('●');
+  const file = path.join(fixtureRepository, 'src', 'app.ts');
+  expect(await readFile(file, 'utf8')).not.toContain('edited in Burl');
+
+  await page.keyboard.press('Control+s');
+
+  await expect(page.getByLabel('Unsaved changes')).toHaveCount(0);
+  await expect.poll(() => readFile(file, 'utf8')).toMatch(/^\/\/ edited in Burl\nimport/);
+  await expect(page.getByRole('img', { name: '2 changes' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
+});
+
+test('keeps unsaved edits when the file changes on disk and reloads on request', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const page = await openBurl([fixtureRepository]);
+  await page
+    .getByRole('listbox', { name: 'Changed files' })
+    .getByRole('option', { name: /README\.md/ })
+    .click();
+  const editor = page.getByTestId('diff-new');
+  await editor.locator('.view-lines').click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('Mine.');
+  await expect(page.getByLabel('Unsaved changes').first()).toBeVisible();
+
+  const { writeFile } = await import('node:fs/promises');
+  await writeFile(path.join(fixtureRepository, 'README.md'), '# Changed elsewhere\n');
+
+  const notice = page.getByRole('alert').filter({ hasText: 'changed on disk' });
+  await expect(notice).toBeVisible();
+  await expect(editor).toContainText('Mine.');
+
+  await notice.getByRole('button', { name: 'Reload from disk' }).click();
+  await expect(editor).toContainText('# Changed elsewhere');
+  await expect(editor).not.toContainText('Mine.');
+  await expect(page.getByLabel('Unsaved changes')).toHaveCount(0);
+});
+
+test('asks before closing a repository with unsaved changes', async ({ openBurl, fixtureRepository }) => {
+  const page = await openBurl([fixtureRepository]);
+  await page
+    .getByRole('listbox', { name: 'Changed files' })
+    .getByRole('option', { name: /README\.md/ })
+    .click();
+  await page.getByTestId('diff-new').locator('.view-lines').click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.type('x');
+  await expect(
+    page.getByRole('navigation', { name: 'Repositories' }).getByLabel('Unsaved changes'),
+  ).toBeVisible();
+
+  await page.getByRole('button', { name: 'Close fixture' }).click();
+  const dialog = page.getByRole('alertdialog', { name: 'Close fixture: save your changes?' });
+  await expect(dialog).toContainText('README.md');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('listbox', { name: 'Changed files' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Close fixture' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Save' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Open a repository' })).toBeVisible();
+  await expect
+    .poll(() => readFile(path.join(fixtureRepository, 'README.md'), 'utf8'))
+    .toMatch(/^x# Retry queue/);
+});
