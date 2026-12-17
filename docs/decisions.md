@@ -229,6 +229,9 @@ build machine.
   with a revision), side by side. The unified
   layout shows the edited text read-only. Collapsed regions come from the hunks of the file on disk, so typing does
   not fold or unfold the text around the cursor; the colours and ribbons follow the buffer.
+- **Revert arrows** appear on the ribbons only while the hunks describe the current text (not while a newer edit
+  waits for its hunks), so an arrow never replaces lines that have moved. Reverting replaces whole lines, line
+  breaks included as git counts them, and is one editor edit that `Ctrl+Z` undoes.
 
 ## Live updates
 

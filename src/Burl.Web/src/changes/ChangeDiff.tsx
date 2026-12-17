@@ -172,6 +172,9 @@ export function ChangeDiff({
   const editorFailure = editor.failure?.path === item.path ? editor.failure.error : null;
   const diskHunks = spec.hunks === 'added' ? addedHunks(current.data) : (hunks.data?.hunks ?? []);
   const shownHunks = bufferActive ? (bufferHunks.data?.hunks ?? diskHunks) : diskHunks;
+  const hunksCurrent = bufferActive
+    ? settledVersion === editing.version && bufferHunks.data !== undefined && !bufferHunks.isPlaceholderData
+    : spec.hunks === 'added' || hunks.data !== undefined;
   const deletedOnDisk =
     isDirty(buffer) && item.group !== 'staged' && (spec.new === null || current.data?.kind === 'Missing');
 
@@ -238,6 +241,7 @@ export function ChangeDiff({
                   void save();
                 },
                 collapseHunks: diskHunks,
+                hunksCurrent,
               }
         }
         onOpenInEditor={

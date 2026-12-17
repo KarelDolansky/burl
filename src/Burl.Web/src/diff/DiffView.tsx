@@ -28,6 +28,8 @@ export interface DiffEditing {
   onSave: () => void;
   /** Hunks of the file on disk, which keep the collapsed regions steady while typing. */
   collapseHunks: Hunk[];
+  /** The shown hunks describe the current text, so they can be reverted one by one. */
+  hunksCurrent: boolean;
 }
 
 export interface DiffViewProps {
@@ -246,7 +248,11 @@ export function DiffView({
               editable={editing !== undefined}
               {...(editing === undefined
                 ? {}
-                : { onChange: editing.onChange, collapseHunks: editing.collapseHunks })}
+                : {
+                    onChange: editing.onChange,
+                    collapseHunks: editing.collapseHunks,
+                    revertable: editing.hunksCurrent,
+                  })}
             />
           )}
         </Suspense>

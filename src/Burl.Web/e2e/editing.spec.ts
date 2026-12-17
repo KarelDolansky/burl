@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test } from './burl';
@@ -91,4 +92,37 @@ test('asks before closing a repository with unsaved changes', async ({ openBurl,
   await expect
     .poll(() => readFile(path.join(fixtureRepository, 'README.md'), 'utf8'))
     .toMatch(/^x# Retry queue/);
+});
+
+test('reverts a change with its arrow and undoes the revert with Ctrl+Z', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const page = await openBurl([fixtureRepository]);
+  await page
+    .getByRole('listbox', { name: 'Changed files' })
+    .getByRole('option', { name: /app\.ts/ })
+    .last()
+    .click();
+  const editor = page.getByTestId('diff-new');
+  await expect(editor).toContainText('export const draft = true;');
+
+  await page.getByRole('button', { name: 'Revert change 1' }).click();
+
+  await expect(editor).not.toContainText('export const draft = true;');
+  await expect(page.getByRole('img', { name: '0 changes' })).toBeVisible();
+  await expect(page.getByLabel('Unsaved changes').first()).toBeVisible();
+
+  await page.keyboard.press('Control+z');
+
+  await expect(editor).toContainText('export const draft = true;');
+  await expect(page.getByRole('img', { name: '1 change' })).toBeVisible();
+  await expect(page.getByLabel('Unsaved changes')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Revert change 1' }).click();
+  await page.keyboard.press('Control+s');
+
+  await expect(page.getByLabel('Unsaved changes')).toHaveCount(0);
+  const staged = execFileSync('git', ['show', ':src/app.ts'], { cwd: fixtureRepository });
+  await expect.poll(() => readFile(path.join(fixtureRepository, 'src', 'app.ts'))).toEqual(staged);
 });
