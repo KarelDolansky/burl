@@ -389,6 +389,37 @@
         }
       }
     },
+    "/api/settings/keyboard-shortcuts": {
+      "put": {
+        "tags": [
+          "Settings"
+        ],
+        "description": "Replaces the changes to the default keyboard shortcuts; 400 when an id or a combination is invalid.",
+        "operationId": "SetKeyboardShortcuts",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeyboardShortcuts"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyboardShortcuts"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/settings/recent": {
       "delete": {
         "tags": [
@@ -2422,6 +2453,25 @@
         ],
         "description": "Which parts of a changed line pair the diff viewer highlights."
       },
+      "KeyboardShortcuts": {
+        "required": [
+          "overrides"
+        ],
+        "type": "object",
+        "properties": {
+          "overrides": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "Only the commands whose combinations differ from their defaults."
+          }
+        },
+        "description": "The user's changes to the default keyboard shortcuts: command id → its key combinations, an empty list for a\ncommand without one. The UI owns the commands and their defaults; commands it does not know are kept."
+      },
       "LaunchRequest": {
         "required": [
           "path",
@@ -2887,7 +2937,8 @@
         "required": [
           "preferences",
           "recentRepositories",
-          "editor"
+          "editor",
+          "keyboardShortcuts"
         ],
         "type": "object",
         "properties": {
@@ -2905,6 +2956,10 @@
           "editor": {
             "description": "External editor settings.",
             "$ref": "#/components/schemas/EditorSettings"
+          },
+          "keyboardShortcuts": {
+            "description": "Changes to the default keyboard shortcuts.",
+            "$ref": "#/components/schemas/KeyboardShortcuts"
           }
         },
         "description": "The user's settings."

@@ -289,6 +289,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/settings/keyboard-shortcuts': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** @description Replaces the changes to the default keyboard shortcuts; 400 when an id or a combination is invalid. */
+    put: operations['SetKeyboardShortcuts'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/settings/recent': {
     parameters: {
       query?: never;
@@ -1078,6 +1095,16 @@ export interface components {
      * @enum {unknown}
      */
     IntralineHighlight: 'Words' | 'Characters' | 'Lines' | 'None';
+    /**
+     * @description The user's changes to the default keyboard shortcuts: command id → its key combinations, an empty list for a
+     *     command without one. The UI owns the commands and their defaults; commands it does not know are kept.
+     */
+    KeyboardShortcuts: {
+      /** @description Only the commands whose combinations differ from their defaults. */
+      overrides: {
+        [key: string]: string[];
+      };
+    };
     /** @description A repository the UI should open because Burl was started for it. */
     LaunchRequest: {
       /** @description Absolute directory or file inside the repository. */
@@ -1255,6 +1282,8 @@ export interface components {
       recentRepositories: components['schemas']['RecentRepository'][];
       /** @description External editor settings. */
       editor: components['schemas']['EditorSettings'];
+      /** @description Changes to the default keyboard shortcuts. */
+      keyboardShortcuts: components['schemas']['KeyboardShortcuts'];
     };
     /**
      * @description The result of verifying a commit signature (`%G?`).
@@ -1806,6 +1835,30 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['EditorSettings'];
+        };
+      };
+    };
+  };
+  SetKeyboardShortcuts: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['KeyboardShortcuts'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['KeyboardShortcuts'];
         };
       };
     };

@@ -102,6 +102,50 @@ public sealed class SettingsEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Keyboard_shortcut_overrides_are_saved_and_survive_a_restart()
+    {
+        (await GetSettingsAsync(_client)).KeyboardShortcuts.Overrides.ShouldBeEmpty();
+        var shortcuts = new KeyboardShortcuts(new Dictionary<string, IReadOnlyList<string>>
+        {
+            ["tab.next"] = ["Ctrl+Tab", "Ctrl+Alt+Right"],
+            ["tab.close"] = [],
+            ["view.history"] = ["Ctrl+Shift+F12", "Alt+,"],
+        });
+
+        using var put = await _client.PutAsJsonAsync("/api/settings/keyboard-shortcuts", shortcuts, Json, Ct);
+
+        put.StatusCode.ShouldBe(HttpStatusCode.OK);
+        await using var restarted = await TestBurlHost.StartAsync(Configuration);
+        using var client = restarted.CreateAuthenticatedClient();
+        var overrides = (await GetSettingsAsync(client)).KeyboardShortcuts.Overrides;
+        overrides.Keys.ShouldBe(["tab.next", "tab.close", "view.history"], ignoreOrder: true);
+        overrides["tab.next"].ShouldBe(["Ctrl+Tab", "Ctrl+Alt+Right"]);
+        overrides["tab.close"].ShouldBeEmpty();
+        overrides["view.history"].ShouldBe(["Ctrl+Shift+F12", "Alt+,"]);
+    }
+
+    [Theory]
+    [InlineData("""{ "overrides": { "Tab.Next": ["Ctrl+Tab"] } }""")]
+    [InlineData("""{ "overrides": { "next": ["Ctrl+Tab"] } }""")]
+    [InlineData("""{ "overrides": { "tab.next": ["Tab+Ctrl"] } }""")]
+    [InlineData("""{ "overrides": { "tab.next": ["Ctrl+tab"] } }""")]
+    [InlineData("""{ "overrides": { "tab.next": ["Ctrl+Shift"] } }""")]
+    [InlineData("""{ "overrides": { "tab.next": ["Ctrl+Tab", "Ctrl+Tab"] } }""")]
+    [InlineData("""{ "overrides": { "tab.next": ["F1", "F2", "F3", "F4", "F5"] } }""")]
+    [InlineData("""{ "overrides": { "tab.next": [null] } }""")]
+    [InlineData("""{ "overrides": { "tab.next": null } }""")]
+    [InlineData("""{ "overrides": null }""")]
+    public async Task Invalid_keyboard_shortcuts_are_rejected(string body)
+    {
+        using var content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+
+        using var put = await _client.PutAsync("/api/settings/keyboard-shortcuts", content, Ct);
+
+        put.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await GetSettingsAsync(_client)).KeyboardShortcuts.Overrides.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Opening_a_repository_puts_it_first_in_the_recent_list()
     {
         using var first = TestRepository.Create();
