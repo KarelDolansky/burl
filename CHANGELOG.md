@@ -2,6 +2,12 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [0.1.1] - 2026-12-17
+
+### Documentation
+
+- The AppImage needs fuse3, not the FUSE 2 library
+
 ## [0.1.0] - 2026-12-17
 
 ### Features
