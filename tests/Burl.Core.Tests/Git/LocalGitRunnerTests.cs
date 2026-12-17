@@ -219,6 +219,35 @@ public sealed class LocalGitRunnerTests : IDisposable
         total.ShouldBe(content.Length);
     }
 
+    [Fact]
+    public async Task RunStreamingAsync_ReaderThatCancelsAndReturnsEndsAsCancelled()
+    {
+        _repository.WriteFile("large.bin", new byte[4 * 1024 * 1024]);
+        _repository.Commit("Large");
+        var request = new GitRequest(_repository.Path, "cat-file", "blob", "HEAD:large.bin") { Timeout = TimeSpan.FromMinutes(1) };
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
+
+        // The reader has what it needs: it stops git, reads until the killed git's output ends and returns normally,
+        // so the runner finds git already exited (with the exit code of a killed process).
+        await Should.ThrowAsync<OperationCanceledException>(() => Runners.Create().RunStreamingAsync(
+            request,
+            async (stdout, ct) =>
+            {
+                await stdout.ReadExactlyAsync(new byte[16], ct);
+                await cancellation.CancelAsync();
+                await stdout.CopyToAsync(Stream.Null, Token);
+                while (GitProcesses.RunningIn(_repository.Path).Count > 0)
+                {
+                    await Task.Delay(10, Token);
+                }
+
+                await Task.Delay(200, Token);
+            },
+            cancellation.Token));
+
+        GitProcesses.RunningIn(_repository.Path).ShouldBeEmpty();
+    }
+
     public static TheoryData<bool> ReaderFailsSynchronously => [true, false];
 
     [Theory]
