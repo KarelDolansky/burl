@@ -6,8 +6,9 @@ export const queryKeys = {
   repository: (repoId: string) => ['repo', repoId] as const,
   summary: (repoId: string) => ['repo', repoId, 'summary'] as const,
   status: (repoId: string) => ['repo', repoId, 'status'] as const,
-  file: (repoId: string, rev: string, path: string, full: boolean) =>
-    ['repo', repoId, 'file', rev, path, full] as const,
+  encodings: ['encodings'] as const,
+  file: (repoId: string, rev: string, path: string, full: boolean, encoding: string | null) =>
+    ['repo', repoId, 'file', rev, path, full, encoding] as const,
   hunks: (
     repoId: string,
     from: string,

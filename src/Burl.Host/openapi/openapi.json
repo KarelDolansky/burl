@@ -91,6 +91,30 @@
         }
       }
     },
+    "/api/encodings": {
+      "get": {
+        "tags": [
+          "Content"
+        ],
+        "description": "The encodings a file can be decoded with; the file endpoint accepts their names.",
+        "operationId": "GetEncodings",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EncodingChoice"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/app/info": {
       "get": {
         "tags": [
@@ -1108,6 +1132,29 @@
         ],
         "description": "Where the editor came from, in resolution order."
       },
+      "EncodingChoice": {
+        "required": [
+          "name",
+          "displayName",
+          "isFallback"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Web name, as string? FileContent.Encoding reports it and the file endpoint accepts it."
+          },
+          "displayName": {
+            "type": "string",
+            "description": "Human-readable name."
+          },
+          "isFallback": {
+            "type": "boolean",
+            "description": "Used for text that is neither marked nor valid UTF-8."
+          }
+        },
+        "description": "An encoding the user can pick for a file."
+      },
       "EncodingSource": {
         "enum": [
           "ByteOrderMark",
@@ -1916,6 +1963,9 @@
     },
     {
       "name": "Editor"
+    },
+    {
+      "name": "Content"
     },
     {
       "name": "App"

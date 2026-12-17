@@ -11,10 +11,14 @@ import { ErrorMessage } from '../ui/ErrorMessage';
 import type { ChangeItem } from './changeGroups';
 import { diffSpec, type DiffSideSpec } from './diffSides';
 
-function useSide(repoId: string, side: DiffSideSpec | null, full: boolean) {
+function useSide(repoId: string, side: DiffSideSpec | null, full: boolean, encoding: string | null) {
   return useQuery({
-    queryKey: queryKeys.file(repoId, side?.rev ?? '', side?.path ?? '', full),
-    queryFn: () => fetchFile(repoId, side?.rev ?? '', side?.path ?? '', { full }),
+    queryKey: queryKeys.file(repoId, side?.rev ?? '', side?.path ?? '', full, encoding),
+    queryFn: () =>
+      fetchFile(repoId, side?.rev ?? '', side?.path ?? '', {
+        full,
+        ...(encoding === null ? {} : { encoding }),
+      }),
     enabled: side !== null,
   });
 }
@@ -42,10 +46,12 @@ export function ChangeDiff({
   const editor = useOpenInEditor(repoId);
   const [fullKey, setFullKey] = useState<string | null>(null);
   const full = fullKey === item.key;
+  const [picked, setPicked] = useState<{ key: string; encoding: string } | null>(null);
+  const encoding = picked?.key === item.key ? picked.encoding : null;
   const spec = diffSpec(item, hasCommits);
   const whitespace = preferences?.whitespace ?? 'None';
-  const old = useSide(repoId, spec.old, full);
-  const current = useSide(repoId, spec.new, full);
+  const old = useSide(repoId, spec.old, full, encoding);
+  const current = useSide(repoId, spec.new, full, encoding);
   const hunks = useQuery({
     queryKey: queryKeys.hunks(repoId, spec.from, spec.to, item.path, spec.old?.path ?? null, whitespace),
     queryFn: () => fetchHunks(repoId, spec.from, spec.to, item.path, spec.old?.path ?? null, whitespace),
@@ -100,6 +106,10 @@ export function ChangeDiff({
         onNavigateFile={onNavigateFile}
         onLoadFull={() => {
           setFullKey(item.key);
+        }}
+        pickedEncoding={encoding}
+        onPickEncoding={(name) => {
+          setPicked(name === null ? null : { key: item.key, encoding: name });
         }}
         onOpenInEditor={
           inWorkingTree

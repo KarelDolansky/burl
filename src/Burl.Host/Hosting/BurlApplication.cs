@@ -129,6 +129,7 @@ internal static partial class BurlApplication
         app.MapRepositoryEndpoints();
         app.MapEventsEndpoints();
         app.MapEditorEndpoints();
+        app.MapEncodingEndpoints();
         app.MapOpenApi();
         if (app.Environment.IsDevelopment())
         {

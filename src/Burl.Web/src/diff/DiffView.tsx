@@ -3,6 +3,7 @@ import type { FileContent, Hunk } from '../api/repositories';
 import { usePreferences } from '../app/usePreferences';
 import { ContentNotice, ImageCompare } from './ContentNotice';
 import { DiffToolbar } from './DiffToolbar';
+import { EncodingPicker } from './EncodingPicker';
 import { editorLine, navigationStep, type Direction } from './navigation';
 import './diff.css';
 
@@ -30,6 +31,10 @@ export interface DiffViewProps {
   /** Show the next or previous file; returns false when there is none. */
   onNavigateFile: (direction: Direction) => boolean;
   onLoadFull: () => void;
+  /** The encoding the user picked for this file, or null when it is detected. */
+  pickedEncoding: string | null;
+  /** Decodes both sides with an encoding, or detects it again for null. */
+  onPickEncoding: (encoding: string | null) => void;
   /** Opens the file at a new-side line; absent when the file is not in the working tree. */
   onOpenInEditor?: ((line: number) => void) | undefined;
 }
@@ -61,6 +66,8 @@ export function DiffView({
   entry,
   onNavigateFile,
   onLoadFull,
+  pickedEncoding,
+  onPickEncoding,
   onOpenInEditor,
 }: DiffViewProps) {
   const { preferences, update } = usePreferences();
@@ -166,6 +173,14 @@ export function DiffView({
         onPreferences={update}
         onNavigate={navigate}
         onOpenInEditor={openInEditor}
+        encoding={
+          <EncodingPicker
+            old={old?.content ?? null}
+            current={current?.content ?? null}
+            picked={pickedEncoding}
+            onPick={onPickEncoding}
+          />
+        }
       />
       {state.hint !== null && (
         <div role="status" className="border-b border-border bg-select px-pad py-0.5 text-small">
