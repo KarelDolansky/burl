@@ -84,6 +84,10 @@ build machine.
   error), empty `gpg.program` (signature status then shows as unverifiable). Diff drivers need nothing: every diff,
   show, log and blame runs with `--no-ext-diff --no-textconv`.
 - **Trust** is stored per absolute path in a JSON file (atomic replace), compared case-insensitively on Windows.
+- **Prompt.** A restricted repository shows the trust prompt above its views, listing each setting with its value
+  and origin file. "Keep restricted" collapses it into a banner for the rest of the window session ("Review…" opens
+  it again); the repository is asked about again in the next session, because only trust is stored. Trusting
+  refetches all data of the repository. Revoking trust belongs to the settings view (`DELETE /api/repos/{id}/trust`).
 - **The security test** builds a repository whose config points `core.fsmonitor`, a clean filter, textconv, a diff
   command and `gpg.program` at a marker script; untrusted reads never run it, and a trusted control proves each of
   them would run.
