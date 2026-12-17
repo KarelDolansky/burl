@@ -82,7 +82,7 @@ expect() {
   done
 }
 
-expect 'burl ' contains diff completion README.md src
+expect 'burl ' contains diff log show completion README.md src
 expect 'burl -' contains --browser --port --version --help
 expect 'burl diff ' contains HEAD main feature/login v1.0.0 origin/main README.md
 expect 'burl diff -' contains --staged --cached --browser --port
@@ -92,6 +92,18 @@ expect 'burl diff main ' excludes feature/login
 expect 'burl diff main -- ' contains README.md src
 expect 'burl diff main -- ' excludes feature/login --staged
 expect 'burl diff --staged -- s' contains src
+expect 'burl log ' contains HEAD main feature/login v1.0.0 origin/main README.md src
+expect 'burl log -' contains --browser --port
+expect 'burl log -' excludes --staged --version
+expect 'burl log main ' contains feature/login README.md
+expect 'burl log main..f' contains feature/login
+expect 'burl log main...v' contains v1.0.0
+expect 'burl log ^f' contains feature/login
+expect 'burl log main -- ' contains README.md src
+expect 'burl log main -- ' excludes feature/login
+expect 'burl show ' contains HEAD main feature/login v1.0.0 origin/main
+expect 'burl show ' excludes README.md
+expect 'burl show main ' excludes feature/login
 expect 'burl completion ' contains zsh bash powershell
 expect 'burl --port ' excludes diff README.md
 expect 'burl --port 5180 ' contains diff README.md

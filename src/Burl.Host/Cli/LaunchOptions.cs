@@ -7,4 +7,14 @@ namespace Burl.Host.Cli;
 /// <param name="Path">Absolute path given on the command line; <c>null</c> when none was given.</param>
 /// <param name="PrintStartUrl">Browser mode without opening a browser: print the start URL (automated UI tests).</param>
 /// <param name="Diff"><c>burl diff</c>: the Changes view of the repository in the current directory.</param>
-public sealed record LaunchOptions(bool Browser, int? Port, bool SmokeTest, string? Path = null, bool PrintStartUrl = false, DiffCommand? Diff = null);
+/// <param name="Log"><c>burl log</c>: the History view of the repository in the current directory.</param>
+/// <param name="Show"><c>burl show</c>: one commit in the History view of the repository in the current directory.</param>
+public sealed record LaunchOptions(
+    bool Browser,
+    int? Port,
+    bool SmokeTest,
+    string? Path = null,
+    bool PrintStartUrl = false,
+    DiffCommand? Diff = null,
+    LogCommand? Log = null,
+    ShowCommand? Show = null);

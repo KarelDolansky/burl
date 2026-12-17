@@ -55,7 +55,7 @@ try {
         }
     }
 
-    Test-Completion 'burl ' contains diff, completion, README.md, src
+    Test-Completion 'burl ' contains diff, log, show, completion, README.md, src
     Test-Completion 'burl -' contains --browser, --port, --version, --help
     Test-Completion 'burl diff ' contains HEAD, main, feature/login, v1.0.0, origin/main, README.md
     Test-Completion 'burl diff f' contains feature/login
@@ -67,6 +67,18 @@ try {
     Test-Completion 'burl diff main -- ' contains README.md, src
     Test-Completion 'burl diff main -- ' excludes feature/login, --staged
     Test-Completion 'burl diff --staged -- s' contains src
+    Test-Completion 'burl log ' contains HEAD, main, feature/login, v1.0.0, origin/main, README.md, src
+    Test-Completion 'burl log -' contains --browser, --port
+    Test-Completion 'burl log -' excludes --staged, --version
+    Test-Completion 'burl log main ' contains feature/login, README.md
+    Test-Completion 'burl log main..f' contains main..feature/login
+    Test-Completion 'burl log main...v' contains main...v1.0.0
+    Test-Completion 'burl log ^f' contains ^feature/login
+    Test-Completion 'burl log main -- ' contains README.md, src
+    Test-Completion 'burl log main -- ' excludes feature/login
+    Test-Completion 'burl show ' contains HEAD, main, feature/login, v1.0.0, origin/main
+    Test-Completion 'burl show ' excludes README.md
+    Test-Completion 'burl show main ' excludes feature/login
     Test-Completion 'burl completion ' contains zsh, bash, powershell
     Test-Completion 'burl --port 5180 ' contains diff, README.md
     Test-Completion 'burl.exe diff ' contains main

@@ -7,6 +7,7 @@ import { queryKeys } from '../api/queryKeys';
 import { openRepository } from '../api/repositories';
 import { restorePreviousTabsAtStartup } from '../api/appState';
 import { targetSearch } from '../changes/scope';
+import { historyTargetSearch } from '../history/historyUrl';
 import { useApplyRestoredTabs } from '../tabs/useApplyRestoredTabs';
 import { useTabSession } from '../tabs/useTabSession';
 
@@ -14,7 +15,8 @@ import { useTabSession } from '../tabs/useTabSession';
  * Opens the repositories Burl was started for: once per page load, and again whenever a later launch was forwarded
  * to this instance (`launch-requested`, or `ready` after a lost connection). Shows the last opened one. An implicit
  * request (the current directory of a launch without a path) that is not a repository is dropped silently.
- * A `burl diff` target becomes the query string of the Changes view. At the start of the window, a launch that
+ * A `burl diff` target becomes the query string of the Changes view, a `burl log` or `burl show` target that of
+ * the History view. At the start of the window, a launch that
  * opened no repository restores the tabs of the last session instead.
  */
 export function useLaunchRequests(): Error | null {
@@ -32,7 +34,11 @@ export function useLaunchRequests(): Error | null {
         let lastRoute: string | null = null;
         for (const request of await takeLaunchRequests()) {
           try {
-            lastRoute = `${(await openRepository(request.path)).id}/changes${targetSearch(request.target)}`;
+            const { id } = await openRepository(request.path);
+            lastRoute =
+              request.history === null || request.history === undefined
+                ? `${id}/changes${targetSearch(request.target)}`
+                : `${id}/history${historyTargetSearch(request.history)}`;
           } catch (failure) {
             const notARepository = failure instanceof ApiError && failure.kind === 'not-a-repository';
             if (request.isExplicit || !notARepository) {

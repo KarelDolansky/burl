@@ -143,24 +143,68 @@ public static class BurlCommandLine
             diffArguments,
         };
 
+        LaunchOptions Subcommand(ParseResult parseResult) => new(
+            Browser: parseResult.GetValue(browser) || parseResult.GetValue(printStartUrl),
+            Port: parseResult.GetValue(port),
+            SmokeTest: false,
+            PrintStartUrl: parseResult.GetValue(printStartUrl));
+
         diff.SetAction(parseResult =>
         {
             var (before, after) = SplitAtDoubleDash(parseResult, diffArguments);
-            if (before.FirstOrDefault(argument => argument.Length > 1 && argument.StartsWith('-')) is { } unsupported)
+            return RefuseGitOption(parseResult, "diff", before)
+                ?? launch(Subcommand(parseResult) with { Diff = new DiffCommand(parseResult.GetValue(staged), before, after) });
+        });
+
+        var logArguments = new Argument<string[]>("revision-range-and-paths")
+        {
+            Description = "Revisions, ^exclusions and a..b / a...b ranges (default: HEAD), then paths; '--' separates them as in git",
+            Arity = ArgumentArity.ZeroOrMore,
+        };
+
+        var log = new Command("log", "Show the History view of the repository in the current directory")
+        {
+            logArguments,
+        };
+
+        log.SetAction(parseResult =>
+        {
+            var (before, after) = SplitAtDoubleDash(parseResult, logArguments);
+            return RefuseGitOption(parseResult, "log", before)
+                ?? launch(Subcommand(parseResult) with { Log = new LogCommand(before, after) });
+        });
+
+        var showArguments = new Argument<string[]>("revision")
+        {
+            Description = "The commit to show (default: HEAD)",
+            Arity = ArgumentArity.ZeroOrMore,
+        };
+
+        var show = new Command("show", "Show a commit in the History view of the repository in the current directory")
+        {
+            showArguments,
+        };
+
+        show.SetAction(parseResult =>
+        {
+            var (before, after) = SplitAtDoubleDash(parseResult, showArguments);
+            if (RefuseGitOption(parseResult, "show", before) is { } refused)
             {
-                parseResult.InvocationConfiguration.Error.WriteLine($"burl: burl diff does not support the git option '{unsupported}'.");
+                return refused;
+            }
+
+            if (before.Length > 1 || after.Length > 0)
+            {
+                parseResult.InvocationConfiguration.Error.WriteLine("burl: burl show takes at most one revision and no paths.");
                 return 1;
             }
 
-            return launch(new LaunchOptions(
-                Browser: parseResult.GetValue(browser) || parseResult.GetValue(printStartUrl),
-                Port: parseResult.GetValue(port),
-                SmokeTest: false,
-                PrintStartUrl: parseResult.GetValue(printStartUrl),
-                Diff: new DiffCommand(parseResult.GetValue(staged), before, after)));
+            return launch(Subcommand(parseResult) with { Show = new ShowCommand(before.FirstOrDefault()) });
         });
 
         root.Subcommands.Add(diff);
+        root.Subcommands.Add(log);
+        root.Subcommands.Add(show);
         root.Subcommands.Add(CreateCompletionCommand());
         return root;
     }
@@ -185,6 +229,18 @@ public static class BurlCommandLine
         });
 
         return completion;
+    }
+
+    /// <summary>Prints an error and returns 1 when an argument before <c>--</c> is a git option Burl does not support.</summary>
+    private static int? RefuseGitOption(ParseResult parseResult, string command, IEnumerable<string> before)
+    {
+        if (before.FirstOrDefault(argument => argument.Length > 1 && argument.StartsWith('-')) is not { } unsupported)
+        {
+            return null;
+        }
+
+        parseResult.InvocationConfiguration.Error.WriteLine($"burl: burl {command} does not support the git option '{unsupported}'.");
+        return 1;
     }
 
     /// <summary>Arguments before and after <c>--</c>; the parser keeps them in order but drops the separator.</summary>

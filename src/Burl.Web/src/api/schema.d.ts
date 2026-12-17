@@ -1064,6 +1064,15 @@ export interface components {
       /** @description Line segments: those from the row above in lane order, then those to the parents. */
       lines: components['schemas']['GraphLine'][];
     };
+    /** @description Where `burl log` or `burl show` points the History view; validated by git in the launching process. */
+    HistoryTarget: {
+      /** @description Where the history starts, as typed: revisions, `^rev` exclusions and ranges. */
+      revisions: string[];
+      /** @description Repository-relative files or directories the history is limited to; empty for all. */
+      paths: string[];
+      /** @description Full id of the commit whose detail is shown; `null` for none. */
+      commit: null | string;
+    };
     /**
      * @description One hunk of a zero-context diff, in git's numbering: lines start at 1, and a side with count 0 is an empty range
      *     placed after line `Start` (0 means before the first line).
@@ -1115,6 +1124,7 @@ export interface components {
        */
       isExplicit: boolean;
       target?: null | components['schemas']['LaunchTarget'];
+      history?: null | components['schemas']['HistoryTarget'];
     };
     /** @description Where `burl diff` points the Changes view; validated by git in the launching process. */
     LaunchTarget: {

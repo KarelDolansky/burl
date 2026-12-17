@@ -19,6 +19,17 @@ _burl_add_revisions() {
   done < <(_burl_revisions)
 }
 
+_burl_add_revision_expressions() {
+  local prefix='' revision
+  case $1 in
+    ^*) prefix='^' ;;
+    *..*) prefix=${1%..*}.. ;;
+  esac
+  while IFS= read -r revision; do
+    [[ $prefix$revision == "$1"* ]] && COMPREPLY+=("$prefix$revision")
+  done < <(_burl_revisions)
+}
+
 _burl_add_files() {
   local file
   compopt -o filenames
@@ -73,7 +84,7 @@ _burl() {
       if [[ $cur == -* ]]; then
         _burl_add_words "$common_options --version" "$cur"
       else
-        _burl_add_words 'diff completion' "$cur"
+        _burl_add_words 'diff log show completion' "$cur"
         _burl_add_files "$cur"
       fi
       ;;
@@ -87,6 +98,23 @@ _burl() {
         _burl_add_files "$cur"
       else
         _burl_add_files "$cur"
+      fi
+      ;;
+    log)
+      if (( separator )); then
+        _burl_add_files "$cur"
+      elif [[ $cur == -* ]]; then
+        _burl_add_words "$common_options" "$cur"
+      else
+        _burl_add_revision_expressions "$cur"
+        _burl_add_files "$cur"
+      fi
+      ;;
+    show)
+      if [[ $cur == -* ]]; then
+        _burl_add_words "$common_options" "$cur"
+      elif (( positional == 0 && ! separator )); then
+        _burl_add_revisions "$cur"
       fi
       ;;
     completion)

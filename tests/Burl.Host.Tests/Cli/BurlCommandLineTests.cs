@@ -177,6 +177,76 @@ public sealed class BurlCommandLineTests
         error.ToString().ShouldContain("--stat");
     }
 
+    [Fact]
+    public void Log_separates_revisions_from_paths_at_the_double_dash()
+    {
+        Invoke("log", "main..topic", "^v1.0", "--", "src", "-L").ShouldBe(0);
+
+        _launched!.Log.ShouldNotBeNull();
+        _launched.Log.Arguments.ShouldBe(["main..topic", "^v1.0"]);
+        _launched.Log.Paths.ShouldBe(["src", "-L"]);
+        _launched.Diff.ShouldBeNull();
+    }
+
+    [Fact]
+    public void Log_without_arguments_leaves_the_default_to_the_launch()
+    {
+        Invoke("log", "--browser").ShouldBe(0);
+
+        _launched!.Browser.ShouldBeTrue();
+        _launched.Log.ShouldNotBeNull();
+        _launched.Log.Arguments.ShouldBeEmpty();
+        _launched.Log.Paths.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("log", "--oneline")]
+    [InlineData("log", "-L")]
+    [InlineData("show", "--stat")]
+    public void Log_and_show_reject_an_unknown_git_flag_by_name(string command, string flag)
+    {
+        var (code, error) = InvokeWithError(command, flag);
+
+        code.ShouldBe(1);
+        _launched.ShouldBeNull();
+        error.ShouldContain($"burl {command}");
+        error.ShouldContain(flag);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("HEAD~2")]
+    public void Show_takes_one_optional_revision(string? revision)
+    {
+        Invoke(revision is null ? ["show"] : ["show", revision]).ShouldBe(0);
+
+        _launched!.Show.ShouldBe(new ShowCommand(revision));
+    }
+
+    [Theory]
+    [InlineData("show", "main", "topic")]
+    [InlineData("show", "main", "--", "README.md")]
+    public void Show_refuses_more_than_one_revision_and_paths(params string[] args)
+    {
+        var (code, error) = InvokeWithError(args);
+
+        code.ShouldBe(1);
+        _launched.ShouldBeNull();
+        error.ShouldContain("at most one revision");
+    }
+
+    private (int Code, string Error) InvokeWithError(params string[] args)
+    {
+        var error = new StringWriter();
+        var root = BurlCommandLine.Create(options =>
+        {
+            _launched = options;
+            return 0;
+        });
+        var code = root.Parse(args).Invoke(new InvocationConfiguration { Output = TextWriter.Null, Error = error });
+        return (code, error.ToString());
+    }
+
     private sealed class DiffCommandComparer : IEqualityComparer<DiffCommand?>
     {
         public bool Equals(DiffCommand? x, DiffCommand? y) =>

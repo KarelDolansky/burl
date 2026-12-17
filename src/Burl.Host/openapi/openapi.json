@@ -2392,6 +2392,38 @@
         },
         "description": "The graph of one history row: the commit's lane and the lines that cross the row."
       },
+      "HistoryTarget": {
+        "required": [
+          "revisions",
+          "paths",
+          "commit"
+        ],
+        "type": "object",
+        "properties": {
+          "revisions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Where the history starts, as typed: revisions, `^rev` exclusions and ranges."
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Repository-relative files or directories the history is limited to; empty for all."
+          },
+          "commit": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Full id of the commit whose detail is shown; `null` for none."
+          }
+        },
+        "description": "Where `burl log` or `burl show` points the History view; validated by git in the launching process."
+      },
       "Hunk": {
         "required": [
           "oldStart",
@@ -2493,8 +2525,19 @@
                 "type": "null"
               },
               {
-                "description": "What to show; `null` for the Changes view as it is.",
+                "description": "What the Changes view shows; `null` for the Changes view as it is.",
                 "$ref": "#/components/schemas/LaunchTarget"
+              }
+            ]
+          },
+          "history": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "Open the History view with this target instead of the Changes view.",
+                "$ref": "#/components/schemas/HistoryTarget"
               }
             ]
           }
