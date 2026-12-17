@@ -1,0 +1,201 @@
+using Burl.Host.Features.App;
+using Burl.Host.Features.Settings;
+using Burl.Host.Features.Updates;
+using Burl.Host.Hosting;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using NSubstitute;
+
+namespace Burl.Host.Tests.Features.Updates;
+
+public sealed class UpdateServiceTests : IAsyncDisposable
+{
+    private static readonly TimeSpan Interval = TimeSpan.FromHours(6);
+
+    private readonly string _configDirectory = Directory.CreateTempSubdirectory("burl-update-tests-").FullName;
+    private readonly FakeTimeProvider _time = new();
+    private readonly AppNotifications _notifications = new();
+    private readonly AppNotifications.Subscription _events;
+    private readonly IHostApplicationLifetime _lifetime = Substitute.For<IHostApplicationLifetime>();
+    private readonly SettingsStore _settings;
+    private FakeAppUpdater _updater = new();
+    private UpdateService? _service;
+
+    public UpdateServiceTests()
+    {
+        _events = _notifications.Subscribe();
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [AppPaths.StateDirectoryKey] = _configDirectory,
+                [AppPaths.ConfigDirectoryKey] = _configDirectory,
+            })
+            .Build();
+        _settings = new SettingsStore(AppPaths.FromConfiguration(configuration));
+    }
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private UpdateService Service => _service ??= new UpdateService(
+        _updater,
+        _settings,
+        _notifications,
+        _lifetime,
+        Microsoft.Extensions.Options.Options.Create(new UpdateOptions { CheckInterval = Interval }),
+        _time,
+        NullLogger<UpdateService>.Instance);
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_service is not null)
+        {
+            await _service.StopAsync(CancellationToken.None);
+            _service.Dispose();
+        }
+
+        _events.Dispose();
+        _settings.Dispose();
+        Directory.Delete(_configDirectory, recursive: true);
+    }
+
+    [Fact]
+    public async Task A_development_build_never_checks()
+    {
+        _updater = new FakeAppUpdater(isInstalled: false) { Available = "2.0.0" };
+
+        await Service.StartAsync(Ct);
+        var status = await Service.CheckAsync(Ct);
+
+        status.ShouldBe(new UpdateStatus(Supported: false, CurrentVersion: null, AvailableVersion: null, UpdatePhase.Idle, DownloadProgress: null, Error: null));
+        _updater.Checks.ShouldBe(0);
+        Service.StartRestartToUpdate().ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Startup_check_finds_a_newer_release_and_announces_it()
+    {
+        _updater.Available = "1.1.0";
+
+        await Service.StartAsync(Ct);
+        await WaitForAsync(() => Service.Status.AvailableVersion is not null);
+
+        Service.Status.ShouldBe(new UpdateStatus(Supported: true, CurrentVersion: "1.0.0", AvailableVersion: "1.1.0", UpdatePhase.Idle, DownloadProgress: null, Error: null));
+        _events.Names.TryRead(out var name).ShouldBeTrue();
+        name.ShouldBe(AppNotifications.UpdateChanged);
+    }
+
+    [Fact]
+    public async Task Checks_again_after_each_interval()
+    {
+        await Service.StartAsync(Ct);
+        await WaitForAsync(() => _updater.Checks == 1);
+
+        _updater.Available = "1.1.0";
+        _time.Advance(Interval);
+
+        await WaitForAsync(() => Service.Status.AvailableVersion == "1.1.0");
+        _updater.Checks.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Turned_off_checks_skip_the_schedule_but_not_a_manual_check()
+    {
+        var settings = await _settings.GetAsync(Ct);
+        await _settings.SetPreferencesAsync(settings.Preferences with { CheckForUpdates = false }, Ct);
+        _updater.Available = "1.1.0";
+
+        await Service.StartAsync(Ct);
+        _time.Advance(Interval);
+        _updater.Checks.ShouldBe(0);
+
+        (await Service.CheckAsync(Ct)).AvailableVersion.ShouldBe("1.1.0");
+        _updater.Checks.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_failed_check_reports_the_error_and_the_next_one_clears_it()
+    {
+        _updater = new FakeAppUpdater(isInstalled: true) { CheckFailure = new HttpRequestException("offline") };
+        var settings = await _settings.GetAsync(Ct);
+        await _settings.SetPreferencesAsync(settings.Preferences with { CheckForUpdates = false }, Ct);
+
+        var failed = await Service.CheckAsync(Ct);
+        _updater.CheckFailure = null;
+        var passed = await Service.CheckAsync(Ct);
+
+        failed.Error.ShouldBe("Checking for updates failed: offline");
+        failed.Phase.ShouldBe(UpdatePhase.Idle);
+        passed.Error.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_cancelled_check_returns_to_idle()
+    {
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        _updater.CheckFailure = new OperationCanceledException(cancelled.Token);
+
+        await Should.ThrowAsync<OperationCanceledException>(() => Service.CheckAsync(cancelled.Token));
+
+        Service.Status.Phase.ShouldBe(UpdatePhase.Idle);
+    }
+
+    [Fact]
+    public async Task Restart_without_an_available_update_is_refused()
+    {
+        await Service.CheckAsync(Ct);
+
+        Service.StartRestartToUpdate().ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Restart_downloads_then_applies_after_exit_and_stops_the_application()
+    {
+        _updater.Available = "1.1.0";
+        await Service.CheckAsync(Ct);
+
+        Service.StartRestartToUpdate().ShouldBeTrue();
+        await _updater.DownloadStarted.Task.WaitAsync(Ct);
+        _updater.Progress!(40);
+
+        Service.Status.Phase.ShouldBe(UpdatePhase.Downloading);
+        Service.Status.DownloadProgress.ShouldBe(40);
+        Service.StartRestartToUpdate().ShouldBeFalse();
+        (await Service.CheckAsync(Ct)).Phase.ShouldBe(UpdatePhase.Downloading);
+
+        _updater.Download.SetResult();
+        await WaitForAsync(() => Service.Status.Phase == UpdatePhase.Restarting);
+        _updater.Applied.ShouldBe(1);
+        _lifetime.Received(1).StopApplication();
+    }
+
+    [Fact]
+    public async Task A_failed_download_reports_the_error_and_allows_a_retry()
+    {
+        _updater.Available = "1.1.0";
+        _updater.DownloadFailure = new IOException("disk full");
+        await Service.CheckAsync(Ct);
+
+        Service.StartRestartToUpdate().ShouldBeTrue();
+        await _updater.DownloadStarted.Task.WaitAsync(Ct);
+        _updater.Download.SetResult();
+        await WaitForAsync(() => Service.Status.Error is not null);
+
+        Service.Status.ShouldBe(new UpdateStatus(Supported: true, CurrentVersion: "1.0.0", AvailableVersion: "1.1.0", UpdatePhase.Idle, DownloadProgress: null, Error: "Updating failed: disk full"));
+        _updater.Applied.ShouldBe(0);
+        _lifetime.DidNotReceive().StopApplication();
+        Service.StartRestartToUpdate().ShouldBeTrue();
+    }
+
+    private static async Task WaitForAsync(Func<bool> condition)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        while (!condition())
+        {
+            await Task.Delay(10, timeout.Token);
+        }
+    }
+}

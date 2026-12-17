@@ -7,6 +7,7 @@ internal sealed class AppNotifications
 {
     public const string LaunchRequested = "launch-requested";
     public const string CloseRequested = "close-requested";
+    public const string UpdateChanged = "update-changed";
 
     private readonly Lock _lock = new();
     private readonly List<Channel<string>> _subscribers = [];

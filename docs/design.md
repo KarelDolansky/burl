@@ -127,6 +127,9 @@ and the surface tokens; the diff editor uses the diff tokens.
   ring) at the left edge of the gutter, the toolbar shows an "Editable" pill and a Save button, and an unsaved
   file has a `--accent` dot before its path, its list row and its repository tab.
 - **Commit graph**: 2 px lines, 8 px nodes with a 2 px `--panel` outline, merge nodes hollow; colours from the lanes.
+- **Notice bar** (full width under the title bar or the toolbar, `--fs-small`, bottom border): a sentence, then
+  small buttons (`--bg`, 1 px `--border`). The update offer uses `--panel-2`; a file changed on disk `--mod-bg`; a
+  deleted file or a failed update `--del-bg`.
 
 ## Icon
 

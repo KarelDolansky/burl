@@ -1,0 +1,180 @@
+using Burl.Host.Features.App;
+using Burl.Host.Features.Settings;
+using Microsoft.Extensions.Options;
+
+namespace Burl.Host.Features.Updates;
+
+/// <summary>What the update banner shows.</summary>
+public enum UpdatePhase
+{
+    Idle,
+    Checking,
+    Downloading,
+
+    /// <summary>The update is downloaded and Burl is closing so that the updater can apply it.</summary>
+    Restarting,
+}
+
+/// <param name="Supported">An installed build; development builds never update.</param>
+/// <param name="CurrentVersion">The running version, when installed.</param>
+/// <param name="AvailableVersion">A newer release found by the last check.</param>
+/// <param name="Phase">What the updater is doing.</param>
+/// <param name="DownloadProgress">Percent downloaded while downloading.</param>
+/// <param name="Error">Why the last check or download failed.</param>
+public sealed record UpdateStatus(
+    bool Supported,
+    string? CurrentVersion,
+    string? AvailableVersion,
+    UpdatePhase Phase,
+    int? DownloadProgress,
+    string? Error);
+
+/// <summary>
+/// Looks for a newer release at startup and every <see cref="UpdateOptions.CheckInterval"/> unless the user turned it
+/// off, and updates only when the user asks (plan 3.1 Updates). Every change is announced as <c>update-changed</c>.
+/// </summary>
+internal sealed partial class UpdateService(
+    IAppUpdater updater,
+    SettingsStore settings,
+    AppNotifications notifications,
+    IHostApplicationLifetime lifetime,
+    IOptions<UpdateOptions> options,
+    TimeProvider timeProvider,
+    ILogger<UpdateService> logger) : BackgroundService
+{
+    private readonly Lock _lock = new();
+    private readonly SemaphoreSlim _work = new(1, 1);
+    private UpdateStatus? _status;
+
+    public UpdateStatus Status
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return CurrentStatus();
+            }
+        }
+    }
+
+    /// <summary>Checks now, unless another check or the update is under way.</summary>
+    public async Task<UpdateStatus> CheckAsync(CancellationToken cancellationToken)
+    {
+        if (!updater.IsInstalled || !await _work.WaitAsync(TimeSpan.Zero, cancellationToken))
+        {
+            return Status;
+        }
+
+        Change(status => status with { Phase = UpdatePhase.Checking, Error = null });
+        try
+        {
+            var available = await updater.CheckAsync(cancellationToken);
+            Change(status => status with { Phase = UpdatePhase.Idle, AvailableVersion = available });
+        }
+        catch (OperationCanceledException)
+        {
+            Change(status => status with { Phase = UpdatePhase.Idle });
+            throw;
+        }
+        catch (Exception ex)
+        {
+            LogCheckFailed(logger, ex);
+            Change(status => status with { Phase = UpdatePhase.Idle, Error = $"Checking for updates failed: {ex.Message}" });
+        }
+        finally
+        {
+            _work.Release();
+        }
+
+        return Status;
+    }
+
+    /// <summary>
+    /// Downloads the available release in the background, then closes Burl so that the updater applies it and starts
+    /// Burl again. <see langword="false"/> when no update is available or work is under way.
+    /// </summary>
+    public bool StartRestartToUpdate()
+    {
+        if (Status.AvailableVersion is null || !_work.Wait(TimeSpan.Zero))
+        {
+            return false;
+        }
+
+        _ = Task.Run(RestartToUpdateAsync, CancellationToken.None);
+        return true;
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!updater.IsInstalled)
+        {
+            return;
+        }
+
+        using var timer = new PeriodicTimer(options.Value.CheckInterval, timeProvider);
+        try
+        {
+            do
+            {
+                if ((await settings.GetAsync(stoppingToken)).Preferences.CheckForUpdates)
+                {
+                    await CheckAsync(stoppingToken);
+                }
+            }
+            while (await timer.WaitForNextTickAsync(stoppingToken));
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // Burl is closing.
+        }
+    }
+
+    private async Task RestartToUpdateAsync()
+    {
+        try
+        {
+            Change(status => status with { Phase = UpdatePhase.Downloading, DownloadProgress = 0, Error = null });
+            await updater.DownloadAsync(
+                percent =>
+                {
+                    if (percent != Status.DownloadProgress)
+                    {
+                        Change(status => status with { DownloadProgress = percent });
+                    }
+                },
+                lifetime.ApplicationStopping);
+            Change(status => status with { Phase = UpdatePhase.Restarting, DownloadProgress = 100 });
+            updater.ApplyAfterExit();
+            lifetime.StopApplication();
+        }
+        catch (OperationCanceledException) when (lifetime.ApplicationStopping.IsCancellationRequested)
+        {
+            // Burl is closing.
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LogUpdateFailed(logger, ex);
+            Change(status => status with { Phase = UpdatePhase.Idle, DownloadProgress = null, Error = $"Updating failed: {ex.Message}" });
+            _work.Release();
+        }
+    }
+
+    private void Change(Func<UpdateStatus, UpdateStatus> change)
+    {
+        lock (_lock)
+        {
+            _status = change(CurrentStatus());
+        }
+
+        notifications.Publish(AppNotifications.UpdateChanged);
+    }
+
+    private UpdateStatus CurrentStatus() =>
+        _status ??= new UpdateStatus(updater.IsInstalled, updater.IsInstalled ? updater.CurrentVersion : null, null, UpdatePhase.Idle, null, null);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Checking for updates failed")]
+    private static partial void LogCheckFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Downloading or applying the update failed")]
+    private static partial void LogUpdateFailed(ILogger logger, Exception exception);
+}

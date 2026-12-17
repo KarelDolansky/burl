@@ -39,8 +39,8 @@ export async function closeWindow(): Promise<void> {
 }
 
 /**
- * Server-sent events of the application: `ready`, then `launch-requested` for each forwarded launch and
- * `close-requested` when the window is closed with unsaved edits.
+ * Server-sent events of the application: `ready`, then `launch-requested` for each forwarded launch,
+ * `close-requested` when the window is closed with unsaved edits and `update-changed` when the update status changed.
  */
 export const appEventsUrl = '/api/app/events';
 

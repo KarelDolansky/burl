@@ -326,6 +326,12 @@ build machine.
   replaced), the icon under `hicolor`, a menu entry that also offers Burl for folders (`MimeType=inode/directory`),
   a Nautilus script "Open in Burl" (Nautilus lists scripts in its Scripts submenu) and a Dolphin service menu. All of
   them point at the AppImage path, which Velopack updates in place.
+- **Updates** come from the GitHub releases of the public repository (`Burl:Updates:RepositoryUrl`, no token). An
+  installed build checks in the background at startup and every `Burl:Updates:CheckInterval` (6 hours) unless the
+  `checkForUpdates` preference is off; a development build never checks. A found release is only offered (banner
+  "Version X is available"): it is downloaded when the user chooses "Restart to update", after the unsaved-changes
+  dialog, and the Velopack updater applies it once Burl has exited and starts Burl again. The status is
+  `GET /api/app/update`, and every change is announced as the `update-changed` app event.
 
 ## End-to-end tests
 

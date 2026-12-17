@@ -252,6 +252,61 @@
         }
       }
     },
+    "/api/app/update": {
+      "get": {
+        "tags": [
+          "App"
+        ],
+        "operationId": "GetUpdateStatus",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app/update/check": {
+      "post": {
+        "tags": [
+          "App"
+        ],
+        "description": "Checks for a newer release now; a development build answers that it does not update.",
+        "operationId": "CheckForUpdates",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app/update/restart": {
+      "post": {
+        "tags": [
+          "App"
+        ],
+        "description": "Downloads the available release, then closes Burl; the updater applies it and starts Burl again.",
+        "operationId": "RestartToUpdate",
+        "responses": {
+          "202": {
+            "description": "Accepted"
+          }
+        }
+      }
+    },
     "/api/settings": {
       "get": {
         "tags": [
@@ -1965,6 +2020,10 @@
           "changeListLayout": {
             "description": "Flat list or directory tree in the Changes view.",
             "$ref": "#/components/schemas/ChangeListLayout"
+          },
+          "checkForUpdates": {
+            "type": "boolean",
+            "description": "Look for a newer release at startup and every few hours (installed builds only)."
           }
         },
         "description": "Choices the user makes in the UI. Properties missing from an older settings file keep their defaults."
@@ -2405,6 +2464,65 @@
           "hasUnsavedChanges": {
             "type": "boolean",
             "description": "Some edit in the UI is not saved."
+          }
+        }
+      },
+      "UpdatePhase": {
+        "enum": [
+          "Idle",
+          "Checking",
+          "Downloading",
+          "Restarting"
+        ],
+        "description": "What the update banner shows."
+      },
+      "UpdateStatus": {
+        "required": [
+          "supported",
+          "currentVersion",
+          "availableVersion",
+          "phase",
+          "downloadProgress",
+          "error"
+        ],
+        "type": "object",
+        "properties": {
+          "supported": {
+            "type": "boolean",
+            "description": "An installed build; development builds never update."
+          },
+          "currentVersion": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The running version, when installed."
+          },
+          "availableVersion": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "A newer release found by the last check."
+          },
+          "phase": {
+            "description": "What the updater is doing.",
+            "$ref": "#/components/schemas/UpdatePhase"
+          },
+          "downloadProgress": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "Percent downloaded while downloading.",
+            "format": "int32"
+          },
+          "error": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Why the last check or download failed."
           }
         }
       },

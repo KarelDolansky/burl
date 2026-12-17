@@ -2,6 +2,7 @@
 export const queryKeys = {
   appInfo: ['app-info'] as const,
   settings: ['settings'] as const,
+  update: ['update'] as const,
   repositories: ['repos'] as const,
   repository: (repoId: string) => ['repo', repoId] as const,
   summary: (repoId: string) => ['repo', repoId, 'summary'] as const,
