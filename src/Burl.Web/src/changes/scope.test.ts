@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isScoped, readScope, targetSearch, withinPaths } from './scope';
+import { compareFileSearch, isScoped, readScope, targetSearch, withinPaths } from './scope';
 
 describe('targetSearch and readScope', () => {
   it('carry a burl diff target through the URL', () => {
@@ -39,5 +39,27 @@ describe('withinPaths', () => {
     expect(withinPaths('src-old/app.ts', ['src'])).toBe(false);
     expect(withinPaths('notes/', ['notes/todo.md'])).toBe(true);
     expect(withinPaths('anything', [])).toBe(true);
+  });
+});
+
+describe('compareFileSearch', () => {
+  const revision = { commit: 'c4653c6aa1b2c3d4e5f60718293a4b5c6d7e8f90', label: 'feature/login' };
+
+  it('scopes the view to the file against the revision and selects it', () => {
+    const search = new URLSearchParams(compareFileSearch(revision, 'src/a b.ts', null));
+
+    expect(readScope(search)).toEqual({
+      staged: false,
+      rev: revision.commit,
+      label: 'feature/login',
+      paths: ['src/a b.ts'],
+    });
+    expect(search.get('change')).toBe('revision:src/a b.ts');
+  });
+
+  it('includes the old path of a rename', () => {
+    const search = new URLSearchParams(compareFileSearch(revision, 'new.ts', 'old.ts'));
+
+    expect(search.getAll('path')).toEqual(['new.ts', 'old.ts']);
   });
 });

@@ -47,6 +47,24 @@ export function targetSearch(target: LaunchTarget | null | undefined): string {
   return text === '' ? '' : `?${text}`;
 }
 
+/**
+ * The query string that compares one file of the working tree with a revision and selects it: the file's path and,
+ * for a rename, its old path, so the rename is detected.
+ */
+export function compareFileSearch(
+  revision: { commit: string; label: string },
+  path: string,
+  originalPath: string | null,
+): string {
+  const search = new URLSearchParams({ rev: revision.commit, label: revision.label });
+  search.append('path', path);
+  if (originalPath !== null) {
+    search.append('path', originalPath);
+  }
+  search.set('change', `revision:${path}`);
+  return `?${search.toString()}`;
+}
+
 /** Whether a repository path lies within one of the limits (a file or a directory, or contains it). */
 export function withinPaths(path: string, limits: readonly string[]): boolean {
   return (

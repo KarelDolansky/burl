@@ -59,3 +59,44 @@ test('groups the changes by directory and keeps the layout after a reload', asyn
   await expect(page.getByRole('button', { name: 'Tree' })).toHaveAttribute('aria-pressed', 'true');
   await expect(list.getByRole('button', { name: /^src \d/, expanded: true })).toHaveCount(2);
 });
+
+test('compares a file with a tag chosen from its context menu', async ({ openBurl, fixtureRepository }) => {
+  const page = await openBurl([fixtureRepository]);
+  const list = page.getByRole('listbox', { name: 'Changed files' });
+  await expect(list.getByText(/^Untracked\s*1$/)).toBeVisible();
+
+  await list.getByRole('option', { name: /^\?/ }).click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: 'Compare with branch or revision…' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
+
+  await list
+    .getByRole('option', { name: /app\.ts/ })
+    .last()
+    .click();
+  await page.keyboard.press('Shift+F10');
+  await page.getByRole('menuitem', { name: 'Compare with branch or revision…' }).press('Enter');
+  const picker = page.getByRole('dialog', { name: 'Compare src/app.ts with branch or revision' });
+  await expect(picker.getByRole('group', { name: 'Branches' })).toContainText('feature/retry-backoff');
+  await expect(picker.getByRole('group', { name: 'Recent commits of this file' })).toContainText(
+    'Back off exponentially',
+  );
+
+  await page.keyboard.type('v0.1');
+  await expect(picker.getByRole('option', { selected: true })).toContainText('v0.1.0');
+  await page.keyboard.press('Enter');
+
+  await expect(picker).toHaveCount(0);
+  await expect(page).toHaveURL(
+    /rev=[0-9a-f]{40}&label=v0\.1\.0&path=src%2Fapp\.ts&change=revision%3Asrc%2Fapp\.ts/,
+  );
+  await expect(page.getByRole('status').filter({ hasText: 'Working tree vs v0.1.0' })).toContainText(
+    'Limited to src/app.ts',
+  );
+  await expect(list.getByText(/^Since v0\.1\.0\s*1$/)).toBeVisible();
+  await expect(list.getByRole('option', { selected: true })).toContainText('app.ts');
+  await expect(list).toBeFocused();
+});

@@ -119,6 +119,13 @@ build machine.
   then files, by name; single-child directory chains joined as `src/app`). The layout is a saved preference;
   collapsed tree directories are per window session. Keyboard navigation and F7 follow the rows shown, so
   collapsed paths are skipped.
+- **Compare a file with a revision.** The change list's context menu (right click, Shift+F10 or the menu key)
+  opens a picker with branches, remote branches, tags and the file's last 50 commits; any other revision
+  expression can be typed and is resolved by `/log?ref=…&take=1`. The choice becomes the Changes view's
+  `?rev=&label=&path=` scope (the old path of a rename is added, so the rename is detected), the same URL
+  `burl diff <rev> -- <path>` opens. Untracked files are in no revision, so the action is disabled for them.
+  `/refs` and `/log` start with what the picker needs; phase 4 extends them with upstream tracking, decorations and
+  filters.
 - **Opening.** The window's native folder dialog (Photino), a typed path, the recent list, or drag and drop. A drop
   carries a path only where the web view exposes `text/uri-list` with `file://` URIs (WebKitGTK from a file
   manager); WebView2 and Chromium do not expose dropped paths to the page, so there the UI explains that the drop

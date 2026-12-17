@@ -1,23 +1,33 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { queryKeys } from '../api/queryKeys';
 import { fetchChangedFiles, fetchStatus, fetchUntracked } from '../api/repositories';
 import { usePreferences } from '../app/usePreferences';
 import type { Direction } from '../diff/navigation';
+import { ContextMenu } from '../ui/ContextMenu';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { SplitPane } from '../ui/SplitPane';
 import { ChangeDiff } from './ChangeDiff';
-import { ChangeList } from './ChangeList';
+import { ChangeList, type ChangeListHandle } from './ChangeList';
 import { expandUntracked, groupChanges, limitToPaths, revisionGroup, type ChangeItem } from './changeGroups';
 import { flatRows, treeRows, visibleItems } from './changeRows';
-import { isScoped, readScope, type ChangesScope } from './scope';
+import { RevisionPicker } from './RevisionPicker';
+import { compareFileSearch, isScoped, readScope, type ChangesScope } from './scope';
 
 function emptyText(scope: ChangesScope): string {
   if (scope.rev !== null) {
     return `No differences. The working tree matches ${scope.label ?? scope.rev}.`;
   }
   return scope.paths.length > 0 ? 'No changes in these paths.' : 'No changes. The working tree matches HEAD.';
+}
+
+/** Whether a file can be compared with a revision: untracked paths are in no revision. */
+function compareAvailability(item: ChangeItem, hasCommits: boolean): { disabled: boolean; title?: string } {
+  if (item.type === 'Untracked') {
+    return { disabled: true, title: 'Untracked files are not in any revision.' };
+  }
+  return hasCommits ? { disabled: false } : { disabled: true, title: 'The repository has no commits yet.' };
 }
 
 function PaneHeader({
@@ -64,7 +74,7 @@ function ScopeBar({ repoId, scope }: { repoId: string; scope: ChangesScope }) {
  * Changes view (section 5): grouped change list on the left, the diff of the selection (`?change=`, kept in the
  * URL) on the right. F7 past the last change of a file continues with the next file of the list. The URL can
  * compare the working tree with a revision (`?rev=`), limit the list to paths (`?path=`) and select the first
- * staged change (`?staged=1`), as `burl diff` asks.
+ * staged change (`?staged=1`), as `burl diff` asks. A file's context menu compares it with a branch or revision.
  */
 export function ChangesView() {
   const { repoId = '' } = useParams();
@@ -74,6 +84,16 @@ export function ChangesView() {
   const { preferences, update } = usePreferences();
   const tree = preferences?.changeListLayout === 'Tree';
   const [entry, setEntry] = useState<{ key: string; at: 'first' | 'last' } | null>(null);
+  const [menu, setMenu] = useState<{ item: ChangeItem; x: number; y: number } | null>(null);
+  const [comparing, setComparing] = useState<ChangeItem | null>(null);
+  const list = useRef<ChangeListHandle>(null);
+  /** The query string after which the list takes the focus once it is loaded. */
+  const focusListAt = useRef<string | null>(null);
+  const navigate = useNavigate();
+  const closeMenu = useCallback(() => {
+    setMenu(null);
+    list.current?.focus();
+  }, []);
   const scope = useMemo(() => readScope(search), [search]);
   const status = useQuery({ queryKey: queryKeys.status(repoId), queryFn: () => fetchStatus(repoId) });
   const changed = useQuery({
@@ -99,6 +119,13 @@ export function ChangesView() {
     [scope, status.data, changed.data, untrackedFiles],
   );
   const listQuery = scope.rev === null ? status : changed;
+
+  useEffect(() => {
+    if (focusListAt.current === `?${search.toString()}` && !listQuery.isFetching) {
+      focusListAt.current = null;
+      list.current?.focus();
+    }
+  });
   const rows = useMemo(
     () => (tree ? treeRows(groups, collapsed) : flatRows(groups)),
     [tree, groups, collapsed],
@@ -194,12 +221,49 @@ export function ChangesView() {
               rows={rows}
               selectedKey={selected?.key ?? null}
               expanded={expanded}
+              ref={list}
               onToggleDirectory={toggleTreeDirectory}
+              onContextMenu={(item, position) => {
+                setMenu({ item, ...position });
+              }}
               onSelect={(item) => {
                 if (item.isDirectory) {
                   toggleDirectory(item);
                 }
                 select(item);
+              }}
+            />
+          )}
+          {menu !== null && (
+            <ContextMenu
+              x={menu.x}
+              y={menu.y}
+              label={menu.item.path}
+              onClose={closeMenu}
+              actions={[
+                {
+                  label: 'Compare with branch or revision…',
+                  ...compareAvailability(menu.item, hasCommits),
+                  onSelect: () => {
+                    setComparing(menu.item);
+                  },
+                },
+              ]}
+            />
+          )}
+          {comparing !== null && (
+            <RevisionPicker
+              repoId={repoId}
+              path={comparing.path}
+              onClose={() => {
+                setComparing(null);
+                list.current?.focus();
+              }}
+              onChoose={(revision) => {
+                setComparing(null);
+                const target = compareFileSearch(revision, comparing.path, comparing.originalPath);
+                focusListAt.current = target;
+                void navigate(`/repo/${repoId}/changes${target}`);
               }}
             />
           )}

@@ -17,4 +17,7 @@ for (const [property, value] of [
 
 HTMLElement.prototype.getBoundingClientRect = () => DOMRect.fromRect(box);
 
+/** jsdom does not scroll; elements are always in view. */
+HTMLElement.prototype.scrollIntoView = () => undefined;
+
 globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;

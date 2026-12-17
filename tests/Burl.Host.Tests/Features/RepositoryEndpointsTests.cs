@@ -257,6 +257,8 @@ public sealed class RepositoryEndpointsTests : IAsyncLifetime
             $"/api/repos/{repository.Id}/diff/hunks?from=index&to=worktree&path=src/a.txt",
             $"/api/repos/{repository.Id}/diff/hunks?from=HEAD&to=index&path=src/a.txt",
             $"/api/repos/{repository.Id}/diff/hunks?from=HEAD&to=worktree&path=src/a.txt",
+            $"/api/repos/{repository.Id}/refs",
+            $"/api/repos/{repository.Id}/log?path=src/a.txt",
         ];
         foreach (var url in urls)
         {

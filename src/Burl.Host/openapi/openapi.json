@@ -813,6 +813,101 @@
           }
         }
       }
+    },
+    "/api/repos/{repoId}/refs": {
+      "get": {
+        "tags": [
+          "History"
+        ],
+        "description": "Local branches, remote-tracking branches and tags that point at commits, each sorted by name.",
+        "operationId": "GetRefs",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GitRef"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/log": {
+      "get": {
+        "tags": [
+          "History"
+        ],
+        "description": "A page of history, newest first in topological order.",
+        "operationId": "GetLog",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ref",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "skip",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "take",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogPage"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -996,6 +1091,48 @@
           }
         },
         "description": "A repository-local config variable that makes git run a program."
+      },
+      "CommitSummary": {
+        "required": [
+          "id",
+          "parents",
+          "authorName",
+          "authorEmail",
+          "authorDate",
+          "subject"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Full commit id."
+          },
+          "parents": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Full ids of the parents; empty for a root commit."
+          },
+          "authorName": {
+            "type": "string",
+            "description": "Author name as recorded."
+          },
+          "authorEmail": {
+            "type": "string",
+            "description": "Author e-mail as recorded."
+          },
+          "authorDate": {
+            "type": "string",
+            "description": "Author date with the author's offset.",
+            "format": "date-time"
+          },
+          "subject": {
+            "type": "string",
+            "description": "First line of the message."
+          }
+        },
+        "description": "One commit of a history list."
       },
       "ConflictKind": {
         "enum": [
@@ -1279,6 +1416,39 @@
         },
         "description": "Hunks of one file. Binary files have none; git only reports that they differ."
       },
+      "GitRef": {
+        "required": [
+          "kind",
+          "name",
+          "fullName",
+          "commit",
+          "isHead"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "description": "Namespace of the ref.",
+            "$ref": "#/components/schemas/RefKind"
+          },
+          "name": {
+            "type": "string",
+            "description": "Name without its namespace: `main`, `origin/main`, `v1.0`."
+          },
+          "fullName": {
+            "type": "string",
+            "description": "Full ref name, for example `refs/heads/main`."
+          },
+          "commit": {
+            "type": "string",
+            "description": "Full id of the commit the ref points at; an annotated tag is peeled."
+          },
+          "isHead": {
+            "type": "boolean",
+            "description": "The branch is checked out."
+          }
+        },
+        "description": "A branch, remote-tracking branch or tag that points at a commit."
+      },
       "Hunk": {
         "required": [
           "oldStart",
@@ -1400,6 +1570,27 @@
           }
         },
         "description": "A Git LFS pointer (`version https://git-lfs.github.com/spec/v1`)."
+      },
+      "LogPage": {
+        "required": [
+          "commits",
+          "hasMore"
+        ],
+        "type": "object",
+        "properties": {
+          "commits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommitSummary"
+            },
+            "description": "The commits of the page."
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "More commits follow the page."
+          }
+        },
+        "description": "Commits of a history page, newest first."
       },
       "OpenInEditorRequest": {
         "required": [
@@ -1529,6 +1720,13 @@
           }
         },
         "description": "A recently opened repository."
+      },
+      "RefKind": {
+        "enum": [
+          "Branch",
+          "RemoteBranch",
+          "Tag"
+        ]
       },
       "RepositoryInfo": {
         "required": [
@@ -1983,6 +2181,9 @@
     },
     {
       "name": "Settings"
+    },
+    {
+      "name": "History"
     }
   ]
 }

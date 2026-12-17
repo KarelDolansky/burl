@@ -402,6 +402,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/{repoId}/refs': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Local branches, remote-tracking branches and tags that point at commits, each sorted by name. */
+    get: operations['GetRefs'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/log': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description A page of history, newest first in topological order. */
+    get: operations['GetLog'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -478,6 +512,24 @@ export interface components {
       value: string;
       /** @description The file that defines it. */
       origin: string;
+    };
+    /** @description One commit of a history list. */
+    CommitSummary: {
+      /** @description Full commit id. */
+      id: string;
+      /** @description Full ids of the parents; empty for a root commit. */
+      parents: string[];
+      /** @description Author name as recorded. */
+      authorName: string;
+      /** @description Author e-mail as recorded. */
+      authorEmail: string;
+      /**
+       * Format: date-time
+       * @description Author date with the author's offset.
+       */
+      authorDate: string;
+      /** @description First line of the message. */
+      subject: string;
     };
     /** @enum {unknown} */
     ConflictKind:
@@ -586,6 +638,19 @@ export interface components {
       hunks: components['schemas']['Hunk'][];
       isBinary: boolean;
     };
+    /** @description A branch, remote-tracking branch or tag that points at a commit. */
+    GitRef: {
+      /** @description Namespace of the ref. */
+      kind: components['schemas']['RefKind'];
+      /** @description Name without its namespace: `main`, `origin/main`, `v1.0`. */
+      name: string;
+      /** @description Full ref name, for example `refs/heads/main`. */
+      fullName: string;
+      /** @description Full id of the commit the ref points at; an annotated tag is peeled. */
+      commit: string;
+      /** @description The branch is checked out. */
+      isHead: boolean;
+    };
     /**
      * @description One hunk of a zero-context diff, in git's numbering: lines start at 1, and a side with count 0 is an empty range
      *     placed after line `Start` (0 means before the first line).
@@ -636,6 +701,13 @@ export interface components {
        * @description Size of the real content in bytes.
        */
       size: number;
+    };
+    /** @description Commits of a history page, newest first. */
+    LogPage: {
+      /** @description The commits of the page. */
+      commits: components['schemas']['CommitSummary'][];
+      /** @description More commits follow the page. */
+      hasMore: boolean;
     };
     OpenInEditorRequest: {
       /** @description Repository-relative path of a working-tree file. */
@@ -689,6 +761,8 @@ export interface components {
       /** @description The directory still exists. */
       exists: boolean;
     };
+    /** @enum {unknown} */
+    RefKind: 'Branch' | 'RemoteBranch' | 'Tag';
     /** @description An open repository. */
     RepositoryInfo: {
       /** @description Id for all other repository endpoints. */
@@ -1396,6 +1470,55 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  GetRefs: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['GitRef'][];
+        };
+      };
+    };
+  };
+  GetLog: {
+    parameters: {
+      query?: {
+        ref?: string;
+        path?: string;
+        skip?: number;
+        take?: number;
+      };
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['LogPage'];
+        };
       };
     };
   };
