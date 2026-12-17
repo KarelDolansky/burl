@@ -70,9 +70,9 @@ internal sealed partial class InstanceServer(
 
     private ForwardResponse Accept(ForwardRequest request)
     {
-        if (request.Version != InstanceProtocol.Version)
+        if (request.Version is < InstanceProtocol.MinVersion or > InstanceProtocol.Version)
         {
-            return new ForwardResponse(false, $"The running instance speaks protocol {InstanceProtocol.Version}, not {request.Version}.");
+            return new ForwardResponse(false, $"The running instance speaks protocol {InstanceProtocol.MinVersion} to {InstanceProtocol.Version}, not {request.Version}; restart Burl.");
         }
 
         if (request.Launch is not { Path: { } path } || !Path.IsPathFullyQualified(path))

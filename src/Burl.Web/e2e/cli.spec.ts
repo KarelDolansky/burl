@@ -58,3 +58,57 @@ test('burl diff with an unknown revision fails in the terminal and leaves the in
   expect(later.stderr).toContain("'no-such-branch' is neither a revision nor a path");
   expect(page.url()).toBe(before);
 });
+
+test('burl log <range> -- <path> opens the history limited to them', async ({
+  openBurl,
+  launchBurlAgain,
+  fixtureRepository,
+}) => {
+  const page = await openBurl([fixtureRepository]);
+  await expect(page.getByRole('listbox', { name: 'Changed files' })).toBeVisible();
+
+  expect(await launchBurlAgain(['log', 'v0.1.0..v1.0.0', '--', 'src'], fixtureRepository)).toEqual({
+    exitCode: 0,
+    stderr: '',
+  });
+
+  await expect(page).toHaveURL(/\/history\?ref=v0\.1\.0\.\.v1\.0\.0&path=src$/);
+  const list = page.getByRole('listbox', { name: 'Commits' });
+  await expect(list.getByRole('option', { name: /Rename util to helpers/ })).toBeVisible();
+  await expect(list.getByRole('option', { name: /Back off exponentially/ })).toBeVisible();
+  await expect(list.getByRole('option', { name: /Describe back-off in the readme/ })).toHaveCount(0);
+  await expect(list.getByRole('option', { name: /Add retry queue/ })).toHaveCount(0);
+});
+
+test('burl show <rev> opens the commit in the history', async ({
+  openBurl,
+  launchBurlAgain,
+  fixtureRepository,
+}) => {
+  const page = await openBurl([fixtureRepository]);
+  await expect(page.getByRole('listbox', { name: 'Changed files' })).toBeVisible();
+
+  expect(await launchBurlAgain(['show', 'v1.0.0'], fixtureRepository)).toEqual({ exitCode: 0, stderr: '' });
+
+  const detail = page.getByRole('region', { name: 'Commit detail' });
+  await expect(detail.getByRole('heading')).toHaveText("Merge branch 'feature/retry-backoff'");
+  const list = page.getByRole('listbox', { name: 'Commits' });
+  await expect(list.getByRole('option').first()).toHaveAttribute('aria-selected', 'true');
+  await expect(list.getByRole('option').first()).toContainText("Merge branch 'feature/retry-backoff'");
+});
+
+test('burl show with a range fails in the terminal and points to burl log', async ({
+  openBurl,
+  launchBurlAgain,
+  fixtureRepository,
+}) => {
+  const page = await openBurl([fixtureRepository]);
+  await expect(page.getByRole('listbox', { name: 'Changed files' })).toBeVisible();
+  const before = page.url();
+
+  const later = await launchBurlAgain(['show', 'v0.1.0..v1.0.0'], fixtureRepository);
+
+  expect(later.exitCode).toBe(1);
+  expect(later.stderr).toContain('use burl log v0.1.0..v1.0.0');
+  expect(page.url()).toBe(before);
+});

@@ -20,7 +20,7 @@ internal static class InstanceClient
         try
         {
             await using var stream = await endpoint.ConnectAsync(deadline.Token);
-            await InstanceProtocol.WriteAsync(stream, new ForwardRequest(InstanceProtocol.Version, launch), deadline.Token);
+            await InstanceProtocol.WriteAsync(stream, new ForwardRequest(InstanceProtocol.VersionOf(launch), launch), deadline.Token);
             var response = await InstanceProtocol.ReadAsync<ForwardResponse>(stream, deadline.Token);
             if (!response.Accepted)
             {

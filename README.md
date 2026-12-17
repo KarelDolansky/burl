@@ -15,8 +15,8 @@ working changes, diffs, history with a graph, branches, blame and file history.
   modes, collapsed unchanged lines, word wrap, syntax highlighting, encoding picker, comparison with any revision.
 - **Editing in the diff:** edit the working-tree side, revert a change with its arrow, save with `Ctrl+S`, merge
   your edit with a newer version on disk; Burl asks before unsaved edits would be lost.
-- **Command line:** `burl .`, `burl diff` with staged, revision and path targets, shell completion, a single
-  running instance.
+- **Command line:** `burl .`, `burl diff` with staged, revision and path targets, `burl log` and `burl show` for
+  the history, shell completion, a single running instance.
 - **External editor:** open the file at the change (`F4`).
 - **Untrusted repositories** open restricted until you trust them.
 
@@ -85,6 +85,10 @@ burl diff                # Changes view of the repository in the current directo
 burl diff --staged       # ... with the first staged change selected (also --cached)
 burl diff <rev>          # the working tree compared with any git revision (HEAD~2, main, @{u}, a tag)
 burl diff [...] -- <path>...  # any of the above, limited to paths relative to the current directory
+burl log                 # History view starting at HEAD
+burl log <rev-range>     # ... starting at revisions, ^exclusions and ranges (main..topic, v1.0...HEAD)
+burl log [...] -- <path>...   # ... limited to paths, also ones deleted since
+burl show [<rev>]        # one commit in the History view (default: HEAD)
 burl --browser           # open in the default browser instead of a window
 burl --port 5180         # listen on a fixed port
 burl completion <shell>  # print the completion script for zsh, bash or powershell
@@ -96,7 +100,8 @@ When Burl is already running, a later `burl …` opens the target in the running
 
 ### Shell completion
 
-Completion covers commands, options, branches, tags and remote branches for revisions, and files for paths.
+Completion covers commands, options, branches, tags and remote branches for revisions (also after `^` and in
+`a..b` / `a...b` ranges), and files for paths.
 It is opt-in; Burl never edits shell configuration files.
 
 - **zsh** (oh-my-zsh, plain zsh or another framework): write the script to a directory on `fpath`, then restart the shell.
@@ -120,6 +125,7 @@ Burl installs no aliases. These short names fit next to the oh-my-zsh `git` plug
 ```sh
 alias gv='burl .'
 alias gvd='burl diff'
+alias gvl='burl log'
 ```
 
 The window talks to a local server that listens only on `127.0.0.1` and requires a random per-session token.

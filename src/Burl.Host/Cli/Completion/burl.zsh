@@ -12,10 +12,17 @@ _burl_revisions() {
     'remote-branches:remote branch:compadd -a burl_remotes'
 }
 
+_burl_revision_expressions() {
+  compset -P '\^' || compset -P '*..'
+  _burl_revisions
+}
+
 _burl_commands() {
   local -a commands
   commands=(
     'diff:show the Changes view of the repository in the current directory'
+    'log:show the History view of the repository in the current directory'
+    'show:show a commit in the History view of the repository in the current directory'
     'completion:print the shell completion script'
   )
   _describe -t commands 'burl command' commands
@@ -37,6 +44,23 @@ _burl_diff() {
 _burl_diff_first() {
   _alternative \
     'revisions:revision:_burl_revisions' \
+    'files:path:_files'
+}
+
+_burl_log() {
+  if (( ${words[(i)--]} < CURRENT )); then
+    _files
+    return
+  fi
+
+  _arguments -S \
+    $burl_common_options \
+    '*: :_burl_log_argument'
+}
+
+_burl_log_argument() {
+  _alternative \
+    'revisions:revision:_burl_revision_expressions' \
     'files:path:_files'
 }
 
@@ -68,6 +92,14 @@ _burl() {
       case $words[1] in
         diff)
           _burl_diff && ret=0
+          ;;
+        log)
+          _burl_log && ret=0
+          ;;
+        show)
+          _arguments -S \
+            $burl_common_options \
+            '1: :_burl_revisions' && ret=0
           ;;
         completion)
           _arguments -S \
