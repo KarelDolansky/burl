@@ -329,9 +329,10 @@ build machine.
   with many different bases is slower than separate calls, so each upstream gets its own call. Older git counts each
   branch with `rev-list --left-right --count`. An upstream that no longer exists is reported as gone.
 - **History view state is in the URL.** The filters (`ref`, `path`, `author`, `since`, `until`, `text` with `regex`
-  and `case`) and the selected commit are query parameters of `/repo/{id}/history`, so `burl log` and a restored tab
-  open the same list. Without a `ref` the view lists all refs. Dates are whole local days. Pages load as the list
-  scrolls (`useInfiniteQuery`, `skip` = commits loaded so far) and the graph column is as wide as the widest lane of
+  and `case`), the selected commit and the file of it whose diff is shown (`file`) are query parameters of
+  `/repo/{id}/history`, so `burl log` and a restored tab open the same list. Without a `ref` the view lists all
+  refs. Dates are whole local days. Opening a file's diff is a new history entry, so Back returns to the list; the
+  diff takes the place of the list and follows the file selected in the detail. Pages load as the list scrolls (`useInfiniteQuery`, `skip` = commits loaded so far) and the graph column is as wide as the widest lane of
   the loaded rows, up to 24 lanes. Children of a commit are the loaded commits that name it as a parent.
 - **Branch tree and filter bar write the URL.** A click in the tree, a checkbox or a removed chip replaces the
   filters in the query string in one navigation; the text search does so after a 300 ms pause in typing. A click

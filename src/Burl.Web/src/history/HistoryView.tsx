@@ -8,6 +8,7 @@ import { ErrorMessage } from '../ui/ErrorMessage';
 import { PaneHeader } from '../ui/PaneHeader';
 import { SplitPane } from '../ui/SplitPane';
 import { CommitDetail } from './CommitDetail';
+import { CommitFileDiff } from './CommitFileDiff';
 import { CommitGraphNotice } from './CommitGraphNotice';
 import { CommitList, type CommitListHandle } from './CommitList';
 import { laneCount, maxDrawnLanes } from './graphGeometry';
@@ -63,14 +64,33 @@ export function HistoryView() {
     [setSearch],
   );
 
+  const openedPath = selectedId === null ? null : search.get('file');
+
   const selectCommit = (id: string) => {
     setSearch(
       (previous) => {
         const next = new URLSearchParams(previous);
         next.set('commit', id);
+        next.delete('file');
         return next;
       },
       { replace: true, flushSync: true },
+    );
+  };
+
+  /** Shows the diff of a file of the selected commit (a new history entry when it opens), or closes it. */
+  const openFile = (path: string | null) => {
+    setSearch(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        if (path === null) {
+          next.delete('file');
+        } else {
+          next.set('file', path);
+        }
+        return next;
+      },
+      { replace: openedPath !== null && path !== null },
     );
   };
 
@@ -81,42 +101,54 @@ export function HistoryView() {
       defaultWidth={380}
       fixed="right"
       left={
-        <>
-          <PaneHeader title="History" detail={history.loaded ? count : undefined} />
-          <FilterBar repoId={repoId} filters={filters} onChange={changeFilters} />
-          {history.suggestCommitGraph && !hintDismissed && (
-            <CommitGraphNotice
-              onDismiss={() => {
-                setHintDismissed(true);
-              }}
-            />
-          )}
-          {history.error !== null && (
-            <div className="p-pad">
-              <ErrorMessage error={history.error} />
-            </div>
-          )}
-          {history.loaded && history.commits.length === 0 && (
-            <p className="p-pad text-muted">No commits match.</p>
-          )}
-          {history.commits.length > 0 && (
-            <CommitList
-              ref={list}
-              commits={history.commits}
-              graph={history.graph}
-              lanes={lanes}
-              labels={labels}
-              selectedId={selectedId}
-              hasMore={history.hasMore}
-              loadingMore={history.loadingMore}
-              onLoadMore={onLoadMore}
-              onSelect={(commit: CommitSummary) => {
-                selectCommit(commit.id);
-              }}
-              now={now}
-            />
-          )}
-        </>
+        selectedId !== null && openedPath !== null ? (
+          <CommitFileDiff
+            repoId={repoId}
+            commitId={selectedId}
+            path={openedPath}
+            onOpen={openFile}
+            onClose={() => {
+              openFile(null);
+            }}
+          />
+        ) : (
+          <>
+            <PaneHeader title="History" detail={history.loaded ? count : undefined} />
+            <FilterBar repoId={repoId} filters={filters} onChange={changeFilters} />
+            {history.suggestCommitGraph && !hintDismissed && (
+              <CommitGraphNotice
+                onDismiss={() => {
+                  setHintDismissed(true);
+                }}
+              />
+            )}
+            {history.error !== null && (
+              <div className="p-pad">
+                <ErrorMessage error={history.error} />
+              </div>
+            )}
+            {history.loaded && history.commits.length === 0 && (
+              <p className="p-pad text-muted">No commits match.</p>
+            )}
+            {history.commits.length > 0 && (
+              <CommitList
+                ref={list}
+                commits={history.commits}
+                graph={history.graph}
+                lanes={lanes}
+                labels={labels}
+                selectedId={selectedId}
+                hasMore={history.hasMore}
+                loadingMore={history.loadingMore}
+                onLoadMore={onLoadMore}
+                onSelect={(commit: CommitSummary) => {
+                  selectCommit(commit.id);
+                }}
+                now={now}
+              />
+            )}
+          </>
+        )
       }
       right={
         selectedId === null ? (
@@ -131,6 +163,8 @@ export function HistoryView() {
             labels={labels.get(selectedId) ?? []}
             childIds={children.get(selectedId) ?? []}
             onSelectCommit={selectCommit}
+            openedPath={openedPath}
+            onOpenFile={openFile}
           />
         )
       }
