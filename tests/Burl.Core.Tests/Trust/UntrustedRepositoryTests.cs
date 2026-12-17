@@ -107,6 +107,8 @@ public sealed class UntrustedRepositoryTests : IDisposable
             ["show", ":data.txt"],
             ["blame", "--porcelain", "data.txt"],
             ["blame", "--porcelain", "HEAD", "--", "data.txt"],
+            ["blame", "--incremental", "HEAD", "--", "data.txt"],
+            ["ls-tree", "-z", "-l", "HEAD"],
         ];
 
         foreach (var command in commands)

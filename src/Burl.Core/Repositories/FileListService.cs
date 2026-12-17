@@ -1,7 +1,7 @@
 using System.Buffers;
-using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading.Channels;
+using Burl.Core.Git;
 
 namespace Burl.Core.Repositories;
 
@@ -13,28 +13,7 @@ public static class FileListService
     public static IAsyncEnumerable<string> ListTrackedAsync(RepositoryContext repository, CancellationToken cancellationToken)
     {
         RequireWorkingTree(repository);
-        return ReadTrackedAsync(repository, cancellationToken);
-    }
-
-    private static async IAsyncEnumerable<string> ReadTrackedAsync(
-        RepositoryContext repository,
-        [EnumeratorCancellation] CancellationToken cancellationToken)
-    {
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var paths = Channel.CreateBounded<string>(new BoundedChannelOptions(1024) { SingleReader = true, SingleWriter = true });
-        var producer = ProduceAsync(repository, paths.Writer, stop.Token);
-        try
-        {
-            await foreach (var path in paths.Reader.ReadAllAsync(cancellationToken))
-            {
-                yield return path;
-            }
-        }
-        finally
-        {
-            await stop.CancelAsync();
-            await producer;
-        }
+        return GitOutputReader.ReadAsync<string>(repository.Runner, repository.Request("ls-files", "-z"), ReadPathsAsync, cancellationToken);
     }
 
     /// <summary>Untracked, not ignored files below <paramref name="directory"/>, recursively.</summary>
@@ -58,26 +37,6 @@ public static class FileListService
         }
 
         return paths;
-    }
-
-    private static async Task ProduceAsync(RepositoryContext repository, ChannelWriter<string> writer, CancellationToken cancellationToken)
-    {
-        try
-        {
-            await repository.Runner.RunStreamingAsync(
-                repository.Request("ls-files", "-z"),
-                (output, ct) => ReadPathsAsync(output, writer, ct),
-                cancellationToken);
-            writer.Complete();
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            writer.TryComplete();
-        }
-        catch (Exception ex)
-        {
-            writer.TryComplete(ex);
-        }
     }
 
     private static async Task ReadPathsAsync(Stream output, ChannelWriter<string> writer, CancellationToken cancellationToken)

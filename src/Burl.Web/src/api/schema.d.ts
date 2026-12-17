@@ -691,6 +691,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/{repoId}/tree': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description The entries of one directory at a commit, directories first, then by name; not recursive. */
+    get: operations['GetTree'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/blame': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Who last changed each line of a file at a commit, streamed in the order git finds the lines (not by line number). The first chunk of each commit carries its details. */
+    get: operations['GetBlame'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos/{repoId}/favourites': {
     parameters: {
       query?: never;
@@ -738,6 +772,60 @@ export interface components {
       all: components['schemas']['Author'][];
       /** @description The configured `user.email`; `null` when not set. */
       me: null | string;
+    };
+    /** @description Consecutive lines that one commit last changed, in the order git finds them (not by line number). */
+    BlameChunk: {
+      /** @description Full id of the commit. */
+      commitId: string;
+      /**
+       * Format: int32
+       * @description First line in the annotated file, from 1.
+       */
+      startLine: number;
+      /**
+       * Format: int32
+       * @description Number of lines.
+       */
+      lineCount: number;
+      /**
+       * Format: int32
+       * @description First line in the commit's version of the file, from 1.
+       */
+      sourceStartLine: number;
+      /** @description The file's path in that commit, which differs after a rename. */
+      sourcePath: string;
+      commit: null | components['schemas']['BlameCommit'];
+    };
+    /** @description A commit that last changed lines of the annotated file. */
+    BlameCommit: {
+      /** @description Full commit id. */
+      id: string;
+      /** @description Author name. */
+      authorName: string;
+      /** @description Author e-mail, without angle brackets. */
+      authorEmail: string;
+      /**
+       * Format: date-time
+       * @description Author date with the author's offset.
+       */
+      authorDate: string;
+      /** @description Committer name. */
+      committerName: string;
+      /** @description Committer e-mail, without angle brackets. */
+      committerEmail: string;
+      /**
+       * Format: date-time
+       * @description Committer date with the committer's offset.
+       */
+      committerDate: string;
+      /** @description First line of the message. */
+      summary: string;
+      /** @description The lines reach the end of the blamed history (a root commit); nothing is older. */
+      isBoundary: boolean;
+      /** @description The parent the lines are compared with, for "annotate previous revision"; `null` when they were added here. */
+      previousCommit: null | string;
+      /** @description The file's path in PreviousCommit, which differs after a rename. */
+      previousPath: null | string;
     };
     /** @description The `# branch.*` headers of `git status --porcelain=v2 --branch`. */
     BranchStatus: {
@@ -1420,6 +1508,36 @@ export interface components {
      * @enum {unknown}
      */
     ThemePreference: 'System' | 'Light' | 'Dark';
+    /** @description One entry of a directory at a commit. */
+    TreeEntry: {
+      /** @description The last path segment. */
+      name: string;
+      /** @description Repository-relative path with forward slashes. */
+      path: string;
+      /** @description File, executable, symlink, directory or submodule. */
+      kind: components['schemas']['TreeEntryKind'];
+      /** @description The blob, tree or (for a submodule) commit id. */
+      objectId: string;
+      /**
+       * Format: int64
+       * @description Size in bytes of a blob; `null` for directories and submodules.
+       */
+      size: null | number;
+    };
+    /**
+     * @description What a tree entry is, from its git mode.
+     * @enum {unknown}
+     */
+    TreeEntryKind: 'File' | 'Executable' | 'Symlink' | 'Directory' | 'Submodule';
+    /** @description The entries of one directory at a commit: directories first, then by name. */
+    TreeListing: {
+      /** @description Full id of the commit; `null` when HEAD has no commit yet. */
+      commit: null | string;
+      /** @description The directory, repository-relative; empty for the top. */
+      path: string;
+      /** @description The entries, not recursive. */
+      entries: components['schemas']['TreeEntry'][];
+    };
     /** @description Commands the repository's own config defines, and whether the user trusted it. */
     TrustInfo: {
       /** @description The user trusted the repository; its commands run. */
@@ -2479,6 +2597,56 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['Authors'];
+        };
+      };
+    };
+  };
+  GetTree: {
+    parameters: {
+      query?: {
+        rev?: string;
+        path?: string;
+      };
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TreeListing'];
+        };
+      };
+    };
+  };
+  GetBlame: {
+    parameters: {
+      query: {
+        rev: string;
+        path: string;
+      };
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BlameChunk'][];
         };
       };
     };

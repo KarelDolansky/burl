@@ -1423,6 +1423,101 @@
         }
       }
     },
+    "/api/repos/{repoId}/tree": {
+      "get": {
+        "tags": [
+          "Files"
+        ],
+        "description": "The entries of one directory at a commit, directories first, then by name; not recursive.",
+        "operationId": "GetTree",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rev",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TreeListing"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/blame": {
+      "get": {
+        "tags": [
+          "Files"
+        ],
+        "description": "Who last changed each line of a file at a commit, streamed in the order git finds the lines (not by line number). The first chunk of each commit carries its details.",
+        "operationId": "GetBlame",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "rev",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BlameChunk"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/repos/{repoId}/favourites": {
       "get": {
         "tags": [
@@ -1567,6 +1662,125 @@
           }
         },
         "description": "The authors of a repository and the user's own e-mail."
+      },
+      "BlameChunk": {
+        "required": [
+          "commitId",
+          "startLine",
+          "lineCount",
+          "sourceStartLine",
+          "sourcePath",
+          "commit"
+        ],
+        "type": "object",
+        "properties": {
+          "commitId": {
+            "type": "string",
+            "description": "Full id of the commit."
+          },
+          "startLine": {
+            "type": "integer",
+            "description": "First line in the annotated file, from 1.",
+            "format": "int32"
+          },
+          "lineCount": {
+            "type": "integer",
+            "description": "Number of lines.",
+            "format": "int32"
+          },
+          "sourceStartLine": {
+            "type": "integer",
+            "description": "First line in the commit's version of the file, from 1.",
+            "format": "int32"
+          },
+          "sourcePath": {
+            "type": "string",
+            "description": "The file's path in that commit, which differs after a rename."
+          },
+          "commit": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The commit's details, on the first chunk of each commit only.",
+                "$ref": "#/components/schemas/BlameCommit"
+              }
+            ]
+          }
+        },
+        "description": "Consecutive lines that one commit last changed, in the order git finds them (not by line number)."
+      },
+      "BlameCommit": {
+        "required": [
+          "id",
+          "authorName",
+          "authorEmail",
+          "authorDate",
+          "committerName",
+          "committerEmail",
+          "committerDate",
+          "summary",
+          "isBoundary",
+          "previousCommit",
+          "previousPath"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Full commit id."
+          },
+          "authorName": {
+            "type": "string",
+            "description": "Author name."
+          },
+          "authorEmail": {
+            "type": "string",
+            "description": "Author e-mail, without angle brackets."
+          },
+          "authorDate": {
+            "type": "string",
+            "description": "Author date with the author's offset.",
+            "format": "date-time"
+          },
+          "committerName": {
+            "type": "string",
+            "description": "Committer name."
+          },
+          "committerEmail": {
+            "type": "string",
+            "description": "Committer e-mail, without angle brackets."
+          },
+          "committerDate": {
+            "type": "string",
+            "description": "Committer date with the committer's offset.",
+            "format": "date-time"
+          },
+          "summary": {
+            "type": "string",
+            "description": "First line of the message."
+          },
+          "isBoundary": {
+            "type": "boolean",
+            "description": "The lines reach the end of the blamed history (a root commit); nothing is older."
+          },
+          "previousCommit": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The parent the lines are compared with, for \"annotate previous revision\"; `null` when they were added here."
+          },
+          "previousPath": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The file's path in PreviousCommit, which differs after a rename."
+          }
+        },
+        "description": "A commit that last changed lines of the annotated file."
       },
       "BranchStatus": {
         "required": [
@@ -3397,6 +3611,82 @@
         ],
         "description": "Colour scheme of the UI."
       },
+      "TreeEntry": {
+        "required": [
+          "name",
+          "path",
+          "kind",
+          "objectId",
+          "size"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The last path segment."
+          },
+          "path": {
+            "type": "string",
+            "description": "Repository-relative path with forward slashes."
+          },
+          "kind": {
+            "description": "File, executable, symlink, directory or submodule.",
+            "$ref": "#/components/schemas/TreeEntryKind"
+          },
+          "objectId": {
+            "type": "string",
+            "description": "The blob, tree or (for a submodule) commit id."
+          },
+          "size": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "Size in bytes of a blob; `null` for directories and submodules.",
+            "format": "int64"
+          }
+        },
+        "description": "One entry of a directory at a commit."
+      },
+      "TreeEntryKind": {
+        "enum": [
+          "File",
+          "Executable",
+          "Symlink",
+          "Directory",
+          "Submodule"
+        ],
+        "description": "What a tree entry is, from its git mode."
+      },
+      "TreeListing": {
+        "required": [
+          "commit",
+          "path",
+          "entries"
+        ],
+        "type": "object",
+        "properties": {
+          "commit": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Full id of the commit; `null` when HEAD has no commit yet."
+          },
+          "path": {
+            "type": "string",
+            "description": "The directory, repository-relative; empty for the top."
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TreeEntry"
+            },
+            "description": "The entries, not recursive."
+          }
+        },
+        "description": "The entries of one directory at a commit: directories first, then by name."
+      },
       "TrustInfo": {
         "required": [
           "isTrusted",
@@ -3620,6 +3910,9 @@
     },
     {
       "name": "History"
+    },
+    {
+      "name": "Files"
     }
   ]
 }
