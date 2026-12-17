@@ -621,6 +621,66 @@
         }
       }
     },
+    "/api/repos/{repoId}/diff/files": {
+      "get": {
+        "tags": [
+          "Repositories"
+        ],
+        "description": "Files that differ between two sides (renames detected, untracked files not included).",
+        "operationId": "GetChangedFiles",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChangedFile"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/repos/{repoId}/trust": {
       "get": {
         "tags": [
@@ -837,6 +897,51 @@
           }
         },
         "description": "Numbers of changed paths, as the status list groups them."
+      },
+      "ChangeType": {
+        "enum": [
+          "Added",
+          "Copied",
+          "Deleted",
+          "Modified",
+          "Renamed",
+          "TypeChanged",
+          "Unmerged"
+        ],
+        "description": "The status letter of `git diff --name-status`."
+      },
+      "ChangedFile": {
+        "required": [
+          "type",
+          "path"
+        ],
+        "type": "object",
+        "properties": {
+          "type": {
+            "description": "How it changed.",
+            "$ref": "#/components/schemas/ChangeType"
+          },
+          "path": {
+            "type": "string",
+            "description": "Repository-relative path on the new side (the old side for a deletion)."
+          },
+          "originalPath": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Path on the old side of a rename or copy."
+          },
+          "similarity": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "Renames and copies: similarity in percent.",
+            "format": "int32"
+          }
+        },
+        "description": "A file that differs between two sides."
       },
       "CommandSetting": {
         "required": [
@@ -1171,9 +1276,57 @@
           "isExplicit": {
             "type": "boolean",
             "description": "The path was given on the command line. An implicit request (the current directory of a launch without a path)\nis dropped by the UI when the directory is not a repository."
+          },
+          "target": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "What to show; `null` for the Changes view as it is.",
+                "$ref": "#/components/schemas/LaunchTarget"
+              }
+            ]
           }
         },
         "description": "A repository the UI should open because Burl was started for it."
+      },
+      "LaunchTarget": {
+        "required": [
+          "staged",
+          "revision",
+          "revisionLabel",
+          "paths"
+        ],
+        "type": "object",
+        "properties": {
+          "staged": {
+            "type": "boolean",
+            "description": "Focus on the staged changes."
+          },
+          "revision": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Full commit id the working tree is compared with; `null` for the usual groups."
+          },
+          "revisionLabel": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The revision as typed (`HEAD~2`), shown in the UI."
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Repository-relative files or directories the view is limited to; empty for all."
+          }
+        },
+        "description": "Where `burl diff` points the Changes view; validated by git in the launching process."
       },
       "LfsPointer": {
         "required": [

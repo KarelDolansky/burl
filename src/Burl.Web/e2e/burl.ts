@@ -56,8 +56,10 @@ async function startBurl(
 async function launchAgain(
   args: string[],
   directory: string,
+  cwd: string | undefined,
 ): Promise<{ exitCode: number | null; stderr: string }> {
   const child = spawn(executable, args, {
+    cwd,
     env: burlEnvironment(directory),
     stdio: ['ignore', 'ignore', 'pipe'],
   });
@@ -111,8 +113,8 @@ interface BurlFixtures {
   fixtureRepository: string;
   /** Starts Burl with the given arguments and opens its UI in the page. */
   openBurl: (args: string[]) => Promise<Page>;
-  /** Launches Burl again while it runs, as a second `burl <path>` on the command line does. */
-  launchBurlAgain: (args: string[]) => Promise<{ exitCode: number | null; stderr: string }>;
+  /** Launches Burl again while it runs, as a second `burl …` in `cwd` on the command line does. */
+  launchBurlAgain: (args: string[], cwd?: string) => Promise<{ exitCode: number | null; stderr: string }>;
 }
 
 export const test = base.extend<BurlFixtures & { workDirectory: string }>({
@@ -136,7 +138,7 @@ export const test = base.extend<BurlFixtures & { workDirectory: string }>({
     await Promise.all(started.map(stop));
   },
   launchBurlAgain: async ({ workDirectory }, use) => {
-    await use((args) => launchAgain(args, workDirectory));
+    await use((args, cwd) => launchAgain(args, workDirectory, cwd));
   },
 });
 

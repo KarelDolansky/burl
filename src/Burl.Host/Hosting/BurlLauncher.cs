@@ -24,10 +24,26 @@ internal static class BurlLauncher
             return 0;
         }
 
+        LaunchRequest request;
+        try
+        {
+            request = app.Services.GetRequiredService<LaunchRequestResolver>()
+                .ResolveAsync(options, Environment.CurrentDirectory, CancellationToken.None)
+                .GetAwaiter()
+                .GetResult();
+        }
+        catch (LaunchValidationException ex)
+        {
+            Console.Error.WriteLine($"burl: {ex.Message}");
+            return 1;
+        }
+
         if (app.Services.GetRequiredService<SingleInstance>().Claim() == InstanceRole.Secondary)
         {
-            return Forward(app.Services.GetRequiredService<InstanceEndpoint>(), options);
+            return Forward(app.Services.GetRequiredService<InstanceEndpoint>(), request);
         }
+
+        app.Services.GetRequiredService<LaunchRequests>().Add(request);
 
         try
         {
@@ -56,11 +72,11 @@ internal static class BurlLauncher
     }
 
     /// <summary>Hands the launch to the running instance and returns at once, so the shell is free again.</summary>
-    private static int Forward(InstanceEndpoint endpoint, LaunchOptions options)
+    private static int Forward(InstanceEndpoint endpoint, LaunchRequest request)
     {
         try
         {
-            InstanceClient.ForwardAsync(endpoint, LaunchRequest.For(options), ForwardTimeout, CancellationToken.None)
+            InstanceClient.ForwardAsync(endpoint, request, ForwardTimeout, CancellationToken.None)
                 .GetAwaiter()
                 .GetResult();
             return 0;

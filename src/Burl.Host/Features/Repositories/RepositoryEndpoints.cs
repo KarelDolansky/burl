@@ -46,6 +46,10 @@ internal static class RepositoryEndpoints
 
         repo.MapGet("/diff/hunks", GetHunksAsync).WithName("GetDiffHunks");
 
+        repo.MapGet("/diff/files", GetChangedFilesAsync)
+            .WithName("GetChangedFiles")
+            .WithDescription("Files that differ between two sides (renames detected, untracked files not included).");
+
         repo.MapGet("/trust", (string repoId, RepositoryRegistry registry) => TrustInfo.From(registry.Get(repoId).Trust))
             .WithName("GetRepositoryTrust");
         repo.MapPut("/trust", TrustAsync).WithName("TrustRepository");
@@ -91,6 +95,21 @@ internal static class RepositoryEndpoints
         FileContentReader reader,
         CancellationToken cancellationToken) =>
         reader.ReadAsync(registry.Get(repoId), FileSide.Parse(rev), path, full ?? false, encoding, cancellationToken);
+
+    /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
+    /// <param name="from">Old side: <c>worktree</c>, <c>index</c> or a revision.</param>
+    /// <param name="to">New side: <c>worktree</c>, <c>index</c> or a revision.</param>
+    /// <param name="path">Limit to these repository-relative paths; all files when absent.</param>
+    /// <param name="registry">Open repositories.</param>
+    /// <param name="cancellationToken">Request aborted.</param>
+    private static Task<IReadOnlyList<ChangedFile>> GetChangedFilesAsync(
+        string repoId,
+        string from,
+        string to,
+        string[]? path,
+        RepositoryRegistry registry,
+        CancellationToken cancellationToken) =>
+        DiffService.GetChangedFilesAsync(registry.Get(repoId), FileSide.Parse(from), FileSide.Parse(to), path ?? [], cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
     /// <param name="from">Old side: <c>worktree</c>, <c>index</c> or a revision.</param>

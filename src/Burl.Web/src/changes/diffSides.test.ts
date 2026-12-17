@@ -49,4 +49,21 @@ describe('diffSpec', () => {
       new: { rev: 'worktree' },
     });
   });
+
+  it('compares a revision with the working tree for burl diff <rev>', () => {
+    const renamed = {
+      ...item('revision', 'Renamed', 'a.txt'),
+      revision: { rev: 'c4653c6aa', label: 'HEAD~1' },
+    };
+
+    expect(diffSpec(renamed, true)).toEqual({
+      old: { rev: 'c4653c6aa', path: 'a.txt', label: 'HEAD~1' },
+      new: { rev: 'worktree', path: 'b.txt', label: 'Working tree' },
+      hunks: 'git',
+      from: 'c4653c6aa',
+      to: 'worktree',
+    });
+    expect(diffSpec({ ...renamed, type: 'Deleted' }, true).new).toBeNull();
+    expect(() => diffSpec(item('revision', 'Modified'), true)).toThrow('no revision');
+  });
 });
