@@ -1,13 +1,19 @@
 import { useNavigate } from 'react-router';
 import { CloseIcon } from '../ui/icons';
+import { EditorSettingsForm } from './EditorSettingsForm';
+import { PreferenceSettings } from './PreferenceSettings';
+import { RecentSettings } from './RecentSettings';
 import { ShortcutSettings } from './ShortcutSettings';
 
-/** Settings of the application (`/settings`). */
+/**
+ * Settings of the application (`/settings`). Window size and position need no setting: Burl restores them at start.
+ * Favourite branches are marked in the branch tree of the History view.
+ */
 export function SettingsPage() {
   const navigate = useNavigate();
   return (
     <main className="flex flex-1 justify-center overflow-y-auto bg-bg">
-      <div className="flex w-full max-w-3xl flex-col gap-4 px-6 py-8">
+      <div className="flex w-full max-w-3xl flex-col gap-8 px-6 py-8">
         <div className="flex items-center gap-2">
           <h1 className="flex-1 text-lg font-semibold">Settings</h1>
           <button
@@ -22,6 +28,9 @@ export function SettingsPage() {
             <CloseIcon />
           </button>
         </div>
+        <PreferenceSettings />
+        <EditorSettingsForm />
+        <RecentSettings />
         <ShortcutSettings />
       </div>
     </main>

@@ -9,6 +9,8 @@ import { usePreferences } from './usePreferences';
 
 const defaults: Preferences = {
   theme: 'System',
+  codeFont: '',
+  codeFontSize: 12.5,
   diffLayout: 'SideBySide',
   highlight: 'Words',
   whitespace: 'None',

@@ -26,3 +26,15 @@ export async function openContainingFolder(repoId: string, path: string): Promis
     await api.POST('/api/repos/{repoId}/open-folder', { params: { path: { repoId } }, body: { path } }),
   );
 }
+
+export type EditorSettings = components['schemas']['EditorSettings'];
+
+/** Replaces the external editor settings; a problem response says what is invalid. */
+export async function saveEditorSettings(settings: EditorSettings): Promise<EditorSettings> {
+  return unwrap('PUT /api/settings/editor', await api.PUT('/api/settings/editor', { body: settings }));
+}
+
+/** Opens a sample file at line 3 in the editor of the saved settings. */
+export async function testEditor(): Promise<void> {
+  ensureOk('POST /api/editor/test', await api.POST('/api/editor/test'));
+}

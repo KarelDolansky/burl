@@ -1,21 +1,8 @@
 import type { DiffLayout, IntralineHighlight, Preferences, WhitespaceMode } from '../api/settings';
 import { ArrowDownIcon, ArrowUpIcon, ExternalIcon } from '../ui/icons';
+import { highlightLabels, whitespaceLabels } from './diffLabels';
 import { useKeymap } from '../keyboard/useCommand';
 import { Toggle } from '../ui/Toggle';
-
-const highlightLabels: Record<IntralineHighlight, string> = {
-  Words: 'Highlight words',
-  Characters: 'Highlight characters',
-  Lines: 'Highlight lines',
-  None: 'No highlighting',
-};
-
-const whitespaceLabels: Record<WhitespaceMode, string> = {
-  None: 'Do not ignore whitespace',
-  IgnoreAtLineEnd: 'Ignore trailing whitespace',
-  IgnoreAll: 'Ignore all whitespace',
-  IgnoreAllAndBlankLines: 'Ignore whitespace and blank lines',
-};
 
 const contextChoices = [0, 2, 4, 8, 16];
 

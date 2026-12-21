@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'r
 import type { BlameCommit } from '../api/blame';
 import { useColorScheme } from '../app/useColorScheme';
 import { usePreferences } from '../app/usePreferences';
-import { lineHeight } from '../diff/editorTools';
+import { lineHeightOf } from '../diff/editorTools';
 import { createDiffModel, forgetModel, monaco } from '../diff/monaco';
 import { useDiffEditor, type Editor } from '../diff/useDiffEditor';
 import { monacoThemeName } from '../theme/monacoTheme';
@@ -224,7 +224,7 @@ export function AnnotatedText({
                 }`}
                 style={{
                   top: editor.getTopForLineNumber(line) - view.scrollTop,
-                  height: lineHeight,
+                  height: lineHeightOf(editor),
                   backgroundColor: `color-mix(in srgb, var(--accent) ${String(strength)}%, transparent)`,
                 }}
                 onClick={() => {
