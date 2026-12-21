@@ -20,6 +20,12 @@ public sealed record GitRequest
 
     public IReadOnlyList<string> Arguments { get; }
 
+    /// <summary>
+    /// The request changes the repository: it is checked against <see cref="WriteCommandPolicy"/> instead of
+    /// <see cref="ReadOnlyCommandPolicy"/>. Only <see cref="Writing.WriteSession"/> sets it.
+    /// </summary>
+    public bool Writes { get; init; }
+
     /// <summary><c>-c key=value</c> pairs placed before the subcommand (for example the untrusted-repository overrides).</summary>
     public IReadOnlyList<KeyValuePair<string, string>> ConfigOverrides { get; init; } = [];
 

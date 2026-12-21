@@ -1,0 +1,44 @@
+using Burl.Core.Git;
+
+namespace Burl.Core.Tests.Git;
+
+public sealed class WriteCommandPolicyTests
+{
+    [Theory]
+    [InlineData("add --all -- a.txt")]
+    [InlineData("add --all -- a.txt dir")]
+    [InlineData("add --all -- --force")]
+    [InlineData("reset --quiet -- a.txt")]
+    [InlineData("restore --worktree -- a.txt")]
+    public void Validate_AllowsTheWriteCommandShapes(string command) =>
+        Should.NotThrow(() => WriteCommandPolicy.Validate(Write(command)));
+
+    [Theory]
+    [InlineData("add a.txt")]
+    [InlineData("add --all")]
+    [InlineData("add --all --")]
+    [InlineData("add -A -- a.txt")]
+    [InlineData("add --all --force -- a.txt")]
+    [InlineData("reset --hard")]
+    [InlineData("reset --quiet HEAD -- a.txt")]
+    [InlineData("reset --quiet")]
+    [InlineData("restore --staged -- a.txt")]
+    [InlineData("restore --worktree --source=HEAD -- a.txt")]
+    [InlineData("commit -m x")]
+    [InlineData("push")]
+    [InlineData("config user.name x")]
+    [InlineData("status")]
+    public void Validate_RejectsEverythingElse(string command) =>
+        Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(Write(command)));
+
+    [Fact]
+    public void Validate_RejectsARequestNotMarkedAsAWrite() =>
+        Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(new GitRequest(".", "add", "--all", "--", "a.txt")))
+            .Message.ShouldContain("not marked as a write");
+
+    [Fact]
+    public void ReadOnlyPolicy_StillRejectsWriteCommands() =>
+        Should.Throw<GitCommandNotAllowedException>(() => ReadOnlyCommandPolicy.Validate(Write("add --all -- a.txt")));
+
+    private static GitRequest Write(string command) => new(".", command.Split(' ')) { Writes = true };
+}

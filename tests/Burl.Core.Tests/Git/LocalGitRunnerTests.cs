@@ -35,6 +35,17 @@ public sealed class LocalGitRunnerTests : IDisposable
         await Should.ThrowAsync<GitCommandNotAllowedException>(() => runner.RunAsync(request, Token));
     }
 
+    [Theory]
+    [InlineData(false, "add", "--all", "--", "a.txt")]
+    [InlineData(true, "status")]
+    [InlineData(true, "commit", "--allow-empty", "-m", "x")]
+    public async Task RunAsync_ChecksReadsAndWritesAgainstTheirOwnAllowlist(bool writes, params string[] command)
+    {
+        var runner = Runners.Create(new GitOptions { ExecutablePath = Path.Combine(_repository.Path, "no-such-git") });
+
+        await Should.ThrowAsync<GitCommandNotAllowedException>(() => runner.RunAsync(new GitRequest(_repository.Path, command) { Writes = writes }, Token));
+    }
+
     [Fact]
     public async Task RunAsync_DisallowedCommitLeavesRepositoryUnchanged()
     {

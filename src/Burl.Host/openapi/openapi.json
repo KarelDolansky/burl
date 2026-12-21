@@ -1783,6 +1783,74 @@
         }
       }
     },
+    "/api/repos/{repoId}/stage": {
+      "post": {
+        "tags": [
+          "Changes"
+        ],
+        "description": "Stages files or directories as they are in the working tree (git add --all), deletions included. 409 when the repository is not trusted to be changed or another git process holds its index.",
+        "operationId": "StagePaths",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PathsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/unstage": {
+      "post": {
+        "tags": [
+          "Changes"
+        ],
+        "description": "Puts the index entries of files or directories back to HEAD (git reset -- paths); HEAD and the working tree stay.",
+        "operationId": "UnstagePaths",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PathsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
     "/api/repos/{repoId}/favourites": {
       "get": {
         "tags": [
@@ -3684,6 +3752,21 @@
         ],
         "description": "How a line of a patch relates to the two sides."
       },
+      "PathsRequest": {
+        "required": [
+          "paths"
+        ],
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Repository-relative files or directories; a directory may end with `/`."
+          }
+        }
+      },
       "PickedFolder": {
         "required": [
           "path"
@@ -4607,7 +4690,9 @@
         "required": [
           "isTrusted",
           "isRestricted",
-          "commandSettings"
+          "commandSettings",
+          "allowsWrites",
+          "writeCommandSettings"
         ],
         "type": "object",
         "properties": {
@@ -4625,6 +4710,17 @@
               "$ref": "#/components/schemas/CommandSetting"
             },
             "description": "The command-bearing settings from the repository's config."
+          },
+          "allowsWrites": {
+            "type": "boolean",
+            "description": "Burl may change the repository (stage, commit, …): it is trusted or defines no programs."
+          },
+          "writeCommandSettings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommandSetting"
+            },
+            "description": "Programs only write operations run: hooks and merge drivers."
           }
         },
         "description": "Commands the repository's own config defines, and whether the user trusted it."
@@ -4896,6 +4992,9 @@
     },
     {
       "name": "Files"
+    },
+    {
+      "name": "Changes"
     },
     {
       "name": "Branches"

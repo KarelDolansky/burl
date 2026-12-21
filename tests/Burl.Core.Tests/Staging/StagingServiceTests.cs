@@ -1,0 +1,160 @@
+using Burl.Core.Repositories;
+using Burl.Core.Staging;
+using Burl.Core.Tests.Infrastructure;
+using Burl.Core.Trust;
+using Burl.Core.Writing;
+using Burl.Testing;
+using NSubstitute;
+
+namespace Burl.Core.Tests.Staging;
+
+public sealed class StagingServiceTests : IDisposable
+{
+    private readonly TestRepository _repository = TestRepository.Create();
+    private readonly IRepositoryTrustStore _store = Substitute.For<IRepositoryTrustStore>();
+
+    public StagingServiceTests()
+    {
+        _repository.WriteFile("a.txt", "a\n").WriteFile("b.txt", "b\n").WriteFile("dir/c.txt", "c\n");
+        _repository.Commit("Initial");
+    }
+
+    public void Dispose() => _repository.Dispose();
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private RepositoryWriter Writer => new(new RepositoryTrust(Runners.Create(), _store));
+
+    [Fact]
+    public async Task StageAsync_StagesChangesDeletionsAndNewFilesAsInTheWorkingTree()
+    {
+        _repository.WriteFile("a.txt", "changed\n").DeleteFile("b.txt").WriteFile("new/one.txt", "1\n").WriteFile("new/two.txt", "2\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await StagingService.StageAsync(Writer, context, ["a.txt", "b.txt", "new/"], Token);
+
+        Status().ShouldBe(["M  a.txt", "D  b.txt", "A  new/one.txt", "A  new/two.txt"]);
+    }
+
+    [Fact]
+    public async Task StageAsync_StagesBothSidesOfARename()
+    {
+        _repository.Git("mv", "dir/c.txt", "dir/d.txt");
+        _repository.Git("reset", "--quiet");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await StagingService.StageAsync(Writer, context, ["dir/c.txt", "dir/d.txt"], Token);
+
+        Status().ShouldBe(["R  dir/c.txt -> dir/d.txt"]);
+    }
+
+    [Fact]
+    public async Task StageAsync_TakesPathsLiterally()
+    {
+        _repository.WriteFile("a*.txt", "star\n").WriteFile("a.txt", "changed\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await StagingService.StageAsync(Writer, context, ["a*.txt"], Token);
+
+        Status().ShouldBe(["A  a*.txt", " M a.txt"]);
+    }
+
+    [Fact]
+    public async Task UnstageAsync_PutsTheIndexBackToHeadAndKeepsTheWorkingTree()
+    {
+        _repository.WriteFile("a.txt", "changed\n").WriteFile("new.txt", "new\n");
+        _repository.Git("add", "--all");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await StagingService.UnstageAsync(Writer, context, ["a.txt", "new.txt"], Token);
+
+        Status().ShouldBe([" M a.txt", "?? new.txt"]);
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("changed\n");
+    }
+
+    [Fact]
+    public async Task UnstageAsync_WorksBeforeTheFirstCommit()
+    {
+        using var empty = TestRepository.Create();
+        empty.WriteFile("first.txt", "1\n");
+        empty.Git("add", "--all");
+        await using var context = await Infrastructure.Repositories.OpenAsync(empty.Path);
+
+        await StagingService.UnstageAsync(Writer, context, ["first.txt"], Token);
+
+        empty.Git("status", "--porcelain").ShouldBe("?? first.txt");
+    }
+
+    [Fact]
+    public async Task StageAsync_IsRefusedWhileAHookIsNotTrusted()
+    {
+        WriteHook("pre-commit");
+        _repository.WriteFile("a.txt", "changed\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var refused = await Should.ThrowAsync<WritesNotAllowedException>(() => StagingService.StageAsync(Writer, context, ["a.txt"], Token));
+
+        refused.Assessment.WriteCommandSettings.Select(s => s.Key).ShouldBe(["hooks/pre-commit"]);
+        Status().ShouldBe([" M a.txt"]);
+
+        _store.IsTrustedAsync(_repository.Path, Arg.Any<CancellationToken>()).Returns(true);
+        await StagingService.StageAsync(Writer, context, ["a.txt"], Token);
+        Status().ShouldBe(["M  a.txt"]);
+    }
+
+    [Fact]
+    public async Task StageAsync_SeesAHookAddedAfterTheRepositoryWasOpened()
+    {
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        context.Trust.AllowsWrites.ShouldBeTrue();
+        WriteHook("post-commit");
+
+        await Should.ThrowAsync<WritesNotAllowedException>(() => StagingService.StageAsync(Writer, context, ["a.txt"], Token));
+    }
+
+    [Fact]
+    public async Task StageAsync_ReportsALockHeldByAnotherProcess()
+    {
+        _repository.WriteFile("a.txt", "changed\n");
+        File.WriteAllText(Path.Combine(_repository.GitDirectory, "index.lock"), string.Empty);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var locked = await Should.ThrowAsync<RepositoryLockedException>(() => StagingService.StageAsync(Writer, context, ["a.txt"], Token));
+
+        locked.Message.ShouldContain("index.lock");
+        File.Exists(Path.Combine(_repository.GitDirectory, "index.lock")).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("../outside.txt")]
+    [InlineData(".git/config")]
+    [InlineData("/etc/passwd")]
+    public async Task StageAsync_RejectsPathsOutsideTheWorkingTree(string path)
+    {
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await Should.ThrowAsync<InvalidRepositoryPathException>(() => StagingService.StageAsync(Writer, context, [path], Token));
+    }
+
+    [Fact]
+    public async Task StageAsync_NeedsAPath()
+    {
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await Should.ThrowAsync<ArgumentException>(() => StagingService.StageAsync(Writer, context, [], Token));
+    }
+
+    private void WriteHook(string name)
+    {
+        var path = Path.Combine(_repository.GitDirectory, "hooks", name);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, "#!/bin/sh\nexit 0\n");
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    private string[] Status() =>
+        _repository.Git("status", "--porcelain", "--untracked-files=all").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+}

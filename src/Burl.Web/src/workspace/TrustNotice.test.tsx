@@ -14,6 +14,8 @@ const restricted: TrustInfo = {
     { key: 'core.fsmonitor', value: './watch.sh', origin: 'file:.git/config' },
     { key: 'filter.lfs.smudge', value: 'git-lfs smudge -- %f', origin: 'file:.git/config' },
   ],
+  allowsWrites: false,
+  writeCommandSettings: [],
 };
 
 function renderNotice(trust: TrustInfo, client = new QueryClient()) {
@@ -35,7 +37,13 @@ describe('TrustNotice', () => {
   });
 
   it('shows nothing when the repository is not restricted', () => {
-    const { container } = renderNotice({ isTrusted: false, isRestricted: false, commandSettings: [] });
+    const { container } = renderNotice({
+      isTrusted: false,
+      isRestricted: false,
+      commandSettings: [],
+      allowsWrites: true,
+      writeCommandSettings: [],
+    });
 
     expect(container.innerHTML).toBe('');
   });
@@ -52,7 +60,7 @@ describe('TrustNotice', () => {
   it('trusts the repository and refetches its data', async () => {
     const calls = mockApi({
       [`PUT /api/repos/${repoId}/trust`]: () =>
-        json({ isTrusted: true, isRestricted: false, commandSettings: restricted.commandSettings }),
+        json({ ...restricted, isTrusted: true, isRestricted: false, allowsWrites: true }),
     });
     const client = new QueryClient();
     const invalidate = vi.spyOn(client, 'invalidateQueries');

@@ -77,5 +77,76 @@ public sealed class RepositoryCommandSettingsTests
             ignoreOrder: true);
     }
 
+    [Theory]
+    [InlineData("hook.lint.command", "lint")]
+    [InlineData("merge.Union.driver", "tool %O %A %B")]
+    [InlineData("core.hookspath", "tools/hooks")]
+    public void DetectForWrites_FindsRepositoryLocalProgramsOfWrites(string key, string value)
+    {
+        using var common = new TemporaryDirectory();
+
+        RepositoryCommandSettings.DetectForWrites([Local(key, value)], common.Path)
+            .ShouldHaveSingleItem().ShouldBe(new CommandSetting(key, value, "file:.git/config"));
+    }
+
+    [Fact]
+    public void DetectForWrites_ListsTheHooksGitWouldRun()
+    {
+        using var common = new TemporaryDirectory();
+        var hooks = common.Hooks("pre-commit", "commit-msg", "pre-commit.sample", "notes.txt");
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(Path.Combine(hooks, "commit-msg"), UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+
+        var settings = RepositoryCommandSettings.DetectForWrites([Local("user.name", "Alice Example")], common.Path);
+
+        settings.Select(s => s.Key).ShouldBe(OperatingSystem.IsWindows() ? ["hooks/pre-commit", "hooks/commit-msg"] : ["hooks/pre-commit"]);
+        settings[0].Value.ShouldBe(Path.Combine(hooks, "pre-commit"));
+    }
+
+    [Fact]
+    public void DetectForWrites_IgnoresTheRepositoryHooksWhenTheUsersConfigMovesThem()
+    {
+        using var common = new TemporaryDirectory();
+        common.Hooks("pre-commit");
+
+        RepositoryCommandSettings.DetectForWrites([new ConfigEntry("global", "file:/home/alice/.gitconfig", "core.hookspath", "/home/alice/hooks")], common.Path)
+            .ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void DetectForWrites_IgnoresProgramsFromTheUsersOwnConfig()
+    {
+        using var common = new TemporaryDirectory();
+
+        RepositoryCommandSettings.DetectForWrites([new ConfigEntry("global", "file:/home/alice/.gitconfig", "merge.Union.driver", "tool")], common.Path)
+            .ShouldBeEmpty();
+    }
+
+    private sealed class TemporaryDirectory : IDisposable
+    {
+        public string Path { get; } = Directory.CreateTempSubdirectory("burl-common-").FullName;
+
+        public string Hooks(params string[] names)
+        {
+            var hooks = System.IO.Path.Combine(Path, "hooks");
+            Directory.CreateDirectory(hooks);
+            foreach (var name in names)
+            {
+                var file = System.IO.Path.Combine(hooks, name);
+                File.WriteAllText(file, "#!/bin/sh\n");
+                if (!OperatingSystem.IsWindows())
+                {
+                    File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                }
+            }
+
+            return hooks;
+        }
+
+        public void Dispose() => Directory.Delete(Path, recursive: true);
+    }
+
     private static ConfigEntry Local(string key, string value) => new("local", "file:.git/config", key, value);
 }

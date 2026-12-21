@@ -76,6 +76,20 @@ public sealed class UntrustedRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task WriteOperations_AreRefusedWhileUntrusted()
+    {
+        _repository.WriteFile("data.txt", "changed\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var writer = new Burl.Core.Writing.RepositoryWriter(CreateTrust());
+
+        await Should.ThrowAsync<Burl.Core.Writing.WritesNotAllowedException>(() => Burl.Core.Staging.StagingService.StageAsync(writer, context, ["data.txt"], Token));
+
+        context.Trust.AllowsWrites.ShouldBeFalse();
+        _marker.Log.ShouldBeEmpty();
+        _repository.Git("diff", "--cached", "--name-only").ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task AssessAsync_RepositoryWithoutCommandsIsNotRestricted()
     {
         using var plain = TestRepository.Create();
@@ -87,6 +101,7 @@ public sealed class UntrustedRepositoryTests : IDisposable
         assessment.IsRestricted.ShouldBeFalse();
         assessment.CommandSettings.ShouldBeEmpty();
         assessment.Overrides.ShouldBeEmpty();
+        assessment.AllowsWrites.ShouldBeTrue();
     }
 
     [Fact]
