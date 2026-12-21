@@ -77,7 +77,11 @@ describe('RevisionPicker', () => {
     fireEvent.keyDown(input, { key: 'ArrowDown' });
     fireEvent.keyDown(input, { key: 'Enter' });
 
-    expect(onChoose).toHaveBeenCalledWith({ commit: topic, label: 'feature/login' });
+    expect(onChoose).toHaveBeenCalledWith({
+      commit: topic,
+      label: 'feature/login',
+      revision: 'feature/login',
+    });
     expect(calls).toContain(`GET /api/repos/${repoId}/log?path=src%2Flogin.ts&take=50`);
   });
 
@@ -88,7 +92,7 @@ describe('RevisionPicker', () => {
 
     fireEvent.click(await screen.findByRole('option', { name: /Validate the login form/ }));
 
-    expect(onChoose).toHaveBeenCalledWith({ commit: topic, label: 'b2b2b2b' });
+    expect(onChoose).toHaveBeenCalledWith({ commit: topic, label: 'b2b2b2b', revision: topic });
   });
 
   it('resolves a typed revision and keeps it as the label', async () => {
@@ -107,7 +111,7 @@ describe('RevisionPicker', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
 
     await waitFor(() => {
-      expect(onChoose).toHaveBeenCalledWith({ commit: tagged, label: 'HEAD~1' });
+      expect(onChoose).toHaveBeenCalledWith({ commit: tagged, label: 'HEAD~1', revision: 'HEAD~1' });
     });
     expect(calls).toContain(`GET /api/repos/${repoId}/log?ref=HEAD~1&take=1`);
   });

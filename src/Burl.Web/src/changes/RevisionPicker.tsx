@@ -13,6 +13,8 @@ const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 export interface ChosenRevision {
   commit: string;
   label: string;
+  /** What names it in a URL: the ref name, the full commit id or the expression typed in. */
+  revision: string;
 }
 
 function OptionContent({ option }: { option: RevisionOption }) {
@@ -54,11 +56,14 @@ function OptionContent({ option }: { option: RevisionOption }) {
 export function RevisionPicker({
   repoId,
   path,
+  title,
   onChoose,
   onClose,
 }: {
   repoId: string;
   path: string | null;
+  /** What the revision is chosen for; by default showing the files at it, or comparing `path` with it. */
+  title?: string;
   onChoose: (revision: ChosenRevision) => void;
   onClose: () => void;
 }) {
@@ -95,11 +100,11 @@ export function RevisionPicker({
       return;
     }
     if (option.kind === 'ref') {
-      onChoose({ commit: option.ref.commit, label: option.ref.name });
+      onChoose({ commit: option.ref.commit, label: option.ref.name, revision: option.ref.name });
       return;
     }
     if (option.kind === 'commit') {
-      onChoose({ commit: option.commit.id, label: option.commit.id.slice(0, 7) });
+      onChoose({ commit: option.commit.id, label: option.commit.id.slice(0, 7), revision: option.commit.id });
       return;
     }
     setResolving(true);
@@ -110,7 +115,7 @@ export function RevisionPicker({
       if (commit === undefined) {
         setFailure(new Error(`'${option.expression}' does not name a commit.`));
       } else {
-        onChoose({ commit: commit.id, label: option.expression });
+        onChoose({ commit: commit.id, label: option.expression, revision: option.expression });
       }
     } catch (error) {
       setFailure(error instanceof Error ? error : new Error(String(error)));
@@ -154,14 +159,19 @@ export function RevisionPicker({
         role="dialog"
         aria-modal="true"
         aria-label={
-          path === null ? 'Show the files at a branch or revision' : `Compare ${path} with branch or revision`
+          title ??
+          (path === null
+            ? 'Show the files at a branch or revision'
+            : `Compare ${path} with branch or revision`)
         }
         className="flex max-h-[70vh] w-[560px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-ui border border-border bg-panel shadow-lg"
         onKeyDown={onKeyDown}
       >
         <div className="border-b border-border p-pad">
           <div className="mb-1 truncate text-small text-muted">
-            {path === null ? (
+            {title !== undefined ? (
+              title
+            ) : path === null ? (
               'Show the files at'
             ) : (
               <>

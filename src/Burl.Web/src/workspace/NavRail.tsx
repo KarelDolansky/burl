@@ -1,7 +1,7 @@
 import { NavLink, useNavigate } from 'react-router';
 import type { CommandId } from '../keyboard/commands';
 import { useCommand, useKeymap } from '../keyboard/useCommand';
-import { ChangesIcon, FilesIcon, HistoryIcon } from '../ui/icons';
+import { BranchesIcon, ChangesIcon, CompareIcon, FilesIcon, HistoryIcon, StashesIcon } from '../ui/icons';
 
 interface View {
   path: string;
@@ -14,6 +14,9 @@ const views: View[] = [
   { path: 'changes', label: 'Changes', command: 'view.changes', icon: <ChangesIcon /> },
   { path: 'history', label: 'History', command: 'view.history', icon: <HistoryIcon /> },
   { path: 'files', label: 'Files', command: 'view.files', icon: <FilesIcon /> },
+  { path: 'branches', label: 'Branches', command: 'view.branches', icon: <BranchesIcon /> },
+  { path: 'stashes', label: 'Stashes', command: 'view.stashes', icon: <StashesIcon /> },
+  { path: 'compare', label: 'Compare', command: 'view.compare', icon: <CompareIcon /> },
 ];
 
 /** Icon rail of the repository views; their shortcuts (`Ctrl+1` … by default) switch between them. */
@@ -28,6 +31,15 @@ export function NavRail({ repoId }: { repoId: string }) {
   });
   useCommand('view.files', () => {
     void navigate(`/repo/${repoId}/files`);
+  });
+  useCommand('view.branches', () => {
+    void navigate(`/repo/${repoId}/branches`);
+  });
+  useCommand('view.stashes', () => {
+    void navigate(`/repo/${repoId}/stashes`);
+  });
+  useCommand('view.compare', () => {
+    void navigate(`/repo/${repoId}/compare`);
   });
 
   return (

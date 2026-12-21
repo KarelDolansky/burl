@@ -1,14 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
 import { fetchCommit, type CommitDetail as Detail } from '../api/history';
 import { queryKeys } from '../api/queryKeys';
-import { usePreferences } from '../app/usePreferences';
-import { ChangeList } from '../changes/ChangeList';
-import { flatRows, treeRows } from '../changes/changeRows';
 import { LayoutToggle } from '../changes/LayoutToggle';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { PaneHeader } from '../ui/PaneHeader';
-import { commitFiles } from './commitFiles';
+import { CommitFileList } from './CommitFileList';
 import { describeSignature, splitMessage } from './commitText';
 import { RefLabelChip } from './RefLabelChip';
 import type { RefLabel } from './refLabels';
@@ -95,24 +91,6 @@ export function CommitDetail({
     queryFn: () => fetchCommit(repoId, commitId),
     staleTime: Number.POSITIVE_INFINITY,
   });
-  const { preferences } = usePreferences();
-  const tree = preferences?.changeListLayout === 'Tree';
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
-  const [pickedFile, setPickedFile] = useState<string | null>(null);
-  const selectedFile = openedPath === null ? pickedFile : `commit:${openedPath}`;
-  const files = useMemo(
-    () => commitFiles(commitId, commit.data?.parents[0] ?? null, commit.data?.files ?? []),
-    [commitId, commit.data],
-  );
-  // The pane header names the files, so the list leaves out its group row.
-  const rows = useMemo(
-    () =>
-      (tree ? treeRows(files.groups, collapsed) : flatRows(files.groups)).filter(
-        (row) => row.kind !== 'group',
-      ),
-    [tree, files, collapsed],
-  );
-
   if (commit.error !== null) {
     return (
       <div className="p-pad">
@@ -169,29 +147,13 @@ export function CommitDetail({
       {detail.files.length === 0 ? (
         <p className="p-pad text-muted">No files changed.</p>
       ) : (
-        <ChangeList
+        <CommitFileList
           label="Files of the commit"
-          rows={rows}
-          selectedKey={selectedFile}
-          counts={files.counts}
-          onSelect={(item) => {
-            setPickedFile(item.key);
-            if (openedPath !== null) {
-              onOpenFile(item.path);
-            }
-          }}
-          onOpen={(item) => {
-            onOpenFile(item.path);
-          }}
-          onToggleDirectory={(key) => {
-            setCollapsed((current) => {
-              const next = new Set(current);
-              if (!next.delete(key)) {
-                next.add(key);
-              }
-              return next;
-            });
-          }}
+          id={commitId}
+          parent={detail.parents[0] ?? null}
+          files={detail.files}
+          openedPath={openedPath}
+          onOpenFile={onOpenFile}
         />
       )}
     </section>
