@@ -17,10 +17,15 @@ _burl_revision_expressions() {
   _burl_revisions
 }
 
+_burl_revision_ranges() {
+  compset -P '*..'
+  _burl_revisions
+}
+
 _burl_commands() {
   local -a commands
   commands=(
-    'diff:show the Changes view of the repository in the current directory'
+    'diff:show the Changes view, or two revisions in the Compare view, of the repository in the current directory'
     'log:show the History view of the repository in the current directory'
     'show:show a commit in the History view of the repository in the current directory'
     'blame:show a file of the repository in the current directory with the commit of each line'
@@ -44,7 +49,7 @@ _burl_diff() {
 
 _burl_diff_first() {
   _alternative \
-    'revisions:revision:_burl_revisions' \
+    'revisions:revision:_burl_revision_ranges' \
     'files:path:_files'
 }
 

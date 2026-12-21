@@ -38,9 +38,9 @@ Register-ArgumentCompleter -Native -CommandName 'burl', 'burl.exe' -ScriptBlock 
         Get-Values (Get-RevisionNames) 'Revision'
     }
 
-    function Get-RevisionExpressions {
+    function Get-RevisionExpressions([switch] $Exclusions) {
         $prefix = ''
-        if ($wordToComplete.StartsWith('^')) {
+        if ($Exclusions -and $wordToComplete.StartsWith('^')) {
             $prefix = '^'
         }
         elseif ($wordToComplete.Contains('..')) {
@@ -122,7 +122,7 @@ Register-ArgumentCompleter -Native -CommandName 'burl', 'burl.exe' -ScriptBlock 
                 Get-Options ($commonOptions + [ordered]@{ '--version' = 'Show version information' })
             }
             else {
-                Get-Values @('diff') 'Show the Changes view of the repository in the current directory'
+                Get-Values @('diff') 'Show the Changes view, or two revisions in the Compare view, of the repository in the current directory'
                 Get-Values @('log') 'Show the History view of the repository in the current directory'
                 Get-Values @('show') 'Show a commit in the History view of the repository in the current directory'
                 Get-Values @('blame') 'Show a file of the repository in the current directory with the commit of each line'
@@ -141,7 +141,7 @@ Register-ArgumentCompleter -Native -CommandName 'burl', 'burl.exe' -ScriptBlock 
                     } + $commonOptions)
             }
             elseif ($positional -eq 0) {
-                Get-Revisions
+                Get-RevisionExpressions
                 Get-Files
             }
             else {
@@ -156,7 +156,7 @@ Register-ArgumentCompleter -Native -CommandName 'burl', 'burl.exe' -ScriptBlock 
                 Get-Options ([ordered]@{ '-L' = 'Show the history of a range of lines of a file (start,end:file)' } + $commonOptions)
             }
             else {
-                Get-RevisionExpressions
+                Get-RevisionExpressions -Exclusions
                 Get-Files
             }
         }

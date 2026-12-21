@@ -82,6 +82,40 @@ test('burl log <range> -- <path> opens the history limited to them', async ({
   await expect(list.getByRole('option', { name: /Add retry queue/ })).toHaveCount(0);
 });
 
+test('burl diff <a>...<b> opens the comparison from the merge base', async ({
+  openBurl,
+  launchBurlAgain,
+  fixtureRepository,
+}) => {
+  const page = await openBurl([fixtureRepository]);
+  await expect(page.getByRole('listbox', { name: 'Changed files' })).toBeVisible();
+
+  expect(await launchBurlAgain(['diff', 'main...topic/unmerged'], fixtureRepository)).toEqual({
+    exitCode: 0,
+    stderr: '',
+  });
+
+  await expect(page).toHaveURL(/compare\?a=main&b=topic%2Funmerged&mode=three-dot/);
+  const files = page.getByRole('listbox', { name: 'Files of the comparison' });
+  await expect(files.getByRole('option')).toHaveCount(1);
+  await expect(files.getByRole('option', { name: /guide\.md/ })).toBeVisible();
+});
+
+test('burl diff of a range with paths fails in the terminal and leaves the instance alone', async ({
+  openBurl,
+  launchBurlAgain,
+  fixtureRepository,
+}) => {
+  const page = await openBurl([fixtureRepository]);
+  await expect(page.getByRole('listbox', { name: 'Changed files' })).toBeVisible();
+
+  const result = await launchBurlAgain(['diff', 'main..topic/unmerged', '--', 'docs'], fixtureRepository);
+
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr).toContain('leave out the paths');
+  await expect(page).toHaveURL(/\/changes/);
+});
+
 test('burl show <rev> opens the commit in the history', async ({
   openBurl,
   launchBurlAgain,

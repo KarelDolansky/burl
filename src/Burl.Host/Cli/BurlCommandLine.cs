@@ -133,11 +133,11 @@ public static class BurlCommandLine
 
         var diffArguments = new Argument<string[]>("revision-and-paths")
         {
-            Description = "A revision to compare the working tree with, then paths; '--' separates them as in git",
+            Description = "A revision to compare the working tree with, then paths; '--' separates them as in git. A range a..b or a...b compares two revisions",
             Arity = ArgumentArity.ZeroOrMore,
         };
 
-        var diff = new Command("diff", "Show the Changes view of the repository in the current directory")
+        var diff = new Command("diff", "Show the Changes view, or two revisions in the Compare view, of the repository in the current directory")
         {
             staged,
             diffArguments,

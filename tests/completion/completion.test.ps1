@@ -67,6 +67,9 @@ try {
     Test-Completion 'burl diff main -- ' contains README.md, src
     Test-Completion 'burl diff main -- ' excludes feature/login, --staged
     Test-Completion 'burl diff --staged -- s' contains src
+    Test-Completion 'burl diff main..f' contains main..feature/login
+    Test-Completion 'burl diff main...v' contains main...v1.0.0
+    Test-Completion 'burl diff ^f' excludes ^feature/login
     Test-Completion 'burl log ' contains HEAD, main, feature/login, v1.0.0, origin/main, README.md, src
     Test-Completion 'burl log -' contains --browser, --port
     Test-Completion 'burl log -' excludes --staged, --version

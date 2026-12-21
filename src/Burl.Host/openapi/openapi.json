@@ -2539,6 +2539,29 @@
         ],
         "description": "How two refs are compared, as in `git diff a..b` and `git diff a...b`."
       },
+      "CompareTarget": {
+        "required": [
+          "a",
+          "b",
+          "mode"
+        ],
+        "type": "object",
+        "properties": {
+          "a": {
+            "type": "string",
+            "description": "The first revision as typed (`HEAD` for an empty side)."
+          },
+          "b": {
+            "type": "string",
+            "description": "The second revision as typed (`HEAD` for an empty side)."
+          },
+          "mode": {
+            "description": "Two-dot for `a..b`, three-dot for `a...b`.",
+            "$ref": "#/components/schemas/CompareMode"
+          }
+        },
+        "description": "Where `burl diff a..b` or `burl diff a...b` points the Compare view; validated by git in the launching process."
+      },
       "Comparison": {
         "required": [
           "a",
@@ -3305,6 +3328,17 @@
               {
                 "description": "Open the Files view with this target instead of the Changes view.",
                 "$ref": "#/components/schemas/FilesTarget"
+              }
+            ]
+          },
+          "compare": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "Open the Compare view with this target instead of the Changes view.",
+                "$ref": "#/components/schemas/CompareTarget"
               }
             ]
           }

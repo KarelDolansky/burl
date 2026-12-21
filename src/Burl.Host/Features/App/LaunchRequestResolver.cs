@@ -1,4 +1,5 @@
 using System.Globalization;
+using Burl.Core.Compare;
 using Burl.Core.Files;
 using Burl.Core.Git;
 using Burl.Core.History;
@@ -36,18 +37,18 @@ internal sealed class LaunchRequestResolver(RepositoryOpener opener)
     private async Task<LaunchRequest> ResolveDiffAsync(DiffCommand diff, string currentDirectory, CancellationToken cancellationToken)
     {
         await using var repository = await OpenAsync(currentDirectory, cancellationToken);
+        var (revisions, typedPaths) = await SeparateAsync(repository, diff.Arguments, diff.Paths, currentDirectory, exclusions: false, cancellationToken);
+        if (revisions.Count > 1 || revisions.Any(revision => revision.Contains("..", StringComparison.Ordinal)))
+        {
+            return await ResolveCompareAsync(repository, diff.Staged, revisions, typedPaths, cancellationToken);
+        }
+
         if (repository.WorkingTree is not { } workingTree)
         {
             throw new LaunchValidationException("burl diff needs a working tree; this repository is bare.");
         }
 
         var prefix = await PrefixAsync(repository, currentDirectory, cancellationToken);
-        var (revisions, typedPaths) = await SeparateAsync(repository, diff.Arguments, diff.Paths, currentDirectory, exclusions: false, cancellationToken);
-        if (revisions.Count > 1 || revisions.Any(revision => revision.Contains("..", StringComparison.Ordinal)))
-        {
-            throw new LaunchValidationException("Comparing two revisions is not supported yet; it comes with the Compare view.");
-        }
-
         if (diff.Staged && revisions.Count == 1)
         {
             throw new LaunchValidationException("burl diff --staged <rev> is not supported; use burl diff --staged or burl diff <rev>.");
@@ -86,6 +87,66 @@ internal sealed class LaunchRequestResolver(RepositoryOpener opener)
         }
 
         return new LaunchRequest(workingTree, IsExplicit: true, new LaunchTarget(diff.Staged, commit, label, paths));
+    }
+
+    /// <summary>
+    /// <c>burl diff a..b</c> and <c>burl diff a...b</c>: two revisions for the Compare view, an empty side meaning HEAD
+    /// as in git. The view shows all files of the two revisions and no index, so paths and <c>--staged</c> are refused.
+    /// </summary>
+    private static async Task<LaunchRequest> ResolveCompareAsync(
+        RepositoryContext repository,
+        bool staged,
+        List<string> revisions,
+        List<string> paths,
+        CancellationToken cancellationToken)
+    {
+        var root = repository.CommandDirectory;
+        if (revisions.Count != 1 || SplitRange(revisions[0]) is not var (a, b, mode))
+        {
+            throw new LaunchValidationException("burl diff compares two revisions given as one range: a..b or a...b.");
+        }
+
+        if (staged)
+        {
+            throw new LaunchValidationException("burl diff --staged compares the index with HEAD; leave it out to compare two revisions.");
+        }
+
+        if (paths.Count > 0)
+        {
+            throw new LaunchValidationException("The Compare view shows all files of the two revisions; leave out the paths.");
+        }
+
+        var first = await RevisionService.ResolveCommitAsync(repository, a, cancellationToken)
+            ?? throw new LaunchValidationException($"'{a}' is not a commit in {root}.");
+        var second = await RevisionService.ResolveCommitAsync(repository, b, cancellationToken)
+            ?? throw new LaunchValidationException($"'{b}' is not a commit in {root}.");
+        if (mode == CompareMode.ThreeDot && await CompareService.MergeBaseAsync(repository, first, second, cancellationToken) is null)
+        {
+            throw new LaunchValidationException($"'{a}' and '{b}' have no common ancestor; compare them with {a}..{b}.");
+        }
+
+        return new LaunchRequest(root, IsExplicit: true, Compare: new CompareTarget(a, b, mode));
+    }
+
+    /// <summary>The sides of <c>a..b</c> or <c>a...b</c>, HEAD for an empty side; <see langword="null"/> for anything else.</summary>
+    private static (string A, string B, CompareMode Mode)? SplitRange(string range)
+    {
+        var threeDot = range.IndexOf("...", StringComparison.Ordinal);
+        var (index, length, mode) = threeDot >= 0
+            ? (threeDot, 3, CompareMode.ThreeDot)
+            : (range.IndexOf("..", StringComparison.Ordinal), 2, CompareMode.TwoDot);
+        if (index < 0)
+        {
+            return null;
+        }
+
+        var (a, b) = (range[..index], range[(index + length)..]);
+        if (a.Contains("..", StringComparison.Ordinal) || b.Contains("..", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return (a.Length == 0 ? "HEAD" : a, b.Length == 0 ? "HEAD" : b, mode);
     }
 
     /// <summary>

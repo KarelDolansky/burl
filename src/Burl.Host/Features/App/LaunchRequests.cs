@@ -1,3 +1,4 @@
+using Burl.Core.Compare;
 using Burl.Host.Cli;
 
 namespace Burl.Host.Features.App;
@@ -33,6 +34,12 @@ public enum FilesPanel
 /// <param name="EndLine">The last line of the range, within the file; <see langword="null"/> without a range.</param>
 public sealed record FilesTarget(string? Revision, string Path, FilesPanel Panel, int? Line, int? EndLine);
 
+/// <summary>Where <c>burl diff a..b</c> or <c>burl diff a...b</c> points the Compare view; validated by git in the launching process.</summary>
+/// <param name="A">The first revision as typed (<c>HEAD</c> for an empty side).</param>
+/// <param name="B">The second revision as typed (<c>HEAD</c> for an empty side).</param>
+/// <param name="Mode">Two-dot for <c>a..b</c>, three-dot for <c>a...b</c>.</param>
+public sealed record CompareTarget(string A, string B, CompareMode Mode);
+
 /// <summary>A repository the UI should open because Burl was started for it.</summary>
 /// <param name="Path">Absolute directory or file inside the repository.</param>
 /// <param name="IsExplicit">
@@ -42,7 +49,14 @@ public sealed record FilesTarget(string? Revision, string Path, FilesPanel Panel
 /// <param name="Target">What the Changes view shows; <see langword="null"/> for the Changes view as it is.</param>
 /// <param name="History">Open the History view with this target instead of the Changes view.</param>
 /// <param name="Files">Open the Files view with this target instead of the Changes view.</param>
-public sealed record LaunchRequest(string Path, bool IsExplicit, LaunchTarget? Target = null, HistoryTarget? History = null, FilesTarget? Files = null)
+/// <param name="Compare">Open the Compare view with this target instead of the Changes view.</param>
+public sealed record LaunchRequest(
+    string Path,
+    bool IsExplicit,
+    LaunchTarget? Target = null,
+    HistoryTarget? History = null,
+    FilesTarget? Files = null,
+    CompareTarget? Compare = null)
 {
     /// <summary>The request of a launch: its path, or else the current directory.</summary>
     public static LaunchRequest For(LaunchOptions options)

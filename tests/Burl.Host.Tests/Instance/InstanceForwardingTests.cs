@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Burl.Core.Compare;
 using Burl.Host.Features.App;
 using Burl.Host.Instance;
 using Burl.Host.Tests.Infrastructure;
@@ -96,6 +97,8 @@ public sealed class InstanceForwardingTests : IAsyncLifetime
         InstanceProtocol.VersionOf(new LaunchRequest(Path.GetTempPath(), IsExplicit: true, History: new HistoryTarget(["HEAD"], [], null)))
             .ShouldBe(2);
         InstanceProtocol.VersionOf(new LaunchRequest(Path.GetTempPath(), IsExplicit: true, Files: new FilesTarget(null, "a.txt", FilesPanel.Annotate, null, null)))
+            .ShouldBe(3);
+        InstanceProtocol.VersionOf(new LaunchRequest(Path.GetTempPath(), IsExplicit: true, Compare: new CompareTarget("main", "HEAD", CompareMode.ThreeDot)))
             .ShouldBe(InstanceProtocol.Version);
     }
 
