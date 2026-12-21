@@ -4,6 +4,7 @@ import { createMemoryRouter, RouterProvider, useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CommitDetail, CommitSummary, GitRef, LogPage } from '../api/history';
 import { json, mockApi, type Handler } from '../test/mockApi';
+import { EditBuffersProvider } from '../edit/EditBuffersProvider';
 import { HistoryView } from './HistoryView';
 import { testTip } from '../test/refs';
 
@@ -172,7 +173,9 @@ function renderHistory(search = '') {
   );
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <RouterProvider router={router} />
+      <EditBuffersProvider>
+        <RouterProvider router={router} />
+      </EditBuffersProvider>
     </QueryClientProvider>,
   );
 }

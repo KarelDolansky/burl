@@ -3,7 +3,9 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { fetchRefs, type CommitSummary } from '../api/history';
 import { queryKeys } from '../api/queryKeys';
-import { fetchSummary } from '../api/repositories';
+import { fetchSummary, listRepositories } from '../api/repositories';
+import { useBranchActions } from '../branches/useBranchActions';
+import { DismissibleError } from '../ui/DismissibleError';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { PaneHeader } from '../ui/PaneHeader';
 import { SplitPane } from '../ui/SplitPane';
@@ -34,6 +36,31 @@ export function HistoryView() {
   const [hintDismissed, setHintDismissed] = useState(false);
   const list = useRef<CommitListHandle>(null);
   const selectedId = search.get('commit');
+  const repositories = useQuery({ queryKey: queryKeys.repositories, queryFn: listRepositories });
+  const hasWorkingTree =
+    (repositories.data?.find((repository) => repository.id === repoId)?.workingTree ?? null) !== null;
+  const focusList = useCallback(() => {
+    list.current?.focus();
+  }, []);
+  const branchActions = useBranchActions(repoId, hasWorkingTree, focusList);
+  const commitActions = (commit: CommitSummary) => {
+    const short = commit.id.slice(0, 7);
+    return [
+      {
+        label: 'New branch here…',
+        onSelect: () => {
+          branchActions.create(commit.id, `commit ${short}`);
+        },
+      },
+      {
+        label: 'Check out this commit (no branch)',
+        disabled: !hasWorkingTree,
+        onSelect: () => {
+          branchActions.detach(commit.id, short);
+        },
+      },
+    ];
+  };
 
   const detachedHead = summary.data?.branch.isDetached === true ? summary.data.branch.commit : null;
   const labels = useMemo(() => refLabelsByCommit(refs.data ?? [], detachedHead), [refs.data, detachedHead]);
@@ -130,8 +157,16 @@ export function HistoryView() {
             {history.loaded && history.commits.length === 0 && (
               <p className="p-pad text-muted">No commits match.</p>
             )}
+            {branchActions.writes.failure !== null && (
+              <DismissibleError
+                error={branchActions.writes.failure}
+                onDismiss={branchActions.writes.dismissFailure}
+              />
+            )}
+            {branchActions.dialogs}
             {history.commits.length > 0 && (
               <CommitList
+                commitActions={commitActions}
                 ref={list}
                 commits={history.commits}
                 graph={history.graph}

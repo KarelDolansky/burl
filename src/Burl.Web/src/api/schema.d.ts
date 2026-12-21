@@ -929,6 +929,91 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/{repoId}/branches/switch': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Switches the working tree to a local branch; local changes stay. 422 git-refused with git's explanation when they would be overwritten. */
+    post: operations['SwitchBranch'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/detach': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Checks out a commit without a branch (detached HEAD). 422 git-refused when local changes would be overwritten. */
+    post: operations['DetachHead'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/branches': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Creates a local branch at a commit id or full ref name, optionally switching to it. A branch created from refs/remotes/… tracks it. 422 git-refused when the name exists. */
+    post: operations['CreateBranch'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/branches/delete': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Deletes a local branch. 409 branch-not-merged when it has unmerged commits and force is not set; 422 git-refused for the checked-out branch. */
+    post: operations['DeleteBranch'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/branches/rename': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Renames a local branch with its upstream and reflog. 422 git-refused when the new name exists. */
+    post: operations['RenameBranch'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos/{repoId}/favourites': {
     parameters: {
       query?: never;
@@ -1298,6 +1383,24 @@ export interface components {
       | null;
     /** @enum {unknown} */
     ContentKind: 'Text' | 'Binary' | 'Image' | 'TooLarge' | 'LfsObjectMissing' | 'Missing' | 'NotDownloaded';
+    CreateBranchRequest: {
+      /** @description The new branch's name. */
+      name: string;
+      /** @description A commit id or a full ref name (`refs/heads/…`, `refs/remotes/…`, `refs/tags/…`). */
+      startPoint: string;
+      /** @description Switch to the new branch. */
+      switchTo: null | boolean;
+    };
+    DeleteBranchRequest: {
+      /** @description Local branch name without `refs/heads/`. */
+      branch: string;
+      /** @description Delete it even when its commits are not merged. */
+      force: null | boolean;
+    };
+    DetachRequest: {
+      /** @description Full or abbreviated commit id. */
+      commit: string;
+    };
     /**
      * @description Layout of the diff viewer.
      * @enum {unknown}
@@ -1794,6 +1897,12 @@ export interface components {
        */
       committedAt: string;
     };
+    RenameBranchRequest: {
+      /** @description Local branch name without `refs/heads/`. */
+      branch: string;
+      /** @description The new name. */
+      newName: string;
+    };
     /** @description An open repository. */
     RepositoryInfo: {
       /** @description Id for all other repository endpoints. */
@@ -1977,6 +2086,10 @@ export interface components {
       commitChanged: boolean;
       hasTrackedChanges: boolean;
       hasUntrackedFiles: boolean;
+    };
+    SwitchBranchRequest: {
+      /** @description Local branch name without `refs/heads/`. */
+      branch: string;
     };
     /** @description A tab and the view it shows. */
     TabEntry: {
@@ -3490,6 +3603,126 @@ export interface operations {
         content: {
           'application/json': components['schemas']['CommitResult'];
         };
+      };
+    };
+  };
+  SwitchBranch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SwitchBranchRequest'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  DetachHead: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DetachRequest'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  CreateBranch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CreateBranchRequest'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  DeleteBranch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DeleteBranchRequest'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  RenameBranch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RenameBranchRequest'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };

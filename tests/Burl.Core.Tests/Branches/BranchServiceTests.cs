@@ -1,0 +1,156 @@
+using Burl.Core.Branches;
+using Burl.Core.Tests.Infrastructure;
+using Burl.Core.Trust;
+using Burl.Core.Writing;
+using Burl.Testing;
+using NSubstitute;
+
+namespace Burl.Core.Tests.Branches;
+
+public sealed class BranchServiceTests : IDisposable
+{
+    private readonly TestRepository _repository = TestRepository.Create();
+    private readonly string _first;
+    private readonly string _second;
+
+    public BranchServiceTests()
+    {
+        _repository.WriteFile("a.txt", "a\n");
+        _first = _repository.Commit("First");
+        _repository.WriteFile("a.txt", "b\n");
+        _second = _repository.Commit("Second");
+    }
+
+    public void Dispose() => _repository.Dispose();
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private static RepositoryWriter Writer => new(new RepositoryTrust(Runners.Create(), Substitute.For<IRepositoryTrustStore>()));
+
+    [Fact]
+    public async Task CreateAsync_CreatesABranchAtACommitAndSwitchesToIt()
+    {
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await BranchService.CreateAsync(Writer, context, "topic", _first, switchTo: true, Token);
+
+        _repository.Git("symbolic-ref", "--short", "HEAD").ShouldBe("topic");
+        _repository.Git("rev-parse", "HEAD").ShouldBe(_first);
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("a\n");
+        _repository.TryGit("config", "branch.topic.merge").ExitCode.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task CreateAsync_FromARemoteBranchTracksIt()
+    {
+        _repository.Git("update-ref", "refs/remotes/origin/feature", _first);
+        _repository.Git("config", "remote.origin.url", "https://example.com/repo.git");
+        _repository.Git("config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await BranchService.CreateAsync(Writer, context, "feature", "refs/remotes/origin/feature", switchTo: false, Token);
+
+        _repository.Git("rev-parse", "feature").ShouldBe(_first);
+        _repository.Git("config", "branch.feature.remote").ShouldBe("origin");
+        _repository.Git("config", "branch.feature.merge").ShouldBe("refs/heads/feature");
+        _repository.Git("symbolic-ref", "--short", "HEAD").ShouldBe("main");
+    }
+
+    [Fact]
+    public async Task CreateAsync_RefusesAnExistingNameAndUnknownStartPoints()
+    {
+        _repository.Git("branch", "topic");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var refused = await Should.ThrowAsync<GitRefusedException>(() =>
+            BranchService.CreateAsync(Writer, context, "topic", _first, switchTo: false, Token));
+        refused.Output.ShouldContain("already exists");
+        await Should.ThrowAsync<ArgumentException>(() =>
+            BranchService.CreateAsync(Writer, context, "other", "refs/heads/missing", switchTo: false, Token));
+        await Should.ThrowAsync<ArgumentException>(() =>
+            BranchService.CreateAsync(Writer, context, "other", "main", switchTo: false, Token));
+        await Should.ThrowAsync<ArgumentException>(() =>
+            BranchService.CreateAsync(Writer, context, "bad name", _first, switchTo: false, Token));
+    }
+
+    [Fact]
+    public async Task SwitchAsync_KeepsLocalChangesAndRefusesWhenTheyWouldBeLost()
+    {
+        _repository.Git("branch", "older", _first);
+        _repository.WriteFile("b.txt", "untracked\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await BranchService.SwitchAsync(Writer, context, "older", Token);
+
+        _repository.Git("symbolic-ref", "--short", "HEAD").ShouldBe("older");
+        File.ReadAllText(_repository.FullPath("b.txt")).ShouldBe("untracked\n");
+
+        _repository.WriteFile("a.txt", "edited\n");
+        var refused = await Should.ThrowAsync<GitRefusedException>(() => BranchService.SwitchAsync(Writer, context, "main", Token));
+        refused.Output.ShouldContain("a.txt");
+        _repository.Git("symbolic-ref", "--short", "HEAD").ShouldBe("older");
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("edited\n");
+    }
+
+    [Fact]
+    public async Task SwitchAsync_RefusesAMissingBranch()
+    {
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await Should.ThrowAsync<ArgumentException>(() => BranchService.SwitchAsync(Writer, context, "missing", Token));
+    }
+
+    [Fact]
+    public async Task DetachAsync_ChecksOutACommitWithoutABranch()
+    {
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await BranchService.DetachAsync(Writer, context, _first[..8], Token);
+
+        _repository.TryGit("symbolic-ref", "HEAD").ExitCode.ShouldNotBe(0);
+        _repository.Git("rev-parse", "HEAD").ShouldBe(_first);
+        await Should.ThrowAsync<ArgumentException>(() => BranchService.DetachAsync(Writer, context, "main", Token));
+    }
+
+    [Fact]
+    public async Task DeleteAsync_RefusesAnUnmergedBranchUnlessForced()
+    {
+        _repository.Git("switch", "--quiet", "-c", "topic");
+        _repository.WriteFile("c.txt", "c\n");
+        _repository.Commit("Topic work");
+        _repository.Git("switch", "--quiet", "main");
+        _repository.Git("branch", "merged", _first);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await BranchService.DeleteAsync(Writer, context, "merged", force: false, Token);
+        var notMerged = await Should.ThrowAsync<BranchNotMergedException>(() =>
+            BranchService.DeleteAsync(Writer, context, "topic", force: false, Token));
+        notMerged.Branch.ShouldBe("topic");
+        _repository.TryGit("rev-parse", "--verify", "topic").ExitCode.ShouldBe(0);
+
+        await BranchService.DeleteAsync(Writer, context, "topic", force: true, Token);
+
+        _repository.Git("branch", "--format=%(refname:short)").ShouldBe("main");
+    }
+
+    [Fact]
+    public async Task DeleteAsync_RefusesTheCurrentBranch()
+    {
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await Should.ThrowAsync<GitRefusedException>(() => BranchService.DeleteAsync(Writer, context, "main", force: true, Token));
+    }
+
+    [Fact]
+    public async Task RenameAsync_MovesTheBranchAndRefusesAnExistingName()
+    {
+        _repository.Git("branch", "topic", _first);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await BranchService.RenameAsync(Writer, context, "topic", "feature/topic", Token);
+
+        _repository.Git("rev-parse", "feature/topic").ShouldBe(_first);
+        await Should.ThrowAsync<GitRefusedException>(() => BranchService.RenameAsync(Writer, context, "feature/topic", "main", Token));
+        _repository.Git("rev-parse", "main").ShouldBe(_second);
+    }
+}

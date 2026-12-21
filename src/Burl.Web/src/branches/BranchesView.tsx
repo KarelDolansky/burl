@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { fetchSubmodules, fetchWorktrees, type Submodule, type Worktree } from '../api/branches';
 import { fetchRefs, fetchTracking, type GitRef } from '../api/history';
 import { queryKeys } from '../api/queryKeys';
-import { listRepositories } from '../api/repositories';
+import { fetchStatus, listRepositories } from '../api/repositories';
+import { ContextMenu, type MenuAction } from '../ui/ContextMenu';
 import { useOpenRepository } from '../app/useOpenRepository';
 import { absoluteTime, relativeTime } from '../history/relativeTime';
 import { TrackingBadge } from '../history/TrackingBadge';
@@ -18,6 +19,7 @@ import { useCopyText } from '../ui/useCopyText';
 import { PaneHeader } from '../ui/PaneHeader';
 import { useDebouncedValue } from '../ui/useDebouncedValue';
 import { branchRows, copyTextOf, shortBranch, type BranchRow, type BranchSectionId } from './branchRows';
+import { useBranchActions } from './useBranchActions';
 
 const rowHeight = 22;
 
@@ -115,10 +117,17 @@ function SubmoduleCells({ submodule }: { submodule: Submodule }) {
   );
 }
 
+/** The local name for a remote branch: its name without the remote (`origin/feature` → `feature`). */
+function localNameOf(remoteBranch: string): string {
+  const slash = remoteBranch.indexOf('/');
+  return slash < 0 ? remoteBranch : remoteBranch.slice(slash + 1);
+}
+
 /**
  * Branches view (section 5): local branches with upstream, ahead/behind and last commit, remote branches, tags,
  * worktrees and submodules. Choosing a ref shows its history; a worktree or an initialised submodule opens in a new
- * tab.
+ * tab. A ref's context menu switches to a branch, checks out a remote branch or a tag, and creates, renames or
+ * deletes branches; "New branch…" starts one at HEAD.
  */
 export function BranchesView() {
   const { repoId = '' } = useParams();
@@ -138,6 +147,14 @@ export function BranchesView() {
   const [filter, setFilter] = useState('');
   const [collapsed, setCollapsed] = useState<ReadonlySet<BranchSectionId>>(new Set());
   const [active, setActive] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ gitRef: GitRef; x: number; y: number } | null>(null);
+  const focusList = useCallback(() => {
+    scroller.current?.focus({ preventScroll: true });
+  }, []);
+  const actions = useBranchActions(repoId, workingTree !== null, focusList);
+  const { writes } = actions;
+  const status = useQuery({ queryKey: queryKeys.status(repoId), queryFn: () => fetchStatus(repoId) });
+  const headCommit = status.data?.branch.commit ?? null;
   const scroller = useRef<HTMLDivElement>(null);
   const keymap = useKeymap();
   const clipboard = useCopyText();
@@ -210,9 +227,85 @@ export function BranchesView() {
     }
   };
 
+  const refActions = (gitRef: GitRef): MenuAction[] => {
+    const newBranch: MenuAction = {
+      label: 'New branch from here…',
+      onSelect: () => {
+        actions.create(gitRef.fullName, gitRef.name);
+      },
+    };
+    const history: MenuAction = {
+      label: 'Show history',
+      onSelect: () => {
+        void navigate(`/repo/${repoId}/history?${new URLSearchParams({ ref: gitRef.fullName }).toString()}`);
+      },
+    };
+    switch (gitRef.kind) {
+      case 'Branch':
+        return [
+          {
+            label: `Switch to ${gitRef.name}`,
+            disabled: gitRef.isHead || workingTree === null,
+            ...(gitRef.isHead ? { title: 'This branch is checked out.' } : {}),
+            onSelect: () => {
+              actions.switchTo(gitRef.name);
+            },
+          },
+          newBranch,
+          {
+            label: 'Rename…',
+            onSelect: () => {
+              actions.rename(gitRef.name);
+            },
+          },
+          {
+            label: 'Delete…',
+            disabled: gitRef.isHead,
+            ...(gitRef.isHead ? { title: 'Switch to another branch first.' } : {}),
+            onSelect: () => {
+              actions.remove(gitRef.name);
+            },
+          },
+          history,
+        ];
+      case 'RemoteBranch':
+        return [
+          {
+            label: 'Check out as a local branch…',
+            disabled: workingTree === null,
+            onSelect: () => {
+              actions.create(gitRef.fullName, gitRef.name, localNameOf(gitRef.name));
+            },
+          },
+          history,
+        ];
+      case 'Tag':
+        return [
+          {
+            label: 'Check out (no branch)',
+            disabled: workingTree === null,
+            onSelect: () => {
+              actions.detach(gitRef.commit, gitRef.name);
+            },
+          },
+          newBranch,
+          history,
+        ];
+    }
+  };
+
   const onKeyDown = (event: KeyboardEvent) => {
     const index = rows.findIndex((row) => rowKey(row) === active);
     const current = rows[index];
+    if (current?.kind === 'ref' && (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))) {
+      const element = document.getElementById(`branches-${rowKey(current)}`);
+      if (element !== null) {
+        event.preventDefault();
+        const bounds = element.getBoundingClientRect();
+        setMenu({ gitRef: current.ref, x: bounds.left + 24, y: bounds.bottom });
+      }
+      return;
+    }
     const copyText = current === undefined ? null : copyTextOf(current);
     if (copyText !== null && keymap.isPressed('list.copy', chordOf(event.nativeEvent))) {
       event.preventDefault();
@@ -249,7 +342,23 @@ export function BranchesView() {
             setFilter(event.target.value);
           }}
         />
+        <button
+          type="button"
+          disabled={headCommit === null || writes.pending}
+          title={headCommit === null ? 'There is no commit yet.' : 'Create a branch at the current commit'}
+          className="h-5 rounded-ui border border-border px-2 text-small hover:bg-hover disabled:opacity-60"
+          onClick={() => {
+            if (headCommit !== null) {
+              actions.create(headCommit, 'the current commit');
+            }
+          }}
+        >
+          New branch…
+        </button>
       </PaneHeader>
+      {writes.failure !== null && (
+        <DismissibleError error={writes.failure} onDismiss={writes.dismissFailure} />
+      )}
       {error !== null && (
         <div className="p-pad">
           <ErrorMessage error={error} />
@@ -335,6 +444,16 @@ export function BranchesView() {
                     activate(row);
                   }
                 }}
+                onContextMenu={
+                  row.kind === 'ref'
+                    ? (event) => {
+                        event.preventDefault();
+                        focusList();
+                        setActive(key);
+                        setMenu({ gitRef: row.ref, x: event.clientX, y: event.clientY });
+                      }
+                    : undefined
+                }
               >
                 <span
                   className={`w-64 shrink-0 truncate pl-3 ${row.kind === 'ref' && row.ref.isHead ? 'font-semibold' : ''}`}
@@ -375,6 +494,19 @@ export function BranchesView() {
           })}
         </div>
       </div>
+      {menu !== null && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          label={menu.gitRef.name}
+          actions={refActions(menu.gitRef)}
+          onClose={() => {
+            setMenu(null);
+            focusList();
+          }}
+        />
+      )}
+      {actions.dialogs}
     </main>
   );
 }

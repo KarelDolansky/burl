@@ -14,6 +14,13 @@ public sealed class WriteCommandPolicyTests
     [InlineData("commit --quiet --cleanup=whitespace --amend --file=-")]
     [InlineData("apply --cached --unidiff-zero --whitespace=nowarn -")]
     [InlineData("apply --cached --unidiff-zero --whitespace=nowarn --reverse -")]
+    [InlineData("switch --quiet --no-guess topic")]
+    [InlineData("switch --quiet --detach 0123abc")]
+    [InlineData("branch --no-track topic main")]
+    [InlineData("branch --track topic origin/topic")]
+    [InlineData("branch --delete topic")]
+    [InlineData("branch --delete --force topic")]
+    [InlineData("branch --move topic renamed")]
     public void Validate_AllowsTheWriteCommandShapes(string command) =>
         Should.NotThrow(() => WriteCommandPolicy.Validate(Write(command)));
 
@@ -38,6 +45,18 @@ public sealed class WriteCommandPolicyTests
     [InlineData("commit --quiet --cleanup=whitespace --file=message.txt")]
     [InlineData("commit --quiet --cleanup=whitespace --file=- -- a.txt")]
     [InlineData("push")]
+    [InlineData("switch topic")]
+    [InlineData("switch --quiet --no-guess -c topic")]
+    [InlineData("switch --quiet --no-guess --orphan")]
+    [InlineData("switch --quiet --no-guess topic main")]
+    [InlineData("switch --quiet --detach --force main")]
+    [InlineData("branch --no-track topic")]
+    [InlineData("branch --no-track -f main")]
+    [InlineData("branch --no-track topic main --force")]
+    [InlineData("branch --delete --remotes origin/topic")]
+    [InlineData("branch --move --force topic main")]
+    [InlineData("branch --move topic")]
+    [InlineData("branch topic")]
     [InlineData("config user.name x")]
     [InlineData("status")]
     public void Validate_RejectsEverythingElse(string command) =>
