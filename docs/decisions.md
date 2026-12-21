@@ -99,6 +99,27 @@ for them (`SchemaReferenceIds`).
   `git check-ref-format --branch` before git runs (tests compare both), and every name or start point is checked
   with `rev-parse --verify --quiet` first. `--end-of-options` is not used because git 2.30 lacks it; values that
   start with `-` are refused by the policy instead.
+- **Fetch, pull and push** run with `--progress`; the runner reads standard error as it comes, splits it at carriage
+  returns and newlines and reports every line (`GitRequest.StandardErrorProgress`), and keeps only newline-ended
+  lines as the error text. The client picks an operation id, subscribes to
+  `GET …/operations/{id}/progress` (server-sent events: `ready`, then the latest `progress`), and sends the id with
+  the request, so the request itself keeps plain problem details; cancelling aborts the request, which stops git.
+  `Burl:Git:NetworkTimeout` (30 minutes) limits each one.
+- **Credentials** come only from git's own credential helpers and the SSH agent: `GIT_TERMINAL_PROMPT=0` stays, and
+  a missing or refused credential is 422 `remote-authentication-failed` with git's output. Repository-local programs
+  of network operations (`remote.<name>.uploadpack`/`receivepack`, `core.askPass`, `core.gitProxy`, an allowed
+  `ext::` transport) count as programs of writes, so an untrusted repository that defines them cannot fetch or push.
+  Submodules are never fetched or pushed (`--no-recurse-submodules`): their config is outside the trust check.
+- **Fetch** takes a configured remote name or all remotes and otherwise follows the user's config (refspecs,
+  `fetch.prune`). **Pull** follows `pull.rebase`, `pull.ff` or `branch.<name>.rebase` when one is set; without them it
+  only fast-forwards and a diverged branch is 409 `pull-not-fast-forward`, after which the user chooses `--no-rebase`
+  or `--rebase`. A merge or rebase that stops with conflicts returns `stoppedIn`.
+- **Push** sends exactly one branch with an explicit refspec (`refs/heads/<b>:refs/heads/<b>`, `--porcelain` for
+  the result): to its upstream when the upstream has the same name, otherwise only to a remote the user chooses,
+  which becomes the upstream (`--set-upstream`), as git's `push.default=simple` would. A rejection is 409
+  `push-rejected` with `reason` (`fetch-first`, `non-fast-forward`, `stale-info`, `remote-rejected`, `other`). Forcing
+  is only `--force-with-lease --force-if-includes`: the remote branch must still be where the last fetch saw it,
+  and that commit must have been part of the local branch.
 - **`-c diff.autoRefreshIndex=false` is a global argument.** Porcelain `git diff` rewrites `.git/index` when it finds
   files whose stat data is stale but whose content is unchanged, and it does so even with `--no-optional-locks`.
   With the option off, the output is the same (git drops those files from the diff) and the index is never written.

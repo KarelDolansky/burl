@@ -1014,6 +1014,91 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/{repoId}/remotes': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description The configured remotes; HTTP(S) URLs without user names or tokens. */
+    get: operations['ListRemotes'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/operations/{operationId}/progress': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Server-sent events: ready, then progress (git's latest progress line and percentage) until the operation with this id ends. */
+    get: operations['GetOperationProgress'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/fetch': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Fetches one remote or all, as configured. 422 remote-authentication-failed when credentials are missing or refused; 422 git-refused with git's output for other failures. */
+    post: operations['Fetch'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/pull': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Pulls the upstream into the current branch. 409 no-current-branch, upstream-missing, or pull-not-fast-forward (choose merge or rebase); conflicts return stoppedIn. */
+    post: operations['Pull'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/push': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Pushes the current branch to its upstream of the same name, or to the given remote and tracks it. 409 upstream-missing or push-rejected with the reason. */
+    post: operations['Push'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos/{repoId}/favourites': {
     parameters: {
       query?: never;
@@ -1477,6 +1562,12 @@ export interface components {
       /** @description Full ref names, in the order they were marked. */
       refs: string[];
     };
+    FetchRequest: {
+      /** @description A configured remote; omit to fetch all of them. */
+      remote: null | string;
+      /** @description Id the client subscribed to for progress (letters, digits and '-', at most 64). */
+      operationId: null | string;
+    };
     /**
      * @description The state of one side (index or working tree) of a tracked path, from the porcelain XY letters.
      * @default Unmodified
@@ -1874,6 +1965,33 @@ export interface components {
     PreviousTabsResponse: {
       tabs: components['schemas']['RecentRepository'][];
     };
+    /** @enum {unknown} */
+    PullMode: 'Default' | 'Merge' | 'Rebase' | null;
+    PullRequest: {
+      mode: null | components['schemas']['PullMode'];
+      /** @description Id the client subscribed to for progress. */
+      operationId: null | string;
+    };
+    PullResponse: {
+      stoppedIn: null | components['schemas']['OperationInProgress'];
+    };
+    PushRequest: {
+      /** @description Remote for a branch without an upstream of the same name; it becomes the upstream. Omit to push to the upstream. */
+      remote: null | string;
+      /** @description Replace the remote branch if it is still where this repository last fetched it and that commit is part of the branch. */
+      forceWithLease: null | boolean;
+      /** @description Id the client subscribed to for progress. */
+      operationId: null | string;
+    };
+    /** @description A finished push. */
+    PushResult: {
+      /** @description The remote pushed to. */
+      remote: string;
+      /** @description The local branch pushed. */
+      branch: string;
+      /** @description The remote branch already had the local branch's commit. */
+      upToDate: boolean;
+    };
     /** @description A recently opened repository. */
     RecentRepository: {
       /** @description Directory the repository was opened from. */
@@ -1896,6 +2014,21 @@ export interface components {
        * @description Committer date.
        */
       committedAt: string;
+    };
+    /** @description A configured remote. An HTTP(S) URL is shown without the user name or token it may contain. */
+    RemoteInfo: {
+      name: string;
+      url: string;
+    };
+    /** @description One progress line of a fetch, pull or push, for example `Receiving objects:  45% (450/1000), 1.20 MiB | 2.00 MiB/s`. */
+    RemoteProgress: {
+      /** @description The line as git wrote it. */
+      text: string;
+      /**
+       * Format: int32
+       * @description The percentage of the current phase, when the line has one.
+       */
+      percent: null | number;
     };
     RenameBranchRequest: {
       /** @description Local branch name without `refs/heads/`. */
@@ -1993,6 +2126,12 @@ export interface components {
       path: string;
       /** @description Why it was not opened. */
       reason: string;
+    };
+    SseItemOfRemoteProgress: {
+      data?: components['schemas']['RemoteProgress'];
+      eventType?: null | string;
+      eventId?: null | string;
+      reconnectionInterval?: null | string;
     };
     SseItemOfWatchFailureInfo: {
       data?: components['schemas']['WatchFailureInfo'];
@@ -3723,6 +3862,127 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  ListRemotes: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RemoteInfo'][];
+        };
+      };
+    };
+  };
+  GetOperationProgress: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+        operationId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/event-stream': components['schemas']['SseItemOfRemoteProgress'];
+        };
+      };
+    };
+  };
+  Fetch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FetchRequest'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  Pull: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PullRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PullResponse'];
+        };
+      };
+    };
+  };
+  Push: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PushRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PushResult'];
+        };
       };
     };
   };

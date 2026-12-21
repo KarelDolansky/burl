@@ -32,7 +32,9 @@ public static class RepositoryCommandSettings
 
     /// <summary>
     /// Programs of the repository that write operations would run, beyond <see cref="Detect"/>: hook programs of
-    /// <c>hook.&lt;name&gt;.command</c>, merge drivers, a repository-local <c>core.hooksPath</c>, and, without one, the
+    /// <c>hook.&lt;name&gt;.command</c>, merge drivers, the programs of fetch and push (<c>remote.&lt;name&gt;.uploadpack</c>
+    /// and <c>receivepack</c>, <c>core.askPass</c>, <c>core.gitProxy</c>, an allowed <c>ext::</c> transport), a
+    /// repository-local <c>core.hooksPath</c>, and, without one, the
     /// hooks in the repository's own hooks directory. Hooks in a <c>core.hooksPath</c> from the user's global or system
     /// config are the user's own and not listed. On Linux and macOS git runs only executable hooks.
     /// </summary>
@@ -44,7 +46,7 @@ public static class RepositoryCommandSettings
         ArgumentException.ThrowIfNullOrEmpty(commonDirectory);
 
         var settings = entries
-            .Where(e => e.IsRepositoryLocal && e.Value is { Length: > 0 } && IsWriteCommand(e.Key))
+            .Where(e => e.IsRepositoryLocal && e.Value is { Length: > 0 } && IsWriteCommand(e.Key, e.Value))
             .Select(e => new CommandSetting(e.Key, e.Value!, e.Origin))
             .ToList();
 
@@ -65,13 +67,20 @@ public static class RepositoryCommandSettings
         return settings;
     }
 
-    private static bool IsWriteCommand(string key)
+    private static bool IsWriteCommand(string key, string value)
     {
         var (section, subsection, variable) = Split(key);
         return (section, variable) switch
         {
             ("hook", "command") => subsection is not null,
             ("merge", "driver") => subsection is not null,
+
+            // Fetch, pull and push: the program run on the other side of a local or SSH remote, the program that asks
+            // for a password, the proxy command of git:// remotes, and allowing the ext:: transport, whose URL is a
+            // command line.
+            ("remote", "uploadpack" or "receivepack") => subsection is not null,
+            ("core", "askpass" or "gitproxy") => true,
+            ("protocol", "allow") => (subsection is null || subsection == "ext") && !string.Equals(value, "never", StringComparison.OrdinalIgnoreCase),
             _ => false,
         };
     }

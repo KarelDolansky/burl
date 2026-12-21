@@ -8,6 +8,7 @@ using Burl.Core.Storage;
 using Burl.Core.Trust;
 using Burl.Core.Watching;
 using Burl.Core.Writing;
+using Burl.Host.Features.Remotes;
 using Microsoft.Extensions.Options;
 
 namespace Burl.Host.Hosting;
@@ -51,6 +52,7 @@ internal static class GitServiceRegistration
         services.AddSingleton<RepositoryRegistry>();
         services.AddSingleton<RepositoryWatchers>();
         services.AddSingleton<RepositoryWriter>();
+        services.AddSingleton<OperationProgressHub>();
         services.AddSingleton<DiscardBackupStore>();
         services.AddSingleton<FileContentReader>();
         services.AddSingleton<SessionTempDirectory>();

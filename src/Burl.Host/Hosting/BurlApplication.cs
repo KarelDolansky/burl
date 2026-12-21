@@ -6,6 +6,7 @@ using Burl.Host.Features.App;
 using Burl.Host.Features.AppState;
 using Burl.Host.Features.Editor;
 using Burl.Host.Features.Events;
+using Burl.Host.Features.Remotes;
 using Burl.Host.Features.Repositories;
 using Burl.Host.Features.Settings;
 using Burl.Host.Features.Updates;
@@ -154,6 +155,7 @@ internal static partial class BurlApplication
         app.MapFileEndpoints();
         app.MapChangeEndpoints();
         app.MapBranchWriteEndpoints();
+        app.MapRemoteEndpoints();
         app.MapFavouriteEndpoints();
         app.MapBranchEndpoints();
         app.MapCompareEndpoints();

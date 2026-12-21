@@ -45,6 +45,30 @@ public static class WriteCommandPolicy
             new(["--move"], TakesPaths: false, Values: 2),
         ],
 
+        // Network: progress on standard error and submodules never visited (their config is not part of the trust check).
+        // Fetch one remote or all of them. Pull follows the user's pull.rebase/pull.ff when set, else only
+        // fast-forwards, or merges or rebases when the user chose to. Push one branch to an explicit destination
+        // (porcelain status on standard output), optionally setting the upstream, or replacing the remote branch only
+        // when it is still where this repository last saw it and that commit is part of the local branch.
+        ["fetch"] =
+        [
+            new(["--progress", "--no-recurse-submodules"], TakesPaths: false, Values: 1),
+            new(["--progress", "--no-recurse-submodules", "--all"], TakesPaths: false),
+        ],
+        ["pull"] =
+        [
+            new(["--progress", "--no-recurse-submodules"], TakesPaths: false),
+            new(["--progress", "--no-recurse-submodules", "--ff-only"], TakesPaths: false),
+            new(["--progress", "--no-recurse-submodules", "--no-rebase"], TakesPaths: false),
+            new(["--progress", "--no-recurse-submodules", "--rebase"], TakesPaths: false),
+        ],
+        ["push"] =
+        [
+            new(["--progress", "--porcelain", "--no-recurse-submodules"], TakesPaths: false, Values: 2),
+            new(["--progress", "--porcelain", "--no-recurse-submodules", "--set-upstream"], TakesPaths: false, Values: 2),
+            new(["--progress", "--porcelain", "--no-recurse-submodules", "--force-with-lease", "--force-if-includes"], TakesPaths: false, Values: 2),
+        ],
+
         // Commit the index, or replace the last commit with it, with the message from standard input. Comment lines
         // stay: only surrounding whitespace is removed, so a line starting with '#' is kept as written.
         ["commit"] =

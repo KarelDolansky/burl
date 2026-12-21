@@ -32,6 +32,13 @@ public sealed record GitRequest
     /// <summary>Data written to standard input; the stream is read to its end, then stdin is closed.</summary>
     public Stream? StandardInput { get; init; }
 
+    /// <summary>
+    /// Receives every line of standard error while git runs, also the progress lines git ends with a carriage return
+    /// (<c>--progress</c>). The result's <see cref="GitResult.StandardError"/> then keeps only the lines ended with a
+    /// newline, as a terminal would show them at the end.
+    /// </summary>
+    public IProgress<string>? StandardErrorProgress { get; init; }
+
     /// <summary>Exit codes that are not errors. Some commands report "nothing found" with 1 (check-ignore, config --get).</summary>
     public IReadOnlySet<int> SuccessExitCodes { get; init; } = DefaultSuccessExitCodes;
 
