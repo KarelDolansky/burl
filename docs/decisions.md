@@ -111,9 +111,12 @@ for them (`SchemaReferenceIds`).
   through the same services the API uses (quick-open, which runs in the browser, has its own script, see Files and
   blame), `micro` runs the parser and graph layout benchmarks with BenchmarkDotNet in process, and `compare` checks a run
   against the previous one.
-- **Regression rule with a noise floor.** A measurement regresses when it is more than 20 % slower than in the previous
-  successful run _and_ slower by more than an absolute floor (1 ms end-to-end, 0.05 ms for parsers). Shared CI runners
-  vary by more than 20 % on sub-millisecond timings; the floor keeps those from failing the workflow.
+- **Regression rule with a noise floor, on the same processor.** A measurement regresses when it is more than 20 %
+  slower than in the latest successful run on the same processor model _and_ slower by more than an absolute floor
+  (1 ms end-to-end, 0.05 ms for parsers). Shared CI runners vary by more than 20 % on sub-millisecond timings; the
+  floor keeps those from failing the workflow. Hosted runners come with several processor models (unchanged parsers
+  measured 1.4× slower on one than on another), so each run records its model (`processor.txt`) and is compared only
+  with a run on the same one; the first run on a model is its baseline. The 4.10 targets apply to every run.
 - **No cache for the large repository.** Building it is faster than restoring 100k files from the Actions cache.
 
 ## Application shell

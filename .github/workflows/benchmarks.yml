@@ -1,7 +1,8 @@
 name: Benchmarks
 
 # Plan 4.10: the large-repository targets and parser benchmarks, weekly and on demand. Results are stored as
-# artifacts; a measurement more than 20 % slower than in the previous successful run fails the workflow.
+# artifacts; a measurement more than 20 % slower than in the latest successful run on the same processor model fails
+# the workflow. Hosted runners come with different processors, and timings across them differ by more than 20 %.
 on:
   schedule:
     - cron: '17 3 * * 1'
@@ -45,6 +46,15 @@ jobs:
         run: |
           dotnet restore tests/Burl.Benchmarks --locked-mode
           dotnet build tests/Burl.Benchmarks -c Release --no-restore
+      - name: Processor model
+        run: |
+          mkdir -p results
+          if [ "$RUNNER_OS" = Windows ]; then
+            pwsh -NoProfile -Command '(Get-CimInstance Win32_Processor | Select-Object -First 1).Name'
+          else
+            sed -n 's/^model name[[:space:]]*:[[:space:]]*//p' /proc/cpuinfo | head -n 1
+          fi | tr -d '\r' | sed 's/[[:space:]]*$//' > results/processor.txt
+          cat results/processor.txt
       - name: Build the large repository
         run: $BENCH make-large-repo "$RUNNER_TEMP/large-repo"
       - name: End-to-end targets
@@ -61,12 +71,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          run_id=$(gh run list --workflow benchmarks.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-          if [ -n "$run_id" ] && gh run download "$run_id" --name "benchmarks-${{ runner.os }}" --dir previous; then
-            echo "found=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "No previous results: this run is the first baseline."
-          fi
+          runs=$(gh run list --workflow benchmarks.yml --branch main --status success --limit 20 --json databaseId --jq '.[].databaseId')
+          for run_id in $runs; do
+            rm -rf previous
+            gh run download "$run_id" --name "benchmarks-${{ runner.os }}" --dir previous || continue
+            if cmp -s previous/processor.txt results/processor.txt; then
+              echo "Comparing with run $run_id on the same processor."
+              echo "found=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "No successful run on $(cat results/processor.txt) among the latest: this run is its first baseline."
       - name: Compare with the previous run
         if: always() && steps.previous.outputs.found == 'true'
         run: |
