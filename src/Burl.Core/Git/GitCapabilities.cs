@@ -9,6 +9,9 @@ public sealed record GitCapabilities(GitVersion Version)
     /// <summary><c>for-each-ref --format=%(ahead-behind:&lt;ref&gt;)</c>: ahead/behind of all branches in one call (2.41).</summary>
     public bool AheadBehindFormat => Version >= new GitVersion(2, 41, 0);
 
+    /// <summary><c>worktree list --porcelain -z</c>: paths and lock reasons may contain line breaks (2.36).</summary>
+    public bool WorktreeListNul => Version >= new GitVersion(2, 36, 0);
+
     /// <summary><c>GIT_NO_LAZY_FETCH</c> is honoured: reading a missing object of a partial clone fails instead of fetching (2.44).</summary>
     public bool NoLazyFetch => Version >= new GitVersion(2, 44, 0);
 }

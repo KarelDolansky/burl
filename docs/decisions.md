@@ -82,7 +82,8 @@ build machine.
 - **Neutralising** adds `-c` overrides to every invocation through a per-repository runner: `core.fsmonitor=false`,
   empty filter commands plus `filter.<name>.required=false` (a required filter without a command is otherwise an
   error), empty `gpg.program` (signature status then shows as unverifiable). Diff drivers need nothing: every diff,
-  show, log and blame runs with `--no-ext-diff --no-textconv`.
+  show, log, blame and `stash list` (a `log -g`, the flags placed after `list`) runs with
+  `--no-ext-diff --no-textconv`.
 - **Submodules.** Detection reads the superproject's config only, and `-c` overrides do not reach the git that
   `status` and `diff` start inside a submodule work tree, where the submodule's own config (in
   `.git/modules/<name>/config`) applies. Every `status` and `diff` therefore runs with `--ignore-submodules=dirty`,
@@ -351,6 +352,19 @@ build machine.
 - **Commit-graph hint.** When the first page takes longer than `Burl:History:SlowFirstPage` (1 s) and the
   repository has no `objects/info/commit-graph(s)`, the page says so and the UI shows the command that writes one;
   Burl never writes it.
+
+## Branches, stashes, worktrees, submodules and compare
+
+- **Stashes** come from `stash list -z` with the log format plus `%gd` and `%gs`. A stash is a commit with the base
+  commit and the index as parents and, with `--include-untracked`, a root commit of the untracked files as a third
+  parent; its changes and its untracked part are shown with `/commit/{revision}`, so there is no stash-specific diff.
+- **Worktrees** come from `worktree list --porcelain`, with `-z` from git 2.36 (older git cannot represent a path with a
+  newline). The current worktree is the one whose path equals the opened repository's top level.
+- **Submodules** come from `submodule status`, which only reads the index, HEAD and `.git/modules`; none for a bare
+  repository.
+- **Compare** resolves both revisions, takes their best common ancestor from `merge-base` and lists the files of
+  `diff --name-status` and `--numstat` from `a` (two-dot) or the merge base (three-dot) to `b`. Three-dot without a
+  merge base is a 400. The commits of the range come from `/log?ref=a..b` or `a...b`.
 
 ## Files and blame
 

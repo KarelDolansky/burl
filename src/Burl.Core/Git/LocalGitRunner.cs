@@ -206,6 +206,13 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
         }
 
         info.ArgumentList.Add(request.Subcommand);
+        var arguments = request.Arguments.Skip(1);
+        if (ReadOnlyCommandPolicy.HasAction(request.Subcommand))
+        {
+            info.ArgumentList.Add(request.Arguments[1]);
+            arguments = arguments.Skip(1);
+        }
+
         if (ReadOnlyCommandPolicy.NeedsNoExternalDiff(request.Subcommand))
         {
             info.ArgumentList.Add("--no-ext-diff");
@@ -221,7 +228,7 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
             info.ArgumentList.Add(ReadOnlyCommandPolicy.IgnoreDirtySubmodules);
         }
 
-        foreach (var argument in request.Arguments.Skip(1))
+        foreach (var argument in arguments)
         {
             info.ArgumentList.Add(argument);
         }

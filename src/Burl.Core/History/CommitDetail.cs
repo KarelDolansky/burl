@@ -41,10 +41,10 @@ public enum SignatureStatus
 /// <param name="Signer">The signer as the verification names them; <see langword="null"/> when unknown.</param>
 public sealed record CommitSignature(SignatureStatus Status, string? Signer);
 
-/// <summary>A file a commit changed, compared with its first parent.</summary>
+/// <summary>A file that changed between two commits (a commit and its first parent, or the two sides of a comparison).</summary>
 /// <param name="Type">How it changed.</param>
-/// <param name="Path">Path in the commit (the old path for a deletion).</param>
-/// <param name="OriginalPath">Path in the parent for a rename or copy.</param>
+/// <param name="Path">Path on the new side (the old path for a deletion).</param>
+/// <param name="OriginalPath">Path on the old side for a rename or copy.</param>
 /// <param name="Similarity">Renames and copies: similarity in percent.</param>
 /// <param name="Additions">Added lines; <see langword="null"/> for a binary file.</param>
 /// <param name="Deletions">Deleted lines; <see langword="null"/> for a binary file.</param>

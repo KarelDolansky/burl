@@ -148,6 +148,8 @@ internal static partial class BurlApplication
         app.MapHistoryEndpoints();
         app.MapFileEndpoints();
         app.MapFavouriteEndpoints();
+        app.MapBranchEndpoints();
+        app.MapCompareEndpoints();
         app.MapOpenApi();
         if (app.Environment.IsDevelopment())
         {

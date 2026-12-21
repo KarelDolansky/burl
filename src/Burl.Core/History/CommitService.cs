@@ -22,22 +22,7 @@ public static class CommitService
         await Task.WhenAll(header, names, numbers);
 
         var detail = CommitDetailParser.Parse(header.Result.StandardOutput.Span);
-        var counts = new Dictionary<string, LineCounts>(StringComparer.Ordinal);
-        foreach (var count in NumstatParser.Parse(numbers.Result.StandardOutput.Span))
-        {
-            if (!counts.TryAdd(count.Path, count))
-            {
-                throw new GitOutputException($"git show --numstat listed '{count.Path}' twice.");
-            }
-        }
-
-        var files = NameStatusParser.Parse(names.Result.StandardOutput.Span)
-            .Select(file =>
-            {
-                var count = counts.GetValueOrDefault(file.Path);
-                return new CommitFileChange(file.Type, file.Path, file.OriginalPath, file.Similarity, count?.Additions, count?.Deletions);
-            })
-            .ToList();
+        var files = FileChangeCounts.Join(NameStatusParser.Parse(names.Result.StandardOutput.Span), numbers.Result.StandardOutput.Span);
         return detail with { Files = files };
     }
 }
