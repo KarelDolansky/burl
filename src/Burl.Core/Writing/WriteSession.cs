@@ -39,7 +39,11 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
 
     /// <summary>Runs a read command (checked by <see cref="ReadOnlyCommandPolicy"/>) as part of the write, for example to report its result.</summary>
     public Task<GitResult> ReadAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken) =>
-        runner.RunAsync(new GitRequest(repository.CommandDirectory, arguments), cancellationToken);
+        ReadAsync(arguments, GitRequest.DefaultSuccessExitCodes, cancellationToken);
+
+    /// <summary>Runs a read command that reports some answers with exit codes (for example <c>rev-parse --verify --quiet</c>).</summary>
+    public Task<GitResult> ReadAsync(IReadOnlyList<string> arguments, IReadOnlySet<int> successExitCodes, CancellationToken cancellationToken) =>
+        runner.RunAsync(new GitRequest(repository.CommandDirectory, arguments) { SuccessExitCodes = successExitCodes }, cancellationToken);
 }
 
 /// <summary>Extra input of a write command.</summary>

@@ -26,3 +26,11 @@ public sealed class IdentityMissingException(GitCommandFailedException inner)
     internal static bool IsIdentityFailure(string standardError) =>
         standardError.Contains("identity unknown", StringComparison.Ordinal);
 }
+
+/// <summary>git refused a write and said why (for example local changes that a switch would overwrite).</summary>
+public sealed class GitRefusedException(string output, GitCommandFailedException inner)
+    : Exception("git refused the change.", inner)
+{
+    /// <summary>git's explanation (its standard error).</summary>
+    public string Output => output;
+}

@@ -1,5 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   commitChanges,
   discardPaths,
@@ -7,12 +6,11 @@ import {
   stagePaths,
   undoDiscard,
   unstagePaths,
-  type CommandSetting,
   type CommitResult,
   type LinesSelection,
 } from '../api/changes';
 import { ApiError } from '../api/problem';
-import { queryKeys } from '../api/queryKeys';
+import { useWriteRunner } from '../app/useWriteRunner';
 import { useEditBuffers } from '../edit/useEditBuffers';
 
 /** A discard that can be undone. */
@@ -28,77 +26,22 @@ export interface OversizedDiscard {
   maxBytes: number;
 }
 
-/** Which write failed: a commit (shown at the message box) or a change of files (shown above the list). */
-export interface WriteFailure {
-  kind: 'commit' | 'change';
-  error: Error;
-}
-
-/** A write refused because the repository defines programs the user has not trusted; `retry` runs it again. */
-export interface TrustRequest {
-  settings: CommandSetting[];
-  retry: () => void;
-}
-
-function asError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error));
-}
-
 /**
- * Stages, unstages and discards working-tree changes of a repository, one write at a time. Afterwards every query
- * of the repository is refetched, because the index and the working tree changed. A write refused for trust becomes
- * a {@link TrustRequest}, a discard too large to copy an {@link OversizedDiscard}; other failures are kept in
- * `failure` until dismissed or the next write.
+ * Stages, unstages, discards and commits changes of a repository through {@link useWriteRunner}. A discard too large
+ * to copy becomes an {@link OversizedDiscard}; a commit's failure is kept apart from the others, to show it at the
+ * message box.
  */
 export function useWorkingTreeWrites(repoId: string) {
-  const queryClient = useQueryClient();
   const buffers = useEditBuffers();
-  const running = useRef(false);
-  const [pending, setPending] = useState(false);
-  const [failure, setFailure] = useState<WriteFailure | null>(null);
-  const [trustRequest, setTrustRequest] = useState<TrustRequest | null>(null);
+  const runner = useWriteRunner<'commit' | 'change'>(repoId);
+  const { perform: performAs } = runner;
   const [oversized, setOversized] = useState<OversizedDiscard | null>(null);
   const [undoable, setUndoable] = useState<UndoableDiscard | null>(null);
-
-  const run = useCallback(
-    async (kind: WriteFailure['kind'], write: () => Promise<void>, retry: () => void): Promise<void> => {
-      if (running.current) {
-        return;
-      }
-      running.current = true;
-      setPending(true);
-      setFailure(null);
-      try {
-        await write();
-      } catch (error) {
-        if (error instanceof ApiError && error.kind === 'writes-not-allowed') {
-          setTrustRequest({
-            settings: [
-              ...(error.problem?.commandSettings ?? []),
-              ...(error.problem?.writeCommandSettings ?? []),
-            ],
-            retry,
-          });
-        } else {
-          setFailure({ kind, error: asError(error) });
-        }
-      } finally {
-        running.current = false;
-        setPending(false);
-        await queryClient.invalidateQueries({ queryKey: queryKeys.repository(repoId) });
-      }
-    },
-    [queryClient, repoId],
-  );
-
   const perform = useCallback(
-    (write: () => Promise<void>, kind: WriteFailure['kind'] = 'change') => {
-      const attempt = () => {
-        void run(kind, write, attempt);
-      };
-      attempt();
+    (write: () => Promise<void>, kind: 'commit' | 'change' = 'change') => {
+      performAs(kind, write);
     },
-    [run],
+    [performAs],
   );
 
   const stage = useCallback(
@@ -172,9 +115,9 @@ export function useWorkingTreeWrites(repoId: string) {
   );
 
   return {
-    pending,
-    failure,
-    trustRequest,
+    pending: runner.pending,
+    failure: runner.failure,
+    trustRequest: runner.trustRequest,
     oversized,
     undoable,
     stage,
@@ -183,12 +126,8 @@ export function useWorkingTreeWrites(repoId: string) {
     undo,
     stageLines,
     commit,
-    dismissFailure: useCallback(() => {
-      setFailure(null);
-    }, []),
-    dismissTrustRequest: useCallback(() => {
-      setTrustRequest(null);
-    }, []),
+    dismissFailure: runner.dismissFailure,
+    dismissTrustRequest: runner.dismissTrustRequest,
     dismissOversized: useCallback(() => {
       setOversized(null);
     }, []),

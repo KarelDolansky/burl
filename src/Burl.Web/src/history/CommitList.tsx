@@ -3,7 +3,7 @@ import { useEffect, useImperativeHandle, useRef, useState, type KeyboardEvent, t
 import type { CommitSummary } from '../api/history';
 import { chordOf } from '../keyboard/chords';
 import { useKeymap } from '../keyboard/useCommand';
-import { ContextMenu } from '../ui/ContextMenu';
+import { ContextMenu, type MenuAction } from '../ui/ContextMenu';
 import { DismissibleError } from '../ui/DismissibleError';
 import { listMoveTarget } from '../ui/listKeys';
 import { useCopyText } from '../ui/useCopyText';
@@ -39,6 +39,7 @@ export function CommitList({
   onLoadMore,
   onSelect,
   now,
+  commitActions,
 }: {
   ref?: Ref<CommitListHandle>;
   commits: readonly CommitSummary[];
@@ -53,6 +54,8 @@ export function CommitList({
   onLoadMore: () => void;
   onSelect: (commit: CommitSummary) => void;
   now: Date;
+  /** More actions of a commit's context menu, after the copy actions. */
+  commitActions?: (commit: CommitSummary) => MenuAction[];
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const keymap = useKeymap();
@@ -209,6 +212,7 @@ export function CommitList({
                 clipboard.copy(menu.commit.subject);
               },
             },
+            ...(commitActions?.(menu.commit) ?? []),
           ]}
           onClose={() => {
             setMenu(null);

@@ -90,6 +90,15 @@ for them (`SchemaReferenceIds`).
   (10 minutes). Exit code 1 is git refusing (nothing staged, a hook failed) and becomes 422 `commit-refused` with
   git's or the hook's output; a missing `user.name`/`user.email` is 409 `identity-missing`. Burl never sets the
   identity itself and never passes `--no-verify`.
+- **Branches.** Switching is `switch --quiet --no-guess` (never creates a branch from a remote one by guessing) and
+  checking out a commit is `switch --quiet --detach`; a dirty working tree that would be overwritten is git's to
+  refuse, and its message comes back as 422 `git-refused`. Creating is `branch --no-track <name> <start>` from a
+  commit id or a full ref name, or `branch --track` from a remote branch, then a switch when asked. Deleting is
+  `branch --delete`; git's "not fully merged" becomes 409 `branch-not-merged` and only a second, explicit
+  confirmation sends `--delete --force`. Renaming is `branch --move`. Names are checked with the rules of
+  `git check-ref-format --branch` before git runs (tests compare both), and every name or start point is checked
+  with `rev-parse --verify --quiet` first. `--end-of-options` is not used because git 2.30 lacks it; values that
+  start with `-` are refused by the policy instead.
 - **`-c diff.autoRefreshIndex=false` is a global argument.** Porcelain `git diff` rewrites `.git/index` when it finds
   files whose stat data is stale but whose content is unchanged, and it does so even with `--no-optional-locks`.
   With the option off, the output is the same (git drops those files from the diff) and the index is never written.

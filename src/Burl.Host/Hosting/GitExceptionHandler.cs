@@ -1,3 +1,4 @@
+using Burl.Core.Branches;
 using Burl.Core.Committing;
 using Burl.Core.Content;
 using Burl.Core.Git;
@@ -54,6 +55,13 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             LinesNotAppliedException notApplied => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "lines-not-applied", "Lines not staged", notApplied.Message),
                 ("standardError", notApplied.StandardError)),
+            GitRefusedException refused => WithExtensions(
+                Problem(StatusCodes.Status422UnprocessableEntity, "git-refused", "git refused the change", refused.Output),
+                ("output", refused.Output)),
+            BranchNotMergedException notMerged => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "branch-not-merged", "Branch not merged", notMerged.Message),
+                ("branch", notMerged.Branch),
+                ("output", notMerged.Output)),
             IdentityMissingException => Problem(StatusCodes.Status409Conflict, "identity-missing", "Name and e-mail not set", exception.Message),
             RepositoryLockedException => Problem(StatusCodes.Status409Conflict, "repository-locked", "Repository locked by another git process", exception.Message),
             DiscardBackupNotFoundException => Problem(StatusCodes.Status404NotFound, "discard-not-found", "Nothing to undo", exception.Message),

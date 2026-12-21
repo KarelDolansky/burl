@@ -2033,6 +2033,176 @@
         }
       }
     },
+    "/api/repos/{repoId}/branches/switch": {
+      "post": {
+        "tags": [
+          "Branches"
+        ],
+        "description": "Switches the working tree to a local branch; local changes stay. 422 git-refused with git's explanation when they would be overwritten.",
+        "operationId": "SwitchBranch",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwitchBranchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/detach": {
+      "post": {
+        "tags": [
+          "Branches"
+        ],
+        "description": "Checks out a commit without a branch (detached HEAD). 422 git-refused when local changes would be overwritten.",
+        "operationId": "DetachHead",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DetachRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/branches": {
+      "post": {
+        "tags": [
+          "Branches"
+        ],
+        "description": "Creates a local branch at a commit id or full ref name, optionally switching to it. A branch created from refs/remotes/… tracks it. 422 git-refused when the name exists.",
+        "operationId": "CreateBranch",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBranchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/branches/delete": {
+      "post": {
+        "tags": [
+          "Branches"
+        ],
+        "description": "Deletes a local branch. 409 branch-not-merged when it has unmerged commits and force is not set; 422 git-refused for the checked-out branch.",
+        "operationId": "DeleteBranch",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteBranchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/branches/rename": {
+      "post": {
+        "tags": [
+          "Branches"
+        ],
+        "description": "Renames a local branch with its upstream and reflog. 422 git-refused when the new name exists.",
+        "operationId": "RenameBranch",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameBranchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
     "/api/repos/{repoId}/favourites": {
       "get": {
         "tags": [
@@ -2964,6 +3134,63 @@
           "Missing",
           "NotDownloaded"
         ]
+      },
+      "CreateBranchRequest": {
+        "required": [
+          "name",
+          "startPoint",
+          "switchTo"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The new branch's name."
+          },
+          "startPoint": {
+            "type": "string",
+            "description": "A commit id or a full ref name (`refs/heads/…`, `refs/remotes/…`, `refs/tags/…`)."
+          },
+          "switchTo": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Switch to the new branch."
+          }
+        }
+      },
+      "DeleteBranchRequest": {
+        "required": [
+          "branch",
+          "force"
+        ],
+        "type": "object",
+        "properties": {
+          "branch": {
+            "type": "string",
+            "description": "Local branch name without `refs/heads/`."
+          },
+          "force": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Delete it even when its commits are not merged."
+          }
+        }
+      },
+      "DetachRequest": {
+        "required": [
+          "commit"
+        ],
+        "type": "object",
+        "properties": {
+          "commit": {
+            "type": "string",
+            "description": "Full or abbreviated commit id."
+          }
+        }
       },
       "DiffLayout": {
         "enum": [
@@ -4231,6 +4458,23 @@
         },
         "description": "The commit a ref points at."
       },
+      "RenameBranchRequest": {
+        "required": [
+          "branch",
+          "newName"
+        ],
+        "type": "object",
+        "properties": {
+          "branch": {
+            "type": "string",
+            "description": "Local branch name without `refs/heads/`."
+          },
+          "newName": {
+            "type": "string",
+            "description": "The new name."
+          }
+        }
+      },
       "RepositoryInfo": {
         "required": [
           "id",
@@ -4756,6 +5000,18 @@
           }
         },
         "description": "State of a submodule entry (porcelain field `S&lt;c&gt;&lt;m&gt;&lt;u&gt;`). Burl's own status never looks into\nsubmodule work trees (`--ignore-submodules=dirty`), so there the last two are false."
+      },
+      "SwitchBranchRequest": {
+        "required": [
+          "branch"
+        ],
+        "type": "object",
+        "properties": {
+          "branch": {
+            "type": "string",
+            "description": "Local branch name without `refs/heads/`."
+          }
+        }
       },
       "TabEntry": {
         "required": [

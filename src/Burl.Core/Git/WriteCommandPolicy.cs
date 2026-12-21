@@ -4,7 +4,8 @@ namespace Burl.Core.Git;
 
 /// <summary>
 /// The allowlist of commands that change the repository. Every write is one exact command shape: fixed options, then
-/// paths after <c>--</c> where the operation takes them. Anything else throws before a process starts. Read requests
+/// a fixed number of values (branch names, commits) that never start with <c>-</c>, or paths after <c>--</c> where the
+/// operation takes them. Anything else throws before a process starts. Read requests
 /// are checked by <see cref="ReadOnlyCommandPolicy"/>; this list never widens it.
 /// </summary>
 public static class WriteCommandPolicy
@@ -26,6 +27,22 @@ public static class WriteCommandPolicy
         [
             new(["--cached", "--unidiff-zero", "--whitespace=nowarn", "-"], TakesPaths: false),
             new(["--cached", "--unidiff-zero", "--whitespace=nowarn", "--reverse", "-"], TakesPaths: false),
+        ],
+
+        // Branches: switch to one (git refuses when local changes would be lost), detach at a commit, create one at a
+        // start point (tracking a remote branch or not), delete one (refused while unmerged unless forced), rename one.
+        ["switch"] =
+        [
+            new(["--quiet", "--no-guess"], TakesPaths: false, Values: 1),
+            new(["--quiet", "--detach"], TakesPaths: false, Values: 1),
+        ],
+        ["branch"] =
+        [
+            new(["--no-track"], TakesPaths: false, Values: 2),
+            new(["--track"], TakesPaths: false, Values: 2),
+            new(["--delete"], TakesPaths: false, Values: 1),
+            new(["--delete", "--force"], TakesPaths: false, Values: 1),
+            new(["--move"], TakesPaths: false, Values: 2),
         ],
 
         // Commit the index, or replace the last commit with it, with the message from standard input. Comment lines
@@ -54,7 +71,8 @@ public static class WriteCommandPolicy
 
     /// <param name="Options">The options right after the subcommand, in this order.</param>
     /// <param name="TakesPaths">The options are followed by <c>--</c> and at least one path.</param>
-    private sealed record WriteCommandShape(string[] Options, bool TakesPaths)
+    /// <param name="Values">Number of values after the options; none may be empty or start with <c>-</c>.</param>
+    private sealed record WriteCommandShape(string[] Options, bool TakesPaths, int Values = 0)
     {
         public bool Matches(IReadOnlyList<string> arguments)
         {
@@ -65,6 +83,12 @@ public static class WriteCommandPolicy
             }
 
             var tail = rest.Skip(Options.Length).ToList();
+            if (tail.Count < Values || !tail.Take(Values).All(value => value.Length > 0 && value[0] != '-'))
+            {
+                return false;
+            }
+
+            tail = tail.Skip(Values).ToList();
             return TakesPaths
                 ? tail.Count >= 2 && tail[0] == "--"
                 : tail.Count == 0;
