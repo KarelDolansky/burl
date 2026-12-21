@@ -1,3 +1,4 @@
+using System.Globalization;
 using Burl.Core.Refs;
 using Burl.Testing;
 
@@ -15,6 +16,13 @@ public sealed class RefServiceTests : IDisposable
     }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    /// <summary>Subject, author and committer date of a commit as git prints them.</summary>
+    private RefTip Tip(string commit)
+    {
+        var fields = _repository.Git("show", "--no-patch", "--format=%s%x00%an%x00%ct", commit).Split('\0');
+        return new RefTip(fields[0], fields[1], DateTimeOffset.FromUnixTimeSeconds(long.Parse(fields[2], CultureInfo.InvariantCulture)));
+    }
 
     [Fact]
     public async Task UnbornRepositoryHasNoRefs()
@@ -46,12 +54,13 @@ public sealed class RefServiceTests : IDisposable
             new GitRef(RefKind.Branch, "main", "refs/heads/main", second, IsHead: false)
             {
                 Upstream = "origin/main",
+                Tip = Tip(second),
             },
-            new GitRef(RefKind.Branch, "topic", "refs/heads/topic", first, IsHead: true),
-            new GitRef(RefKind.RemoteBranch, "origin/feature/login", "refs/remotes/origin/feature/login", first, IsHead: false),
-            new GitRef(RefKind.RemoteBranch, "origin/main", "refs/remotes/origin/main", second, IsHead: false),
-            new GitRef(RefKind.Tag, "v1.0", "refs/tags/v1.0", first, IsHead: false),
-            new GitRef(RefKind.Tag, "v2.0", "refs/tags/v2.0", second, IsHead: false),
+            new GitRef(RefKind.Branch, "topic", "refs/heads/topic", first, IsHead: true) { Tip = Tip(first) },
+            new GitRef(RefKind.RemoteBranch, "origin/feature/login", "refs/remotes/origin/feature/login", first, IsHead: false) { Tip = Tip(first) },
+            new GitRef(RefKind.RemoteBranch, "origin/main", "refs/remotes/origin/main", second, IsHead: false) { Tip = Tip(second) },
+            new GitRef(RefKind.Tag, "v1.0", "refs/tags/v1.0", first, IsHead: false) { Tip = Tip(first) },
+            new GitRef(RefKind.Tag, "v2.0", "refs/tags/v2.0", second, IsHead: false) { Tip = Tip(second) },
         ]);
     }
 
@@ -66,7 +75,7 @@ public sealed class RefServiceTests : IDisposable
 
         var refs = await RefService.ListAsync(context, Token);
 
-        refs.ShouldBe([new GitRef(RefKind.Branch, "main", "refs/heads/main", commit, IsHead: true)]);
+        refs.ShouldBe([new GitRef(RefKind.Branch, "main", "refs/heads/main", commit, IsHead: true) { Tip = Tip(commit) }]);
     }
 
     [Fact]
@@ -79,6 +88,6 @@ public sealed class RefServiceTests : IDisposable
 
         var refs = await RefService.ListAsync(context, Token);
 
-        refs.ShouldContain(new GitRef(RefKind.Branch, "oprava-čísel", "refs/heads/oprava-čísel", commit, IsHead: false));
+        refs.ShouldContain(new GitRef(RefKind.Branch, "oprava-čísel", "refs/heads/oprava-čísel", commit, IsHead: false) { Tip = Tip(commit) });
     }
 }

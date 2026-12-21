@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CommitSummary, GitRef } from '../api/history';
 import { json, mockApi, problem } from '../test/mockApi';
 import { RevisionPicker, type ChosenRevision } from './RevisionPicker';
+import { testTip } from '../test/refs';
 
 const repoId = '00000000000000aa';
 const main = 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1';
@@ -11,13 +12,14 @@ const topic = 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2';
 const tagged = 'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3';
 
 const refs: GitRef[] = [
-  { kind: 'Branch', name: 'main', fullName: 'refs/heads/main', commit: main, isHead: true },
+  { kind: 'Branch', name: 'main', fullName: 'refs/heads/main', commit: main, isHead: true, tip: testTip },
   {
     kind: 'Branch',
     name: 'feature/login',
     fullName: 'refs/heads/feature/login',
     commit: topic,
     isHead: false,
+    tip: testTip,
   },
   {
     kind: 'RemoteBranch',
@@ -25,8 +27,9 @@ const refs: GitRef[] = [
     fullName: 'refs/remotes/origin/main',
     commit: main,
     isHead: false,
+    tip: testTip,
   },
-  { kind: 'Tag', name: 'v1.0', fullName: 'refs/tags/v1.0', commit: tagged, isHead: false },
+  { kind: 'Tag', name: 'v1.0', fullName: 'refs/tags/v1.0', commit: tagged, isHead: false, tip: testTip },
 ];
 
 const commits: CommitSummary[] = [

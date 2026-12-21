@@ -355,6 +355,8 @@ build machine.
 
 ## Branches, stashes, worktrees, submodules and compare
 
+- **Refs** carry the subject, author and committer date of their commit (peeled for annotated tags) from the same
+  `for-each-ref`; reading the commit headers adds a few milliseconds for thousands of refs.
 - **Stashes** come from `stash list -z` with the log format plus `%gd` and `%gs`. A stash is a commit with the base
   commit and the index as parents and, with `--include-untracked`, a root commit of the untracked files as a third
   parent; its changes and its untracked part are shown with `/commit/{revision}`, so there is no stash-specific diff.

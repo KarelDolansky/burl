@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { GitRef } from '../api/history';
 import { refLabelsByCommit } from './refLabels';
+import { testTip } from '../test/refs';
 
 const a = 'a'.repeat(40);
 const b = 'b'.repeat(40);
 
 function ref(kind: GitRef['kind'], name: string, commit: string, isHead = false): GitRef {
   const prefix = kind === 'Branch' ? 'refs/heads/' : kind === 'RemoteBranch' ? 'refs/remotes/' : 'refs/tags/';
-  return { kind, name, fullName: prefix + name, commit, isHead };
+  return { kind, name, fullName: prefix + name, commit, isHead, tip: testTip };
 }
 
 describe('refLabelsByCommit', () => {

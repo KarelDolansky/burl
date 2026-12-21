@@ -47,10 +47,10 @@ public sealed class HistoryEndpointsTests : IAsyncLifetime
 
         var refs = await GetAsync<List<GitRef>>($"/api/repos/{id}/refs");
 
-        refs.ShouldBe(
+        refs.Select(r => (r.Kind, r.Name, r.FullName, r.Commit, r.IsHead, r.Tip.Subject, r.Tip.AuthorName)).ShouldBe(
         [
-            new GitRef(RefKind.Branch, "main", "refs/heads/main", _second, IsHead: true),
-            new GitRef(RefKind.Tag, "v1.0", "refs/tags/v1.0", _first, IsHead: false),
+            (RefKind.Branch, "main", "refs/heads/main", _second, true, "Second", GitCli.AuthorName),
+            (RefKind.Tag, "v1.0", "refs/tags/v1.0", _first, false, "First", GitCli.AuthorName),
         ]);
     }
 

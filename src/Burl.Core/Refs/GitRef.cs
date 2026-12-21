@@ -17,7 +17,16 @@ public sealed record GitRef(RefKind Kind, string Name, string FullName, string C
 {
     /// <summary>Short name of the branch's upstream (<c>origin/main</c>); <see langword="null"/> when it has none (always for remote branches and tags).</summary>
     public string? Upstream { get; init; }
+
+    /// <summary>The commit the ref points at, for listing the ref with its last change.</summary>
+    public required RefTip Tip { get; init; }
 }
+
+/// <summary>The commit a ref points at.</summary>
+/// <param name="Subject">First line of the commit message.</param>
+/// <param name="AuthorName">Name of the author.</param>
+/// <param name="CommittedAt">Committer date.</param>
+public sealed record RefTip(string Subject, string AuthorName, DateTimeOffset CommittedAt);
 
 /// <summary>How a local branch relates to its upstream.</summary>
 /// <param name="Branch">Full name of the branch.</param>

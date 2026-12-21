@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { GitRef } from '../api/history';
 import { branchTreeRows, initiallyCollapsed, type BranchTreeRow } from './branchTreeRows';
+import { testTip } from '../test/refs';
 
 function ref(kind: GitRef['kind'], name: string, isHead = false): GitRef {
   const prefix = kind === 'Branch' ? 'refs/heads/' : kind === 'RemoteBranch' ? 'refs/remotes/' : 'refs/tags/';
-  return { kind, name, fullName: prefix + name, commit: 'a'.repeat(40), isHead };
+  return { kind, name, fullName: prefix + name, commit: 'a'.repeat(40), isHead, tip: testTip };
 }
 
 const refs = [

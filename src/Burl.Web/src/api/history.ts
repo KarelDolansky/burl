@@ -3,6 +3,7 @@ import { unwrap } from './problem';
 import type { components, operations } from './schema';
 
 export type GitRef = components['schemas']['GitRef'];
+export type RefTip = components['schemas']['RefTip'];
 export type RefKind = components['schemas']['RefKind'];
 export type CommitSummary = components['schemas']['CommitSummary'];
 export type LogPage = components['schemas']['LogPage'];

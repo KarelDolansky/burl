@@ -3054,7 +3054,8 @@
           "name",
           "fullName",
           "commit",
-          "isHead"
+          "isHead",
+          "tip"
         ],
         "type": "object",
         "properties": {
@@ -3084,6 +3085,10 @@
               "string"
             ],
             "description": "Short name of the branch's upstream (`origin/main`); `null` when it has none (always for remote branches and tags)."
+          },
+          "tip": {
+            "description": "The commit the ref points at, for listing the ref with its last change.",
+            "$ref": "#/components/schemas/RefTip"
           }
         },
         "description": "A branch, remote-tracking branch or tag that points at a commit."
@@ -3707,6 +3712,30 @@
           "RemoteBranch",
           "Tag"
         ]
+      },
+      "RefTip": {
+        "required": [
+          "subject",
+          "authorName",
+          "committedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string",
+            "description": "First line of the commit message."
+          },
+          "authorName": {
+            "type": "string",
+            "description": "Name of the author."
+          },
+          "committedAt": {
+            "type": "string",
+            "description": "Committer date.",
+            "format": "date-time"
+          }
+        },
+        "description": "The commit a ref points at."
       },
       "RepositoryInfo": {
         "required": [

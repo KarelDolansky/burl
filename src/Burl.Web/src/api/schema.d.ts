@@ -1306,6 +1306,8 @@ export interface components {
       isHead: boolean;
       /** @description Short name of the branch's upstream (`origin/main`); `null` when it has none (always for remote branches and tags). */
       upstream?: null | string;
+      /** @description The commit the ref points at, for listing the ref with its last change. */
+      tip: components['schemas']['RefTip'];
     };
     /** @description One line segment of a row. Lanes are columns counted from 0 at the left. */
     GraphLine: {
@@ -1566,6 +1568,18 @@ export interface components {
     };
     /** @enum {unknown} */
     RefKind: 'Branch' | 'RemoteBranch' | 'Tag';
+    /** @description The commit a ref points at. */
+    RefTip: {
+      /** @description First line of the commit message. */
+      subject: string;
+      /** @description Name of the author. */
+      authorName: string;
+      /**
+       * Format: date-time
+       * @description Committer date.
+       */
+      committedAt: string;
+    };
     /** @description An open repository. */
     RepositoryInfo: {
       /** @description Id for all other repository endpoints. */
