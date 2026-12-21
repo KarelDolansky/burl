@@ -11,6 +11,7 @@ import { saveBuffer, type SaveOutcome } from '../edit/saveBuffer';
 import { useEditBuffer, useEditBuffers } from '../edit/useEditBuffers';
 import type { Direction } from '../diff/navigation';
 import { splitLines } from '../diff/unified';
+import { DismissibleError } from '../ui/DismissibleError';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { useDebouncedValue } from '../ui/useDebouncedValue';
 import type { ChangeItem } from './changeGroups';
@@ -196,20 +197,7 @@ export function ChangeDiff({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {editorFailure !== null && (
-        <div className="flex items-start gap-2 border-b border-border p-pad">
-          <div className="flex-1">
-            <ErrorMessage error={editorFailure} />
-          </div>
-          <button
-            type="button"
-            className="rounded-ui border border-border px-2 text-small hover:bg-hover"
-            onClick={editor.dismiss}
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
+      {editorFailure !== null && <DismissibleError error={editorFailure} onDismiss={editor.dismiss} />}
       <EditNotice
         path={item.path}
         changedOnDisk={mergeOf === null && editing?.changedOnDisk != null}

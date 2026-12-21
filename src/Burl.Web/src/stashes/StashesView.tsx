@@ -5,7 +5,12 @@ import { fetchStashes, type StashEntry } from '../api/branches';
 import { queryKeys } from '../api/queryKeys';
 import { CommitFileDiff } from '../history/CommitFileDiff';
 import { absoluteTime, relativeTime } from '../history/relativeTime';
+import { chordOf } from '../keyboard/chords';
+import { useKeymap } from '../keyboard/useCommand';
+import { DismissibleError } from '../ui/DismissibleError';
 import { ErrorMessage } from '../ui/ErrorMessage';
+import { listMoveTarget } from '../ui/listKeys';
+import { useCopyText } from '../ui/useCopyText';
 import { PaneHeader } from '../ui/PaneHeader';
 import { SplitPane } from '../ui/SplitPane';
 import { StashDetail, type StashPart } from './StashDetail';
@@ -22,21 +27,20 @@ function StashList({
   onSelect: (id: string) => void;
 }) {
   const list = useRef<HTMLDivElement>(null);
+  const keymap = useKeymap();
+  const clipboard = useCopyText();
   const [active, setActive] = useState<string | null>(null);
   const current = active ?? selectedId;
 
   const onKeyDown = (event: KeyboardEvent) => {
     const index = stashes.findIndex((stash) => stash.commit.id === current);
-    const target =
-      event.key === 'ArrowDown'
-        ? Math.min(stashes.length - 1, index + 1)
-        : event.key === 'ArrowUp'
-          ? Math.max(0, index - 1)
-          : event.key === 'Home'
-            ? 0
-            : event.key === 'End'
-              ? stashes.length - 1
-              : null;
+    const selected = stashes[index];
+    if (selected !== undefined && keymap.isPressed('list.copy', chordOf(event.nativeEvent))) {
+      event.preventDefault();
+      clipboard.copy(selected.commit.id);
+      return;
+    }
+    const target = listMoveTarget(event, index, stashes.length);
     const stash = target === null ? undefined : stashes[target];
     if (stash !== undefined) {
       event.preventDefault();
@@ -46,49 +50,54 @@ function StashList({
   };
 
   return (
-    <div
-      ref={list}
-      role="listbox"
-      aria-label="Stashes"
-      aria-activedescendant={current === null ? undefined : `stash-${current}`}
-      tabIndex={0}
-      className="min-h-0 flex-1 overflow-y-auto bg-panel outline-none focus-visible:outline-2"
-      onKeyDown={onKeyDown}
-    >
-      {stashes.map((stash) => {
-        const date = new Date(stash.commit.authorDate);
-        const selected = stash.commit.id === selectedId;
-        return (
-          <div
-            key={stash.commit.id}
-            id={`stash-${stash.commit.id}`}
-            role="option"
-            aria-label={`${stash.name} ${stash.message}`}
-            aria-selected={selected}
-            className={`flex h-row cursor-default items-center gap-3 px-pad ${selected ? 'bg-select' : 'hover:bg-hover'}`}
-            onClick={() => {
-              list.current?.focus({ preventScroll: true });
-              setActive(stash.commit.id);
-              onSelect(stash.commit.id);
-            }}
-          >
-            <span className="w-20 shrink-0 font-mono text-small text-muted">{stash.name}</span>
-            <span className="min-w-0 flex-1 truncate">{stash.message}</span>
-            {stash.untrackedCommit !== null && (
-              <span
-                title="Includes untracked files"
-                className="shrink-0 rounded-full border border-border bg-panel-2 px-1 text-[11px] text-muted"
-              >
-                untracked
+    <>
+      {clipboard.failure !== null && (
+        <DismissibleError error={clipboard.failure} onDismiss={clipboard.dismiss} />
+      )}
+      <div
+        ref={list}
+        role="listbox"
+        aria-label="Stashes"
+        aria-activedescendant={current === null ? undefined : `stash-${current}`}
+        tabIndex={0}
+        className="min-h-0 flex-1 overflow-y-auto bg-panel outline-none focus-visible:outline-2"
+        onKeyDown={onKeyDown}
+      >
+        {stashes.map((stash) => {
+          const date = new Date(stash.commit.authorDate);
+          const selected = stash.commit.id === selectedId;
+          return (
+            <div
+              key={stash.commit.id}
+              id={`stash-${stash.commit.id}`}
+              role="option"
+              aria-label={`${stash.name} ${stash.message}`}
+              aria-selected={selected}
+              className={`flex h-row cursor-default items-center gap-3 px-pad ${selected ? 'bg-select' : 'hover:bg-hover'}`}
+              onClick={() => {
+                list.current?.focus({ preventScroll: true });
+                setActive(stash.commit.id);
+                onSelect(stash.commit.id);
+              }}
+            >
+              <span className="w-20 shrink-0 font-mono text-small text-muted">{stash.name}</span>
+              <span className="min-w-0 flex-1 truncate">{stash.message}</span>
+              {stash.untrackedCommit !== null && (
+                <span
+                  title="Includes untracked files"
+                  className="shrink-0 rounded-full border border-border bg-panel-2 px-1 text-[11px] text-muted"
+                >
+                  untracked
+                </span>
+              )}
+              <span className="w-24 shrink-0 text-right text-muted" title={absoluteTime(date)}>
+                {relativeTime(date, now)}
               </span>
-            )}
-            <span className="w-24 shrink-0 text-right text-muted" title={absoluteTime(date)}>
-              {relativeTime(date, now)}
-            </span>
-          </div>
-        );
-      })}
-    </div>
+            </div>
+          );
+        })}
+      </div>
+    </>
   );
 }
 

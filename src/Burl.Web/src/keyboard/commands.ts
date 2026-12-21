@@ -2,9 +2,9 @@ import type { Chord } from './chords';
 
 /**
  * Where a command's shortcut works: `global` anywhere in the window while the command is available, `fileList` in a
- * focused file list.
+ * focused file list, `list` in any focused list.
  */
-export type CommandScope = 'global' | 'fileList';
+export type CommandScope = 'global' | 'fileList' | 'list';
 
 export interface CommandDefinition {
   /** Stable id, stored with the user's changes. */
@@ -59,6 +59,13 @@ export const commands: readonly CommandDefinition[] = [
     title: 'Show the diff of the selected file',
     keys: ['Ctrl+D'],
     scope: 'fileList',
+  },
+  {
+    id: 'list.copy',
+    category: 'Lists',
+    title: 'Copy the commit id, name or path of the selected item',
+    keys: ['Ctrl+C'],
+    scope: 'list',
   },
   global('app.commandPalette', 'Application', 'Commands…', ['Ctrl+K', 'Ctrl+Shift+P']),
   global('app.settings', 'Application', 'Settings', ['Ctrl+,']),

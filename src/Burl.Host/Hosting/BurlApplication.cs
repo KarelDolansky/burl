@@ -62,6 +62,7 @@ internal static partial class BurlApplication
         builder.Services.AddSingleton<EditorResolver>();
         builder.Services.AddSingleton<IProcessStarter, ProcessStarter>();
         builder.Services.AddSingleton<ExternalEditor>();
+        builder.Services.AddSingleton<FolderOpener>();
 
         builder.Services.AddGit();
         builder.Services.AddProblemDetails();

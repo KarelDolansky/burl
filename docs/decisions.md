@@ -527,6 +527,21 @@ for them (`SchemaReferenceIds`).
 - **Line.** The new-side line of the current change in the diff viewer, else of the first change. The toolbar button
   and F4 open the file; they are shown when the file exists in the working tree.
 
+- **Open containing folder.** `POST /api/repos/{id}/open-folder` opens the folder that holds a working-tree file or
+  directory: Explorer through `ShellExecute` on Windows (a directory is always opened, never run), `xdg-open` with the
+  folder as one argument on Linux. The path is resolved like an editor path, so it cannot leave the working tree;
+  opening the folder that contains an entry, not the entry itself, keeps a directory link from leading outside.
+
+## Lists
+
+- **One set of keys.** Every list moves with the arrows and J/K, Page Up/Down, Home and End (`ui/listKeys.ts`); with
+  nothing selected, down starts at the first row and up at the last. Dialog lists keep J and K for typing.
+- **Copy.** `Ctrl+C` in a focused list (command `list.copy`, scope `list`, changeable in the settings) copies the
+  commit id of a commit or stash, the name of a branch or tag, the path of a file, worktree or submodule.
+- **Context menus.** Commits: copy the id or the subject. Files of the changes, of a commit, stash or comparison and of
+  the tree: copy the path, open the working-tree file in the external editor, open its folder. The context menu key
+  and Shift+F10 open the menu of the selected row. A failed action stays above the list until it is dismissed.
+
 ## Installation and integration
 
 - **Velopack** (`Velopack` package and the `vpk` tool, same version, pinned in `Directory.Packages.props` and

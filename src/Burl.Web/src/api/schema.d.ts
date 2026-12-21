@@ -55,6 +55,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/{repoId}/open-folder': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Opens the folder that contains a working-tree file or directory in the system file manager. */
+    post: operations['OpenContainingFolder'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/encodings': {
     parameters: {
       query?: never;
@@ -1478,6 +1495,10 @@ export interface components {
        */
       graph?: null | components['schemas']['GraphRow'][];
     };
+    OpenFolderRequest: {
+      /** @description Repository-relative path of a working-tree file or directory; the folder that contains it opens. */
+      path: string;
+    };
     OpenInEditorRequest: {
       /** @description Repository-relative path of a working-tree file. */
       path: string;
@@ -2010,6 +2031,30 @@ export interface operations {
     requestBody: {
       content: {
         'application/json': components['schemas']['OpenInEditorRequest'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  OpenContainingFolder: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['OpenFolderRequest'];
       };
     };
     responses: {
