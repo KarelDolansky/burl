@@ -2,6 +2,12 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [0.4.1] - 2026-12-21
+
+### Bug fixes
+
+- **core:** Never look into submodule work trees
+
 ## [0.4.0] - 2026-12-21
 
 ### Features
