@@ -1,0 +1,148 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { OperationDetails } from '../api/operations';
+import type { RepositorySummary } from '../api/repositories';
+import { EditBuffersProvider } from '../edit/EditBuffersProvider';
+import { json, mockApi, problem } from '../test/mockApi';
+import { OperationBanner } from './OperationBanner';
+
+const repoId = '00000000000000aa';
+const ontoId = 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2';
+
+function summary(operation: RepositorySummary['operation'], conflicted: number): RepositorySummary {
+  return {
+    branch: {
+      commit: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1',
+      head: operation === 'Rebase' ? null : 'main',
+      upstream: null,
+      ahead: null,
+      behind: null,
+      isUpstreamGone: false,
+    },
+    operation,
+    changes: { staged: 0, unstaged: 0, untracked: 0, conflicted },
+  };
+}
+
+const rebase: OperationDetails = {
+  operation: 'Rebase',
+  mergeHead: null,
+  message: null,
+  branch: 'feature',
+  onto: ontoId,
+  step: 2,
+  total: 3,
+  stoppedAt: 'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3',
+};
+
+function renderBanner(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <EditBuffersProvider>
+          <OperationBanner repoId={repoId} />
+        </EditBuffersProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+describe('OperationBanner', () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('shows nothing without a merge or rebase', async () => {
+    const calls = mockApi({ [`GET /api/repos/${repoId}/summary`]: () => json(summary(null, 0)) });
+    renderBanner();
+
+    await waitFor(() => {
+      expect(calls).toContain(`GET /api/repos/${repoId}/summary`);
+    });
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('shows the rebase step and continues once no conflicts are left', async () => {
+    let conflicted = 1;
+    const calls = mockApi({
+      [`GET /api/repos/${repoId}/summary`]: () => json(summary('Rebase', conflicted)),
+      [`GET /api/repos/${repoId}/operation`]: () => json(rebase),
+      [`POST /api/repos/${repoId}/rebase/continue`]: () => json({ stoppedIn: null }),
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderBanner(client);
+
+    const banner = await screen.findByRole('status', { name: 'Operation in progress' });
+    await waitFor(() => {
+      expect(banner.textContent).toContain('Rebasing feature onto b2b2b2b – commit 2 of 3.');
+    });
+    expect(banner.textContent).toContain('1 file has conflicts');
+    expect(screen.getByRole('button', { name: 'Continue' }).hasAttribute('disabled')).toBe(true);
+
+    conflicted = 0;
+    await client.invalidateQueries();
+    const enabled = screen.getByRole('button', { name: 'Continue' });
+    await waitFor(() => {
+      expect(enabled.hasAttribute('disabled')).toBe(false);
+    });
+    fireEvent.click(enabled);
+
+    await waitFor(() => {
+      expect(calls).toContain(`POST /api/repos/${repoId}/rebase/continue`);
+    });
+  });
+
+  it("shows git's refusal to continue", async () => {
+    mockApi({
+      [`GET /api/repos/${repoId}/summary`]: () => json(summary('Rebase', 0)),
+      [`GET /api/repos/${repoId}/operation`]: () => json(rebase),
+      [`POST /api/repos/${repoId}/rebase/continue`]: () =>
+        problem(409, 'conflicts-unresolved', 'Conflicts are not resolved in: notes.txt', {
+          paths: ['notes.txt'],
+        }),
+    });
+    renderBanner();
+
+    const button = await screen.findByRole('button', { name: 'Continue' });
+    await waitFor(() => {
+      expect(button.hasAttribute('disabled')).toBe(false);
+    });
+    fireEvent.click(button);
+
+    expect((await screen.findByRole('alert')).textContent).toContain('notes.txt');
+  });
+
+  it('asks before aborting a merge, and offers no Continue', async () => {
+    const calls = mockApi({
+      [`GET /api/repos/${repoId}/summary`]: () => json(summary('Merge', 0)),
+      [`GET /api/repos/${repoId}/operation`]: () =>
+        json({
+          ...rebase,
+          operation: 'Merge',
+          mergeHead: ontoId,
+          message: "Merge branch 'feature'",
+          branch: null,
+        }),
+      [`POST /api/repos/${repoId}/operation/abort`]: () => new Response(null, { status: 204 }),
+    });
+    renderBanner();
+
+    const banner = await screen.findByRole('status', { name: 'Operation in progress' });
+    await waitFor(() => {
+      expect(banner.textContent).toContain('Merging b2b2b2b.');
+    });
+    expect(banner.textContent).toContain('commit the merge in Changes');
+    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Abort merge' }));
+    expect(calls).not.toContain(`POST /api/repos/${repoId}/operation/abort`);
+    fireEvent.click(screen.getByRole('button', { name: 'Abort' }));
+
+    await waitFor(() => {
+      expect(calls).toContain(`POST /api/repos/${repoId}/operation/abort`);
+    });
+  });
+});

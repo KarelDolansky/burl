@@ -1,0 +1,119 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Burl.Core.Operations;
+using Burl.Core.Repositories;
+using Burl.Host.Features.Repositories;
+using Burl.Host.Tests.Infrastructure;
+using Burl.Testing;
+
+namespace Burl.Host.Tests.Features;
+
+public sealed class OperationEndpointsTests : IAsyncLifetime
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+    private readonly TestRepository _repository = TestRepository.Create();
+    private TestBurlHost _host = null!;
+    private HttpClient _client = null!;
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public async ValueTask InitializeAsync()
+    {
+        _repository.WriteFile("a.txt", "a\n");
+        _repository.Commit("Base");
+        _repository.Git("config", "user.name", "Alice Example");
+        _repository.Git("config", "user.email", "alice@example.com");
+        _repository.Git("switch", "--quiet", "--create", "topic");
+        _repository.WriteFile("a.txt", "topic\n");
+        _repository.Commit("Topic");
+        _repository.Git("switch", "--quiet", "main");
+        _repository.WriteFile("a.txt", "main\n");
+        _repository.Commit("Main");
+        _host = await TestBurlHost.StartAsync();
+        _client = _host.CreateAuthenticatedClient();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _client.Dispose();
+        await _host.DisposeAsync();
+        _repository.Dispose();
+    }
+
+    [Fact]
+    public async Task A_conflicted_merge_is_resolved_with_one_side_and_committed()
+    {
+        var id = await OpenAsync();
+
+        var outcome = await PostAsync<OperationOutcome>($"/api/repos/{id}/merge", new StartOperationRequest("refs/heads/topic"));
+        outcome.StoppedIn.ShouldBe(OperationInProgress.Merge);
+
+        var details = await _client.GetFromJsonAsync<OperationDetails>($"/api/repos/{id}/operation", Json, Ct);
+        details!.Operation.ShouldBe(OperationInProgress.Merge);
+        details.Message.ShouldNotBeNull().ShouldStartWith("Merge branch 'topic'");
+        var markers = await _client.GetFromJsonAsync<ConflictMarkersResponse>($"/api/repos/{id}/conflicts/markers?paths=a.txt", Ct);
+        markers!.Paths.ShouldBe(["a.txt"]);
+
+        using (var take = await _client.PostAsJsonAsync($"/api/repos/{id}/conflicts/take", new TakeSideRequest(["a.txt"], ConflictSide.Incoming), Json, Ct))
+        {
+            take.StatusCode.ShouldBe(HttpStatusCode.NoContent, await take.Content.ReadAsStringAsync(Ct));
+        }
+
+        using (var stage = await _client.PostAsJsonAsync($"/api/repos/{id}/stage", new PathsRequest(["a.txt"]), Ct))
+        {
+            stage.StatusCode.ShouldBe(HttpStatusCode.NoContent, await stage.Content.ReadAsStringAsync(Ct));
+        }
+
+        using (var commit = await _client.PostAsJsonAsync($"/api/repos/{id}/commit", new CommitRequest(details.Message, null), Ct))
+        {
+            commit.StatusCode.ShouldBe(HttpStatusCode.OK, await commit.Content.ReadAsStringAsync(Ct));
+        }
+
+        _repository.Git("rev-parse", "HEAD^2").ShouldBe(_repository.Git("rev-parse", "topic"));
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("topic\n");
+        (await _client.GetFromJsonAsync<OperationDetails>($"/api/repos/{id}/operation", Json, Ct))!.Operation.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_rebase_reports_unresolved_conflicts_and_is_aborted()
+    {
+        _repository.Git("switch", "--quiet", "topic");
+        var topic = _repository.Git("rev-parse", "HEAD");
+        var id = await OpenAsync();
+
+        (await PostAsync<OperationOutcome>($"/api/repos/{id}/rebase", new StartOperationRequest("refs/heads/main"))).StoppedIn.ShouldBe(OperationInProgress.Rebase);
+
+        using (var unresolved = await _client.PostAsync($"/api/repos/{id}/rebase/continue", null, Ct))
+        {
+            unresolved.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            var problem = await unresolved.Content.ReadFromJsonAsync<JsonElement>(Ct);
+            problem.GetProperty("type").GetString().ShouldEndWith("/conflicts-unresolved");
+            problem.GetProperty("paths")[0].GetString().ShouldBe("a.txt");
+        }
+
+        using (var abort = await _client.PostAsync($"/api/repos/{id}/operation/abort", null, Ct))
+        {
+            abort.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        }
+
+        _repository.Git("rev-parse", "HEAD").ShouldBe(topic);
+        using var none = await _client.PostAsync($"/api/repos/{id}/operation/abort", null, Ct);
+        none.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+    }
+
+    private async Task<T> PostAsync<T>(string url, object body)
+    {
+        using var response = await _client.PostAsJsonAsync(url, body, Ct);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
+        return (await response.Content.ReadFromJsonAsync<T>(Json, Ct))!;
+    }
+
+    private async Task<string> OpenAsync()
+    {
+        using var response = await _client.PostAsJsonAsync("/api/repos/open", new OpenRepositoryRequest(_repository.Path), Ct);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
+        return (await response.Content.ReadFromJsonAsync<RepositoryInfo>(Ct))!.Id;
+    }
+}

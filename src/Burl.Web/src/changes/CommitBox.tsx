@@ -19,25 +19,47 @@ function writeDraft(repoId: string, message: string): void {
   }
 }
 
+/** The merge or rebase in progress, as the commit box needs it. */
+export interface CommitOperation {
+  kind: 'Merge' | 'Rebase';
+  /** Merge: the message git prepared. */
+  message: string | null;
+  conflicts: number;
+}
+
 /** Why the commit button is disabled, or null when it can commit. */
-function blocker(message: string, stagedCount: number, amend: boolean, pending: boolean): string | null {
+function blocker(
+  message: string,
+  stagedCount: number,
+  amend: boolean,
+  pending: boolean,
+  operation: CommitOperation | null,
+): string | null {
   if (pending) {
     return 'Another change is running.';
+  }
+  if (operation?.kind === 'Rebase') {
+    return 'A rebase is in progress: continue it instead.';
+  }
+  if (operation !== null && operation.conflicts > 0) {
+    return 'Mark the conflicts as resolved first.';
   }
   if (message.trim() === '') {
     return 'Write a commit message.';
   }
-  return stagedCount === 0 && !amend ? 'Stage the changes to commit first.' : null;
+  return stagedCount === 0 && !amend && operation === null ? 'Stage the changes to commit first.' : null;
 }
 
 /**
  * The commit message box under the change list. The draft is kept per repository for the window session. Amend
  * fills in the last commit's message when the box is empty. `Ctrl+Enter` commits; a refusal (a hook failed,
- * nothing staged) shows git's output and keeps the message.
+ * nothing staged) shows git's output and keeps the message. During a merge it commits the merge, starting from git's
+ * message when there is no draft; during a rebase it does not commit, because the rebase commits as it continues.
  */
 export function CommitBox({
   repoId,
   head,
+  operation,
   stagedCount,
   pending,
   failure,
@@ -47,6 +69,7 @@ export function CommitBox({
   repoId: string;
   /** The commit HEAD points to; null before the first commit. */
   head: string | null;
+  operation: CommitOperation | null;
   stagedCount: number;
   pending: boolean;
   failure: Error | null;
@@ -54,12 +77,12 @@ export function CommitBox({
   onCommit: (message: string, amend: boolean, onCommitted: (result: CommitResult) => void) => void;
 }) {
   const keymap = useKeymap();
-  const [message, setMessage] = useState(() => readDraft(repoId));
+  const [message, setMessage] = useState(() => readDraft(repoId) || (operation?.message ?? ''));
   const [amend, setAmend] = useState(false);
   const [amendedMessage, setAmendedMessage] = useState<string | null>(null);
   const [committed, setCommitted] = useState<CommitResult | null>(null);
   const [loadFailure, setLoadFailure] = useState<Error | null>(null);
-  const reason = blocker(message, stagedCount, amend, pending);
+  const reason = blocker(message, stagedCount, amend, pending, operation);
 
   const change = (next: string) => {
     setMessage(next);
@@ -124,12 +147,18 @@ export function CommitBox({
       <div className="flex items-center gap-2 text-small">
         <label
           className="flex items-center gap-1"
-          title={head === null ? 'There is no commit yet.' : undefined}
+          title={
+            head === null
+              ? 'There is no commit yet.'
+              : operation !== null
+                ? 'Not during a merge or rebase.'
+                : undefined
+          }
         >
           <input
             type="checkbox"
             checked={amend}
-            disabled={head === null || pending}
+            disabled={head === null || pending || operation !== null}
             onChange={(event) => {
               void toggleAmend(event.target.checked);
             }}
@@ -147,9 +176,11 @@ export function CommitBox({
             ? 'Working…'
             : amend
               ? 'Amend'
-              : stagedCount > 0
-                ? `Commit ${String(stagedCount)}`
-                : 'Commit'}
+              : operation?.kind === 'Merge'
+                ? 'Commit merge'
+                : stagedCount > 0
+                  ? `Commit ${String(stagedCount)}`
+                  : 'Commit'}
         </button>
       </div>
       {loadFailure !== null && <ErrorMessage error={loadFailure} />}

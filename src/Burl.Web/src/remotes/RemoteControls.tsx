@@ -116,21 +116,6 @@ export function RemotePanel({
       {remote.failure !== null && (
         <DismissibleError error={remote.failure} onDismiss={remote.dismissFailure} />
       )}
-      {remote.stoppedIn !== null && (
-        <div role="status" className="flex items-center gap-2 border-b border-border bg-panel-2 p-pad">
-          <span className="flex-1">
-            The pull stopped with conflicts in the {remote.stoppedIn === 'Rebase' ? 'rebase' : 'merge'}.
-            Resolve them in Changes, then commit or continue.
-          </span>
-          <button
-            type="button"
-            className="rounded-ui border border-border px-2 text-small hover:bg-hover"
-            onClick={remote.dismissStoppedIn}
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
       {question?.kind === 'diverged' && (
         <ChoiceDialog
           title="Branches have diverged"
