@@ -26,8 +26,12 @@ export default tseslint.config(
     },
   },
   {
-    // Build config runs in Node; it has its own tsconfig, which the project service does not discover.
-    files: ['src/Burl.Web/vite.config.ts', 'src/Burl.Web/playwright.config.ts'],
+    // Build config and scripts run in Node; they have their own tsconfig, which the project service does not discover.
+    files: [
+      'src/Burl.Web/vite.config.ts',
+      'src/Burl.Web/playwright.config.ts',
+      'src/Burl.Web/scripts/**/*.ts',
+    ],
     languageOptions: {
       parserOptions: { projectService: false, project: './src/Burl.Web/tsconfig.node.json' },
     },

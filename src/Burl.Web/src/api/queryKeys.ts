@@ -41,6 +41,7 @@ export const queryKeys = {
     version: number,
   ) => ['repo', repoId, 'merge-hunks', path, pane, left, whitespace, version] as const,
   untracked: (repoId: string, dir: string) => ['repo', repoId, 'untracked', dir] as const,
+  trackedFiles: (repoId: string) => ['repo', repoId, 'tracked-files'] as const,
   changedFiles: (repoId: string, from: string, to: string, paths: readonly string[]) =>
     ['repo', repoId, 'changed-files', from, to, paths] as const,
   refs: (repoId: string) => ['repo', repoId, 'refs'] as const,

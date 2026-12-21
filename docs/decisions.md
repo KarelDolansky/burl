@@ -108,7 +108,8 @@ for them (`SchemaReferenceIds`).
   `git fast-import` (deterministic seed, about a minute at full size; the extra branches track main), `targets` times
   open-to-status, switching to a changed file (both versions and hunks), file reads, the first and the following
   history pages with their graph, ahead/behind of the 200 branches, expanding tree directories and a long blame
-  through the same services the API uses, `micro` runs the parser and graph layout benchmarks with BenchmarkDotNet in process, and `compare` checks a run
+  through the same services the API uses (quick-open, which runs in the browser, has its own script, see Files and
+  blame), `micro` runs the parser and graph layout benchmarks with BenchmarkDotNet in process, and `compare` checks a run
   against the previous one.
 - **Regression rule with a noise floor.** A measurement regresses when it is more than 20 % slower than in the previous
   successful run _and_ slower by more than an absolute floor (1 ms end-to-end, 0.05 ms for parsers). Shared CI runners
@@ -419,6 +420,17 @@ for them (`SchemaReferenceIds`).
   is only known by walking there. Patch content lines start with a space, `+`, `-` or `\`, so a line
   `commit <id>` always starts a commit. The selection is the editor's lines (an empty selection is the cursor's
   line); `Alt+H` works in the preview and in annotate.
+- **Quick-open searches the index in a worker.** `Ctrl+P` lists the tracked paths once per repository tab
+  (`GET /files`, `git ls-files -z` streamed while git runs) and keeps them until the next status change. The paths go
+  to a Web Worker once per list, and every keystroke is a search there, so typing never waits for the matching. A
+  path matches when it contains the query's characters in order, ignoring case. Matches in the file name, at word
+  starts (after `/`, `_`, `-`, `.` or a camel-case hump) and in runs rank higher, then the shorter path. A query
+  without `/` is matched in the file name first; a query that continues the previous one searches only its matches.
+  The chosen file opens in the Files view, at the Files view's revision when it is open there and at HEAD otherwise.
+  A bare repository has no index, so quick-open is off there.
+- **Quick-open is measured in Node.** `src/Burl.Web/scripts/bench-quick-open.ts` runs the worker's matcher over
+  200k paths (the large repository's paths, repeated under numbered top-level directories), types several queries one
+  character at a time and reports the slowest keystroke (< 50 ms) in the result format that `compare` reads.
 - **Measured.** The `tree-expand` target lists ten directories and one subdirectory of each on the synthetic large
   repository (< 100 ms). `blame-5000-lines` builds a separate repository with one 5,000-line file changed by 2,000
   commits and blames it to the last chunk (< 2 s).

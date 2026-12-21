@@ -75,3 +75,11 @@ export async function fetchLineDiff(
     }),
   );
 }
+
+/** All tracked paths in index order (`git ls-files`), for quick-open. */
+export async function fetchTrackedFiles(repoId: string, signal: AbortSignal): Promise<string[]> {
+  return unwrap(
+    'GET /api/repos/{repoId}/files',
+    await api.GET('/api/repos/{repoId}/files', { params: { path: { repoId } }, signal }),
+  );
+}

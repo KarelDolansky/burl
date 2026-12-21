@@ -38,6 +38,9 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
       - name: Build
         run: |
           dotnet restore tests/Burl.Benchmarks --locked-mode
@@ -46,6 +49,9 @@ jobs:
         run: $BENCH make-large-repo "$RUNNER_TEMP/large-repo"
       - name: End-to-end targets
         run: $BENCH targets --repository "$RUNNER_TEMP/large-repo" --output results/targets.json
+      - name: Quick-open target
+        if: always()
+        run: node src/Burl.Web/scripts/bench-quick-open.ts --repository "$RUNNER_TEMP/large-repo" --output results/quick-open.json
       - name: Parser benchmarks
         if: always()
         run: $BENCH micro --output results/micro.json
@@ -66,6 +72,9 @@ jobs:
         run: |
           status=0
           $BENCH compare --baseline previous/targets.json --current results/targets.json --floor 1 || status=1
+          if [ -f previous/quick-open.json ]; then
+            $BENCH compare --baseline previous/quick-open.json --current results/quick-open.json --floor 1 || status=1
+          fi
           $BENCH compare --baseline previous/micro.json --current results/micro.json --floor 0.05 || status=1
           exit $status
       - uses: actions/upload-artifact@v7
