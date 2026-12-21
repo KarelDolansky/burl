@@ -1,6 +1,12 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useEffect, useRef, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { TreeEntry } from '../api/files';
+import { useItemActions } from '../app/useItemActions';
+import { chordOf } from '../keyboard/chords';
+import { useKeymap } from '../keyboard/useCommand';
+import { ContextMenu } from '../ui/ContextMenu';
+import { DismissibleError } from '../ui/DismissibleError';
+import { listMoveTarget } from '../ui/listKeys';
 import { parentOf, type TreeRow } from './treeRows';
 
 const rowHeight = 22;
@@ -20,15 +26,18 @@ function kindLabel(entry: TreeEntry): string | null {
 }
 
 /**
- * Virtualised file tree of one revision. Up and Down (or J and K), Home and End move the selection; Right opens a
- * directory or moves into it, Left closes it or moves to its parent; Enter or a click opens and closes directories.
+ * Virtualised file tree of one revision. Up and Down (or J and K), Page Up/Down, Home and End move the selection;
+ * Right opens a directory or moves into it, Left closes it or moves to its parent; Enter or a click opens and closes
+ * directories. `Ctrl+C` copies the selected path; the context menu also opens the working-tree file or its folder.
  */
 export function FileTree({
+  repoId,
   rows,
   selectedPath,
   onSelect,
   onToggle,
 }: {
+  repoId: string;
   rows: TreeRow[];
   selectedPath: string | null;
   /** Selects an entry; files open in the panel. */
@@ -37,6 +46,9 @@ export function FileTree({
   onToggle: (path: string) => void;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
+  const keymap = useKeymap();
+  const itemActions = useItemActions(repoId);
+  const [menu, setMenu] = useState<{ entry: TreeEntry; x: number; y: number } | null>(null);
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroller.current,
@@ -51,6 +63,8 @@ export function FileTree({
     }
   }, [current, virtualizer]);
 
+  const pageSize = () => Math.max(1, Math.floor((scroller.current?.clientHeight ?? 0) / rowHeight) - 1);
+
   const onKeyDown = (event: KeyboardEvent) => {
     const row = rows[current];
     const move = (index: number) => {
@@ -60,21 +74,26 @@ export function FileTree({
         onSelect(target.entry);
       }
     };
+    if (row !== undefined && keymap.isPressed('list.copy', chordOf(event.nativeEvent))) {
+      event.preventDefault();
+      itemActions.copy(row.entry.path);
+      return;
+    }
+    if (row !== undefined && (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))) {
+      const element = document.getElementById(`tree-${String(current)}`);
+      if (element !== null) {
+        event.preventDefault();
+        const bounds = element.getBoundingClientRect();
+        setMenu({ entry: row.entry, x: bounds.left + 24, y: bounds.bottom });
+      }
+      return;
+    }
+    const target = listMoveTarget(event, current, rows.length, pageSize());
+    if (target !== null) {
+      move(target);
+      return;
+    }
     switch (event.key) {
-      case 'ArrowDown':
-      case 'j':
-        move(current + 1);
-        return;
-      case 'ArrowUp':
-      case 'k':
-        move(current < 0 ? rows.length - 1 : current - 1);
-        return;
-      case 'Home':
-        move(0);
-        return;
-      case 'End':
-        move(rows.length - 1);
-        return;
       case 'ArrowRight':
         if (row?.entry.kind === 'Directory') {
           event.preventDefault();
@@ -109,61 +128,86 @@ export function FileTree({
   };
 
   return (
-    <div
-      ref={scroller}
-      role="tree"
-      aria-label="Files"
-      aria-activedescendant={current < 0 ? undefined : `tree-${String(current)}`}
-      tabIndex={0}
-      className="min-h-0 flex-1 overflow-y-auto bg-panel outline-none focus-visible:outline-2"
-      onKeyDown={onKeyDown}
-    >
-      <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
-        {virtualizer.getVirtualItems().map((virtual) => {
-          const row = rows[virtual.index];
-          if (row === undefined) {
-            return null;
-          }
-          const { entry, depth, expanded, loading } = row;
-          const selected = virtual.index === current;
-          const directory = entry.kind === 'Directory';
-          const kind = kindLabel(entry);
-          return (
-            <div
-              key={entry.path}
-              id={`tree-${String(virtual.index)}`}
-              role="treeitem"
-              aria-level={depth + 1}
-              aria-selected={selected}
-              aria-expanded={directory ? expanded : undefined}
-              aria-busy={loading || undefined}
-              title={entry.path}
-              style={{
-                height: rowHeight,
-                transform: `translateY(${String(virtual.start)}px)`,
-                paddingLeft: `calc(var(--pad) + ${String(depth * indent)}px)`,
-              }}
-              className={`absolute top-0 left-0 flex w-full cursor-default items-center gap-1 px-pad ${
-                selected ? 'bg-select' : 'hover:bg-hover'
-              }`}
-              onClick={() => {
-                scroller.current?.focus({ preventScroll: true });
-                onSelect(entry);
-                if (directory) {
-                  onToggle(entry.path);
-                }
-              }}
-            >
-              <span aria-hidden="true" className="inline-block w-2 shrink-0 text-muted">
-                {directory ? (expanded ? '▾' : '▸') : ''}
-              </span>
-              <span className={`truncate ${directory ? 'font-semibold' : ''}`}>{entry.name}</span>
-              {kind !== null && <span className="shrink-0 text-small text-muted">{kind}</span>}
-              {loading && <span className="shrink-0 text-small text-muted">…</span>}
-            </div>
-          );
-        })}
+    <>
+      {itemActions.failure !== null && (
+        <DismissibleError error={itemActions.failure} onDismiss={itemActions.dismiss} />
+      )}
+      <div
+        ref={scroller}
+        role="tree"
+        aria-label="Files"
+        aria-activedescendant={current < 0 ? undefined : `tree-${String(current)}`}
+        tabIndex={0}
+        className="min-h-0 flex-1 overflow-y-auto bg-panel outline-none focus-visible:outline-2"
+        onKeyDown={onKeyDown}
+      >
+        <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
+          {virtualizer.getVirtualItems().map((virtual) => {
+            const row = rows[virtual.index];
+            if (row === undefined) {
+              return null;
+            }
+            const { entry, depth, expanded, loading } = row;
+            const selected = virtual.index === current;
+            const directory = entry.kind === 'Directory';
+            const kind = kindLabel(entry);
+            return (
+              <div
+                key={entry.path}
+                id={`tree-${String(virtual.index)}`}
+                role="treeitem"
+                aria-level={depth + 1}
+                aria-selected={selected}
+                aria-expanded={directory ? expanded : undefined}
+                aria-busy={loading || undefined}
+                title={entry.path}
+                style={{
+                  height: rowHeight,
+                  transform: `translateY(${String(virtual.start)}px)`,
+                  paddingLeft: `calc(var(--pad) + ${String(depth * indent)}px)`,
+                }}
+                className={`absolute top-0 left-0 flex w-full cursor-default items-center gap-1 px-pad ${
+                  selected ? 'bg-select' : 'hover:bg-hover'
+                }`}
+                onClick={() => {
+                  scroller.current?.focus({ preventScroll: true });
+                  onSelect(entry);
+                  if (directory) {
+                    onToggle(entry.path);
+                  }
+                }}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  scroller.current?.focus({ preventScroll: true });
+                  if (!directory) {
+                    onSelect(entry);
+                  }
+                  setMenu({ entry, x: event.clientX, y: event.clientY });
+                }}
+              >
+                <span aria-hidden="true" className="inline-block w-2 shrink-0 text-muted">
+                  {directory ? (expanded ? '▾' : '▸') : ''}
+                </span>
+                <span className={`truncate ${directory ? 'font-semibold' : ''}`}>{entry.name}</span>
+                {kind !== null && <span className="shrink-0 text-small text-muted">{kind}</span>}
+                {loading && <span className="shrink-0 text-small text-muted">…</span>}
+              </div>
+            );
+          })}
+        </div>
       </div>
-    </div>
+      {menu !== null && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          label={menu.entry.path}
+          actions={itemActions.pathActions(menu.entry.path, menu.entry.kind === 'Directory')}
+          onClose={() => {
+            setMenu(null);
+            scroller.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
+    </>
   );
 }

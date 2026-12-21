@@ -3,10 +3,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { queryKeys } from '../api/queryKeys';
 import { fetchChangedFiles, fetchStatus, fetchUntracked } from '../api/repositories';
+import { useItemActions } from '../app/useItemActions';
 import { usePreferences } from '../app/usePreferences';
 import type { Direction } from '../diff/navigation';
 import { useDirtyPaths } from '../edit/useEditBuffers';
 import { ContextMenu } from '../ui/ContextMenu';
+import { DismissibleError } from '../ui/DismissibleError';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { PaneHeader } from '../ui/PaneHeader';
 import { SplitPane } from '../ui/SplitPane';
@@ -58,7 +60,8 @@ function ScopeBar({ repoId, scope }: { repoId: string; scope: ChangesScope }) {
  * Changes view (section 5): grouped change list on the left, the diff of the selection (`?change=`, kept in the
  * URL) on the right. F7 past the last change of a file continues with the next file of the list. The URL can
  * compare the working tree with a revision (`?rev=`), limit the list to paths (`?path=`) and select the first
- * staged change (`?staged=1`), as `burl diff` asks. A file's context menu compares it with a branch or revision.
+ * staged change (`?staged=1`), as `burl diff` asks. A file's context menu compares it with a branch or revision,
+ * copies its path, opens it in the external editor or opens its folder.
  */
 export function ChangesView() {
   const { repoId = '' } = useParams();
@@ -69,6 +72,7 @@ export function ChangesView() {
   const tree = preferences?.changeListLayout === 'Tree';
   const [entry, setEntry] = useState<{ key: string; at: 'first' | 'last' } | null>(null);
   const [menu, setMenu] = useState<{ item: ChangeItem; x: number; y: number } | null>(null);
+  const itemActions = useItemActions(repoId);
   const [comparing, setComparing] = useState<ChangeItem | null>(null);
   const list = useRef<ChangeListHandle>(null);
   const dirtyPaths = useDirtyPaths(repoId);
@@ -181,6 +185,9 @@ export function ChangesView() {
             <LayoutToggle />
           </PaneHeader>
           {isScoped(scope) && <ScopeBar repoId={repoId} scope={scope} />}
+          {itemActions.failure !== null && (
+            <DismissibleError error={itemActions.failure} onDismiss={itemActions.dismiss} />
+          )}
           {listQuery.error !== null && (
             <div className="p-pad">
               <ErrorMessage error={listQuery.error} />
@@ -199,6 +206,9 @@ export function ChangesView() {
               onToggleDirectory={toggleTreeDirectory}
               onContextMenu={(item, position) => {
                 setMenu({ item, ...position });
+              }}
+              onCopy={(item) => {
+                itemActions.copy(item.path);
               }}
               onSelect={(item) => {
                 if (item.isDirectory) {
@@ -222,6 +232,7 @@ export function ChangesView() {
                     setComparing(menu.item);
                   },
                 },
+                ...itemActions.pathActions(menu.item.path.replace(/\/$/, ''), menu.item.isDirectory),
               ]}
             />
           )}

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Submodule, Worktree } from '../api/branches';
 import type { GitRef } from '../api/history';
 import { testTip } from '../test/refs';
-import { branchRows, shortBranch } from './branchRows';
+import { branchRows, copyTextOf, shortBranch } from './branchRows';
 
 function ref(kind: GitRef['kind'], name: string): GitRef {
   const prefix = { Branch: 'refs/heads/', RemoteBranch: 'refs/remotes/', Tag: 'refs/tags/' }[kind];
@@ -92,5 +92,20 @@ describe('shortBranch', () => {
   it('strips refs/heads/ only', () => {
     expect(shortBranch('refs/heads/feature/x')).toBe('feature/x');
     expect(shortBranch('refs/remotes/origin/x')).toBe('refs/remotes/origin/x');
+  });
+});
+
+describe('copyTextOf', () => {
+  it('copies ref names, worktree paths and submodule paths, and nothing of a section', () => {
+    const rows = branchRows([ref('Branch', 'feature/login')], [worktree], [submodule], '', new Set());
+
+    expect(rows.map(copyTextOf)).toEqual([
+      null,
+      'feature/login',
+      null,
+      '/work/app-feature',
+      null,
+      'libs/parser',
+    ]);
   });
 });

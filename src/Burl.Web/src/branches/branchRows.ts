@@ -80,3 +80,17 @@ export function branchRows(
     ),
   ];
 }
+
+/** What `Ctrl+C` copies from a row: the ref name, the worktree path or the submodule path; nothing for a section. */
+export function copyTextOf(row: BranchRow): string | null {
+  switch (row.kind) {
+    case 'section':
+      return null;
+    case 'ref':
+      return row.ref.name;
+    case 'worktree':
+      return row.worktree.path;
+    case 'submodule':
+      return row.submodule.path;
+  }
+}

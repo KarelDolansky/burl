@@ -98,6 +98,7 @@ export function CompareView() {
       {data?.files.length === 0 && <p className="p-pad text-muted">No files differ.</p>}
       {data !== undefined && data.files.length > 0 && (
         <CommitFileList
+          repoId={repoId}
           label="Files of the comparison"
           id={data.b}
           parent={data.from}

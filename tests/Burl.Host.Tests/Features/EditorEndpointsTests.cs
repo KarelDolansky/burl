@@ -23,6 +23,7 @@ public sealed class EditorEndpointsTests : IAsyncLifetime
     private TestBurlHost _host = null!;
     private HttpClient _client = null!;
     private string _code = null!;
+    private string _xdgOpen = null!;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -30,6 +31,7 @@ public sealed class EditorEndpointsTests : IAsyncLifetime
     {
         var bin = _files.CreateDirectory("bin");
         _code = EditorTestFiles.CreateProgram(bin, "code");
+        _xdgOpen = EditorTestFiles.CreateProgram(bin, "xdg-open");
         var environment = EditorTestFiles.PathEnvironment(bin);
         _repository.WriteFile("src/app.ts", "one\ntwo\n");
         _repository.Commit("Initial");
@@ -84,6 +86,45 @@ public sealed class EditorEndpointsTests : IAsyncLifetime
         var repoId = await OpenRepositoryAsync();
 
         using var response = await _client.PostAsJsonAsync($"/api/repos/{repoId}/open-in-editor", new OpenInEditorRequest(path, null), Json, Ct);
+
+        response.StatusCode.ShouldBe(status);
+        (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("type").GetString().ShouldEndWith("/" + problem);
+        _starter.Started.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("src/app.ts", "src")]
+    [InlineData("src", "")]
+    public async Task The_folder_that_contains_a_file_or_directory_opens(string path, string folder)
+    {
+        var repoId = await OpenRepositoryAsync();
+
+        using var response = await _client.PostAsJsonAsync($"/api/repos/{repoId}/open-folder", new OpenFolderRequest(path), Json, Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        var started = _starter.Started.ShouldHaveSingleItem();
+        var expected = Path.TrimEndingDirectorySeparator(_repository.FullPath(folder));
+        if (OperatingSystem.IsWindows())
+        {
+            started.FileName.ShouldBe(expected);
+        }
+        else
+        {
+            started.FileName.ShouldBe(_xdgOpen);
+            started.ArgumentList.ShouldBe([expected]);
+        }
+    }
+
+    [Theory]
+    [InlineData("missing", HttpStatusCode.NotFound, "file-not-found")]
+    [InlineData("../outside", HttpStatusCode.BadRequest, "invalid-path")]
+    [InlineData(".git/hooks", HttpStatusCode.BadRequest, "invalid-path")]
+    [InlineData("", HttpStatusCode.BadRequest, "invalid-path")]
+    public async Task Only_folders_of_working_tree_entries_open(string path, HttpStatusCode status, string problem)
+    {
+        var repoId = await OpenRepositoryAsync();
+
+        using var response = await _client.PostAsJsonAsync($"/api/repos/{repoId}/open-folder", new OpenFolderRequest(path), Json, Ct);
 
         response.StatusCode.ShouldBe(status);
         (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("type").GetString().ShouldEndWith("/" + problem);

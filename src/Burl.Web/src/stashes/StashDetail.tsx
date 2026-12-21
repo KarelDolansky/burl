@@ -88,6 +88,7 @@ export function StashDetail({
         <p className="p-pad text-muted">No tracked files changed.</p>
       ) : (
         <CommitFileList
+          repoId={repoId}
           label="Stashed changes"
           id={changes.data.id}
           parent={base ?? null}
@@ -108,6 +109,7 @@ export function StashDetail({
             <p className="p-pad text-muted">Loading the untracked files…</p>
           ) : (
             <CommitFileList
+              repoId={repoId}
               label="Stashed untracked files"
               id={untracked.data.id}
               parent={null}

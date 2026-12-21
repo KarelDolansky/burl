@@ -2,6 +2,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { useImperativeHandle, useMemo, useRef, type KeyboardEvent, type Ref } from 'react';
 import { chordOf } from '../keyboard/chords';
 import { useKeymap } from '../keyboard/useCommand';
+import { listMoveTarget } from '../ui/listKeys';
 import { ChangeBadge } from './ChangeBadge';
 import type { ChangeItem } from './changeGroups';
 import { visibleItems, type ChangeRow } from './changeRows';
@@ -20,8 +21,8 @@ export interface LineCounts {
 }
 
 /**
- * Grouped, virtualised list of changed paths, flat or as a directory tree. Arrow keys, Home and End move the
- * selection through the paths shown. The context menu key, Shift+F10 or a right click asks for the selected
+ * Grouped, virtualised list of changed paths, flat or as a directory tree. Arrow keys, J/K, Page Up/Down, Home and
+ * End move the selection through the paths shown. The context menu key, Shift+F10 or a right click asks for the selected
  * path's context menu.
  */
 export function ChangeList({
@@ -36,6 +37,7 @@ export function ChangeList({
   onOpen,
   onToggleDirectory,
   onContextMenu,
+  onCopy,
 }: {
   ref?: Ref<ChangeListHandle>;
   /** Accessible name of the list. */
@@ -55,6 +57,8 @@ export function ChangeList({
   onToggleDirectory: (key: string) => void;
   /** Opens the context menu of a path at a viewport position. */
   onContextMenu?: (item: ChangeItem, position: { x: number; y: number }) => void;
+  /** Copies the selected path (`Ctrl+C`). */
+  onCopy?: (item: ChangeItem) => void;
 }) {
   const items = useMemo(() => visibleItems(rows), [rows]);
   const scroller = useRef<HTMLDivElement>(null);
@@ -71,6 +75,8 @@ export function ChangeList({
     overscan: 12,
   });
 
+  const pageSize = () => Math.max(1, Math.floor((scroller.current?.clientHeight ?? 0) / rowHeight) - 1);
+
   const move = (target: ChangeItem | undefined) => {
     if (target === undefined) {
       return;
@@ -83,10 +89,15 @@ export function ChangeList({
   const onKeyDown = (event: KeyboardEvent) => {
     const current = items.findIndex((item) => item.key === selectedKey);
     const chord = chordOf(event.nativeEvent);
-    if (
-      onOpen !== undefined &&
-      (chord === 'Enter' || (chord !== null && keymap.keys('fileList.openDiff').includes(chord)))
-    ) {
+    if (onCopy !== undefined && keymap.isPressed('list.copy', chord)) {
+      const item = items[current];
+      if (item !== undefined) {
+        event.preventDefault();
+        onCopy(item);
+      }
+      return;
+    }
+    if (onOpen !== undefined && (chord === 'Enter' || keymap.isPressed('fileList.openDiff', chord))) {
       const item = items[current];
       if (item !== undefined) {
         event.preventDefault();
@@ -104,18 +115,10 @@ export function ChangeList({
       }
       return;
     }
-    const targets: Record<string, number> = {
-      ArrowDown: current + 1,
-      ArrowUp: current < 0 ? items.length - 1 : current - 1,
-      j: current + 1,
-      k: current < 0 ? items.length - 1 : current - 1,
-      Home: 0,
-      End: items.length - 1,
-    };
-    const target = targets[event.key];
-    if (target !== undefined) {
+    const target = listMoveTarget(event, current, items.length, pageSize());
+    if (target !== null) {
       event.preventDefault();
-      move(items[Math.max(0, Math.min(target, items.length - 1))]);
+      move(items[target]);
     }
   };
 
