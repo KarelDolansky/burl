@@ -6,6 +6,7 @@ import { useCommand, useKeymap } from '../keyboard/useCommand';
 import { ContentNotice, ImageCompare } from './ContentNotice';
 import { DiffToolbar } from './DiffToolbar';
 import { EncodingPicker } from './EncodingPicker';
+import { isEmptySelection, wholeHunk, type LineSelection } from './lineSelection';
 import { editorLine, navigationStep, type Direction } from './navigation';
 import './diff.css';
 import { editorViews } from '../app/editorViews';
@@ -35,6 +36,14 @@ export interface DiffEditing {
   hunksCurrent: boolean;
 }
 
+/** Staging or unstaging single changes or selected lines of the shown diff. */
+export interface DiffStaging {
+  verb: 'Stage' | 'Unstage';
+  /** Why lines cannot be staged now, or null. */
+  disabledReason: string | null;
+  onApply: (selection: LineSelection) => void;
+}
+
 export interface DiffViewProps {
   /** Changes when another file is shown; navigation state resets. */
   fileKey: string;
@@ -56,6 +65,8 @@ export interface DiffViewProps {
   onOpenInEditor?: ((line: number) => void) | undefined;
   /** Present when the new side is the working-tree file and can be edited. */
   editing?: DiffEditing | undefined;
+  /** Present when the shown changes can be staged or unstaged line by line. */
+  staging?: DiffStaging | undefined;
 }
 
 function hintText(direction: Direction, keymap: Keymap): string {
@@ -93,6 +104,7 @@ export function DiffView({
   onPickEncoding,
   onOpenInEditor,
   editing,
+  staging,
 }: DiffViewProps) {
   const { preferences, update } = usePreferences();
   const keymap = useKeymap();
@@ -105,9 +117,11 @@ export function DiffView({
     return index === null ? null : { index };
   });
   const [shownFileKey, setShownFileKey] = useState(fileKey);
+  const [selectedLines, setSelectedLines] = useState<LineSelection | null>(null);
 
   if (fileKey !== shownFileKey) {
     setShownFileKey(fileKey);
+    setSelectedLines(null);
     const index = entryIndex(entry, hunks.length);
     setState({ index, hint: null });
     setReveal(index === null ? null : { index });
@@ -143,6 +157,22 @@ export function DiffView({
     },
     openInEditor !== undefined,
   );
+  const currentHunk = state.index === null ? undefined : hunks[state.index];
+  const stageTarget =
+    staging === undefined
+      ? null
+      : selectedLines !== null && !isEmptySelection(selectedLines)
+        ? { label: `${staging.verb} selected lines`, selection: selectedLines }
+        : currentHunk !== undefined
+          ? { label: `${staging.verb} this change`, selection: wholeHunk(currentHunk) }
+          : null;
+  const applyStaging = () => {
+    if (staging !== undefined && stageTarget !== null && staging.disabledReason === null) {
+      staging.onApply(stageTarget.selection);
+      setSelectedLines(null);
+    }
+  };
+  useCommand('diff.stage', applyStaging, staging !== undefined);
   useCommand(
     'file.save',
     () => {
@@ -179,6 +209,7 @@ export function DiffView({
     hunks,
     preferences,
     reveal,
+    ...(staging === undefined ? {} : { onSelectLines: setSelectedLines }),
   };
 
   return (
@@ -191,6 +222,17 @@ export function DiffView({
         onPreferences={update}
         onNavigate={navigate}
         onOpenInEditor={openInEditor}
+        staging={
+          staging === undefined
+            ? undefined
+            : {
+                label: stageTarget?.label ?? `${staging.verb} this change`,
+                disabledReason:
+                  staging.disabledReason ??
+                  (stageTarget === null ? 'Go to a change (F7) or select changed lines first.' : null),
+                onApply: applyStaging,
+              }
+        }
         editing={
           editing === undefined
             ? undefined

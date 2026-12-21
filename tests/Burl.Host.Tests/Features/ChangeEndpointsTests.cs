@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Burl.Core.Diff;
 using Burl.Host.Features.Repositories;
 using Burl.Host.Tests.Infrastructure;
 using Burl.Testing;
@@ -199,6 +200,28 @@ public sealed class ChangeEndpointsTests : IAsyncLifetime
         result.GetProperty("id").GetString().ShouldBe(_repository.Git("rev-parse", "HEAD"));
         result.GetProperty("summary").GetString().ShouldBe("Change a");
         _repository.Git("log", "-1", "--format=%an <%ae>%n%B").ShouldBe("Alice Example <alice@example.com>\nChange a\n\nWith a body.");
+    }
+
+    [Fact]
+    public async Task Stage_lines_stages_one_change_and_refuses_a_stale_selection()
+    {
+        _repository.WriteFile("b.txt", "1\n2\n3\n4\n5\n6\n7\n8\n");
+        _repository.Commit("Numbers");
+        _repository.WriteFile("b.txt", "1\nTWO\n3\n4\n5\n6\n7\nEIGHT\n");
+        var id = await OpenAsync();
+        var hunks = await _client.GetFromJsonAsync<JsonElement>($"/api/repos/{id}/diff/hunks?from=index&to=worktree&path=b.txt&whitespace=None", Ct);
+        var shown = hunks.GetProperty("hunks").Deserialize<List<Hunk>>(JsonSerializerOptions.Web)!;
+
+        using (var staged = await _client.PostAsJsonAsync($"/api/repos/{id}/stage-lines", new LinesRequest("b.txt", shown, [8], [8]), Ct))
+        {
+            staged.StatusCode.ShouldBe(HttpStatusCode.NoContent, await staged.Content.ReadAsStringAsync(Ct));
+        }
+
+        _repository.Git("diff", "--cached", "--unified=0", "--no-color", "b.txt").ShouldEndWith("@@ -8 +8 @@\n-8\n+EIGHT");
+
+        using var stale = await _client.PostAsJsonAsync($"/api/repos/{id}/stage-lines", new LinesRequest("b.txt", shown, [2], [2]), Ct);
+        stale.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await stale.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("type").GetString().ShouldEndWith("/diff-changed");
     }
 
     [Theory]

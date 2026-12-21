@@ -1,0 +1,184 @@
+using System.Text;
+using Burl.Core.Content;
+using Burl.Core.Diff;
+using Burl.Core.Repositories;
+using Burl.Core.Staging;
+using Burl.Core.Tests.Infrastructure;
+using Burl.Core.Trust;
+using Burl.Core.Writing;
+using Burl.Testing;
+using NSubstitute;
+
+namespace Burl.Core.Tests.Staging;
+
+public sealed class LineStagingServiceTests : IDisposable
+{
+    private const string Original = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\n";
+    private readonly TestRepository _repository = TestRepository.Create();
+
+    public LineStagingServiceTests()
+    {
+        _repository.WriteFile("a.txt", Original);
+        _repository.Commit("Initial");
+    }
+
+    public void Dispose() => _repository.Dispose();
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private static RepositoryWriter Writer => new(new RepositoryTrust(Runners.Create(), Substitute.For<IRepositoryTrustStore>()));
+
+    [Fact]
+    public async Task StageLinesAsync_StagesOneChangeOfMany()
+    {
+        _repository.WriteFile("a.txt", "one\nTWO\nthree\nfour\nFIVE\nsix\nseven\nEIGHT\nnine\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var hunks = await WorkingTreeHunksAsync(context);
+        hunks.Count.ShouldBe(3);
+
+        await LineStagingService.StageLinesAsync(Writer, context, "a.txt", Whole(hunks, 1), Token);
+
+        Index().ShouldBe("one\ntwo\nthree\nfour\nFIVE\nsix\nseven\neight\nnine\n");
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("one\nTWO\nthree\nfour\nFIVE\nsix\nseven\nEIGHT\nnine\n");
+    }
+
+    [Fact]
+    public async Task StageLinesAsync_StagesOnlyTheSelectedLinesOfAChange()
+    {
+        _repository.WriteFile("a.txt", "one\nTWO\nTHREE\nfour\nfive\nsix\nseven\neight\nnine\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var hunks = await WorkingTreeHunksAsync(context);
+
+        await LineStagingService.StageLinesAsync(Writer, context, "a.txt", new LineSelection(hunks, [3], [2]), Token);
+
+        Index().ShouldBe("one\ntwo\nTWO\nfour\nfive\nsix\nseven\neight\nnine\n");
+    }
+
+    [Fact]
+    public async Task StageLinesAsync_KeepsLaterChangesInPlaceAfterAnEarlierOneChangedTheLineCount()
+    {
+        _repository.WriteFile("a.txt", "one\nnew 1\nnew 2\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var hunks = await WorkingTreeHunksAsync(context);
+
+        await LineStagingService.StageLinesAsync(Writer, context, "a.txt", new LineSelection(hunks, [], [2, 12]), Token);
+
+        Index().ShouldBe("one\nnew 1\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n");
+    }
+
+    [Fact]
+    public async Task UnstageLinesAsync_PutsOnlyTheSelectedLinesBackToHead()
+    {
+        _repository.WriteFile("a.txt", "one\nTWO\nthree\nfour\nfive\nsix\nseven\nEIGHT\nnine\nten\n");
+        _repository.Git("add", "a.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var hunks = await StagedHunksAsync(context);
+        hunks.Count.ShouldBe(3);
+
+        await LineStagingService.UnstageLinesAsync(Writer, context, "a.txt", new LineSelection(hunks, [8], [8, 10]), Token);
+
+        Index().ShouldBe("one\nTWO\nthree\nfour\nfive\nsix\nseven\neight\nnine\n");
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("one\nTWO\nthree\nfour\nfive\nsix\nseven\nEIGHT\nnine\nten\n");
+    }
+
+    [Fact]
+    public async Task UnstageLinesAsync_UnstagesARemovalOnly()
+    {
+        _repository.WriteFile("a.txt", "one\nthree\nfour\nfive\nsix\nseven\neight\nNINE\n");
+        _repository.Git("add", "a.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var hunks = await StagedHunksAsync(context);
+
+        await LineStagingService.UnstageLinesAsync(Writer, context, "a.txt", new LineSelection(hunks, [2], []), Token);
+
+        Index().ShouldBe("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nNINE\n");
+    }
+
+    [Fact]
+    public async Task StageLinesAsync_KeepsTheBytesOfLineEndingsAndEncodings()
+    {
+        var latin1 = Encoding.Latin1;
+        _repository.WriteFile("b.txt", latin1.GetBytes("café\r\nnaïve\r\nend\r\n"));
+        _repository.Commit("Latin-1 with CRLF");
+        _repository.WriteFile("b.txt", latin1.GetBytes("café\r\nnaïve à la carte\r\nend\r\nmore\r\n"));
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var hunks = (await DiffService.GetHunksAsync(context, FileSide.Index, FileSide.WorkingTree, "b.txt", null, WhitespaceMode.None, Token)).Hunks;
+
+        await LineStagingService.StageLinesAsync(Writer, context, "b.txt", Whole(hunks, 0), Token);
+
+        (await IndexBytesAsync("b.txt")).ShouldBe(latin1.GetBytes("café\r\nnaïve à la carte\r\nend\r\n"));
+    }
+
+    [Fact]
+    public async Task StageLinesAsync_AddsLinesAfterALastLineWithoutNewline()
+    {
+        _repository.WriteFile("c.txt", "first\nlast");
+        _repository.Commit("No final newline");
+        _repository.WriteFile("c.txt", "first\nlast\nadded\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var hunks = (await DiffService.GetHunksAsync(context, FileSide.Index, FileSide.WorkingTree, "c.txt", null, WhitespaceMode.None, Token)).Hunks;
+
+        await LineStagingService.StageLinesAsync(Writer, context, "c.txt", Whole(hunks, 0), Token);
+
+        Encoding.UTF8.GetString(await IndexBytesAsync("c.txt")).ShouldBe("first\nlast\nadded\n");
+    }
+
+    [Fact]
+    public async Task StageLinesAsync_RefusesWhenTheDiffChanged()
+    {
+        _repository.WriteFile("a.txt", "one\nTWO\nthree\nfour\nfive\nsix\nseven\neight\nnine\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var hunks = await WorkingTreeHunksAsync(context);
+        _repository.WriteFile("a.txt", "ONE\nTWO\nthree\nfour\nfive\nsix\nseven\neight\nnine\n");
+
+        await Should.ThrowAsync<DiffChangedException>(() =>
+            LineStagingService.StageLinesAsync(Writer, context, "a.txt", Whole(hunks, 0), Token));
+
+        Index().ShouldBe(Original);
+    }
+
+    [Fact]
+    public async Task StageLinesAsync_RefusesLinesThatAreNotChanges()
+    {
+        _repository.WriteFile("a.txt", "one\nTWO\nthree\nfour\nfive\nsix\nseven\neight\nnine\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var hunks = await WorkingTreeHunksAsync(context);
+
+        await Should.ThrowAsync<ArgumentException>(() =>
+            LineStagingService.StageLinesAsync(Writer, context, "a.txt", new LineSelection(hunks, [], [5]), Token));
+        await Should.ThrowAsync<ArgumentException>(() =>
+            LineStagingService.StageLinesAsync(Writer, context, "a.txt", new LineSelection(hunks, [], []), Token));
+    }
+
+    [Fact]
+    public async Task UnstageLinesAsync_RefusesANewFile()
+    {
+        _repository.WriteFile("new.txt", "new\n");
+        _repository.Git("add", "new.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var hunks = (await DiffService.GetHunksAsync(context, new FileSide(FileSideKind.Revision, "HEAD"), FileSide.Index, "new.txt", null, WhitespaceMode.None, Token)).Hunks;
+
+        await Should.ThrowAsync<ArgumentException>(() =>
+            LineStagingService.UnstageLinesAsync(Writer, context, "new.txt", Whole(hunks, 0), Token));
+    }
+
+    private static LineSelection Whole(IReadOnlyList<Hunk> hunks, int index)
+    {
+        var hunk = hunks[index];
+        return new LineSelection(
+            hunks,
+            [.. Enumerable.Range(hunk.OldStart, hunk.OldCount)],
+            [.. Enumerable.Range(hunk.NewStart, hunk.NewCount)]);
+    }
+
+    private static async Task<IReadOnlyList<Hunk>> WorkingTreeHunksAsync(RepositoryContext context) =>
+        (await DiffService.GetHunksAsync(context, FileSide.Index, FileSide.WorkingTree, "a.txt", null, WhitespaceMode.None, Token)).Hunks;
+
+    private static async Task<IReadOnlyList<Hunk>> StagedHunksAsync(RepositoryContext context) =>
+        (await DiffService.GetHunksAsync(context, new FileSide(FileSideKind.Revision, "HEAD"), FileSide.Index, "a.txt", null, WhitespaceMode.None, Token)).Hunks;
+
+    private string Index() => _repository.Git("cat-file", "blob", ":a.txt") + "\n";
+
+    private async Task<byte[]> IndexBytesAsync(string path) =>
+        (await Runners.Create().RunAsync(new Burl.Core.Git.GitRequest(_repository.Path, "cat-file", "blob", ":" + path), Token)).StandardOutput.ToArray();
+}

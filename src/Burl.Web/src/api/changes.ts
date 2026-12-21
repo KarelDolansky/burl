@@ -59,3 +59,33 @@ export async function commitChanges(repoId: string, message: string, amend: bool
     await api.POST('/api/repos/{repoId}/commit', { params: { path: { repoId } }, body: { message, amend } }),
   );
 }
+
+type Hunk = components['schemas']['Hunk'];
+
+/** Lines of one file picked in the diff the user saw. */
+export interface LinesSelection {
+  path: string;
+  /** The hunks of that diff, so the host can tell when the file changed since. */
+  hunks: Hunk[];
+  removed: number[];
+  added: number[];
+}
+
+/** Stages (index ← working tree) or unstages (index → HEAD) selected lines; 409 `diff-changed` when stale. */
+export async function stageLines(
+  repoId: string,
+  selection: LinesSelection,
+  direction: 'stage' | 'unstage',
+): Promise<void> {
+  if (direction === 'stage') {
+    ensureOk(
+      'POST /api/repos/{repoId}/stage-lines',
+      await api.POST('/api/repos/{repoId}/stage-lines', { params: { path: { repoId } }, body: selection }),
+    );
+  } else {
+    ensureOk(
+      'POST /api/repos/{repoId}/unstage-lines',
+      await api.POST('/api/repos/{repoId}/unstage-lines', { params: { path: { repoId } }, body: selection }),
+    );
+  }
+}

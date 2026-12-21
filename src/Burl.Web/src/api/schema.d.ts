@@ -844,6 +844,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/{repoId}/stage-lines': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Stages selected lines of a file's working-tree changes (git apply --cached). The hunks are the ones the user saw (index → working tree, no whitespace ignored); 409 diff-changed when the file's diff is different now, 409 lines-not-applied when git cannot apply the lines alone, 400 for a new, deleted, renamed or binary file. */
+    post: operations['StageLines'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/unstage-lines': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Puts selected lines of a file's staged changes back to HEAD (git apply --cached --reverse); the hunks are HEAD → index. Same failures as stage-lines. */
+    post: operations['UnstageLines'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos/{repoId}/discard': {
     parameters: {
       query?: never;
@@ -1605,6 +1639,16 @@ export interface components {
       commit: string;
       /** @description The hunks of the range; text is decoded as UTF-8. */
       hunks: components['schemas']['PatchHunk'][];
+    };
+    LinesRequest: {
+      /** @description The file. */
+      path: string;
+      /** @description The hunks of the diff the lines were selected in. */
+      hunks: components['schemas']['Hunk'][];
+      /** @description Selected removed lines, numbered on the old side. */
+      removed: number[];
+      /** @description Selected added lines, numbered on the new side. */
+      added: number[];
     };
     /** @description Commits of a history page, newest first. */
     LogPage: {
@@ -3316,6 +3360,54 @@ export interface operations {
     requestBody: {
       content: {
         'application/json': components['schemas']['PathsRequest'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  StageLines: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['LinesRequest'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  UnstageLines: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['LinesRequest'];
       };
     };
     responses: {

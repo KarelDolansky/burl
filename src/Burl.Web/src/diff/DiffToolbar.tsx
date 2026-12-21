@@ -70,6 +70,7 @@ export function DiffToolbar({
   onNavigate,
   onOpenInEditor,
   editing,
+  staging,
   encoding,
 }: {
   title: string;
@@ -82,6 +83,8 @@ export function DiffToolbar({
   onOpenInEditor: (() => void) | undefined;
   /** Present when the working-tree side can be edited. */
   editing?: ToolbarEditing | undefined;
+  /** Present when changes can be staged or unstaged line by line. */
+  staging?: { label: string; disabledReason: string | null; onApply: () => void } | undefined;
   /** The encoding indicator and picker. */
   encoding: React.ReactNode;
 }) {
@@ -119,6 +122,17 @@ export function DiffToolbar({
           onClick={editing.onSave}
         >
           {editing.saving ? 'Saving…' : 'Save'}
+        </button>
+      )}
+      {staging !== undefined && (
+        <button
+          type="button"
+          disabled={staging.disabledReason !== null}
+          className="h-6 rounded-ui border border-border px-2 text-small hover:bg-hover disabled:text-muted disabled:hover:bg-transparent"
+          title={staging.disabledReason ?? keymap.describe(staging.label, 'diff.stage')}
+          onClick={staging.onApply}
+        >
+          {staging.label}
         </button>
       )}
       <span className="flex-1" />

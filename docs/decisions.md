@@ -78,6 +78,12 @@ for them (`SchemaReferenceIds`).
   at most 512 MB (`Burl:DiscardBackups`); above that the user is asked to discard without undo (413
   `discard-too-large`). Ignored files, staged changes, submodules and nested repositories are never touched; a
   conflicted path is refused.
+- **Staging lines.** The client sends the hunks it showed and the selected line numbers; the host diffs the file
+  again (`diff -U0`, the user's algorithm, no whitespace ignored) and refuses with 409 `diff-changed` when the hunks
+  differ. It copies the selected lines from git's own output into a patch (bytes as git printed them, never decoded)
+  and runs `apply --cached --unidiff-zero` (with `--reverse` to unstage a HEAD→index patch). Staging turns unselected
+  removals into context and drops unselected additions; unstaging does the opposite. New, deleted, renamed and
+  binary files are staged whole.
 - **Committing** is `commit --quiet --cleanup=whitespace --file=-` (with `--amend` to replace the last commit): the
   message comes on standard input exactly as written, so no editor starts and lines starting with `#` are kept. The
   repository's hooks run (a repository that allows writes is trusted or defines none) with `Burl:Git:HookTimeout`

@@ -4,7 +4,8 @@ import { queryKeys } from '../api/queryKeys';
 import { fetchBufferHunks, fetchFile, fetchHunks, type FileContent, type Hunk } from '../api/repositories';
 import { useOpenInEditor } from '../app/useOpenInEditor';
 import { usePreferences } from '../app/usePreferences';
-import { DiffView } from '../diff/DiffView';
+import type { LinesSelection } from '../api/changes';
+import { DiffView, type DiffStaging } from '../diff/DiffView';
 import { isDirty, sameContent } from '../edit/editBuffers';
 import { EditNotice } from '../edit/EditNotice';
 import { saveBuffer, type SaveOutcome } from '../edit/saveBuffer';
@@ -33,6 +34,48 @@ function useSide(repoId: string, side: DiffSideSpec | null, full: boolean, encod
 function addedHunks(content: FileContent | undefined): Hunk[] {
   const lines = splitLines(content?.text ?? '').length;
   return lines === 0 ? [] : [{ oldStart: 0, oldCount: 0, newStart: 1, newCount: lines }];
+}
+
+/**
+ * Line staging of a modified file: unstaged changes are staged, staged ones unstaged. New, deleted and renamed files
+ * are staged whole. The hunks must be git's exact ones, so it waits for a saved buffer and for whitespace to count.
+ */
+function stagingOf(
+  item: ChangeItem,
+  lineStaging:
+    | { pending: boolean; onApply: (selection: LinesSelection, direction: 'stage' | 'unstage') => void }
+    | undefined,
+  state: { whitespace: string; bufferActive: boolean; hunks: Hunk[] | undefined },
+): DiffStaging | undefined {
+  const direction = item.group === 'unstaged' ? 'stage' : item.group === 'staged' ? 'unstage' : null;
+  if (
+    lineStaging === undefined ||
+    direction === null ||
+    item.type !== 'Modified' ||
+    item.originalPath !== null
+  ) {
+    return undefined;
+  }
+  const { hunks } = state;
+  const disabledReason =
+    state.whitespace !== 'None'
+      ? 'Show whitespace changes (do not ignore whitespace) to stage single lines.'
+      : state.bufferActive
+        ? 'Save the file first.'
+        : lineStaging.pending
+          ? 'Another change is running.'
+          : hunks === undefined
+            ? 'Loading the changes…'
+            : null;
+  return {
+    verb: direction === 'stage' ? 'Stage' : 'Unstage',
+    disabledReason,
+    onApply: (selection) => {
+      if (hunks !== undefined) {
+        lineStaging.onApply({ path: item.path, hunks, ...selection }, direction);
+      }
+    },
+  };
 }
 
 /** Whether a read of the working-tree side can be edited: decoded text read from disk, not an LFS object. */
@@ -65,12 +108,18 @@ export function ChangeDiff({
   hasCommits,
   entry,
   onNavigateFile,
+  lineStaging,
 }: {
   repoId: string;
   item: ChangeItem;
   hasCommits: boolean;
   entry: 'first' | 'last' | null;
   onNavigateFile: (direction: Direction) => boolean;
+  /** Stages or unstages selected lines; absent where the list cannot change the repository. */
+  lineStaging?: {
+    pending: boolean;
+    onApply: (selection: LinesSelection, direction: 'stage' | 'unstage') => void;
+  };
 }) {
   const { preferences } = usePreferences();
   const editor = useOpenInEditor(repoId);
@@ -185,6 +234,11 @@ export function ChangeDiff({
   const hunksCurrent = bufferActive
     ? settledVersion === editing.version && bufferHunks.data !== undefined && !bufferHunks.isPlaceholderData
     : spec.hunks === 'added' || hunks.data !== undefined;
+  const staging = stagingOf(item, lineStaging, {
+    whitespace,
+    bufferActive,
+    hunks: hunks.data?.hunks,
+  });
   const mergeOf = merging?.key === item.key && editing !== undefined ? merging : null;
   const saveMerge = async () => {
     buffers.rebaseOnDisk(repoId, item.path);
@@ -261,6 +315,7 @@ export function ChangeDiff({
           onPickEncoding={(name) => {
             setPicked(name === null ? null : { key: item.key, encoding: name });
           }}
+          staging={staging}
           editing={
             editing === undefined
               ? undefined

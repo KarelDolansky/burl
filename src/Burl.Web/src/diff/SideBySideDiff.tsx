@@ -5,6 +5,7 @@ import { monacoThemeName } from '../theme/monacoTheme';
 import { applyCollapsedRegions } from './collapsedRegions';
 import { highlightMode, positionAtScrollTop, scrollTopForPosition, sideDecorations } from './editorTools';
 import { hunkRanges, mapLine, unchangedRegions, type DiffSide, type Hunk } from './hunks';
+import { selectedLineRange, selectionOnSide, type LineSelection } from './lineSelection';
 import { createDiffModel, forgetModel, monaco } from './monaco';
 import { revertHunk } from './revert';
 import { RibbonGutter } from './RibbonGutter';
@@ -29,6 +30,8 @@ export interface DiffEditorsProps {
   collapseHunks?: Hunk[];
   /** `hunks` describe the new side's current text, so each ribbon offers an arrow that reverts its hunk. */
   revertable?: boolean;
+  /** Receives the changed lines the user selects; null when nothing is selected. */
+  onSelectLines?: (selection: LineSelection | null) => void;
 }
 
 interface Models {
@@ -49,18 +52,45 @@ export function SideBySideDiff({
   onChange,
   collapseHunks = hunks,
   revertable = false,
+  onSelectLines,
 }: DiffEditorsProps) {
   const scheme = useColorScheme();
   const change = useRef(onChange);
   const latestNewText = useRef(newText);
+  const selectLines = useRef(onSelectLines);
+  const latestHunks = useRef(hunks);
   useEffect(() => {
     change.current = onChange;
     latestNewText.current = newText;
+    selectLines.current = onSelectLines;
+    latestHunks.current = hunks;
   });
+
   // While editing, the model owns the text: typing must not recreate it.
   const newModelKey = editable ? null : newText;
   const [oldEditor, oldRef] = useDiffEditor();
   const [newEditor, newRef] = useDiffEditor();
+
+  useEffect(() => {
+    const subscriptions = (
+      [
+        [oldEditor, 'old'],
+        [newEditor, 'new'],
+      ] as const
+    ).map(([editor, side]) =>
+      editor?.onDidChangeCursorSelection((event) => {
+        const lines = selectedLineRange(event.selection);
+        selectLines.current?.(
+          lines === null ? null : selectionOnSide(latestHunks.current, side, lines[0], lines[1]),
+        );
+      }),
+    );
+    return () => {
+      for (const subscription of subscriptions) {
+        subscription?.dispose();
+      }
+    };
+  }, [oldEditor, newEditor]);
   const models = useRef<Models | null>(null);
   const externalText = useRef<(() => void) | null>(null);
   const [ribbons, setRibbons] = useState<Ribbon[]>([]);

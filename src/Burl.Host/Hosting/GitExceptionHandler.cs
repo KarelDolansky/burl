@@ -50,6 +50,10 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             CommitRefusedException refused => WithExtensions(
                 Problem(StatusCodes.Status422UnprocessableEntity, "commit-refused", "Not committed", refused.Message),
                 ("output", refused.Output)),
+            DiffChangedException => Problem(StatusCodes.Status409Conflict, "diff-changed", "The diff changed", exception.Message),
+            LinesNotAppliedException notApplied => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "lines-not-applied", "Lines not staged", notApplied.Message),
+                ("standardError", notApplied.StandardError)),
             IdentityMissingException => Problem(StatusCodes.Status409Conflict, "identity-missing", "Name and e-mail not set", exception.Message),
             RepositoryLockedException => Problem(StatusCodes.Status409Conflict, "repository-locked", "Repository locked by another git process", exception.Message),
             DiscardBackupNotFoundException => Problem(StatusCodes.Status404NotFound, "discard-not-found", "Nothing to undo", exception.Message),
