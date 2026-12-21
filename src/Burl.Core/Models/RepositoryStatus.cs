@@ -60,7 +60,7 @@ public enum ConflictKind
 
 /// <summary>
 /// State of a submodule entry (porcelain field <c>S&lt;c&gt;&lt;m&gt;&lt;u&gt;</c>). Burl's own status never looks into
-/// submodule work trees (<see cref="Git.ReadOnlyCommandPolicy.IgnoreDirtySubmodules"/>), so there the last two are false.
+/// submodule work trees (<c>--ignore-submodules=dirty</c>), so there the last two are false.
 /// </summary>
 public sealed record SubmoduleState(bool CommitChanged, bool HasTrackedChanges, bool HasUntrackedFiles);
 

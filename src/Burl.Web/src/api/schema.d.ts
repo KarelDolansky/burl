@@ -1738,7 +1738,7 @@ export interface components {
     };
     /**
      * @description State of a submodule entry (porcelain field `S&lt;c&gt;&lt;m&gt;&lt;u&gt;`). Burl's own status never looks into
-     *     submodule work trees (string ReadOnlyCommandPolicy.IgnoreDirtySubmodules), so there the last two are false.
+     *     submodule work trees (`--ignore-submodules=dirty`), so there the last two are false.
      */
     SubmoduleState: {
       commitChanged: boolean;
