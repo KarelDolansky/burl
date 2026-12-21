@@ -12,6 +12,7 @@ const workingTreeKinds = new Set<unknown>([
   'summary',
   'status',
   'untracked',
+  'tracked-files',
   'file',
   'hunks',
   'buffer-hunks',
