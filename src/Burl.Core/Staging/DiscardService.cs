@@ -6,7 +6,7 @@ using Burl.Core.Writing;
 namespace Burl.Core.Staging;
 
 /// <summary>The outcome of a discard.</summary>
-/// <param name="BackupId">Undoes the discard with <see cref="DiscardService.UndoAsync"/>; <see langword="null"/> when nothing was copied.</param>
+/// <param name="BackupId">Id of the copies that undo the discard; <c>null</c> when nothing was copied.</param>
 /// <param name="Paths">The files that were set back or deleted.</param>
 public sealed record DiscardResult(string? BackupId, IReadOnlyList<string> Paths);
 

@@ -1247,7 +1247,7 @@ export interface components {
     };
     /** @description The outcome of a discard. */
     DiscardResult: {
-      /** @description Undoes the discard with Task DiscardService.UndoAsync(RepositoryWriter writer, DiscardBackupStore backups, RepositoryContext repository, string backupId, CancellationToken cancellationToken); `null` when nothing was copied. */
+      /** @description Id of the copies that undo the discard; `null` when nothing was copied. */
       backupId: null | string;
       /** @description The files that were set back or deleted. */
       paths: string[];
