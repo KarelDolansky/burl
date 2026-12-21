@@ -9,6 +9,7 @@
     "test": "vitest run",
     "gen:api": "openapi-typescript ../Burl.Host/openapi/openapi.json -o src/api/schema.d.ts && prettier --write src/api/schema.d.ts",
     "test:e2e": "playwright test",
+    "screenshots": "playwright test -c playwright.screenshots.config.ts",
     "icons": "node scripts/generate-icons.mjs"
   },
   "dependencies": {

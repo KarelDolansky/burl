@@ -15,6 +15,7 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "test:e2e": "pnpm --filter @burl/web test:e2e",
+    "screenshots": "pnpm --filter @burl/web screenshots",
     "build": "pnpm -r build",
     "changelog": "git-cliff --output CHANGELOG.md --tag",
     "prepare": "lefthook install"

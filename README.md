@@ -7,7 +7,9 @@ working changes, diffs, history with a graph, branches, blame and file history.
 
 > **Status:** early development (0.x). Updates arrive automatically; nothing is installed without your click.
 
-## What works so far
+![Changes view with the side-by-side diff](docs/images/changes.png)
+
+## Features
 
 - **Changes view:** staged, unstaged, untracked and conflicted files as a flat list or a directory tree, refreshed
   live when anything changes the repository.
@@ -20,6 +22,10 @@ working changes, diffs, history with a graph, branches, blame and file history.
   shell completion, a single running instance.
 - **History:** the commits of all refs with a graph, commit detail with its files, a branch tree with favourites and
   ahead/behind, filters by branch, author, date, path and text.
+- **Branches:** local and remote branches and tags with their last commit, worktrees and submodules; a worktree or
+  submodule opens in a new tab. **Stashes** with their staged, unstaged and untracked changes.
+- **Compare:** any two branches, tags or revisions, from their merge base (`a...b`) or directly (`a..b`), with the
+  files and commits of the range.
 - **Files:** go to any tracked file with `Ctrl+P`, the tree at any revision with a syntax-highlighted preview, the
   file's history across renames, annotate (blame) with age colours and "Annotate previous revision", and the history
   of selected lines (`Alt+H`).
@@ -33,7 +39,27 @@ working changes, diffs, history with a graph, branches, blame and file history.
   recent repositories, update checks.
 - **Untrusted repositories** open restricted until you trust them.
 
-More branch tools, stashes and comparison of refs follow in later versions.
+<table>
+  <tr>
+    <td><img src="docs/images/history.png" alt="History with the graph and the detail of a merge commit"></td>
+    <td><img src="docs/images/compare.png" alt="Compare view of a tag and a branch from their merge base"></td>
+  </tr>
+  <tr>
+    <td align="center">History with the graph</td>
+    <td align="center">Compare from the merge base</td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/annotate.png" alt="Annotate view of a file with the author and date of each line"></td>
+    <td><img src="docs/images/unified-dark.png" alt="Unified diff in the dark theme"></td>
+  </tr>
+  <tr>
+    <td align="center">Annotate</td>
+    <td align="center">Unified diff, dark theme</td>
+  </tr>
+</table>
+
+Burl only reads repositories: staging, committing and other changes to a repository are planned for a later
+version. The one write is saving a working-tree file you edit in the diff viewer.
 
 ## Install
 
