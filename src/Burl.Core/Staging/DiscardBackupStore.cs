@@ -1,0 +1,208 @@
+using System.ComponentModel.DataAnnotations;
+using System.Globalization;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.Extensions.Options;
+
+namespace Burl.Core.Staging;
+
+public sealed class DiscardBackupOptions
+{
+    /// <summary>Directory that holds one subdirectory per discard.</summary>
+    [Required]
+    public string Directory { get; set; } = string.Empty;
+
+    /// <summary>How long a backup is kept for undo.</summary>
+    [Range(typeof(TimeSpan), "00:01:00", "365.00:00:00")]
+    public TimeSpan Retention { get; set; } = TimeSpan.FromDays(7);
+
+    /// <summary>Largest total size of the files of one discard that is copied; a larger discard needs consent to skip the copy.</summary>
+    [Range(1L, long.MaxValue)]
+    public long MaxBytes { get; set; } = 512L * 1024 * 1024;
+}
+
+/// <summary>What a discard does to one path.</summary>
+public enum DiscardKind
+{
+    /// <summary>A tracked file is set back to its index version (or recreated, when it was deleted).</summary>
+    Restored,
+
+    /// <summary>An untracked file is deleted.</summary>
+    Deleted,
+}
+
+/// <summary>One file of a discard, as it was before and after.</summary>
+/// <param name="Path">Repository-relative path.</param>
+/// <param name="Kind">What the discard did.</param>
+/// <param name="Backup">File name of the copy in the backup directory; <see langword="null"/> when the file did not exist.</param>
+/// <param name="UnixMode">Permission bits of the original file (Linux and macOS).</param>
+/// <param name="LinkTarget">The original was a symbolic link to this target.</param>
+/// <param name="After">The state the discard left: <see cref="DiscardBackupStore.StateOf"/>; <see langword="null"/> while the discard runs.</param>
+public sealed record DiscardedFile(string Path, DiscardKind Kind, string? Backup, int? UnixMode, string? LinkTarget, string? After);
+
+/// <summary>The record of one discard.</summary>
+/// <param name="Id">Names the backup in the undo request.</param>
+/// <param name="Repository">Working tree the discard happened in.</param>
+/// <param name="Created">When the discard happened.</param>
+/// <param name="Complete">The discard finished and <see cref="DiscardedFile.After"/> is recorded.</param>
+/// <param name="Files">The files.</param>
+public sealed record DiscardBackup(string Id, string Repository, DateTimeOffset Created, bool Complete, IReadOnlyList<DiscardedFile> Files);
+
+/// <summary>
+/// Copies of discarded files in Burl's state directory, kept for <see cref="DiscardBackupOptions.Retention"/>, so a
+/// discard can be undone. The copies never live in the repository.
+/// </summary>
+public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> options, TimeProvider time)
+{
+    private const string ManifestName = "manifest.json";
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+
+    /// <summary>The state a file is in: <c>missing</c>, <c>link:&lt;target&gt;</c> or the hash of its content.</summary>
+    public static string StateOf(string location)
+    {
+        var info = new FileInfo(location);
+        if (info.LinkTarget is { } target)
+        {
+            return "link:" + target;
+        }
+
+        return info.Exists ? Content.ContentHash.Of(File.ReadAllBytes(location)) : "missing";
+    }
+
+    /// <summary>Copies the files as they are now. Backups older than the retention are removed first.</summary>
+    /// <param name="repository">Working tree the files belong to.</param>
+    /// <param name="files">Repository-relative path, absolute location and what the discard will do.</param>
+    /// <param name="cancellationToken">Cancels the copy.</param>
+    /// <exception cref="DiscardBackupTooLargeException">The files are larger than <see cref="DiscardBackupOptions.MaxBytes"/>.</exception>
+    public async Task<DiscardBackup> CreateAsync(
+        string repository,
+        IReadOnlyList<(string Path, string Location, DiscardKind Kind)> files,
+        CancellationToken cancellationToken)
+    {
+        Prune();
+        var total = files.Sum(file => File.Exists(file.Location) && new FileInfo(file.Location).LinkTarget is null ? new FileInfo(file.Location).Length : 0);
+        if (total > options.Value.MaxBytes)
+        {
+            throw new DiscardBackupTooLargeException(total, options.Value.MaxBytes);
+        }
+
+        var now = time.GetUtcNow();
+        var id = $"{now.ToString("yyyyMMdd'T'HHmmssfff", CultureInfo.InvariantCulture)}-{Guid.NewGuid():N}"[..27];
+        var directory = Directory.CreateDirectory(Path.Combine(options.Value.Directory, id)).FullName;
+        var recorded = new List<DiscardedFile>(files.Count);
+        for (var i = 0; i < files.Count; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var (path, location, kind) = files[i];
+            var info = new FileInfo(location);
+            if (info.LinkTarget is { } target)
+            {
+                recorded.Add(new DiscardedFile(path, kind, Backup: null, UnixMode: null, target, After: null));
+            }
+            else if (info.Exists)
+            {
+                var copy = i.ToString(CultureInfo.InvariantCulture);
+                File.Copy(location, Path.Combine(directory, copy));
+                int? mode = OperatingSystem.IsWindows() ? null : (int)File.GetUnixFileMode(location);
+                recorded.Add(new DiscardedFile(path, kind, copy, mode, LinkTarget: null, After: null));
+            }
+            else
+            {
+                recorded.Add(new DiscardedFile(path, kind, Backup: null, UnixMode: null, LinkTarget: null, After: null));
+            }
+        }
+
+        var backup = new DiscardBackup(id, repository, now, Complete: false, recorded);
+        await WriteManifestAsync(backup, cancellationToken);
+        return backup;
+    }
+
+    /// <summary>Records the state the discard left each file in; only a complete backup can be undone.</summary>
+    public async Task<DiscardBackup> CompleteAsync(DiscardBackup backup, IReadOnlyDictionary<string, string> after, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(backup);
+        ArgumentNullException.ThrowIfNull(after);
+        var complete = backup with
+        {
+            Complete = true,
+            Files = [.. backup.Files.Select(file => file with { After = after[file.Path] })],
+        };
+        await WriteManifestAsync(complete, cancellationToken);
+        return complete;
+    }
+
+    /// <exception cref="DiscardBackupNotFoundException">No complete backup has this id (unknown, expired or undone).</exception>
+    public async Task<DiscardBackup> ReadAsync(string id, CancellationToken cancellationToken)
+    {
+        if (!IdPattern().IsMatch(id))
+        {
+            throw new DiscardBackupNotFoundException(id);
+        }
+
+        var manifest = Path.Combine(options.Value.Directory, id, ManifestName);
+        if (!File.Exists(manifest))
+        {
+            throw new DiscardBackupNotFoundException(id);
+        }
+
+        await using var stream = File.OpenRead(manifest);
+        var backup = await JsonSerializer.DeserializeAsync<DiscardBackup>(stream, Json, cancellationToken);
+        return backup is { Complete: true } ? backup : throw new DiscardBackupNotFoundException(id);
+    }
+
+    /// <summary>The location of a file's copy.</summary>
+    public string CopyOf(DiscardBackup backup, DiscardedFile file)
+    {
+        ArgumentNullException.ThrowIfNull(backup);
+        ArgumentNullException.ThrowIfNull(file);
+        return Path.Combine(options.Value.Directory, backup.Id, file.Backup ?? throw new ArgumentException("The file has no copy.", nameof(file)));
+    }
+
+    public void Delete(DiscardBackup backup)
+    {
+        ArgumentNullException.ThrowIfNull(backup);
+        Directory.Delete(Path.Combine(options.Value.Directory, backup.Id), recursive: true);
+    }
+
+    private void Prune()
+    {
+        var root = new DirectoryInfo(options.Value.Directory);
+        if (!root.Exists)
+        {
+            return;
+        }
+
+        var oldest = time.GetUtcNow() - options.Value.Retention;
+        foreach (var directory in root.EnumerateDirectories().Where(d => IdPattern().IsMatch(d.Name) && d.CreationTimeUtc < oldest.UtcDateTime))
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private async Task WriteManifestAsync(DiscardBackup backup, CancellationToken cancellationToken)
+    {
+        var directory = Path.Combine(options.Value.Directory, backup.Id);
+        var temporary = Path.Combine(directory, ManifestName + ".tmp");
+        await using (var stream = File.Create(temporary))
+        {
+            await JsonSerializer.SerializeAsync(stream, backup, Json, cancellationToken);
+        }
+
+        File.Move(temporary, Path.Combine(directory, ManifestName), overwrite: true);
+    }
+
+    [GeneratedRegex("^[0-9]{8}T[0-9]{9}-[0-9a-f]{8}$")]
+    private static partial Regex IdPattern();
+}
+
+/// <summary>No complete backup has the id: it is unknown, expired or already undone.</summary>
+public sealed class DiscardBackupNotFoundException(string id) : Exception($"There is no discard '{id}' to undo; it may have expired or been undone already.");
+
+/// <summary>The files are too large to copy before discarding them.</summary>
+public sealed class DiscardBackupTooLargeException(long totalBytes, long maxBytes)
+    : Exception($"The files to discard take {totalBytes} bytes, more than the {maxBytes} bytes Burl copies for undo.")
+{
+    public long TotalBytes => totalBytes;
+
+    public long MaxBytes => maxBytes;
+}

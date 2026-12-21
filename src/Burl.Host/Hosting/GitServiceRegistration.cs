@@ -3,6 +3,7 @@ using Burl.Core.Diff;
 using Burl.Core.Git;
 using Burl.Core.History;
 using Burl.Core.Repositories;
+using Burl.Core.Staging;
 using Burl.Core.Storage;
 using Burl.Core.Trust;
 using Burl.Core.Watching;
@@ -32,6 +33,11 @@ internal static class GitServiceRegistration
             .BindConfiguration(WatcherOptions.SectionName)
             .ValidateDataAnnotations()
             .ValidateOnStart();
+        services.AddOptions<DiscardBackupOptions>()
+            .BindConfiguration("Burl:DiscardBackups")
+            .Configure<AppPaths>((options, paths) => options.Directory = paths.DiscardBackupDirectory)
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
         services.AddOptions<TrustStoreOptions>()
             .Configure<AppPaths>((options, paths) => options.FilePath = paths.TrustStoreFile)
             .ValidateDataAnnotations();
@@ -45,6 +51,7 @@ internal static class GitServiceRegistration
         services.AddSingleton<RepositoryRegistry>();
         services.AddSingleton<RepositoryWatchers>();
         services.AddSingleton<RepositoryWriter>();
+        services.AddSingleton<DiscardBackupStore>();
         services.AddSingleton<FileContentReader>();
         services.AddSingleton<SessionTempDirectory>();
         services.AddSingleton<BufferDiffService>();

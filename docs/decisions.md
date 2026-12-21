@@ -71,6 +71,13 @@ for them (`SchemaReferenceIds`).
   locale, no prompts).
 - **Unstaging** is `reset --quiet -- <paths>`, which also works before the first commit, when `restore --staged`
   has no HEAD to restore from; with paths, `reset` never moves HEAD.
+- **Discarding keeps a copy.** Before `restore --worktree` or deleting untracked files, Burl copies every file it
+  will change (content, Unix mode, symlink target) to `discarded/<id>` in its state directory, with a manifest of the
+  state each file has afterwards. Undo puts the files back only when all of them still have that state (409
+  `discard-undo-conflict` otherwise) and then deletes the copy. Copies expire after 7 days and one discard may copy
+  at most 512 MB (`Burl:DiscardBackups`); above that the user is asked to discard without undo (413
+  `discard-too-large`). Ignored files, staged changes, submodules and nested repositories are never touched; a
+  conflicted path is refused.
 - **`-c diff.autoRefreshIndex=false` is a global argument.** Porcelain `git diff` rewrites `.git/index` when it finds
   files whose stat data is stale but whose content is unchanged, and it does so even with `--no-optional-locks`.
   With the option off, the output is the same (git drops those files from the diff) and the index is never written.

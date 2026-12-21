@@ -2,6 +2,7 @@ using Burl.Core.Content;
 using Burl.Core.Git;
 using Burl.Core.Parsing;
 using Burl.Core.Repositories;
+using Burl.Core.Staging;
 using Burl.Core.Writing;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
@@ -46,6 +47,14 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 ("commandSettings", notAllowed.Assessment.CommandSettings),
                 ("writeCommandSettings", notAllowed.Assessment.WriteCommandSettings)),
             RepositoryLockedException => Problem(StatusCodes.Status409Conflict, "repository-locked", "Repository locked by another git process", exception.Message),
+            DiscardBackupNotFoundException => Problem(StatusCodes.Status404NotFound, "discard-not-found", "Nothing to undo", exception.Message),
+            DiscardUndoConflictException conflict => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "discard-undo-conflict", "Files changed after the discard", conflict.Message),
+                ("paths", conflict.Paths)),
+            DiscardBackupTooLargeException tooLarge => WithExtensions(
+                Problem(StatusCodes.Status413PayloadTooLarge, "discard-too-large", "Too large to keep a copy", tooLarge.Message),
+                ("totalBytes", tooLarge.TotalBytes),
+                ("maxBytes", tooLarge.MaxBytes)),
             GitTimeoutException => Problem(StatusCodes.Status504GatewayTimeout, "git-timeout", "git did not finish in time", exception.Message),
             GitUnavailableException => Problem(StatusCodes.Status503ServiceUnavailable, "git-unavailable", "git is not available", exception.Message),
             GitObjectTooLargeException => Problem(StatusCodes.Status413PayloadTooLarge, "object-too-large", "Object too large", exception.Message),
