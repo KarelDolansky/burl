@@ -95,12 +95,16 @@ internal static partial class BurlApplication
         builder.Services.AddAuthorizationBuilder()
             .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 
-        builder.Services.AddOpenApi(openApi => openApi.AddDocumentTransformer((document, _, _) =>
+        builder.Services.AddOpenApi(openApi =>
         {
-            document.Info.Title = "Burl local API";
-            document.Info.Version = "v1";
-            return Task.CompletedTask;
-        }));
+            openApi.CreateSchemaReferenceId = new SchemaReferenceIds().Create;
+            openApi.AddDocumentTransformer((document, _, _) =>
+            {
+                document.Info.Title = "Burl local API";
+                document.Info.Version = "v1";
+                return Task.CompletedTask;
+            });
+        });
 
         if (options.Browser)
         {

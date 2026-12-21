@@ -26,10 +26,10 @@ public static partial class SubmoduleStatusParser
 
             var state = match.Groups["state"].ValueSpan[0] switch
             {
-                '-' => SubmoduleState.NotInitialized,
-                '+' => SubmoduleState.CommitChanged,
-                'U' => SubmoduleState.Conflict,
-                _ => SubmoduleState.UpToDate,
+                '-' => SubmoduleCheckoutState.NotInitialized,
+                '+' => SubmoduleCheckoutState.CommitChanged,
+                'U' => SubmoduleCheckoutState.Conflict,
+                _ => SubmoduleCheckoutState.UpToDate,
             };
             var description = match.Groups["description"];
             submodules.Add(new Submodule(

@@ -1,7 +1,7 @@
 namespace Burl.Core.Submodules;
 
 /// <summary>How a submodule's checkout relates to the commit the superproject records (the first column of <c>git submodule status</c>).</summary>
-public enum SubmoduleState
+public enum SubmoduleCheckoutState
 {
     /// <summary>Checked out at the recorded commit.</summary>
     UpToDate,
@@ -24,4 +24,4 @@ public enum SubmoduleState
 /// </param>
 /// <param name="State">How the checkout relates to the recorded commit.</param>
 /// <param name="Description">The checked-out commit described by the nearest ref (<c>v1.2-3-gabc1234</c>); <see langword="null"/> when not initialised.</param>
-public sealed record Submodule(string Path, string Commit, SubmoduleState State, string? Description);
+public sealed record Submodule(string Path, string Commit, SubmoduleCheckoutState State, string? Description);

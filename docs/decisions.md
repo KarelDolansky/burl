@@ -44,6 +44,8 @@ The tool starts the entry point with `--applicationName=<assembly>`; the command
 and while the tool runs (entry assembly `GetDocument.Insider`) the launcher serves without opening a window.
 RID-specific builds (`dotnet publish -r …`) skip the generation because the target runtime may not run on the
 build machine.
+Schemas are named after their types; two types with one name would share a schema, so generating the document fails
+for them (`SchemaReferenceIds`).
 
 ## Running git
 

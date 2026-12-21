@@ -37,9 +37,9 @@ public sealed class SubmoduleServiceTests : IDisposable
 
         submodules.ShouldBe(
         [
-            new Submodule("libs/my library", inside, SubmoduleState.CommitChanged, "v1.0-1-g" + inside[..7]),
-            new Submodule("libs/pinned", recorded, SubmoduleState.UpToDate, "v1.0"),
-            new Submodule("vendor/unused", recorded, SubmoduleState.NotInitialized, null),
+            new Submodule("libs/my library", inside, SubmoduleCheckoutState.CommitChanged, "v1.0-1-g" + inside[..7]),
+            new Submodule("libs/pinned", recorded, SubmoduleCheckoutState.UpToDate, "v1.0"),
+            new Submodule("vendor/unused", recorded, SubmoduleCheckoutState.NotInitialized, null),
         ]);
     }
 

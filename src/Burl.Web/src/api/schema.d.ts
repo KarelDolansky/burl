@@ -1746,10 +1746,15 @@ export interface components {
        */
       commit: string;
       /** @description How the checkout relates to the recorded commit. */
-      state: components['schemas']['SubmoduleState'];
+      state: components['schemas']['SubmoduleCheckoutState'];
       /** @description The checked-out commit described by the nearest ref (`v1.2-3-gabc1234`); `null` when not initialised. */
       description: null | string;
     };
+    /**
+     * @description How a submodule's checkout relates to the commit the superproject records (the first column of `git submodule status`).
+     * @enum {unknown}
+     */
+    SubmoduleCheckoutState: 'UpToDate' | 'NotInitialized' | 'CommitChanged' | 'Conflict';
     /**
      * @description State of a submodule entry (porcelain field `S&lt;c&gt;&lt;m&gt;&lt;u&gt;`). Burl's own status never looks into
      *     submodule work trees (`--ignore-submodules=dirty`), so there the last two are false.
