@@ -1924,6 +1924,47 @@
         }
       }
     },
+    "/api/repos/{repoId}/commit": {
+      "post": {
+        "tags": [
+          "Changes"
+        ],
+        "description": "Commits what is staged, or replaces the last commit with it (amend). The repository's hooks run. 400 for an empty message, 409 identity-missing when user.name or user.email is not set, 422 commit-refused when git does not commit (nothing staged, a hook failed, unresolved conflicts) with git's or the hook's output.",
+        "operationId": "Commit",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommitResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/repos/{repoId}/favourites": {
       "get": {
         "tags": [
@@ -2657,6 +2698,44 @@
           }
         },
         "description": "A file that changed between two commits (a commit and its first parent, or the two sides of a comparison)."
+      },
+      "CommitRequest": {
+        "required": [
+          "message",
+          "amend"
+        ],
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "The commit message as written; surrounding whitespace is removed."
+          },
+          "amend": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Replace the last commit instead of adding one."
+          }
+        }
+      },
+      "CommitResult": {
+        "required": [
+          "id",
+          "summary"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Full object id of the new commit."
+          },
+          "summary": {
+            "type": "string",
+            "description": "First line of its message."
+          }
+        },
+        "description": "The commit that was made."
       },
       "CommitSignature": {
         "required": [

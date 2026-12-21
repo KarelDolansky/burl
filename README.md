@@ -13,7 +13,7 @@ working changes, diffs, history with a graph, branches, blame and file history.
 
 - **Changes view:** staged, unstaged, untracked and conflicted files as a flat list or a directory tree, refreshed
   live when anything changes the repository. Stage and unstage files (`Space`) or whole groups, discard changes
-  (`Delete`) with undo.
+  (`Delete`) with undo, commit or amend (`Ctrl+Enter`) with the repository's hooks.
 - **Diff viewer:** side by side with connecting ribbons or unified, change navigation (`F7`), whitespace and highlight
   modes, collapsed unchanged lines, word wrap, syntax highlighting, encoding picker, comparison with any revision.
 - **Editing in the diff:** edit the working-tree side, revert a change with its arrow, save with `Ctrl+S`, merge
@@ -59,8 +59,8 @@ working changes, diffs, history with a graph, branches, blame and file history.
   </tr>
 </table>
 
-Burl changes a repository only when you ask it to: staging, unstaging, discarding changes and saving a file you
-edit in the diff viewer. Committing, branches and syncing with remotes are planned for the next versions.
+Burl changes a repository only when you ask it to: staging, unstaging, discarding changes, committing and saving a
+file you edit in the diff viewer. Branches, stashes and syncing with remotes are planned for the next versions.
 
 ## Install
 
@@ -188,6 +188,7 @@ The window talks to a local server that listens only on `127.0.0.1` and requires
 | `Ctrl+S`                     | Save the edited file                                        |
 | `Ctrl+D`                     | Show the diff of the selected file                          |
 | `Space`, `Delete`            | Stage or unstage, discard the changes of the selected file  |
+| `Ctrl+Enter`                 | Commit (in the commit message box)                          |
 | `Ctrl+C`                     | Copy the commit id, name or path of the selected item       |
 | `Alt+H`                      | History of the selected lines                               |
 | `Alt+Left`, `Alt+Right`      | Back and forward                                            |

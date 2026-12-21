@@ -10,6 +10,8 @@ public sealed class WriteCommandPolicyTests
     [InlineData("add --all -- --force")]
     [InlineData("reset --quiet -- a.txt")]
     [InlineData("restore --worktree -- a.txt")]
+    [InlineData("commit --quiet --cleanup=whitespace --file=-")]
+    [InlineData("commit --quiet --cleanup=whitespace --amend --file=-")]
     public void Validate_AllowsTheWriteCommandShapes(string command) =>
         Should.NotThrow(() => WriteCommandPolicy.Validate(Write(command)));
 
@@ -25,6 +27,10 @@ public sealed class WriteCommandPolicyTests
     [InlineData("restore --staged -- a.txt")]
     [InlineData("restore --worktree --source=HEAD -- a.txt")]
     [InlineData("commit -m x")]
+    [InlineData("commit --quiet --cleanup=whitespace --file=- --no-verify")]
+    [InlineData("commit --quiet --cleanup=whitespace --amend --file=- --")]
+    [InlineData("commit --quiet --cleanup=whitespace --file=message.txt")]
+    [InlineData("commit --quiet --cleanup=whitespace --file=- -- a.txt")]
     [InlineData("push")]
     [InlineData("config user.name x")]
     [InlineData("status")]

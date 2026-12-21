@@ -171,6 +171,36 @@ public sealed class ChangeEndpointsTests : IAsyncLifetime
         File.Exists(_repository.FullPath("new.txt")).ShouldBeFalse();
     }
 
+    [Fact]
+    public async Task Commit_commits_the_index_and_reports_a_refusal()
+    {
+        _repository.Git("config", "user.name", "Alice Example");
+        _repository.Git("config", "user.email", "alice@example.com");
+        _repository.WriteFile("a.txt", "changed\n");
+        var id = await OpenAsync();
+
+        using (var refused = await _client.PostAsJsonAsync($"/api/repos/{id}/commit", new CommitRequest("Nothing staged", null), Ct))
+        {
+            refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+            var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(Ct);
+            problem.GetProperty("type").GetString().ShouldEndWith("/commit-refused");
+            problem.GetProperty("output").GetString().ShouldNotBeNull().ShouldContain("no changes added to commit");
+        }
+
+        using (var empty = await _client.PostAsJsonAsync($"/api/repos/{id}/commit", new CommitRequest("  ", null), Ct))
+        {
+            empty.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        }
+
+        _repository.Git("add", "a.txt");
+        using var committed = await _client.PostAsJsonAsync($"/api/repos/{id}/commit", new CommitRequest("Change a\n\nWith a body.", null), Ct);
+        committed.StatusCode.ShouldBe(HttpStatusCode.OK, await committed.Content.ReadAsStringAsync(Ct));
+        var result = await committed.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        result.GetProperty("id").GetString().ShouldBe(_repository.Git("rev-parse", "HEAD"));
+        result.GetProperty("summary").GetString().ShouldBe("Change a");
+        _repository.Git("log", "-1", "--format=%an <%ae>%n%B").ShouldBe("Alice Example <alice@example.com>\nChange a\n\nWith a body.");
+    }
+
     [Theory]
     [InlineData("../outside.txt")]
     [InlineData(".git/config")]

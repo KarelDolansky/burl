@@ -17,3 +17,12 @@ public sealed class RepositoryLockedException(string message, GitCommandFailedEx
     internal static bool IsLockFailure(string standardError) =>
         standardError.Contains(".lock': File exists", StringComparison.Ordinal);
 }
+
+/// <summary>git does not know who the author or committer is: <c>user.name</c> or <c>user.email</c> is not set.</summary>
+public sealed class IdentityMissingException(GitCommandFailedException inner)
+    : Exception("git does not know your name and e-mail. Set user.name and user.email in your git config, then commit again.", inner)
+{
+    /// <summary>git's message when the identity is missing (stable in the C locale).</summary>
+    internal static bool IsIdentityFailure(string standardError) =>
+        standardError.Contains("identity unknown", StringComparison.Ordinal);
+}

@@ -1,3 +1,4 @@
+using Burl.Core.Committing;
 using Burl.Core.Content;
 using Burl.Core.Git;
 using Burl.Core.Parsing;
@@ -46,6 +47,10 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 Problem(StatusCodes.Status409Conflict, "writes-not-allowed", "Repository not trusted to be changed", notAllowed.Message),
                 ("commandSettings", notAllowed.Assessment.CommandSettings),
                 ("writeCommandSettings", notAllowed.Assessment.WriteCommandSettings)),
+            CommitRefusedException refused => WithExtensions(
+                Problem(StatusCodes.Status422UnprocessableEntity, "commit-refused", "Not committed", refused.Message),
+                ("output", refused.Output)),
+            IdentityMissingException => Problem(StatusCodes.Status409Conflict, "identity-missing", "Name and e-mail not set", exception.Message),
             RepositoryLockedException => Problem(StatusCodes.Status409Conflict, "repository-locked", "Repository locked by another git process", exception.Message),
             DiscardBackupNotFoundException => Problem(StatusCodes.Status404NotFound, "discard-not-found", "Nothing to undo", exception.Message),
             DiscardUndoConflictException conflict => WithExtensions(

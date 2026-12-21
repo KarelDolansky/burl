@@ -878,6 +878,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/{repoId}/commit': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Commits what is staged, or replaces the last commit with it (amend). The repository's hooks run. 400 for an empty message, 409 identity-missing when user.name or user.email is not set, 422 commit-refused when git does not commit (nothing staged, a hook failed, unresolved conflicts) with git's or the hook's output. */
+    post: operations['Commit'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos/{repoId}/favourites': {
     parameters: {
       query?: never;
@@ -1167,6 +1184,19 @@ export interface components {
        * @description Deleted lines; `null` for a binary file.
        */
       deletions: null | number;
+    };
+    CommitRequest: {
+      /** @description The commit message as written; surrounding whitespace is removed. */
+      message: string;
+      /** @description Replace the last commit instead of adding one. */
+      amend: null | boolean;
+    };
+    /** @description The commit that was made. */
+    CommitResult: {
+      /** @description Full object id of the new commit. */
+      id: string;
+      /** @description First line of its message. */
+      summary: string;
     };
     /** @description A commit's signature. */
     CommitSignature: {
@@ -3342,6 +3372,32 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  Commit: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CommitRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CommitResult'];
+        };
       };
     };
   };

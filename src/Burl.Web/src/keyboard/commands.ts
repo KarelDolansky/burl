@@ -2,9 +2,10 @@ import type { Chord } from './chords';
 
 /**
  * Where a command's shortcut works: `global` anywhere in the window while the command is available, `fileList` in a
- * focused file list, `list` in any focused list, `changeList` in the focused list of the Changes view.
+ * focused file list, `list` in any focused list, `changeList` in the focused list of the Changes view,
+ * `commitMessage` in the commit message box.
  */
-export type CommandScope = 'global' | 'fileList' | 'list' | 'changeList';
+export type CommandScope = 'global' | 'fileList' | 'list' | 'changeList' | 'commitMessage';
 
 export interface CommandDefinition {
   /** Stable id, stored with the user's changes. */
@@ -73,6 +74,13 @@ export const commands: readonly CommandDefinition[] = [
     title: 'Discard the changes of the selected file…',
     keys: ['Delete'],
     scope: 'changeList',
+  },
+  {
+    id: 'changes.commit',
+    category: 'Changes',
+    title: 'Commit the staged changes',
+    keys: ['Ctrl+Enter'],
+    scope: 'commitMessage',
   },
   {
     id: 'list.copy',

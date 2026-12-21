@@ -12,9 +12,21 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
     public RepositoryContext Repository => repository;
 
     /// <exception cref="RepositoryLockedException">Another git process holds a lock of the repository.</exception>
-    public async Task<GitResult> RunAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken)
+    public Task<GitResult> RunAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken) =>
+        RunAsync(arguments, WriteInput.None, cancellationToken);
+
+    /// <summary>Runs a write command with data on standard input or its own time limit.</summary>
+    /// <exception cref="RepositoryLockedException">Another git process holds a lock of the repository.</exception>
+    public async Task<GitResult> RunAsync(IReadOnlyList<string> arguments, WriteInput input, CancellationToken cancellationToken)
     {
-        var request = new GitRequest(repository.CommandDirectory, arguments) { Writes = true };
+        ArgumentNullException.ThrowIfNull(input);
+        var request = new GitRequest(repository.CommandDirectory, arguments)
+        {
+            Writes = true,
+            StandardInput = input.StandardInput,
+            Timeout = input.Timeout,
+            SuccessExitCodes = input.SuccessExitCodes ?? GitRequest.DefaultSuccessExitCodes,
+        };
         try
         {
             return await runner.RunAsync(request, cancellationToken);
@@ -24,4 +36,17 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
             throw new RepositoryLockedException(failed.StandardError.Trim(), failed);
         }
     }
+
+    /// <summary>Runs a read command (checked by <see cref="ReadOnlyCommandPolicy"/>) as part of the write, for example to report its result.</summary>
+    public Task<GitResult> ReadAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken) =>
+        runner.RunAsync(new GitRequest(repository.CommandDirectory, arguments), cancellationToken);
+}
+
+/// <summary>Extra input of a write command.</summary>
+/// <param name="StandardInput">Data written to git's standard input.</param>
+/// <param name="Timeout">Time limit instead of <see cref="GitOptions.DefaultTimeout"/>.</param>
+/// <param name="SuccessExitCodes">Exit codes the caller handles itself instead of <see cref="GitRequest.DefaultSuccessExitCodes"/>.</param>
+public sealed record WriteInput(Stream? StandardInput, TimeSpan? Timeout, IReadOnlySet<int>? SuccessExitCodes = null)
+{
+    public static WriteInput None { get; } = new(null, null);
 }

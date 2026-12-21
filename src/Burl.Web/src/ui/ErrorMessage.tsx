@@ -21,6 +21,11 @@ export function ErrorMessage({ error }: { error: Error }) {
             : ''}
         </pre>
       )}
+      {problem?.output !== undefined && problem.output !== '' && (
+        <pre className="max-h-48 overflow-auto font-mono text-small whitespace-pre-wrap">
+          {problem.output}
+        </pre>
+      )}
       {problem?.safeDirectoryCommand !== undefined && (
         <>
           <p>If you trust this repository, run:</p>
