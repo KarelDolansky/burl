@@ -25,6 +25,9 @@ internal sealed class AppPaths
 
     public string SettingsFile => Path.Combine(ConfigDirectory, "settings.json");
 
+    /// <summary>The sample file the settings open to test the external editor.</summary>
+    public string EditorTestFile => Path.Combine(StateDirectory, "editor-test", "Burl editor test.txt");
+
     /// <summary>Window placement and open tabs, restored at the next start.</summary>
     public string AppStateFile => Path.Combine(StateDirectory, "app-state.json");
 

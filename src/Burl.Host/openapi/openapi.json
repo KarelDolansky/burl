@@ -57,6 +57,20 @@
         }
       }
     },
+    "/api/editor/test": {
+      "post": {
+        "tags": [
+          "Editor"
+        ],
+        "description": "Opens a sample file at line 3 in the external editor of the saved settings.",
+        "operationId": "TestEditor",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
     "/api/repos/{repoId}/open-in-editor": {
       "post": {
         "tags": [
@@ -3691,6 +3705,18 @@
           "theme": {
             "description": "Colour scheme.",
             "$ref": "#/components/schemas/ThemePreference"
+          },
+          "codeFont": {
+            "maxLength": 200,
+            "type": "string",
+            "description": "CSS font family of code (diffs, previews, annotate); empty for the built-in monospace fonts."
+          },
+          "codeFontSize": {
+            "maximum": 32,
+            "minimum": 8,
+            "type": "number",
+            "description": "Font size of code in CSS pixels.",
+            "format": "double"
           },
           "diffLayout": {
             "description": "Side by side or unified.",
