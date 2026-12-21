@@ -1,22 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import type { CommitSummary, GitRef } from '../api/history';
 import { pickerSections } from './revisionOptions';
+import { testTip } from '../test/refs';
 
 const main = 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1';
 const topic = 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2';
 
 function tag(name: string): GitRef {
-  return { kind: 'Tag', name, fullName: `refs/tags/${name}`, commit: main, isHead: false };
+  return { kind: 'Tag', name, fullName: `refs/tags/${name}`, commit: main, isHead: false, tip: testTip };
 }
 
 const refs: GitRef[] = [
-  { kind: 'Branch', name: 'main', fullName: 'refs/heads/main', commit: main, isHead: true },
+  { kind: 'Branch', name: 'main', fullName: 'refs/heads/main', commit: main, isHead: true, tip: testTip },
   {
     kind: 'Branch',
     name: 'feature/login',
     fullName: 'refs/heads/feature/login',
     commit: topic,
     isHead: false,
+    tip: testTip,
   },
   {
     kind: 'RemoteBranch',
@@ -24,6 +26,7 @@ const refs: GitRef[] = [
     fullName: 'refs/remotes/origin/main',
     commit: main,
     isHead: false,
+    tip: testTip,
   },
   tag('v1.0'),
 ];

@@ -794,6 +794,74 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/{repoId}/stashes': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Stashes, newest first, with the commit of each and of its untracked part; their changes come from `/commit/{revision}`. */
+    get: operations['GetStashes'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/worktrees': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description The main worktree first, then the linked worktrees, each with its HEAD, branch and lock state. */
+    get: operations['GetWorktrees'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/submodules': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Submodules of the working tree with their state; none in a bare repository. */
+    get: operations['GetSubmodules'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/compare': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description The files that differ between two refs and their merge base; the commits in the range come from `/log?ref=a..b` or `/log?ref=a...b`. */
+    get: operations['Compare'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -974,13 +1042,13 @@ export interface components {
       /** @description Files changed compared with the first parent (with an empty tree for a root commit). */
       files: components['schemas']['CommitFileChange'][];
     };
-    /** @description A file a commit changed, compared with its first parent. */
+    /** @description A file that changed between two commits (a commit and its first parent, or the two sides of a comparison). */
     CommitFileChange: {
       /** @description How it changed. */
       type: components['schemas']['ChangeType'];
-      /** @description Path in the commit (the old path for a deletion). */
+      /** @description Path on the new side (the old path for a deletion). */
       path: string;
-      /** @description Path in the parent for a rename or copy. */
+      /** @description Path on the old side for a rename or copy. */
       originalPath: null | string;
       /**
        * Format: int32
@@ -1022,6 +1090,26 @@ export interface components {
       authorDate: string;
       /** @description First line of the message. */
       subject: string;
+    };
+    /**
+     * @description How two refs are compared, as in `git diff a..b` and `git diff a...b`.
+     * @enum {unknown}
+     */
+    CompareMode: 'TwoDot' | 'ThreeDot';
+    /** @description Two refs compared: their commits, their merge base and the files that differ. */
+    Comparison: {
+      /** @description Full id of the commit of the first ref. */
+      a: string;
+      /** @description Full id of the commit of the second ref. */
+      b: string;
+      /** @description Two-dot or three-dot. */
+      mode: components['schemas']['CompareMode'];
+      /** @description Full id of the best common ancestor; `null` when the histories are unrelated. */
+      mergeBase: null | string;
+      /** @description The commit the files are compared from: string Comparison.A (two-dot) or string? Comparison.MergeBase (three-dot). */
+      from: string;
+      /** @description The files that differ from string Comparison.From to string Comparison.B, renames detected. */
+      files: components['schemas']['CommitFileChange'][];
     };
     /** @enum {unknown} */
     ConflictKind:
@@ -1218,6 +1306,8 @@ export interface components {
       isHead: boolean;
       /** @description Short name of the branch's upstream (`origin/main`); `null` when it has none (always for remote branches and tags). */
       upstream?: null | string;
+      /** @description The commit the ref points at, for listing the ref with its last change. */
+      tip: components['schemas']['RefTip'];
     };
     /** @description One line segment of a row. Lanes are columns counted from 0 at the left. */
     GraphLine: {
@@ -1478,6 +1568,18 @@ export interface components {
     };
     /** @enum {unknown} */
     RefKind: 'Branch' | 'RemoteBranch' | 'Tag';
+    /** @description The commit a ref points at. */
+    RefTip: {
+      /** @description First line of the commit message. */
+      subject: string;
+      /** @description Name of the author. */
+      authorName: string;
+      /**
+       * Format: date-time
+       * @description Committer date.
+       */
+      committedAt: string;
+    };
     /** @description An open repository. */
     RepositoryInfo: {
       /** @description Id for all other repository endpoints. */
@@ -1581,6 +1683,22 @@ export interface components {
       eventId?: null | string;
       reconnectionInterval?: null | string;
     };
+    /** @description One stash, newest first in `git stash list`. */
+    StashEntry: {
+      /** @description The reflog selector, `stash@{0}` for the newest. */
+      name: string;
+      /** @description The stash message (`WIP on main: …` or `On main: &lt;message&gt;`). */
+      message: string;
+      /**
+       * @description The stash commit. Its tree is the stashed working tree; its parents are the commit it was made on, the stashed
+       *     index and, when untracked files were stashed, a parentless commit of those files.
+       */
+      commit: components['schemas']['CommitSummary'];
+      /** @description Full id of the commit of the stashed untracked files; `null` for none. */
+      untrackedCommit: null | string;
+      /** @description Full id of the commit the stash was made on. */
+      baseCommit?: null | string;
+    };
     /** @description One record of `git status --porcelain=v2 -z`. */
     StatusEntry: {
       /** @description Record type. */
@@ -1618,6 +1736,25 @@ export interface components {
     };
     /** @enum {unknown} */
     StatusEntryKind: 'Changed' | 'RenamedOrCopied' | 'Unmerged' | 'Untracked' | 'Ignored';
+    /** @description A submodule of the repository, from `git submodule status`. */
+    Submodule: {
+      /** @description Repository-relative path of the submodule. */
+      path: string;
+      /**
+       * @description Full id of the commit checked out in the submodule; the recorded commit when it is not initialised (and a zero id
+       *     for a conflict, which records no single commit).
+       */
+      commit: string;
+      /** @description How the checkout relates to the recorded commit. */
+      state: components['schemas']['SubmoduleCheckoutState'];
+      /** @description The checked-out commit described by the nearest ref (`v1.2-3-gabc1234`); `null` when not initialised. */
+      description: null | string;
+    };
+    /**
+     * @description How a submodule's checkout relates to the commit the superproject records (the first column of `git submodule status`).
+     * @enum {unknown}
+     */
+    SubmoduleCheckoutState: 'UpToDate' | 'NotInitialized' | 'CommitChanged' | 'Conflict';
     /**
      * @description State of a submodule entry (porcelain field `S&lt;c&gt;&lt;m&gt;&lt;u&gt;`). Burl's own status never looks into
      *     submodule work trees (`--ignore-submodules=dirty`), so there the last two are false.
@@ -1777,6 +1914,29 @@ export interface components {
     WatchFailureKind: 'WatchLimit' | 'InstanceLimit' | 'Unavailable';
     /** @enum {unknown} */
     WhitespaceMode: 'None' | 'IgnoreAtLineEnd' | 'IgnoreAll' | 'IgnoreAllAndBlankLines';
+    /** @description A working tree of the repository, from `git worktree list --porcelain`. */
+    Worktree: {
+      /** @description Absolute path of the working tree (of the repository directory for a bare main worktree). */
+      path: string;
+      /** @description Full id of the checked-out commit; `null` for a bare repository or an unborn branch. */
+      head: null | string;
+      /** @description Full name of the checked-out branch (`refs/heads/main`); `null` when detached or bare. */
+      branch: null | string;
+      /** @description The main working tree (or the bare repository), listed first by git. */
+      isMain: boolean;
+      /** @description The bare repository itself, which has no working tree. */
+      isBare: boolean;
+      /** @description HEAD is detached. */
+      isDetached: boolean;
+      /** @description Locked against pruning (for example on removable media). */
+      isLocked: boolean;
+      /** @description The reason given when it was locked; `null` for none. */
+      lockReason: null | string;
+      /** @description Its directory is gone, so `git worktree prune` would remove it. */
+      isPrunable: boolean;
+      /** @description The working tree Burl has open. */
+      isCurrent: boolean;
+    };
   };
   responses: never;
   parameters: never;
@@ -2948,6 +3108,98 @@ export interface operations {
         };
         content: {
           'application/json': string[];
+        };
+      };
+    };
+  };
+  GetStashes: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StashEntry'][];
+        };
+      };
+    };
+  };
+  GetWorktrees: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Worktree'][];
+        };
+      };
+    };
+  };
+  GetSubmodules: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Submodule'][];
+        };
+      };
+    };
+  };
+  Compare: {
+    parameters: {
+      query: {
+        a: string;
+        b: string;
+        mode?: components['schemas']['CompareMode'];
+      };
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Comparison'];
         };
       };
     };

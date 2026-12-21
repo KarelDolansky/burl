@@ -1810,6 +1810,162 @@
           }
         }
       }
+    },
+    "/api/repos/{repoId}/stashes": {
+      "get": {
+        "tags": [
+          "Branches"
+        ],
+        "description": "Stashes, newest first, with the commit of each and of its untracked part; their changes come from `/commit/{revision}`.",
+        "operationId": "GetStashes",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StashEntry"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/worktrees": {
+      "get": {
+        "tags": [
+          "Branches"
+        ],
+        "description": "The main worktree first, then the linked worktrees, each with its HEAD, branch and lock state.",
+        "operationId": "GetWorktrees",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Worktree"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/submodules": {
+      "get": {
+        "tags": [
+          "Branches"
+        ],
+        "description": "Submodules of the working tree with their state; none in a bare repository.",
+        "operationId": "GetSubmodules",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Submodule"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/compare": {
+      "get": {
+        "tags": [
+          "Compare"
+        ],
+        "description": "The files that differ between two refs and their merge base; the commits in the range come from `/log?ref=a..b` or `/log?ref=a...b`.",
+        "operationId": "Compare",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "a",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "b",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/CompareMode"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Comparison"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2277,14 +2433,14 @@
           },
           "path": {
             "type": "string",
-            "description": "Path in the commit (the old path for a deletion)."
+            "description": "Path on the new side (the old path for a deletion)."
           },
           "originalPath": {
             "type": [
               "null",
               "string"
             ],
-            "description": "Path in the parent for a rename or copy."
+            "description": "Path on the old side for a rename or copy."
           },
           "similarity": {
             "type": [
@@ -2311,7 +2467,7 @@
             "format": "int32"
           }
         },
-        "description": "A file a commit changed, compared with its first parent."
+        "description": "A file that changed between two commits (a commit and its first parent, or the two sides of a comparison)."
       },
       "CommitSignature": {
         "required": [
@@ -2375,6 +2531,57 @@
           }
         },
         "description": "One commit of a history list."
+      },
+      "CompareMode": {
+        "enum": [
+          "TwoDot",
+          "ThreeDot"
+        ],
+        "description": "How two refs are compared, as in `git diff a..b` and `git diff a...b`."
+      },
+      "Comparison": {
+        "required": [
+          "a",
+          "b",
+          "mode",
+          "mergeBase",
+          "from",
+          "files"
+        ],
+        "type": "object",
+        "properties": {
+          "a": {
+            "type": "string",
+            "description": "Full id of the commit of the first ref."
+          },
+          "b": {
+            "type": "string",
+            "description": "Full id of the commit of the second ref."
+          },
+          "mode": {
+            "description": "Two-dot or three-dot.",
+            "$ref": "#/components/schemas/CompareMode"
+          },
+          "mergeBase": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Full id of the best common ancestor; `null` when the histories are unrelated."
+          },
+          "from": {
+            "type": "string",
+            "description": "The commit the files are compared from: string Comparison.A (two-dot) or string? Comparison.MergeBase (three-dot)."
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommitFileChange"
+            },
+            "description": "The files that differ from string Comparison.From to string Comparison.B, renames detected."
+          }
+        },
+        "description": "Two refs compared: their commits, their merge base and the files that differ."
       },
       "ConflictKind": {
         "enum": [
@@ -2847,7 +3054,8 @@
           "name",
           "fullName",
           "commit",
-          "isHead"
+          "isHead",
+          "tip"
         ],
         "type": "object",
         "properties": {
@@ -2877,6 +3085,10 @@
               "string"
             ],
             "description": "Short name of the branch's upstream (`origin/main`); `null` when it has none (always for remote branches and tags)."
+          },
+          "tip": {
+            "description": "The commit the ref points at, for listing the ref with its last change.",
+            "$ref": "#/components/schemas/RefTip"
           }
         },
         "description": "A branch, remote-tracking branch or tag that points at a commit."
@@ -3501,6 +3713,30 @@
           "Tag"
         ]
       },
+      "RefTip": {
+        "required": [
+          "subject",
+          "authorName",
+          "committedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string",
+            "description": "First line of the commit message."
+          },
+          "authorName": {
+            "type": "string",
+            "description": "Name of the author."
+          },
+          "committedAt": {
+            "type": "string",
+            "description": "Committer date.",
+            "format": "date-time"
+          }
+        },
+        "description": "The commit a ref points at."
+      },
       "RepositoryInfo": {
         "required": [
           "id",
@@ -3805,6 +4041,44 @@
           }
         }
       },
+      "StashEntry": {
+        "required": [
+          "name",
+          "message",
+          "commit",
+          "untrackedCommit"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The reflog selector, `stash@{0}` for the newest."
+          },
+          "message": {
+            "type": "string",
+            "description": "The stash message (`WIP on main: …` or `On main: &lt;message&gt;`)."
+          },
+          "commit": {
+            "description": "The stash commit. Its tree is the stashed working tree; its parents are the commit it was made on, the stashed\nindex and, when untracked files were stashed, a parentless commit of those files.",
+            "$ref": "#/components/schemas/CommitSummary"
+          },
+          "untrackedCommit": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Full id of the commit of the stashed untracked files; `null` for none."
+          },
+          "baseCommit": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Full id of the commit the stash was made on."
+          }
+        },
+        "description": "One stash, newest first in `git stash list`."
+      },
       "StatusEntry": {
         "required": [
           "kind",
@@ -3928,6 +4202,46 @@
           "Untracked",
           "Ignored"
         ]
+      },
+      "Submodule": {
+        "required": [
+          "path",
+          "commit",
+          "state",
+          "description"
+        ],
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Repository-relative path of the submodule."
+          },
+          "commit": {
+            "type": "string",
+            "description": "Full id of the commit checked out in the submodule; the recorded commit when it is not initialised (and a zero id\nfor a conflict, which records no single commit)."
+          },
+          "state": {
+            "description": "How the checkout relates to the recorded commit.",
+            "$ref": "#/components/schemas/SubmoduleCheckoutState"
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The checked-out commit described by the nearest ref (`v1.2-3-gabc1234`); `null` when not initialised."
+          }
+        },
+        "description": "A submodule of the repository, from `git submodule status`."
+      },
+      "SubmoduleCheckoutState": {
+        "enum": [
+          "UpToDate",
+          "NotInitialized",
+          "CommitChanged",
+          "Conflict"
+        ],
+        "description": "How a submodule's checkout relates to the commit the superproject records (the first column of `git submodule status`)."
       },
       "SubmoduleState": {
         "required": [
@@ -4382,6 +4696,73 @@
           "IgnoreAll",
           "IgnoreAllAndBlankLines"
         ]
+      },
+      "Worktree": {
+        "required": [
+          "path",
+          "head",
+          "branch",
+          "isMain",
+          "isBare",
+          "isDetached",
+          "isLocked",
+          "lockReason",
+          "isPrunable",
+          "isCurrent"
+        ],
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Absolute path of the working tree (of the repository directory for a bare main worktree)."
+          },
+          "head": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Full id of the checked-out commit; `null` for a bare repository or an unborn branch."
+          },
+          "branch": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Full name of the checked-out branch (`refs/heads/main`); `null` when detached or bare."
+          },
+          "isMain": {
+            "type": "boolean",
+            "description": "The main working tree (or the bare repository), listed first by git."
+          },
+          "isBare": {
+            "type": "boolean",
+            "description": "The bare repository itself, which has no working tree."
+          },
+          "isDetached": {
+            "type": "boolean",
+            "description": "HEAD is detached."
+          },
+          "isLocked": {
+            "type": "boolean",
+            "description": "Locked against pruning (for example on removable media)."
+          },
+          "lockReason": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The reason given when it was locked; `null` for none."
+          },
+          "isPrunable": {
+            "type": "boolean",
+            "description": "Its directory is gone, so `git worktree prune` would remove it."
+          },
+          "isCurrent": {
+            "type": "boolean",
+            "description": "The working tree Burl has open."
+          }
+        },
+        "description": "A working tree of the repository, from `git worktree list --porcelain`."
       }
     }
   },
@@ -4409,6 +4790,12 @@
     },
     {
       "name": "Files"
+    },
+    {
+      "name": "Branches"
+    },
+    {
+      "name": "Compare"
     }
   ]
 }

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CommitDetail, CommitSummary, GitRef, LogPage } from '../api/history';
 import { json, mockApi, type Handler } from '../test/mockApi';
 import { HistoryView } from './HistoryView';
+import { testTip } from '../test/refs';
 
 const repoId = '00000000000000aa';
 const id = (n: number) => String(n).repeat(40);
@@ -61,6 +62,7 @@ const refs: GitRef[] = [
     fullName: 'refs/heads/main',
     commit: merge.id,
     isHead: true,
+    tip: testTip,
     upstream: null,
   },
   {
@@ -69,6 +71,7 @@ const refs: GitRef[] = [
     fullName: 'refs/heads/topic',
     commit: id(1),
     isHead: false,
+    tip: testTip,
     upstream: 'refs/remotes/origin/topic',
   },
   {
@@ -77,8 +80,9 @@ const refs: GitRef[] = [
     fullName: 'refs/remotes/origin/topic',
     commit: id(0),
     isHead: false,
+    tip: testTip,
   },
-  { kind: 'Tag', name: 'v1.0', fullName: 'refs/tags/v1.0', commit: id(0), isHead: false },
+  { kind: 'Tag', name: 'v1.0', fullName: 'refs/tags/v1.0', commit: id(0), isHead: false, tip: testTip },
 ];
 
 function detail(n: number): CommitDetail {

@@ -133,7 +133,7 @@ public sealed class UntrustedRepositoryTests : IDisposable
 
     private RepositoryTrust CreateTrust() => new(Runners.Create(), _store);
 
-    /// <summary>The operations of opening a repository and viewing status, files, history, file and line history, signatures and blame.</summary>
+    /// <summary>The operations of opening a repository and viewing status, files, history, file and line history, signatures, blame, stashes, worktrees, submodules and comparisons.</summary>
     private async Task RunReadOperationsAsync(IGitRunner runner)
     {
         string[][] commands =
@@ -155,6 +155,13 @@ public sealed class UntrustedRepositoryTests : IDisposable
             ["log", "-z", "-s", "-L1,1:data.txt", "HEAD", "--"],
             ["log", "--format=commit %H", "-p", "-L1,1:data.txt", "HEAD", "--"],
             ["cat-file", "blob", "HEAD:data.txt"],
+            ["stash", "list", "-p"],
+            ["stash", "list", "-z", "--format=%H"],
+            ["worktree", "list", "--porcelain"],
+            ["submodule", "status"],
+            ["merge-base", "HEAD~1", "HEAD"],
+            ["diff", "--name-status", "-z", "-M", "HEAD~1", "HEAD", "--"],
+            ["diff", "--numstat", "-z", "-M", "HEAD~1", "HEAD", "--"],
         ];
 
         foreach (var command in commands)
@@ -182,6 +189,8 @@ public sealed class UntrustedRepositoryTests : IDisposable
         _repository.WriteFile("data.txt", "two\n");
         _repository.Commit("Second");
         AddSignedCommit();
+        _repository.WriteFile("data.txt", "stashed\n");
+        _repository.Git("stash", "push", "--quiet");
 
         _repository.Git("config", "core.fsmonitor", _marker.ShellCommand);
         _repository.Git("config", "filter.hostile.clean", _marker.ShellCommand);

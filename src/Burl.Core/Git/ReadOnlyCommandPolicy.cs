@@ -62,8 +62,14 @@ public static class ReadOnlyCommandPolicy
     /// <summary>Subcommands that may look into submodule work trees, which get <see cref="IgnoreDirtySubmodules"/>.</summary>
     public static bool ScansWorkingTree(string subcommand) => subcommand is "status" or "diff";
 
-    /// <summary>Subcommands whose content output must never pass through external diff drivers or textconv filters.</summary>
-    public static bool NeedsNoExternalDiff(string subcommand) => subcommand is "diff" or "show" or "log";
+    /// <summary>
+    /// Subcommands whose content output must never pass through external diff drivers or textconv filters. <c>stash list</c>
+    /// is <c>git log -g</c> and takes its options.
+    /// </summary>
+    public static bool NeedsNoExternalDiff(string subcommand) => subcommand is "diff" or "show" or "log" or "stash";
+
+    /// <summary>Subcommands allowed with one fixed action (<c>stash list</c>); options follow the action.</summary>
+    public static bool HasAction(string subcommand) => RestrictedSubcommands.ContainsKey(subcommand);
 
     /// <exception cref="GitCommandNotAllowedException">The command could modify the repository or run a program.</exception>
     public static void Validate(GitRequest request)
