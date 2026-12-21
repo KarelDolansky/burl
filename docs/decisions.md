@@ -204,7 +204,8 @@ for them (`SchemaReferenceIds`).
   the launch exits with 1 and a message on stderr.
 - **Protocol.** One JSON line each way: `{version, launch}` and `{accepted, error}`, at most 64 KiB, 5 s per
   client. A launch is sent with the oldest protocol version that carries it: 1 for a repository or `burl diff`,
-  2 for the history target of `burl log` and `burl show`, 3 for the Files target of `burl blame` and `burl log -L`.
+  2 for the history target of `burl log` and `burl show`, 3 for the Files target of `burl blame` and `burl log -L`,
+  4 for the Compare target of `burl diff a..b` and `a...b`.
   Enums travel as their names. A running instance of an earlier release keeps taking the
   launches it understands and refuses the others with a message, instead of showing the wrong view. The running
   instance refuses versions outside the range it speaks and a path that is not absolute.
@@ -447,7 +448,9 @@ for them (`SchemaReferenceIds`).
 - **`burl diff`** follows git's argument forms (plan 4.7): `--staged`/`--cached`, one revision, `--` before paths.
   Without `--`, arguments are revisions until the first one that is not, like git; one that is both a commit and an
   existing path is refused as ambiguous. Any other git option (`--stat`, `-w`, …) is refused by name, never ignored.
-  `<a>..<b>`, two revisions and `--staged <rev>` are refused with a message until the Compare view exists.
+  `<a>..<b>` and `<a>...<b>` open the Compare view (an empty side is HEAD, also in a bare repository); it shows all
+  files of two commits, so paths and `--staged` are refused with a range, and three-dot is refused for unrelated
+  histories. Two separate revisions and `--staged <rev>` are refused with a message naming the form that works.
 - **`burl log` and `burl show`** follow `git log` and `git show`. `burl log` takes revisions, `^rev` exclusions and
   `a..b` / `a...b` ranges (HEAD when none, as in git) and paths; a path before `--` must exist, one after it need
   not, so the history of a deleted file can be asked for. In a bare repository every argument before `--` is a

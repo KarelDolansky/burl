@@ -22,7 +22,7 @@ _burl_add_revisions() {
 _burl_add_revision_expressions() {
   local prefix='' revision
   case $1 in
-    ^*) prefix='^' ;;
+    ^*) [[ -n ${2-} ]] && prefix='^' ;;
     *..*) prefix=${1%..*}.. ;;
   esac
   while IFS= read -r revision; do
@@ -129,7 +129,7 @@ _burl() {
       elif [[ $cur == -* ]]; then
         _burl_add_words "--staged --cached $common_options" "$cur"
       elif (( positional == 0 )); then
-        _burl_add_revisions "$cur"
+        _burl_add_revision_expressions "$cur"
         _burl_add_files "$cur"
       else
         _burl_add_files "$cur"
@@ -141,7 +141,7 @@ _burl() {
       elif [[ $cur == -* ]]; then
         _burl_add_words "-L $common_options" "$cur"
       else
-        _burl_add_revision_expressions "$cur"
+        _burl_add_revision_expressions "$cur" exclusions
         _burl_add_files "$cur"
       fi
       ;;

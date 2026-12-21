@@ -15,8 +15,9 @@ working changes, diffs, history with a graph, branches, blame and file history.
   modes, collapsed unchanged lines, word wrap, syntax highlighting, encoding picker, comparison with any revision.
 - **Editing in the diff:** edit the working-tree side, revert a change with its arrow, save with `Ctrl+S`, merge
   your edit with a newer version on disk; Burl asks before unsaved edits would be lost.
-- **Command line:** `burl .`, `burl diff` with staged, revision and path targets, `burl log` and `burl show` for
-  the history, `burl blame` and `burl log -L` for a file's lines, shell completion, a single running instance.
+- **Command line:** `burl .`, `burl diff` with staged, revision and path targets, `burl diff a..b` and `a...b` for
+  the Compare view, `burl log` and `burl show` for the history, `burl blame` and `burl log -L` for a file's lines,
+  shell completion, a single running instance.
 - **History:** the commits of all refs with a graph, commit detail with its files, a branch tree with favourites and
   ahead/behind, filters by branch, author, date, path and text.
 - **Files:** the tree at any revision with a syntax-highlighted preview, the file's history across renames,
@@ -91,6 +92,8 @@ burl diff                # Changes view of the repository in the current directo
 burl diff --staged       # ... with the first staged change selected (also --cached)
 burl diff <rev>          # the working tree compared with any git revision (HEAD~2, main, @{u}, a tag)
 burl diff [...] -- <path>...  # any of the above, limited to paths relative to the current directory
+burl diff <a>..<b>       # Compare view: the files of <a> against those of <b> (an empty side is HEAD)
+burl diff <a>...<b>      # Compare view: what <b> changed since it forked from <a>
 burl log                 # History view starting at HEAD
 burl log <rev-range>     # ... starting at revisions, ^exclusions and ranges (main..topic, v1.0...HEAD)
 burl log [...] -- <path>...   # ... limited to paths, also ones deleted since

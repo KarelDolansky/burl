@@ -1096,6 +1096,15 @@ export interface components {
      * @enum {unknown}
      */
     CompareMode: 'TwoDot' | 'ThreeDot';
+    /** @description Where `burl diff a..b` or `burl diff a...b` points the Compare view; validated by git in the launching process. */
+    CompareTarget: {
+      /** @description The first revision as typed (`HEAD` for an empty side). */
+      a: string;
+      /** @description The second revision as typed (`HEAD` for an empty side). */
+      b: string;
+      /** @description Two-dot for `a..b`, three-dot for `a...b`. */
+      mode: components['schemas']['CompareMode'];
+    };
     /** @description Two refs compared: their commits, their merge base and the files that differ. */
     Comparison: {
       /** @description Full id of the commit of the first ref. */
@@ -1401,6 +1410,7 @@ export interface components {
       target?: null | components['schemas']['LaunchTarget'];
       history?: null | components['schemas']['HistoryTarget'];
       files?: null | components['schemas']['FilesTarget'];
+      compare?: null | components['schemas']['CompareTarget'];
     };
     /** @description Where `burl diff` points the Changes view; validated by git in the launching process. */
     LaunchTarget: {

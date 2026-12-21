@@ -1,3 +1,4 @@
+using Burl.Core.Compare;
 using Burl.Host.Cli;
 using Burl.Host.Features.App;
 using Burl.Host.Tests.Infrastructure;
@@ -79,7 +80,7 @@ public sealed class LaunchRequestResolverTests : IAsyncLifetime
 
     [Theory]
     [InlineData("nope", "'nope' is neither a revision nor a path")]
-    [InlineData("main..HEAD", "Comparing two revisions is not supported yet")]
+    [InlineData("main..nope", "'nope' is not a commit")]
     public async Task Diff_rejects_what_git_would_not_understand(string argument, string message)
     {
         var exception = await Should.ThrowAsync<LaunchValidationException>(
@@ -88,13 +89,63 @@ public sealed class LaunchRequestResolverTests : IAsyncLifetime
         exception.Message.ShouldContain(message);
     }
 
-    [Fact]
-    public async Task Diff_rejects_two_revisions()
+    [Theory]
+    [InlineData("HEAD~1..main", "HEAD~1", "main", CompareMode.TwoDot)]
+    [InlineData("HEAD~1...", "HEAD~1", "HEAD", CompareMode.ThreeDot)]
+    [InlineData("..HEAD~1", "HEAD", "HEAD~1", CompareMode.TwoDot)]
+    public async Task Diff_of_a_range_opens_the_compare_view_with_the_revisions_as_typed(string range, string a, string b, CompareMode mode)
+    {
+        var request = await Resolver.ResolveAsync(Options(new DiffCommand(false, [range], [])), Path.Combine(WorkingTree, "src"), Ct);
+
+        request.ShouldBe(new LaunchRequest(request.Path, IsExplicit: true, Compare: new CompareTarget(a, b, mode)));
+        Path.GetFullPath(request.Path).ShouldBe(WorkingTree);
+    }
+
+    [Theory]
+    [InlineData(false, new[] { "HEAD~1", "HEAD" }, new string[0], "given as one range")]
+    [InlineData(false, new[] { "HEAD~2..HEAD..main" }, new string[0], "given as one range")]
+    [InlineData(true, new[] { "HEAD~1..HEAD" }, new string[0], "leave it out to compare two revisions")]
+    [InlineData(false, new[] { "HEAD~1..HEAD" }, new[] { "src" }, "leave out the paths")]
+    public async Task Diff_of_two_revisions_takes_one_range_without_staged_or_paths(bool staged, string[] arguments, string[] paths, string message)
     {
         var exception = await Should.ThrowAsync<LaunchValidationException>(
-            () => Resolver.ResolveAsync(Options(new DiffCommand(false, ["HEAD~1", "HEAD"], [])), WorkingTree, Ct));
+            () => Resolver.ResolveAsync(Options(new DiffCommand(staged, arguments, paths)), WorkingTree, Ct));
 
-        exception.Message.ShouldContain("Comparing two revisions");
+        exception.Message.ShouldContain(message);
+    }
+
+    [Fact]
+    public async Task Diff_from_the_merge_base_needs_a_common_ancestor()
+    {
+        _repository.Git("switch", "--quiet", "--orphan", "unrelated");
+        _repository.WriteFile("other.txt", "other\n");
+        _repository.Commit("Unrelated");
+        _repository.Git("switch", "--quiet", "main");
+
+        var twoDot = await Resolver.ResolveAsync(Options(new DiffCommand(false, ["main..unrelated"], [])), WorkingTree, Ct);
+        var exception = await Should.ThrowAsync<LaunchValidationException>(
+            () => Resolver.ResolveAsync(Options(new DiffCommand(false, ["main...unrelated"], [])), WorkingTree, Ct));
+
+        twoDot.Compare.ShouldBe(new CompareTarget("main", "unrelated", CompareMode.TwoDot));
+        exception.Message.ShouldContain("no common ancestor");
+    }
+
+    [Fact]
+    public async Task Diff_of_a_range_works_in_a_bare_repository()
+    {
+        var bare = Directory.CreateTempSubdirectory("burl-bare-");
+        try
+        {
+            _repository.Git("clone", "--quiet", "--bare", WorkingTree, bare.FullName);
+
+            var request = await Resolver.ResolveAsync(Options(new DiffCommand(false, ["HEAD~1..HEAD"], [])), bare.FullName, Ct);
+
+            request.Compare.ShouldBe(new CompareTarget("HEAD~1", "HEAD", CompareMode.TwoDot));
+        }
+        finally
+        {
+            TestDirectory.Delete(bare.FullName);
+        }
     }
 
     [Fact]

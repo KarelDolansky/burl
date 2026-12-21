@@ -13,8 +13,11 @@ internal sealed record ForwardResponse(bool Accepted, string? Error);
 /// <summary>One JSON document per line in each direction over the instance socket.</summary>
 internal static class InstanceProtocol
 {
-    /// <summary>The newest protocol: 2 added <see cref="LaunchRequest.History"/>, 3 <see cref="LaunchRequest.Files"/>.</summary>
-    public const int Version = 3;
+    /// <summary>
+    /// The newest protocol: 2 added <see cref="LaunchRequest.History"/>, 3 <see cref="LaunchRequest.Files"/>,
+    /// 4 <see cref="LaunchRequest.Compare"/>.
+    /// </summary>
+    public const int Version = 4;
 
     /// <summary>The oldest protocol this instance still accepts.</summary>
     public const int MinVersion = 1;
@@ -33,6 +36,7 @@ internal static class InstanceProtocol
         ArgumentNullException.ThrowIfNull(launch);
         return launch switch
         {
+            { Compare: not null } => 4,
             { Files: not null } => 3,
             { History: not null } => 2,
             _ => MinVersion,

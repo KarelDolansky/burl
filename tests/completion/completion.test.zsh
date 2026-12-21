@@ -92,6 +92,9 @@ expect 'burl diff main ' excludes feature/login
 expect 'burl diff main -- ' contains README.md src
 expect 'burl diff main -- ' excludes feature/login --staged
 expect 'burl diff --staged -- s' contains src
+expect 'burl diff main..f' contains feature/login
+expect 'burl diff main...v' contains v1.0.0
+expect 'burl diff ^f' excludes feature/login
 expect 'burl log ' contains HEAD main feature/login v1.0.0 origin/main README.md src
 expect 'burl log -' contains --browser --port
 expect 'burl log -' excludes --staged --version

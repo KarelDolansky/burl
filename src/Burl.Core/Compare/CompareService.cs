@@ -37,8 +37,10 @@ public static class CompareService
         await RevisionService.ResolveCommitAsync(repository, revision, cancellationToken)
             ?? throw new RevisionNotFoundException($"'{revision}' does not name a commit.");
 
-    private static async Task<string?> MergeBaseAsync(RepositoryContext repository, string a, string b, CancellationToken cancellationToken)
+    /// <summary>The best common ancestor of two commits; <see langword="null"/> when their histories are unrelated.</summary>
+    public static async Task<string?> MergeBaseAsync(RepositoryContext repository, string a, string b, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(repository);
         var result = await repository.Runner.RunAsync(
             repository.Request("merge-base", a, b) with { SuccessExitCodes = new HashSet<int> { 0, 1 } },
             cancellationToken);
