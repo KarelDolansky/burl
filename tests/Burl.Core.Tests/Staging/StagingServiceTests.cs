@@ -51,12 +51,12 @@ public sealed class StagingServiceTests : IDisposable
     [Fact]
     public async Task StageAsync_TakesPathsLiterally()
     {
-        _repository.WriteFile("a*.txt", "star\n").WriteFile("a.txt", "changed\n");
+        _repository.WriteFile("[a].txt", "bracket\n").WriteFile("a.txt", "changed\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await StagingService.StageAsync(Writer, context, ["a*.txt"], Token);
+        await StagingService.StageAsync(Writer, context, ["[a].txt"], Token);
 
-        Status().ShouldBe(["A  a*.txt", " M a.txt"]);
+        Status().ShouldBe(["A  [a].txt", " M a.txt"]);
     }
 
     [Fact]
