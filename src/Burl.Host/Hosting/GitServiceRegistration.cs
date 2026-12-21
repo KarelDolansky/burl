@@ -46,7 +46,7 @@ internal static class GitServiceRegistration
         services.AddSingleton<FileContentReader>();
         services.AddSingleton<SessionTempDirectory>();
         services.AddSingleton<BufferDiffService>();
-        services.AddSingleton<GraphStateCache>();
+        services.AddSingleton<HistoryCache>();
         services.AddSingleton<IValidateOptions<ContentOptions>, ContentOptionsValidator>();
         return services;
     }

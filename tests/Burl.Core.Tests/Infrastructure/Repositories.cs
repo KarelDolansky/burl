@@ -8,13 +8,13 @@ namespace Burl.Core.Tests.Infrastructure;
 
 internal static class Repositories
 {
-    public static RepositoryOpener CreateOpener(IRepositoryTrustStore? store = null)
+    public static RepositoryOpener CreateOpener(IRepositoryTrustStore? store = null, IGitRunner? runner = null)
     {
-        var runner = Runners.Create();
+        runner ??= Runners.Create();
         var options = Options.Create(new GitOptions());
         return new RepositoryOpener(runner, new GitEnvironment(runner), new RepositoryTrust(runner, store ?? Substitute.For<IRepositoryTrustStore>()), new GitObjectCache(options), options);
     }
 
-    public static Task<RepositoryContext> OpenAsync(string path) =>
-        CreateOpener().OpenAsync(path, TestContext.Current.CancellationToken);
+    public static Task<RepositoryContext> OpenAsync(string path, IGitRunner? runner = null) =>
+        CreateOpener(runner: runner).OpenAsync(path, TestContext.Current.CancellationToken);
 }
