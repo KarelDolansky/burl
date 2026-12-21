@@ -16,7 +16,7 @@ working changes, diffs, history with a graph, branches, blame and file history.
 - **Editing in the diff:** edit the working-tree side, revert a change with its arrow, save with `Ctrl+S`, merge
   your edit with a newer version on disk; Burl asks before unsaved edits would be lost.
 - **Command line:** `burl .`, `burl diff` with staged, revision and path targets, `burl log` and `burl show` for
-  the history, shell completion, a single running instance.
+  the history, `burl blame` and `burl log -L` for a file's lines, shell completion, a single running instance.
 - **History:** the commits of all refs with a graph, commit detail with its files, a branch tree with favourites and
   ahead/behind, filters by branch, author, date, path and text.
 - **Files:** the tree at any revision with a syntax-highlighted preview, the file's history across renames,
@@ -95,6 +95,8 @@ burl log                 # History view starting at HEAD
 burl log <rev-range>     # ... starting at revisions, ^exclusions and ranges (main..topic, v1.0...HEAD)
 burl log [...] -- <path>...   # ... limited to paths, also ones deleted since
 burl show [<rev>]        # one commit in the History view (default: HEAD)
+burl log -L <start>,<end>:<file> [<rev>]  # the commits that changed the lines, as git log -L (also <start>,+<count>)
+burl blame <file>[:<line>]  # the file of HEAD with the commit of each line, scrolled to the line
 burl --browser           # open in the default browser instead of a window
 burl --port 5180         # listen on a fixed port
 burl completion <shell>  # print the completion script for zsh, bash or powershell
@@ -102,6 +104,7 @@ burl --help
 ```
 
 Revisions and paths are validated with git before anything opens; invalid input prints an error and exits with 1.
+In PowerShell, keep a space after `-L`: `-L3,5:file` without it is a PowerShell syntax error.
 When Burl is already running, a later `burl …` opens the target in the running window and returns at once.
 
 ### Shell completion

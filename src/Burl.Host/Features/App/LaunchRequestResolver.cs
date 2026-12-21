@@ -1,3 +1,5 @@
+using System.Globalization;
+using Burl.Core.Files;
 using Burl.Core.Git;
 using Burl.Core.History;
 using Burl.Core.Repositories;
@@ -9,7 +11,7 @@ namespace Burl.Host.Features.App;
 internal sealed class LaunchValidationException(string message) : Exception(message);
 
 /// <summary>
-/// Turns the command line into the launch request, validating <c>burl diff</c>, <c>burl log</c> and <c>burl show</c>
+/// Turns the command line into the launch request, validating <c>burl diff</c>, <c>burl log</c>, <c>burl show</c> and <c>burl blame</c>
 /// with git like git itself does (plan 4.7): revisions resolve to commits, paths are relative to the current directory
 /// and, where git requires it, known to git. The repository is opened under its trust decision, so its own configured
 /// commands never run.
@@ -23,8 +25,10 @@ internal sealed class LaunchRequestResolver(RepositoryOpener opener)
         return options switch
         {
             { Diff: { } diff } => ResolveDiffAsync(diff, currentDirectory, cancellationToken),
+            { Log: { Lines: { } lines } log } => ResolveLineLogAsync(log, lines, currentDirectory, cancellationToken),
             { Log: { } log } => ResolveLogAsync(log, currentDirectory, cancellationToken),
             { Show: { } show } => ResolveShowAsync(show, currentDirectory, cancellationToken),
+            { Blame: { } blame } => ResolveBlameAsync(blame, currentDirectory, cancellationToken),
             _ => Task.FromResult(LaunchRequest.For(options)),
         };
     }
@@ -146,6 +150,110 @@ internal sealed class LaunchRequestResolver(RepositoryOpener opener)
         var commit = await RevisionService.ResolveCommitAsync(repository, show.Revision ?? "HEAD", cancellationToken)
             ?? throw (show.Revision is null ? NoCommitsYet(root) : new LaunchValidationException($"'{show.Revision}' is not a commit in {root}."));
         return new LaunchRequest(root, IsExplicit: true, History: new HistoryTarget([commit], [], commit));
+    }
+
+    /// <summary>
+    /// <c>burl log -L</c>: the range of lines of a file at one commit (HEAD when none), as git takes it; git refuses
+    /// paths with <c>-L</c>, and the Files view follows the lines from one commit, so ranges are refused too.
+    /// </summary>
+    private async Task<LaunchRequest> ResolveLineLogAsync(LogCommand log, LineRangeArgument lines, string currentDirectory, CancellationToken cancellationToken)
+    {
+        await using var repository = await OpenAsync(currentDirectory, cancellationToken);
+        var root = repository.CommandDirectory;
+        var prefix = await PrefixAsync(repository, currentDirectory, cancellationToken);
+        var (revisions, typedPaths) = await SeparateAsync(repository, log.Arguments, log.Paths, currentDirectory, exclusions: true, cancellationToken);
+        if (typedPaths.Count > 0)
+        {
+            throw new LaunchValidationException("burl log -L cannot be used with paths; the file is part of -L.");
+        }
+
+        if (revisions.Count > 1 || revisions.Any(revision => revision.Contains("..", StringComparison.Ordinal) || revision.StartsWith('^')))
+        {
+            throw new LaunchValidationException("burl log -L takes at most one revision, not ranges or exclusions.");
+        }
+
+        string? label = revisions.Count == 1 ? revisions[0] : null;
+        var commit = await RevisionService.ResolveCommitAsync(repository, label ?? "HEAD", cancellationToken)
+            ?? throw (label is null ? NoCommitsYet(root) : new LaunchValidationException($"'{label}' is not a commit in {root}."));
+        var path = RepositoryRelative(root, prefix, lines.File);
+        var range = await ResolveLinesAsync(repository, commit, label ?? "HEAD", lines.File, path, lines.StartLine, lines.EndLine, cancellationToken);
+        return new LaunchRequest(
+            root,
+            IsExplicit: true,
+            Files: new FilesTarget(label is null ? null : commit, range.File.Entry.Path, FilesPanel.LineHistory, range.StartLine, range.EndLine));
+    }
+
+    /// <summary>
+    /// <c>burl blame &lt;file&gt;[:&lt;line&gt;]</c>: a file of HEAD. A trailing <c>:&lt;line&gt;</c> is a line number unless
+    /// the whole argument is a file of HEAD.
+    /// </summary>
+    private async Task<LaunchRequest> ResolveBlameAsync(BlameCommand blame, string currentDirectory, CancellationToken cancellationToken)
+    {
+        await using var repository = await OpenAsync(currentDirectory, cancellationToken);
+        var root = repository.CommandDirectory;
+        var prefix = await PrefixAsync(repository, currentDirectory, cancellationToken);
+        var head = await RevisionService.ResolveCommitAsync(repository, "HEAD", cancellationToken) ?? throw NoCommitsYet(root);
+        var typed = blame.Target;
+        int? line = null;
+        var colon = typed.LastIndexOf(':');
+        if (colon > 0
+            && int.TryParse(typed.AsSpan(colon + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var number)
+            && !await IsFileAsync(repository, head, RepositoryRelative(root, prefix, typed), cancellationToken))
+        {
+            if (number < 1)
+            {
+                throw new LaunchValidationException($"'{typed}': line numbers start at 1.");
+            }
+
+            typed = typed[..colon];
+            line = number;
+        }
+
+        var path = RepositoryRelative(root, prefix, typed);
+        var file = line is { } start
+            ? (await ResolveLinesAsync(repository, head, "HEAD", typed, path, start, start, cancellationToken)).File
+            : await ResolveFileAsync(repository, head, "HEAD", typed, path, cancellationToken);
+        return new LaunchRequest(root, IsExplicit: true, Files: new FilesTarget(null, file.Entry.Path, FilesPanel.Annotate, line, null));
+    }
+
+    private static async Task<bool> IsFileAsync(RepositoryContext repository, string commit, string path, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await TreeService.ResolveFileAsync(repository, commit, path, cancellationToken);
+            return true;
+        }
+        catch (Exception e) when (e is PathNotFoundException or InvalidRepositoryPathException)
+        {
+            return false;
+        }
+    }
+
+    private static async Task<CommitFile> ResolveFileAsync(
+        RepositoryContext repository, string commit, string label, string typed, string path, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await TreeService.ResolveFileAsync(repository, commit, path, cancellationToken);
+        }
+        catch (Exception e) when (e is PathNotFoundException or InvalidRepositoryPathException)
+        {
+            throw new LaunchValidationException($"'{typed}' is not a file in {label}.");
+        }
+    }
+
+    private static async Task<FileLineRange> ResolveLinesAsync(
+        RepositoryContext repository, string commit, string label, string typed, string path, int startLine, int endLine, CancellationToken cancellationToken)
+    {
+        var file = await ResolveFileAsync(repository, commit, label, typed, path, cancellationToken);
+        try
+        {
+            return await FileHistoryService.ResolveLineRangeAsync(repository, commit, file.Entry.Path, startLine, endLine, cancellationToken);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            throw new LaunchValidationException($"'{typed}' has fewer than {startLine} lines in {label}.");
+        }
     }
 
     private static LaunchValidationException NoCommitsYet(string root) =>

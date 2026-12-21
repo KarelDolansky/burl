@@ -15,6 +15,24 @@ public sealed record LaunchTarget(bool Staged, string? Revision, string? Revisio
 /// <param name="Commit">Full id of the commit whose detail is shown; <see langword="null"/> for none.</param>
 public sealed record HistoryTarget(IReadOnlyList<string> Revisions, IReadOnlyList<string> Paths, string? Commit);
 
+/// <summary>What the file panel of the Files view shows for a <see cref="FilesTarget"/>.</summary>
+public enum FilesPanel
+{
+    /// <summary>The file with the commit of each line (<c>burl blame</c>).</summary>
+    Annotate,
+
+    /// <summary>The commits that changed a range of lines (<c>burl log -L</c>).</summary>
+    LineHistory,
+}
+
+/// <summary>Where <c>burl blame</c> or <c>burl log -L</c> points the Files view; validated by git in the launching process.</summary>
+/// <param name="Revision">Full id of the commit whose tree is shown; <see langword="null"/> for HEAD.</param>
+/// <param name="Path">Repository-relative path of the file at that commit.</param>
+/// <param name="Panel">What the file panel shows.</param>
+/// <param name="Line">The line kept in view, or the first line of the range; <see langword="null"/> for none.</param>
+/// <param name="EndLine">The last line of the range, within the file; <see langword="null"/> without a range.</param>
+public sealed record FilesTarget(string? Revision, string Path, FilesPanel Panel, int? Line, int? EndLine);
+
 /// <summary>A repository the UI should open because Burl was started for it.</summary>
 /// <param name="Path">Absolute directory or file inside the repository.</param>
 /// <param name="IsExplicit">
@@ -23,7 +41,8 @@ public sealed record HistoryTarget(IReadOnlyList<string> Revisions, IReadOnlyLis
 /// </param>
 /// <param name="Target">What the Changes view shows; <see langword="null"/> for the Changes view as it is.</param>
 /// <param name="History">Open the History view with this target instead of the Changes view.</param>
-public sealed record LaunchRequest(string Path, bool IsExplicit, LaunchTarget? Target = null, HistoryTarget? History = null)
+/// <param name="Files">Open the Files view with this target instead of the Changes view.</param>
+public sealed record LaunchRequest(string Path, bool IsExplicit, LaunchTarget? Target = null, HistoryTarget? History = null, FilesTarget? Files = null)
 {
     /// <summary>The request of a launch: its path, or else the current directory.</summary>
     public static LaunchRequest For(LaunchOptions options)

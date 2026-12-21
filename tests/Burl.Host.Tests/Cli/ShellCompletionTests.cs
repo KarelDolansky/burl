@@ -71,7 +71,7 @@ public sealed class ShellCompletionTests
     {
         foreach (var option in command.Options.Where(option => !option.Hidden))
         {
-            foreach (var name in option.Aliases.Prepend(option.Name).Where(name => name.StartsWith("--", StringComparison.Ordinal)))
+            foreach (var name in option.Aliases.Prepend(option.Name).Where(name => name.StartsWith("--", StringComparison.Ordinal) || Regex.IsMatch(name, "^-[A-Za-z]$")))
             {
                 yield return name;
             }

@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
 import { expect, test } from './burl';
 
 test('burl diff --staged selects the first staged change in the running instance', async ({
@@ -95,6 +97,70 @@ test('burl show <rev> opens the commit in the history', async ({
   const list = page.getByRole('listbox', { name: 'Commits' });
   await expect(list.getByRole('option').first()).toHaveAttribute('aria-selected', 'true');
   await expect(list.getByRole('option').first()).toContainText("Merge branch 'feature/retry-backoff'");
+});
+
+test('burl blame <file>:<line> annotates the file of HEAD at the line', async ({
+  openBurl,
+  launchBurlAgain,
+  fixtureRepository,
+}) => {
+  const page = await openBurl([fixtureRepository]);
+  await expect(page.getByRole('listbox', { name: 'Changed files' })).toBeVisible();
+
+  expect(await launchBurlAgain(['blame', 'src/helpers.ts:9'], fixtureRepository)).toEqual({
+    exitCode: 0,
+    stderr: '',
+  });
+
+  await expect(page).toHaveURL(/\/files\?path=src%2Fhelpers\.ts&tab=annotate&line=9$/);
+  await expect(page.getByRole('tab', { name: 'Annotate' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('annotate-gutter').locator('[data-line="9"]')).toHaveAttribute(
+    'aria-label',
+    /^Line 9: Rename util to helpers/,
+  );
+});
+
+test('burl log -L <range>:<file> opens the history of the lines like git log -L', async ({
+  openBurl,
+  launchBurlAgain,
+  fixtureRepository,
+}) => {
+  const page = await openBurl([fixtureRepository]);
+  await expect(page.getByRole('listbox', { name: 'Changed files' })).toBeVisible();
+
+  expect(await launchBurlAgain(['log', '-L', '5,+3:helpers.ts'], join(fixtureRepository, 'src'))).toEqual({
+    exitCode: 0,
+    stderr: '',
+  });
+
+  await expect(page).toHaveURL(/\/files\?path=src%2Fhelpers\.ts&tab=lines&line=5&end=7$/);
+  await expect(page.getByRole('tab', { name: 'Lines 5–7' })).toHaveAttribute('aria-selected', 'true');
+  const subjects = execFileSync('git', ['log', '-L5,7:src/helpers.ts', '-s', '--format=%s'], {
+    cwd: fixtureRepository,
+    encoding: 'utf8',
+  })
+    .split('\n')
+    .filter((line) => line !== '');
+  expect(subjects).toContain('Add retry queue');
+  const commits = page.getByRole('listbox', { name: 'Commits' });
+  await expect(commits.getByRole('option')).toHaveCount(subjects.length);
+  await expect(commits.getByRole('option')).toContainText(subjects);
+});
+
+test('burl blame of a line past the end fails in the terminal and leaves the instance alone', async ({
+  openBurl,
+  launchBurlAgain,
+  fixtureRepository,
+}) => {
+  const page = await openBurl([fixtureRepository]);
+  await expect(page.getByRole('listbox', { name: 'Changed files' })).toBeVisible();
+  const before = page.url();
+
+  const later = await launchBurlAgain(['blame', 'src/helpers.ts:99'], fixtureRepository);
+
+  expect(later.exitCode).toBe(1);
+  expect(later.stderr).toContain("'src/helpers.ts' has fewer than 99 lines in HEAD");
+  expect(page.url()).toBe(before);
 });
 
 test('burl show with a range fails in the terminal and points to burl log', async ({
