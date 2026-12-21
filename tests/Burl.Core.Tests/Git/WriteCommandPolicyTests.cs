@@ -21,6 +21,15 @@ public sealed class WriteCommandPolicyTests
     [InlineData("branch --delete topic")]
     [InlineData("branch --delete --force topic")]
     [InlineData("branch --move topic renamed")]
+    [InlineData("fetch --progress --no-recurse-submodules origin")]
+    [InlineData("fetch --progress --no-recurse-submodules --all")]
+    [InlineData("pull --progress --no-recurse-submodules")]
+    [InlineData("pull --progress --no-recurse-submodules --ff-only")]
+    [InlineData("pull --progress --no-recurse-submodules --no-rebase")]
+    [InlineData("pull --progress --no-recurse-submodules --rebase")]
+    [InlineData("push --progress --porcelain --no-recurse-submodules origin refs/heads/main:refs/heads/main")]
+    [InlineData("push --progress --porcelain --no-recurse-submodules --set-upstream origin refs/heads/a:refs/heads/a")]
+    [InlineData("push --progress --porcelain --no-recurse-submodules --force-with-lease --force-if-includes origin refs/heads/a:refs/heads/a")]
     public void Validate_AllowsTheWriteCommandShapes(string command) =>
         Should.NotThrow(() => WriteCommandPolicy.Validate(Write(command)));
 
@@ -57,6 +66,17 @@ public sealed class WriteCommandPolicyTests
     [InlineData("branch --move --force topic main")]
     [InlineData("branch --move topic")]
     [InlineData("branch topic")]
+    [InlineData("fetch origin")]
+    [InlineData("fetch --progress --no-recurse-submodules --upload-pack=evil origin")]
+    [InlineData("fetch --progress --no-recurse-submodules origin main")]
+    [InlineData("fetch --progress --no-recurse-submodules --all origin")]
+    [InlineData("pull --progress --no-recurse-submodules origin main")]
+    [InlineData("pull --progress --no-recurse-submodules --rebase=interactive")]
+    [InlineData("push --progress --porcelain --no-recurse-submodules --force origin refs/heads/a:refs/heads/a")]
+    [InlineData("push --progress --porcelain --no-recurse-submodules --force-with-lease origin refs/heads/a:refs/heads/a")]
+    [InlineData("push --progress --porcelain --no-recurse-submodules --receive-pack=evil origin refs/heads/a")]
+    [InlineData("push --progress --porcelain --no-recurse-submodules --mirror origin")]
+    [InlineData("push --progress --porcelain --no-recurse-submodules origin")]
     [InlineData("config user.name x")]
     [InlineData("status")]
     public void Validate_RejectsEverythingElse(string command) =>

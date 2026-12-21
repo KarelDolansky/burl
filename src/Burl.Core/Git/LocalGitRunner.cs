@@ -142,7 +142,9 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
             }
         }
 
-        var stderr = process.StandardError.ReadToEndAsync(stop.Token);
+        var stderr = request.StandardErrorProgress is { } progress
+            ? ReadProgressAsync(process.StandardError, progress, stop.Token)
+            : process.StandardError.ReadToEndAsync(stop.Token);
         try
         {
             await Task.WhenAll([.. io(process, stop.Token).Select(Supervise), Supervise(() => stderr)]);
@@ -289,6 +291,57 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
                 // git has already closed its input.
             }
         }
+    }
+
+    private static async Task<string> ReadProgressAsync(StreamReader reader, IProgress<string> progress, CancellationToken cancellationToken)
+    {
+        var kept = new StringBuilder();
+        var line = new StringBuilder();
+        var lastProgress = string.Empty;
+        var previous = '\0';
+        var buffer = new char[4096];
+        int read;
+        while ((read = await reader.ReadAsync(buffer, cancellationToken)) > 0)
+        {
+            foreach (var character in buffer.AsSpan(0, read))
+            {
+                switch (character)
+                {
+                    case '\r':
+                        lastProgress = line.ToString();
+                        if (lastProgress.Length > 0)
+                        {
+                            progress.Report(lastProgress);
+                        }
+
+                        line.Clear();
+                        break;
+                    case '\n':
+                        var text = line.Length == 0 && previous == '\r' ? lastProgress : line.ToString();
+                        if (line.Length > 0)
+                        {
+                            progress.Report(text);
+                        }
+
+                        kept.Append(text).Append('\n');
+                        line.Clear();
+                        break;
+                    default:
+                        line.Append(character);
+                        break;
+                }
+
+                previous = character;
+            }
+        }
+
+        if (line.Length > 0)
+        {
+            progress.Report(line.ToString());
+            kept.Append(line);
+        }
+
+        return kept.ToString();
     }
 
     private static async Task WriteStandardInputAsync(Process process, Stream? input, CancellationToken cancellationToken)

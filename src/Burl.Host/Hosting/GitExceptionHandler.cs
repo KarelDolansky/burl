@@ -3,6 +3,7 @@ using Burl.Core.Committing;
 using Burl.Core.Content;
 using Burl.Core.Git;
 using Burl.Core.Parsing;
+using Burl.Core.Remotes;
 using Burl.Core.Repositories;
 using Burl.Core.Staging;
 using Burl.Core.Writing;
@@ -63,6 +64,21 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 ("branch", notMerged.Branch),
                 ("output", notMerged.Output)),
             IdentityMissingException => Problem(StatusCodes.Status409Conflict, "identity-missing", "Name and e-mail not set", exception.Message),
+            RemoteAuthenticationFailedException authentication => WithExtensions(
+                Problem(StatusCodes.Status422UnprocessableEntity, "remote-authentication-failed", "Remote refused the credentials", authentication.Message),
+                ("output", authentication.Output)),
+            NoCurrentBranchException => Problem(StatusCodes.Status409Conflict, "no-current-branch", "Not on a branch", exception.Message),
+            UpstreamMissingException upstream => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "upstream-missing", "No upstream to push to", upstream.Message),
+                ("branch", upstream.Branch),
+                ("upstream", upstream.Upstream)),
+            PullNotFastForwardException notFastForward => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "pull-not-fast-forward", "Branches have diverged", notFastForward.Message),
+                ("output", notFastForward.Output)),
+            PushRejectedException rejected => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "push-rejected", "Push rejected", rejected.Message),
+                ("reason", Kebab(rejected.Reason)),
+                ("output", rejected.Output)),
             RepositoryLockedException => Problem(StatusCodes.Status409Conflict, "repository-locked", "Repository locked by another git process", exception.Message),
             DiscardBackupNotFoundException => Problem(StatusCodes.Status404NotFound, "discard-not-found", "Nothing to undo", exception.Message),
             DiscardUndoConflictException conflict => WithExtensions(
@@ -98,6 +114,15 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             Exception = exception,
         });
     }
+
+    private static string Kebab(PushRejection reason) => reason switch
+    {
+        PushRejection.FetchFirst => "fetch-first",
+        PushRejection.NonFastForward => "non-fast-forward",
+        PushRejection.StaleInfo => "stale-info",
+        PushRejection.RemoteRejected => "remote-rejected",
+        _ => "other",
+    };
 
     private static ProblemDetails Problem(int status, string type, string title, string detail) => new()
     {

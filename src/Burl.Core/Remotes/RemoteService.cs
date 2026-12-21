@@ -1,0 +1,315 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using Burl.Core.Branches;
+using Burl.Core.Git;
+using Burl.Core.Parsing;
+using Burl.Core.Repositories;
+using Burl.Core.Staging;
+using Burl.Core.Writing;
+
+namespace Burl.Core.Remotes;
+
+/// <summary>A configured remote. An HTTP(S) URL is shown without the user name or token it may contain.</summary>
+public sealed record RemoteInfo(string Name, string Url);
+
+/// <summary>How a pull combines the upstream's commits with the local branch.</summary>
+public enum PullMode
+{
+    /// <summary>As the user's <c>pull.rebase</c>, <c>pull.ff</c> or <c>branch.&lt;name&gt;.rebase</c> say; without them only fast-forward.</summary>
+    Default,
+
+    /// <summary>Merge the upstream into the local branch.</summary>
+    Merge,
+
+    /// <summary>Rebase the local commits onto the upstream.</summary>
+    Rebase,
+}
+
+/// <summary>A finished pull.</summary>
+/// <param name="StoppedIn">The merge or rebase that stopped with conflicts, or null when the pull completed.</param>
+public sealed record PullResult(OperationInProgress? StoppedIn);
+
+/// <summary>A finished push.</summary>
+/// <param name="Remote">The remote pushed to.</param>
+/// <param name="Branch">The local branch pushed.</param>
+/// <param name="UpToDate">The remote branch already had the local branch's commit.</param>
+public sealed record PushResult(string Remote, string Branch, bool UpToDate);
+
+/// <summary>Fetches from remotes, pulls into and pushes the current branch, with git's progress reported line by line.</summary>
+public static partial class RemoteService
+{
+    private static readonly IReadOnlySet<int> ConfigExitCodes = new HashSet<int> { 0, 1 };
+
+    /// <summary>The configured remotes in the order git lists them.</summary>
+    public static async Task<IReadOnlyList<RemoteInfo>> ListAsync(IGitRunner runner, string repositoryPath, CancellationToken cancellationToken)
+    {
+        var entries = await RepositoryConfig.ReadAsync(runner, repositoryPath, cancellationToken);
+        return Remotes(entries);
+    }
+
+    /// <summary>Fetches one remote, or all of them, as configured (refspecs, <c>fetch.prune</c>, tags).</summary>
+    /// <param name="writer">Runs the write.</param>
+    /// <param name="repository">The repository.</param>
+    /// <param name="remote">A configured remote, or null for all of them.</param>
+    /// <param name="progress">Receives git's progress lines.</param>
+    /// <param name="timeout">Time limit of the transfer.</param>
+    /// <param name="cancellationToken">Cancels the fetch.</param>
+    /// <exception cref="ArgumentException">The remote is not configured.</exception>
+    /// <exception cref="RemoteAuthenticationFailedException">The remote refused or needed credentials.</exception>
+    /// <exception cref="GitRefusedException">git failed and said why (for example an unreachable host).</exception>
+    public static Task FetchAsync(
+        RepositoryWriter writer,
+        RepositoryContext repository,
+        string? remote,
+        IProgress<string>? progress,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        return writer.RunAsync(repository, async (session, token) =>
+        {
+            string[] command = ["fetch", "--progress", "--no-recurse-submodules", "--all"];
+            if (remote is not null)
+            {
+                await EnsureRemoteAsync(session, remote, token);
+                command = ["fetch", "--progress", "--no-recurse-submodules", remote];
+            }
+
+            await NetworkAsync(session, command, new WriteInput(null, timeout, Progress: progress), token);
+        }, cancellationToken);
+    }
+
+    /// <summary>Pulls the upstream of the current branch into it.</summary>
+    /// <param name="writer">Runs the write.</param>
+    /// <param name="repository">A repository with a working tree.</param>
+    /// <param name="mode">How to combine the commits.</param>
+    /// <param name="progress">Receives git's progress lines.</param>
+    /// <param name="timeout">Time limit of the transfer and the merge or rebase, hooks included.</param>
+    /// <param name="cancellationToken">Cancels the pull.</param>
+    /// <exception cref="NoCurrentBranchException">HEAD is not on a branch with commits.</exception>
+    /// <exception cref="UpstreamMissingException">The branch has no upstream.</exception>
+    /// <exception cref="PullNotFastForwardException">Only fast-forwarding was allowed and the branches have diverged.</exception>
+    /// <exception cref="RemoteAuthenticationFailedException">The remote refused or needed credentials.</exception>
+    /// <exception cref="GitRefusedException">git refused, for example because local changes would be overwritten.</exception>
+    public static Task<PullResult> PullAsync(
+        RepositoryWriter writer,
+        RepositoryContext repository,
+        PullMode mode,
+        IProgress<string>? progress,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        StagingService.EnsureWorkingTree(repository);
+        return writer.RunAsync(repository, async (session, token) =>
+        {
+            var head = await ReadHeadAsync(session, token) ?? throw new NoCurrentBranchException();
+            if (head.UpstreamRemote is null)
+            {
+                throw new UpstreamMissingException(head.Branch, upstream: null);
+            }
+
+            string[] command = mode switch
+            {
+                PullMode.Merge => ["pull", "--progress", "--no-recurse-submodules", "--no-rebase"],
+                PullMode.Rebase => ["pull", "--progress", "--no-recurse-submodules", "--rebase"],
+                _ when await HasPullConfigAsync(session, head.Branch, token) => ["pull", "--progress", "--no-recurse-submodules"],
+                _ => ["pull", "--progress", "--no-recurse-submodules", "--ff-only"],
+            };
+
+            var result = await NetworkAsync(session, command, new WriteInput(null, timeout, ConfigExitCodes, progress), token);
+
+            if (result.ExitCode == 0)
+            {
+                return new PullResult(null);
+            }
+
+            if (StatusService.DetectOperation(repository.GitDirectory) is { } operation)
+            {
+                return new PullResult(operation);
+            }
+
+            var failure = new GitCommandFailedException(string.Join(' ', command), result.ExitCode, result.StandardError);
+            throw new GitRefusedException(OutputOf(result), failure);
+        }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Pushes the current branch: to its upstream when that has the same name, or to <paramref name="remote"/> under
+    /// the branch's own name, which then becomes the upstream.
+    /// </summary>
+    /// <param name="writer">Runs the write.</param>
+    /// <param name="repository">The repository.</param>
+    /// <param name="remote">A configured remote for a branch without a matching upstream; null to push to the upstream.</param>
+    /// <param name="forceWithLease">Replace the remote branch, but only if it is still where this repository last fetched it and that commit is part of the local branch.</param>
+    /// <param name="progress">Receives git's progress lines.</param>
+    /// <param name="timeout">Time limit of the transfer, the <c>pre-push</c> hook included.</param>
+    /// <param name="cancellationToken">Cancels the push.</param>
+    /// <exception cref="ArgumentException">The remote is not configured.</exception>
+    /// <exception cref="NoCurrentBranchException">HEAD is not on a branch with commits.</exception>
+    /// <exception cref="UpstreamMissingException">No remote was given and the branch has no upstream of the same name.</exception>
+    /// <exception cref="PushRejectedException">The remote refused the branch.</exception>
+    /// <exception cref="RemoteAuthenticationFailedException">The remote refused or needed credentials.</exception>
+    /// <exception cref="GitRefusedException">git failed and said why.</exception>
+    public static Task<PushResult> PushAsync(
+        RepositoryWriter writer,
+        RepositoryContext repository,
+        string? remote,
+        bool forceWithLease,
+        IProgress<string>? progress,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        return writer.RunAsync(repository, async (session, token) =>
+        {
+            var head = await ReadHeadAsync(session, token) ?? throw new NoCurrentBranchException();
+            BranchName.Validate(head.Branch);
+            var source = "refs/heads/" + head.Branch;
+            var refspec = source + ":" + source;
+            List<string> command = ["push", "--progress", "--porcelain", "--no-recurse-submodules"];
+            if (remote is null)
+            {
+                if (head.UpstreamRemote is null || head.UpstreamRemote == "." || head.UpstreamRef != source)
+                {
+                    throw new UpstreamMissingException(head.Branch, head.UpstreamDisplay);
+                }
+
+                remote = head.UpstreamRemote;
+            }
+            else
+            {
+                await EnsureRemoteAsync(session, remote, token);
+                if (!(head.UpstreamRemote == remote && head.UpstreamRef == source))
+                {
+                    if (forceWithLease)
+                    {
+                        throw new ArgumentException("A push that sets the upstream cannot replace the remote branch.", nameof(forceWithLease));
+                    }
+
+                    command.Add("--set-upstream");
+                }
+            }
+
+            if (forceWithLease)
+            {
+                command.AddRange(["--force-with-lease", "--force-if-includes"]);
+            }
+
+            command.AddRange([remote, refspec]);
+
+            var result = await NetworkAsync(session, command, new WriteInput(null, timeout, ConfigExitCodes, progress), token);
+            var statuses = PushStatus.Parse(result.StandardOutput.Span);
+            if (statuses.FirstOrDefault(status => status.Flag == '!') is { } rejected)
+            {
+                throw new PushRejectedException(rejected.Rejection, OutputOf(result));
+            }
+
+            if (result.ExitCode != 0)
+            {
+                var failure = new GitCommandFailedException(string.Join(' ', command), result.ExitCode, result.StandardError);
+                throw RemoteAuthenticationFailedException.IsAuthenticationFailure(result.StandardError)
+                    ? new RemoteAuthenticationFailedException(result.StandardError.Trim(), failure)
+                    : new GitRefusedException(OutputOf(result), failure);
+            }
+
+            return new PushResult(remote, head.Branch, statuses.Count > 0 && statuses.All(status => status.Flag == '='));
+        }, cancellationToken);
+    }
+
+    internal static IReadOnlyList<RemoteInfo> Remotes(IReadOnlyList<ConfigEntry> entries)
+    {
+        var remotes = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var entry in entries)
+        {
+            if (entry.Key.StartsWith("remote.", StringComparison.Ordinal)
+                && entry.Key.EndsWith(".url", StringComparison.Ordinal)
+                && entry.Key.Length > "remote..url".Length
+                && entry.Value is { Length: > 0 } url)
+            {
+                remotes[entry.Key["remote.".Length..^".url".Length]] = WithoutCredentials(url);
+            }
+        }
+
+        return [.. remotes.Select(remote => new RemoteInfo(remote.Key, remote.Value))];
+    }
+
+    private static string WithoutCredentials(string url) => UserInfo().Replace(url, "$1");
+
+    private static async Task EnsureRemoteAsync(WriteSession session, string remote, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(remote);
+        var result = await session.ReadAsync(["config", "--list", "--show-scope", "--show-origin", "-z"], cancellationToken);
+        if (!Remotes(ConfigListParser.Parse(result.StandardOutput.Span)).Any(candidate => candidate.Name == remote))
+        {
+            throw new ArgumentException($"There is no remote '{remote}'.", nameof(remote));
+        }
+    }
+
+    private static async Task<bool> HasPullConfigAsync(WriteSession session, string branch, CancellationToken cancellationToken)
+    {
+        foreach (var key in (string[])["pull.rebase", "pull.ff", $"branch.{branch}.rebase"])
+        {
+            var result = await session.ReadAsync(["config", "--get", key], ConfigExitCodes, cancellationToken);
+            if (result.ExitCode == 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static async Task<HeadBranch?> ReadHeadAsync(WriteSession session, CancellationToken cancellationToken)
+    {
+        var result = await session.ReadAsync(
+            ["for-each-ref", "--format=%(HEAD)%00%(refname)%00%(upstream:remotename)%00%(upstream:remoteref)%00%(upstream:short)", "refs/heads/"],
+            cancellationToken);
+        foreach (var line in Encoding.UTF8.GetString(result.StandardOutput.Span).Split('\n'))
+        {
+            var fields = line.Split('\0');
+            if (fields.Length == 5 && fields[0] == "*" && fields[1].StartsWith("refs/heads/", StringComparison.Ordinal))
+            {
+                return new HeadBranch(
+                    fields[1]["refs/heads/".Length..],
+                    fields[2].Length > 0 ? fields[2] : null,
+                    fields[3].Length > 0 ? fields[3] : null,
+                    fields[4].Length > 0 ? fields[4] : null);
+            }
+        }
+
+        return null;
+    }
+
+    private static async Task<GitResult> NetworkAsync(WriteSession session, IReadOnlyList<string> command, WriteInput input, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await session.RunAsync(command, input, cancellationToken);
+        }
+        catch (GitCommandFailedException failed) when (RemoteAuthenticationFailedException.IsAuthenticationFailure(failed.StandardError))
+        {
+            throw new RemoteAuthenticationFailedException(failed.StandardError.Trim(), failed);
+        }
+        catch (GitCommandFailedException failed) when (PullNotFastForwardException.IsNotFastForward(failed.StandardError))
+        {
+            throw new PullNotFastForwardException(failed.StandardError.Trim(), failed);
+        }
+        catch (GitCommandFailedException failed)
+        {
+            throw new GitRefusedException(failed.StandardError.Trim(), failed);
+        }
+    }
+
+    private static string OutputOf(GitResult result)
+    {
+        var error = result.StandardError.Trim();
+        var output = Encoding.UTF8.GetString(result.StandardOutput.Span).Trim();
+        return string.Join('\n', new[] { output, error }.Where(part => part.Length > 0));
+    }
+
+    [GeneratedRegex("^(https?://)[^/@]*@", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex UserInfo();
+
+    private sealed record HeadBranch(string Branch, string? UpstreamRemote, string? UpstreamRef, string? UpstreamDisplay);
+}

@@ -5,6 +5,8 @@ import { useRepositoryEvents } from '../app/useRepositoryEvents';
 import { listRepositories, type RepositoryInfo } from '../api/repositories';
 import { GoToRevision } from '../history/GoToRevision';
 import { QuickOpen } from '../quickOpen/QuickOpen';
+import { RemoteButtons, RemotePanel } from '../remotes/RemoteControls';
+import { useRemoteOperations } from '../remotes/useRemoteOperations';
 import { NavRail } from './NavRail';
 import { StatusStrip } from './StatusStrip';
 import { TrustNotice } from './TrustNotice';
@@ -37,9 +39,15 @@ export function Workspace() {
 function OpenWorkspace({ repository }: { repository: RepositoryInfo }) {
   const repoId = repository.id;
   const watchFailure = useRepositoryEvents(repoId);
+  const remote = useRemoteOperations(repoId);
+  const hasWorkingTree = repository.workingTree !== null;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <StatusStrip repoId={repoId} />
+      <StatusStrip
+        repoId={repoId}
+        actions={<RemoteButtons repoId={repoId} remote={remote} hasWorkingTree={hasWorkingTree} />}
+      />
+      <RemotePanel repoId={repoId} remote={remote} hasWorkingTree={hasWorkingTree} />
       <TrustNotice key={repoId} repoId={repoId} trust={repository.trust} />
       {watchFailure !== null && <WatchNotice failure={watchFailure} />}
       <div className="flex min-h-0 flex-1">

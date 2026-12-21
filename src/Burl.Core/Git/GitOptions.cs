@@ -18,6 +18,10 @@ public sealed class GitOptions
     [Range(typeof(TimeSpan), "00:00:01", "1.00:00:00")]
     public TimeSpan HookTimeout { get; set; } = TimeSpan.FromMinutes(10);
 
+    /// <summary>Time limit of a fetch, pull or push, which depends on the network and the size of the transfer.</summary>
+    [Range(typeof(TimeSpan), "00:00:01", "1.00:00:00")]
+    public TimeSpan NetworkTimeout { get; set; } = TimeSpan.FromMinutes(30);
+
     /// <summary>Memory for blob contents shared by all open repositories (LRU, keyed by object id).</summary>
     [Range(0, long.MaxValue)]
     public long ObjectCacheBytes { get; set; } = 64L * 1024 * 1024;

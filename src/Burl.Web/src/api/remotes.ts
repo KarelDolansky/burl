@@ -1,0 +1,103 @@
+import { api } from './client';
+import { ensureOk, unwrap } from './problem';
+import type { components } from './schema';
+
+export type RemoteInfo = components['schemas']['RemoteInfo'];
+export type RemoteProgress = components['schemas']['RemoteProgress'];
+export type PullMode = NonNullable<components['schemas']['PullMode']>;
+export type PullResponse = components['schemas']['PullResponse'];
+export type PushResult = components['schemas']['PushResult'];
+
+export async function listRemotes(repoId: string): Promise<RemoteInfo[]> {
+  return unwrap(
+    'GET /api/repos/{repoId}/remotes',
+    await api.GET('/api/repos/{repoId}/remotes', { params: { path: { repoId } } }),
+  );
+}
+
+/** Fetches one remote, or all of them when `remote` is null. */
+export async function fetchRemote(
+  repoId: string,
+  remote: string | null,
+  operationId: string,
+  signal: AbortSignal,
+): Promise<void> {
+  ensureOk(
+    'POST /api/repos/{repoId}/fetch',
+    await api.POST('/api/repos/{repoId}/fetch', {
+      params: { path: { repoId } },
+      body: { remote, operationId },
+      signal,
+    }),
+  );
+}
+
+/** Pulls the upstream into the current branch. */
+export async function pull(
+  repoId: string,
+  mode: PullMode,
+  operationId: string,
+  signal: AbortSignal,
+): Promise<PullResponse> {
+  return unwrap(
+    'POST /api/repos/{repoId}/pull',
+    await api.POST('/api/repos/{repoId}/pull', {
+      params: { path: { repoId } },
+      body: { mode, operationId },
+      signal,
+    }),
+  );
+}
+
+/** Pushes the current branch to its upstream, or to `remote` (which becomes the upstream). */
+export async function push(
+  repoId: string,
+  remote: string | null,
+  forceWithLease: boolean,
+  operationId: string,
+  signal: AbortSignal,
+): Promise<PushResult> {
+  return unwrap(
+    'POST /api/repos/{repoId}/push',
+    await api.POST('/api/repos/{repoId}/push', {
+      params: { path: { repoId } },
+      body: { remote, forceWithLease, operationId },
+      signal,
+    }),
+  );
+}
+
+/**
+ * Subscribes to the progress of an operation the caller is about to start. Resolves once the host has the
+ * subscription (or after `readyTimeoutMs`, so a lost stream never blocks the operation); `close` ends it.
+ */
+export function subscribeProgress(
+  repoId: string,
+  operationId: string,
+  onProgress: (progress: RemoteProgress) => void,
+  readyTimeoutMs = 2000,
+): { ready: Promise<void>; close: () => void } {
+  const source = new EventSource(
+    `/api/repos/${encodeURIComponent(repoId)}/operations/${encodeURIComponent(operationId)}/progress`,
+  );
+  source.addEventListener('progress', (event) => {
+    onProgress(JSON.parse((event as MessageEvent<string>).data) as RemoteProgress);
+  });
+  const ready = new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, readyTimeoutMs);
+    source.addEventListener('ready', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+    source.addEventListener('error', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+  return {
+    ready,
+    close: () => {
+      source.close();
+    },
+  };
+}

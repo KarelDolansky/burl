@@ -2203,6 +2203,195 @@
         }
       }
     },
+    "/api/repos/{repoId}/remotes": {
+      "get": {
+        "tags": [
+          "Remotes"
+        ],
+        "description": "The configured remotes; HTTP(S) URLs without user names or tokens.",
+        "operationId": "ListRemotes",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RemoteInfo"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/operations/{operationId}/progress": {
+      "get": {
+        "tags": [
+          "Remotes"
+        ],
+        "summary": "Server-sent events: ready, then progress (git's latest progress line and percentage) until the operation with this id ends.",
+        "operationId": "GetOperationProgress",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "operationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/SseItemOfRemoteProgress"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/fetch": {
+      "post": {
+        "tags": [
+          "Remotes"
+        ],
+        "description": "Fetches one remote or all, as configured. 422 remote-authentication-failed when credentials are missing or refused; 422 git-refused with git's output for other failures.",
+        "operationId": "Fetch",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FetchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/pull": {
+      "post": {
+        "tags": [
+          "Remotes"
+        ],
+        "description": "Pulls the upstream into the current branch. 409 no-current-branch, upstream-missing, or pull-not-fast-forward (choose merge or rebase); conflicts return stoppedIn.",
+        "operationId": "Pull",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PullRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PullResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/push": {
+      "post": {
+        "tags": [
+          "Remotes"
+        ],
+        "description": "Pushes the current branch to its upstream of the same name, or to the given remote and tracks it. 409 upstream-missing or push-rejected with the reason.",
+        "operationId": "Push",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/repos/{repoId}/favourites": {
       "get": {
         "tags": [
@@ -3407,6 +3596,29 @@
         },
         "description": "The favourite refs of a repository."
       },
+      "FetchRequest": {
+        "required": [
+          "remote",
+          "operationId"
+        ],
+        "type": "object",
+        "properties": {
+          "remote": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "A configured remote; omit to fetch all of them."
+          },
+          "operationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Id the client subscribed to for progress (letters, digits and '-', at most 64)."
+          }
+        }
+      },
       "FileChange": {
         "enum": [
           "Unmodified",
@@ -4404,6 +4616,114 @@
         },
         "description": "The tabs of the last session, with whether their folders still exist."
       },
+      "PullMode": {
+        "enum": [
+          "Default",
+          "Merge",
+          "Rebase",
+          null
+        ]
+      },
+      "PullRequest": {
+        "required": [
+          "mode",
+          "operationId"
+        ],
+        "type": "object",
+        "properties": {
+          "mode": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "Default follows pull.rebase/pull.ff and otherwise only fast-forwards.",
+                "$ref": "#/components/schemas/PullMode"
+              }
+            ]
+          },
+          "operationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Id the client subscribed to for progress."
+          }
+        }
+      },
+      "PullResponse": {
+        "required": [
+          "stoppedIn"
+        ],
+        "type": "object",
+        "properties": {
+          "stoppedIn": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The merge or rebase that stopped with conflicts; null when the pull completed.",
+                "$ref": "#/components/schemas/OperationInProgress"
+              }
+            ]
+          }
+        }
+      },
+      "PushRequest": {
+        "required": [
+          "remote",
+          "forceWithLease",
+          "operationId"
+        ],
+        "type": "object",
+        "properties": {
+          "remote": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Remote for a branch without an upstream of the same name; it becomes the upstream. Omit to push to the upstream."
+          },
+          "forceWithLease": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Replace the remote branch if it is still where this repository last fetched it and that commit is part of the branch."
+          },
+          "operationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Id the client subscribed to for progress."
+          }
+        }
+      },
+      "PushResult": {
+        "required": [
+          "remote",
+          "branch",
+          "upToDate"
+        ],
+        "type": "object",
+        "properties": {
+          "remote": {
+            "type": "string",
+            "description": "The remote pushed to."
+          },
+          "branch": {
+            "type": "string",
+            "description": "The local branch pushed."
+          },
+          "upToDate": {
+            "type": "boolean",
+            "description": "The remote branch already had the local branch's commit."
+          }
+        },
+        "description": "A finished push."
+      },
       "RecentRepository": {
         "required": [
           "path",
@@ -4457,6 +4777,44 @@
           }
         },
         "description": "The commit a ref points at."
+      },
+      "RemoteInfo": {
+        "required": [
+          "name",
+          "url"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "description": "A configured remote. An HTTP(S) URL is shown without the user name or token it may contain."
+      },
+      "RemoteProgress": {
+        "required": [
+          "text",
+          "percent"
+        ],
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The line as git wrote it."
+          },
+          "percent": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The percentage of the current phase, when the line has one.",
+            "format": "int32"
+          }
+        },
+        "description": "One progress line of a fetch, pull or push, for example `Receiving objects:  45% (450/1000), 1.20 MiB | 2.00 MiB/s`."
       },
       "RenameBranchRequest": {
         "required": [
@@ -4721,6 +5079,33 @@
           }
         },
         "description": "A tab of the last session that could not be opened again."
+      },
+      "SseItemOfRemoteProgress": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RemoteProgress"
+          },
+          "eventType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "eventId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reconnectionInterval": {
+            "pattern": "^-?(\\d+\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
       },
       "SseItemOfWatchFailureInfo": {
         "type": "object",
@@ -5559,6 +5944,9 @@
     },
     {
       "name": "Branches"
+    },
+    {
+      "name": "Remotes"
     },
     {
       "name": "Compare"

@@ -26,6 +26,7 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
             StandardInput = input.StandardInput,
             Timeout = input.Timeout,
             SuccessExitCodes = input.SuccessExitCodes ?? GitRequest.DefaultSuccessExitCodes,
+            StandardErrorProgress = input.Progress,
         };
         try
         {
@@ -50,7 +51,8 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
 /// <param name="StandardInput">Data written to git's standard input.</param>
 /// <param name="Timeout">Time limit instead of <see cref="GitOptions.DefaultTimeout"/>.</param>
 /// <param name="SuccessExitCodes">Exit codes the caller handles itself instead of <see cref="GitRequest.DefaultSuccessExitCodes"/>.</param>
-public sealed record WriteInput(Stream? StandardInput, TimeSpan? Timeout, IReadOnlySet<int>? SuccessExitCodes = null)
+/// <param name="Progress">Receives git's standard error line by line while it runs (<see cref="GitRequest.StandardErrorProgress"/>).</param>
+public sealed record WriteInput(Stream? StandardInput, TimeSpan? Timeout, IReadOnlySet<int>? SuccessExitCodes = null, IProgress<string>? Progress = null)
 {
     public static WriteInput None { get; } = new(null, null);
 }

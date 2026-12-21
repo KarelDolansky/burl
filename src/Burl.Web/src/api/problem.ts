@@ -16,10 +16,14 @@ export interface Problem {
   /** `writes-not-allowed`: the programs the repository defines. */
   commandSettings?: CommandSetting[];
   writeCommandSettings?: CommandSetting[];
-  /** `commit-refused`, `git-refused`, `branch-not-merged`: git's or a hook's explanation. */
+  /** `commit-refused`, `git-refused`, `branch-not-merged`, remote failures: git's or a hook's explanation. */
   output?: string;
-  /** `branch-not-merged`: the branch that was not deleted. */
+  /** `branch-not-merged`: the branch that was not deleted; `upstream-missing`: the branch to push. */
   branch?: string;
+  /** `upstream-missing`: the upstream with another name (`remote/branch`), or null when there is none. */
+  upstream?: string | null;
+  /** `push-rejected`: `fetch-first`, `non-fast-forward`, `stale-info`, `remote-rejected` or `other`. */
+  reason?: string;
   /** `discard-undo-conflict`: the files that changed since the discard. */
   paths?: string[];
   /** `discard-too-large`: the size of the files and the limit of one copy. */

@@ -1,0 +1,200 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { RepositorySummary } from '../api/repositories';
+import { FakeEventSource } from '../test/fakeEventSource';
+import { json, mockApi, problem, type Handler } from '../test/mockApi';
+import { RemoteButtons, RemotePanel } from './RemoteControls';
+import { useRemoteOperations } from './useRemoteOperations';
+
+const repoId = '00000000000000aa';
+
+function summary(
+  head: string | null,
+  upstream: string | null,
+  ahead: number,
+  behind: number,
+): RepositorySummary {
+  return {
+    branch: {
+      commit: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1',
+      head,
+      upstream,
+      ahead: upstream === null ? null : ahead,
+      behind: upstream === null ? null : behind,
+      isUpstreamGone: false,
+    },
+    operation: null,
+    changes: { staged: 0, unstaged: 0, untracked: 0, conflicted: 0 },
+  };
+}
+
+function Harness() {
+  const remote = useRemoteOperations(repoId);
+  return (
+    <>
+      <RemoteButtons repoId={repoId} remote={remote} hasWorkingTree />
+      <RemotePanel repoId={repoId} remote={remote} hasWorkingTree />
+    </>
+  );
+}
+
+function renderControls() {
+  return render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <Harness />
+    </QueryClientProvider>,
+  );
+}
+
+/** Records the JSON body of every call to a handler and answers with the next response. */
+function sequence(bodies: unknown[], responses: (() => Response)[]): Handler {
+  let call = 0;
+  return async (request) => {
+    bodies.push(await request.clone().json());
+    const respond = responses.at(Math.min(call, responses.length - 1));
+    call += 1;
+    if (respond === undefined) {
+      throw new Error('No response configured');
+    }
+    return respond();
+  };
+}
+
+async function progressStream(): Promise<FakeEventSource> {
+  let found: FakeEventSource | undefined;
+  await waitFor(() => {
+    found = FakeEventSource.open.findLast((source) => source.url.includes('/operations/'));
+    expect(found).toBeDefined();
+  });
+  return found as FakeEventSource;
+}
+
+describe('RemoteControls', () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    FakeEventSource.open.length = 0;
+  });
+
+  it('shows the progress of a push and forces it with lease after a rejection when chosen', async () => {
+    const bodies: unknown[] = [];
+    mockApi({
+      [`GET /api/repos/${repoId}/summary`]: () => json(summary('main', 'origin/main', 1, 0)),
+      [`POST /api/repos/${repoId}/push`]: sequence(bodies, [
+        () =>
+          problem(409, 'push-rejected', 'Rejected', {
+            reason: 'fetch-first',
+            output: '[rejected] (fetch first)',
+          }),
+        () => json({ remote: 'origin', branch: 'main', upToDate: false }),
+      ]),
+    });
+    renderControls();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Push ↑1' }));
+    const stream = await progressStream();
+    stream.emit('ready');
+    stream.emit('progress', JSON.stringify({ text: 'Writing objects:  45% (9/20)', percent: 45 }));
+
+    const dialog = await screen.findByRole('alertdialog', { name: 'Push rejected' });
+    expect(dialog.textContent).toContain('[rejected] (fetch first)');
+    fireEvent.click(screen.getByRole('button', { name: 'Force push' }));
+    (await progressStream()).emit('ready');
+
+    await waitFor(() => {
+      expect(bodies).toHaveLength(2);
+    });
+    expect(bodies[0]).toMatchObject({ remote: null, forceWithLease: false });
+    expect(bodies[1]).toMatchObject({ remote: null, forceWithLease: true });
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+  });
+
+  it('shows git progress while an operation runs and cancels it', async () => {
+    let aborted = false;
+    mockApi({
+      [`GET /api/repos/${repoId}/summary`]: () => json(summary('main', 'origin/main', 0, 0)),
+      [`POST /api/repos/${repoId}/fetch`]: (request) =>
+        new Promise<Response>((_, reject) => {
+          request.signal.addEventListener('abort', () => {
+            aborted = true;
+            reject(new DOMException('Aborted', 'AbortError'));
+          });
+        }),
+    });
+    renderControls();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Fetch' }));
+    const stream = await progressStream();
+    stream.emit('ready');
+    stream.emit('progress', JSON.stringify({ text: 'Receiving objects:  45% (9/20)', percent: 45 }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('Fetching… 45% Receiving objects');
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    await screen.findByRole('button', { name: 'Fetch' });
+    expect(aborted).toBe(true);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('asks whether to merge or rebase when the pull cannot fast-forward', async () => {
+    const bodies: unknown[] = [];
+    mockApi({
+      [`GET /api/repos/${repoId}/summary`]: () => json(summary('main', 'origin/main', 1, 2)),
+      [`POST /api/repos/${repoId}/pull`]: sequence(bodies, [
+        () => problem(409, 'pull-not-fast-forward', 'Diverged', { output: 'Not possible to fast-forward' }),
+        () => json({ stoppedIn: 'Merge' }),
+      ]),
+    });
+    renderControls();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Pull ↓2' }));
+    (await progressStream()).emit('ready');
+    await screen.findByRole('alertdialog', { name: 'Branches have diverged' });
+    fireEvent.click(screen.getByRole('button', { name: 'Rebase' }));
+    (await progressStream()).emit('ready');
+
+    await screen.findByText(/stopped with conflicts in the merge/);
+    expect(bodies).toEqual([
+      expect.objectContaining({ mode: 'Default' }),
+      expect.objectContaining({ mode: 'Rebase' }),
+    ]);
+  });
+
+  it('asks which remote a branch without an upstream goes to', async () => {
+    const bodies: unknown[] = [];
+    mockApi({
+      [`GET /api/repos/${repoId}/summary`]: () => json(summary('topic', null, 0, 0)),
+      [`GET /api/repos/${repoId}/remotes`]: () =>
+        json([
+          { name: 'backup', url: '/srv/backup.git' },
+          { name: 'origin', url: 'https://example.com/repo.git' },
+        ]),
+      [`POST /api/repos/${repoId}/push`]: sequence(bodies, [
+        () => problem(409, 'upstream-missing', 'No upstream', { branch: 'topic', upstream: null }),
+        () => json({ remote: 'origin', branch: 'topic', upToDate: false }),
+      ]),
+    });
+    renderControls();
+
+    const pushButton = await screen.findByRole<HTMLButtonElement>('button', { name: 'Push' });
+    await waitFor(() => {
+      expect(pushButton.disabled).toBe(false);
+    });
+    fireEvent.click(pushButton);
+    (await progressStream()).emit('ready');
+    await screen.findByRole('alertdialog', { name: 'Push topic' });
+    expect((await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Remote' })).value).toBe('origin');
+    fireEvent.click(screen.getByRole('button', { name: 'Push and track' }));
+    (await progressStream()).emit('ready');
+
+    await waitFor(() => {
+      expect(bodies).toHaveLength(2);
+    });
+    expect(bodies[1]).toMatchObject({ remote: 'origin', forceWithLease: false });
+  });
+});

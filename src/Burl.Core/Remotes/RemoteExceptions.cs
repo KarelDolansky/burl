@@ -1,0 +1,94 @@
+using Burl.Core.Git;
+
+namespace Burl.Core.Remotes;
+
+/// <summary>The remote asked for credentials that git could not get without a prompt, or refused them.</summary>
+public sealed class RemoteAuthenticationFailedException(string output, GitCommandFailedException inner)
+    : Exception("The remote did not accept the credentials. Set up a credential helper or an SSH agent for it; Burl never asks for passwords.", inner)
+{
+    /// <summary>git's explanation (its standard error).</summary>
+    public string Output => output;
+
+    /// <summary>git's or ssh's messages for missing or refused credentials (stable in the C locale).</summary>
+    internal static bool IsAuthenticationFailure(string standardError) =>
+        Markers.Any(marker => standardError.Contains(marker, StringComparison.Ordinal));
+
+    private static readonly string[] Markers =
+    [
+        "terminal prompts disabled",
+        "could not read Username",
+        "could not read Password",
+        "Authentication failed",
+        "Permission denied (publickey",
+        "Host key verification failed",
+    ];
+}
+
+/// <summary>HEAD is detached or its branch has no commits yet, so there is no branch to pull into or push.</summary>
+public sealed class NoCurrentBranchException()
+    : Exception("Check out a branch with commits first.");
+
+/// <summary>
+/// The current branch has no upstream to pull from or push to, or its upstream has another name (pushing there could
+/// replace an unrelated branch, as git's <c>push.default=simple</c> refuses too).
+/// </summary>
+public sealed class UpstreamMissingException(string branch, string? upstream)
+    : Exception(upstream is null
+        ? $"The branch '{branch}' has no upstream. Choose the remote to push it to."
+        : $"The branch '{branch}' tracks '{upstream}', which has another name. Choose the remote to push it to under its own name.")
+{
+    public string Branch => branch;
+
+    /// <summary>The upstream with another name (<c>remote/branch</c>), or null when there is none.</summary>
+    public string? Upstream => upstream;
+}
+
+/// <summary>The local branch and its upstream have both moved on: a pull that only fast-forwards cannot combine them.</summary>
+public sealed class PullNotFastForwardException(string output, GitCommandFailedException inner)
+    : Exception("Your branch and its upstream have both new commits. Merge or rebase to combine them.", inner)
+{
+    public string Output => output;
+
+    /// <summary>git's messages when a pull cannot fast-forward (stable in the C locale).</summary>
+    internal static bool IsNotFastForward(string standardError) =>
+        standardError.Contains("Not possible to fast-forward", StringComparison.Ordinal)
+        || standardError.Contains("divergent branches", StringComparison.Ordinal);
+}
+
+/// <summary>Why the remote refused a pushed branch.</summary>
+public enum PushRejection
+{
+    /// <summary>The remote branch has commits this repository has not fetched.</summary>
+    FetchFirst,
+
+    /// <summary>The remote branch has commits the local branch does not contain.</summary>
+    NonFastForward,
+
+    /// <summary>
+    /// A push with lease found the remote branch somewhere else than this repository last saw it, or at a commit
+    /// fetched but never part of the local branch.
+    /// </summary>
+    StaleInfo,
+
+    /// <summary>The remote itself refused (for example a protected branch or a hook).</summary>
+    RemoteRejected,
+
+    /// <summary>Another reason git reported.</summary>
+    Other,
+}
+
+/// <summary>The remote refused the push.</summary>
+public sealed class PushRejectedException(PushRejection reason, string output)
+    : Exception(reason switch
+    {
+        PushRejection.FetchFirst or PushRejection.NonFastForward =>
+            "The remote branch has commits that your branch does not have. Pull first, or force the push if you mean to replace them.",
+        PushRejection.StaleInfo => "The remote branch has moved since the last fetch. Fetch and check it before forcing the push again.",
+        _ => "The remote refused the push.",
+    })
+{
+    public PushRejection Reason => reason;
+
+    /// <summary>git's report of the refused branch and its standard error.</summary>
+    public string Output => output;
+}

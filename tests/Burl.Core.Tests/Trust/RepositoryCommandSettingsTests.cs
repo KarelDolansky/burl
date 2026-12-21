@@ -81,12 +81,29 @@ public sealed class RepositoryCommandSettingsTests
     [InlineData("hook.lint.command", "lint")]
     [InlineData("merge.Union.driver", "tool %O %A %B")]
     [InlineData("core.hookspath", "tools/hooks")]
+    [InlineData("remote.origin.uploadpack", "tools/upload")]
+    [InlineData("remote.origin.receivepack", "tools/receive")]
+    [InlineData("core.askpass", "tools/ask")]
+    [InlineData("core.gitproxy", "tools/proxy")]
+    [InlineData("protocol.allow", "always")]
+    [InlineData("protocol.ext.allow", "user")]
     public void DetectForWrites_FindsRepositoryLocalProgramsOfWrites(string key, string value)
     {
         using var common = new TemporaryDirectory();
 
         RepositoryCommandSettings.DetectForWrites([Local(key, value)], common.Path)
             .ShouldHaveSingleItem().ShouldBe(new CommandSetting(key, value, "file:.git/config"));
+    }
+
+    [Theory]
+    [InlineData("protocol.ext.allow", "never")]
+    [InlineData("protocol.file.allow", "always")]
+    [InlineData("remote.origin.url", "../upstream.git")]
+    public void DetectForWrites_IgnoresSettingsThatRunNoProgram(string key, string value)
+    {
+        using var common = new TemporaryDirectory();
+
+        RepositoryCommandSettings.DetectForWrites([Local(key, value)], common.Path).ShouldBeEmpty();
     }
 
     [Fact]

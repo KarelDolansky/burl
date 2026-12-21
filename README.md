@@ -14,7 +14,9 @@ working changes, diffs, history with a graph, branches, blame and file history.
 - **Changes view:** staged, unstaged, untracked and conflicted files as a flat list or a directory tree, refreshed
   live when anything changes the repository. Stage and unstage files (`Space`), whole groups, single changes or
   selected lines (`Alt+S` in the diff), discard changes (`Delete`) with undo, commit or amend (`Ctrl+Enter`) with
-  the repository's hooks.
+  the repository's hooks. Fetch, pull and push from the status strip with git's progress, your credential helpers
+  and SSH agent; pull merges or rebases only when your config or your choice says so, and a forced push only
+  replaces what the last fetch saw.
 - **Diff viewer:** side by side with connecting ribbons or unified, change navigation (`F7`), whitespace and highlight
   modes, collapsed unchanged lines, word wrap, syntax highlighting, encoding picker, comparison with any revision.
 - **Editing in the diff:** edit the working-tree side, revert a change with its arrow, save with `Ctrl+S`, merge

@@ -36,8 +36,8 @@ function changesLabel(summary: RepositorySummary): string {
   return total === 0 ? 'clean' : `${String(total)} ${total === 1 ? 'change' : 'changes'}`;
 }
 
-/** Branch, upstream with ahead/behind, operation in progress and the number of changes. */
-export function StatusStrip({ repoId }: { repoId: string }) {
+/** Branch, upstream with ahead/behind, operation in progress and the number of changes; `actions` on the right. */
+export function StatusStrip({ repoId, actions }: { repoId: string; actions?: React.ReactNode }) {
   const summary = useQuery({ queryKey: queryKeys.summary(repoId), queryFn: () => fetchSummary(repoId) });
 
   return (
@@ -64,6 +64,7 @@ export function StatusStrip({ repoId }: { repoId: string }) {
           <span className="text-muted">· {changesLabel(summary.data)}</span>
         </>
       )}
+      {actions}
     </div>
   );
 }
