@@ -81,13 +81,14 @@ test('word wrap breaks a long line into several view lines', async ({ openBurl, 
 test('syntax highlighting colours tokens only when it is on', async ({ openBurl, fixtureRepository }) => {
   const page = await openBurl([fixtureRepository]);
   await selectChange(page, /app\.ts/);
-  const tokenClasses = async () => {
-    const spans = await page.getByTestId('diff-new').locator('.view-line span[class*="mtk"]').all();
-    const classes = await Promise.all(spans.map((span) => span.getAttribute('class')));
-    return new Set(
-      classes.flatMap((names) => (names ?? '').split(' ')).filter((name) => /^mtk\d+$/.test(name)),
-    ).size;
-  };
+  const tokenClasses = () =>
+    page
+      .getByTestId('diff-new')
+      .locator('.view-line span[class*="mtk"]')
+      .evaluateAll(
+        (spans) =>
+          new Set(spans.flatMap((span) => [...span.classList].filter((name) => /^mtk\d+$/.test(name)))).size,
+      );
 
   await expect.poll(tokenClasses).toBeGreaterThan(1);
   const syntax = page.getByRole('button', { name: 'Syntax' });

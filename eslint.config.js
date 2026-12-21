@@ -26,10 +26,17 @@ export default tseslint.config(
     },
   },
   {
-    // Build config and E2E tests run in Node; they have their own tsconfig, which the project service does not discover.
-    files: ['src/Burl.Web/vite.config.ts', 'src/Burl.Web/playwright.config.ts', 'src/Burl.Web/e2e/**/*.ts'],
+    // Build config runs in Node; it has its own tsconfig, which the project service does not discover.
+    files: ['src/Burl.Web/vite.config.ts', 'src/Burl.Web/playwright.config.ts'],
     languageOptions: {
       parserOptions: { projectService: false, project: './src/Burl.Web/tsconfig.node.json' },
+    },
+  },
+  {
+    // E2E tests run in Node and pass callbacks to the browser (evaluate), so their tsconfig adds the DOM library.
+    files: ['src/Burl.Web/e2e/**/*.ts'],
+    languageOptions: {
+      parserOptions: { projectService: false, project: './src/Burl.Web/tsconfig.e2e.json' },
     },
   },
   {
