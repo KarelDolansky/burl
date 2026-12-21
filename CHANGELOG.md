@@ -2,6 +2,17 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [0.4.0] - 2026-12-21
+
+### Features
+
+- **core:** List trees per directory and stream incremental blame
+- **api:** Add file and line history endpoints
+- **web:** Add files view with tree, preview and file history
+- **web:** Annotate files with age colours and previous-revision steps
+- Show the history of selected lines with the diff of the range
+- **cli:** Add burl blame and burl log -L
+
 ## [0.3.0] - 2026-12-17
 
 ### Features
