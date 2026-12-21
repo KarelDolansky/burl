@@ -2,6 +2,24 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [0.6.0] - 2026-12-21
+
+### Features
+
+- **web:** Add Ctrl+P quick-open with fuzzy search in a web worker
+- **web:** Add a command palette and go to a branch, tag or commit
+- Add list keys, copy and context menus with open containing folder
+- Add the settings page with code font, diff, editor and recent repositories
+
+### Performance
+
+- **web:** Preload the editor chunks when the app is idle
+- **history:** Read five pages ahead so following pages skip git log
+
+### Documentation
+
+- Complete the readme with screenshots and a shortcut reference
+
 ## [0.5.0] - 2026-12-21
 
 ### Features
