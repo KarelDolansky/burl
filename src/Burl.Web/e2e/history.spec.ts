@@ -25,11 +25,18 @@ test('draws the history of all refs as git log --graph does', async ({ openBurl,
   const list = page.getByRole('listbox', { name: 'Commits' });
   const expected = gitGraphLanes(fixtureRepository);
   await expect(list.getByRole('option')).toHaveCount(expected.size);
-  const drawn = new Map<string, number>();
-  for (const row of await list.getByRole('option').all()) {
-    const id = (await row.getAttribute('id'))?.replace('commit-', '') ?? '';
-    drawn.set(id, Number(await row.locator('svg').getAttribute('data-lane')));
-  }
+  const rows = await list
+    .getByRole('option')
+    .evaluateAll((options) =>
+      options.map(
+        (option) =>
+          [
+            option.id.replace('commit-', ''),
+            Number(option.querySelector('svg')?.getAttribute('data-lane')),
+          ] as const,
+      ),
+    );
+  const drawn = new Map<string, number>(rows);
 
   expect(drawn).toEqual(expected);
   await expect(list.getByRole('option').first()).toContainText('topic/unmerged');
