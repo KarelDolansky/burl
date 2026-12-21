@@ -4,7 +4,7 @@ import { chordOf } from '../keyboard/chords';
 import { useKeymap } from '../keyboard/useCommand';
 import { listMoveTarget } from '../ui/listKeys';
 import { ChangeBadge } from './ChangeBadge';
-import type { ChangeItem } from './changeGroups';
+import type { ChangeGroup, ChangeItem } from './changeGroups';
 import { visibleItems, type ChangeRow } from './changeRows';
 
 export interface ChangeListHandle {
@@ -15,6 +15,14 @@ const rowHeight = 22;
 const indent = 12;
 const noPaths: ReadonlySet<string> = new Set();
 
+/** A button on a row or a group label that changes the working tree or the index. */
+export interface ListAction {
+  label: string;
+  /** Short text on the button; the label is its accessible name. */
+  text: string;
+  onSelect: () => void;
+}
+
 export interface LineCounts {
   additions: number;
   deletions: number;
@@ -23,7 +31,8 @@ export interface LineCounts {
 /**
  * Grouped, virtualised list of changed paths, flat or as a directory tree. Arrow keys, J/K, Page Up/Down, Home and
  * End move the selection through the paths shown. The context menu key, Shift+F10 or a right click asks for the selected
- * path's context menu.
+ * path's context menu. Where the list can change the repository, Space stages or unstages the selected path, Delete
+ * asks to discard its changes, and rows and group labels carry buttons for the same.
  */
 export function ChangeList({
   ref,
@@ -38,6 +47,10 @@ export function ChangeList({
   onToggleDirectory,
   onContextMenu,
   onCopy,
+  onToggleStage,
+  onDiscard,
+  rowAction,
+  groupAction,
 }: {
   ref?: Ref<ChangeListHandle>;
   /** Accessible name of the list. */
@@ -59,6 +72,14 @@ export function ChangeList({
   onContextMenu?: (item: ChangeItem, position: { x: number; y: number }) => void;
   /** Copies the selected path (`Ctrl+C`). */
   onCopy?: (item: ChangeItem) => void;
+  /** Stages or unstages the selected path (`Space`). */
+  onToggleStage?: (item: ChangeItem) => void;
+  /** Asks to discard the changes of the selected path (`Delete`). */
+  onDiscard?: (item: ChangeItem) => void;
+  /** The button shown on a row while it is selected or hovered. */
+  rowAction?: (item: ChangeItem) => ListAction | null;
+  /** The button shown on a group label. */
+  groupAction?: (group: ChangeGroup) => ListAction | null;
 }) {
   const items = useMemo(() => visibleItems(rows), [rows]);
   const scroller = useRef<HTMLDivElement>(null);
@@ -94,6 +115,22 @@ export function ChangeList({
       if (item !== undefined) {
         event.preventDefault();
         onCopy(item);
+      }
+      return;
+    }
+    if (onToggleStage !== undefined && keymap.isPressed('changes.toggleStage', chord)) {
+      const item = items[current];
+      if (item !== undefined) {
+        event.preventDefault();
+        onToggleStage(item);
+      }
+      return;
+    }
+    if (onDiscard !== undefined && keymap.isPressed('changes.discard', chord)) {
+      const item = items[current];
+      if (item !== undefined) {
+        event.preventDefault();
+        onDiscard(item);
       }
       return;
     }
@@ -140,6 +177,7 @@ export function ChangeList({
           }
           const style = { height: rowHeight, transform: `translateY(${String(virtual.start)}px)` };
           if (row.kind === 'group') {
+            const action = groupAction?.(row.group) ?? null;
             return (
               <div
                 key={`group-${row.group.id}`}
@@ -147,8 +185,22 @@ export function ChangeList({
                 style={style}
                 className="absolute top-0 left-0 flex w-full items-center gap-2 px-pad text-small font-semibold tracking-[0.04em] text-muted uppercase"
               >
-                {row.group.label}
-                <span className="font-mono font-normal">{row.group.items.length}</span>
+                <span className="flex items-center gap-2">
+                  {row.group.label}
+                  <span className="font-mono font-normal">{row.group.items.length}</span>
+                </span>
+                {action !== null && (
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    title={action.label}
+                    aria-label={action.label}
+                    className="ml-auto rounded-ui px-1 font-normal tracking-normal normal-case hover:bg-hover hover:text-text"
+                    onClick={action.onSelect}
+                  >
+                    {action.text}
+                  </button>
+                )}
               </div>
             );
           }
@@ -182,63 +234,87 @@ export function ChangeList({
           const { item, name, detail, depth } = row;
           const selected = item.key === selectedKey;
           const itemCounts = counts?.get(item.key);
+          const action = rowAction?.(item) ?? null;
           return (
             <div
               key={item.key}
-              id={`change-${item.key}`}
-              role="option"
-              aria-selected={selected}
-              aria-expanded={item.isDirectory ? expanded.has(item.path) : undefined}
-              title={item.originalPath === null ? item.path : `${item.originalPath} → ${item.path}`}
-              style={{ ...style, paddingLeft: `calc(var(--pad) + ${String(depth * indent)}px)` }}
-              className={`absolute top-0 left-0 flex w-full cursor-default items-center gap-2 px-pad ${
+              role="presentation"
+              style={style}
+              className={`group absolute top-0 left-0 flex w-full items-center ${
                 selected ? 'bg-select' : 'hover:bg-hover'
               }`}
-              onClick={() => {
-                scroller.current?.focus({ preventScroll: true });
-                onSelect(item);
-              }}
-              onDoubleClick={
-                onOpen === undefined
-                  ? undefined
-                  : () => {
-                      onOpen(item);
-                    }
-              }
-              onContextMenu={
-                onContextMenu === undefined
-                  ? undefined
-                  : (event) => {
-                      event.preventDefault();
-                      scroller.current?.focus({ preventScroll: true });
-                      onSelect(item);
-                      onContextMenu(item, { x: event.clientX, y: event.clientY });
-                    }
-              }
             >
-              <ChangeBadge type={item.type} />
-              <span className="shrink-0">
-                {item.isDirectory && (
-                  <span aria-hidden="true" className="mr-1 inline-block w-2 text-muted">
-                    {expanded.has(item.path) ? '▾' : '▸'}
-                  </span>
-                )}
-                {name}
-                {item.isDirectory ? '/' : ''}
-                {item.group !== 'staged' && dirtyPaths.has(item.path) && (
-                  <span aria-label="unsaved changes" title="Unsaved changes" className="ml-1 text-accent">
-                    ●
-                  </span>
-                )}
-              </span>
-              <span className="min-w-0 flex-1 truncate text-muted">{detail}</span>
-              {itemCounts !== undefined && (
-                <span className="shrink-0 font-mono text-small">
-                  {itemCounts.additions > 0 && <span className="text-lane-2">+{itemCounts.additions}</span>}
-                  {itemCounts.deletions > 0 && (
-                    <span className="ml-1 text-lane-4">−{itemCounts.deletions}</span>
+              <div
+                id={`change-${item.key}`}
+                role="option"
+                aria-selected={selected}
+                aria-expanded={item.isDirectory ? expanded.has(item.path) : undefined}
+                title={item.originalPath === null ? item.path : `${item.originalPath} → ${item.path}`}
+                style={{ paddingLeft: `calc(var(--pad) + ${String(depth * indent)}px)` }}
+                className="flex h-full min-w-0 flex-1 cursor-default items-center gap-2 px-pad"
+                onClick={() => {
+                  scroller.current?.focus({ preventScroll: true });
+                  onSelect(item);
+                }}
+                onDoubleClick={
+                  onOpen === undefined
+                    ? undefined
+                    : () => {
+                        onOpen(item);
+                      }
+                }
+                onContextMenu={
+                  onContextMenu === undefined
+                    ? undefined
+                    : (event) => {
+                        event.preventDefault();
+                        scroller.current?.focus({ preventScroll: true });
+                        onSelect(item);
+                        onContextMenu(item, { x: event.clientX, y: event.clientY });
+                      }
+                }
+              >
+                <ChangeBadge type={item.type} />
+                <span className="shrink-0">
+                  {item.isDirectory && (
+                    <span aria-hidden="true" className="mr-1 inline-block w-2 text-muted">
+                      {expanded.has(item.path) ? '▾' : '▸'}
+                    </span>
+                  )}
+                  {name}
+                  {item.isDirectory ? '/' : ''}
+                  {item.group !== 'staged' && dirtyPaths.has(item.path) && (
+                    <span aria-label="unsaved changes" title="Unsaved changes" className="ml-1 text-accent">
+                      ●
+                    </span>
                   )}
                 </span>
+                <span className="min-w-0 flex-1 truncate text-muted">{detail}</span>
+                {itemCounts !== undefined && (
+                  <span className="shrink-0 font-mono text-small">
+                    {itemCounts.additions > 0 && <span className="text-lane-2">+{itemCounts.additions}</span>}
+                    {itemCounts.deletions > 0 && (
+                      <span className="ml-1 text-lane-4">−{itemCounts.deletions}</span>
+                    )}
+                  </span>
+                )}
+              </div>
+              {action !== null && (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  title={action.label}
+                  aria-label={action.label}
+                  className={`mr-pad h-4 w-4 shrink-0 rounded-ui font-mono leading-none hover:bg-hover ${
+                    selected ? '' : 'invisible group-hover:visible'
+                  }`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    action.onSelect();
+                  }}
+                >
+                  {action.text}
+                </button>
               )}
             </div>
           );
