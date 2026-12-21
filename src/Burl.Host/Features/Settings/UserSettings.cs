@@ -45,11 +45,22 @@ public enum ChangeListLayout
 public sealed record Preferences
 {
     public const int MaxContextLines = 100;
+    public const double MinCodeFontSize = 8;
+    public const double MaxCodeFontSize = 32;
+    public const int MaxCodeFontLength = 200;
 
     public static Preferences Default { get; } = new();
 
     /// <summary>Colour scheme.</summary>
     public ThemePreference Theme { get; init; } = ThemePreference.System;
+
+    /// <summary>CSS font family of code (diffs, previews, annotate); empty for the built-in monospace fonts.</summary>
+    [MaxLength(MaxCodeFontLength)]
+    public string CodeFont { get; init; } = string.Empty;
+
+    /// <summary>Font size of code in CSS pixels.</summary>
+    [Range(MinCodeFontSize, MaxCodeFontSize)]
+    public double CodeFontSize { get; init; } = 12.5;
 
     /// <summary>Side by side or unified.</summary>
     public DiffLayout DiffLayout { get; init; } = DiffLayout.SideBySide;

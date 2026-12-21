@@ -77,6 +77,22 @@ public sealed class EditorEndpointsTests : IAsyncLifetime
         started.ArgumentList.ShouldBe(["--goto", $"{_repository.FullPath("src/app.ts")}:2"]);
     }
 
+    [Fact]
+    public async Task The_editor_test_opens_a_sample_file_at_line_3()
+    {
+        using var response = await _client.PostAsync("/api/editor/test", null, Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        var started = _starter.Started.ShouldHaveSingleItem();
+        started.FileName.ShouldBe(_code);
+        started.ArgumentList[0].ShouldBe("--goto");
+        var target = started.ArgumentList[1];
+        target.ShouldEndWith("Burl editor test.txt:3");
+        var file = target[..^2];
+        File.ReadAllLines(file)[2].ShouldBe("The cursor should be on this line.");
+        started.WorkingDirectory.ShouldBe(Path.GetDirectoryName(file));
+    }
+
     [Theory]
     [InlineData("missing.txt", HttpStatusCode.NotFound, "file-not-found")]
     [InlineData("../outside.txt", HttpStatusCode.BadRequest, "invalid-path")]

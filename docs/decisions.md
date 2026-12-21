@@ -128,6 +128,15 @@ for them (`SchemaReferenceIds`).
   click acts on the new selection.
 - **Settings** live in `settings.json` next to the trust store (`%APPDATA%\Burl`, `$XDG_CONFIG_HOME/burl`):
   UI preferences and the ten most recently opened repositories, written atomically.
+- **Settings page.** Every preference is on `/settings` (`Ctrl+,`) and applies at once: theme, code font and size,
+  the diff viewer's defaults (the toolbar changes the same preferences), the change list layout, annotate columns,
+  update checks; then the external editor, the recent repositories and the keyboard shortcuts. Window size and
+  position are restored without a setting; favourite branches are marked in the branch tree.
+- **Code font.** `CodeFont` is a CSS font family put before the built-in monospace fonts (empty: only those),
+  `CodeFontSize` 8–32 px. Every code editor follows them at once; the line height is 1.52 × the size, and code that
+  lines up with editor lines (the annotate gutter) reads it from the editor.
+- **Editor test.** `POST /api/editor/test` writes a sample file to the state directory and opens it at line 3 with
+  the saved editor settings, so the test shows what opening a file from a diff will do.
 - **App state** is not a setting: `app-state.json` in the state directory (`%LOCALAPPDATA%\Burl`,
   `$XDG_STATE_HOME/burl`) keeps what the next start restores, so deleting it loses no preference. A damaged file
   is logged and replaced. The window's normal bounds and maximised state are saved when it closes; while it is
@@ -233,7 +242,9 @@ for them (`SchemaReferenceIds`).
   services, suggestions, hovers or code actions, so only the plain editor worker is bundled.
 - **Loading.** The editors are loaded lazily with `React.lazy`, so the start page and the change list do not wait
   for Monaco. Monaco is its own chunk (`monaco-*.js`, about 3.2 MB minified, read from the local disk); the build's
-  chunk-size limit is set just above it, so a regression in any other chunk is still reported.
+  chunk-size limit is set just above it, so a regression in any other chunk is still reported. Once the window has
+  reported ready, the editor chunks are loaded when the browser is idle (at the latest after 2 s), so the first diff
+  does not wait for Monaco to be read and parsed.
 - **Security override.** monaco-editor 0.58.0 pins a vulnerable `dompurify` 3.4.17; `pnpm-workspace.yaml` overrides
   it to the patched 3.5 line (same major). The override is removed when Monaco ships a fixed version.
 - **Collapsed unchanged lines** are folding ranges from a provider registered for the viewer's own model scheme,

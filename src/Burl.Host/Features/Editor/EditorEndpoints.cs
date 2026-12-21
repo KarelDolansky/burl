@@ -15,6 +15,11 @@ internal static class EditorEndpoints
             .WithName("GetEditor")
             .WithDescription("The editor files open in, how it was found, and which known editors are installed.");
 
+        app.MapPost("/api/editor/test", TestAsync)
+            .WithTags("Editor")
+            .WithName("TestEditor")
+            .WithDescription("Opens a sample file at line 3 in the external editor of the saved settings.");
+
         app.MapPost("/api/repos/{repoId}/open-in-editor", OpenAsync)
             .WithTags("Editor")
             .WithName("OpenInEditor")
@@ -43,6 +48,22 @@ internal static class EditorEndpoints
             [.. EditorPresets.All.Select(preset => new EditorPresetInfo(preset.Id, preset.Name, preset.IsTerminal, resolver.Locate(preset) is not null))]);
     }
 
+    private static async Task<Results<NoContent, ProblemHttpResult>> TestAsync(
+        AppPaths paths,
+        SettingsStore store,
+        ExternalEditor editor,
+        CancellationToken cancellationToken)
+    {
+        var file = paths.EditorTestFile;
+        var directory = Path.GetDirectoryName(file)!;
+        Directory.CreateDirectory(directory);
+        await File.WriteAllTextAsync(
+            file,
+            "Burl opened this file to test the external editor.\n\nThe cursor should be on this line.\n",
+            cancellationToken);
+        return Launch(editor, (await store.GetAsync(cancellationToken)).Editor, directory, file, line: 3);
+    }
+
     private static async Task<Results<NoContent, ProblemHttpResult>> OpenAsync(
         string repoId,
         OpenInEditorRequest request,
@@ -63,10 +84,14 @@ internal static class EditorEndpoints
             return Problem(StatusCodes.Status404NotFound, "file-not-found", "File not found", $"'{request.Path}' is not in the working tree.");
         }
 
-        var settings = (await store.GetAsync(cancellationToken)).Editor;
+        return Launch(editor, (await store.GetAsync(cancellationToken)).Editor, repository.WorkingTree, file, request.Line ?? 1);
+    }
+
+    private static Results<NoContent, ProblemHttpResult> Launch(ExternalEditor editor, EditorSettings settings, string workingDirectory, string file, int line)
+    {
         try
         {
-            editor.Open(settings, repository.WorkingTree, file, request.Line ?? 1);
+            editor.Open(settings, workingDirectory, file, line);
             return TypedResults.NoContent();
         }
         catch (EditorLaunchException e)

@@ -29,6 +29,8 @@ working changes, diffs, history with a graph, branches, blame and file history.
 - **Keyboard shortcuts:** a command palette (`Ctrl+K` or `Ctrl+Shift+P`) with every command and its shortcut, tabs
   (`Ctrl+Tab`, `Ctrl+W`, `Ctrl+Shift+T`, `Alt+1`…`9`), views, refresh and back/forward; every shortcut can be changed
   in Settings (`Ctrl+,`).
+- **Settings:** theme, code font and size, diff viewer defaults, annotate columns, the external editor with a test,
+  recent repositories, update checks.
 - **Untrusted repositories** open restricted until you trust them.
 
 More branch tools, stashes and comparison of refs follow in later versions.

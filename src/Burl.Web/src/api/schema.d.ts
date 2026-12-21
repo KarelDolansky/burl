@@ -38,6 +38,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/editor/test': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Opens a sample file at line 3 in the external editor of the saved settings. */
+    post: operations['TestEditor'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos/{repoId}/open-in-editor': {
     parameters: {
       query?: never;
@@ -1556,6 +1573,13 @@ export interface components {
     Preferences: {
       /** @description Colour scheme. */
       theme?: components['schemas']['ThemePreference'];
+      /** @description CSS font family of code (diffs, previews, annotate); empty for the built-in monospace fonts. */
+      codeFont?: string;
+      /**
+       * Format: double
+       * @description Font size of code in CSS pixels.
+       */
+      codeFontSize?: number;
       /** @description Side by side or unified. */
       diffLayout?: components['schemas']['DiffLayout'];
       /** @description Intra-line highlighting of modified lines. */
@@ -2016,6 +2040,24 @@ export interface operations {
         content: {
           'application/json': components['schemas']['EditorInfo'];
         };
+      };
+    };
+  };
+  TestEditor: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };

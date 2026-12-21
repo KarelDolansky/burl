@@ -14,8 +14,11 @@ import { UpdateBanner } from '../shell/UpdateBanner';
 import { RestoreNotice } from '../tabs/RestoreNotice';
 import { useTabPersistence } from '../tabs/useTabPersistence';
 import { ErrorMessage } from '../ui/ErrorMessage';
+import { preloadEditorViews, whenIdle } from './editorViews';
 import { applyTheme } from './theme';
 import { useLaunchRequests } from './useLaunchRequests';
+
+const editorPreloadTimeoutMs = 2000;
 
 /** Window frame: title bar with tabs above the active route. Reports readiness to the host once rendered. */
 export function AppLayout() {
@@ -32,6 +35,8 @@ export function AppLayout() {
       void reportReady();
     }
   }, [loaded]);
+
+  useEffect(() => (loaded ? whenIdle(preloadEditorViews, editorPreloadTimeoutMs) : undefined), [loaded]);
 
   useEffect(() => {
     if (theme !== undefined) {

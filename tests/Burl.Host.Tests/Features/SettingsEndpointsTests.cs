@@ -72,6 +72,8 @@ public sealed class SettingsEndpointsTests : IAsyncLifetime
             SyntaxHighlighting = false,
             AnnotateAuthor = false,
             AnnotateCommit = true,
+            CodeFont = "'Fira Code', monospace",
+            CodeFontSize = 15,
         };
 
         using var put = await _client.PutAsJsonAsync("/api/settings/preferences", preferences, Json, Ct);
@@ -89,6 +91,27 @@ public sealed class SettingsEndpointsTests : IAsyncLifetime
 
         put.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await GetSettingsAsync(_client)).Preferences.ShouldBe(Preferences.Default);
+    }
+
+    [Theory]
+    [InlineData(Preferences.MinCodeFontSize - 1)]
+    [InlineData(Preferences.MaxCodeFontSize + 1)]
+    public async Task Code_font_sizes_out_of_range_are_rejected(double size)
+    {
+        using var put = await _client.PutAsJsonAsync("/api/settings/preferences", Preferences.Default with { CodeFontSize = size }, Json, Ct);
+
+        put.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await GetSettingsAsync(_client)).Preferences.ShouldBe(Preferences.Default);
+    }
+
+    [Fact]
+    public async Task An_overlong_code_font_is_rejected()
+    {
+        var font = new string('a', Preferences.MaxCodeFontLength + 1);
+
+        using var put = await _client.PutAsJsonAsync("/api/settings/preferences", Preferences.Default with { CodeFont = font }, Json, Ct);
+
+        put.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
     [Fact]

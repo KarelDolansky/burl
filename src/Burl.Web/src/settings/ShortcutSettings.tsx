@@ -6,10 +6,8 @@ import { useKeymap } from '../keyboard/useCommand';
 import { useShortcutOverrides } from '../keyboard/useShortcutOverrides';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { CloseIcon } from '../ui/icons';
+import { settingsButtonClass } from './fields';
 import { assignChord, matchesSearch, maxCombinations, removeChord } from './shortcutEdits';
-
-const buttonClass =
-  'h-6 rounded-ui border border-border bg-bg px-2 text-small hover:bg-hover disabled:text-muted disabled:hover:bg-bg';
 
 interface Conflict {
   id: CommandId;
@@ -74,7 +72,7 @@ export function ShortcutSettings() {
             Reset every shortcut to its default?
             <button
               type="button"
-              className={buttonClass}
+              className={settingsButtonClass}
               onClick={() => {
                 setConfirmReset(false);
                 save(noOverrides);
@@ -84,7 +82,7 @@ export function ShortcutSettings() {
             </button>
             <button
               type="button"
-              className={buttonClass}
+              className={settingsButtonClass}
               onClick={() => {
                 setConfirmReset(false);
               }}
@@ -95,7 +93,7 @@ export function ShortcutSettings() {
         ) : (
           <button
             type="button"
-            className={buttonClass}
+            className={settingsButtonClass}
             disabled={Object.keys(overrides).length === 0}
             onClick={() => {
               setConfirmReset(true);
@@ -219,7 +217,7 @@ export function ShortcutSettings() {
                         <button
                           type="button"
                           autoFocus
-                          className={buttonClass}
+                          className={settingsButtonClass}
                           onClick={() => {
                             save(assignChord(keymap, conflict.id, conflict.chord));
                             setConflict(null);
@@ -229,7 +227,7 @@ export function ShortcutSettings() {
                         </button>
                         <button
                           type="button"
-                          className={buttonClass}
+                          className={settingsButtonClass}
                           onClick={() => {
                             setConflict(null);
                           }}

@@ -7,25 +7,41 @@ import type { UnifiedDocument } from './unified';
 type Editor = monaco.editor.ICodeEditor;
 type Decoration = monaco.editor.IModelDeltaDecoration;
 
-export const lineHeight = 19;
-export const fontSize = 12.5;
+/** Line height of code at a font size: 19 px at the default 12.5 px. */
+export function lineHeightFor(fontSize: number): number {
+  return Math.round(fontSize * 1.52);
+}
+
+/** Font options of code editors from the preferences; an empty font means the built-in monospace fonts. */
+export function codeFontOptions(
+  codeFont: string,
+  fontSize: number,
+): Pick<monaco.editor.IEditorOptions, 'fontFamily' | 'fontSize' | 'lineHeight'> {
+  const builtIn = getComputedStyle(document.documentElement).getPropertyValue('--font-code').trim();
+  return {
+    fontFamily: codeFont.trim() === '' ? builtIn : `${codeFont}, ${builtIn}`,
+    fontSize,
+    lineHeight: lineHeightFor(fontSize),
+  };
+}
+
+/** The line height an editor uses now. */
+export function lineHeightOf(editor: Editor): number {
+  return editor.getOption(monaco.editor.EditorOption.lineHeight);
+}
 
 export function highlightMode(highlight: IntralineHighlight): HighlightMode {
   return highlight.toLowerCase() as HighlightMode;
 }
 
-/** Shared options of the diff viewer's editors (read-only until editing arrives). */
+/** Shared options of the diff viewer's editors (read-only until editing arrives); the font comes later. */
 export function baseOptions(wordWrap: boolean): monaco.editor.IStandaloneEditorConstructionOptions {
-  const codeFont = getComputedStyle(document.documentElement).getPropertyValue('--font-code').trim();
   return {
     readOnly: true,
     domReadOnly: false,
     automaticLayout: true,
     minimap: { enabled: false },
     scrollBeyondLastLine: false,
-    fontFamily: codeFont,
-    fontSize,
-    lineHeight,
     folding: true,
     showFoldingControls: 'never',
     foldingHighlight: false,
@@ -45,7 +61,7 @@ export function baseOptions(wordWrap: boolean): monaco.editor.IStandaloneEditorC
 export function topOfLine(editor: Editor, line: number): number {
   const count = editor.getModel()?.getLineCount() ?? 1;
   if (line > count) {
-    return editor.getTopForLineNumber(count, true) + lineHeight;
+    return editor.getTopForLineNumber(count, true) + lineHeightOf(editor);
   }
   return editor.getTopForLineNumber(Math.max(1, line), true);
 }

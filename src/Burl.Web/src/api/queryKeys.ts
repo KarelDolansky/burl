@@ -5,6 +5,7 @@ import type { LogQuery } from './history';
 export const queryKeys = {
   appInfo: ['app-info'] as const,
   settings: ['settings'] as const,
+  editor: ['editor'] as const,
   previousTabs: ['previous-tabs'] as const,
   update: ['update'] as const,
   repositories: ['repos'] as const,
