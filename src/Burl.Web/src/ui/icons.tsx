@@ -128,3 +128,31 @@ export function ExternalIcon() {
     </Icon>
   );
 }
+
+export function BranchesIcon() {
+  return (
+    <Icon>
+      <path d="M2.5 2.5h5.5l5.5 5.5-5.5 5.5-5.5-5.5z" />
+      <circle cx="5.5" cy="5.5" r="1" />
+    </Icon>
+  );
+}
+
+export function StashesIcon() {
+  return (
+    <Icon>
+      <path d="M2.5 9.5 8 12.5l5.5-3" />
+      <path d="M2.5 6.5 8 9.5l5.5-3L8 3.5z" />
+    </Icon>
+  );
+}
+
+export function CompareIcon() {
+  return (
+    <Icon>
+      <rect x="2" y="2.5" width="5" height="11" rx="1" />
+      <rect x="9" y="2.5" width="5" height="11" rx="1" />
+      <path d="M4.5 6h0M11.5 6h0M4.5 9h0M11.5 10h0" />
+    </Icon>
+  );
+}

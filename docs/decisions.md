@@ -369,6 +369,15 @@ for them (`SchemaReferenceIds`).
 - **Compare** resolves both revisions, takes their best common ancestor from `merge-base` and lists the files of
   `diff --name-status` and `--numstat` from `a` (two-dot) or the merge base (three-dot) to `b`. Three-dot without a
   merge base is a 400. The commits of the range come from `/log?ref=a..b` or `a...b`.
+- **Views.** Branches (`Ctrl+4`), Stashes (`Ctrl+5`) and Compare (`Ctrl+6`) follow the rail after Files. Choosing a
+  ref in Branches shows its history; a worktree or an initialised submodule opens as a repository in a new tab, under
+  its own trust decision.
+- **Stashes** reuse the commit views: the stash commit against the commit it was made on gives the stashed changes,
+  the untracked commit (a root commit) gives the untracked files, and a file's diff takes the place of the list as in
+  History. The URL names a stash by its commit id (`?stash=`), which does not shift when stashes are added.
+- **Compare URL** is `compare?a=&b=&mode=two-dot|three-dot`; the revisions are kept as chosen (ref name, commit id or
+  expression), so a comparison follows its branches. The commits listed are those whose changes make up the files:
+  `a..b` for three-dot, `a...b` (both sides of the fork) for two-dot.
 
 ## Files and blame
 

@@ -144,7 +144,7 @@ export function CommitList({
               {row !== undefined && (
                 <CommitGraph row={row} lanes={lanes} height={rowHeight} merge={commit.parents.length > 1} />
               )}
-              <span className="flex min-w-0 flex-1 items-center gap-1">
+              <span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
                 {labels.get(commit.id)?.map((label) => (
                   <RefLabelChip key={label.key} label={label} />
                 ))}

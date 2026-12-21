@@ -7,6 +7,7 @@ import { ErrorMessage } from '../ui/ErrorMessage';
 import { PaneHeader } from '../ui/PaneHeader';
 import { useDebouncedValue } from '../ui/useDebouncedValue';
 import { branchTreeRows, initiallyCollapsed, type BranchTreeRow } from './branchTreeRows';
+import { TrackingBadge } from './TrackingBadge';
 
 const rowHeight = 22;
 const indent = 12;
@@ -14,39 +15,6 @@ const favouritesKey = ['save-favourites'] as const;
 
 /** The refs the history is limited to: empty means all refs. */
 type Selection = readonly string[];
-
-function TrackingBadge({
-  ahead,
-  behind,
-  gone,
-  upstream,
-}: {
-  ahead: number;
-  behind: number;
-  gone: boolean;
-  upstream: string;
-}) {
-  if (gone) {
-    return (
-      <span title={`The upstream ${upstream} no longer exists`} className="shrink-0 text-small text-muted">
-        gone
-      </span>
-    );
-  }
-  if (ahead === 0 && behind === 0) {
-    return null;
-  }
-  return (
-    <span
-      title={`${String(ahead)} ahead, ${String(behind)} behind ${upstream}`}
-      className="shrink-0 rounded-full border border-border bg-panel-2 px-1 font-mono text-[11px] text-muted"
-    >
-      {ahead > 0 && `↑${String(ahead)}`}
-      {ahead > 0 && behind > 0 && ' '}
-      {behind > 0 && `↓${String(behind)}`}
-    </span>
-  );
-}
 
 /**
  * Branch tree of the History view (section 5): all refs and HEAD, favourites (★, saved per repository), local
