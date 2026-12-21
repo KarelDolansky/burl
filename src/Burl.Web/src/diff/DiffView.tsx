@@ -8,11 +8,12 @@ import { DiffToolbar } from './DiffToolbar';
 import { EncodingPicker } from './EncodingPicker';
 import { editorLine, navigationStep, type Direction } from './navigation';
 import './diff.css';
+import { editorViews } from '../app/editorViews';
 
 const SideBySideDiff = lazy(() =>
-  import('./SideBySideDiff').then((module) => ({ default: module.SideBySideDiff })),
+  editorViews.sideBySideDiff().then((module) => ({ default: module.SideBySideDiff })),
 );
-const UnifiedDiff = lazy(() => import('./UnifiedDiff').then((module) => ({ default: module.UnifiedDiff })));
+const UnifiedDiff = lazy(() => editorViews.unifiedDiff().then((module) => ({ default: module.UnifiedDiff })));
 
 export interface DiffSideContent {
   path: string;
