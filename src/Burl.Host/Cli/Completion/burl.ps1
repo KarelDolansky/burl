@@ -53,12 +53,42 @@ Register-ArgumentCompleter -Native -CommandName 'burl', 'burl.exe' -ScriptBlock 
         [System.Management.Automation.CompletionCompleters]::CompleteFilename($wordToComplete)
     }
 
+    # The value of -L after its last comma is the word to complete when it is not quoted: '3,5:s' parses as an array.
+    function Get-LineRanges {
+        $quote = if ($wordToComplete -match "^['`"]") { $wordToComplete[0] } else { '' }
+        $typed = $wordToComplete.Trim("'", '"')
+        if ($typed -notmatch '^(?<range>[0-9,+-]*):(?<file>.*)$') {
+            return
+        }
+        $range = $Matches['range']
+        $prefix = $Matches['file']
+        foreach ($file in [System.Management.Automation.CompletionCompleters]::CompleteFilename($prefix)) {
+            $path = $file.CompletionText
+            if ($path -match "^'(?<inner>.*)'$") {
+                $path = $Matches['inner'] -replace "''", "'"
+            }
+            if (-not $prefix.StartsWith('.')) {
+                $path = $path -replace '^\.[\\/]', ''
+            }
+            $text = "$range`:$path"
+            if ($quote -ne '' -or $text.Contains(' ')) {
+                $text = "'" + $text.Replace("'", "''") + "'"
+            }
+            New-Completion $text $file.ToolTip $file.ResultType
+        }
+    }
+
     $words = @($commandAst.CommandElements |
         Where-Object { $_.Extent.EndOffset -lt $cursorPosition -or ($_.Extent.EndOffset -eq $cursorPosition -and $wordToComplete -eq '') } |
         Select-Object -Skip 1 |
         ForEach-Object { $_.Extent.Text })
 
     if ($words.Count -gt 0 -and $words[-1] -eq '--port') {
+        return
+    }
+
+    if ($words.Count -gt 1 -and $words[-1] -eq '-L' -and $words[0] -eq 'log') {
+        Get-LineRanges
         return
     }
 
@@ -70,7 +100,7 @@ Register-ArgumentCompleter -Native -CommandName 'burl', 'burl.exe' -ScriptBlock 
         if ($separator) {
             $positional++
         }
-        elseif ($word -eq '--port') {
+        elseif ($word -eq '--port' -or $word -eq '-L') {
             $i++
         }
         elseif ($word -eq '--') {
@@ -95,6 +125,7 @@ Register-ArgumentCompleter -Native -CommandName 'burl', 'burl.exe' -ScriptBlock 
                 Get-Values @('diff') 'Show the Changes view of the repository in the current directory'
                 Get-Values @('log') 'Show the History view of the repository in the current directory'
                 Get-Values @('show') 'Show a commit in the History view of the repository in the current directory'
+                Get-Values @('blame') 'Show a file of the repository in the current directory with the commit of each line'
                 Get-Values @('completion') 'Print the shell completion script'
                 Get-Files
             }
@@ -122,10 +153,18 @@ Register-ArgumentCompleter -Native -CommandName 'burl', 'burl.exe' -ScriptBlock 
                 Get-Files
             }
             elseif ($wordToComplete.StartsWith('-')) {
-                Get-Options $commonOptions
+                Get-Options ([ordered]@{ '-L' = 'Show the history of a range of lines of a file (start,end:file)' } + $commonOptions)
             }
             else {
                 Get-RevisionExpressions
+                Get-Files
+            }
+        }
+        'blame' {
+            if (-not $separator -and $wordToComplete.StartsWith('-')) {
+                Get-Options $commonOptions
+            }
+            elseif ($positional -eq 0) {
                 Get-Files
             }
         }

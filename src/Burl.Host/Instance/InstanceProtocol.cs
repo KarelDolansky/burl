@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Burl.Host.Features.App;
 
 namespace Burl.Host.Instance;
@@ -12,8 +13,8 @@ internal sealed record ForwardResponse(bool Accepted, string? Error);
 /// <summary>One JSON document per line in each direction over the instance socket.</summary>
 internal static class InstanceProtocol
 {
-    /// <summary>The newest protocol: 2 added <see cref="LaunchRequest.History"/>.</summary>
-    public const int Version = 2;
+    /// <summary>The newest protocol: 2 added <see cref="LaunchRequest.History"/>, 3 <see cref="LaunchRequest.Files"/>.</summary>
+    public const int Version = 3;
 
     /// <summary>The oldest protocol this instance still accepts.</summary>
     public const int MinVersion = 1;
@@ -21,7 +22,7 @@ internal static class InstanceProtocol
     /// <summary>Longest accepted line; a launch request is far smaller.</summary>
     public const int MaxLineBytes = 64 * 1024;
 
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 
     /// <summary>
     /// The oldest protocol that carries the launch, so a running instance of an earlier version still takes the
@@ -30,7 +31,12 @@ internal static class InstanceProtocol
     public static int VersionOf(LaunchRequest launch)
     {
         ArgumentNullException.ThrowIfNull(launch);
-        return launch.History is null ? MinVersion : Version;
+        return launch switch
+        {
+            { Files: not null } => 3,
+            { History: not null } => 2,
+            _ => MinVersion,
+        };
     }
 
     public static async Task WriteAsync<T>(Stream stream, T message, CancellationToken cancellationToken)

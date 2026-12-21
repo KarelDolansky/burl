@@ -149,7 +149,7 @@ build machine.
   carries a path only where the web view exposes `text/uri-list` with `file://` URIs (WebKitGTK from a file
   manager); WebView2 and Chromium do not expose dropped paths to the page, so there the UI explains that the drop
   had no path.
-- **Launch requests.** `burl <path>`, `burl diff`, `burl log` and `burl show` queue a request; the UI takes the queue once it has loaded
+- **Launch requests.** `burl <path>`, `burl diff`, `burl log`, `burl show` and `burl blame` queue a request; the UI takes the queue once it has loaded
   (`POST /api/app/launch-requests/take`). A launch without a path queues the current directory as an implicit
   request, which the UI drops silently when it is not inside a repository (for example a start from the desktop
   menu).
@@ -194,7 +194,8 @@ build machine.
   the launch exits with 1 and a message on stderr.
 - **Protocol.** One JSON line each way: `{version, launch}` and `{accepted, error}`, at most 64 KiB, 5 s per
   client. A launch is sent with the oldest protocol version that carries it: 1 for a repository or `burl diff`,
-  2 for the history target of `burl log` and `burl show`. A running instance of an earlier release keeps taking the
+  2 for the history target of `burl log` and `burl show`, 3 for the Files target of `burl blame` and `burl log -L`.
+  Enums travel as their names. A running instance of an earlier release keeps taking the
   launches it understands and refuses the others with a message, instead of showing the wrong view. The running
   instance refuses versions outside the range it speaks and a path that is not absolute.
 - **Access.** The instance directory is created with mode 0700 on Unix, so only the user can reach the socket; a
@@ -419,6 +420,13 @@ build machine.
   revision. The revisions travel as typed and the History view resolves them, like the branch filter it shows them
   in. `burl show [<rev>]` takes one commit: the History view lists from that commit (its full id) with its detail
   open. A range is refused with a pointer to `burl log`; paths and further revisions are refused.
+- **`burl log -L` and `burl blame`** open the Files view. `-L` takes git's line-number forms (`<start>,<end>`,
+  `<start>,+<count>`, `<end>,-<count>`, a missing start or end, a reversed range); `/regex/` and `:funcname:` are
+  refused by name. With `-L`, at most one revision is taken (the Files view follows lines from one commit) and
+  paths are refused, as git refuses pathspecs with `-L`. The file is relative to the current directory and must be a
+  file at that commit; the start must be within it and the end is clamped to it, as git does.
+  `burl blame <file>[:<line>]` annotates a file of HEAD; a trailing `:<digits>` is the line unless the whole
+  argument is a file of HEAD, so a file named `notes:2` still opens.
 - **Validation in the launching process.** The repository of the current directory is opened under its trust
   decision; revisions resolve with `git rev-parse --verify <rev>^{commit}` and paths, relative to the current
   directory (`git rev-parse --show-prefix`), must exist in the working tree, the index or the compared commit.
@@ -426,7 +434,8 @@ build machine.
 - **Target.** The launch request carries the resolved commit id, the revision as typed and repository-relative
   paths. The UI turns it into the Changes view's query string (`?rev=&label=&path=&staged=1`), so a reload keeps it.
   `burl log` and `burl show` carry a history target instead, which becomes the History view's query string
-  (`?ref=&path=&commit=`).
+  (`?ref=&path=&commit=`); `burl blame` and `burl log -L` carry a Files target, which becomes the Files view's
+  (`?rev=&path=&tab=annotate|lines&line=&end=`).
   `burl diff <rev>` lists `git diff --name-status -z -M <rev>` (untracked files are not included, as in git) and
   diffs each file from that commit to the working tree.
 - **Shell completion.** Hand-written scripts for zsh, bash and PowerShell in `src/Burl.Host/Cli/Completion/`,
@@ -436,7 +445,9 @@ build machine.
   command or option is missing from any script; `tests/completion/` drives each script in its real shell (zsh
   through `zpty`, bash through the completion function, PowerShell through `TabExpansion2`) on a fixture
   repository. PowerShell offers files for the value of `--port`, because a native completer that returns nothing
-  falls back to file completion.
+  falls back to file completion. The value of `-L` completes the file after the colon; bash reads it from the
+  command line because `:` breaks words there, and PowerShell hands an unquoted value only its part after the last comma,
+  because `3,5:file` parses as an array there.
 
 ## External editor
 

@@ -201,9 +201,10 @@ public sealed class BurlCommandLineTests
 
     [Theory]
     [InlineData("log", "--oneline")]
-    [InlineData("log", "-L")]
+    [InlineData("log", "--follow")]
     [InlineData("show", "--stat")]
-    public void Log_and_show_reject_an_unknown_git_flag_by_name(string command, string flag)
+    [InlineData("blame", "-w")]
+    public void Log_show_and_blame_reject_an_unknown_git_flag_by_name(string command, string flag)
     {
         var (code, error) = InvokeWithError(command, flag);
 
@@ -233,6 +234,65 @@ public sealed class BurlCommandLineTests
         code.ShouldBe(1);
         _launched.ShouldBeNull();
         error.ShouldContain("at most one revision");
+    }
+
+    [Theory]
+    [InlineData("-L", "3,7:src/app.ts", 3, 7, "src/app.ts")]
+    [InlineData("-L3,+2:a.txt", null, 3, 4, "a.txt")]
+    [InlineData("-L", "5,-2:a.txt", 4, 5, "a.txt")]
+    [InlineData("-L", "7,3:a.txt", 3, 7, "a.txt")]
+    [InlineData("-L", "3,:a.txt", 3, int.MaxValue, "a.txt")]
+    [InlineData("-L", "3:a.txt", 3, int.MaxValue, "a.txt")]
+    [InlineData("-L", ",3:a.txt", 1, 3, "a.txt")]
+    [InlineData("-L", "2,-5:a.txt", 1, 2, "a.txt")]
+    [InlineData("-L", "1,2:dir/a:b.txt", 1, 2, "dir/a:b.txt")]
+    public void Log_takes_a_range_of_lines_in_git_syntax(string option, string? value, int start, int end, string file)
+    {
+        Invoke(value is null ? ["log", option, "HEAD~1"] : ["log", option, value, "HEAD~1"]).ShouldBe(0);
+
+        _launched!.Log.ShouldNotBeNull();
+        _launched.Log.Lines.ShouldBe(new LineRangeArgument(start, end, file));
+        _launched.Log.Arguments.ShouldBe(["HEAD~1"]);
+    }
+
+    [Theory]
+    [InlineData("0,2:a.txt", "invalid line number '0'")]
+    [InlineData("4,+0:a.txt", "invalid empty range")]
+    [InlineData("4,-:a.txt", "invalid empty range")]
+    [InlineData("x,2:a.txt", "invalid line number 'x'")]
+    [InlineData("1,2", "is not 'start,end:file'")]
+    [InlineData("1,2:", "is not 'start,end:file'")]
+    [InlineData(":main:a.txt", "only line numbers are supported")]
+    [InlineData("/start/,+2:a.txt", "only line numbers are supported")]
+    public void Log_rejects_a_range_of_lines_git_would_not_take_or_burl_does_not_support(string value, string message)
+    {
+        var (code, error) = InvokeWithError("log", "-L", value);
+
+        code.ShouldBe(1);
+        _launched.ShouldBeNull();
+        error.ShouldContain(message);
+    }
+
+    [Theory]
+    [InlineData("src/app.ts:12")]
+    [InlineData("--", "-odd.txt")]
+    public void Blame_takes_one_file_with_an_optional_line(params string[] args)
+    {
+        Invoke(["blame", .. args]).ShouldBe(0);
+
+        _launched!.Blame.ShouldBe(new BlameCommand(args[^1]));
+    }
+
+    [Theory]
+    [InlineData("blame")]
+    [InlineData("blame", "a.txt", "b.txt")]
+    public void Blame_refuses_anything_but_one_file(params string[] args)
+    {
+        var (code, error) = InvokeWithError(args);
+
+        code.ShouldBe(1);
+        _launched.ShouldBeNull();
+        error.ShouldContain("burl blame takes one file");
     }
 
     private (int Code, string Error) InvokeWithError(params string[] args)

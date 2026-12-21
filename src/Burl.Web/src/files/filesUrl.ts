@@ -1,3 +1,5 @@
+import type { FilesTarget } from '../api/appInfo';
+
 /**
  * What the file panel shows: the file's content, its annotation, the commits that changed it or the commits that
  * changed a range of its lines.
@@ -60,6 +62,19 @@ export function writeFilesLocation(previous: URLSearchParams, location: FilesLoc
     }
   }
   return next;
+}
+
+/** The query string of the Files view for a `burl blame` or `burl log -L` target. */
+export function filesTargetSearch(target: FilesTarget): string {
+  const search = writeFilesLocation(new URLSearchParams(), {
+    rev: target.revision,
+    path: target.path,
+    tab: target.panel === 'Annotate' ? 'annotate' : 'lines',
+    line: target.line,
+    end: target.endLine,
+    commit: null,
+  });
+  return `?${search.toString()}`;
 }
 
 /** The directories that contain `path`, outermost first: `a/b/c.txt` gives `a` and `a/b`. */

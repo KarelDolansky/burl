@@ -2790,6 +2790,57 @@
         },
         "description": "A saved file."
       },
+      "FilesPanel": {
+        "enum": [
+          "Annotate",
+          "LineHistory"
+        ],
+        "description": "What the file panel of the Files view shows for a FilesTarget."
+      },
+      "FilesTarget": {
+        "required": [
+          "revision",
+          "path",
+          "panel",
+          "line",
+          "endLine"
+        ],
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Full id of the commit whose tree is shown; `null` for HEAD."
+          },
+          "path": {
+            "type": "string",
+            "description": "Repository-relative path of the file at that commit."
+          },
+          "panel": {
+            "description": "What the file panel shows.",
+            "$ref": "#/components/schemas/FilesPanel"
+          },
+          "line": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The line kept in view, or the first line of the range; `null` for none.",
+            "format": "int32"
+          },
+          "endLine": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The last line of the range, within the file; `null` without a range.",
+            "format": "int32"
+          }
+        },
+        "description": "Where `burl blame` or `burl log -L` points the Files view; validated by git in the launching process."
+      },
       "GitRef": {
         "required": [
           "kind",
@@ -3031,6 +3082,17 @@
               {
                 "description": "Open the History view with this target instead of the Changes view.",
                 "$ref": "#/components/schemas/HistoryTarget"
+              }
+            ]
+          },
+          "files": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "Open the Files view with this target instead of the Changes view.",
+                "$ref": "#/components/schemas/FilesTarget"
               }
             ]
           }

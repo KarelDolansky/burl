@@ -33,7 +33,8 @@ candidates() {
   local line=$1
   COMP_LINE=$line
   COMP_POINT=${#line}
-  read -r -a COMP_WORDS <<< "${line//=/ = }"
+  local split=${line//=/ = }
+  read -r -a COMP_WORDS <<< "${split//:/ : }"
   [[ $line == *' ' ]] && COMP_WORDS+=('')
   COMP_CWORD=$(( ${#COMP_WORDS[@]} - 1 ))
   _burl burl "${COMP_WORDS[COMP_CWORD]}" "${COMP_WORDS[COMP_CWORD-1]}"
@@ -55,7 +56,7 @@ expect() {
   done
 }
 
-expect 'burl ' contains diff log show completion README.md src
+expect 'burl ' contains diff log show blame completion README.md src
 expect 'burl -' contains --browser --port --version --help
 expect 'burl diff ' contains HEAD main feature/login v1.0.0 origin/main README.md
 expect 'burl diff f' contains feature/login
@@ -77,6 +78,19 @@ expect 'burl log main...v' contains main...v1.0.0
 expect 'burl log ^f' contains ^feature/login
 expect 'burl log main -- ' contains README.md src
 expect 'burl log main -- ' excludes feature/login
+expect 'burl log -' contains -L
+expect 'burl log -L ' excludes README.md main
+expect 'burl log -L 3,5:' contains README.md src/
+expect 'burl log -L 3,5:s' contains src/
+expect 'burl log -L 3,5:src/' contains src/app.txt
+expect 'burl log -L3,+2:s' contains src/
+expect 'burl log -L 3,5:README.md ' contains main README.md
+expect 'burl blame ' contains README.md src
+expect 'burl blame ' excludes main
+expect 'burl blame README.md ' excludes README.md src
+expect 'burl blame -' contains --browser
+expect 'burl blame -- ' contains README.md src
+expect 'burl blame -- README.md ' excludes README.md src
 expect 'burl show ' contains HEAD main feature/login v1.0.0 origin/main
 expect 'burl show ' excludes README.md
 expect 'burl show main ' excludes feature/login

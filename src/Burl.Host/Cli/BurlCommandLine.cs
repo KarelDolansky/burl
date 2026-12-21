@@ -162,8 +162,25 @@ public static class BurlCommandLine
             Arity = ArgumentArity.ZeroOrMore,
         };
 
+        var lines = new Option<LineRangeArgument?>("-L")
+        {
+            Description = "Show the history of a range of lines of a file, as git log -L; the file is relative to the current directory",
+            HelpName = LineRangeArgument.Syntax,
+            CustomParser = result =>
+            {
+                var range = LineRangeArgument.Parse(result.Tokens.Single().Value, out var error);
+                if (error is not null)
+                {
+                    result.AddError(error);
+                }
+
+                return range;
+            },
+        };
+
         var log = new Command("log", "Show the History view of the repository in the current directory")
         {
+            lines,
             logArguments,
         };
 
@@ -171,7 +188,7 @@ public static class BurlCommandLine
         {
             var (before, after) = SplitAtDoubleDash(parseResult, logArguments);
             return RefuseGitOption(parseResult, "log", before)
-                ?? launch(Subcommand(parseResult) with { Log = new LogCommand(before, after) });
+                ?? launch(Subcommand(parseResult) with { Log = new LogCommand(before, after, parseResult.GetValue(lines)) });
         });
 
         var showArguments = new Argument<string[]>("revision")
@@ -202,9 +219,38 @@ public static class BurlCommandLine
             return launch(Subcommand(parseResult) with { Show = new ShowCommand(before.FirstOrDefault()) });
         });
 
+        var blameArguments = new Argument<string[]>("file[:line]")
+        {
+            Description = "A file of HEAD, relative to the current directory, and the line to show",
+            Arity = ArgumentArity.ZeroOrMore,
+        };
+
+        var blame = new Command("blame", "Show a file of the repository in the current directory with the commit of each line")
+        {
+            blameArguments,
+        };
+
+        blame.SetAction(parseResult =>
+        {
+            var (before, after) = SplitAtDoubleDash(parseResult, blameArguments);
+            if (RefuseGitOption(parseResult, "blame", before) is { } refused)
+            {
+                return refused;
+            }
+
+            if (before.Length + after.Length != 1)
+            {
+                parseResult.InvocationConfiguration.Error.WriteLine("burl: burl blame takes one file: burl blame <file>[:<line>].");
+                return 1;
+            }
+
+            return launch(Subcommand(parseResult) with { Blame = new BlameCommand(before.Concat(after).Single()) });
+        });
+
         root.Subcommands.Add(diff);
         root.Subcommands.Add(log);
         root.Subcommands.Add(show);
+        root.Subcommands.Add(blame);
         root.Subcommands.Add(CreateCompletionCommand());
         return root;
     }
