@@ -13,9 +13,10 @@ import type { AnnotateActions } from './AnnotatedText';
 import { ageOf, annotate, previousStep, type AnnotateStep } from './annotations';
 import type { LineRange } from './selectionLines';
 import { useBlame } from './useBlame';
+import { editorViews } from '../app/editorViews';
 
 const AnnotatedText = lazy(() =>
-  import('./AnnotatedText').then((module) => ({ default: module.AnnotatedText })),
+  editorViews.annotatedText().then((module) => ({ default: module.AnnotatedText })),
 );
 
 /** The number of lines as git counts them: a last line without a newline counts, an empty text has none. */

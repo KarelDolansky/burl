@@ -5,8 +5,9 @@ import { fetchFile } from '../api/repositories';
 import { describeContent } from '../diff/contentDescription';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import type { LineRange } from './selectionLines';
+import { editorViews } from '../app/editorViews';
 
-const TextPreview = lazy(() => import('./TextPreview').then((module) => ({ default: module.TextPreview })));
+const TextPreview = lazy(() => editorViews.textPreview().then((module) => ({ default: module.TextPreview })));
 
 /** The content of a file at a commit: text in a read-only editor, an image, or why there is nothing to show. */
 export function FilePreview({

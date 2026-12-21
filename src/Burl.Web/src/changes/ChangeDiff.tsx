@@ -15,6 +15,7 @@ import { ErrorMessage } from '../ui/ErrorMessage';
 import { useDebouncedValue } from '../ui/useDebouncedValue';
 import type { ChangeItem } from './changeGroups';
 import { diffSpec, type DiffSideSpec } from './diffSides';
+import { editorViews } from '../app/editorViews';
 
 function useSide(repoId: string, side: DiffSideSpec | null, full: boolean, encoding: string | null) {
   return useQuery({
@@ -46,7 +47,7 @@ function editableContent(
   );
 }
 
-const MergeView = lazy(() => import('../edit/MergeView').then((module) => ({ default: module.MergeView })));
+const MergeView = lazy(() => editorViews.mergeView().then((module) => ({ default: module.MergeView })));
 
 let mergeCounter = 0;
 

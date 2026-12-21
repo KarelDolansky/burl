@@ -233,7 +233,9 @@ for them (`SchemaReferenceIds`).
   services, suggestions, hovers or code actions, so only the plain editor worker is bundled.
 - **Loading.** The editors are loaded lazily with `React.lazy`, so the start page and the change list do not wait
   for Monaco. Monaco is its own chunk (`monaco-*.js`, about 3.2 MB minified, read from the local disk); the build's
-  chunk-size limit is set just above it, so a regression in any other chunk is still reported.
+  chunk-size limit is set just above it, so a regression in any other chunk is still reported. Once the window has
+  reported ready, the editor chunks are loaded when the browser is idle (at the latest after 2 s), so the first diff
+  does not wait for Monaco to be read and parsed.
 - **Security override.** monaco-editor 0.58.0 pins a vulnerable `dompurify` 3.4.17; `pnpm-workspace.yaml` overrides
   it to the patched 3.5 line (same major). The override is removed when Monaco ships a fixed version.
 - **Collapsed unchanged lines** are folding ranges from a provider registered for the viewer's own model scheme,
