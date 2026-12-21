@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider, useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { removeClipboard, stubClipboard } from '../test/clipboard';
 import type { FileHistoryPage, TreeEntry, TreeListing } from '../api/files';
 import { json, mockApi, problem, type Handler } from '../test/mockApi';
 import { FilesView } from './FilesView';
@@ -57,6 +58,17 @@ function handlers(overrides: Record<string, Handler> = {}): Record<string, Handl
     },
     [`GET /api/repos/${repoId}/file`]: () => json({ kind: 'Binary', size: 2048, hasByteOrderMark: false }),
     [`GET /api/repos/${repoId}/file-history`]: () => json(history),
+    'GET /api/repos': () =>
+      json([
+        {
+          id: repoId,
+          workingTree: '/work/app',
+          gitDirectory: '/work/app/.git',
+          isBare: false,
+          isPartialClone: false,
+          trust: { isTrusted: true, isRestricted: false, commandSettings: [] },
+        },
+      ]),
     ...overrides,
   };
 }
@@ -102,6 +114,7 @@ describe('FilesView', () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+    removeClipboard();
   });
 
   it('loads a directory when it is expanded', async () => {
@@ -171,5 +184,33 @@ describe('FilesView', () => {
     expect(calls).toContain(
       `GET /api/repos/${repoId}/file-history?rev=${head}&path=README.md&skip=0&take=100`,
     );
+  });
+
+  it('copies the selected path and opens the folder of an entry from its context menu', async () => {
+    const { writeText } = stubClipboard();
+    const calls = mockApi(
+      handlers({ [`POST /api/repos/${repoId}/open-folder`]: () => new Response(null, { status: 204 }) }),
+    );
+    renderFiles('?path=README.md');
+    const tree = await screen.findByRole('tree', { name: 'Files' });
+    await waitFor(() => {
+      expect(treeItems()).toContain('README.md');
+    });
+
+    fireEvent.keyDown(tree, { key: 'c', code: 'KeyC', ctrlKey: true });
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith('README.md');
+    });
+
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: /src/ }));
+    const menu = screen.getByRole('menu', { name: 'src' });
+    expect(
+      within(menu).getByRole('menuitem', { name: 'Open in external editor' }).getAttribute('aria-disabled'),
+    ).toBe('true');
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Open containing folder' }));
+
+    await waitFor(() => {
+      expect(calls).toContain(`POST /api/repos/${repoId}/open-folder`);
+    });
   });
 });

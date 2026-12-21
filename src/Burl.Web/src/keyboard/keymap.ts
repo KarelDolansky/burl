@@ -49,6 +49,11 @@ export class Keymap {
     return label === '' ? title : `${title} (${label})`;
   }
 
+  /** Whether `chord` is one of the command's combinations. */
+  isPressed(id: CommandId, chord: Chord | null): boolean {
+    return chord !== null && this.keys(id).includes(chord);
+  }
+
   /** Commands bound to the combination, in the order of the registry. */
   commandsOf(chord: Chord): readonly CommandId[] {
     return this.byChord.get(chord) ?? [];

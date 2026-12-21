@@ -1,6 +1,12 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useEffect, useImperativeHandle, useRef, type KeyboardEvent, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } from 'react';
 import type { CommitSummary } from '../api/history';
+import { chordOf } from '../keyboard/chords';
+import { useKeymap } from '../keyboard/useCommand';
+import { ContextMenu } from '../ui/ContextMenu';
+import { DismissibleError } from '../ui/DismissibleError';
+import { listMoveTarget } from '../ui/listKeys';
+import { useCopyText } from '../ui/useCopyText';
 import { CommitGraph } from './CommitGraph';
 import type { GraphRow } from './graphGeometry';
 import { RefLabelChip } from './RefLabelChip';
@@ -17,7 +23,9 @@ const loadAhead = 40;
 
 /**
  * Virtualised commit list: graph, subject with ref labels, author, relative date (absolute in the tooltip) and short
- * id. Arrow keys, j/k, Page Up/Down, Home and End move the selection; scrolling near the end loads the next page.
+ * id. Arrow keys, J/K, Page Up/Down, Home and End move the selection; scrolling near the end loads the next page.
+ * `Ctrl+C` copies the selected commit's id; its context menu (right click, the context menu key or Shift+F10) also
+ * copies the subject.
  */
 export function CommitList({
   ref,
@@ -47,6 +55,9 @@ export function CommitList({
   now: Date;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
+  const keymap = useKeymap();
+  const clipboard = useCopyText();
+  const [menu, setMenu] = useState<{ commit: CommitSummary; x: number; y: number } | null>(null);
   useImperativeHandle(ref, () => ({
     focus: () => {
       scroller.current?.focus({ preventScroll: true });
@@ -74,100 +85,137 @@ export function CommitList({
 
   const onKeyDown = (event: KeyboardEvent) => {
     const current = commits.findIndex((commit) => commit.id === selectedId);
-    const targets: Record<string, number> = {
-      ArrowDown: current + 1,
-      ArrowUp: current < 0 ? 0 : current - 1,
-      j: current + 1,
-      k: current < 0 ? 0 : current - 1,
-      PageDown: current + pageSize,
-      PageUp: current - pageSize,
-      Home: 0,
-      End: commits.length - 1,
-    };
-    const target = targets[event.key];
-    if (target === undefined || event.ctrlKey || event.altKey || event.metaKey) {
+    const selected = commits[current];
+    if (selected !== undefined && keymap.isPressed('list.copy', chordOf(event.nativeEvent))) {
+      event.preventDefault();
+      clipboard.copy(selected.id);
       return;
     }
-    event.preventDefault();
-    const index = Math.max(0, Math.min(target, commits.length - 1));
-    const commit = commits[index];
-    if (commit !== undefined) {
+    if (selected !== undefined && (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))) {
+      const row = document.getElementById(`commit-${selected.id}`);
+      if (row !== null) {
+        event.preventDefault();
+        const bounds = row.getBoundingClientRect();
+        setMenu({ commit: selected, x: bounds.left + 24, y: bounds.bottom });
+      }
+      return;
+    }
+    const target = listMoveTarget(event, current, commits.length, pageSize);
+    const commit = target === null ? undefined : commits[target];
+    if (target !== null && commit !== undefined) {
+      event.preventDefault();
       onSelect(commit);
-      virtualizer.scrollToIndex(index, { align: 'auto' });
+      virtualizer.scrollToIndex(target, { align: 'auto' });
     }
   };
 
   return (
-    <div
-      ref={scroller}
-      role="listbox"
-      aria-label="Commits"
-      aria-activedescendant={selectedId === null ? undefined : `commit-${selectedId}`}
-      tabIndex={0}
-      className="min-h-0 flex-1 overflow-y-auto bg-panel outline-none focus-visible:outline-2"
-      onKeyDown={onKeyDown}
-    >
-      <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
-        {virtualItems.map((virtual) => {
-          const style = { height: rowHeight, transform: `translateY(${String(virtual.start)}px)` };
-          const commit = commits[virtual.index];
-          if (commit === undefined) {
+    <>
+      {clipboard.failure !== null && (
+        <DismissibleError error={clipboard.failure} onDismiss={clipboard.dismiss} />
+      )}
+      <div
+        ref={scroller}
+        role="listbox"
+        aria-label="Commits"
+        aria-activedescendant={selectedId === null ? undefined : `commit-${selectedId}`}
+        tabIndex={0}
+        className="min-h-0 flex-1 overflow-y-auto bg-panel outline-none focus-visible:outline-2"
+        onKeyDown={onKeyDown}
+      >
+        <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
+          {virtualItems.map((virtual) => {
+            const style = { height: rowHeight, transform: `translateY(${String(virtual.start)}px)` };
+            const commit = commits[virtual.index];
+            if (commit === undefined) {
+              return (
+                <div
+                  key="loading"
+                  role="presentation"
+                  style={style}
+                  className="absolute top-0 left-0 flex w-full items-center px-pad text-small text-muted"
+                >
+                  Loading more commits…
+                </div>
+              );
+            }
+            const selected = commit.id === selectedId;
+            const row = graph?.[virtual.index];
+            const date = new Date(commit.authorDate);
             return (
               <div
-                key="loading"
-                role="presentation"
+                key={commit.id}
+                id={`commit-${commit.id}`}
+                role="option"
+                aria-selected={selected}
                 style={style}
-                className="absolute top-0 left-0 flex w-full items-center px-pad text-small text-muted"
+                className={`absolute top-0 left-0 flex w-full cursor-default items-center gap-2 pr-pad ${
+                  selected ? 'bg-select' : 'hover:bg-hover'
+                } ${row === undefined ? 'pl-pad' : 'pl-1'}`}
+                onClick={() => {
+                  scroller.current?.focus({ preventScroll: true });
+                  onSelect(commit);
+                }}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  scroller.current?.focus({ preventScroll: true });
+                  onSelect(commit);
+                  setMenu({ commit, x: event.clientX, y: event.clientY });
+                }}
               >
-                Loading more commits…
+                {row !== undefined && (
+                  <CommitGraph row={row} lanes={lanes} height={rowHeight} merge={commit.parents.length > 1} />
+                )}
+                <span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
+                  {labels.get(commit.id)?.map((label) => (
+                    <RefLabelChip key={label.key} label={label} />
+                  ))}
+                  <span className="truncate" title={commit.subject}>
+                    {commit.subject}
+                  </span>
+                </span>
+                <span
+                  className="w-32 shrink-0 truncate text-muted"
+                  title={`${commit.authorName} <${commit.authorEmail}>`}
+                >
+                  {commit.authorName}
+                </span>
+                <span className="w-16 shrink-0 truncate text-right text-muted" title={absoluteTime(date)}>
+                  {relativeTime(date, now)}
+                </span>
+                <span className="w-[7ch] shrink-0 font-mono text-small text-muted">
+                  {commit.id.slice(0, 7)}
+                </span>
               </div>
             );
-          }
-          const selected = commit.id === selectedId;
-          const row = graph?.[virtual.index];
-          const date = new Date(commit.authorDate);
-          return (
-            <div
-              key={commit.id}
-              id={`commit-${commit.id}`}
-              role="option"
-              aria-selected={selected}
-              style={style}
-              className={`absolute top-0 left-0 flex w-full cursor-default items-center gap-2 pr-pad ${
-                selected ? 'bg-select' : 'hover:bg-hover'
-              } ${row === undefined ? 'pl-pad' : 'pl-1'}`}
-              onClick={() => {
-                scroller.current?.focus({ preventScroll: true });
-                onSelect(commit);
-              }}
-            >
-              {row !== undefined && (
-                <CommitGraph row={row} lanes={lanes} height={rowHeight} merge={commit.parents.length > 1} />
-              )}
-              <span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
-                {labels.get(commit.id)?.map((label) => (
-                  <RefLabelChip key={label.key} label={label} />
-                ))}
-                <span className="truncate" title={commit.subject}>
-                  {commit.subject}
-                </span>
-              </span>
-              <span
-                className="w-32 shrink-0 truncate text-muted"
-                title={`${commit.authorName} <${commit.authorEmail}>`}
-              >
-                {commit.authorName}
-              </span>
-              <span className="w-16 shrink-0 truncate text-right text-muted" title={absoluteTime(date)}>
-                {relativeTime(date, now)}
-              </span>
-              <span className="w-[7ch] shrink-0 font-mono text-small text-muted">
-                {commit.id.slice(0, 7)}
-              </span>
-            </div>
-          );
-        })}
+          })}
+        </div>
       </div>
-    </div>
+      {menu !== null && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          label={`Commit ${menu.commit.id.slice(0, 7)}`}
+          actions={[
+            {
+              label: 'Copy commit id',
+              onSelect: () => {
+                clipboard.copy(menu.commit.id);
+              },
+            },
+            {
+              label: 'Copy subject',
+              onSelect: () => {
+                clipboard.copy(menu.commit.subject);
+              },
+            },
+          ]}
+          onClose={() => {
+            setMenu(null);
+            scroller.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
+    </>
   );
 }

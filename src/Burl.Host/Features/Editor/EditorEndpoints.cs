@@ -20,6 +20,11 @@ internal static class EditorEndpoints
             .WithName("OpenInEditor")
             .WithDescription("Opens a working-tree file at a line in the external editor.");
 
+        app.MapPost("/api/repos/{repoId}/open-folder", OpenFolder)
+            .WithTags("Editor")
+            .WithName("OpenContainingFolder")
+            .WithDescription("Opens the folder that contains a working-tree file or directory in the system file manager.");
+
         return app;
     }
 
@@ -72,6 +77,35 @@ internal static class EditorEndpoints
         }
     }
 
+    private static Results<NoContent, ProblemHttpResult> OpenFolder(
+        string repoId,
+        OpenFolderRequest request,
+        RepositoryRegistry registry,
+        FolderOpener opener)
+    {
+        var repository = registry.Get(repoId);
+        if (repository.WorkingTree is null)
+        {
+            throw new ArgumentException("A bare repository has no working tree.");
+        }
+
+        var entry = RepositoryPath.ResolveInWorkingTree(repository.WorkingTree, request.Path);
+        if (!File.Exists(entry) && !Directory.Exists(entry))
+        {
+            return Problem(StatusCodes.Status404NotFound, "file-not-found", "File not found", $"'{request.Path}' is not in the working tree.");
+        }
+
+        try
+        {
+            opener.Open(Path.GetDirectoryName(entry)!);
+            return TypedResults.NoContent();
+        }
+        catch (EditorLaunchException e)
+        {
+            return Problem(StatusCodes.Status422UnprocessableEntity, "folder-not-opened", "Folder not opened", e.Message);
+        }
+    }
+
     private static ProblemHttpResult Problem(int status, string type, string title, string detail) =>
         TypedResults.Problem(statusCode: status, title: title, detail: detail, type: ProblemTypes.Base + type);
 }
@@ -79,6 +113,9 @@ internal static class EditorEndpoints
 /// <param name="Path">Repository-relative path of a working-tree file.</param>
 /// <param name="Line">1-based line to show; the first line when omitted.</param>
 public sealed record OpenInEditorRequest(string Path, int? Line);
+
+/// <param name="Path">Repository-relative path of a working-tree file or directory; the folder that contains it opens.</param>
+public sealed record OpenFolderRequest(string Path);
 
 /// <summary>The editor files open in.</summary>
 /// <param name="Name">Editor name.</param>

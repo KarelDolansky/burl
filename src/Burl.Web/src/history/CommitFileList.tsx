@@ -1,15 +1,21 @@
 import { useMemo, useState } from 'react';
 import type { CommitFileChange } from '../api/history';
+import { useItemActions } from '../app/useItemActions';
 import { usePreferences } from '../app/usePreferences';
+import type { ChangeItem } from '../changes/changeGroups';
 import { ChangeList } from '../changes/ChangeList';
 import { flatRows, treeRows } from '../changes/changeRows';
+import { ContextMenu } from '../ui/ContextMenu';
+import { DismissibleError } from '../ui/DismissibleError';
 import { commitFiles } from './commitFiles';
 
 /**
  * The files changed from `parent` (null: from nothing) to commit `id` as a flat list or tree with their line counts.
  * Selecting a file while a diff is open shows its diff; Enter, the "show diff" shortcut or a double click opens it.
+ * `Ctrl+C` copies the path; the context menu also opens the working-tree file or its folder.
  */
 export function CommitFileList({
+  repoId,
   label,
   id,
   parent,
@@ -17,6 +23,7 @@ export function CommitFileList({
   openedPath,
   onOpenFile,
 }: {
+  repoId: string;
   label: string;
   id: string;
   parent: string | null;
@@ -29,6 +36,8 @@ export function CommitFileList({
   const tree = preferences?.changeListLayout === 'Tree';
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [pickedFile, setPickedFile] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ item: ChangeItem; x: number; y: number } | null>(null);
+  const itemActions = useItemActions(repoId);
   const selectedFile = openedPath === null ? pickedFile : `commit:${openedPath}`;
   const list = useMemo(() => commitFiles(id, parent, files), [id, parent, files]);
   // The pane header names the files, so the list leaves out its group row.
@@ -39,29 +48,51 @@ export function CommitFileList({
   );
 
   return (
-    <ChangeList
-      label={label}
-      rows={rows}
-      selectedKey={selectedFile}
-      counts={list.counts}
-      onSelect={(item) => {
-        setPickedFile(item.key);
-        if (openedPath !== null) {
-          onOpenFile(item.path);
-        }
-      }}
-      onOpen={(item) => {
-        onOpenFile(item.path);
-      }}
-      onToggleDirectory={(key) => {
-        setCollapsed((current) => {
-          const next = new Set(current);
-          if (!next.delete(key)) {
-            next.add(key);
+    <>
+      {itemActions.failure !== null && (
+        <DismissibleError error={itemActions.failure} onDismiss={itemActions.dismiss} />
+      )}
+      <ChangeList
+        label={label}
+        rows={rows}
+        selectedKey={selectedFile}
+        counts={list.counts}
+        onSelect={(item) => {
+          setPickedFile(item.key);
+          if (openedPath !== null) {
+            onOpenFile(item.path);
           }
-          return next;
-        });
-      }}
-    />
+        }}
+        onOpen={(item) => {
+          onOpenFile(item.path);
+        }}
+        onToggleDirectory={(key) => {
+          setCollapsed((current) => {
+            const next = new Set(current);
+            if (!next.delete(key)) {
+              next.add(key);
+            }
+            return next;
+          });
+        }}
+        onContextMenu={(item, position) => {
+          setMenu({ item, ...position });
+        }}
+        onCopy={(item) => {
+          itemActions.copy(item.path);
+        }}
+      />
+      {menu !== null && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          label={menu.item.path}
+          actions={itemActions.pathActions(menu.item.path, menu.item.isDirectory)}
+          onClose={() => {
+            setMenu(null);
+          }}
+        />
+      )}
+    </>
   );
 }

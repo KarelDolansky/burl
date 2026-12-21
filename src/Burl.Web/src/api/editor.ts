@@ -18,3 +18,11 @@ export async function openInEditor(repoId: string, path: string, line: number): 
     }),
   );
 }
+
+/** Opens the folder that contains a working-tree file or directory in the system file manager. */
+export async function openContainingFolder(repoId: string, path: string): Promise<void> {
+  ensureOk(
+    'POST /api/repos/{repoId}/open-folder',
+    await api.POST('/api/repos/{repoId}/open-folder', { params: { path: { repoId } }, body: { path } }),
+  );
+}

@@ -148,6 +148,7 @@ export function CommitDetail({
         <p className="p-pad text-muted">No files changed.</p>
       ) : (
         <CommitFileList
+          repoId={repoId}
           label="Files of the commit"
           id={commitId}
           parent={detail.parents[0] ?? null}

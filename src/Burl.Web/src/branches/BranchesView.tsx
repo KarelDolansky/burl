@@ -9,10 +9,15 @@ import { listRepositories } from '../api/repositories';
 import { useOpenRepository } from '../app/useOpenRepository';
 import { absoluteTime, relativeTime } from '../history/relativeTime';
 import { TrackingBadge } from '../history/TrackingBadge';
+import { chordOf } from '../keyboard/chords';
+import { useKeymap } from '../keyboard/useCommand';
+import { DismissibleError } from '../ui/DismissibleError';
 import { ErrorMessage } from '../ui/ErrorMessage';
+import { listMoveTarget } from '../ui/listKeys';
+import { useCopyText } from '../ui/useCopyText';
 import { PaneHeader } from '../ui/PaneHeader';
 import { useDebouncedValue } from '../ui/useDebouncedValue';
-import { branchRows, shortBranch, type BranchRow, type BranchSectionId } from './branchRows';
+import { branchRows, copyTextOf, shortBranch, type BranchRow, type BranchSectionId } from './branchRows';
 
 const rowHeight = 22;
 
@@ -134,6 +139,8 @@ export function BranchesView() {
   const [collapsed, setCollapsed] = useState<ReadonlySet<BranchSectionId>>(new Set());
   const [active, setActive] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const keymap = useKeymap();
+  const clipboard = useCopyText();
   const rows = useMemo(
     () => branchRows(refs.data ?? [], worktrees.data ?? [], submodules.data ?? [], filter, collapsed),
     [refs.data, worktrees.data, submodules.data, filter, collapsed],
@@ -205,16 +212,14 @@ export function BranchesView() {
 
   const onKeyDown = (event: KeyboardEvent) => {
     const index = rows.findIndex((row) => rowKey(row) === active);
-    const target =
-      event.key === 'ArrowDown'
-        ? Math.min(rows.length - 1, index + 1)
-        : event.key === 'ArrowUp'
-          ? Math.max(0, index - 1)
-          : event.key === 'Home'
-            ? 0
-            : event.key === 'End'
-              ? rows.length - 1
-              : null;
+    const current = rows[index];
+    const copyText = current === undefined ? null : copyTextOf(current);
+    if (copyText !== null && keymap.isPressed('list.copy', chordOf(event.nativeEvent))) {
+      event.preventDefault();
+      clipboard.copy(copyText);
+      return;
+    }
+    const target = listMoveTarget(event, index, rows.length);
     if (target !== null) {
       event.preventDefault();
       const row = rows[target];
@@ -224,7 +229,6 @@ export function BranchesView() {
       }
       return;
     }
-    const current = rows[index];
     if (current !== undefined && event.key === 'Enter') {
       event.preventDefault();
       activate(current);
@@ -250,6 +254,9 @@ export function BranchesView() {
         <div className="p-pad">
           <ErrorMessage error={error} />
         </div>
+      )}
+      {clipboard.failure !== null && (
+        <DismissibleError error={clipboard.failure} onDismiss={clipboard.dismiss} />
       )}
       {refs.data !== undefined && rows.length === 0 && (
         <p className="p-pad text-muted">{filter.trim() === '' ? 'No branches yet.' : 'Nothing matches.'}</p>

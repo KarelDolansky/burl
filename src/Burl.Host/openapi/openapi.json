@@ -91,6 +91,40 @@
         }
       }
     },
+    "/api/repos/{repoId}/open-folder": {
+      "post": {
+        "tags": [
+          "Editor"
+        ],
+        "description": "Opens the folder that contains a working-tree file or directory in the system file manager.",
+        "operationId": "OpenContainingFolder",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenFolderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
     "/api/encodings": {
       "get": {
         "tags": [
@@ -3500,6 +3534,18 @@
           }
         },
         "description": "Commits of a history page, newest first."
+      },
+      "OpenFolderRequest": {
+        "required": [
+          "path"
+        ],
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Repository-relative path of a working-tree file or directory; the folder that contains it opens."
+          }
+        }
       },
       "OpenInEditorRequest": {
         "required": [

@@ -3,7 +3,12 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { fetchFavourites, fetchRefs, fetchTracking, saveFavourites, type GitRef } from '../api/history';
 import { queryKeys } from '../api/queryKeys';
+import { chordOf } from '../keyboard/chords';
+import { useKeymap } from '../keyboard/useCommand';
+import { DismissibleError } from '../ui/DismissibleError';
 import { ErrorMessage } from '../ui/ErrorMessage';
+import { listMoveTarget } from '../ui/listKeys';
+import { useCopyText } from '../ui/useCopyText';
 import { PaneHeader } from '../ui/PaneHeader';
 import { useDebouncedValue } from '../ui/useDebouncedValue';
 import { branchTreeRows, initiallyCollapsed, type BranchTreeRow } from './branchTreeRows';
@@ -36,6 +41,8 @@ export function BranchTree({
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(initiallyCollapsed);
   const [active, setActive] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const keymap = useKeymap();
+  const clipboard = useCopyText();
   const refs = useQuery({ queryKey: queryKeys.refs(repoId), queryFn: () => fetchRefs(repoId) });
   const favourites = useQuery({
     queryKey: queryKeys.favourites(repoId),
@@ -127,16 +134,16 @@ export function BranchTree({
   const refRows = rows.filter((row): row is Extract<BranchTreeRow, { kind: 'ref' }> => row.kind === 'ref');
   const onKeyDown = (event: KeyboardEvent) => {
     const index = refRows.findIndex((row) => row.key === active);
-    const targets: Record<string, number> = {
-      ArrowDown: index + 1,
-      ArrowUp: index < 0 ? 0 : index - 1,
-      Home: 0,
-      End: refRows.length - 1,
-    };
-    const target = targets[event.key];
-    if (target !== undefined) {
+    const selected = refRows[index];
+    if (selected !== undefined && keymap.isPressed('list.copy', chordOf(event.nativeEvent))) {
       event.preventDefault();
-      const row = refRows[Math.max(0, Math.min(target, refRows.length - 1))];
+      clipboard.copy(selected.ref.name);
+      return;
+    }
+    const target = listMoveTarget(event, index, refRows.length);
+    if (target !== null) {
+      event.preventDefault();
+      const row = refRows[target];
       if (row !== undefined) {
         setActive(row.key);
         virtualizer.scrollToIndex(rows.indexOf(row), { align: 'auto' });
@@ -191,6 +198,9 @@ export function BranchTree({
         <div className="p-pad">
           <ErrorMessage error={refs.error} />
         </div>
+      )}
+      {clipboard.failure !== null && (
+        <DismissibleError error={clipboard.failure} onDismiss={clipboard.dismiss} />
       )}
       <div
         ref={scroller}
