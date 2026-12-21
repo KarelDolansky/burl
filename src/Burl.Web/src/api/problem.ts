@@ -1,3 +1,7 @@
+import type { components } from './schema';
+
+type CommandSetting = components['schemas']['CommandSetting'];
+
 /** RFC 9457 problem details as the Burl host writes them; extensions depend on the type. */
 export interface Problem {
   type?: string;
@@ -9,6 +13,14 @@ export interface Problem {
   standardError?: string;
   repositoryPath?: string;
   safeDirectoryCommand?: string;
+  /** `writes-not-allowed`: the programs the repository defines. */
+  commandSettings?: CommandSetting[];
+  writeCommandSettings?: CommandSetting[];
+  /** `discard-undo-conflict`: the files that changed since the discard. */
+  paths?: string[];
+  /** `discard-too-large`: the size of the files and the limit of one copy. */
+  totalBytes?: number;
+  maxBytes?: number;
 }
 
 /** A failed API call. `kind` is the last segment of the problem type (`not-a-repository`, `git-command-failed` …). */

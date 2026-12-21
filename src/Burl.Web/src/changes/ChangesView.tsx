@@ -13,9 +13,20 @@ import { ErrorMessage } from '../ui/ErrorMessage';
 import { PaneHeader } from '../ui/PaneHeader';
 import { SplitPane } from '../ui/SplitPane';
 import { ChangeDiff } from './ChangeDiff';
-import { ChangeList, type ChangeListHandle } from './ChangeList';
+import { ChangeList, type ChangeListHandle, type ListAction } from './ChangeList';
+import { DiscardDialog } from './DiscardDialog';
 import { LayoutToggle } from './LayoutToggle';
-import { expandUntracked, groupChanges, limitToPaths, revisionGroup, type ChangeItem } from './changeGroups';
+import { UndoDiscardBar } from './UndoDiscardBar';
+import { useWorkingTreeWrites } from './useWorkingTreeWrites';
+import { WriteTrustDialog } from './WriteTrustDialog';
+import {
+  expandUntracked,
+  groupChanges,
+  limitToPaths,
+  revisionGroup,
+  type ChangeGroup,
+  type ChangeItem,
+} from './changeGroups';
 import { flatRows, treeRows, visibleItems } from './changeRows';
 import { RevisionPicker } from './RevisionPicker';
 import { compareFileSearch, isScoped, readScope, type ChangesScope } from './scope';
@@ -33,6 +44,36 @@ function compareAvailability(item: ChangeItem, hasCommits: boolean): { disabled:
     return { disabled: true, title: 'Untracked files are not in any revision.' };
   }
   return hasCommits ? { disabled: false } : { disabled: true, title: 'The repository has no commits yet.' };
+}
+
+/** Whether a change can be staged (`stage`), unstaged (`unstage`) or neither (a conflict or a revision). */
+function stageDirection(item: ChangeItem): 'stage' | 'unstage' | null {
+  switch (item.group) {
+    case 'unstaged':
+    case 'untracked':
+      return 'stage';
+    case 'staged':
+      return 'unstage';
+    default:
+      return null;
+  }
+}
+
+/** Unstaged and untracked changes can be discarded. */
+function canDiscard(item: ChangeItem): boolean {
+  return item.group === 'unstaged' || item.group === 'untracked';
+}
+
+/** The paths a group action changes: files listed under an expanded directory are covered by the directory. */
+function groupPaths(group: ChangeGroup): string[] {
+  return group.items.filter((item) => item.parent === undefined).map((item) => item.path);
+}
+
+/** The item to select after `item` leaves the list: the next one shown, else the previous one. */
+function neighbourOf(shown: readonly ChangeItem[], item: ChangeItem): ChangeItem | undefined {
+  const index = shown.findIndex((candidate) => candidate.key === item.key);
+  const others = (candidate: ChangeItem) => candidate.path !== item.path && candidate.parent !== item.path;
+  return shown.slice(index + 1).find(others) ?? shown.slice(0, index).reverse().find(others);
 }
 
 /** States what the list is limited to (set by `burl diff`), with a way back to all changes. */
@@ -61,7 +102,8 @@ function ScopeBar({ repoId, scope }: { repoId: string; scope: ChangesScope }) {
  * URL) on the right. F7 past the last change of a file continues with the next file of the list. The URL can
  * compare the working tree with a revision (`?rev=`), limit the list to paths (`?path=`) and select the first
  * staged change (`?staged=1`), as `burl diff` asks. A file's context menu compares it with a branch or revision,
- * copies its path, opens it in the external editor or opens its folder.
+ * copies its path, opens it in the external editor or opens its folder. Without a revision, Space stages or
+ * unstages the selected file, Delete asks to discard its changes (with undo), and group labels stage or unstage all.
  */
 export function ChangesView() {
   const { repoId = '' } = useParams();
@@ -74,6 +116,8 @@ export function ChangesView() {
   const [menu, setMenu] = useState<{ item: ChangeItem; x: number; y: number } | null>(null);
   const itemActions = useItemActions(repoId);
   const [comparing, setComparing] = useState<ChangeItem | null>(null);
+  const [discarding, setDiscarding] = useState<ChangeItem | null>(null);
+  const writes = useWorkingTreeWrites(repoId);
   const list = useRef<ChangeListHandle>(null);
   const dirtyPaths = useDirtyPaths(repoId);
   /** The query string after which the list takes the focus once it is loaded. */
@@ -164,6 +208,98 @@ export function ChangesView() {
     });
   };
 
+  const writable = scope.rev === null;
+
+  /** Moves the selection off an item that is about to leave the list. */
+  const leave = (item: ChangeItem) => {
+    const next = item.key === selected?.key ? neighbourOf(shown, item) : undefined;
+    if (next !== undefined) {
+      select(next);
+    }
+  };
+
+  const toggleStage = (item: ChangeItem) => {
+    const direction = stageDirection(item);
+    if (direction === null || writes.pending) {
+      return;
+    }
+    leave(item);
+    if (direction === 'stage') {
+      writes.stage([item.path]);
+    } else {
+      writes.unstage([item.path]);
+    }
+  };
+
+  const requestDiscard = (item: ChangeItem) => {
+    if (canDiscard(item)) {
+      setDiscarding(item);
+    }
+  };
+
+  const rowAction = (item: ChangeItem): ListAction | null => {
+    const direction = stageDirection(item);
+    if (direction === null) {
+      return null;
+    }
+    const onSelect = () => {
+      toggleStage(item);
+    };
+    return direction === 'stage'
+      ? { label: `Stage ${item.path}`, text: '+', onSelect }
+      : { label: `Unstage ${item.path}`, text: '−', onSelect };
+  };
+
+  const groupAction = (group: ChangeGroup): ListAction | null => {
+    switch (group.id) {
+      case 'unstaged':
+      case 'untracked':
+        return {
+          label: `Stage all ${group.label.toLowerCase()}`,
+          text: 'Stage all',
+          onSelect: () => {
+            writes.stage(groupPaths(group));
+          },
+        };
+      case 'staged':
+        return {
+          label: 'Unstage all',
+          text: 'Unstage all',
+          onSelect: () => {
+            writes.unstage(groupPaths(group));
+          },
+        };
+      default:
+        return null;
+    }
+  };
+
+  const writeActions = (item: ChangeItem) => {
+    const direction = stageDirection(item);
+    return [
+      ...(direction === null
+        ? []
+        : [
+            {
+              label: direction === 'stage' ? 'Stage' : 'Unstage',
+              onSelect: () => {
+                toggleStage(item);
+              },
+            },
+          ]),
+      ...(canDiscard(item)
+        ? [
+            {
+              label: 'Discard changes…',
+              onSelect: () => {
+                requestDiscard(item);
+              },
+            },
+          ]
+        : []),
+    ];
+  };
+
   const navigateFile = (direction: Direction): boolean => {
     const files = shown.filter((item) => !item.isDirectory);
     const index = files.findIndex((item) => item.key === selected?.key);
@@ -188,6 +324,9 @@ export function ChangesView() {
           {itemActions.failure !== null && (
             <DismissibleError error={itemActions.failure} onDismiss={itemActions.dismiss} />
           )}
+          {writes.failure !== null && (
+            <DismissibleError error={writes.failure} onDismiss={writes.dismissFailure} />
+          )}
           {listQuery.error !== null && (
             <div className="p-pad">
               <ErrorMessage error={listQuery.error} />
@@ -210,6 +349,9 @@ export function ChangesView() {
               onCopy={(item) => {
                 itemActions.copy(item.path);
               }}
+              {...(writable
+                ? { onToggleStage: toggleStage, onDiscard: requestDiscard, rowAction, groupAction }
+                : {})}
               onSelect={(item) => {
                 if (item.isDirectory) {
                   toggleDirectory(item);
@@ -225,6 +367,7 @@ export function ChangesView() {
               label={menu.item.path}
               onClose={closeMenu}
               actions={[
+                ...(writable ? writeActions(menu.item) : []),
                 {
                   label: 'Compare with branch or revision…',
                   ...compareAvailability(menu.item, hasCommits),
@@ -234,6 +377,63 @@ export function ChangesView() {
                 },
                 ...itemActions.pathActions(menu.item.path.replace(/\/$/, ''), menu.item.isDirectory),
               ]}
+            />
+          )}
+          {writes.undoable !== null && (
+            <UndoDiscardBar
+              count={writes.undoable.paths.length}
+              pending={writes.pending}
+              onUndo={writes.undo}
+              onDismiss={writes.dismissUndo}
+            />
+          )}
+          {discarding !== null && (
+            <DiscardDialog
+              paths={[discarding.path]}
+              dirtyPaths={dirtyPaths}
+              onCancel={() => {
+                setDiscarding(null);
+                list.current?.focus();
+              }}
+              onConfirm={() => {
+                leave(discarding);
+                writes.discard([discarding.path]);
+                setDiscarding(null);
+                list.current?.focus();
+              }}
+            />
+          )}
+          {writes.oversized !== null && (
+            <DiscardDialog
+              paths={writes.oversized.paths}
+              dirtyPaths={dirtyPaths}
+              oversized={writes.oversized}
+              onCancel={() => {
+                writes.dismissOversized();
+                list.current?.focus();
+              }}
+              onConfirm={() => {
+                const { paths } = writes.oversized ?? { paths: [] };
+                writes.dismissOversized();
+                writes.discard(paths, true);
+                list.current?.focus();
+              }}
+            />
+          )}
+          {writes.trustRequest !== null && (
+            <WriteTrustDialog
+              repoId={repoId}
+              settings={writes.trustRequest.settings}
+              onCancel={() => {
+                writes.dismissTrustRequest();
+                list.current?.focus();
+              }}
+              onTrusted={() => {
+                const { retry } = writes.trustRequest ?? { retry: () => undefined };
+                writes.dismissTrustRequest();
+                retry();
+                list.current?.focus();
+              }}
             />
           )}
           {comparing !== null && (

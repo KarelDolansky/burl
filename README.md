@@ -12,7 +12,8 @@ working changes, diffs, history with a graph, branches, blame and file history.
 ## Features
 
 - **Changes view:** staged, unstaged, untracked and conflicted files as a flat list or a directory tree, refreshed
-  live when anything changes the repository.
+  live when anything changes the repository. Stage and unstage files (`Space`) or whole groups, discard changes
+  (`Delete`) with undo.
 - **Diff viewer:** side by side with connecting ribbons or unified, change navigation (`F7`), whitespace and highlight
   modes, collapsed unchanged lines, word wrap, syntax highlighting, encoding picker, comparison with any revision.
 - **Editing in the diff:** edit the working-tree side, revert a change with its arrow, save with `Ctrl+S`, merge
@@ -58,8 +59,8 @@ working changes, diffs, history with a graph, branches, blame and file history.
   </tr>
 </table>
 
-Burl only reads repositories: staging, committing and other changes to a repository are planned for a later
-version. The one write is saving a working-tree file you edit in the diff viewer.
+Burl changes a repository only when you ask it to: staging, unstaging, discarding changes and saving a file you
+edit in the diff viewer. Committing, branches and syncing with remotes are planned for the next versions.
 
 ## Install
 
@@ -102,8 +103,9 @@ check off with `"CheckForUpdates": false` under `"Preferences"` in the settings 
 - **A first-class diff viewer:** side by side with connecting ribbons, change navigation and whitespace modes,
   built on the Monaco editor and showing exactly the hunks `git diff` shows.
 - **Live:** edit a file in any editor and the change list and the open diff refresh on their own.
-- **Safe:** v1 never runs a git command that modifies the repository. Opening a repository never runs commands
-  defined in that repository's own configuration unless you trust it.
+- **Safe:** reading never modifies the repository; changes run only as actions you choose, each as one fixed git
+  command. Opening or changing a repository never runs commands or hooks defined in that repository unless you trust
+  it.
 - **Fast on large repositories:** hundreds of thousands of commits and 100k+ files.
 
 ## No telemetry
@@ -185,6 +187,7 @@ The window talks to a local server that listens only on `127.0.0.1` and requires
 | `F4`                         | Open the file at the change in the external editor          |
 | `Ctrl+S`                     | Save the edited file                                        |
 | `Ctrl+D`                     | Show the diff of the selected file                          |
+| `Space`, `Delete`            | Stage or unstage, discard the changes of the selected file  |
 | `Ctrl+C`                     | Copy the commit id, name or path of the selected item       |
 | `Alt+H`                      | History of the selected lines                               |
 | `Alt+Left`, `Alt+Right`      | Back and forward                                            |
