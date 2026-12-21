@@ -30,6 +30,7 @@ export default tseslint.config(
     files: [
       'src/Burl.Web/vite.config.ts',
       'src/Burl.Web/playwright.config.ts',
+      'src/Burl.Web/playwright.screenshots.config.ts',
       'src/Burl.Web/scripts/**/*.ts',
     ],
     languageOptions: {

@@ -38,6 +38,16 @@ dotnet test --solution Burl.slnx
 pnpm lint && pnpm typecheck && pnpm test
 ```
 
+The end-to-end tests drive the release build in `--browser` mode with Playwright, so build it first:
+
+```sh
+pnpm build && dotnet build src/Burl.Host -c Release
+pnpm test:e2e
+```
+
+`pnpm screenshots` regenerates the README screenshots in `docs/images` from the same build and the fixture
+repository (`scripts/make-fixture-repo.sh`).
+
 After changing an endpoint, regenerate the API types: `dotnet build src/Burl.Host` writes
 `src/Burl.Host/openapi/openapi.json`, then `pnpm gen:api` writes `src/Burl.Web/src/api/schema.d.ts`.
 CI fails when they are out of date.

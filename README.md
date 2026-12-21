@@ -7,7 +7,9 @@ working changes, diffs, history with a graph, branches, blame and file history.
 
 > **Status:** early development (0.x). Updates arrive automatically; nothing is installed without your click.
 
-## What works so far
+![Changes view with the side-by-side diff](docs/images/changes.png)
+
+## Features
 
 - **Changes view:** staged, unstaged, untracked and conflicted files as a flat list or a directory tree, refreshed
   live when anything changes the repository.
@@ -20,6 +22,10 @@ working changes, diffs, history with a graph, branches, blame and file history.
   shell completion, a single running instance.
 - **History:** the commits of all refs with a graph, commit detail with its files, a branch tree with favourites and
   ahead/behind, filters by branch, author, date, path and text.
+- **Branches:** local and remote branches and tags with their last commit, worktrees and submodules; a worktree or
+  submodule opens in a new tab. **Stashes** with their staged, unstaged and untracked changes.
+- **Compare:** any two branches, tags or revisions, from their merge base (`a...b`) or directly (`a..b`), with the
+  files and commits of the range.
 - **Files:** go to any tracked file with `Ctrl+P`, the tree at any revision with a syntax-highlighted preview, the
   file's history across renames, annotate (blame) with age colours and "Annotate previous revision", and the history
   of selected lines (`Alt+H`).
@@ -33,7 +39,27 @@ working changes, diffs, history with a graph, branches, blame and file history.
   recent repositories, update checks.
 - **Untrusted repositories** open restricted until you trust them.
 
-More branch tools, stashes and comparison of refs follow in later versions.
+<table>
+  <tr>
+    <td><img src="docs/images/history.png" alt="History with the graph and the detail of a merge commit"></td>
+    <td><img src="docs/images/compare.png" alt="Compare view of a tag and a branch from their merge base"></td>
+  </tr>
+  <tr>
+    <td align="center">History with the graph</td>
+    <td align="center">Compare from the merge base</td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/annotate.png" alt="Annotate view of a file with the author and date of each line"></td>
+    <td><img src="docs/images/unified-dark.png" alt="Unified diff in the dark theme"></td>
+  </tr>
+  <tr>
+    <td align="center">Annotate</td>
+    <td align="center">Unified diff, dark theme</td>
+  </tr>
+</table>
+
+Burl only reads repositories: staging, committing and other changes to a repository are planned for a later
+version. The one write is saving a working-tree file you edit in the diff viewer.
 
 ## Install
 
@@ -147,6 +173,30 @@ alias gvl='burl log'
 ```
 
 The window talks to a local server that listens only on `127.0.0.1` and requires a random per-session token.
+
+## Keyboard shortcuts
+
+| Keys                         | Command                                                     |
+| ---------------------------- | ----------------------------------------------------------- |
+| `Ctrl+K`, `Ctrl+Shift+P`     | Command palette: every command with its shortcut            |
+| `Ctrl+P`                     | Go to file                                                  |
+| `Ctrl+1` … `Ctrl+6`          | Changes, History, Files, Branches, Stashes, Compare         |
+| `F7`, `Shift+F7`             | Next and previous change, continuing in the next file       |
+| `F4`                         | Open the file at the change in the external editor          |
+| `Ctrl+S`                     | Save the edited file                                        |
+| `Ctrl+D`                     | Show the diff of the selected file                          |
+| `Ctrl+C`                     | Copy the commit id, name or path of the selected item       |
+| `Alt+H`                      | History of the selected lines                               |
+| `Alt+Left`, `Alt+Right`      | Back and forward                                            |
+| `F5`                         | Refresh                                                     |
+| `Ctrl+O`                     | Open a repository                                           |
+| `Ctrl+Tab`, `Ctrl+Shift+Tab` | Next and previous tab (also `Ctrl+PageDown`, `Ctrl+PageUp`) |
+| `Alt+1` … `Alt+8`, `Alt+9`   | Go to a tab, go to the last tab                             |
+| `Ctrl+W`, `Ctrl+Shift+T`     | Close a tab, reopen a closed tab                            |
+| `Ctrl+,`                     | Settings                                                    |
+
+Lists move with the arrows, `J`/`K`, `PageUp`/`PageDown`, `Home` and `End`; the context menu key or `Shift+F10`
+opens an item's menu. Every shortcut can be changed in Settings.
 
 ## Building from source
 
