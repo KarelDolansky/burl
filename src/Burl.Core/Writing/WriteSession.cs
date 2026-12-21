@@ -27,6 +27,7 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
             Timeout = input.Timeout,
             SuccessExitCodes = input.SuccessExitCodes ?? GitRequest.DefaultSuccessExitCodes,
             StandardErrorProgress = input.Progress,
+            ConfigOverrides = input.ConfigOverrides ?? [],
         };
         try
         {
@@ -52,7 +53,13 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
 /// <param name="Timeout">Time limit instead of <see cref="GitOptions.DefaultTimeout"/>.</param>
 /// <param name="SuccessExitCodes">Exit codes the caller handles itself instead of <see cref="GitRequest.DefaultSuccessExitCodes"/>.</param>
 /// <param name="Progress">Receives git's standard error line by line while it runs (<see cref="GitRequest.StandardErrorProgress"/>).</param>
-public sealed record WriteInput(Stream? StandardInput, TimeSpan? Timeout, IReadOnlySet<int>? SuccessExitCodes = null, IProgress<string>? Progress = null)
+/// <param name="ConfigOverrides"><c>-c</c> settings of Burl's own for this command (for example an editor that keeps the message).</param>
+public sealed record WriteInput(
+    Stream? StandardInput,
+    TimeSpan? Timeout,
+    IReadOnlySet<int>? SuccessExitCodes = null,
+    IProgress<string>? Progress = null,
+    IReadOnlyList<KeyValuePair<string, string>>? ConfigOverrides = null)
 {
     public static WriteInput None { get; } = new(null, null);
 }

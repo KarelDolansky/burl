@@ -5,6 +5,7 @@ import { fetchRefs, type CommitSummary } from '../api/history';
 import { queryKeys } from '../api/queryKeys';
 import { fetchSummary, listRepositories } from '../api/repositories';
 import { useBranchActions } from '../branches/useBranchActions';
+import { useOperationActions } from '../operations/useOperationActions';
 import { DismissibleError } from '../ui/DismissibleError';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { PaneHeader } from '../ui/PaneHeader';
@@ -43,6 +44,7 @@ export function HistoryView() {
     list.current?.focus();
   }, []);
   const branchActions = useBranchActions(repoId, hasWorkingTree, focusList);
+  const operations = useOperationActions(repoId, hasWorkingTree, focusList);
   const commitActions = (commit: CommitSummary) => {
     const short = commit.id.slice(0, 7);
     return [
@@ -59,6 +61,7 @@ export function HistoryView() {
           branchActions.detach(commit.id, short);
         },
       },
+      ...operations.menuActions(commit.id, `commit ${short}`, commit.id === summary.data?.branch.commit),
     ];
   };
 
@@ -163,7 +166,11 @@ export function HistoryView() {
                 onDismiss={branchActions.writes.dismissFailure}
               />
             )}
+            {operations.failure !== null && (
+              <DismissibleError error={operations.failure} onDismiss={operations.dismissFailure} />
+            )}
             {branchActions.dialogs}
+            {operations.dialogs}
             {history.commits.length > 0 && (
               <CommitList
                 commitActions={commitActions}

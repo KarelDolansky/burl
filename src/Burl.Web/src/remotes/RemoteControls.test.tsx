@@ -161,7 +161,9 @@ describe('RemoteControls', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Rebase' }));
     (await progressStream()).emit('ready');
 
-    await screen.findByText(/stopped with conflicts in the merge/);
+    await waitFor(() => {
+      expect(bodies).toHaveLength(2);
+    });
     expect(bodies).toEqual([
       expect.objectContaining({ mode: 'Default' }),
       expect.objectContaining({ mode: 'Rebase' }),

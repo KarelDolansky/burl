@@ -1,0 +1,315 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using Burl.Core.Git;
+using Burl.Core.Repositories;
+using Burl.Core.Staging;
+using Burl.Core.Writing;
+
+namespace Burl.Core.Operations;
+
+/// <summary>A merge, rebase, continue or skip that finished or stopped.</summary>
+/// <param name="StoppedIn">The operation that stopped with conflicts (or at a commit to resolve); null when it finished.</param>
+public sealed record OperationOutcome(OperationInProgress? StoppedIn);
+
+/// <summary>Which version of a conflicted file to keep.</summary>
+public enum ConflictSide
+{
+    /// <summary>HEAD's version: the current branch in a merge, the commits rebased so far in a rebase.</summary>
+    Head,
+
+    /// <summary>The incoming version: the merged commit, or the commit a rebase is applying.</summary>
+    Incoming,
+}
+
+/// <summary>Starts merges and rebases, continues, skips or aborts them, and resolves conflicted files with one side.</summary>
+public static partial class OperationService
+{
+    private static readonly IReadOnlySet<int> StopExitCodes = new HashSet<int> { 0, 1, 2 };
+    private static readonly IReadOnlySet<int> VerifyExitCodes = new HashSet<int> { 0, 1, 128 };
+
+    /// <summary>Burl's editor for commands that would open one: <c>true</c> exits at once and keeps git's message.</summary>
+    private static readonly IReadOnlyList<KeyValuePair<string, string>> KeepMessage = [new("core.editor", "true")];
+
+    /// <summary>Merges a commit into the current branch with git's message, as the user's <c>merge.ff</c> says.</summary>
+    /// <param name="writer">Runs the write.</param>
+    /// <param name="repository">A repository with a working tree.</param>
+    /// <param name="revision">A commit id or a full ref name.</param>
+    /// <param name="timeout">Time limit, the repository's hooks included.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <exception cref="ArgumentException">The revision is not a commit of the repository.</exception>
+    /// <exception cref="GitRefusedException">git refused, for example because local changes would be overwritten.</exception>
+    public static Task<OperationOutcome> MergeAsync(
+        RepositoryWriter writer,
+        RepositoryContext repository,
+        string revision,
+        TimeSpan timeout,
+        CancellationToken cancellationToken) =>
+        StartAsync(writer, repository, revision, "merge", ["merge", "--no-edit"], timeout, cancellationToken);
+
+    /// <summary>Rebases the current branch onto a commit.</summary>
+    /// <inheritdoc cref="MergeAsync"/>
+    public static Task<OperationOutcome> RebaseAsync(
+        RepositoryWriter writer,
+        RepositoryContext repository,
+        string revision,
+        TimeSpan timeout,
+        CancellationToken cancellationToken) =>
+        StartAsync(writer, repository, revision, "rebase", ["rebase"], timeout, cancellationToken);
+
+    /// <summary>Continues the rebase that stopped, keeping each commit's message.</summary>
+    /// <param name="writer">Runs the write.</param>
+    /// <param name="repository">A repository with a working tree.</param>
+    /// <param name="timeout">Time limit, the repository's hooks included.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <exception cref="GitRefusedException">git refused, for example because conflicts are not resolved yet.</exception>
+    /// <exception cref="ConflictsUnresolvedException">Conflicted files are not resolved and staged yet.</exception>
+    public static Task<OperationOutcome> ContinueRebaseAsync(RepositoryWriter writer, RepositoryContext repository, TimeSpan timeout, CancellationToken cancellationToken) =>
+        StepAsync(writer, repository, ["rebase", "--continue"], timeout, cancellationToken);
+
+    /// <summary>Leaves out the commit the rebase stopped at and continues with the next one.</summary>
+    /// <inheritdoc cref="ContinueRebaseAsync"/>
+    public static Task<OperationOutcome> SkipRebaseCommitAsync(RepositoryWriter writer, RepositoryContext repository, TimeSpan timeout, CancellationToken cancellationToken) =>
+        StepAsync(writer, repository, ["rebase", "--skip"], timeout, cancellationToken);
+
+    /// <summary>Stops the merge or rebase in progress and puts the branch and working tree back as they were before it.</summary>
+    /// <param name="writer">Runs the write.</param>
+    /// <param name="repository">A repository with a working tree.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <exception cref="InvalidOperationException">No merge or rebase is in progress.</exception>
+    /// <exception cref="GitRefusedException">git refused.</exception>
+    public static Task AbortAsync(RepositoryWriter writer, RepositoryContext repository, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        StagingService.EnsureWorkingTree(repository);
+        return writer.RunAsync(repository, async (session, token) =>
+        {
+            string[] command = StatusService.DetectOperation(repository.GitDirectory) switch
+            {
+                OperationInProgress.Merge => ["merge", "--abort"],
+                OperationInProgress.Rebase => ["rebase", "--abort"],
+                _ => throw new NoOperationInProgressException(),
+            };
+            await RefusableAsync(session, command, WriteInput.None, token);
+        }, cancellationToken);
+    }
+
+    /// <summary>Replaces conflicted files with one side's version; they stay conflicted until staged.</summary>
+    /// <param name="writer">Runs the write.</param>
+    /// <param name="repository">A repository with a working tree.</param>
+    /// <param name="paths">Conflicted paths, relative to the top level.</param>
+    /// <param name="side">The version to keep.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <exception cref="ArgumentException">A path is not conflicted.</exception>
+    /// <exception cref="GitRefusedException">git refused, for example because that side deleted the file.</exception>
+    public static Task TakeSideAsync(
+        RepositoryWriter writer,
+        RepositoryContext repository,
+        IReadOnlyList<string> paths,
+        ConflictSide side,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        StagingService.EnsureWorkingTree(repository);
+        var checkedPaths = StagingService.ValidatePaths(paths);
+        return writer.RunAsync(repository, async (session, token) =>
+        {
+            var conflicted = await ConflictedPathsAsync(session, token);
+            var notConflicted = checkedPaths.FirstOrDefault(path => !conflicted.Contains(path));
+            if (notConflicted is not null)
+            {
+                throw new ArgumentException($"'{notConflicted}' is not conflicted.", nameof(paths));
+            }
+
+            await RefusableAsync(
+                session,
+                ["checkout", side == ConflictSide.Head ? "--ours" : "--theirs", "--", .. checkedPaths],
+                WriteInput.None,
+                token);
+        }, cancellationToken);
+    }
+
+    /// <summary>The conflicted paths whose working-tree file still has conflict markers (lines starting <c>&lt;&lt;&lt;&lt;&lt;&lt;&lt; </c> or <c>&gt;&gt;&gt;&gt;&gt;&gt;&gt; </c>).</summary>
+    /// <param name="repository">A repository with a working tree.</param>
+    /// <param name="paths">Paths about to be marked as resolved.</param>
+    /// <param name="cancellationToken">Cancels the check.</param>
+    public static async Task<IReadOnlyList<string>> PathsWithConflictMarkersAsync(
+        RepositoryContext repository,
+        IReadOnlyList<string> paths,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        StagingService.EnsureWorkingTree(repository);
+        var checkedPaths = StagingService.ValidatePaths(paths);
+        var result = await repository.Runner.RunAsync(repository.Request("ls-files", "--unmerged", "-z"), cancellationToken);
+        var conflicted = UnmergedPaths(result.StandardOutput.Span);
+        var marked = new List<string>();
+        foreach (var path in checkedPaths.Where(conflicted.Contains))
+        {
+            var file = Path.Combine(repository.WorkingTree!, path.Replace('/', Path.DirectorySeparatorChar));
+            if (File.Exists(file) && await HasConflictMarkersAsync(file, cancellationToken))
+            {
+                marked.Add(path);
+            }
+        }
+
+        return marked;
+    }
+
+    private static async Task<OperationOutcome> StartAsync(
+        RepositoryWriter writer,
+        RepositoryContext repository,
+        string revision,
+        string name,
+        IReadOnlyList<string> command,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(revision);
+        StagingService.EnsureWorkingTree(repository);
+        if (!ObjectId().IsMatch(revision) && !FullRef().IsMatch(revision))
+        {
+            throw new ArgumentException($"'{revision}' is not a commit id or a full ref name.", nameof(revision));
+        }
+
+        return await writer.RunAsync(repository, async (session, token) =>
+        {
+            var verified = await session.ReadAsync(["rev-parse", "--verify", "--quiet", revision + "^{commit}"], VerifyExitCodes, token);
+            if (verified.ExitCode != 0)
+            {
+                throw new ArgumentException($"'{revision}' is not a commit of this repository.", nameof(revision));
+            }
+
+            if (StatusService.DetectOperation(repository.GitDirectory) is { } running)
+            {
+                throw new OperationInProgressException(running, name);
+            }
+
+            var target = FullRef().IsMatch(revision) ? await ShortNameAsync(session, revision, token) : revision;
+            return await RunStoppableAsync(session, repository, [.. command, target], new WriteInput(null, timeout, StopExitCodes), token);
+        }, cancellationToken);
+    }
+
+    private static Task<OperationOutcome> StepAsync(
+        RepositoryWriter writer,
+        RepositoryContext repository,
+        IReadOnlyList<string> command,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        StagingService.EnsureWorkingTree(repository);
+        return writer.RunAsync(repository, async (session, token) =>
+        {
+            if (StatusService.DetectOperation(repository.GitDirectory) != OperationInProgress.Rebase)
+            {
+                throw new NoOperationInProgressException();
+            }
+
+            if (command[1] == "--continue" && await ConflictedPathsAsync(session, token) is { Count: > 0 } conflicted)
+            {
+                throw new ConflictsUnresolvedException([.. conflicted.Order(StringComparer.Ordinal)]);
+            }
+
+            return await RunStoppableAsync(session, repository, command, new WriteInput(null, timeout, StopExitCodes, ConfigOverrides: KeepMessage), token);
+        }, cancellationToken);
+    }
+
+    private static async Task<OperationOutcome> RunStoppableAsync(
+        WriteSession session,
+        RepositoryContext repository,
+        IReadOnlyList<string> command,
+        WriteInput input,
+        CancellationToken cancellationToken)
+    {
+        var result = await RefusableAsync(session, command, input, cancellationToken);
+        var stopped = StatusService.DetectOperation(repository.GitDirectory);
+        if (result.ExitCode == 0 || stopped is not null)
+        {
+            return new OperationOutcome(stopped);
+        }
+
+        var output = string.Join('\n', new[] { Encoding.UTF8.GetString(result.StandardOutput.Span).Trim(), result.StandardError.Trim() }.Where(part => part.Length > 0));
+        throw new GitRefusedException(output, new GitCommandFailedException(string.Join(' ', command), result.ExitCode, result.StandardError));
+    }
+
+    private static async Task<GitResult> RefusableAsync(WriteSession session, IReadOnlyList<string> command, WriteInput input, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await session.RunAsync(command, input, cancellationToken);
+        }
+        catch (GitCommandFailedException failed)
+        {
+            throw new GitRefusedException(failed.StandardError.Trim(), failed);
+        }
+    }
+
+    /// <summary>The shortest unambiguous name of a ref, which git's merge message names (<c>Merge branch 'topic'</c>).</summary>
+    private static async Task<string> ShortNameAsync(WriteSession session, string fullRef, CancellationToken cancellationToken)
+    {
+        var result = await session.ReadAsync(["for-each-ref", "--format=%(refname:short)", fullRef], cancellationToken);
+        var name = Encoding.UTF8.GetString(result.StandardOutput.Span).Trim();
+        return name.Length == 0 || name.Contains('\n', StringComparison.Ordinal) || name.StartsWith('-') ? fullRef : name;
+    }
+
+    private static async Task<HashSet<string>> ConflictedPathsAsync(WriteSession session, CancellationToken cancellationToken)
+    {
+        var result = await session.ReadAsync(["ls-files", "--unmerged", "-z"], cancellationToken);
+        return UnmergedPaths(result.StandardOutput.Span);
+    }
+
+    /// <summary>Paths of <c>ls-files --unmerged -z</c> entries: <c>&lt;mode&gt; &lt;object&gt; &lt;stage&gt;\t&lt;path&gt;</c>.</summary>
+    private static HashSet<string> UnmergedPaths(ReadOnlySpan<byte> output)
+    {
+        var paths = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in Encoding.UTF8.GetString(output).Split('\0', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var tab = entry.IndexOf('\t', StringComparison.Ordinal);
+            if (tab >= 0)
+            {
+                paths.Add(entry[(tab + 1)..]);
+            }
+        }
+
+        return paths;
+    }
+
+    private static async Task<bool> HasConflictMarkersAsync(string file, CancellationToken cancellationToken)
+    {
+        using var reader = new StreamReader(file, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        while (await reader.ReadLineAsync(cancellationToken) is { } line)
+        {
+            if (line.StartsWith("<<<<<<< ", StringComparison.Ordinal) || line.StartsWith(">>>>>>> ", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    [GeneratedRegex("^[0-9a-f]{4,64}$", RegexOptions.CultureInvariant)]
+    private static partial Regex ObjectId();
+
+    [GeneratedRegex("^refs/(heads|remotes|tags)/[^-]", RegexOptions.CultureInvariant)]
+    private static partial Regex FullRef();
+}
+
+/// <summary>A merge or rebase cannot start while another operation waits for the user.</summary>
+public sealed class OperationInProgressException(OperationInProgress running, string requested)
+    : Exception($"Finish or abort the {running.ToString().ToLowerInvariant()} in progress before starting a {requested}.")
+{
+    public OperationInProgress Running => running;
+}
+
+/// <summary>Conflicted files must be resolved and staged before the operation can continue.</summary>
+public sealed class ConflictsUnresolvedException(IReadOnlyList<string> paths)
+    : Exception("Resolve the conflicts and stage the files first.")
+{
+    public IReadOnlyList<string> Paths => paths;
+}
+
+/// <summary>No merge or rebase (for continue and skip: no rebase) is in progress.</summary>
+public sealed class NoOperationInProgressException()
+    : Exception("No merge or rebase is in progress.");

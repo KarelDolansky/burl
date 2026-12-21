@@ -19,6 +19,7 @@ import { useCopyText } from '../ui/useCopyText';
 import { PaneHeader } from '../ui/PaneHeader';
 import { useDebouncedValue } from '../ui/useDebouncedValue';
 import { branchRows, copyTextOf, shortBranch, type BranchRow, type BranchSectionId } from './branchRows';
+import { useOperationActions } from '../operations/useOperationActions';
 import { useBranchActions } from './useBranchActions';
 
 const rowHeight = 22;
@@ -153,6 +154,7 @@ export function BranchesView() {
   }, []);
   const actions = useBranchActions(repoId, workingTree !== null, focusList);
   const { writes } = actions;
+  const operations = useOperationActions(repoId, workingTree !== null, focusList);
   const status = useQuery({ queryKey: queryKeys.status(repoId), queryFn: () => fetchStatus(repoId) });
   const headCommit = status.data?.branch.commit ?? null;
   const scroller = useRef<HTMLDivElement>(null);
@@ -252,6 +254,7 @@ export function BranchesView() {
             },
           },
           newBranch,
+          ...operations.menuActions(gitRef.fullName, gitRef.name, gitRef.isHead),
           {
             label: 'Rename…',
             onSelect: () => {
@@ -277,6 +280,7 @@ export function BranchesView() {
               actions.create(gitRef.fullName, gitRef.name, localNameOf(gitRef.name));
             },
           },
+          ...operations.menuActions(gitRef.fullName, gitRef.name),
           history,
         ];
       case 'Tag':
@@ -289,6 +293,7 @@ export function BranchesView() {
             },
           },
           newBranch,
+          ...operations.menuActions(gitRef.fullName, gitRef.name),
           history,
         ];
     }
@@ -358,6 +363,9 @@ export function BranchesView() {
       </PaneHeader>
       {writes.failure !== null && (
         <DismissibleError error={writes.failure} onDismiss={writes.dismissFailure} />
+      )}
+      {operations.failure !== null && (
+        <DismissibleError error={operations.failure} onDismiss={operations.dismissFailure} />
       )}
       {error !== null && (
         <div className="p-pad">
@@ -507,6 +515,7 @@ export function BranchesView() {
         />
       )}
       {actions.dialogs}
+      {operations.dialogs}
     </main>
   );
 }

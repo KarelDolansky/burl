@@ -85,6 +85,28 @@ public static class WriteCommandPolicy
             new(["drop", "--quiet"], TakesPaths: false, Values: 1),
         ],
 
+        // Merge a commit into the current branch with git's own message (no editor), rebase the current branch onto a
+        // commit, and continue, skip or abort what stopped. A merge that stopped is concluded by a commit.
+        ["merge"] =
+        [
+            new(["--no-edit"], TakesPaths: false, Values: 1),
+            new(["--abort"], TakesPaths: false),
+        ],
+        ["rebase"] =
+        [
+            new([], TakesPaths: false, Values: 1),
+            new(["--continue"], TakesPaths: false),
+            new(["--skip"], TakesPaths: false),
+            new(["--abort"], TakesPaths: false),
+        ],
+
+        // Resolve conflicted paths with one side: HEAD's version or the incoming one.
+        ["checkout"] =
+        [
+            new(["--ours"], TakesPaths: true),
+            new(["--theirs"], TakesPaths: true),
+        ],
+
         // Commit the index, or replace the last commit with it, with the message from standard input. Comment lines
         // stay: only surrounding whitespace is removed, so a line starting with '#' is kept as written.
         ["commit"] =

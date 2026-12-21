@@ -9,6 +9,7 @@ import {
   type CommitResult,
   type LinesSelection,
 } from '../api/changes';
+import { pathsWithConflictMarkers, takeConflictSide, type ConflictSide } from '../api/operations';
 import { ApiError } from '../api/problem';
 import { useWriteRunner } from '../app/useWriteRunner';
 import { useEditBuffers } from '../edit/useEditBuffers';
@@ -26,10 +27,17 @@ export interface OversizedDiscard {
   maxBytes: number;
 }
 
+/** Conflicted files about to be marked as resolved whose content still has conflict markers. */
+export interface MarkedConflicts {
+  paths: string[];
+  marked: string[];
+}
+
 /**
  * Stages, unstages, discards and commits changes of a repository through {@link useWriteRunner}. A discard too large
  * to copy becomes an {@link OversizedDiscard}; a commit's failure is kept apart from the others, to show it at the
- * message box.
+ * message box. Marking conflicts as resolved stages them, after asking about files that still have conflict markers
+ * ({@link MarkedConflicts}).
  */
 export function useWorkingTreeWrites(repoId: string) {
   const buffers = useEditBuffers();
@@ -37,6 +45,7 @@ export function useWorkingTreeWrites(repoId: string) {
   const { perform: performAs } = runner;
   const [oversized, setOversized] = useState<OversizedDiscard | null>(null);
   const [undoable, setUndoable] = useState<UndoableDiscard | null>(null);
+  const [markedConflicts, setMarkedConflicts] = useState<MarkedConflicts | null>(null);
   const perform = useCallback(
     (write: () => Promise<void>, kind: 'commit' | 'change' = 'change') => {
       performAs(kind, write);
@@ -105,6 +114,35 @@ export function useWorkingTreeWrites(repoId: string) {
     [perform, repoId],
   );
 
+  const resolve = useCallback(
+    (paths: readonly string[], evenWithMarkers = false) => {
+      perform(async () => {
+        setMarkedConflicts(null);
+        if (!evenWithMarkers) {
+          const marked = await pathsWithConflictMarkers(repoId, paths);
+          if (marked.length > 0) {
+            setMarkedConflicts({ paths: [...paths], marked });
+            return;
+          }
+        }
+        await stagePaths(repoId, paths);
+      });
+    },
+    [perform, repoId],
+  );
+
+  const takeSide = useCallback(
+    (paths: readonly string[], side: ConflictSide) => {
+      perform(async () => {
+        await takeConflictSide(repoId, paths, side);
+        for (const path of paths) {
+          buffers.discard(repoId, path);
+        }
+      });
+    },
+    [buffers, perform, repoId],
+  );
+
   const commit = useCallback(
     (message: string, amend: boolean, onCommitted: (result: CommitResult) => void) => {
       perform(async () => {
@@ -120,16 +158,22 @@ export function useWorkingTreeWrites(repoId: string) {
     trustRequest: runner.trustRequest,
     oversized,
     undoable,
+    markedConflicts,
     stage,
     unstage,
     discard,
     undo,
     stageLines,
+    resolve,
+    takeSide,
     commit,
     dismissFailure: runner.dismissFailure,
     dismissTrustRequest: runner.dismissTrustRequest,
     dismissOversized: useCallback(() => {
       setOversized(null);
+    }, []),
+    dismissMarkedConflicts: useCallback(() => {
+      setMarkedConflicts(null);
     }, []),
     dismissUndo: useCallback(() => {
       setUndoable(null);

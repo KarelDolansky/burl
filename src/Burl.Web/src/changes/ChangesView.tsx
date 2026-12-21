@@ -6,7 +6,10 @@ import { fetchChangedFiles, fetchStatus, fetchUntracked } from '../api/repositor
 import { useItemActions } from '../app/useItemActions';
 import { usePreferences } from '../app/usePreferences';
 import type { Direction } from '../diff/navigation';
+import type { ConflictSide } from '../api/operations';
 import { useDirtyPaths } from '../edit/useEditBuffers';
+import { useOperation } from '../operations/useOperation';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { ContextMenu } from '../ui/ContextMenu';
 import { DismissibleError } from '../ui/DismissibleError';
 import { ErrorMessage } from '../ui/ErrorMessage';
@@ -27,6 +30,7 @@ import {
   revisionGroup,
   type ChangeGroup,
   type ChangeItem,
+  type ConflictKind,
 } from './changeGroups';
 import { flatRows, treeRows, visibleItems } from './changeRows';
 import { RevisionPicker } from './RevisionPicker';
@@ -58,6 +62,24 @@ function stageDirection(item: ChangeItem): 'stage' | 'unstage' | null {
     default:
       return null;
   }
+}
+
+const missingSide: Partial<Record<ConflictKind, ConflictSide>> = {
+  DeletedByUs: 'Head',
+  AddedByThem: 'Head',
+  DeletedByThem: 'Incoming',
+  AddedByUs: 'Incoming',
+};
+
+/** Why a conflicted file cannot take `side`'s version (that side deleted it or never had it), or null. */
+function sideBlocker(item: ChangeItem, side: ConflictSide): string | null {
+  if (item.conflict === 'BothDeleted') {
+    return 'Both sides deleted the file.';
+  }
+  if (item.conflict !== undefined && missingSide[item.conflict] === side) {
+    return side === 'Head' ? 'HEAD does not have this file.' : 'The incoming side does not have this file.';
+  }
+  return null;
 }
 
 /** Unstaged and untracked changes can be discarded. */
@@ -105,6 +127,8 @@ function ScopeBar({ repoId, scope }: { repoId: string; scope: ChangesScope }) {
  * staged change (`?staged=1`), as `burl diff` asks. A file's context menu compares it with a branch or revision,
  * copies its path, opens it in the external editor or opens its folder. Without a revision, Space stages or
  * unstages the selected file, Delete asks to discard its changes (with undo), and group labels stage or unstage all.
+ * A conflicted file is resolved in its editor; Space marks it as resolved (asking when conflict markers are left), and
+ * its menu can replace it with HEAD's or the incoming version.
  */
 export function ChangesView() {
   const { repoId = '' } = useParams();
@@ -118,6 +142,8 @@ export function ChangesView() {
   const itemActions = useItemActions(repoId);
   const [comparing, setComparing] = useState<ChangeItem | null>(null);
   const [discarding, setDiscarding] = useState<ChangeItem | null>(null);
+  const [taking, setTaking] = useState<{ item: ChangeItem; side: ConflictSide } | null>(null);
+  const { operation } = useOperation(repoId);
   const writes = useWorkingTreeWrites(repoId);
   const list = useRef<ChangeListHandle>(null);
   const dirtyPaths = useDirtyPaths(repoId);
@@ -220,6 +246,12 @@ export function ChangesView() {
   };
 
   const toggleStage = (item: ChangeItem) => {
+    if (item.group === 'conflicts') {
+      if (!writes.pending) {
+        writes.resolve([item.path]);
+      }
+      return;
+    }
     const direction = stageDirection(item);
     if (direction === null || writes.pending) {
       return;
@@ -239,6 +271,15 @@ export function ChangesView() {
   };
 
   const rowAction = (item: ChangeItem): ListAction | null => {
+    if (item.group === 'conflicts') {
+      return {
+        label: `Mark ${item.path} as resolved`,
+        text: '✓',
+        onSelect: () => {
+          toggleStage(item);
+        },
+      };
+    }
     const direction = stageDirection(item);
     if (direction === null) {
       return null;
@@ -262,6 +303,14 @@ export function ChangesView() {
             writes.stage(groupPaths(group));
           },
         };
+      case 'conflicts':
+        return {
+          label: 'Mark all conflicts as resolved',
+          text: 'Mark all resolved',
+          onSelect: () => {
+            writes.resolve(groupPaths(group));
+          },
+        };
       case 'staged':
         return {
           label: 'Unstage all',
@@ -276,6 +325,28 @@ export function ChangesView() {
   };
 
   const writeActions = (item: ChangeItem) => {
+    if (item.group === 'conflicts') {
+      const sideAction = (side: ConflictSide, label: string) => {
+        const blocker = sideBlocker(item, side);
+        return {
+          label,
+          ...(blocker === null ? {} : { disabled: true, title: blocker }),
+          onSelect: () => {
+            setTaking({ item, side });
+          },
+        };
+      };
+      return [
+        {
+          label: 'Mark as resolved',
+          onSelect: () => {
+            toggleStage(item);
+          },
+        },
+        sideAction('Head', "Use HEAD's version…"),
+        sideAction('Incoming', 'Use the incoming version…'),
+      ];
+    }
     const direction = stageDirection(item);
     return [
       ...(direction === null
@@ -382,9 +453,18 @@ export function ChangesView() {
           )}
           {writable && status.data !== undefined && (
             <CommitBox
-              key={repoId}
+              key={`${repoId}:${operation?.kind === 'Merge' ? (operation.details?.mergeHead ?? '') : ''}`}
               repoId={repoId}
               head={status.data.branch.commit ?? null}
+              operation={
+                operation === null
+                  ? null
+                  : {
+                      kind: operation.kind,
+                      message: operation.details?.message ?? null,
+                      conflicts: groups.find((group) => group.id === 'conflicts')?.items.length ?? 0,
+                    }
+              }
               stagedCount={groups.find((group) => group.id === 'staged')?.items.length ?? 0}
               pending={writes.pending}
               failure={writes.failure?.kind === 'commit' ? writes.failure.error : null}
@@ -432,6 +512,63 @@ export function ChangesView() {
                 list.current?.focus();
               }}
             />
+          )}
+          {writes.markedConflicts !== null && (
+            <ConfirmDialog
+              title="Conflict markers are left"
+              confirmLabel="Mark as resolved"
+              onCancel={() => {
+                writes.dismissMarkedConflicts();
+                list.current?.focus();
+              }}
+              onConfirm={() => {
+                const { paths } = writes.markedConflicts ?? { paths: [] };
+                writes.resolve(paths, true);
+                list.current?.focus();
+              }}
+            >
+              <p>
+                These files still contain conflict markers (&lt;&lt;&lt;&lt;&lt;&lt;&lt; or
+                &gt;&gt;&gt;&gt;&gt;&gt;&gt;):
+              </p>
+              <ul className="max-h-40 overflow-auto font-mono text-small">
+                {writes.markedConflicts.marked.map((path) => (
+                  <li key={path}>{path}</li>
+                ))}
+              </ul>
+              <p className="text-muted">Marking them as resolved stages them with the markers.</p>
+            </ConfirmDialog>
+          )}
+          {taking !== null && (
+            <ConfirmDialog
+              title={
+                taking.side === 'Head'
+                  ? `Use HEAD's version of ${taking.item.path}?`
+                  : `Use the incoming version of ${taking.item.path}?`
+              }
+              confirmLabel="Replace"
+              destructive
+              onCancel={() => {
+                setTaking(null);
+                list.current?.focus();
+              }}
+              onConfirm={() => {
+                const { item, side } = taking;
+                setTaking(null);
+                writes.takeSide([item.path], side);
+                list.current?.focus();
+              }}
+            >
+              <p className="text-muted">
+                {operation?.kind === 'Rebase'
+                  ? taking.side === 'Head'
+                    ? 'HEAD is the commit the rebase builds on; the incoming version is the commit being applied.'
+                    : 'The incoming version is the commit being applied; HEAD is the commit the rebase builds on.'
+                  : 'HEAD is the current branch; the incoming version is what is being merged in.'}{' '}
+                The file is replaced, unsaved edits and changes made to it so far are lost, and it stays a
+                conflict until you mark it as resolved.
+              </p>
+            </ConfirmDialog>
           )}
           {writes.trustRequest !== null && (
             <WriteTrustDialog
