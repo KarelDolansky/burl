@@ -5,7 +5,7 @@ working changes, diffs, history with a graph, branches, blame and file history.
 
 > A _burl_ is a knot in wood where branches grow together.
 
-> **Status:** early development (0.x). Updates arrive automatically; nothing is installed without your click.
+> **Status:** 1.0. Updates arrive automatically; nothing is installed without your click.
 
 ![Changes view with the side-by-side diff](docs/images/changes.png)
 
