@@ -328,10 +328,14 @@ for them (`SchemaReferenceIds`).
 
 ## History
 
-- **One `git log` per page.** `/log` pages with `--skip`/`--max-count` in `--topo-order`. Revisions, `^rev`
-  exclusions and `a..b` / `a...b` ranges are resolved to commit ids with `rev-parse` first, so nothing from a request
-  reaches git as an option. "All refs" means `--branches --remotes --tags` and HEAD (not `--all`, which also walks
-  the stash and notes).
+- **Pages from `git log` with read-ahead.** `/log` pages with `--skip`/`--max-count` in `--topo-order`. Revisions,
+  `^rev` exclusions and `a..b` / `a...b` ranges are resolved to commit ids with `rev-parse` first, so nothing from a
+  request reaches git as an option. "All refs" means `--branches --remotes --tags` and HEAD (not `--all`, which also
+  walks the stash and notes). The cost of a `git log` is mostly fixed: before its first commit, `--topo-order` walks
+  down to the oldest start point, which for hundreds of branches far behind takes about 130 ms on the synthetic large
+  repository whether it returns 100 commits or 1000. One `git log` therefore reads five pages; the commits after a
+  page are cached (`HistoryCache`) under the same key as the graph state below plus the filters, and the next page
+  at that position comes from them. Every fifth page reads again.
 - **Filters stay in git where git has them.** Authors are e-mails, matched literally (`--author=<escaped>`,
   `--basic-regexp --regexp-ignore-case`, so the repository's `grep.patternType` does not change them); dates are
   `--max-age`/`--min-age` (the committer date, as `--since`/`--until`); paths are pathspecs. `--parents` turns on
@@ -346,7 +350,7 @@ for them (`SchemaReferenceIds`).
   the commit's lane and the line segments to the next row: lines that pass by, lines into the commit and lines from
   it to its parents. A lane is held by the commit id it waits for; the first parent stays in the commit's lane, a
   freed lane is reused, and a line already waiting for that parent further right moves left into it, so lines never
-  shift sideways otherwise. The lanes at the end of a page are cached (`GraphStateCache`, LRU of 256) under the git
+  shift sideways otherwise. The lanes at the end of a page are cached (`HistoryCache`, LRU of 256) under the git
   directory, the resolved revisions, the paths, the page boundary and, for all refs, a hash of the ref targets; a
   cache miss replays the skipped commits with one `git log --format=%H%x00%P`. A moved ref therefore starts a new
   layout instead of continuing a stale one.

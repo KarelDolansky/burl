@@ -10,6 +10,12 @@ namespace Burl.Core.History;
 public static class HistoryService
 {
     /// <summary>
+    /// Pages read in one <c>git log</c>. Its cost is mostly fixed (the topological order of all start points), so the
+    /// following pages come from the commits read ahead.
+    /// </summary>
+    public const int ReadAheadPages = 5;
+
+    /// <summary>
     /// A page of the commits the query selects, newest first in topological order. Parents are rewritten past
     /// commits the paths leave out (<c>--parents</c>), so a path-limited list still forms a graph.
     /// </summary>
@@ -22,13 +28,13 @@ public static class HistoryService
         RepositoryContext repository,
         LogQuery query,
         HistoryOptions options,
-        GraphStateCache graphs,
+        HistoryCache cache,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(graphs);
+        ArgumentNullException.ThrowIfNull(cache);
         ArgumentOutOfRangeException.ThrowIfNegative(query.Skip);
         ArgumentOutOfRangeException.ThrowIfLessThan(query.Take, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(query.Take, LogQuery.MaxTake);
@@ -43,12 +49,19 @@ public static class HistoryService
             return new LogPage([], HasMore: false);
         }
 
-        var page = matcher is null
-            ? await ReadPageAsync(repository, Arguments(query, filters, revisions, paths, LogParser.Format, paged: true), query.Take, cancellationToken)
-            : await SearchPageAsync(repository, Arguments(query, filters, revisions, paths, LogParser.MessageFormat, paged: false), query, matcher, cancellationToken);
-        if (!query.HasCommitFilters)
+        LogPage page;
+        if (matcher is null)
         {
-            page = page with { Graph = await LayOutAsync(repository, query, revisions, paths, page.Commits, graphs, cancellationToken) };
+            var key = await HistoryKeyAsync(repository, query, filters, revisions, paths, cancellationToken);
+            page = await ReadPageAsync(repository, query, filters, revisions, paths, key, cache, cancellationToken);
+            if (!query.HasCommitFilters)
+            {
+                page = page with { Graph = await LayOutAsync(repository, query, revisions, paths, page.Commits, key, cache, cancellationToken) };
+            }
+        }
+        else
+        {
+            page = await SearchPageAsync(repository, Arguments(filters, revisions, paths, LogParser.MessageFormat), query, matcher, cancellationToken);
         }
 
         var slow = query.Skip == 0 && Stopwatch.GetElapsedTime(started) > options.SlowFirstPage;
@@ -87,34 +100,57 @@ public static class HistoryService
     }
 
     private static List<string> Arguments(
-        LogQuery query,
         IReadOnlyList<string> filters,
         IReadOnlyList<string> revisions,
         IReadOnlyList<string> paths,
         string format,
-        bool paged)
+        params IEnumerable<string> paging) =>
+        ["log", "-z", "--format=" + format, "--topo-order", "--parents", .. filters, .. paging, .. revisions, "--", .. paths];
+
+    /// <summary>
+    /// The page at the query's position: from the commits an earlier page read ahead when they cover it, otherwise
+    /// from <c>git log</c>, reading <see cref="ReadAheadPages"/> pages. The commits after the page are kept for the
+    /// next one.
+    /// </summary>
+    private static async Task<LogPage> ReadPageAsync(
+        RepositoryContext repository,
+        LogQuery query,
+        IReadOnlyList<string> filters,
+        IReadOnlyList<string> revisions,
+        IReadOnlyList<string> paths,
+        string key,
+        HistoryCache cache,
+        CancellationToken cancellationToken)
     {
-        List<string> arguments = ["log", "-z", "--format=" + format, "--topo-order", "--parents", .. filters];
-        if (paged)
+        var take = query.Take;
+        var ahead = cache.GetCommits(PositionKey(key, query.Skip));
+        if (ahead is null || (!ahead.ReachesEnd && ahead.Commits.Count <= take))
         {
-            arguments.Add("--skip=" + query.Skip.ToString(CultureInfo.InvariantCulture));
-            arguments.Add("--max-count=" + (query.Take + 1).ToString(CultureInfo.InvariantCulture));
+            var count = take * ReadAheadPages + 1;
+            var arguments = Arguments(
+                filters,
+                revisions,
+                paths,
+                LogParser.Format,
+                "--skip=" + query.Skip.ToString(CultureInfo.InvariantCulture),
+                "--max-count=" + count.ToString(CultureInfo.InvariantCulture));
+            var result = await repository.Runner.RunAsync(repository.Request(arguments), cancellationToken);
+            var commits = LogParser.Parse(result.StandardOutput.Span);
+            ahead = new CommitsAhead(commits, ReachesEnd: commits.Count < count);
         }
 
-        arguments.AddRange(revisions);
-        arguments.Add("--");
-        arguments.AddRange(paths);
-        return arguments;
+        var rest = ahead.Commits.Skip(take).ToList();
+        if (rest.Count > take || (ahead.ReachesEnd && rest.Count > 0))
+        {
+            cache.SetCommits(PositionKey(key, query.Skip + take), ahead with { Commits = rest });
+        }
+
+        return rest.Count > 0
+            ? new LogPage(ahead.Commits.Take(take).ToList(), HasMore: true)
+            : new LogPage(ahead.Commits, HasMore: false);
     }
 
-    private static async Task<LogPage> ReadPageAsync(RepositoryContext repository, List<string> arguments, int take, CancellationToken cancellationToken)
-    {
-        var result = await repository.Runner.RunAsync(repository.Request(arguments), cancellationToken);
-        var commits = LogParser.Parse(result.StandardOutput.Span);
-        return commits.Count > take
-            ? new LogPage(commits.Take(take).ToList(), HasMore: true)
-            : new LogPage(commits, HasMore: false);
-    }
+    private static string PositionKey(string key, int position) => key + position.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>Streams the filtered history and keeps the text matches of the page; git stops once the page is full.</summary>
     private static async Task<LogPage> SearchPageAsync(
@@ -176,29 +212,30 @@ public static class HistoryService
         IReadOnlyList<string> revisions,
         IReadOnlyList<string> paths,
         IReadOnlyList<CommitSummary> commits,
-        GraphStateCache graphs,
+        string key,
+        HistoryCache cache,
         CancellationToken cancellationToken)
     {
-        var key = await GraphKeyAsync(repository, query, revisions, paths, cancellationToken);
         var start = GraphState.Empty;
         if (query.Skip > 0)
         {
-            start = graphs.Get(key + query.Skip.ToString(CultureInfo.InvariantCulture))
+            start = cache.GetGraph(PositionKey(key, query.Skip))
                 ?? await ReplayAsync(repository, revisions, paths, query.Skip, cancellationToken);
         }
 
         var (rows, end) = GraphLayout.Continue(start, commits);
-        graphs.Set(key + (query.Skip + commits.Count).ToString(CultureInfo.InvariantCulture), end);
+        cache.SetGraph(PositionKey(key, query.Skip + commits.Count), end);
         return rows;
     }
 
     /// <summary>
-    /// Names a history by repository, start points and paths. Start points are commit ids, except for all refs, which
-    /// add a digest of the refs, so a moved ref names a new history.
+    /// Names a history by repository, filters, start points and paths. Start points are commit ids, except for all
+    /// refs, which add a digest of the refs, so a moved ref names a new history.
     /// </summary>
-    private static async Task<string> GraphKeyAsync(
+    private static async Task<string> HistoryKeyAsync(
         RepositoryContext repository,
         LogQuery query,
+        IReadOnlyList<string> filters,
         IReadOnlyList<string> revisions,
         IReadOnlyList<string> paths,
         CancellationToken cancellationToken)
@@ -212,7 +249,7 @@ public static class HistoryService
             refs = Convert.ToHexString(SHA256.HashData(result.StandardOutput.Span));
         }
 
-        return string.Join('\0', [repository.GitDirectory, .. revisions, refs, .. paths, string.Empty]);
+        return string.Join('\0', [repository.GitDirectory, .. filters, string.Empty, .. revisions, refs, .. paths, string.Empty]);
     }
 
     private static async Task<GraphState> ReplayAsync(

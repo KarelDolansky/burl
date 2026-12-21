@@ -2,7 +2,10 @@ using Burl.Core.Git;
 
 namespace Burl.Core.Tests.Infrastructure;
 
-/// <summary>Wraps the real runner, records streaming and interactive invocations and can stop all of them (as if git was killed).</summary>
+/// <summary>
+/// Wraps the real runner, records its invocations and can stop the streaming and interactive ones (as if git was
+/// killed).
+/// </summary>
 internal sealed class ObservedGitRunner(IGitRunner inner) : IGitRunner, IDisposable
 {
     private readonly Lock _lock = new();
@@ -10,8 +13,17 @@ internal sealed class ObservedGitRunner(IGitRunner inner) : IGitRunner, IDisposa
 
     public List<GitRequest> StreamingRequests { get; } = [];
 
-    public Task<GitResult> RunAsync(GitRequest request, CancellationToken cancellationToken) =>
-        inner.RunAsync(request, cancellationToken);
+    public List<GitRequest> Requests { get; } = [];
+
+    public Task<GitResult> RunAsync(GitRequest request, CancellationToken cancellationToken)
+    {
+        lock (_lock)
+        {
+            Requests.Add(request);
+        }
+
+        return inner.RunAsync(request, cancellationToken);
+    }
 
     public Task<GitResult> RunStreamingAsync(
         GitRequest request,

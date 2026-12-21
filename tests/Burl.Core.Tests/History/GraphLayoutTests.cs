@@ -284,7 +284,7 @@ public sealed class GraphLayoutTests : IDisposable
     private async Task<IReadOnlyList<CommitSummary>> ReadLogAsync()
     {
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
-        var page = await HistoryService.GetLogAsync(context, new LogQuery { AllRefs = true, Take = LogQuery.MaxTake }, new HistoryOptions(), new GraphStateCache(), Token);
+        var page = await HistoryService.GetLogAsync(context, new LogQuery { AllRefs = true, Take = LogQuery.MaxTake }, new HistoryOptions(), new HistoryCache(), Token);
         return page.Commits;
     }
 }
