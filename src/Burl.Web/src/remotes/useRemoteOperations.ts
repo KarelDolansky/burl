@@ -10,6 +10,7 @@ import {
   type RemoteProgress,
 } from '../api/remotes';
 import { useWriteRunner } from '../app/useWriteRunner';
+import { useWorkingTreeGuard } from '../edit/useWorkingTreeGuard';
 
 export type RemoteOperation = 'fetch' | 'pull' | 'push';
 
@@ -41,6 +42,8 @@ export function useRemoteOperations(repoId: string) {
   const [question, setQuestion] = useState<RemoteQuestion | null>(null);
   const [stoppedIn, setStoppedIn] = useState<PullResponse['stoppedIn']>(null);
   const abort = useRef<AbortController | null>(null);
+  const workingTree = useWorkingTreeGuard(repoId);
+  const { guard } = workingTree;
 
   const run = useCallback(
     (operation: RemoteOperation, call: (operationId: string, signal: AbortSignal) => Promise<void>) => {
@@ -103,6 +106,8 @@ export function useRemoteOperations(repoId: string) {
   );
 
   return {
+    /** Asks about unsaved edits before a pull; render it with the operation's other dialogs. */
+    workingTreeDialog: workingTree.dialog,
     running,
     pending: runner.pending,
     failure: runner.failure?.error ?? null,
@@ -112,13 +117,16 @@ export function useRemoteOperations(repoId: string) {
     fetch: useCallback(() => {
       run('fetch', (operationId, signal) => fetchRemote(repoId, null, operationId, signal));
     }, [repoId, run]),
+    /** Pulls after unsaved edits were saved or dropped. */
     pull: useCallback(
       (mode: PullMode = 'Default') => {
-        run('pull', async (operationId, signal) => {
-          setStoppedIn((await pull(repoId, mode, operationId, signal)).stoppedIn);
+        guard('Pull', () => {
+          run('pull', async (operationId, signal) => {
+            setStoppedIn((await pull(repoId, mode, operationId, signal)).stoppedIn);
+          });
         });
       },
-      [repoId, run],
+      [guard, repoId, run],
     ),
     push: useCallback(
       (remote: string | null = null, forceWithLease = false) => {

@@ -34,11 +34,13 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
     /// <summary>
     /// <c>--literal-pathspecs</c> for every subcommand that takes pathspecs: paths come from the UI and name files, so
     /// <c>*</c>, <c>?</c>, <c>[</c> and <c>:(magic)</c> are characters of the name. <c>check-ignore</c> takes plain
-    /// path names, never pathspecs, and rejects the option.
+    /// path names, never pathspecs, and rejects the option. <c>stash</c> gets no paths from Burl and passes its own
+    /// <c>:/</c> pathspec to the commands it runs, which literal pathspecs would turn into a file name (untracked files
+    /// would be stashed but not removed).
     /// </summary>
     private const string LiteralPathspecs = "--literal-pathspecs";
 
-    private static readonly FrozenSet<string> PathNameSubcommands = FrozenSet.Create(StringComparer.Ordinal, "check-ignore");
+    private static readonly FrozenSet<string> WithoutLiteralPathspecs = FrozenSet.Create(StringComparer.Ordinal, "check-ignore", "stash");
 
     /// <summary>Variables that would point git at another repository, index or object store than the one requested.</summary>
     private static readonly string[] RepositoryLocationVariables =
@@ -204,7 +206,7 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
             info.ArgumentList.Add(argument);
         }
 
-        if (!PathNameSubcommands.Contains(request.Subcommand))
+        if (!WithoutLiteralPathspecs.Contains(request.Subcommand))
         {
             info.ArgumentList.Add(LiteralPathspecs);
         }
@@ -223,7 +225,7 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
             arguments = arguments.Skip(1);
         }
 
-        if (ReadOnlyCommandPolicy.NeedsNoExternalDiff(request.Subcommand))
+        if (!request.Writes && ReadOnlyCommandPolicy.NeedsNoExternalDiff(request.Subcommand))
         {
             info.ArgumentList.Add("--no-ext-diff");
             info.ArgumentList.Add("--no-textconv");

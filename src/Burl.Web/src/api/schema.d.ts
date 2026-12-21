@@ -1099,6 +1099,58 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/{repoId}/stashes': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Stashes, newest first, with the commit of each and of its untracked part; their changes come from `/commit/{revision}`. */
+    get: operations['GetStashes'];
+    put?: never;
+    /** @description Saves the local changes as a stash and cleans the working tree. created is false when there was nothing to stash. */
+    post: operations['PushStash'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/stashes/apply': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Applies a stash, and drops it when pop is set and it applied cleanly. conflicts is true when files are left to resolve; 409 stash-index-conflict when the staged part cannot be restored; 404 stash-not-found. */
+    post: operations['ApplyStash'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/stashes/drop': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Deletes a stash. 404 stash-not-found when it no longer exists. */
+    post: operations['DropStash'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos/{repoId}/favourites': {
     parameters: {
       query?: never;
@@ -1110,23 +1162,6 @@ export interface paths {
     get: operations['GetFavourites'];
     /** @description Replaces the favourite refs; 400 when a name is not a full ref name or the list is too long. */
     put: operations['SetFavourites'];
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/repos/{repoId}/stashes': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** @description Stashes, newest first, with the commit of each and of its untracked part; their changes come from `/commit/{revision}`. */
-    get: operations['GetStashes'];
-    put?: never;
     post?: never;
     delete?: never;
     options?: never;
@@ -2145,6 +2180,23 @@ export interface components {
       eventId?: null | string;
       reconnectionInterval?: null | string;
     };
+    StashApplyRequest: {
+      /** @description The stash's commit id from `GET /stashes`. */
+      commit: string;
+      /** @description Drop the stash once it applied without conflicts. */
+      pop: null | boolean;
+      /** @description Stage again what was staged when the stash was made (default true). */
+      restoreIndex: null | boolean;
+    };
+    /** @description An applied or popped stash. */
+    StashApplyResult: {
+      /** @description The stash conflicted with the working tree; conflicted files are left to resolve, and a popped stash is kept. */
+      conflicts: boolean;
+    };
+    StashDropRequest: {
+      /** @description The stash's commit id. */
+      commit: string;
+    };
     /** @description One stash, newest first in `git stash list`. */
     StashEntry: {
       /** @description The reflog selector, `stash@{0}` for the newest. */
@@ -2160,6 +2212,16 @@ export interface components {
       untrackedCommit: null | string;
       /** @description Full id of the commit the stash was made on. */
       baseCommit?: null | string;
+    };
+    StashPushRequest: {
+      /** @description The stash message; omit or leave blank for git's own. */
+      message: null | string;
+      /** @description Also stash untracked files. */
+      includeUntracked: null | boolean;
+    };
+    StashPushResponse: {
+      /** @description False when there was nothing to stash. */
+      created: boolean;
     };
     /** @description One record of `git status --porcelain=v2 -z`. */
     StatusEntry: {
@@ -3986,6 +4048,104 @@ export interface operations {
       };
     };
   };
+  GetStashes: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StashEntry'][];
+        };
+      };
+    };
+  };
+  PushStash: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['StashPushRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StashPushResponse'];
+        };
+      };
+    };
+  };
+  ApplyStash: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['StashApplyRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StashApplyResult'];
+        };
+      };
+    };
+  };
+  DropStash: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['StashDropRequest'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   GetFavourites: {
     parameters: {
       query?: never;
@@ -4030,28 +4190,6 @@ export interface operations {
         };
         content: {
           'application/json': string[];
-        };
-      };
-    };
-  };
-  GetStashes: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        repoId: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['StashEntry'][];
         };
       };
     };
