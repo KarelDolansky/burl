@@ -101,6 +101,76 @@ public sealed class ChangeEndpointsTests : IAsyncLifetime
         (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("type").GetString().ShouldEndWith("/repository-locked");
     }
 
+    [Fact]
+    public async Task Discard_can_be_undone_once()
+    {
+        _repository.WriteFile("a.txt", "mine\n").WriteFile("new.txt", "new\n");
+        var id = await OpenAsync();
+
+        string backupId;
+        using (var discarded = await _client.PostAsJsonAsync($"/api/repos/{id}/discard", new DiscardRequest(["a.txt", "new.txt"], null), Ct))
+        {
+            discarded.StatusCode.ShouldBe(HttpStatusCode.OK, await discarded.Content.ReadAsStringAsync(Ct));
+            var result = await discarded.Content.ReadFromJsonAsync<JsonElement>(Ct);
+            result.GetProperty("paths").EnumerateArray().Select(path => path.GetString()).ShouldBe(["a.txt", "new.txt"], ignoreOrder: true);
+            backupId = result.GetProperty("backupId").GetString()!;
+        }
+
+        _repository.Git("status", "--porcelain", "--untracked-files=all").ShouldBeEmpty();
+
+        using (var undone = await _client.PostAsync($"/api/repos/{id}/discard/{backupId}/undo", null, Ct))
+        {
+            undone.StatusCode.ShouldBe(HttpStatusCode.NoContent, await undone.Content.ReadAsStringAsync(Ct));
+        }
+
+        _repository.Git("status", "--porcelain", "--untracked-files=all").ShouldBe(" M a.txt\n?? new.txt");
+
+        using var again = await _client.PostAsync($"/api/repos/{id}/discard/{backupId}/undo", null, Ct);
+        again.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await again.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("type").GetString().ShouldEndWith("/discard-not-found");
+    }
+
+    [Fact]
+    public async Task Undo_of_a_discard_is_refused_after_the_file_changed()
+    {
+        _repository.WriteFile("a.txt", "mine\n");
+        var id = await OpenAsync();
+        using var discarded = await _client.PostAsJsonAsync($"/api/repos/{id}/discard", new DiscardRequest(["a.txt"], null), Ct);
+        var backupId = (await discarded.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("backupId").GetString();
+        _repository.WriteFile("a.txt", "later\n");
+
+        using var response = await _client.PostAsync($"/api/repos/{id}/discard/{backupId}/undo", null, Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        problem.GetProperty("type").GetString().ShouldEndWith("/discard-undo-conflict");
+        problem.GetProperty("paths")[0].GetString().ShouldBe("a.txt");
+    }
+
+    [Fact]
+    public async Task Discard_of_files_too_large_to_copy_needs_consent()
+    {
+        await _host.DisposeAsync();
+        _host = await TestBurlHost.StartAsync(new Dictionary<string, string?> { ["Burl:DiscardBackups:MaxBytes"] = "4" });
+        _client.Dispose();
+        _client = _host.CreateAuthenticatedClient();
+        _repository.WriteFile("new.txt", "more than four bytes\n");
+        var id = await OpenAsync();
+
+        using (var refused = await _client.PostAsJsonAsync($"/api/repos/{id}/discard", new DiscardRequest(["new.txt"], null), Ct))
+        {
+            refused.StatusCode.ShouldBe(HttpStatusCode.RequestEntityTooLarge);
+            var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(Ct);
+            problem.GetProperty("type").GetString().ShouldEndWith("/discard-too-large");
+            problem.GetProperty("maxBytes").GetInt64().ShouldBe(4);
+        }
+
+        using var discarded = await _client.PostAsJsonAsync($"/api/repos/{id}/discard", new DiscardRequest(["new.txt"], true), Ct);
+        discarded.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await discarded.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("backupId").ValueKind.ShouldBe(JsonValueKind.Null);
+        File.Exists(_repository.FullPath("new.txt")).ShouldBeFalse();
+    }
+
     [Theory]
     [InlineData("../outside.txt")]
     [InlineData(".git/config")]

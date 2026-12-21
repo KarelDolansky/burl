@@ -1,0 +1,185 @@
+using Burl.Core.Models;
+using Burl.Core.Parsing;
+using Burl.Core.Repositories;
+using Burl.Core.Writing;
+
+namespace Burl.Core.Staging;
+
+/// <summary>The outcome of a discard.</summary>
+/// <param name="BackupId">Id of the copies that undo the discard; <c>null</c> when nothing was copied.</param>
+/// <param name="Paths">The files that were set back or deleted.</param>
+public sealed record DiscardResult(string? BackupId, IReadOnlyList<string> Paths);
+
+/// <summary>
+/// Discards unstaged changes: tracked files go back to their index version, untracked files are deleted. Ignored
+/// files, staged changes and submodules stay. The files are copied to a backup first, so the discard can be undone.
+/// </summary>
+public static class DiscardService
+{
+    /// <param name="writer">Runs the write.</param>
+    /// <param name="backups">Keeps the copies.</param>
+    /// <param name="repository">A repository with a working tree.</param>
+    /// <param name="paths">Repository-relative files or directories (a trailing <c>/</c> names a directory).</param>
+    /// <param name="withoutBackup">Discard without a copy (the user agreed after <see cref="DiscardBackupTooLargeException"/>).</param>
+    /// <param name="cancellationToken">Cancels the discard before files change.</param>
+    /// <exception cref="InvalidRepositoryPathException">A path is not allowed.</exception>
+    /// <exception cref="ArgumentException">A path is in conflict or holds another repository.</exception>
+    /// <exception cref="DiscardBackupTooLargeException">The files are too large to copy.</exception>
+    public static Task<DiscardResult> DiscardAsync(
+        RepositoryWriter writer,
+        DiscardBackupStore backups,
+        RepositoryContext repository,
+        IReadOnlyList<string> paths,
+        bool withoutBackup,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(backups);
+        StagingService.EnsureWorkingTree(repository);
+        var validated = StagingService.ValidatePaths(paths);
+        return writer.RunAsync(repository, (session, token) => DiscardAsync(session, backups, validated, withoutBackup, token), cancellationToken);
+    }
+
+    /// <summary>Puts the files of a discard back, if none of them changed since.</summary>
+    /// <exception cref="DiscardBackupNotFoundException">The backup is unknown, expired, undone or of another repository.</exception>
+    /// <exception cref="DiscardUndoConflictException">A file changed after the discard; nothing is put back.</exception>
+    public static Task UndoAsync(
+        RepositoryWriter writer,
+        DiscardBackupStore backups,
+        RepositoryContext repository,
+        string backupId,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(backups);
+        StagingService.EnsureWorkingTree(repository);
+        return writer.RunAsync(
+            repository,
+            async (session, token) =>
+            {
+                var backup = await backups.ReadAsync(backupId, token);
+                var workingTree = session.Repository.WorkingTree!;
+                if (!string.Equals(backup.Repository, workingTree, StringComparison.Ordinal))
+                {
+                    throw new DiscardBackupNotFoundException(backupId);
+                }
+
+                var files = backup.Files.Select(file => (File: file, Location: RepositoryPath.ResolveInWorkingTree(workingTree, file.Path))).ToList();
+                var changed = files.Where(f => DiscardBackupStore.StateOf(f.Location) != f.File.After).Select(f => f.File.Path).ToList();
+                if (changed.Count > 0)
+                {
+                    throw new DiscardUndoConflictException(changed);
+                }
+
+                foreach (var (file, location) in files)
+                {
+                    PutBack(backups, backup, file, location);
+                }
+
+                backups.Delete(backup);
+            },
+            cancellationToken);
+    }
+
+    private static async Task<DiscardResult> DiscardAsync(
+        WriteSession session,
+        DiscardBackupStore backups,
+        IReadOnlyList<string> paths,
+        bool withoutBackup,
+        CancellationToken cancellationToken)
+    {
+        var repository = session.Repository;
+        var workingTree = repository.WorkingTree!;
+        var result = await repository.Runner.RunAsync(
+            repository.Request(["status", "--porcelain=v2", "-z", "--untracked-files=all", "--", .. paths]),
+            cancellationToken);
+        var entries = StatusParser.Parse(result.StandardOutput.Span).Entries.Where(e => e.Kind != StatusEntryKind.Ignored && e.Submodule is null).ToList();
+
+        if (entries.FirstOrDefault(e => e.Kind == StatusEntryKind.Unmerged) is { } conflict)
+        {
+            throw new ArgumentException($"'{conflict.Path}' is in conflict; resolve the conflict or abort the merge instead.", nameof(paths));
+        }
+
+        if (entries.FirstOrDefault(e => e.Kind == StatusEntryKind.Untracked && e.IsDirectory) is { } nested)
+        {
+            throw new ArgumentException($"'{nested.Path}' holds another git repository; Burl does not delete it.", nameof(paths));
+        }
+
+        var restore = entries.Where(e => e.Kind is StatusEntryKind.Changed or StatusEntryKind.RenamedOrCopied && e.Worktree != FileChange.Unmodified).Select(e => e.Path).ToList();
+        var delete = entries.Where(e => e.Kind == StatusEntryKind.Untracked).Select(e => e.Path).ToList();
+        var files = restore.Select(path => (path, DiscardKind.Restored)).Concat(delete.Select(path => (path, DiscardKind.Deleted)))
+            .Select(f => (Path: f.path, Location: RepositoryPath.ResolveInWorkingTree(workingTree, f.path), Kind: f.Item2))
+            .ToList();
+        if (files.Count == 0)
+        {
+            return new DiscardResult(BackupId: null, []);
+        }
+
+        var backup = withoutBackup ? null : await backups.CreateAsync(workingTree, files, cancellationToken);
+
+        if (restore.Count > 0)
+        {
+            await session.RunAsync(["restore", "--worktree", "--", .. restore], CancellationToken.None);
+        }
+
+        foreach (var file in files.Where(f => f.Kind == DiscardKind.Deleted))
+        {
+            File.Delete(file.Location);
+            RemoveEmptyDirectories(workingTree, Path.GetDirectoryName(file.Location)!);
+        }
+
+        if (backup is not null)
+        {
+            backup = await backups.CompleteAsync(
+                backup,
+                files.ToDictionary(f => f.Path, f => DiscardBackupStore.StateOf(f.Location), StringComparer.Ordinal),
+                CancellationToken.None);
+        }
+
+        return new DiscardResult(backup?.Id, [.. files.Select(f => f.Path)]);
+    }
+
+    private static void PutBack(DiscardBackupStore backups, DiscardBackup backup, DiscardedFile file, string location)
+    {
+        if (File.Exists(location) || new FileInfo(location).LinkTarget is not null)
+        {
+            File.Delete(location);
+        }
+
+        if (file.LinkTarget is { } target)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(location)!);
+            File.CreateSymbolicLink(location, target);
+        }
+        else if (file.Backup is not null)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(location)!);
+            File.Copy(backups.CopyOf(backup, file), location);
+            if (file.UnixMode is { } mode && !OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(location, (UnixFileMode)mode);
+            }
+        }
+    }
+
+    /// <summary>Removes the directory and its parents while they are empty, up to (not including) the working tree.</summary>
+    private static void RemoveEmptyDirectories(string workingTree, string directory)
+    {
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workingTree));
+        var current = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+        while (current.Length > root.Length
+            && current.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            && !Directory.EnumerateFileSystemEntries(current).Any())
+        {
+            Directory.Delete(current);
+            current = Path.GetDirectoryName(current)!;
+        }
+    }
+}
+
+/// <summary>Files changed after the discard, so putting the copies back would lose those changes.</summary>
+public sealed class DiscardUndoConflictException(IReadOnlyList<string> paths)
+    : Exception($"These files changed after the discard, so it cannot be undone: {string.Join(", ", paths)}.")
+{
+    public IReadOnlyList<string> Paths => paths;
+}

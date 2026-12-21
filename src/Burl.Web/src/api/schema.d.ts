@@ -844,6 +844,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/{repoId}/discard': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Discards unstaged changes: tracked files go back to their index version, untracked files are deleted; ignored files, staged changes and submodules stay. The files are copied first, so the discard can be undone; 413 when they are too large to copy, unless withoutBackup is set. 400 for a conflicted path or a nested repository. */
+    post: operations['DiscardChanges'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/discard/{backupId}/undo': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Puts the files of a discard back. 409 when one of them changed since (nothing is put back), 404 when the discard is unknown, expired or already undone. */
+    post: operations['UndoDiscard'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos/{repoId}/favourites': {
     parameters: {
       query?: never;
@@ -1205,6 +1239,19 @@ export interface components {
      * @enum {unknown}
      */
     DiffLayout: 'SideBySide' | 'Unified';
+    DiscardRequest: {
+      /** @description Repository-relative files or directories; a directory may end with `/`. */
+      paths: string[];
+      /** @description Discard without keeping a copy for undo (after the user agreed to a 413). */
+      withoutBackup: null | boolean;
+    };
+    /** @description The outcome of a discard. */
+    DiscardResult: {
+      /** @description Id of the copies that undo the discard; `null` when nothing was copied. */
+      backupId: null | string;
+      /** @description The files that were set back or deleted. */
+      paths: string[];
+    };
     /** @description The editor files open in. */
     EditorInfo: {
       /** @description Editor name. */
@@ -3241,6 +3288,53 @@ export interface operations {
         'application/json': components['schemas']['PathsRequest'];
       };
     };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  DiscardChanges: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DiscardRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['DiscardResult'];
+        };
+      };
+    };
+  };
+  UndoDiscard: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+        backupId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
     responses: {
       /** @description No Content */
       204: {
