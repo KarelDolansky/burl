@@ -112,8 +112,12 @@ test('keeps favourite branches at the top of the tree', async ({ openBurl, fixtu
   await page.getByRole('link', { name: 'History' }).click();
   const tree = page.getByRole('listbox', { name: 'Branches and tags' });
 
+  const saved = page.waitForResponse(
+    (response) => response.request().method() === 'PUT' && response.url().endsWith('/favourites'),
+  );
   await tree.getByRole('button', { name: 'Add topic/unmerged to favourites' }).click();
   await expect(tree.getByRole('button', { name: /^Favourites/ })).toBeVisible();
+  expect((await saved).ok()).toBe(true);
   await page.reload();
 
   const favourite = page
