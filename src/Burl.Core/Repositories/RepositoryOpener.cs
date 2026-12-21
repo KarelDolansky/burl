@@ -39,7 +39,7 @@ public sealed class RepositoryOpener(IGitRunner runner, GitEnvironment environme
         var config = await RepositoryConfig.ReadAsync(runner, commandDirectory, cancellationToken);
         var isPartialClone = RepositoryConfig.IsPartialClone(config);
         EnsureReadable(isPartialClone, capabilities);
-        var assessment = await trust.AssessAsync(commandDirectory, config, cancellationToken);
+        var assessment = await trust.AssessAsync(commandDirectory, commonDirectory, config, cancellationToken);
         var repositoryRunner = trust.CreateRunner(assessment);
         var objects = new GitObjectReader(repositoryRunner, commandDirectory, cache, options);
         return new RepositoryContext(workingTree, gitDirectory, commonDirectory, isPartialClone, capabilities, assessment, repositoryRunner, objects);

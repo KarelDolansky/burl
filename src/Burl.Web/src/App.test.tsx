@@ -13,7 +13,13 @@ const repository: RepositoryInfo = {
   gitDirectory: '/home/alice/projects/example/.git',
   isBare: false,
   isPartialClone: false,
-  trust: { isTrusted: false, isRestricted: false, commandSettings: [] },
+  trust: {
+    isTrusted: false,
+    isRestricted: false,
+    commandSettings: [],
+    allowsWrites: true,
+    writeCommandSettings: [],
+  },
 };
 
 const settings = {

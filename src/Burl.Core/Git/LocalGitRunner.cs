@@ -10,7 +10,8 @@ namespace Burl.Core.Git;
 
 /// <summary>
 /// Runs the local git executable: no shell, arguments via <see cref="ProcessStartInfo.ArgumentList"/>, no optional locks,
-/// stable C-locale output, no pager, no prompts, and only commands that pass <see cref="ReadOnlyCommandPolicy"/>.
+/// stable C-locale output, no pager, no prompts, and only commands that pass <see cref="ReadOnlyCommandPolicy"/> or, for
+/// requests marked as writes, <see cref="WriteCommandPolicy"/>.
 /// </summary>
 public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger<LocalGitRunner> logger) : IGitRunner
 {
@@ -105,7 +106,14 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
         Func<Process, CancellationToken, IReadOnlyList<Func<Task>>> io,
         CancellationToken cancellationToken)
     {
-        ReadOnlyCommandPolicy.Validate(request);
+        if (request.Writes)
+        {
+            WriteCommandPolicy.Validate(request);
+        }
+        else
+        {
+            ReadOnlyCommandPolicy.Validate(request);
+        }
 
         var timeout = request.Timeout ?? options.Value.DefaultTimeout;
         using var timeoutSource = new CancellationTokenSource(timeout);

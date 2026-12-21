@@ -1,0 +1,57 @@
+using System.Collections.Frozen;
+
+namespace Burl.Core.Git;
+
+/// <summary>
+/// The allowlist of commands that change the repository. Every write is one exact command shape: fixed options, then
+/// paths after <c>--</c> where the operation takes them. Anything else throws before a process starts. Read requests
+/// are checked by <see cref="ReadOnlyCommandPolicy"/>; this list never widens it.
+/// </summary>
+public static class WriteCommandPolicy
+{
+    private static readonly FrozenDictionary<string, WriteCommandShape[]> Shapes = new Dictionary<string, WriteCommandShape[]>(StringComparer.Ordinal)
+    {
+        // Stage paths as they are in the working tree, deletions included.
+        ["add"] = [new(["--all"], TakesPaths: true)],
+
+        // Unstage paths: the index entries go back to HEAD (removed before the first commit). HEAD does not move.
+        ["reset"] = [new(["--quiet"], TakesPaths: true)],
+
+        // Discard unstaged changes: the working-tree files go back to the index.
+        ["restore"] = [new(["--worktree"], TakesPaths: true)],
+    }.ToFrozenDictionary(StringComparer.Ordinal);
+
+    /// <exception cref="GitCommandNotAllowedException">The request is not one of the allowed write commands.</exception>
+    public static void Validate(GitRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (!request.Writes)
+        {
+            throw new GitCommandNotAllowedException($"Refused to run {request}: it is not marked as a write.");
+        }
+
+        if (!Shapes.TryGetValue(request.Subcommand, out var shapes) || !shapes.Any(shape => shape.Matches(request.Arguments)))
+        {
+            throw new GitCommandNotAllowedException($"Refused to run {request}: it is not one of the write commands Burl runs.");
+        }
+    }
+
+    /// <param name="Options">The options right after the subcommand, in this order.</param>
+    /// <param name="TakesPaths">The options are followed by <c>--</c> and at least one path.</param>
+    private sealed record WriteCommandShape(string[] Options, bool TakesPaths)
+    {
+        public bool Matches(IReadOnlyList<string> arguments)
+        {
+            var rest = arguments.Skip(1).ToList();
+            if (rest.Count < Options.Length || !rest.Take(Options.Length).SequenceEqual(Options, StringComparer.Ordinal))
+            {
+                return false;
+            }
+
+            var tail = rest.Skip(Options.Length).ToList();
+            return TakesPaths
+                ? tail.Count >= 2 && tail[0] == "--"
+                : tail.Count == 0;
+        }
+    }
+}

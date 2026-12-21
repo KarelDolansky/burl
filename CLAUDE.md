@@ -1,6 +1,6 @@
 # Burl
 
-Fast Git repository viewer for Windows and Linux (no git write operations in v1). Repository: github.com/KarelDolansky/burl
+Fast Git repository viewer and client for Windows and Linux (v1 read-only; git write operations from v2). Repository: github.com/KarelDolansky/burl
 
 If `PLAN.md` exists in the repository root, it is the full specification. Read it before starting work, and at the start of every session read its "Status" section to continue where the work stopped. It is local only: never commit it and never copy its contents into committed files.
 
@@ -15,7 +15,7 @@ If `PLAN.md` exists in the repository root, it is the full specification. Read i
 
 ## Rules
 
-- v1 runs **no git command that modifies the repository**. The allowlist in `LocalGitRunner` is never bypassed. The only write is saving a working-tree file edited in the diff viewer.
+- Git commands that modify the repository run only as explicit user actions, through `RepositoryWriter` and `WriteCommandPolicy` (one exact command shape per operation), and only in repositories that allow writes (trusted, or no programs defined). Reads never write. The allowlists in `LocalGitRunner` are never bypassed.
 - Run git only via `ArgumentList` (never a shell string), with `--no-optional-locks`, `GIT_OPTIONAL_LOCKS=0`, `GIT_TERMINAL_PROMPT=0`, `LC_ALL=C`. `diff`/`show`/`log -p` always get `--no-ext-diff --no-textconv`.
 - Opening a repository must never run commands defined in its own config unless the user trusted it. Never add `safe.directory` automatically. The marker-file security test is never weakened.
 - Test parsers against real git output from repositories created in the tests, never hard-coded text.

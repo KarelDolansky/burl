@@ -239,8 +239,15 @@ public sealed record RepositoryInfo(string Id, string? WorkingTree, string GitDi
 /// <param name="IsTrusted">The user trusted the repository; its commands run.</param>
 /// <param name="IsRestricted">Commands are defined and neutralised (restricted mode).</param>
 /// <param name="CommandSettings">The command-bearing settings from the repository's config.</param>
-public sealed record TrustInfo(bool IsTrusted, bool IsRestricted, IReadOnlyList<CommandSetting> CommandSettings)
+/// <param name="AllowsWrites">Burl may change the repository (stage, commit, …): it is trusted or defines no programs.</param>
+/// <param name="WriteCommandSettings">Programs only write operations run: hooks and merge drivers.</param>
+public sealed record TrustInfo(
+    bool IsTrusted,
+    bool IsRestricted,
+    IReadOnlyList<CommandSetting> CommandSettings,
+    bool AllowsWrites,
+    IReadOnlyList<CommandSetting> WriteCommandSettings)
 {
     internal static TrustInfo From(TrustAssessment assessment) =>
-        new(assessment.IsTrusted, assessment.IsRestricted, assessment.CommandSettings);
+        new(assessment.IsTrusted, assessment.IsRestricted, assessment.CommandSettings, assessment.AllowsWrites, assessment.WriteCommandSettings);
 }

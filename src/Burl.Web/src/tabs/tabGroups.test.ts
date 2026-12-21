@@ -16,7 +16,13 @@ function repository(id: string): RepositoryInfo {
     gitDirectory: `/home/alice/projects/${id}/.git`,
     isBare: false,
     isPartialClone: false,
-    trust: { isTrusted: false, isRestricted: false, commandSettings: [] },
+    trust: {
+      isTrusted: false,
+      isRestricted: false,
+      commandSettings: [],
+      allowsWrites: true,
+      writeCommandSettings: [],
+    },
   };
 }
 

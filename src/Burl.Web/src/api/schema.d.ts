@@ -810,6 +810,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/{repoId}/stage': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Stages files or directories as they are in the working tree (git add --all), deletions included. 409 when the repository is not trusted to be changed or another git process holds its index. */
+    post: operations['StagePaths'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/unstage': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Puts the index entries of files or directories back to HEAD (git reset -- paths); HEAD and the working tree stay. */
+    post: operations['UnstagePaths'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos/{repoId}/favourites': {
     parameters: {
       query?: never;
@@ -1565,6 +1599,10 @@ export interface components {
      * @enum {unknown}
      */
     PatchLineKind: 'Context' | 'Added' | 'Deleted';
+    PathsRequest: {
+      /** @description Repository-relative files or directories; a directory may end with `/`. */
+      paths: string[];
+    };
     PickedFolder: {
       /** @description The chosen directory; `null` when the user cancelled. */
       path: null | string;
@@ -1907,6 +1945,10 @@ export interface components {
       isRestricted: boolean;
       /** @description The command-bearing settings from the repository's config. */
       commandSettings: components['schemas']['CommandSetting'][];
+      /** @description Burl may change the repository (stage, commit, …): it is trusted or defines no programs. */
+      allowsWrites: boolean;
+      /** @description Programs only write operations run: hooks and merge drivers. */
+      writeCommandSettings: components['schemas']['CommandSetting'][];
     };
     UnsavedChangesReport: {
       /** @description Some edit in the UI is not saved. */
@@ -3158,6 +3200,54 @@ export interface operations {
         content: {
           'application/json': components['schemas']['LineRangeDiff'];
         };
+      };
+    };
+  };
+  StagePaths: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PathsRequest'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  UnstagePaths: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PathsRequest'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };

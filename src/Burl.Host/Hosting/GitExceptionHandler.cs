@@ -2,6 +2,7 @@ using Burl.Core.Content;
 using Burl.Core.Git;
 using Burl.Core.Parsing;
 using Burl.Core.Repositories;
+using Burl.Core.Writing;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 
@@ -40,6 +41,11 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 ("encoding", unrepresentable.Encoding),
                 ("characters", unrepresentable.Characters)),
             ReadOnlyFileException => Problem(StatusCodes.Status422UnprocessableEntity, "file-read-only", "File is read-only", exception.Message),
+            WritesNotAllowedException notAllowed => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "writes-not-allowed", "Repository not trusted to be changed", notAllowed.Message),
+                ("commandSettings", notAllowed.Assessment.CommandSettings),
+                ("writeCommandSettings", notAllowed.Assessment.WriteCommandSettings)),
+            RepositoryLockedException => Problem(StatusCodes.Status409Conflict, "repository-locked", "Repository locked by another git process", exception.Message),
             GitTimeoutException => Problem(StatusCodes.Status504GatewayTimeout, "git-timeout", "git did not finish in time", exception.Message),
             GitUnavailableException => Problem(StatusCodes.Status503ServiceUnavailable, "git-unavailable", "git is not available", exception.Message),
             GitObjectTooLargeException => Problem(StatusCodes.Status413PayloadTooLarge, "object-too-large", "Object too large", exception.Message),

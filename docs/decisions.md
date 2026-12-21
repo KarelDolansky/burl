@@ -49,8 +49,28 @@ for them (`SchemaReferenceIds`).
 
 ## Running git
 
-- **Read-only by construction.** `LocalGitRunner` checks every request against `ReadOnlyCommandPolicy` before a
-  process starts, and passes `--no-optional-locks` with `GIT_OPTIONAL_LOCKS=0`.
+- **Read-only unless marked as a write.** `LocalGitRunner` checks every request against `ReadOnlyCommandPolicy`
+  before a process starts, and passes `--no-optional-locks` with `GIT_OPTIONAL_LOCKS=0`. A request marked as a write
+  (`GitRequest.Writes`, set only by a `WriteSession`) is checked against `WriteCommandPolicy` instead; neither list
+  widens the other.
+
+## Write operations
+
+- **One shape per operation.** `WriteCommandPolicy` allows each write as one exact command: fixed options, then
+  paths after `--` where the operation takes them (`add --all -- <paths>`, `reset --quiet -- <paths>`,
+  `restore --worktree -- <paths>`). A request that differs in any option is refused before git starts.
+- **Only where the repository allows it.** `RepositoryWriter` assesses the repository again before every write (so
+  hooks installed or trust revoked after opening count) and refuses with 409 `writes-not-allowed` unless it is
+  trusted or defines no program that reading or writing would run. Writes never run with the read overrides: an
+  empty clean filter or a disabled hook would change what gets committed. The prompt lists the settings from the
+  problem's `commandSettings` and `writeCommandSettings`.
+- **One write at a time per repository** (keyed by the common git directory, which all worktrees share). git's own
+  lock files still guard against other programs: a held `index.lock` is reported as 409 `repository-locked` and
+  never removed by Burl.
+- **Writes use the runner without overrides** and the same global arguments as reads (`--literal-pathspecs`, C
+  locale, no prompts).
+- **Unstaging** is `reset --quiet -- <paths>`, which also works before the first commit, when `restore --staged`
+  has no HEAD to restore from; with paths, `reset` never moves HEAD.
 - **`-c diff.autoRefreshIndex=false` is a global argument.** Porcelain `git diff` rewrites `.git/index` when it finds
   files whose stat data is stale but whose content is unchanged, and it does so even with `--no-optional-locks`.
   With the option off, the output is the same (git drops those files from the diff) and the index is never written.
@@ -81,6 +101,11 @@ for them (`SchemaReferenceIds`).
   uses: `core.fsmonitor` (unless boolean), `diff.external`, `diff.<driver>.textconv|command`,
   `filter.<name>.clean|smudge|process`, `gpg.program`, `gpg.<format>.program`, `core.sshCommand`,
   `credential[.<url>].helper`. Keys used only by write or network operations are added with the phases that use them.
+- **Programs of writes** are listed separately (`WriteCommandSettings`): `hook.<name>.command`,
+  `merge.<driver>.driver`, a repository-local `core.hooksPath`, and, when no `core.hooksPath` is set, the hooks git
+  would run from the repository's `hooks` directory (known hook names; executable ones outside Windows). Hooks in a
+  `core.hooksPath` from the user's global or system config are the user's own. These settings do not restrict reads,
+  which never run them.
 - **Neutralising** adds `-c` overrides to every invocation through a per-repository runner: `core.fsmonitor=false`,
   empty filter commands plus `filter.<name>.required=false` (a required filter without a command is otherwise an
   error), empty `gpg.program` (signature status then shows as unverifiable). Diff drivers need nothing: every diff,
