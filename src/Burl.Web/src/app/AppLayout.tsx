@@ -8,6 +8,7 @@ import { QuitGuard } from '../edit/QuitGuard';
 import { GlobalCommands } from '../keyboard/GlobalCommands';
 import { KeyboardProvider } from '../keyboard/KeyboardProvider';
 import { useShortcutOverrides } from '../keyboard/useShortcutOverrides';
+import { CommandPalette } from '../palette/CommandPalette';
 import { TitleBar } from '../shell/TitleBar';
 import { UpdateBanner } from '../shell/UpdateBanner';
 import { RestoreNotice } from '../tabs/RestoreNotice';
@@ -50,6 +51,7 @@ export function AppLayout() {
     <KeyboardProvider overrides={overrides}>
       <div className="flex h-full flex-col">
         <GlobalCommands />
+        <CommandPalette />
         <TitleBar />
         <QuitGuard />
         <UpdateBanner />

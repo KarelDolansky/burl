@@ -54,6 +54,23 @@ export function KeyboardProvider({
     };
   }, []);
 
+  const handlerOf = useCallback(
+    (id: CommandId) =>
+      keymap.definition(id)?.scope === 'global' ? handlers.current.get(id)?.at(-1) : undefined,
+    [keymap],
+  );
+
+  const isAvailable = useCallback((id: CommandId) => handlerOf(id) !== undefined, [handlerOf]);
+
+  const run = useCallback(
+    (id: CommandId) => {
+      const handler = handlerOf(id);
+      handler?.();
+      return handler !== undefined;
+    },
+    [handlerOf],
+  );
+
   useLayoutEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) {
@@ -64,10 +81,10 @@ export function KeyboardProvider({
         return;
       }
       for (const id of keymap.commandsOf(chord)) {
-        const run = keymap.definition(id)?.scope === 'global' ? handlers.current.get(id)?.at(-1) : undefined;
-        if (run !== undefined) {
+        const handler = handlerOf(id);
+        if (handler !== undefined) {
           event.preventDefault();
-          run();
+          handler();
           return;
         }
       }
@@ -76,8 +93,11 @@ export function KeyboardProvider({
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [keymap]);
+  }, [keymap, handlerOf]);
 
-  const value = useMemo<KeyboardContextValue>(() => ({ keymap, register }), [keymap, register]);
+  const value = useMemo<KeyboardContextValue>(
+    () => ({ keymap, register, isAvailable, run }),
+    [keymap, register, isAvailable, run],
+  );
   return <KeyboardContext value={value}>{children}</KeyboardContext>;
 }

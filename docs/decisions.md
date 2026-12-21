@@ -188,6 +188,13 @@ for them (`SchemaReferenceIds`).
   dialog, or focuses the path field where there is no dialog. "Reopen closed tab" (the last 20 of the window) asks
   the start page to open the repository in the view it showed and replaces that history entry, so its errors appear
   where opening errors always do.
+- **Command palette.** `Ctrl+K` lists every global command that has a handler where it is pressed, with its
+  current combinations, and runs the chosen one through the same handler as its shortcut (`KeyboardContext.run`).
+  Commands of focused lists are not listed: they act on the focused list. The search is the quick-open matcher over
+  "category: title". "Go to a branch, tag or commit" picks a revision with the revision picker and shows the History
+  view from it with that commit selected, as `burl show` does; it has no default combination.
+- **The editor keeps its own chords.** A focused Monaco editor handles `Ctrl+K` (the first key of its chords) and
+  `Ctrl+G` (go to line) itself, so the palette also has `Ctrl+Shift+P`, which works in the editor.
 - **Browser mode.** A browser keeps some combinations (`Ctrl+Tab`, `Ctrl+W`, `Ctrl+Shift+T`) before the page sees
   them; the window mode receives them all.
 
