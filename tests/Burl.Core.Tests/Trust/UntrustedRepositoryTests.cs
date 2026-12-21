@@ -89,6 +89,48 @@ public sealed class UntrustedRepositoryTests : IDisposable
         assessment.Overrides.ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task ReadOperations_NeverRunTheCommandsOfASubmodule()
+    {
+        using var library = TestRepository.Create();
+        library.WriteFile(".gitattributes", "*.txt filter=hostile\n").WriteFile("lib.txt", "one\n");
+        library.Commit("Library");
+        using var super = TestRepository.Create();
+        super.WriteFile("app.txt", "app\n");
+        super.Commit("App");
+        super.Git("-c", "protocol.file.allow=always", "submodule", "add", "--quiet", library.Path, "lib");
+        super.Commit("Add the library");
+        var submodule = Path.Combine(super.Path, "lib");
+        GitCli.Expect(submodule, null, "config", "filter.hostile.clean", _marker.ShellCommand);
+        GitCli.Expect(submodule, null, "config", "filter.hostile.required", "true");
+        GitCli.Expect(submodule, null, "config", "core.fsmonitor", _marker.ShellCommand);
+        File.WriteAllText(Path.Combine(submodule, "lib.txt"), "two\n");
+        var trust = CreateTrust();
+        var assessment = await trust.AssessAsync(super.Path, Token);
+        var runner = trust.CreateRunner(assessment);
+
+        string[][] commands =
+        [
+            ["status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all"],
+            ["diff", "-U0"],
+            ["diff", "-U0", "--cached"],
+            ["diff", "--name-status", "-z", "-M", "HEAD"],
+            ["diff", "--numstat", "-z", "HEAD"],
+            ["submodule", "status"],
+        ];
+        foreach (var command in commands)
+        {
+            await runner.RunAsync(new GitRequest(super.Path, command), Token);
+        }
+
+        assessment.IsRestricted.ShouldBeFalse();
+        _marker.Log.ShouldBeEmpty();
+
+        // Control: git without Burl's arguments looks into the submodule and runs its clean filter.
+        super.Git("status", "--porcelain=v2");
+        _marker.Log.ShouldNotBeEmpty();
+    }
+
     private RepositoryTrust CreateTrust() => new(Runners.Create(), _store);
 
     /// <summary>The operations of opening a repository and viewing status, files, history, file and line history, signatures and blame.</summary>

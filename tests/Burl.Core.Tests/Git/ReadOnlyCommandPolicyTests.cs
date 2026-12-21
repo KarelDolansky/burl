@@ -53,6 +53,8 @@ public sealed class ReadOnlyCommandPolicyTests
     [InlineData("config")]
     [InlineData("diff --output=patch.diff")]
     [InlineData("log -p --output patch.diff")]
+    [InlineData("status --ignore-submodules=none")]
+    [InlineData("diff --ignore-submodules")]
     [InlineData("diff --ext-diff")]
     [InlineData("show --textconv HEAD:a.txt")]
     [InlineData("cat-file --filters HEAD:a.txt")]

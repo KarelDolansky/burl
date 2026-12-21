@@ -83,6 +83,12 @@ build machine.
   empty filter commands plus `filter.<name>.required=false` (a required filter without a command is otherwise an
   error), empty `gpg.program` (signature status then shows as unverifiable). Diff drivers need nothing: every diff,
   show, log and blame runs with `--no-ext-diff --no-textconv`.
+- **Submodules.** Detection reads the superproject's config only, and `-c` overrides do not reach the git that
+  `status` and `diff` start inside a submodule work tree, where the submodule's own config (in
+  `.git/modules/<name>/config`) applies. Every `status` and `diff` therefore runs with `--ignore-submodules=dirty`,
+  added by the runner and refused from callers: submodule commits are still compared, but Burl does not show
+  modified or untracked content inside a submodule. A submodule is examined under its own trust decision when it is
+  opened as a repository.
 - **Trust** is stored per absolute path in a JSON file (atomic replace), compared case-insensitively on Windows.
 - **Prompt.** A restricted repository shows the trust prompt above its views, listing each setting with its value
   and origin file. "Keep restricted" collapses it into a banner for the rest of the window session ("Review…" opens
@@ -90,7 +96,8 @@ build machine.
   refetches all data of the repository. Revoking trust belongs to the settings view (`DELETE /api/repos/{id}/trust`).
 - **The security test** builds a repository whose config points `core.fsmonitor`, a clean filter, textconv, a diff
   command and `gpg.program` at a marker script; untrusted reads never run it, and a trusted control proves each of
-  them would run.
+  them would run. A second case puts a clean filter and `core.fsmonitor` into a submodule of a repository without
+  commands; Burl's reads never run them, while plain `git status` does.
 
 ## Benchmarks
 

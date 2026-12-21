@@ -284,12 +284,16 @@ public sealed class StatusParserTests : IDisposable
         File.WriteAllText(Path.Combine(submodule, "lib.txt"), "changed\n");
         File.WriteAllText(Path.Combine(submodule, "untracked.txt"), "new\n");
 
-        var entry = (await StatusAsync()).Entries.ShouldHaveSingleItem();
+        var plainGit = StatusParser.Parse(Encoding.UTF8.GetBytes(
+            _repository.Git("status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all"))).Entries.ShouldHaveSingleItem();
+        var burl = (await StatusAsync()).Entries.ShouldHaveSingleItem();
 
-        entry.Path.ShouldBe("libs/library");
-        entry.Submodule.ShouldBe(new SubmoduleState(CommitChanged: true, HasTrackedChanges: true, HasUntrackedFiles: true));
-        entry.Worktree.ShouldBe(FileChange.Modified);
-        entry.IndexMode.ShouldBe("160000");
+        plainGit.Path.ShouldBe("libs/library");
+        plainGit.Submodule.ShouldBe(new SubmoduleState(CommitChanged: true, HasTrackedChanges: true, HasUntrackedFiles: true));
+        plainGit.Worktree.ShouldBe(FileChange.Modified);
+        plainGit.IndexMode.ShouldBe("160000");
+        burl.Submodule.ShouldBe(new SubmoduleState(CommitChanged: true, HasTrackedChanges: false, HasUntrackedFiles: false));
+        burl.Worktree.ShouldBe(FileChange.Modified);
     }
 
     [Fact]

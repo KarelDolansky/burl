@@ -35,7 +35,7 @@ public static class ReadOnlyCommandPolicy
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
     /// <summary>Options that write files or run programs, rejected in any allowed command (before <c>--</c>).</summary>
-    private static readonly string[] ForbiddenOptionPrefixes = ["--output", "--ext-diff", "--textconv", "--filters", "--exec"];
+    private static readonly string[] ForbiddenOptionPrefixes = ["--output", "--ext-diff", "--textconv", "--filters", "--exec", "--ignore-submodules"];
 
     private static readonly FrozenSet<string> ConfigReadOptions = FrozenSet.Create(
         StringComparer.Ordinal,
@@ -50,6 +50,17 @@ public static class ReadOnlyCommandPolicy
         "--global",
         "--system",
         "--worktree");
+
+    /// <summary>
+    /// Added to every command that compares the working tree. Without it git runs <c>git status</c> inside each
+    /// submodule work tree, under the submodule's own config, which the trust check of the superproject does not read
+    /// and whose commands <c>-c</c> overrides do not reach. Submodule commits are still compared; a submodule is
+    /// examined under its own trust decision when it is opened as a repository.
+    /// </summary>
+    public const string IgnoreDirtySubmodules = "--ignore-submodules=dirty";
+
+    /// <summary>Subcommands that may look into submodule work trees, which get <see cref="IgnoreDirtySubmodules"/>.</summary>
+    public static bool ScansWorkingTree(string subcommand) => subcommand is "status" or "diff";
 
     /// <summary>Subcommands whose content output must never pass through external diff drivers or textconv filters.</summary>
     public static bool NeedsNoExternalDiff(string subcommand) => subcommand is "diff" or "show" or "log";

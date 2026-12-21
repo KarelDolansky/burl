@@ -1618,7 +1618,10 @@ export interface components {
     };
     /** @enum {unknown} */
     StatusEntryKind: 'Changed' | 'RenamedOrCopied' | 'Unmerged' | 'Untracked' | 'Ignored';
-    /** @description State of a submodule entry (porcelain field `S&lt;c&gt;&lt;m&gt;&lt;u&gt;`). */
+    /**
+     * @description State of a submodule entry (porcelain field `S&lt;c&gt;&lt;m&gt;&lt;u&gt;`). Burl's own status never looks into
+     *     submodule work trees (`--ignore-submodules=dirty`), so there the last two are false.
+     */
     SubmoduleState: {
       commitChanged: boolean;
       hasTrackedChanges: boolean;

@@ -216,6 +216,11 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
             info.ArgumentList.Add("--no-textconv");
         }
 
+        if (ReadOnlyCommandPolicy.ScansWorkingTree(request.Subcommand))
+        {
+            info.ArgumentList.Add(ReadOnlyCommandPolicy.IgnoreDirtySubmodules);
+        }
+
         foreach (var argument in request.Arguments.Skip(1))
         {
             info.ArgumentList.Add(argument);
