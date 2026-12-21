@@ -152,3 +152,81 @@ test('shows the output of a hook that refuses the commit and keeps the message',
   await expect(message).toHaveValue('Blocked by the hook');
   expect(git(fixtureRepository, 'rev-parse', 'HEAD')).toBe(head);
 });
+
+test('stages and unstages single changes of a file from the diff', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const notes = join(fixtureRepository, 'notes.txt');
+  writeFileSync(notes, 'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n');
+  git(fixtureRepository, 'add', 'notes.txt');
+  git(
+    fixtureRepository,
+    '-c',
+    'user.name=Alice Example',
+    '-c',
+    'user.email=alice@example.com',
+    'commit',
+    '--quiet',
+    '-m',
+    'Add notes',
+    '--',
+    'notes.txt',
+  );
+  writeFileSync(notes, 'one\nTWO\nthree\nfour\nfive\nsix\nseven\nEIGHT\n');
+  const page = await openBurl([fixtureRepository]);
+  const list = page.getByRole('listbox', { name: 'Changed files' });
+
+  await list.getByRole('option', { name: /notes\.txt/ }).click();
+  await expect(page.getByText('2 changes')).toBeVisible();
+  await page.keyboard.press('F7');
+  await page.getByRole('button', { name: 'Stage this change' }).click();
+
+  await expect(list.getByRole('option', { name: /notes\.txt/ })).toHaveCount(2);
+  expect(git(fixtureRepository, 'diff', '--cached', '--unified=0', '--', 'notes.txt')).toContain('+TWO');
+  expect(git(fixtureRepository, 'diff', '--unified=0', '--', 'notes.txt')).toContain('+EIGHT');
+  expect(git(fixtureRepository, 'diff', '--unified=0', '--', 'notes.txt')).not.toContain('TWO');
+
+  await list
+    .getByRole('option', { name: /notes\.txt/ })
+    .first()
+    .click();
+  await expect(page.getByText('1 change', { exact: true })).toBeVisible();
+  await page.keyboard.press('F7');
+  await page.keyboard.press('Alt+S');
+
+  await expect(list.getByRole('option', { name: /notes\.txt/ })).toHaveCount(1);
+  expect(git(fixtureRepository, 'diff', '--cached', '--', 'notes.txt')).toBe('');
+});
+
+test('stages the lines selected in the diff', async ({ openBurl, fixtureRepository }) => {
+  const notes = join(fixtureRepository, 'notes.txt');
+  writeFileSync(notes, 'one\ntwo\nthree\nfour\n');
+  git(fixtureRepository, 'add', 'notes.txt');
+  git(
+    fixtureRepository,
+    '-c',
+    'user.name=Alice Example',
+    '-c',
+    'user.email=alice@example.com',
+    'commit',
+    '--quiet',
+    '-m',
+    'Add notes',
+    '--',
+    'notes.txt',
+  );
+  writeFileSync(notes, 'one\nTWO\nTHREE\nfour\n');
+  const page = await openBurl([fixtureRepository]);
+
+  await page
+    .getByRole('listbox', { name: 'Changed files' })
+    .getByRole('option', { name: /notes\.txt/ })
+    .click();
+  await page.locator('.monaco-editor').last().getByText('THREE', { exact: true }).click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+End');
+  await page.getByRole('button', { name: 'Stage selected lines' }).click();
+
+  await expect.poll(() => git(fixtureRepository, 'show', ':notes.txt')).toBe('one\ntwo\nthree\nTHREE\nfour');
+});

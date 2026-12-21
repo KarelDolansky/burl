@@ -3,11 +3,13 @@ import { useCallback, useRef, useState } from 'react';
 import {
   commitChanges,
   discardPaths,
+  stageLines as stageLinesOf,
   stagePaths,
   undoDiscard,
   unstagePaths,
   type CommandSetting,
   type CommitResult,
+  type LinesSelection,
 } from '../api/changes';
 import { ApiError } from '../api/problem';
 import { queryKeys } from '../api/queryKeys';
@@ -153,6 +155,13 @@ export function useWorkingTreeWrites(repoId: string) {
     perform(write);
   }, [perform, repoId, undoable]);
 
+  const stageLines = useCallback(
+    (selection: LinesSelection, direction: 'stage' | 'unstage') => {
+      perform(() => stageLinesOf(repoId, selection, direction));
+    },
+    [perform, repoId],
+  );
+
   const commit = useCallback(
     (message: string, amend: boolean, onCommitted: (result: CommitResult) => void) => {
       perform(async () => {
@@ -172,6 +181,7 @@ export function useWorkingTreeWrites(repoId: string) {
     unstage,
     discard,
     undo,
+    stageLines,
     commit,
     dismissFailure: useCallback(() => {
       setFailure(null);

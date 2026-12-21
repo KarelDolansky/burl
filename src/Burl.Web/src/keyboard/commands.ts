@@ -54,6 +54,7 @@ export const commands: readonly CommandDefinition[] = [
   global('diff.previousChange', 'Diff', 'Previous change', ['Shift+F7']),
   global('diff.openInEditor', 'Diff', 'Open in the external editor', ['F4']),
   global('file.save', 'Diff', 'Save the edited file', ['Ctrl+S']),
+  global('diff.stage', 'Diff', 'Stage or unstage the selected lines or the current change', ['Alt+S']),
   {
     id: 'fileList.openDiff',
     category: 'File lists',

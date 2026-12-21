@@ -1,4 +1,5 @@
 using Burl.Core.Committing;
+using Burl.Core.Diff;
 using Burl.Core.Git;
 using Burl.Core.Repositories;
 using Burl.Core.Staging;
@@ -22,6 +23,14 @@ internal static class ChangeEndpoints
         repo.MapPost("/unstage", UnstageAsync)
             .WithName("UnstagePaths")
             .WithDescription("Puts the index entries of files or directories back to HEAD (git reset -- paths); HEAD and the working tree stay.");
+
+        repo.MapPost("/stage-lines", StageLinesAsync)
+            .WithName("StageLines")
+            .WithDescription("Stages selected lines of a file's working-tree changes (git apply --cached). The hunks are the ones the user saw (index → working tree, no whitespace ignored); 409 diff-changed when the file's diff is different now, 409 lines-not-applied when git cannot apply the lines alone, 400 for a new, deleted, renamed or binary file.");
+
+        repo.MapPost("/unstage-lines", UnstageLinesAsync)
+            .WithName("UnstageLines")
+            .WithDescription("Puts selected lines of a file's staged changes back to HEAD (git apply --cached --reverse); the hunks are HEAD → index. Same failures as stage-lines.");
 
         repo.MapPost("/discard", DiscardAsync)
             .WithName("DiscardChanges")
@@ -102,6 +111,34 @@ internal static class ChangeEndpoints
         return TypedResults.NoContent();
     }
 
+    /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
+    /// <param name="request">The file and the selected lines.</param>
+    /// <param name="registry">Open repositories.</param>
+    /// <param name="writer">Runs write operations.</param>
+    /// <param name="cancellationToken">Request aborted.</param>
+    private static async Task<NoContent> StageLinesAsync(
+        string repoId,
+        LinesRequest request,
+        RepositoryRegistry registry,
+        RepositoryWriter writer,
+        CancellationToken cancellationToken)
+    {
+        await LineStagingService.StageLinesAsync(writer, registry.Get(repoId), request.Path, request.ToSelection(), cancellationToken);
+        return TypedResults.NoContent();
+    }
+
+    /// <inheritdoc cref="StageLinesAsync"/>
+    private static async Task<NoContent> UnstageLinesAsync(
+        string repoId,
+        LinesRequest request,
+        RepositoryRegistry registry,
+        RepositoryWriter writer,
+        CancellationToken cancellationToken)
+    {
+        await LineStagingService.UnstageLinesAsync(writer, registry.Get(repoId), request.Path, request.ToSelection(), cancellationToken);
+        return TypedResults.NoContent();
+    }
+
     /// <inheritdoc cref="StageAsync"/>
     private static async Task<NoContent> UnstageAsync(
         string repoId,
@@ -125,3 +162,12 @@ public sealed record DiscardRequest(IReadOnlyList<string> Paths, bool? WithoutBa
 /// <param name="Message">The commit message as written; surrounding whitespace is removed.</param>
 /// <param name="Amend">Replace the last commit instead of adding one.</param>
 public sealed record CommitRequest(string Message, bool? Amend);
+
+/// <param name="Path">The file.</param>
+/// <param name="Hunks">The hunks of the diff the lines were selected in.</param>
+/// <param name="Removed">Selected removed lines, numbered on the old side.</param>
+/// <param name="Added">Selected added lines, numbered on the new side.</param>
+public sealed record LinesRequest(string Path, IReadOnlyList<Hunk> Hunks, IReadOnlyList<int> Removed, IReadOnlyList<int> Added)
+{
+    public LineSelection ToSelection() => new(Hunks, Removed, Added);
+}

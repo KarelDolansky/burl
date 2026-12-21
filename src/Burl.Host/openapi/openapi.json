@@ -1851,6 +1851,74 @@
         }
       }
     },
+    "/api/repos/{repoId}/stage-lines": {
+      "post": {
+        "tags": [
+          "Changes"
+        ],
+        "description": "Stages selected lines of a file's working-tree changes (git apply --cached). The hunks are the ones the user saw (index → working tree, no whitespace ignored); 409 diff-changed when the file's diff is different now, 409 lines-not-applied when git cannot apply the lines alone, 400 for a new, deleted, renamed or binary file.",
+        "operationId": "StageLines",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/unstage-lines": {
+      "post": {
+        "tags": [
+          "Changes"
+        ],
+        "description": "Puts selected lines of a file's staged changes back to HEAD (git apply --cached --reverse); the hunks are HEAD → index. Same failures as stage-lines.",
+        "operationId": "UnstageLines",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
     "/api/repos/{repoId}/discard": {
       "post": {
         "tags": [
@@ -3779,6 +3847,44 @@
           }
         },
         "description": "How one commit changed a range of lines that `git log -L` tracks."
+      },
+      "LinesRequest": {
+        "required": [
+          "path",
+          "hunks",
+          "removed",
+          "added"
+        ],
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The file."
+          },
+          "hunks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Hunk"
+            },
+            "description": "The hunks of the diff the lines were selected in."
+          },
+          "removed": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "Selected removed lines, numbered on the old side."
+          },
+          "added": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "Selected added lines, numbered on the new side."
+          }
+        }
       },
       "LogPage": {
         "required": [

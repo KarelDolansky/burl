@@ -20,6 +20,14 @@ public static class WriteCommandPolicy
         // Discard unstaged changes: the working-tree files go back to the index.
         ["restore"] = [new(["--worktree"], TakesPaths: true)],
 
+        // Stage or unstage selected lines: a patch from standard input, built from git's own diff, applied to the
+        // index only (never to the working tree).
+        ["apply"] =
+        [
+            new(["--cached", "--unidiff-zero", "--whitespace=nowarn", "-"], TakesPaths: false),
+            new(["--cached", "--unidiff-zero", "--whitespace=nowarn", "--reverse", "-"], TakesPaths: false),
+        ],
+
         // Commit the index, or replace the last commit with it, with the message from standard input. Comment lines
         // stay: only surrounding whitespace is removed, so a line starting with '#' is kept as written.
         ["commit"] =

@@ -12,6 +12,8 @@ public sealed class WriteCommandPolicyTests
     [InlineData("restore --worktree -- a.txt")]
     [InlineData("commit --quiet --cleanup=whitespace --file=-")]
     [InlineData("commit --quiet --cleanup=whitespace --amend --file=-")]
+    [InlineData("apply --cached --unidiff-zero --whitespace=nowarn -")]
+    [InlineData("apply --cached --unidiff-zero --whitespace=nowarn --reverse -")]
     public void Validate_AllowsTheWriteCommandShapes(string command) =>
         Should.NotThrow(() => WriteCommandPolicy.Validate(Write(command)));
 
@@ -27,6 +29,10 @@ public sealed class WriteCommandPolicyTests
     [InlineData("restore --staged -- a.txt")]
     [InlineData("restore --worktree --source=HEAD -- a.txt")]
     [InlineData("commit -m x")]
+    [InlineData("apply -")]
+    [InlineData("apply --unidiff-zero --whitespace=nowarn -")]
+    [InlineData("apply --cached --unidiff-zero --whitespace=nowarn fix.patch")]
+    [InlineData("apply --cached --unidiff-zero --whitespace=nowarn --directory=x -")]
     [InlineData("commit --quiet --cleanup=whitespace --file=- --no-verify")]
     [InlineData("commit --quiet --cleanup=whitespace --amend --file=- --")]
     [InlineData("commit --quiet --cleanup=whitespace --file=message.txt")]

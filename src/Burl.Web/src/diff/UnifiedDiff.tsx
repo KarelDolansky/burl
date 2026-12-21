@@ -5,11 +5,20 @@ import { applyCollapsedRegions } from './collapsedRegions';
 import { highlightMode, unifiedDecorations } from './editorTools';
 import { createDiffModel, forgetModel, monaco } from './monaco';
 import type { DiffEditorsProps } from './SideBySideDiff';
+import { selectedLineRange, selectionInUnified } from './lineSelection';
 import { buildUnified, collapsibleContextRuns, splitLines } from './unified';
 import { useDiffEditor } from './useDiffEditor';
 
 /** One editor with the deleted lines inserted above the added ones; the gutter shows both line numbers (4.9). */
-export function UnifiedDiff({ path, oldText, newText, hunks, preferences, reveal }: DiffEditorsProps) {
+export function UnifiedDiff({
+  path,
+  oldText,
+  newText,
+  hunks,
+  preferences,
+  reveal,
+  onSelectLines,
+}: DiffEditorsProps) {
   const scheme = useColorScheme();
   const [editor, ref] = useDiffEditor();
   const model = useRef<monaco.editor.ITextModel | null>(null);
@@ -21,6 +30,24 @@ export function UnifiedDiff({ path, oldText, newText, hunks, preferences, reveal
     [document, preferences.contextLines],
   );
   const { syntaxHighlighting, highlight, wordWrap, collapseUnchanged } = preferences;
+  const selectLines = useRef(onSelectLines);
+  const latestLines = useRef(document.lines);
+  useEffect(() => {
+    selectLines.current = onSelectLines;
+    latestLines.current = document.lines;
+  });
+
+  useEffect(() => {
+    const subscription = editor?.onDidChangeCursorSelection((event) => {
+      const lines = selectedLineRange(event.selection);
+      selectLines.current?.(
+        lines === null ? null : selectionInUnified(latestLines.current, lines[0], lines[1]),
+      );
+    });
+    return () => {
+      subscription?.dispose();
+    };
+  }, [editor]);
 
   useEffect(() => {
     monaco.editor.setTheme(monacoThemeName[scheme]);
