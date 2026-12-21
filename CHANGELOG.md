@@ -2,6 +2,14 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [0.5.0] - 2026-12-21
+
+### Features
+
+- **api:** Add stashes, worktrees, submodules and compare endpoints
+- **web:** Add branches, stashes and compare views
+- **cli:** Open burl diff a..b and a...b in the compare view
+
 ## [0.4.1] - 2026-12-21
 
 ### Bug fixes
