@@ -45,6 +45,7 @@ export const commands: readonly CommandDefinition[] = [
   global('view.compare', 'Views', 'Compare', ['Ctrl+6']),
   global('view.refresh', 'Views', 'Refresh', ['F5']),
   global('file.quickOpen', 'Files', 'Go to file…', ['Ctrl+P']),
+  global('history.goTo', 'History', 'Go to a branch, tag or commit…', []),
   global('file.selectionHistory', 'Files', 'Show history for selection', ['Alt+H']),
   global('navigation.back', 'Navigation', 'Back', ['Alt+Left']),
   global('navigation.forward', 'Navigation', 'Forward', ['Alt+Right']),
@@ -59,6 +60,7 @@ export const commands: readonly CommandDefinition[] = [
     keys: ['Ctrl+D'],
     scope: 'fileList',
   },
+  global('app.commandPalette', 'Application', 'Commands…', ['Ctrl+K', 'Ctrl+Shift+P']),
   global('app.settings', 'Application', 'Settings', ['Ctrl+,']),
 ];
 

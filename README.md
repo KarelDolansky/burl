@@ -24,8 +24,9 @@ working changes, diffs, history with a graph, branches, blame and file history.
   file's history across renames, annotate (blame) with age colours and "Annotate previous revision", and the history
   of selected lines (`Alt+H`).
 - **External editor:** open the file at the change (`F4`).
-- **Keyboard shortcuts:** tabs (`Ctrl+Tab`, `Ctrl+W`, `Ctrl+Shift+T`, `Alt+1`…`9`), views, refresh and back/forward;
-  every shortcut can be changed in Settings (`Ctrl+,`).
+- **Keyboard shortcuts:** a command palette (`Ctrl+K` or `Ctrl+Shift+P`) with every command and its shortcut, tabs
+  (`Ctrl+Tab`, `Ctrl+W`, `Ctrl+Shift+T`, `Alt+1`…`9`), views, refresh and back/forward; every shortcut can be changed
+  in Settings (`Ctrl+,`).
 - **Untrusted repositories** open restricted until you trust them.
 
 More branch tools, stashes and comparison of refs follow in later versions.

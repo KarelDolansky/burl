@@ -1,6 +1,7 @@
 import { cleanup, render } from '@testing-library/react';
-import { useLayoutEffect } from 'react';
+import { useContext, useLayoutEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { KeyboardContext, type KeyboardContextValue } from './keyboardContext';
 import { KeyboardProvider } from './KeyboardProvider';
 import { noOverrides, type ShortcutOverrides } from './keymap';
 import { useCommand } from './useCommand';
@@ -144,5 +145,33 @@ describe('KeyboardProvider', () => {
 
     expect(press({ key: 'd', code: 'KeyD', ctrlKey: true })).toBe(false);
     expect(openDiff).not.toHaveBeenCalled();
+  });
+
+  it('runs a command by id and says which commands have a handler', () => {
+    const close = vi.fn();
+    const rendered: KeyboardContextValue[] = [];
+    function Probe() {
+      rendered.push(useContext(KeyboardContext));
+      return null;
+    }
+    render(
+      <KeyboardProvider overrides={noOverrides}>
+        <Handler id="tab.close" run={close} />
+        <Handler id="fileList.openDiff" run={close} />
+        <Handler id="diff.nextChange" run={close} enabled={false} />
+        <Probe />
+      </KeyboardProvider>,
+    );
+    const keyboard = rendered.at(-1);
+    if (keyboard === undefined) {
+      throw new Error('The probe did not render.');
+    }
+
+    expect(keyboard.isAvailable('tab.close')).toBe(true);
+    expect(keyboard.isAvailable('diff.nextChange')).toBe(false);
+    expect(keyboard.isAvailable('fileList.openDiff')).toBe(false);
+    expect(keyboard.run('diff.nextChange')).toBe(false);
+    expect(keyboard.run('tab.close')).toBe(true);
+    expect(close).toHaveBeenCalledTimes(1);
   });
 });

@@ -3,6 +3,7 @@ import { Link, Outlet, useParams } from 'react-router';
 import { queryKeys } from '../api/queryKeys';
 import { useRepositoryEvents } from '../app/useRepositoryEvents';
 import { listRepositories, type RepositoryInfo } from '../api/repositories';
+import { GoToRevision } from '../history/GoToRevision';
 import { QuickOpen } from '../quickOpen/QuickOpen';
 import { NavRail } from './NavRail';
 import { StatusStrip } from './StatusStrip';
@@ -46,6 +47,7 @@ function OpenWorkspace({ repository }: { repository: RepositoryInfo }) {
         <Outlet />
       </div>
       <QuickOpen key={repoId} repoId={repoId} available={!repository.isBare} />
+      <GoToRevision key={`go-to-${repoId}`} repoId={repoId} />
     </div>
   );
 }
