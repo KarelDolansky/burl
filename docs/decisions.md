@@ -78,6 +78,12 @@ for them (`SchemaReferenceIds`).
   at most 512 MB (`Burl:DiscardBackups`); above that the user is asked to discard without undo (413
   `discard-too-large`). Ignored files, staged changes, submodules and nested repositories are never touched; a
   conflicted path is refused.
+- **Committing** is `commit --quiet --cleanup=whitespace --file=-` (with `--amend` to replace the last commit): the
+  message comes on standard input exactly as written, so no editor starts and lines starting with `#` are kept. The
+  repository's hooks run (a repository that allows writes is trusted or defines none) with `Burl:Git:HookTimeout`
+  (10 minutes). Exit code 1 is git refusing (nothing staged, a hook failed) and becomes 422 `commit-refused` with
+  git's or the hook's output; a missing `user.name`/`user.email` is 409 `identity-missing`. Burl never sets the
+  identity itself and never passes `--no-verify`.
 - **`-c diff.autoRefreshIndex=false` is a global argument.** Porcelain `git diff` rewrites `.git/index` when it finds
   files whose stat data is stale but whose content is unchanged, and it does so even with `--no-optional-locks`.
   With the option off, the output is the same (git drops those files from the diff) and the index is never written.

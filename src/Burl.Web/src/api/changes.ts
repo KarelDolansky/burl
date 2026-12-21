@@ -49,3 +49,13 @@ export async function undoDiscard(repoId: string, backupId: string): Promise<voi
     await api.POST('/api/repos/{repoId}/discard/{backupId}/undo', { params: { path: { repoId, backupId } } }),
   );
 }
+
+export type CommitResult = components['schemas']['CommitResult'];
+
+/** Commits what is staged, or replaces the last commit (`amend`); 422 `commit-refused` with git's output. */
+export async function commitChanges(repoId: string, message: string, amend: boolean): Promise<CommitResult> {
+  return unwrap(
+    'POST /api/repos/{repoId}/commit',
+    await api.POST('/api/repos/{repoId}/commit', { params: { path: { repoId } }, body: { message, amend } }),
+  );
+}

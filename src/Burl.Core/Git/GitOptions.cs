@@ -14,6 +14,10 @@ public sealed class GitOptions
     [Range(typeof(TimeSpan), "00:00:01", "01:00:00")]
     public TimeSpan DefaultTimeout { get; set; } = TimeSpan.FromSeconds(60);
 
+    /// <summary>Time limit of a write that runs the repository's hooks (a commit), which may run tests or linters.</summary>
+    [Range(typeof(TimeSpan), "00:00:01", "1.00:00:00")]
+    public TimeSpan HookTimeout { get; set; } = TimeSpan.FromMinutes(10);
+
     /// <summary>Memory for blob contents shared by all open repositories (LRU, keyed by object id).</summary>
     [Range(0, long.MaxValue)]
     public long ObjectCacheBytes { get; set; } = 64L * 1024 * 1024;

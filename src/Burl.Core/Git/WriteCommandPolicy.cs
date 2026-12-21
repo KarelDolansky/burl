@@ -19,6 +19,14 @@ public static class WriteCommandPolicy
 
         // Discard unstaged changes: the working-tree files go back to the index.
         ["restore"] = [new(["--worktree"], TakesPaths: true)],
+
+        // Commit the index, or replace the last commit with it, with the message from standard input. Comment lines
+        // stay: only surrounding whitespace is removed, so a line starting with '#' is kept as written.
+        ["commit"] =
+        [
+            new(["--quiet", "--cleanup=whitespace", "--file=-"], TakesPaths: false),
+            new(["--quiet", "--cleanup=whitespace", "--amend", "--file=-"], TakesPaths: false),
+        ],
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
     /// <exception cref="GitCommandNotAllowedException">The request is not one of the allowed write commands.</exception>

@@ -14,6 +14,7 @@ import { PaneHeader } from '../ui/PaneHeader';
 import { SplitPane } from '../ui/SplitPane';
 import { ChangeDiff } from './ChangeDiff';
 import { ChangeList, type ChangeListHandle, type ListAction } from './ChangeList';
+import { CommitBox } from './CommitBox';
 import { DiscardDialog } from './DiscardDialog';
 import { LayoutToggle } from './LayoutToggle';
 import { UndoDiscardBar } from './UndoDiscardBar';
@@ -324,8 +325,8 @@ export function ChangesView() {
           {itemActions.failure !== null && (
             <DismissibleError error={itemActions.failure} onDismiss={itemActions.dismiss} />
           )}
-          {writes.failure !== null && (
-            <DismissibleError error={writes.failure} onDismiss={writes.dismissFailure} />
+          {writes.failure?.kind === 'change' && (
+            <DismissibleError error={writes.failure.error} onDismiss={writes.dismissFailure} />
           )}
           {listQuery.error !== null && (
             <div className="p-pad">
@@ -377,6 +378,18 @@ export function ChangesView() {
                 },
                 ...itemActions.pathActions(menu.item.path.replace(/\/$/, ''), menu.item.isDirectory),
               ]}
+            />
+          )}
+          {writable && status.data !== undefined && (
+            <CommitBox
+              key={repoId}
+              repoId={repoId}
+              head={status.data.branch.commit ?? null}
+              stagedCount={groups.find((group) => group.id === 'staged')?.items.length ?? 0}
+              pending={writes.pending}
+              failure={writes.failure?.kind === 'commit' ? writes.failure.error : null}
+              onDismissFailure={writes.dismissFailure}
+              onCommit={writes.commit}
             />
           )}
           {writes.undoable !== null && (

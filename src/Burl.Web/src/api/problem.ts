@@ -16,6 +16,8 @@ export interface Problem {
   /** `writes-not-allowed`: the programs the repository defines. */
   commandSettings?: CommandSetting[];
   writeCommandSettings?: CommandSetting[];
+  /** `commit-refused`: why git did not commit (its own or a hook's output). */
+  output?: string;
   /** `discard-undo-conflict`: the files that changed since the discard. */
   paths?: string[];
   /** `discard-too-large`: the size of the files and the limit of one copy. */

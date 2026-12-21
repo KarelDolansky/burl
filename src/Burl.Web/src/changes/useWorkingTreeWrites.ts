@@ -1,6 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useRef, useState } from 'react';
-import { discardPaths, stagePaths, undoDiscard, unstagePaths, type CommandSetting } from '../api/changes';
+import {
+  commitChanges,
+  discardPaths,
+  stagePaths,
+  undoDiscard,
+  unstagePaths,
+  type CommandSetting,
+  type CommitResult,
+} from '../api/changes';
 import { ApiError } from '../api/problem';
 import { queryKeys } from '../api/queryKeys';
 import { useEditBuffers } from '../edit/useEditBuffers';
@@ -18,6 +26,12 @@ export interface OversizedDiscard {
   maxBytes: number;
 }
 
+/** Which write failed: a commit (shown at the message box) or a change of files (shown above the list). */
+export interface WriteFailure {
+  kind: 'commit' | 'change';
+  error: Error;
+}
+
 /** A write refused because the repository defines programs the user has not trusted; `retry` runs it again. */
 export interface TrustRequest {
   settings: CommandSetting[];
@@ -32,20 +46,20 @@ function asError(error: unknown): Error {
  * Stages, unstages and discards working-tree changes of a repository, one write at a time. Afterwards every query
  * of the repository is refetched, because the index and the working tree changed. A write refused for trust becomes
  * a {@link TrustRequest}, a discard too large to copy an {@link OversizedDiscard}; other failures are kept in
- * `failure` until dismissed.
+ * `failure` until dismissed or the next write.
  */
 export function useWorkingTreeWrites(repoId: string) {
   const queryClient = useQueryClient();
   const buffers = useEditBuffers();
   const running = useRef(false);
   const [pending, setPending] = useState(false);
-  const [failure, setFailure] = useState<Error | null>(null);
+  const [failure, setFailure] = useState<WriteFailure | null>(null);
   const [trustRequest, setTrustRequest] = useState<TrustRequest | null>(null);
   const [oversized, setOversized] = useState<OversizedDiscard | null>(null);
   const [undoable, setUndoable] = useState<UndoableDiscard | null>(null);
 
   const run = useCallback(
-    async (write: () => Promise<void>, retry: () => void): Promise<void> => {
+    async (kind: WriteFailure['kind'], write: () => Promise<void>, retry: () => void): Promise<void> => {
       if (running.current) {
         return;
       }
@@ -64,7 +78,7 @@ export function useWorkingTreeWrites(repoId: string) {
             retry,
           });
         } else {
-          setFailure(asError(error));
+          setFailure({ kind, error: asError(error) });
         }
       } finally {
         running.current = false;
@@ -76,9 +90,9 @@ export function useWorkingTreeWrites(repoId: string) {
   );
 
   const perform = useCallback(
-    (write: () => Promise<void>) => {
+    (write: () => Promise<void>, kind: WriteFailure['kind'] = 'change') => {
       const attempt = () => {
-        void run(write, attempt);
+        void run(kind, write, attempt);
       };
       attempt();
     },
@@ -139,6 +153,15 @@ export function useWorkingTreeWrites(repoId: string) {
     perform(write);
   }, [perform, repoId, undoable]);
 
+  const commit = useCallback(
+    (message: string, amend: boolean, onCommitted: (result: CommitResult) => void) => {
+      perform(async () => {
+        onCommitted(await commitChanges(repoId, message, amend));
+      }, 'commit');
+    },
+    [perform, repoId],
+  );
+
   return {
     pending,
     failure,
@@ -149,6 +172,7 @@ export function useWorkingTreeWrites(repoId: string) {
     unstage,
     discard,
     undo,
+    commit,
     dismissFailure: useCallback(() => {
       setFailure(null);
     }, []),

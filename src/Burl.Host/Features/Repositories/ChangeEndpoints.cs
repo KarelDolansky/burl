@@ -1,7 +1,10 @@
+using Burl.Core.Committing;
+using Burl.Core.Git;
 using Burl.Core.Repositories;
 using Burl.Core.Staging;
 using Burl.Core.Writing;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.Extensions.Options;
 
 namespace Burl.Host.Features.Repositories;
 
@@ -28,8 +31,27 @@ internal static class ChangeEndpoints
             .WithName("UndoDiscard")
             .WithDescription("Puts the files of a discard back. 409 when one of them changed since (nothing is put back), 404 when the discard is unknown, expired or already undone.");
 
+        repo.MapPost("/commit", CommitAsync)
+            .WithName("Commit")
+            .WithDescription("Commits what is staged, or replaces the last commit with it (amend). The repository's hooks run. 400 for an empty message, 409 identity-missing when user.name or user.email is not set, 422 commit-refused when git does not commit (nothing staged, a hook failed, unresolved conflicts) with git's or the hook's output.");
+
         return app;
     }
+
+    /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
+    /// <param name="request">The message and whether to amend.</param>
+    /// <param name="registry">Open repositories.</param>
+    /// <param name="writer">Runs write operations.</param>
+    /// <param name="options">Time limit of hooks.</param>
+    /// <param name="cancellationToken">Request aborted.</param>
+    private static Task<CommitResult> CommitAsync(
+        string repoId,
+        CommitRequest request,
+        RepositoryRegistry registry,
+        RepositoryWriter writer,
+        IOptions<GitOptions> options,
+        CancellationToken cancellationToken) =>
+        CommitService.CommitAsync(writer, registry.Get(repoId), request.Message, request.Amend ?? false, options.Value.HookTimeout, cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
     /// <param name="request">The paths.</param>
@@ -99,3 +121,7 @@ public sealed record PathsRequest(IReadOnlyList<string> Paths);
 /// <param name="Paths">Repository-relative files or directories; a directory may end with <c>/</c>.</param>
 /// <param name="WithoutBackup">Discard without keeping a copy for undo (after the user agreed to a 413).</param>
 public sealed record DiscardRequest(IReadOnlyList<string> Paths, bool? WithoutBackup);
+
+/// <param name="Message">The commit message as written; surrounding whitespace is removed.</param>
+/// <param name="Amend">Replace the last commit instead of adding one.</param>
+public sealed record CommitRequest(string Message, bool? Amend);

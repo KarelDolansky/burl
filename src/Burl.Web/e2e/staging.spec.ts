@@ -92,3 +92,63 @@ test('asks to trust a repository with a hook before changing it', async ({ openB
   await expect(list.getByText(/^Staged\s*3/)).toBeVisible();
   expect(status(fixtureRepository)).toContain('M  README.md');
 });
+
+function git(repository: string, ...args: string[]): string {
+  return execFileSync('git', ['-C', repository, ...args], { encoding: 'utf8' }).trim();
+}
+
+test('commits the staged changes and amends the commit', async ({ openBurl, fixtureRepository }) => {
+  git(fixtureRepository, 'config', 'user.name', 'Alice Example');
+  git(fixtureRepository, 'config', 'user.email', 'alice@example.com');
+  const parent = git(fixtureRepository, 'rev-parse', 'HEAD');
+  const page = await openBurl([fixtureRepository]);
+  const list = page.getByRole('listbox', { name: 'Changed files' });
+  const box = page.getByRole('region', { name: 'Commit' });
+  const message = box.getByRole('textbox', { name: 'Commit message' });
+  await expect(box.getByRole('button', { name: 'Commit 2' })).toBeDisabled();
+
+  await message.fill('Add the version\n\n#12 explains why.');
+  await message.press('Control+Enter');
+
+  await expect(box.getByRole('status')).toContainText('Add the version');
+  await expect(list.getByText(/^Staged/)).toBeHidden();
+  await expect(message).toHaveValue('');
+  expect(git(fixtureRepository, 'log', '-1', '--format=%B')).toBe('Add the version\n\n#12 explains why.');
+  expect(git(fixtureRepository, 'rev-parse', 'HEAD~1')).toBe(parent);
+
+  await box.getByRole('checkbox', { name: 'Amend last commit' }).check();
+  await expect(message).toHaveValue('Add the version\n\n#12 explains why.');
+  await message.fill('Add the version number');
+  await box.getByRole('button', { name: 'Amend' }).click();
+
+  await expect(box.getByRole('status')).toContainText('Add the version number');
+  expect(git(fixtureRepository, 'log', '-1', '--format=%s')).toBe('Add the version number');
+  expect(git(fixtureRepository, 'rev-parse', 'HEAD~1')).toBe(parent);
+});
+
+test('shows the output of a hook that refuses the commit and keeps the message', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  git(fixtureRepository, 'config', 'user.name', 'Alice Example');
+  git(fixtureRepository, 'config', 'user.email', 'alice@example.com');
+  const hook = join(fixtureRepository, '.git', 'hooks', 'pre-commit');
+  mkdirSync(join(fixtureRepository, '.git', 'hooks'), { recursive: true });
+  writeFileSync(hook, '#!/bin/sh\necho "lint found 3 problems" >&2\nexit 1\n');
+  chmodSync(hook, 0o755);
+  const head = git(fixtureRepository, 'rev-parse', 'HEAD');
+  const page = await openBurl([fixtureRepository]);
+  const box = page.getByRole('region', { name: 'Commit' });
+  const message = box.getByRole('textbox', { name: 'Commit message' });
+
+  await message.fill('Blocked by the hook');
+  await message.press('Control+Enter');
+  await page
+    .getByRole('alertdialog', { name: 'Trust this repository to change it?' })
+    .getByRole('button', { name: 'Trust and continue' })
+    .click();
+
+  await expect(box.getByRole('alert')).toContainText('lint found 3 problems');
+  await expect(message).toHaveValue('Blocked by the hook');
+  expect(git(fixtureRepository, 'rev-parse', 'HEAD')).toBe(head);
+});
