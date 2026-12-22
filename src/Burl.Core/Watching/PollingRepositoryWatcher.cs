@@ -8,7 +8,8 @@ namespace Burl.Core.Watching;
 /// <summary>
 /// Watches a repository that has no local file system (a repository on a server) by asking git at a fixed interval:
 /// <c>git status</c> for the working tree, index and HEAD, <c>git for-each-ref</c> for the refs. A change between two
-/// polls is published; a failed poll is logged, and the next successful one reports everything as changed.
+/// polls is published. A failed poll never ends the watching: the first one of an outage is logged, and the next
+/// successful one reports everything as changed.
 /// </summary>
 public sealed partial class PollingRepositoryWatcher : IRepositoryWatcher
 {
@@ -74,15 +75,28 @@ public sealed partial class PollingRepositoryWatcher : IRepositoryWatcher
 
     private async Task PollAsync(CancellationToken cancellationToken)
     {
-        var repository = _repository();
+        RepositoryContext? repository = null;
         Snapshot current;
         try
         {
+            repository = _repository();
             current = await Snapshot.TakeAsync(repository, cancellationToken);
         }
-        catch (Exception ex) when (ex is GitException or IOException)
+        catch (RepositoryNotFoundException)
         {
-            LogPollFailed(_logger, ex, repository.Location);
+            return;
+        }
+        catch (Exception) when (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            if (!_failed)
+            {
+                LogPollFailed(_logger, ex, repository?.Location);
+            }
+
             _failed = true;
             return;
         }
@@ -97,7 +111,7 @@ public sealed partial class PollingRepositoryWatcher : IRepositoryWatcher
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Polling the repository {Repository} failed")]
-    private static partial void LogPollFailed(ILogger logger, Exception exception, string repository);
+    private static partial void LogPollFailed(ILogger logger, Exception exception, string? repository);
 
     private sealed record Snapshot(string Head, string Status, string Refs)
     {

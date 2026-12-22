@@ -133,21 +133,19 @@ export class TabSession {
     this.emit();
   }
 
-  /** Adds restored groups that have tabs, and their tabs; a group whose id is taken gets a new one. */
+  /** Adds restored groups that have tabs, and their tabs; a group already shown stays as it is and gets the tabs. */
   restoreGroups(groups: readonly TabGroup[], members: readonly { repoId: string; groupId: string }[]): void {
     const used = new Set(members.map((member) => member.groupId));
-    const ids = new Map<string, string>();
     const next = new Map(this.tabLayout.groups);
     for (const group of groups.filter((candidate) => used.has(candidate.id))) {
-      const id = next.has(group.id) ? this.newGroupId() : group.id;
-      ids.set(group.id, id);
-      next.set(id, { ...group, id });
+      if (!next.has(group.id)) {
+        next.set(group.id, group);
+      }
     }
     const membership = new Map(this.tabLayout.membership);
     for (const member of members) {
-      const id = ids.get(member.groupId);
-      if (id !== undefined) {
-        membership.set(member.repoId, id);
+      if (next.has(member.groupId)) {
+        membership.set(member.repoId, member.groupId);
       }
     }
     this.tabLayout = { groups: next, membership };

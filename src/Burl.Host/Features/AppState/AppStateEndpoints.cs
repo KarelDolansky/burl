@@ -18,7 +18,11 @@ internal static class AppStateEndpoints
 
         group.MapPost("/previous-tabs/restore", (TabRestorer restorer, CancellationToken cancellationToken) => restorer.RestoreAsync(cancellationToken))
             .WithName("RestorePreviousTabs")
-            .WithDescription("Opens the repositories of the last session's tabs again; afterwards there are no previous tabs.");
+            .WithDescription("Opens the repositories of the last session's tabs again; afterwards only tabs whose server was not reached are previous tabs.");
+
+        group.MapDelete("/previous-tabs", ForgetPreviousTabsAsync)
+            .WithName("ForgetPreviousTabs")
+            .WithDescription("Forgets the last session's tabs that were not opened again.");
 
         group.MapPost("/previous-tabs/restore-at-startup", RestoreAtStartupAsync)
             .WithName("RestorePreviousTabsAtStartup")
@@ -39,6 +43,12 @@ internal static class AppStateEndpoints
         store.ClaimStartupRestore() && registry.List().Count == 0
             ? await restorer.RestoreAsync(cancellationToken)
             : RestoredTabs.None;
+
+    private static async Task<NoContent> ForgetPreviousTabsAsync(AppStateStore store, CancellationToken cancellationToken)
+    {
+        await store.ForgetPreviousTabsAsync(cancellationToken);
+        return TypedResults.NoContent();
+    }
 
     private static async Task<NoContent> SaveTabsAsync(
         TabsRequest request,

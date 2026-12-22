@@ -3,7 +3,7 @@ using System.Text.Json;
 
 // Stands in for the OpenSSH client in tests: parses ssh's arguments as Burl passes them, records them, and runs the
 // remote command with a local POSIX sh, as the login shell on the server would. Hosts ending in .example fail the way
-// ssh does (exit 255).
+// ssh does (exit 255), and so does any host while the file burl-fake-ssh-offline-<host> is in the temp directory.
 var options = new List<string>();
 var index = 0;
 for (; index < args.Length; index++)
@@ -55,6 +55,12 @@ switch (host)
     case "offline.example":
         Console.Error.WriteLine("ssh: Could not resolve hostname offline.example: Name or service not known");
         return 255;
+}
+
+if (File.Exists(Path.Combine(Path.GetTempPath(), "burl-fake-ssh-offline-" + host)))
+{
+    Console.Error.WriteLine($"ssh: connect to host {host} port 22: Connection refused");
+    return 255;
 }
 
 var control = options.FirstOrDefault(o => o.StartsWith("-O ", StringComparison.Ordinal));
