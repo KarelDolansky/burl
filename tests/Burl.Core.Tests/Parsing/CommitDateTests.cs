@@ -11,17 +11,21 @@ public sealed class CommitDateTests : IDisposable
 {
     private static readonly DateTimeOffset Latest = new(9999, 12, 31, 9, 59, 59, TimeSpan.Zero);
 
+    /// <summary>git blame on Windows holds the seconds in 32 bits; everything else prints the date as it is stored.</summary>
+    private static readonly DateTimeOffset? LatestBlamedOnWindows =
+        OperatingSystem.IsWindows() ? DateTimeOffset.FromUnixTimeSeconds(uint.MaxValue) : null;
+
     private readonly TestRepository _repository = TestRepository.Create();
 
-    public static TheoryData<string, DateTimeOffset, TimeSpan> Dates => new()
+    public static TheoryData<string, DateTimeOffset, TimeSpan, DateTimeOffset?> Dates => new()
     {
-        { "1700000000 +0530", DateTimeOffset.FromUnixTimeSeconds(1700000000), new TimeSpan(5, 30, 0) },
-        { "1700000000 -0330", DateTimeOffset.FromUnixTimeSeconds(1700000000), new TimeSpan(-3, -30, 0) },
-        { "1700000000 +051800", DateTimeOffset.FromUnixTimeSeconds(1700000000), TimeSpan.Zero },
-        { "1700000000 +9999", DateTimeOffset.FromUnixTimeSeconds(1700000000), TimeSpan.Zero },
-        { "99999999999999 +0000", Latest, TimeSpan.Zero },
-        { "99999999999999999999999 +0000", DateTimeOffset.UnixEpoch, TimeSpan.Zero },
-        { "yesterday", DateTimeOffset.UnixEpoch, TimeSpan.Zero },
+        { "1700000000 +0530", DateTimeOffset.FromUnixTimeSeconds(1700000000), new TimeSpan(5, 30, 0), null },
+        { "1700000000 -0330", DateTimeOffset.FromUnixTimeSeconds(1700000000), new TimeSpan(-3, -30, 0), null },
+        { "1700000000 +051800", DateTimeOffset.FromUnixTimeSeconds(1700000000), TimeSpan.Zero, null },
+        { "1700000000 +9999", DateTimeOffset.FromUnixTimeSeconds(1700000000), TimeSpan.Zero, null },
+        { "99999999999999 +0000", Latest, TimeSpan.Zero, LatestBlamedOnWindows },
+        { "99999999999999999999999 +0000", DateTimeOffset.UnixEpoch, TimeSpan.Zero, LatestBlamedOnWindows },
+        { "yesterday", DateTimeOffset.UnixEpoch, TimeSpan.Zero, null },
     };
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -30,7 +34,7 @@ public sealed class CommitDateTests : IDisposable
 
     [Theory]
     [MemberData(nameof(Dates))]
-    public async Task EveryViewShowsACommitWithAnyDate(string date, DateTimeOffset expected, TimeSpan offset)
+    public async Task EveryViewShowsACommitWithAnyDate(string date, DateTimeOffset expected, TimeSpan offset, DateTimeOffset? blamed)
     {
         _repository.WriteFile("a.txt", "one\n").Commit("Initial");
         var commit = CommitDated(date);
@@ -53,7 +57,7 @@ public sealed class CommitDateTests : IDisposable
             chunks.Add(chunk);
         }
 
-        ShouldBeAt(chunks.ShouldHaveSingleItem().Commit.ShouldNotBeNull().AuthorDate, expected, offset);
+        ShouldBeAt(chunks.ShouldHaveSingleItem().Commit.ShouldNotBeNull().AuthorDate, blamed ?? expected, offset);
     }
 
     private static void ShouldBeAt(DateTimeOffset actual, DateTimeOffset expected, TimeSpan offset)
