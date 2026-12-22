@@ -69,6 +69,22 @@ public static class WriteCommandPolicy
             new(["--progress", "--porcelain", "--no-recurse-submodules", "--force-with-lease", "--force-if-includes"], TakesPaths: false, Values: 2),
         ],
 
+        // Stashes: save the local changes (with untracked files when asked) under an optional message, which follows
+        // --message and so may start with '-'; apply or pop one (restoring what was staged, or not), drop one. Stashes
+        // are named stash@{n}, resolved from their commit id right before the write.
+        ["stash"] =
+        [
+            new(["push", "--quiet"], TakesPaths: false),
+            new(["push", "--quiet", "--include-untracked"], TakesPaths: false),
+            new(["push", "--quiet", "--message"], TakesPaths: false, Values: 1, FirstValueIsOptionArgument: true),
+            new(["push", "--quiet", "--include-untracked", "--message"], TakesPaths: false, Values: 1, FirstValueIsOptionArgument: true),
+            new(["apply", "--quiet", "--index"], TakesPaths: false, Values: 1),
+            new(["apply", "--quiet"], TakesPaths: false, Values: 1),
+            new(["pop", "--quiet", "--index"], TakesPaths: false, Values: 1),
+            new(["pop", "--quiet"], TakesPaths: false, Values: 1),
+            new(["drop", "--quiet"], TakesPaths: false, Values: 1),
+        ],
+
         // Commit the index, or replace the last commit with it, with the message from standard input. Comment lines
         // stay: only surrounding whitespace is removed, so a line starting with '#' is kept as written.
         ["commit"] =
@@ -96,7 +112,11 @@ public static class WriteCommandPolicy
     /// <param name="Options">The options right after the subcommand, in this order.</param>
     /// <param name="TakesPaths">The options are followed by <c>--</c> and at least one path.</param>
     /// <param name="Values">Number of values after the options; none may be empty or start with <c>-</c>.</param>
-    private sealed record WriteCommandShape(string[] Options, bool TakesPaths, int Values = 0)
+    /// <param name="FirstValueIsOptionArgument">
+    /// The last option takes the first value as its argument (<c>--message &lt;text&gt;</c>), so git never reads that
+    /// value as an option and it may start with <c>-</c>; it must still not be empty.
+    /// </param>
+    private sealed record WriteCommandShape(string[] Options, bool TakesPaths, int Values = 0, bool FirstValueIsOptionArgument = false)
     {
         public bool Matches(IReadOnlyList<string> arguments)
         {
@@ -107,7 +127,7 @@ public static class WriteCommandPolicy
             }
 
             var tail = rest.Skip(Options.Length).ToList();
-            if (tail.Count < Values || !tail.Take(Values).All(value => value.Length > 0 && value[0] != '-'))
+            if (tail.Count < Values || !tail.Take(Values).Select((value, index) => value.Length > 0 && (value[0] != '-' || (index == 0 && FirstValueIsOptionArgument))).All(valid => valid))
             {
                 return false;
             }

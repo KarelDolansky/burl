@@ -156,6 +156,7 @@ internal static partial class BurlApplication
         app.MapChangeEndpoints();
         app.MapBranchWriteEndpoints();
         app.MapRemoteEndpoints();
+        app.MapStashWriteEndpoints();
         app.MapFavouriteEndpoints();
         app.MapBranchEndpoints();
         app.MapCompareEndpoints();

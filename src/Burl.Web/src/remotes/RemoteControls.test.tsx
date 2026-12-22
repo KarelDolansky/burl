@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RepositorySummary } from '../api/repositories';
+import { EditBuffersProvider } from '../edit/EditBuffersProvider';
 import { FakeEventSource } from '../test/fakeEventSource';
 import { json, mockApi, problem, type Handler } from '../test/mockApi';
 import { RemoteButtons, RemotePanel } from './RemoteControls';
@@ -42,7 +43,9 @@ function Harness() {
 function renderControls() {
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <Harness />
+      <EditBuffersProvider>
+        <Harness />
+      </EditBuffersProvider>
     </QueryClientProvider>,
   );
 }

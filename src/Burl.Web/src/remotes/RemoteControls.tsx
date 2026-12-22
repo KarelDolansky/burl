@@ -112,6 +112,7 @@ export function RemotePanel({
   const { question } = remote;
   return (
     <>
+      {remote.workingTreeDialog}
       {remote.failure !== null && (
         <DismissibleError error={remote.failure} onDismiss={remote.dismissFailure} />
       )}

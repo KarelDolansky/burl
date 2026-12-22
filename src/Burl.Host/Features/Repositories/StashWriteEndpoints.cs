@@ -1,0 +1,71 @@
+using Burl.Core.Repositories;
+using Burl.Core.Stashes;
+using Burl.Core.Writing;
+using Microsoft.AspNetCore.Http.HttpResults;
+
+namespace Burl.Host.Features.Repositories;
+
+/// <param name="Message">The stash message; omit or leave blank for git's own.</param>
+/// <param name="IncludeUntracked">Also stash untracked files.</param>
+public sealed record StashPushRequest(string? Message, bool? IncludeUntracked);
+
+/// <param name="Created">False when there was nothing to stash.</param>
+public sealed record StashPushResponse(bool Created);
+
+/// <param name="Commit">The stash's commit id from <c>GET /stashes</c>.</param>
+/// <param name="Pop">Drop the stash once it applied without conflicts.</param>
+/// <param name="RestoreIndex">Stage again what was staged when the stash was made (default true).</param>
+public sealed record StashApplyRequest(string Commit, bool? Pop, bool? RestoreIndex);
+
+/// <param name="Commit">The stash's commit id.</param>
+public sealed record StashDropRequest(string Commit);
+
+/// <summary>Write operations on stashes.</summary>
+internal static class StashWriteEndpoints
+{
+    public static IEndpointRouteBuilder MapStashWriteEndpoints(this IEndpointRouteBuilder app)
+    {
+        var repo = app.MapGroup("/api/repos/{repoId}/stashes").WithTags("Stashes");
+
+        repo.MapPost(string.Empty, PushAsync)
+            .WithName("PushStash")
+            .WithDescription("Saves the local changes as a stash and cleans the working tree. created is false when there was nothing to stash.");
+
+        repo.MapPost("/apply", ApplyAsync)
+            .WithName("ApplyStash")
+            .WithDescription("Applies a stash, and drops it when pop is set and it applied cleanly. conflicts is true when files are left to resolve; 409 stash-index-conflict when the staged part cannot be restored; 404 stash-not-found.");
+
+        repo.MapPost("/drop", DropAsync)
+            .WithName("DropStash")
+            .WithDescription("Deletes a stash. 404 stash-not-found when it no longer exists.");
+
+        return app;
+    }
+
+    /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
+    /// <param name="request">Message and whether to include untracked files.</param>
+    /// <param name="registry">Open repositories.</param>
+    /// <param name="writer">Runs write operations.</param>
+    /// <param name="cancellationToken">Request aborted.</param>
+    private static async Task<StashPushResponse> PushAsync(string repoId, StashPushRequest request, RepositoryRegistry registry, RepositoryWriter writer, CancellationToken cancellationToken) =>
+        new(await StashWriteService.PushAsync(writer, registry.Get(repoId), request.Message, request.IncludeUntracked ?? false, cancellationToken));
+
+    /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
+    /// <param name="request">The stash and how to apply it.</param>
+    /// <param name="registry">Open repositories.</param>
+    /// <param name="writer">Runs write operations.</param>
+    /// <param name="cancellationToken">Request aborted.</param>
+    private static Task<StashApplyResult> ApplyAsync(string repoId, StashApplyRequest request, RepositoryRegistry registry, RepositoryWriter writer, CancellationToken cancellationToken) =>
+        StashWriteService.ApplyAsync(writer, registry.Get(repoId), request.Commit, request.Pop ?? false, request.RestoreIndex ?? true, cancellationToken);
+
+    /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
+    /// <param name="request">The stash.</param>
+    /// <param name="registry">Open repositories.</param>
+    /// <param name="writer">Runs write operations.</param>
+    /// <param name="cancellationToken">Request aborted.</param>
+    private static async Task<NoContent> DropAsync(string repoId, StashDropRequest request, RepositoryRegistry registry, RepositoryWriter writer, CancellationToken cancellationToken)
+    {
+        await StashWriteService.DropAsync(writer, registry.Get(repoId), request.Commit, cancellationToken);
+        return TypedResults.NoContent();
+    }
+}

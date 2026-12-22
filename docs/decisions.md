@@ -120,6 +120,15 @@ for them (`SchemaReferenceIds`).
   `push-rejected` with `reason` (`fetch-first`, `non-fast-forward`, `stale-info`, `remote-rejected`, `other`). Forcing
   is only `--force-with-lease --force-if-includes`: the remote branch must still be where the last fetch saw it,
   and that commit must have been part of the local branch.
+- **Stashes** are addressed by their commit id; right before the write Burl finds its `stash@{n}` in
+  `stash list`, so a stash added or dropped meanwhile cannot shift the target (404 `stash-not-found` when it is
+  gone). Saving is `stash push --quiet [--include-untracked] [--message <text>]`; the message follows `--message`,
+  so the policy allows it to start with `-`. Applying and popping restore the staged part (`--index`) unless the user
+  chose otherwise after 409 `stash-index-conflict`; conflicts leave unmerged files and keep a popped stash
+  (`conflicts: true`). `stash` runs without `--literal-pathspecs`: Burl passes it no paths, and it hands its own
+  `:/` pathspec to the commands it runs, which literal pathspecs would turn into a file name.
+- **Unsaved edits** are saved or dropped before any write that changes the working tree (switch, checkout, pull,
+  stash, apply, pop), with the same prompt as closing a tab.
 - **`-c diff.autoRefreshIndex=false` is a global argument.** Porcelain `git diff` rewrites `.git/index` when it finds
   files whose stat data is stale but whose content is unchanged, and it does so even with `--no-optional-locks`.
   With the option off, the output is the same (git drops those files from the diff) and the index is never written.

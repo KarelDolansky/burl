@@ -6,6 +6,7 @@ using Burl.Core.Parsing;
 using Burl.Core.Remotes;
 using Burl.Core.Repositories;
 using Burl.Core.Staging;
+using Burl.Core.Stashes;
 using Burl.Core.Writing;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
@@ -64,6 +65,10 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 ("branch", notMerged.Branch),
                 ("output", notMerged.Output)),
             IdentityMissingException => Problem(StatusCodes.Status409Conflict, "identity-missing", "Name and e-mail not set", exception.Message),
+            StashNotFoundException => Problem(StatusCodes.Status404NotFound, "stash-not-found", "Stash not found", exception.Message),
+            StashIndexConflictException indexConflict => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "stash-index-conflict", "Staged changes not restorable", indexConflict.Message),
+                ("output", indexConflict.Output)),
             RemoteAuthenticationFailedException authentication => WithExtensions(
                 Problem(StatusCodes.Status422UnprocessableEntity, "remote-authentication-failed", "Remote refused the credentials", authentication.Message),
                 ("output", authentication.Output)),

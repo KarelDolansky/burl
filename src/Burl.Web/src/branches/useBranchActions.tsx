@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { WriteTrustDialog } from '../changes/WriteTrustDialog';
-import { UnsavedChangesDialog } from '../edit/UnsavedChangesDialog';
-import { useDirtyPaths } from '../edit/useEditBuffers';
+import { useWorkingTreeGuard } from '../edit/useWorkingTreeGuard';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { BranchNameDialog } from './BranchNameDialog';
 import { useBranchWrites } from './useBranchWrites';
@@ -19,17 +18,9 @@ type BranchDialog =
  */
 export function useBranchActions(repoId: string, hasWorkingTree: boolean, onDone: () => void) {
   const writes = useBranchWrites(repoId);
-  const dirtyPaths = useDirtyPaths(repoId);
   const [dialog, setDialog] = useState<BranchDialog | null>(null);
-  const [unsavedBefore, setUnsavedBefore] = useState<{ action: string; proceed: () => void } | null>(null);
-
-  const changeWorkingTree = (action: string, proceed: () => void) => {
-    if (dirtyPaths.size > 0) {
-      setUnsavedBefore({ action, proceed });
-    } else {
-      proceed();
-    }
-  };
+  const workingTree = useWorkingTreeGuard(repoId, onDone);
+  const changeWorkingTree = workingTree.guard;
 
   const dialogClosed = () => {
     setDialog(null);
@@ -115,22 +106,7 @@ export function useBranchActions(repoId: string, hasWorkingTree: boolean, onDone
           </p>
         </ConfirmDialog>
       )}
-      {unsavedBefore !== null && (
-        <UnsavedChangesDialog
-          files={[...dirtyPaths].map((path) => ({ repoId, path, label: path }))}
-          action={unsavedBefore.action}
-          onCancel={() => {
-            setUnsavedBefore(null);
-            onDone();
-          }}
-          onProceed={() => {
-            const { proceed } = unsavedBefore;
-            setUnsavedBefore(null);
-            proceed();
-            onDone();
-          }}
-        />
-      )}
+      {workingTree.dialog}
       {writes.trustRequest !== null && (
         <WriteTrustDialog
           repoId={repoId}

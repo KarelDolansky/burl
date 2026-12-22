@@ -2392,6 +2392,154 @@
         }
       }
     },
+    "/api/repos/{repoId}/stashes": {
+      "post": {
+        "tags": [
+          "Stashes"
+        ],
+        "description": "Saves the local changes as a stash and cleans the working tree. created is false when there was nothing to stash.",
+        "operationId": "PushStash",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StashPushRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StashPushResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Branches"
+        ],
+        "description": "Stashes, newest first, with the commit of each and of its untracked part; their changes come from `/commit/{revision}`.",
+        "operationId": "GetStashes",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StashEntry"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/stashes/apply": {
+      "post": {
+        "tags": [
+          "Stashes"
+        ],
+        "description": "Applies a stash, and drops it when pop is set and it applied cleanly. conflicts is true when files are left to resolve; 409 stash-index-conflict when the staged part cannot be restored; 404 stash-not-found.",
+        "operationId": "ApplyStash",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StashApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StashApplyResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/stashes/drop": {
+      "post": {
+        "tags": [
+          "Stashes"
+        ],
+        "description": "Deletes a stash. 404 stash-not-found when it no longer exists.",
+        "operationId": "DropStash",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StashDropRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
     "/api/repos/{repoId}/favourites": {
       "get": {
         "tags": [
@@ -2460,40 +2608,6 @@
                   "type": "array",
                   "items": {
                     "type": "string"
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/repos/{repoId}/stashes": {
-      "get": {
-        "tags": [
-          "Branches"
-        ],
-        "description": "Stashes, newest first, with the commit of each and of its untracked part; their changes come from `/commit/{revision}`.",
-        "operationId": "GetStashes",
-        "parameters": [
-          {
-            "name": "repoId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/StashEntry"
                   }
                 }
               }
@@ -5164,6 +5278,59 @@
           }
         }
       },
+      "StashApplyRequest": {
+        "required": [
+          "commit",
+          "pop",
+          "restoreIndex"
+        ],
+        "type": "object",
+        "properties": {
+          "commit": {
+            "type": "string",
+            "description": "The stash's commit id from `GET /stashes`."
+          },
+          "pop": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Drop the stash once it applied without conflicts."
+          },
+          "restoreIndex": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Stage again what was staged when the stash was made (default true)."
+          }
+        }
+      },
+      "StashApplyResult": {
+        "required": [
+          "conflicts"
+        ],
+        "type": "object",
+        "properties": {
+          "conflicts": {
+            "type": "boolean",
+            "description": "The stash conflicted with the working tree; conflicted files are left to resolve, and a popped stash is kept."
+          }
+        },
+        "description": "An applied or popped stash."
+      },
+      "StashDropRequest": {
+        "required": [
+          "commit"
+        ],
+        "type": "object",
+        "properties": {
+          "commit": {
+            "type": "string",
+            "description": "The stash's commit id."
+          }
+        }
+      },
       "StashEntry": {
         "required": [
           "name",
@@ -5201,6 +5368,41 @@
           }
         },
         "description": "One stash, newest first in `git stash list`."
+      },
+      "StashPushRequest": {
+        "required": [
+          "message",
+          "includeUntracked"
+        ],
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The stash message; omit or leave blank for git's own."
+          },
+          "includeUntracked": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Also stash untracked files."
+          }
+        }
+      },
+      "StashPushResponse": {
+        "required": [
+          "created"
+        ],
+        "type": "object",
+        "properties": {
+          "created": {
+            "type": "boolean",
+            "description": "False when there was nothing to stash."
+          }
+        }
       },
       "StatusEntry": {
         "required": [
@@ -5947,6 +6149,9 @@
     },
     {
       "name": "Remotes"
+    },
+    {
+      "name": "Stashes"
     },
     {
       "name": "Compare"

@@ -5,6 +5,7 @@ import { queryKeys } from '../api/queryKeys';
 import { LayoutToggle } from '../changes/LayoutToggle';
 import { CommitFileList } from '../history/CommitFileList';
 import { absoluteTime } from '../history/relativeTime';
+import type { MenuAction } from '../ui/ContextMenu';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { PaneHeader } from '../ui/PaneHeader';
 
@@ -30,6 +31,7 @@ export function StashDetail({
   opened,
   onOpenFile,
   onSelectCommit,
+  actions = [],
 }: {
   repoId: string;
   stash: StashEntry;
@@ -37,6 +39,8 @@ export function StashDetail({
   opened: { part: StashPart; path: string } | null;
   onOpenFile: (part: StashPart, path: string) => void;
   onSelectCommit: (id: string) => void;
+  /** Buttons under the stash's details (apply, pop, drop). */
+  actions?: readonly MenuAction[];
 }) {
   const changes = useCommitDetail(repoId, stash.commit.id);
   const untracked = useCommitDetail(repoId, stash.untrackedCommit);
@@ -70,6 +74,22 @@ export function StashDetail({
             </>
           )}
         </dl>
+        {actions.length > 0 && (
+          <div className="mt-3 flex gap-2">
+            {actions.map((action) => (
+              <button
+                key={action.label}
+                type="button"
+                disabled={action.disabled}
+                title={action.title}
+                className="rounded-ui border border-border px-2 text-small hover:bg-hover disabled:text-muted"
+                onClick={action.onSelect}
+              >
+                {action.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       {error !== null && (
         <div className="p-pad">

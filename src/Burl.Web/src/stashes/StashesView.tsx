@@ -1,12 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { fetchStashes, type StashEntry } from '../api/branches';
 import { queryKeys } from '../api/queryKeys';
+import { listRepositories } from '../api/repositories';
 import { CommitFileDiff } from '../history/CommitFileDiff';
 import { absoluteTime, relativeTime } from '../history/relativeTime';
 import { chordOf } from '../keyboard/chords';
 import { useKeymap } from '../keyboard/useCommand';
+import { ContextMenu, type MenuAction } from '../ui/ContextMenu';
 import { DismissibleError } from '../ui/DismissibleError';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { listMoveTarget } from '../ui/listKeys';
@@ -14,19 +16,27 @@ import { useCopyText } from '../ui/useCopyText';
 import { PaneHeader } from '../ui/PaneHeader';
 import { SplitPane } from '../ui/SplitPane';
 import { StashDetail, type StashPart } from './StashDetail';
+import { StashNotices } from './StashNotices';
+import { useStashActions } from './useStashActions';
 
 function StashList({
   stashes,
   selectedId,
   now,
   onSelect,
+  actionsOf,
+  listRef,
 }: {
   stashes: readonly StashEntry[];
   selectedId: string | null;
   now: Date;
   onSelect: (id: string) => void;
+  /** The context menu of a stash. */
+  actionsOf: (stash: StashEntry) => MenuAction[];
+  listRef: React.RefObject<HTMLDivElement | null>;
 }) {
-  const list = useRef<HTMLDivElement>(null);
+  const list = listRef;
+  const [menu, setMenu] = useState<{ stash: StashEntry; x: number; y: number } | null>(null);
   const keymap = useKeymap();
   const clipboard = useCopyText();
   const [active, setActive] = useState<string | null>(null);
@@ -35,6 +45,15 @@ function StashList({
   const onKeyDown = (event: KeyboardEvent) => {
     const index = stashes.findIndex((stash) => stash.commit.id === current);
     const selected = stashes[index];
+    if (selected !== undefined && (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))) {
+      const element = document.getElementById(`stash-${selected.commit.id}`);
+      if (element !== null) {
+        event.preventDefault();
+        const bounds = element.getBoundingClientRect();
+        setMenu({ stash: selected, x: bounds.left + 24, y: bounds.bottom });
+      }
+      return;
+    }
     if (selected !== undefined && keymap.isPressed('list.copy', chordOf(event.nativeEvent))) {
       event.preventDefault();
       clipboard.copy(selected.commit.id);
@@ -79,6 +98,13 @@ function StashList({
                 setActive(stash.commit.id);
                 onSelect(stash.commit.id);
               }}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                list.current?.focus({ preventScroll: true });
+                setActive(stash.commit.id);
+                onSelect(stash.commit.id);
+                setMenu({ stash, x: event.clientX, y: event.clientY });
+              }}
             >
               <span className="w-20 shrink-0 font-mono text-small text-muted">{stash.name}</span>
               <span className="min-w-0 flex-1 truncate">{stash.message}</span>
@@ -97,6 +123,18 @@ function StashList({
           );
         })}
       </div>
+      {menu !== null && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          label={`Actions of ${menu.stash.name}`}
+          actions={actionsOf(menu.stash)}
+          onClose={() => {
+            setMenu(null);
+            list.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
     </>
   );
 }
@@ -117,6 +155,39 @@ export function StashesView() {
   const openedPath = selected === undefined ? null : search.get('file');
   const openedCommit =
     selected === undefined ? null : part === 'untracked' ? selected.untrackedCommit : selected.commit.id;
+  const repositories = useQuery({ queryKey: queryKeys.repositories, queryFn: listRepositories });
+  const hasWorkingTree =
+    (repositories.data?.find((repository) => repository.id === repoId)?.workingTree ?? null) !== null;
+  const list = useRef<HTMLDivElement>(null);
+  const focusList = useCallback(() => {
+    list.current?.focus({ preventScroll: true });
+  }, []);
+  const actions = useStashActions(repoId, focusList);
+  const noWorkingTree = hasWorkingTree ? undefined : 'A bare repository has no working tree';
+  const actionsOf = (stash: StashEntry): MenuAction[] => [
+    {
+      label: 'Apply',
+      disabled: !hasWorkingTree,
+      ...(noWorkingTree === undefined ? {} : { title: noWorkingTree }),
+      onSelect: () => {
+        actions.apply(stash);
+      },
+    },
+    {
+      label: 'Pop',
+      disabled: !hasWorkingTree,
+      ...(noWorkingTree === undefined ? {} : { title: noWorkingTree }),
+      onSelect: () => {
+        actions.pop(stash);
+      },
+    },
+    {
+      label: 'Drop…',
+      onSelect: () => {
+        actions.drop(stash);
+      },
+    },
+  ];
 
   const select = (id: string) => {
     setSearch(
@@ -172,7 +243,19 @@ export function StashesView() {
             <PaneHeader
               title="Stashes"
               detail={stashes.data === undefined ? undefined : String(stashes.data.length)}
-            />
+            >
+              <button
+                type="button"
+                className="rounded-ui border border-border px-2 hover:bg-hover disabled:text-muted"
+                disabled={!hasWorkingTree || actions.pending}
+                title={noWorkingTree}
+                onClick={actions.stashChanges}
+              >
+                Stash changes…
+              </button>
+            </PaneHeader>
+            <StashNotices actions={actions} />
+            {actions.dialogs}
             {stashes.error !== null && (
               <div className="p-pad">
                 <ErrorMessage error={stashes.error} />
@@ -180,7 +263,14 @@ export function StashesView() {
             )}
             {stashes.data?.length === 0 && <p className="p-pad text-muted">No stashes.</p>}
             {stashes.data !== undefined && stashes.data.length > 0 && (
-              <StashList stashes={stashes.data} selectedId={selectedId} now={now} onSelect={select} />
+              <StashList
+                stashes={stashes.data}
+                selectedId={selectedId}
+                now={now}
+                onSelect={select}
+                actionsOf={actionsOf}
+                listRef={list}
+              />
             )}
           </>
         )
@@ -200,6 +290,7 @@ export function StashesView() {
             onSelectCommit={(id) => {
               void navigate(`/repo/${repoId}/history?${new URLSearchParams({ commit: id }).toString()}`);
             }}
+            actions={actionsOf(selected)}
           />
         )
       }

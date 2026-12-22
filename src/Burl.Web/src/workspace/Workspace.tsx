@@ -7,6 +7,7 @@ import { GoToRevision } from '../history/GoToRevision';
 import { QuickOpen } from '../quickOpen/QuickOpen';
 import { RemoteButtons, RemotePanel } from '../remotes/RemoteControls';
 import { useRemoteOperations } from '../remotes/useRemoteOperations';
+import { StashChangesCommand } from '../stashes/StashChangesCommand';
 import { NavRail } from './NavRail';
 import { StatusStrip } from './StatusStrip';
 import { TrustNotice } from './TrustNotice';
@@ -48,6 +49,7 @@ function OpenWorkspace({ repository }: { repository: RepositoryInfo }) {
         actions={<RemoteButtons repoId={repoId} remote={remote} hasWorkingTree={hasWorkingTree} />}
       />
       <RemotePanel repoId={repoId} remote={remote} hasWorkingTree={hasWorkingTree} />
+      <StashChangesCommand key={`stash-${repoId}`} repoId={repoId} hasWorkingTree={hasWorkingTree} />
       <TrustNotice key={repoId} repoId={repoId} trust={repository.trust} />
       {watchFailure !== null && <WatchNotice failure={watchFailure} />}
       <div className="flex min-h-0 flex-1">
