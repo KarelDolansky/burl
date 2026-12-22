@@ -212,6 +212,75 @@ describe('App', () => {
     });
   });
 
+  it('opens a repository on a server read-only', async () => {
+    const remote: RepositoryInfo = {
+      ...repository,
+      workingTree: '/srv/example',
+      gitDirectory: '/srv/example/.git',
+      location: 'ssh://alice@server.test/srv/example',
+      remote: 'alice@server.test',
+      trust: { ...repository.trust, allowsWrites: false },
+    };
+    let open: RepositoryInfo[] = [];
+    mockApi(
+      baseHandlers({
+        'GET /api/repos': () => json(open),
+        'POST /api/repos/open': () => {
+          open = [remote];
+          return json(remote);
+        },
+      }),
+    );
+    renderApp();
+
+    fireEvent.change(await screen.findByLabelText('Repository path'), {
+      target: { value: 'alice@server.test:/srv/example' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+
+    const tabs = await screen.findByRole('navigation', { name: 'Repositories' });
+    expect(await within(tabs).findByRole('link', { name: 'example on server.test' })).toBeDefined();
+    expect(await screen.findByText('on alice@server.test · read-only')).toBeDefined();
+    const list = await screen.findByRole('listbox', { name: 'Changed files' });
+    expect(await within(list).findByText('app.ts')).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Fetch' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Commit message' })).toBeNull();
+    expect(within(list).queryByRole('button', { name: /Stage/ })).toBeNull();
+  });
+
+  it('saves a recent repository and offers its server for another location', async () => {
+    let current = {
+      ...settings,
+      recentRepositories: [
+        { path: 'ssh://alice@server.test/srv/app', name: 'app on server.test', exists: true },
+      ],
+      savedRepositories: [] as { path: string; name: string; exists: boolean }[],
+    };
+    const calls = mockApi(
+      baseHandlers({
+        'GET /api/settings': () => json(current),
+        'PUT /api/settings/saved': async (request) => {
+          const { location } = (await request.json()) as { location: string };
+          current = {
+            ...current,
+            savedRepositories: [{ path: location, name: 'app on server.test', exists: true }],
+          };
+          return json(current);
+        },
+      }),
+    );
+    renderApp();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Save app on server.test' }));
+
+    const saved = await screen.findByRole('region', { name: 'Saved' });
+    expect(within(saved).getByText('ssh://alice@server.test/srv/app')).toBeDefined();
+    expect(calls).toContain('PUT /api/settings/saved');
+    expect(screen.queryByRole('button', { name: 'Save app on server.test' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'alice@server.test' }));
+    expect(screen.getByLabelText<HTMLInputElement>('Repository path').value).toBe('ssh://alice@server.test/');
+  });
+
   it('shows why a typed path cannot be opened', async () => {
     mockApi(baseHandlers());
     renderApp();

@@ -182,8 +182,21 @@ for them (`SchemaReferenceIds`).
   persisting master keeps the standard error of the process that started it, so reading that command's errors to the
   end would wait for the master. Burl closes the masters it started (`-O exit`) when it exits. The Windows OpenSSH
   client cannot share connections, so there each command connects.
+- **Repositories on servers are read-only.** Opening `[user@]host:path` or `ssh://[user@]host[:port]/path` runs
+  `rev-parse` on the server; the repository is identified by its canonical `ssh://` URL in tabs, the recent and
+  saved lists, favourites and the trust store. `RepositoryWriter` refuses every write (409 `remote-read-only`), and
+  opening a file or folder in a local program is refused (409 `not-on-this-computer`); the UI hides those actions.
+  The trust decision applies as locally: untrusted, the programs in the repository's config are neutralised.
+- **Files outside git's output** (operation markers, LFS objects, working-tree files with their symbolic links) are
+  read through `IRepositoryFiles`: the disk for a local repository, fixed POSIX commands (`test`, `wc -c`, `cat`,
+  `readlink`) over ssh for a server, with every path quoted. A working-tree path must resolve (`cd -P`, `pwd -P`)
+  inside the working tree, as locally.
+- **Live updates by polling.** A server sends no file-system events, so `PollingRepositoryWatcher` runs `git status`
+  and `git for-each-ref` every `Burl:Watcher:PollInterval` (3 s) while a view of the repository is subscribed, and
+  reports the parts whose output changed. A failed poll is logged; the next successful one reports everything.
 - **Tests** run ssh's stand-in `tests/Burl.FakeSsh`, which records the arguments and runs the remote command with a
-  local POSIX sh (Git for Windows' sh on Windows), so quoting is tested through a real shell.
+  local POSIX sh (Git for Windows' sh on Windows), so quoting is tested through a real shell. The tests that open a
+  repository on the stand-in server skip on Windows, where git reports Windows paths that a POSIX server never has.
 
 ## Partial clones
 

@@ -11,6 +11,19 @@ export function hostOf(server: string): string {
   return host.startsWith('[') ? host.slice(0, host.indexOf(']') + 1) : host.replace(/:\d+$/, '');
 }
 
+/**
+ * The server of a canonical location on a server (`ssh://[user@]host[:port]/path`, as Burl stores them): the server
+ * and the location prefix a path on it is appended to. Null for a local path.
+ */
+export function serverOf(location: string): { server: string; prefix: string } | null {
+  if (!location.startsWith('ssh://')) {
+    return null;
+  }
+  const end = location.indexOf('/', 'ssh://'.length);
+  const server = location.slice('ssh://'.length, end < 0 ? undefined : end);
+  return server === '' ? null : { server, prefix: `ssh://${server}/` };
+}
+
 /** The name of an open repository in tabs and lists: its folder, and the host for one on a server. */
 export function repositoryTitle(repository: {
   workingTree: string | null;

@@ -52,3 +52,18 @@ export async function removeRecentRepository(path: string): Promise<Settings> {
     ),
   );
 }
+
+export async function saveRepository(location: string): Promise<Settings> {
+  return complete(
+    unwrap('PUT /api/settings/saved', await api.PUT('/api/settings/saved', { body: { location } })),
+  );
+}
+
+export async function removeSavedRepository(location: string): Promise<Settings> {
+  return complete(
+    unwrap(
+      'DELETE /api/settings/saved',
+      await api.DELETE('/api/settings/saved', { params: { query: { location } } }),
+    ),
+  );
+}

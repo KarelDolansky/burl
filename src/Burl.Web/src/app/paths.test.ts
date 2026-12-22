@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { droppedPaths, hostOf, repositoryName, repositoryTitle } from './paths';
+import { droppedPaths, hostOf, repositoryName, repositoryTitle, serverOf } from './paths';
 
 describe('repositoryName', () => {
   it('is the last segment on either separator', () => {
@@ -22,6 +22,21 @@ describe('repositoryTitle', () => {
   it('keeps an IPv6 address in brackets', () => {
     expect(hostOf('alice@[fe80::1]:22')).toBe('[fe80::1]');
     expect(hostOf('[fe80::1]')).toBe('[fe80::1]');
+  });
+});
+
+describe('serverOf', () => {
+  it('is the server and the location prefix of a location on a server', () => {
+    expect(serverOf('ssh://alice@server.test:2222/srv/app')).toEqual({
+      server: 'alice@server.test:2222',
+      prefix: 'ssh://alice@server.test:2222/',
+    });
+    expect(serverOf('ssh://[fe80::1]/~/app')).toEqual({ server: '[fe80::1]', prefix: 'ssh://[fe80::1]/' });
+  });
+
+  it('is null for a local path', () => {
+    expect(serverOf('/home/alice/app')).toBeNull();
+    expect(serverOf('C:\\work\\app')).toBeNull();
   });
 });
 

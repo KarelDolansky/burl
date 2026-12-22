@@ -4,8 +4,15 @@ import { useLocation, useNavigate } from 'react-router';
 import { fetchAppInfo, pickFolder } from '../api/appInfo';
 import { fetchPreviousTabs, restorePreviousTabs } from '../api/appState';
 import { queryKeys } from '../api/queryKeys';
-import { fetchSettings, removeRecentRepository } from '../api/settings';
-import { droppedPaths } from '../app/paths';
+import {
+  fetchSettings,
+  removeRecentRepository,
+  removeSavedRepository,
+  saveRepository,
+  type RecentRepository,
+  type Settings,
+} from '../api/settings';
+import { droppedPaths, serverOf } from '../app/paths';
 import { useOpenRepository } from '../app/useOpenRepository';
 import { useApplyRestoredTabs } from '../tabs/useApplyRestoredTabs';
 import { ErrorMessage } from '../ui/ErrorMessage';
@@ -15,28 +22,37 @@ import { startRequestOf } from './startRequest';
 const buttonClass =
   'flex h-7 items-center gap-2 rounded-ui border border-border bg-panel-2 px-3 hover:bg-hover disabled:opacity-50';
 
-function RecentRepositories({ onOpen, disabled }: { onOpen: (path: string) => void; disabled: boolean }) {
-  const queryClient = useQueryClient();
-  const settings = useQuery({ queryKey: queryKeys.settings, queryFn: fetchSettings });
-  const remove = useMutation({
-    mutationFn: removeRecentRepository,
-    onSuccess: (updated) => {
-      queryClient.setQueryData(queryKeys.settings, updated);
-    },
-  });
-  const recent = settings.data?.recentRepositories ?? [];
-
-  if (recent.length === 0) {
+function RepositoryList({
+  id,
+  title,
+  entries,
+  disabled,
+  onOpen,
+  onRemove,
+  saved,
+  onSave,
+}: {
+  id: string;
+  title: string;
+  entries: readonly RecentRepository[];
+  disabled: boolean;
+  onOpen: (path: string) => void;
+  onRemove: (path: string) => void;
+  /** Paths already saved; with `onSave`, the other entries offer to be saved. */
+  saved?: ReadonlySet<string>;
+  onSave?: (path: string) => void;
+}) {
+  if (entries.length === 0) {
     return null;
   }
 
   return (
-    <section aria-labelledby="recent-heading" className="flex flex-col gap-1">
-      <h2 id="recent-heading" className="text-small font-semibold tracking-[0.04em] text-muted uppercase">
-        Recent
+    <section aria-labelledby={`${id}-heading`} className="flex flex-col gap-1">
+      <h2 id={`${id}-heading`} className="text-small font-semibold tracking-[0.04em] text-muted uppercase">
+        {title}
       </h2>
       <ul className="flex flex-col">
-        {recent.map((repository) => (
+        {entries.map((repository) => (
           <li key={repository.path} className="group flex h-row items-center rounded-ui hover:bg-hover">
             <button
               type="button"
@@ -50,13 +66,26 @@ function RecentRepositories({ onOpen, disabled }: { onOpen: (path: string) => vo
               <span className="font-semibold">{repository.name}</span>
               <span className="truncate text-muted">{repository.path}</span>
             </button>
+            {onSave !== undefined && saved?.has(repository.path) !== true && (
+              <button
+                type="button"
+                aria-label={`Save ${repository.name}`}
+                title="Save in the list of repositories"
+                className="flex h-5 items-center rounded-ui px-1 text-small text-muted opacity-0 group-hover:opacity-100 hover:text-text focus-visible:opacity-100"
+                onClick={() => {
+                  onSave(repository.path);
+                }}
+              >
+                Save
+              </button>
+            )}
             <button
               type="button"
-              aria-label={`Remove ${repository.name} from the recent list`}
+              aria-label={`Remove ${repository.name} from the ${title.toLowerCase()} list`}
               title="Remove from the list"
               className="flex size-5 items-center justify-center rounded-ui text-muted opacity-0 group-hover:opacity-100 hover:text-text focus-visible:opacity-100"
               onClick={() => {
-                remove.mutate(repository.path);
+                onRemove(repository.path);
               }}
             >
               <CloseIcon />
@@ -65,6 +94,108 @@ function RecentRepositories({ onOpen, disabled }: { onOpen: (path: string) => vo
         ))}
       </ul>
     </section>
+  );
+}
+
+/** The servers of saved and recent repositories; choosing one starts a location on it in the path field. */
+function Servers({
+  locations,
+  onChoose,
+}: {
+  locations: readonly string[];
+  onChoose: (prefix: string) => void;
+}) {
+  const servers = [
+    ...new Map(
+      locations.flatMap((location) => {
+        const server = serverOf(location);
+        return server === null ? [] : [[server.server, server.prefix] as const];
+      }),
+    ),
+  ];
+  if (servers.length === 0) {
+    return null;
+  }
+
+  return (
+    <section aria-labelledby="servers-heading" className="flex flex-col gap-1">
+      <h2 id="servers-heading" className="text-small font-semibold tracking-[0.04em] text-muted uppercase">
+        Servers
+      </h2>
+      <ul className="flex flex-wrap gap-2">
+        {servers.map(([server, prefix]) => (
+          <li key={server}>
+            <button
+              type="button"
+              className={buttonClass}
+              title={`Open another repository on ${server}`}
+              onClick={() => {
+                onChoose(prefix);
+              }}
+            >
+              {server}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function RepositoryLists({
+  disabled,
+  onOpen,
+  onChooseServer,
+}: {
+  disabled: boolean;
+  onOpen: (path: string) => void;
+  onChooseServer: (prefix: string) => void;
+}) {
+  const queryClient = useQueryClient();
+  const settings = useQuery({ queryKey: queryKeys.settings, queryFn: fetchSettings });
+  const onSuccess = (updated: Settings) => {
+    queryClient.setQueryData(queryKeys.settings, updated);
+  };
+  const removeRecent = useMutation({ mutationFn: removeRecentRepository, onSuccess });
+  const save = useMutation({ mutationFn: saveRepository, onSuccess });
+  const unsave = useMutation({ mutationFn: removeSavedRepository, onSuccess });
+  const recent = settings.data?.recentRepositories ?? [];
+  const saved = settings.data?.savedRepositories ?? [];
+  const savedPaths = new Set(saved.map((repository) => repository.path));
+  const error = removeRecent.error ?? save.error ?? unsave.error;
+
+  return (
+    <>
+      <Servers
+        locations={[...saved, ...recent].map((repository) => repository.path)}
+        onChoose={onChooseServer}
+      />
+      {error !== null && <ErrorMessage error={error} />}
+      <RepositoryList
+        id="saved"
+        title="Saved"
+        entries={saved}
+        disabled={disabled}
+        onOpen={onOpen}
+        onRemove={(path) => {
+          unsave.mutate(path);
+        }}
+      />
+      <RepositoryList
+        id="recent"
+        title="Recent"
+        entries={recent}
+        disabled={disabled}
+        onOpen={onOpen}
+        onRemove={(path) => {
+          removeRecent.mutate(path);
+        }}
+        saved={savedPaths}
+        onSave={(path) => {
+          save.mutate(path);
+        }}
+      />
+    </>
   );
 }
 
@@ -103,7 +234,10 @@ function LastSession({ disabled }: { disabled: boolean }) {
   );
 }
 
-/** Shown when no repository tab is active: open by folder dialog, typed path, recent list or drag and drop. */
+/**
+ * Shown when no repository tab is active: open by folder dialog, typed path or location on a server, saved and recent
+ * lists, or drag and drop.
+ */
 export function StartPage() {
   const info = useQuery({ queryKey: queryKeys.appInfo, queryFn: fetchAppInfo });
   const open = useOpenRepository();
@@ -171,7 +305,11 @@ export function StartPage() {
     >
       <div className="flex w-full max-w-xl flex-col gap-4 px-6 py-12">
         <h1 className="text-lg font-semibold">Open a repository</h1>
-        <p className="text-muted">Choose a folder inside a Git repository, or drop one here.</p>
+        <p className="text-muted">
+          Choose a folder inside a Git repository, or drop one here. A repository on a server opens read-only
+          over SSH: type <code className="font-mono">host:/path</code> or{' '}
+          <code className="font-mono">ssh://host/path</code>.
+        </p>
 
         <div className="flex flex-col gap-2">
           {info.data?.canPickFolder === true && (
@@ -195,7 +333,7 @@ export function StartPage() {
               id="repository-path"
               ref={pathField}
               className="h-7 min-w-0 flex-1 rounded-ui border border-border bg-bg px-2 font-mono"
-              placeholder="/path/to/repository"
+              placeholder="/path/to/repository or host:/path/to/repository"
               value={path}
               onChange={(event) => {
                 setPath(event.target.value);
@@ -215,10 +353,14 @@ export function StartPage() {
 
         <LastSession disabled={busy} />
 
-        <RecentRepositories
+        <RepositoryLists
           disabled={busy}
-          onOpen={(recentPath) => {
-            open.mutate({ path: recentPath });
+          onOpen={(listedPath) => {
+            open.mutate({ path: listedPath });
+          }}
+          onChooseServer={(prefix) => {
+            setPath(prefix);
+            pathField.current?.focus();
           }}
         />
       </div>

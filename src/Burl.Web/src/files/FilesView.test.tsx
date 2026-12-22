@@ -64,6 +64,8 @@ function handlers(overrides: Record<string, Handler> = {}): Record<string, Handl
           id: repoId,
           workingTree: '/work/app',
           gitDirectory: '/work/app/.git',
+          location: '/work/app',
+          remote: null,
           isBare: false,
           isPartialClone: false,
           trust: { isTrusted: true, isRestricted: false, commandSettings: [] },
