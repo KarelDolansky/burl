@@ -209,7 +209,11 @@ test('keeps the edit when a merge is cancelled, and the merge when another file 
   const mergeButton = page.getByRole('button', { name: 'Merge…' });
   await mergeButton.click();
   const merge = page.getByRole('region', { name: 'Merge README.md' });
-  await merge.getByTestId('merge-result').locator('.view-lines').click();
+  // The lines are wider than the narrow pane, so their centre can lie outside it.
+  await merge
+    .getByTestId('merge-result')
+    .locator('.view-lines')
+    .click({ position: { x: 10, y: 10 } });
   await page.keyboard.press('Control+a');
   await page.keyboard.type('Unfinished merge');
 
