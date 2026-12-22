@@ -2,6 +2,19 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [1.4.2] - 2026-12-23
+
+### Bug fixes
+
+- **web:** Keep the cursor when a region folds after typing began
+- **git:** Let a started write finish and stop a cancelled one cleanly
+- Keep untouched bytes, exact file names and long path lists
+- **host:** Survive damaged settings files and failed update checks
+- **ssh:** Survive an unreachable server while watching and restoring tabs
+- **git:** Read git's output whatever the user's configuration and commit dates are
+- Recover from lost launches, aborted sign-in renewals and closed repositories
+- **web:** Show changes made before the live updates started
+
 ## [1.4.1] - 2026-12-22
 
 ### Bug fixes
