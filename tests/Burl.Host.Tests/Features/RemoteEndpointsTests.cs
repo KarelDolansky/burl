@@ -107,6 +107,11 @@ public sealed class RemoteEndpointsTests : IAsyncLifetime
     {
         using var response = await _client.PostAsJsonAsync("/api/repos/open", new OpenRepositoryRequest(_repository.Path), Ct);
         response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
-        return (await response.Content.ReadFromJsonAsync<RepositoryInfo>(Ct))!.Id;
+        var id = (await response.Content.ReadFromJsonAsync<RepositoryInfo>(Ct))!.Id;
+
+        // The upstream is a repository on this machine, whose hooks a push runs.
+        using var trust = await _client.PutAsync($"/api/repos/{id}/trust", null, Ct);
+        trust.StatusCode.ShouldBe(HttpStatusCode.OK, await trust.Content.ReadAsStringAsync(Ct));
+        return id;
     }
 }

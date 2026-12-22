@@ -57,7 +57,7 @@ public sealed class RepositoryOpener(
         var config = await RepositoryConfig.ReadAsync(runner, commandDirectory, cancellationToken);
         var isPartialClone = RepositoryConfig.IsPartialClone(config);
         EnsureReadable(isPartialClone, capabilities);
-        var assessment = await trust.AssessAsync(commandDirectory, commonDirectory, config, cancellationToken);
+        var assessment = await trust.AssessAsync(commandDirectory, gitDirectory, commonDirectory, config, cancellationToken);
         var repositoryRunner = trust.CreateRunner(assessment);
         var objects = new GitObjectReader(repositoryRunner, commandDirectory, cache, options);
         return new RepositoryContext(workingTree, gitDirectory, commonDirectory, isPartialClone, capabilities, assessment, repositoryRunner, objects);
@@ -85,7 +85,7 @@ public sealed class RepositoryOpener(
         var isPartialClone = RepositoryConfig.IsPartialClone(config);
         EnsureReadable(isPartialClone, capabilities);
         var url = new SshLocation(destination, commandDirectory).ToString();
-        var assessment = await trust.AssessAsync(url, commonDirectory, config, forWrites: false, cancellationToken);
+        var assessment = await trust.AssessRemoteAsync(url, config, cancellationToken);
         var repositoryRunner = RepositoryTrust.CreateRunner(assessment, remoteRunner);
         var objects = new GitObjectReader(repositoryRunner, commandDirectory, cache, options);
         return new RepositoryContext(

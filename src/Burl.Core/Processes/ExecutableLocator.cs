@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace Burl.Host.Editor;
+namespace Burl.Core.Processes;
 
 /// <summary>
 /// Finds executables by absolute path only. Relative <c>PATH</c> entries are skipped: Burl's current directory is
@@ -10,6 +10,21 @@ namespace Burl.Host.Editor;
 public sealed partial class ExecutableLocator(ISystemEnvironment environment)
 {
     private static readonly string[] WindowsExtensions = [".exe", ".com"];
+
+    /// <summary>
+    /// The program of a setting: a full path as it is, a bare name from <c>PATH</c>. A relative path names no program,
+    /// because it would depend on the current directory.
+    /// </summary>
+    public string? Locate(string program)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(program);
+        if (Path.IsPathFullyQualified(program))
+        {
+            return program;
+        }
+
+        return program.AsSpan().IndexOfAny('/', '\\') < 0 ? FindOnPath(program) : null;
+    }
 
     /// <returns>The absolute path of the first match on <c>PATH</c>, or <see langword="null"/>.</returns>
     public string? FindOnPath(string name)

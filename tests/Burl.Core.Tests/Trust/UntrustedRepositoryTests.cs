@@ -1,8 +1,13 @@
 using System.Globalization;
 using System.Text;
+using Burl.Core.Committing;
 using Burl.Core.Git;
+using Burl.Core.Operations;
+using Burl.Core.Remotes;
+using Burl.Core.Repositories;
 using Burl.Core.Tests.Infrastructure;
 using Burl.Core.Trust;
+using Burl.Core.Writing;
 using Burl.Testing;
 using Microsoft.Extensions.Options;
 
@@ -80,13 +85,55 @@ public sealed class UntrustedRepositoryTests : IDisposable
     {
         _repository.WriteFile("data.txt", "changed\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
-        var writer = new Burl.Core.Writing.RepositoryWriter(CreateTrust());
+        var writer = new RepositoryWriter(CreateTrust());
 
-        await Should.ThrowAsync<Burl.Core.Writing.WritesNotAllowedException>(() => Burl.Core.Staging.StagingService.StageAsync(writer, context, ["data.txt"], Token));
+        await Should.ThrowAsync<WritesNotAllowedException>(() => Burl.Core.Staging.StagingService.StageAsync(writer, context, ["data.txt"], Token));
 
         context.Trust.AllowsWrites.ShouldBeFalse();
         _marker.Log.ShouldBeEmpty();
         _repository.Git("diff", "--cached", "--name-only").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Commit_NeverRunsTheKeyCommandWhileUntrusted()
+    {
+        using var plain = CommittedRepository();
+        plain.Git("config", "gpg.format", "ssh");
+        plain.Git("config", "commit.gpgsign", "true");
+        plain.Git("config", "gpg.ssh.defaultKeyCommand", _marker.ShellCommand);
+        plain.WriteFile("a.txt", "changed\n");
+        plain.Git("add", "a.txt");
+
+        await RefusedThenRunOnceTrustedAsync(plain, (writer, context) =>
+            CommitService.CommitAsync(writer, context, "Change", amend: false, TimeSpan.FromMinutes(1), Token));
+    }
+
+    [Fact]
+    public async Task ContinueRebase_NeverRunsAPlantedCommandWhileUntrusted()
+    {
+        using var plain = CommittedRepository();
+        plain.WriteFile("a.txt", "topic\n");
+        plain.Commit("Topic");
+        plain.Git("-c", "sequence.editor=sed -i -e 1s/^pick/edit/", "rebase", "--quiet", "--interactive", "HEAD~1");
+        File.AppendAllText(plain.FullPath(".git/rebase-merge/git-rebase-todo"), $"exec {_marker.ShellCommand} x\n");
+
+        await RefusedThenRunOnceTrustedAsync(plain, (writer, context) =>
+            OperationService.ContinueRebaseAsync(writer, context, TimeSpan.FromMinutes(1), Token));
+    }
+
+    [Fact]
+    public async Task Push_NeverRunsTheHooksOfALocalRemoteWhileUntrusted()
+    {
+        using var plain = CommittedRepository();
+        GitCli.Expect(plain.Path, null, "init", "--quiet", "--bare", "inner.git");
+        var hook = plain.FullPath("inner.git/hooks/post-receive");
+        Directory.CreateDirectory(Path.GetDirectoryName(hook)!);
+        File.WriteAllText(hook, $"#!/bin/sh\n{_marker.ShellCommand} x\n");
+        TestProgram.MakeExecutable(hook);
+        plain.Git("remote", "add", "origin", "./inner.git");
+
+        await RefusedThenRunOnceTrustedAsync(plain, (writer, context) =>
+            RemoteService.PushAsync(writer, context, "origin", forceWithLease: false, progress: null, TimeSpan.FromMinutes(1), Token));
     }
 
     [Fact]
@@ -143,6 +190,42 @@ public sealed class UntrustedRepositoryTests : IDisposable
 
         // Control: git without Burl's arguments looks into the submodule and runs its clean filter.
         super.Git("status", "--porcelain=v2");
+        _marker.Log.ShouldNotBeEmpty();
+    }
+
+    private static TestRepository CommittedRepository()
+    {
+        var repository = TestRepository.Create();
+        repository.WriteFile("a.txt", "a\n");
+        repository.Commit("Initial");
+        repository.Git("config", "user.name", GitCli.AuthorName);
+        repository.Git("config", "user.email", GitCli.AuthorEmail);
+        return repository;
+    }
+
+    /// <summary>The write is refused and runs nothing; once the repository is trusted the program does run (the control).</summary>
+    private async Task RefusedThenRunOnceTrustedAsync(TestRepository repository, Func<RepositoryWriter, RepositoryContext, Task> write)
+    {
+        await using var context = await Infrastructure.Repositories.OpenAsync(repository.Path);
+        var writer = new RepositoryWriter(CreateTrust());
+
+        await Should.ThrowAsync<WritesNotAllowedException>(() => write(writer, context));
+        _marker.Log.ShouldBeEmpty();
+
+        await _store.TrustAsync(repository.Path, Token);
+        try
+        {
+            await write(writer, context);
+        }
+        catch (GitException)
+        {
+            // The marker script is no real key command, so git may fail after running it.
+        }
+        catch (GitRefusedException)
+        {
+            // As above.
+        }
+
         _marker.Log.ShouldNotBeEmpty();
     }
 

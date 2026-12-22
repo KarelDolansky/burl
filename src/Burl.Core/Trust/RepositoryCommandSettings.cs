@@ -10,8 +10,8 @@ public sealed record CommandSetting(string Key, string Value, string Origin);
 
 /// <summary>
 /// Knows which config variables run programs during the read operations Burl uses, and the <c>-c</c> overrides that
-/// disable them for an untrusted repository; and which programs of the repository write operations would run
-/// (hooks, merge drivers), which keep writes off until the user trusts it.
+/// disable them for an untrusted repository; and what of the repository could make a write run a program (hooks,
+/// drivers, every setting not known to be harmless), which keeps writes off until the user trusts it.
 /// </summary>
 public static class RepositoryCommandSettings
 {
@@ -31,59 +31,77 @@ public static class RepositoryCommandSettings
             .Select(e => new CommandSetting(e.Key, e.Value!, e.Origin))];
 
     /// <summary>
-    /// Programs of the repository that write operations would run, beyond <see cref="Detect"/>: hook programs of
-    /// <c>hook.&lt;name&gt;.command</c>, merge drivers, the programs of fetch and push (<c>remote.&lt;name&gt;.uploadpack</c>
-    /// and <c>receivepack</c>, <c>core.askPass</c>, <c>core.gitProxy</c>, an allowed <c>ext::</c> transport), a
-    /// repository-local <c>core.hooksPath</c>, and, without one, the
-    /// hooks in the repository's own hooks directory. Hooks in a <c>core.hooksPath</c> from the user's global or system
-    /// config are the user's own and not listed. On Linux and macOS git runs only executable hooks.
+    /// What keeps writes off until the user trusts the repository, beyond <see cref="Detect"/>: every setting of the
+    /// repository that is not known to be harmless (<see cref="HarmlessSettings"/>), its hooks, commands in the list of
+    /// a rebase in progress, and <c>submodule.recurse</c> of any scope when there are submodules, whose own config a
+    /// checkout would then use. Hooks in a <c>core.hooksPath</c> from the user's global or system config are the
+    /// user's own and not listed. On Linux and macOS git runs only executable hooks.
     /// </summary>
     /// <param name="entries">The repository's config from <see cref="Repositories.RepositoryConfig.ReadAsync"/>.</param>
-    /// <param name="commonDirectory">The directory shared by all worktrees, which holds <c>hooks</c>.</param>
-    public static IReadOnlyList<CommandSetting> DetectForWrites(IReadOnlyList<ConfigEntry> entries, string commonDirectory)
+    /// <param name="gitDirectory">The git directory of the working tree, which holds the state of a rebase.</param>
+    /// <param name="commonDirectory">The directory shared by all worktrees, which holds <c>hooks</c> and <c>modules</c>.</param>
+    public static IReadOnlyList<CommandSetting> DetectForWrites(IReadOnlyList<ConfigEntry> entries, string gitDirectory, string commonDirectory)
     {
         ArgumentNullException.ThrowIfNull(entries);
+        ArgumentException.ThrowIfNullOrEmpty(gitDirectory);
         ArgumentException.ThrowIfNullOrEmpty(commonDirectory);
 
+        var remotes = entries
+            .Where(e => e.Value is { Length: > 0 } && ConfigKey.Split(e.Key) is ("remote", not null, "url"))
+            .Select(e => ConfigKey.Split(e.Key).Subsection!)
+            .ToHashSet(StringComparer.Ordinal);
         var settings = entries
-            .Where(e => e.IsRepositoryLocal && e.Value is { Length: > 0 } && IsWriteCommand(e.Key, e.Value))
-            .Select(e => new CommandSetting(e.Key, e.Value!, e.Origin))
+            .Where(e => e.IsRepositoryLocal && !IsHooksPath(e) && !(e.Value is { Length: > 0 } && IsCommand(e.Key, e.Value)) && !HarmlessSettings.Contains(e, remotes))
+            .Select(e => new CommandSetting(e.Key, e.Value ?? "true", e.Origin))
             .ToList();
 
-        var hooksPath = entries.LastOrDefault(e => string.Equals(e.Key, "core.hookspath", StringComparison.Ordinal));
-        if (hooksPath is null)
+        var recurse = entries.LastOrDefault(e => string.Equals(e.Key, "submodule.recurse", StringComparison.Ordinal));
+        if (recurse is not null && Repositories.RepositoryConfig.IsTrue(recurse.Value) && Directory.Exists(Path.Combine(commonDirectory, "modules")))
         {
-            var directory = Path.Combine(commonDirectory, "hooks");
-            settings.AddRange(HookNames
-                .Select(name => Path.Combine(directory, name))
-                .Where(IsRunnableHook)
-                .Select(path => new CommandSetting("hooks/" + Path.GetFileName(path), path, directory)));
-        }
-        else if (hooksPath.IsRepositoryLocal && hooksPath.Value is { Length: > 0 })
-        {
-            settings.Add(new CommandSetting(hooksPath.Key, hooksPath.Value, hooksPath.Origin));
+            settings.Add(new CommandSetting(recurse.Key, recurse.Value ?? "true", recurse.Origin));
         }
 
+        settings.AddRange(DetectHooks(entries, commonDirectory));
+        settings.AddRange(DetectRebaseCommands(gitDirectory));
         return settings;
     }
 
-    private static bool IsWriteCommand(string key, string value)
+    private static IEnumerable<CommandSetting> DetectHooks(IReadOnlyList<ConfigEntry> entries, string commonDirectory)
     {
-        var (section, subsection, variable) = Split(key);
-        return (section, variable) switch
+        var hooksPath = entries.LastOrDefault(IsHooksPath);
+        if (hooksPath is null)
         {
-            ("hook", "command") => subsection is not null,
-            ("merge", "driver") => subsection is not null,
+            var directory = Path.Combine(commonDirectory, "hooks");
+            return HookNames
+                .Select(name => Path.Combine(directory, name))
+                .Where(IsRunnableHook)
+                .Select(path => new CommandSetting("hooks/" + Path.GetFileName(path), path, directory));
+        }
 
-            // Fetch, pull and push: the program run on the other side of a local or SSH remote, the program that asks
-            // for a password, the proxy command of git:// remotes, and allowing the ext:: transport, whose URL is a
-            // command line.
-            ("remote", "uploadpack" or "receivepack") => subsection is not null,
-            ("core", "askpass" or "gitproxy") => true,
-            ("protocol", "allow") => (subsection is null || subsection == "ext") && !string.Equals(value, "never", StringComparison.OrdinalIgnoreCase),
-            _ => false,
-        };
+        return hooksPath.IsRepositoryLocal && hooksPath.Value is { Length: > 0 }
+            ? [new CommandSetting(hooksPath.Key, hooksPath.Value, hooksPath.Origin)]
+            : [];
     }
+
+    /// <summary>The remaining steps of an interactive rebase; continuing or skipping runs its <c>exec</c> lines.</summary>
+    private static IEnumerable<CommandSetting> DetectRebaseCommands(string gitDirectory)
+    {
+        const string Name = "rebase-merge/git-rebase-todo";
+        var file = Path.Combine(gitDirectory, "rebase-merge", "git-rebase-todo");
+        string[] lines;
+        try
+        {
+            lines = File.ReadAllLines(file);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return [];
+        }
+
+        return lines.Where(line => !HarmlessSettings.IsHarmlessTodoLine(line)).Select(line => new CommandSetting(Name, line.Trim(), file));
+    }
+
+    private static bool IsHooksPath(ConfigEntry entry) => string.Equals(entry.Key, "core.hookspath", StringComparison.Ordinal);
 
     private static bool IsRunnableHook(string path)
     {
@@ -105,7 +123,7 @@ public static class RepositoryCommandSettings
         var overrides = new List<KeyValuePair<string, string>>();
         foreach (var setting in settings)
         {
-            var (section, subsection, variable) = Split(setting.Key);
+            var (section, subsection, variable) = ConfigKey.Split(setting.Key);
             switch (section, variable)
             {
                 case ("core", "fsmonitor"):
@@ -133,11 +151,11 @@ public static class RepositoryCommandSettings
 
     private static bool IsCommand(string key, string value)
     {
-        var (section, subsection, variable) = Split(key);
+        var (section, subsection, variable) = ConfigKey.Split(key);
         return (section, variable) switch
         {
             // A boolean selects the built-in daemon (true) or nothing (false); anything else is a hook program.
-            ("core", "fsmonitor") => !IsBoolean(value),
+            ("core", "fsmonitor") => !ConfigKey.IsBoolean(value),
             ("core", "sshcommand") => true,
             ("diff", "external") => subsection is null,
             ("diff", "textconv" or "command") => subsection is not null,
@@ -146,17 +164,5 @@ public static class RepositoryCommandSettings
             ("credential", "helper") => true,
             _ => false,
         };
-    }
-
-    private static bool IsBoolean(string value) =>
-        value.ToUpperInvariant() is "TRUE" or "FALSE" or "YES" or "NO" or "ON" or "OFF" or "1" or "0";
-
-    private static (string Section, string? Subsection, string Variable) Split(string key)
-    {
-        var first = key.IndexOf('.', StringComparison.Ordinal);
-        var last = key.LastIndexOf('.');
-        return first == last
-            ? (key[..first], null, key[(last + 1)..])
-            : (key[..first], key[(first + 1)..last], key[(last + 1)..]);
     }
 }

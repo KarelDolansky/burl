@@ -3,9 +3,9 @@ using Burl.Core.Trust;
 
 namespace Burl.Core.Writing;
 
-/// <summary>The repository defines programs that git would run, and the user has not trusted it.</summary>
+/// <summary>The repository defines something that could make git run a program, and the user has not trusted it.</summary>
 public sealed class WritesNotAllowedException(TrustAssessment assessment)
-    : Exception("This repository defines programs that git runs (hooks, filters or drivers). Trust it to change it from Burl.")
+    : Exception("This repository has hooks or settings that can make git run programs. Trust it to change it from Burl.")
 {
     public TrustAssessment Assessment => assessment;
 }

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Burl.Core.Processes;
 using Burl.Host.Editor;
 
 namespace Burl.Host.Tests.Editor;
@@ -39,29 +40,12 @@ internal sealed class EditorTestFiles : IDisposable
 
     public string CreateDirectory(string name) => Directory.CreateDirectory(Path.Combine(Root, name)).FullName;
 
-    /// <summary>A program named <paramref name="name"/> that the running OS can start.</summary>
-    public static string CreateProgram(string directory, string name)
-    {
-        var path = Path.Combine(directory, OperatingSystem.IsWindows() ? name + ".exe" : name);
-        File.WriteAllText(path, "#!/bin/sh\n");
-        MakeExecutable(path);
-        return path;
-    }
-
     public string CreateFile(string relativePath, string content = "text\n")
     {
         var path = Path.Combine(Root, relativePath);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, content);
         return path;
-    }
-
-    public static void MakeExecutable(string path)
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            File.SetUnixFileMode(path, File.GetUnixFileMode(path) | UnixFileMode.UserExecute);
-        }
     }
 
     public static FakeSystemEnvironment PathEnvironment(params string[] pathDirectories) =>

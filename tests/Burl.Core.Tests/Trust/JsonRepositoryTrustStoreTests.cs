@@ -43,6 +43,18 @@ public sealed class JsonRepositoryTrustStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task TrustAsync_ThatCannotBeSavedTrustsNothing()
+    {
+        var repository = Path.Combine(_directory.FullName, "repo");
+        using var store = CreateStore();
+        Directory.CreateDirectory(StoreFile + ".tmp");
+
+        await Should.ThrowAsync<UnauthorizedAccessException>(() => store.TrustAsync(repository, Token));
+
+        (await store.IsTrustedAsync(repository, Token)).ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task IsTrustedAsync_ComparesNormalisedPaths()
     {
         var repository = Path.Combine(_directory.FullName, "repo");

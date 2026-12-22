@@ -17,39 +17,52 @@ public sealed class JsonRepositoryTrustStore(IOptions<TrustStoreOptions> options
     public async Task<bool> IsTrustedAsync(string repositoryPath, CancellationToken cancellationToken)
     {
         var key = Normalise(repositoryPath);
-        return await WithPathsAsync(paths => paths.Contains(key), save: false, cancellationToken);
+        return await ReadAsync(paths => paths.Contains(key), cancellationToken);
     }
 
     public async Task<IReadOnlyList<string>> ListAsync(CancellationToken cancellationToken) =>
-        await WithPathsAsync(paths => (IReadOnlyList<string>)[.. paths], save: false, cancellationToken);
+        await ReadAsync(paths => (IReadOnlyList<string>)[.. paths], cancellationToken);
 
     public Task TrustAsync(string repositoryPath, CancellationToken cancellationToken)
     {
         var key = Normalise(repositoryPath);
-        return WithPathsAsync(paths => paths.Add(key), save: true, cancellationToken);
+        return ChangeAsync(paths => paths.Add(key), cancellationToken);
     }
 
     public Task RevokeAsync(string repositoryPath, CancellationToken cancellationToken)
     {
         var key = Normalise(repositoryPath);
-        return WithPathsAsync(paths => paths.Remove(key), save: true, cancellationToken);
+        return ChangeAsync(paths => paths.Remove(key), cancellationToken);
     }
 
     public void Dispose() => _gate.Dispose();
 
-    private async Task<T> WithPathsAsync<T>(Func<SortedSet<string>, T> action, bool save, CancellationToken cancellationToken)
+    private async Task<T> ReadAsync<T>(Func<SortedSet<string>, T> read, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            return read(_paths ??= await LoadAsync(cancellationToken));
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>The change counts only once it is saved: a failed save leaves the decision as it was.</summary>
+    private async Task ChangeAsync(Func<SortedSet<string>, bool> change, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
             _paths ??= await LoadAsync(cancellationToken);
-            var result = action(_paths);
-            if (save)
+            var changed = new SortedSet<string>(_paths, PathComparer);
+            if (change(changed))
             {
-                await SaveAsync(_paths, cancellationToken);
+                await SaveAsync(changed, cancellationToken);
+                _paths = changed;
             }
-
-            return result;
         }
         finally
         {

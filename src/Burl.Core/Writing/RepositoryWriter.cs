@@ -28,7 +28,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust)
         await gate.WaitAsync(cancellationToken);
         try
         {
-            var assessment = await trust.AssessAsync(repository.CommandDirectory, repository.CommonDirectory, cancellationToken);
+            var assessment = await trust.AssessAsync(repository.CommandDirectory, repository.GitDirectory, repository.CommonDirectory, cancellationToken);
             if (!assessment.AllowsWrites)
             {
                 throw new WritesNotAllowedException(assessment);

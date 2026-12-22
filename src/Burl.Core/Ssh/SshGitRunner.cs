@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
@@ -13,7 +12,7 @@ namespace Burl.Core.Ssh;
 /// variables as a local run, exports the same ones, changes to the request's directory and runs git with the arguments
 /// of <see cref="GitCommandLine"/>. ssh uses the user's <c>~/.ssh/config</c>, keys and agent and never prompts.
 /// </summary>
-public sealed class SshGitRunner(SshDestination destination, SshOptions sshOptions, SshConnections connections, GitOptions gitOptions, ILogger logger)
+public sealed class SshGitRunner(SshDestination destination, SshProgram program, SshOptions sshOptions, SshConnections connections, GitOptions gitOptions, ILogger logger)
     : GitProcessRunner(gitOptions, logger)
 {
     private const string NoDirectoryMessage = "burl: the directory does not exist or cannot be entered";
@@ -38,7 +37,7 @@ public sealed class SshGitRunner(SshDestination destination, SshOptions sshOptio
 
     protected override ProcessStartInfo CreateStartInfo(GitRequest request)
     {
-        var info = RedirectedStartInfo(sshOptions.Program, Path.GetTempPath());
+        var info = RedirectedStartInfo(program.Locate(), Path.GetTempPath());
         string[] arguments =
         [
             "-T",
@@ -57,10 +56,7 @@ public sealed class SshGitRunner(SshDestination destination, SshOptions sshOptio
         return info;
     }
 
-    protected override Exception Unavailable(GitRequest request, Win32Exception exception) =>
-        new GitUnavailableException(
-            $"Cannot start ssh ('{sshOptions.Program}') for {request}: {exception.Message}. Install the OpenSSH client and make sure it is on PATH.",
-            exception);
+    protected override Exception Unavailable(GitRequest request, string reason, Exception? inner) => program.Unavailable(reason, inner);
 
     /// <summary>ssh's own failures end with 255; a shell that cannot find git ends with 127; a missing directory with 2 and Burl's message.</summary>
     protected override Exception Failed(GitRequest request, GitResult result) => result.ExitCode switch

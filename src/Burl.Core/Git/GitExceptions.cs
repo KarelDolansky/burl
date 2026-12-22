@@ -12,7 +12,7 @@ public class GitException : Exception
     {
     }
 
-    public GitException(string message, Exception innerException)
+    public GitException(string message, Exception? innerException)
         : base(message, innerException)
     {
     }
@@ -98,7 +98,7 @@ public sealed class GitUnavailableException : GitException
     {
     }
 
-    public GitUnavailableException(string message, Exception innerException)
+    public GitUnavailableException(string message, Exception? innerException)
         : base(message, innerException)
     {
     }

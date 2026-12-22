@@ -1,6 +1,8 @@
+using Burl.Core.Processes;
 using Burl.Host.Editor;
 using Burl.Host.GitHub;
 using Burl.Host.Tests.Editor;
+using Burl.Testing;
 
 namespace Burl.Host.Tests.GitHub;
 
@@ -28,7 +30,7 @@ public sealed class ToolRunnerTests : IDisposable
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "The stand-in program is a shell script.");
         var bin = _files.CreateDirectory("bin");
-        var program = EditorTestFiles.CreateProgram(bin, "failing-tool");
+        var program = TestProgram.Create(bin, "failing-tool");
         File.WriteAllText(program, "#!/bin/sh\necho \"refused: $1\" >&2\nexit 3\n");
         var runner = new ToolRunner(new ExecutableLocator(EditorTestFiles.PathEnvironment(bin)));
 
