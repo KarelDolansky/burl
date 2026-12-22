@@ -56,6 +56,16 @@ for them (`SchemaReferenceIds`).
 - **Programs by absolute path.** Every program Burl starts (`git`, `ssh`, editors, `gh`) is found by
   `ExecutableLocator`: a full path from the settings, or a name on `PATH`, whose relative entries are skipped. Starting
   a bare name would search the current directory first, which is often the repository itself.
+- **The user's configuration does not reach the parsers.** Settings that change the form of git's output
+  (`diff.noprefix`, `diff.interHunkContext`, `log.showRoot`, `log.diffMerges`, `i18n.logOutputEncoding`, …) are
+  overridden with `-c` for the commands they affect (`GitCommandLine`), and `GIT_DIFF_OPTS` is removed. Settings that
+  choose among correct results (`diff.algorithm`, `status.renames`) stay the user's. `UserConfigurationTests` reads a
+  repository through every service with each such setting and expects the same result as without it. Writes keep the
+  user's settings, except `i18n.commitEncoding`: Burl passes commit messages as UTF-8.
+- **Dates are read raw** (`<seconds> <±hhmm>`) by `CommitDate`, which never fails: git stores any date another program
+  wrote, and one such commit must not hide the whole history.
+- **An abandoned read is killed at once.** `GitObjectReader` replaces a `cat-file` process whose answer nobody waits
+  for and ends the old one in the background, so the next read does not wait for the rest of a large file.
 
 ## Write operations
 
@@ -555,7 +565,7 @@ for them (`SchemaReferenceIds`).
   counts nothing: `%(upstream:track)` walks the history of every branch (1.5 s for 200 branches far behind their
   upstream). `/refs/tracking` counts the branches the UI shows. Branches that share an upstream are counted in one
   `for-each-ref %(ahead-behind:<upstream id>)` call (git 2.41), which walks the history once for all of them; one call
-  with many different bases is slower than separate calls, so each upstream gets its own call. Older git counts each
+  with many different bases is slower than separate calls, so each upstream gets its own call, four at a time. Older git counts each
   branch with `rev-list --left-right --count`. An upstream that no longer exists is reported as gone.
 - **History view state is in the URL.** The filters (`ref`, `path`, `author`, `since`, `until`, `text` with `regex`
   and `case`), the selected commit and the file of it whose diff is shown (`file`) are query parameters of

@@ -19,6 +19,7 @@ public sealed class GitDirectoryChangesTests
     [InlineData("refs/remotes/origin/main", RepositoryChanges.Refs)]
     [InlineData("refs/tags/v1.0.0", RepositoryChanges.Refs)]
     [InlineData("packed-refs", RepositoryChanges.Refs)]
+    [InlineData("reftable/tables.list", RepositoryChanges.Refs | RepositoryChanges.Head)]
     [InlineData("config", RepositoryChanges.Refs | RepositoryChanges.Status)]
     public void Classify_MapsGitFilesToTheViewsTheyChange(string path, RepositoryChanges expected) =>
         GitDirectoryChanges.Classify(path, sharedOnly: false).ShouldBe(expected);
@@ -26,6 +27,7 @@ public sealed class GitDirectoryChangesTests
     [Theory]
     [InlineData("index.lock")]
     [InlineData("HEAD.lock")]
+    [InlineData("reftable/tables.list.lock")]
     [InlineData("refs/heads/main.lock")]
     [InlineData("objects/ab/cdef")]
     [InlineData("objects/pack/pack-1.pack")]
@@ -46,6 +48,7 @@ public sealed class GitDirectoryChangesTests
     [InlineData("MERGE_HEAD", RepositoryChanges.None)]
     [InlineData("refs/heads/main", RepositoryChanges.Refs)]
     [InlineData("packed-refs", RepositoryChanges.Refs)]
+    [InlineData("reftable/tables.list", RepositoryChanges.Refs)]
     [InlineData("config", RepositoryChanges.Refs | RepositoryChanges.Status)]
     public void Classify_SharedDirectoryOfALinkedWorktreeCountsOnlyRefsAndConfig(string path, RepositoryChanges expected) =>
         GitDirectoryChanges.Classify(path, sharedOnly: true).ShouldBe(expected);

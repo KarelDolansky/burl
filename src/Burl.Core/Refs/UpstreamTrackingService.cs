@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using Burl.Core.Parsing;
 using Burl.Core.Repositories;
@@ -7,12 +8,15 @@ namespace Burl.Core.Refs;
 /// <summary>
 /// Ahead/behind of chosen local branches against their upstreams (4.10: only for the branches the UI shows). Branches
 /// that share an upstream are counted in one <c>for-each-ref %(ahead-behind:…)</c> call (git 2.41), which walks the
-/// history once for all of them; older git counts each branch with <c>rev-list --left-right --count</c>.
+/// history once for all of them; older git counts each branch with <c>rev-list --left-right --count</c>. At most
+/// <see cref="MaxParallelCounts"/> upstreams are counted at a time.
 /// </summary>
 public static class UpstreamTrackingService
 {
     /// <summary>Branches one request may ask for.</summary>
     public const int MaxBranches = 200;
+
+    private const int MaxParallelCounts = 4;
 
     private const string BranchPrefix = "refs/heads/";
 
@@ -57,11 +61,17 @@ public static class UpstreamTrackingService
             .Where(fields => upstreamRefs.Contains(fields[0]))
             .ToDictionary(fields => fields[0], fields => fields[1], StringComparer.Ordinal);
 
-        var groups = upstreams
-            .Where(u => targets.ContainsKey(u.UpstreamRef))
-            .GroupBy(u => u.UpstreamRef, StringComparer.Ordinal)
-            .Select(group => CountAsync(repository, targets[group.Key], [.. group.Select(u => u.Branch)], cancellationToken));
-        var counts = (await Task.WhenAll(groups)).SelectMany(group => group).ToDictionary(StringComparer.Ordinal);
+        var counts = new ConcurrentDictionary<string, (int Ahead, int Behind)>(StringComparer.Ordinal);
+        await Parallel.ForEachAsync(
+            upstreams.Where(u => targets.ContainsKey(u.UpstreamRef)).GroupBy(u => u.UpstreamRef, u => u.Branch, StringComparer.Ordinal),
+            new ParallelOptions { MaxDegreeOfParallelism = MaxParallelCounts, CancellationToken = cancellationToken },
+            async (group, token) =>
+            {
+                foreach (var (branch, count) in await CountAsync(repository, targets[group.Key], [.. group], token))
+                {
+                    counts[branch] = count;
+                }
+            });
 
         return
         [

@@ -172,6 +172,24 @@ public sealed class GitObjectReaderTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task ReadAsync_AfterAnAbandonedLargeReadAnswersAtOnce()
+    {
+        _repository.WriteFile("large.txt", new string('x', 4 * 1024 * 1024)).WriteFile("small.txt", "s\n");
+        _repository.Commit("Initial");
+        await using var reader = new GitObjectReader(
+            new StallingGitRunner(Runners.Create(), stallAfter: 1024 * 1024), _repository.Path, new GitObjectCache(Options.Create(new GitOptions())), Options.Create(new GitOptions()));
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var large = reader.ReadAsync("HEAD:large.txt", cancel.Token);
+        await Task.Delay(TimeSpan.FromMilliseconds(500), Token);
+
+        await cancel.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => large);
+        var small = await reader.ReadAsync("HEAD:small.txt", Token).WaitAsync(TimeSpan.FromSeconds(3), Token);
+
+        Encoding.UTF8.GetString(small.ShouldNotBeNull().Content.Span).ShouldBe("s\n");
+    }
+
+    [Fact]
     public async Task ReadAsync_RefusesObjectsOverTheLimitAndKeepsWorking()
     {
         _repository.WriteFile("large.txt", new string('x', 2000)).WriteFile("small.txt", "s\n");

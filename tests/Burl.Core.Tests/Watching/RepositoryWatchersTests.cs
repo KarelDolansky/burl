@@ -91,6 +91,25 @@ public sealed class RepositoryWatchersTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ARepositoryWithReftableReportsRefAndHeadChanges()
+    {
+        using var repository = TestRepository.Create();
+        Directory.Delete(repository.GitDirectory, recursive: true);
+        Assert.SkipUnless(
+            repository.TryGit("init", "--quiet", "--ref-format=reftable", "--initial-branch=main").ExitCode == 0,
+            "git before 2.45 has no reftable.");
+        repository.WriteFile("a.txt", "one\n").Commit("Initial");
+        var repoId = (await _registry.OpenAsync(repository.Path, Token)).Id;
+        await using var subscription = _watchers.Subscribe(repoId);
+
+        repository.Git("branch", "topic");
+
+        await WaitForAsync(subscription, RepositoryChanges.Refs | RepositoryChanges.Head);
+        await _watchers.StopAsync(repoId);
+        await _registry.CloseAsync(repoId);
+    }
+
+    [Fact]
     public async Task EverySubscriberReceivesTheChanges()
     {
         await using var first = _watchers.Subscribe(_repoId);

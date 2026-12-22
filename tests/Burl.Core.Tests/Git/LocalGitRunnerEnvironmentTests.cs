@@ -66,6 +66,19 @@ public sealed class LocalGitRunnerEnvironmentTests : IDisposable
         marker.WasRun.ShouldBeTrue();
     }
 
+    [Fact]
+    public async Task Diff_IgnoresInheritedContextLines()
+    {
+        _repository.WriteFile("a.txt", "one\ntwo\nthree\n");
+        _repository.Commit("Initial");
+        _repository.WriteFile("a.txt", "one\nTWO\nthree\n");
+        SetVariable("GIT_DIFF_OPTS", "--unified=5");
+
+        var result = await Runners.Create().RunAsync(new GitRequest(_repository.Path, "diff", "-U0"), Token);
+
+        Encoding.UTF8.GetString(result.StandardOutput.Span).ShouldContain("@@ -2 +2 @@");
+    }
+
     [Theory]
     [InlineData("GIT_GLOB_PATHSPECS")]
     [InlineData("GIT_NOGLOB_PATHSPECS")]

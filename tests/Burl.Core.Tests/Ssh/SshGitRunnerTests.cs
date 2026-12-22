@@ -181,7 +181,7 @@ public sealed class SshGitRunnerTests : IDisposable
         var command = SshGitRunner.RemoteCommand(new GitRequest("/srv/repo", "status", "--porcelain=v2"));
 
         command.ShouldStartWith("unset GIT_DIR GIT_WORK_TREE ");
-        command.ShouldContain("GIT_EDITOR GIT_SEQUENCE_EDITOR; export GIT_OPTIONAL_LOCKS='0' GIT_TERMINAL_PROMPT='0' GIT_PAGER='cat' LC_ALL='C' GIT_NO_LAZY_FETCH='1'; ");
+        command.ShouldContain("GIT_EDITOR GIT_SEQUENCE_EDITOR GIT_DIFF_OPTS; export GIT_OPTIONAL_LOCKS='0' GIT_TERMINAL_PROMPT='0' GIT_PAGER='cat' LC_ALL='C' GIT_NO_LAZY_FETCH='1'; ");
         command.ShouldContain("if cd -- '/srv/repo' 2>/dev/null; then exec git '--no-optional-locks'");
         command.ShouldContain("'status' '--ignore-submodules=dirty' '--porcelain=v2'; else echo ");
         command.ShouldNotContain("core.longpaths");

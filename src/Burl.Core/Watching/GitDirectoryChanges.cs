@@ -25,6 +25,12 @@ public static class GitDirectoryChanges
             return RepositoryChanges.Refs;
         }
 
+        if (relativePath.StartsWith("reftable/", StringComparison.Ordinal))
+        {
+            // One set of tables holds the refs and HEAD.
+            return sharedOnly ? RepositoryChanges.Refs : RepositoryChanges.Refs | RepositoryChanges.Head;
+        }
+
         if (relativePath == "config")
         {
             return RepositoryChanges.Refs | RepositoryChanges.Status;
