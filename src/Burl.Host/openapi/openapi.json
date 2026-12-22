@@ -3128,6 +3128,87 @@
         }
       }
     },
+    "/api/repos/{repoId}/github/checks": {
+      "post": {
+        "tags": [
+          "GitHub"
+        ],
+        "description": "The checks of up to 50 commits (full ids); commits without checks are left out. 404 no-github-repository or github-repository-not-accessible; 409 github-not-signed-in; 429 github-rate-limited with until; 502 github-unreachable.",
+        "operationId": "GetCommitChecks",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommitChecksRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommitChecksResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/github/issues/{number}": {
+      "get": {
+        "tags": [
+          "GitHub"
+        ],
+        "description": "The title and state of an issue or pull request. 404 github-issue-not-found; otherwise the problems of GetCommitChecks.",
+        "operationId": "GetGitHubIssue",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubIssue"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/github/account": {
       "get": {
         "tags": [
@@ -3604,6 +3685,13 @@
         },
         "description": "A file that differs between two sides."
       },
+      "CheckState": {
+        "enum": [
+          "Success",
+          "Failure",
+          "Pending"
+        ]
+      },
       "CommandSetting": {
         "required": [
           "key",
@@ -3626,6 +3714,79 @@
           }
         },
         "description": "A repository-local config variable that makes git run a program."
+      },
+      "CommitChecks": {
+        "required": [
+          "commit",
+          "state",
+          "passed",
+          "failed",
+          "pending",
+          "url"
+        ],
+        "type": "object",
+        "properties": {
+          "commit": {
+            "type": "string",
+            "description": "Full commit id."
+          },
+          "state": {
+            "description": "The combined state.",
+            "$ref": "#/components/schemas/CheckState"
+          },
+          "passed": {
+            "type": "integer",
+            "description": "Checks that passed, were skipped or neutral.",
+            "format": "int32"
+          },
+          "failed": {
+            "type": "integer",
+            "description": "Checks that failed, timed out or were cancelled.",
+            "format": "int32"
+          },
+          "pending": {
+            "type": "integer",
+            "description": "Checks that have not finished.",
+            "format": "int32"
+          },
+          "url": {
+            "type": "string",
+            "description": "The run to look at: the first failed one, else the first pending, else the first; the commit's checks page when none is on github.com.",
+            "format": "uri"
+          }
+        },
+        "description": "The checks (GitHub Actions runs and commit statuses) of one commit."
+      },
+      "CommitChecksRequest": {
+        "required": [
+          "commits"
+        ],
+        "type": "object",
+        "properties": {
+          "commits": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Full commit ids."
+          }
+        },
+        "description": "Commits to read the checks of."
+      },
+      "CommitChecksResponse": {
+        "required": [
+          "commits"
+        ],
+        "type": "object",
+        "properties": {
+          "commits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommitChecks"
+            }
+          }
+        },
+        "description": "The checks of the commits that have any."
       },
       "CommitDetail": {
         "required": [
@@ -4577,6 +4738,47 @@
             "description": "Why the credential store of the operating system could not be used."
           }
         }
+      },
+      "GitHubIssue": {
+        "required": [
+          "number",
+          "title",
+          "state",
+          "isPullRequest",
+          "isDraft",
+          "url"
+        ],
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "title": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/GitHubIssueState"
+          },
+          "isPullRequest": {
+            "type": "boolean"
+          },
+          "isDraft": {
+            "type": "boolean"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
+          }
+        },
+        "description": "An issue or pull request."
+      },
+      "GitHubIssueState": {
+        "enum": [
+          "Open",
+          "Closed",
+          "Merged"
+        ]
       },
       "GitHubRepositoryInfo": {
         "required": [

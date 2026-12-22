@@ -269,6 +269,71 @@ describe('HistoryView', () => {
     });
   });
 
+  it('shows the checks of commits on GitHub and the title of a referenced issue', async () => {
+    const opened: string[] = [];
+    const asked: string[][] = [];
+    mockApi(
+      handlers({
+        [`GET /api/repos/${repoId}/github`]: () =>
+          json({
+            repository: {
+              remote: 'origin',
+              owner: 'example-org',
+              name: 'app',
+              url: 'https://github.com/example-org/app',
+            },
+          }),
+        [`POST /api/repos/${repoId}/github/checks`]: async (request) => {
+          asked.push(((await request.json()) as { commits: string[] }).commits);
+          return json({
+            commits: [
+              {
+                commit: id(2),
+                state: 'Failure',
+                passed: 2,
+                failed: 1,
+                pending: 0,
+                url: 'https://github.com/example-org/app/actions/runs/20',
+              },
+            ],
+          });
+        },
+        [`GET /api/repos/${repoId}/github/issues/42`]: () =>
+          json({
+            number: 42,
+            title: 'Crash on start',
+            state: 'Closed',
+            isPullRequest: false,
+            isDraft: false,
+            url: 'https://github.com/example-org/app/issues/42',
+          }),
+        [`GET /api/repos/${repoId}/commit/${id(2)}`]: () =>
+          json({ ...detail(2), message: 'Commit 2\n\nFixes #42.\n' }),
+        'POST /api/app/open-web-page': async (request) => {
+          opened.push(((await request.json()) as { url: string }).url);
+          return new Response(null, { status: 204 });
+        },
+      }),
+    );
+    renderHistory();
+
+    const failed = await screen.findByRole('button', { name: 'Checks failed: 2 passed, 1 failed' });
+    expect(asked).toEqual([commits.map((commit) => commit.id)]);
+    fireEvent.click(failed);
+    await waitFor(() => {
+      expect(opened).toEqual(['https://github.com/example-org/app/actions/runs/20']);
+    });
+    expect(location()).not.toContain(`commit=${id(2)}`);
+
+    fireEvent.click(screen.getByRole('option', { name: /Commit 2/ }));
+    const detailPane = await screen.findByRole('region', { name: 'Commit detail' });
+    const reference = await within(detailPane).findByRole('button', { name: '#42' });
+    fireEvent.mouseEnter(reference);
+    await waitFor(() => {
+      expect(reference.title).toBe('#42 Crash on start (closed issue)');
+    });
+  });
+
   it('moves the selection with the keyboard', async () => {
     mockApi(handlers());
     renderHistory(`?commit=${id(3)}`);

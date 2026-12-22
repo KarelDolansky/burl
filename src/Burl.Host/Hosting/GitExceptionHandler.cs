@@ -10,6 +10,8 @@ using Burl.Core.Ssh;
 using Burl.Core.Staging;
 using Burl.Core.Stashes;
 using Burl.Core.Writing;
+using Burl.Host.Features.GitHub;
+using Burl.Host.GitHub;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 
@@ -112,6 +114,15 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             GitUnavailableException => Problem(StatusCodes.Status503ServiceUnavailable, "git-unavailable", "git is not available", exception.Message),
             GitObjectTooLargeException => Problem(StatusCodes.Status413PayloadTooLarge, "object-too-large", "Object too large", exception.Message),
             GitOutputException => Problem(StatusCodes.Status500InternalServerError, "git-output", "Unexpected git output", exception.Message),
+            NoGitHubRepositoryException => Problem(StatusCodes.Status404NotFound, "no-github-repository", "Not on GitHub", exception.Message),
+            GitHubNotSignedInException => Problem(StatusCodes.Status409Conflict, "github-not-signed-in", "Not signed in to GitHub", exception.Message),
+            GitHubRepositoryNotAccessibleException => Problem(StatusCodes.Status404NotFound, "github-repository-not-accessible", "Repository not visible on GitHub", exception.Message),
+            GitHubIssueNotFoundException => Problem(StatusCodes.Status404NotFound, "github-issue-not-found", "Issue not found", exception.Message),
+            GitHubRateLimitedException limited => WithExtensions(
+                Problem(StatusCodes.Status429TooManyRequests, "github-rate-limited", "GitHub rate limit reached", limited.Message),
+                ("until", limited.Until)),
+            GitHubUnreachableException => Problem(StatusCodes.Status502BadGateway, "github-unreachable", "GitHub unreachable", exception.Message),
+            GitHubQueryException => Problem(StatusCodes.Status502BadGateway, "github-query-failed", "GitHub query failed", exception.Message),
             ArgumentException => Problem(StatusCodes.Status400BadRequest, "invalid-argument", "Invalid request", exception.Message),
             _ => null,
         };

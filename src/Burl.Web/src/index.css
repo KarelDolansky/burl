@@ -26,6 +26,9 @@
   --color-del-strong: var(--del-strong);
   --color-mod-bg: var(--mod-bg);
   --color-mod-strong: var(--mod-strong);
+  --color-status-ok: var(--status-ok);
+  --color-status-fail: var(--status-fail);
+  --color-status-pending: var(--status-pending);
   --color-lane-1: var(--lane-1);
   --color-lane-2: var(--lane-2);
   --color-lane-4: var(--lane-4);

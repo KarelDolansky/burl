@@ -22,6 +22,8 @@ export function useGitHub(repoId: string) {
 
   return {
     repository,
+    /** Opens a page on github.com, such as the run of a check. */
+    openPage: visit,
     openCommit:
       repository === null
         ? null

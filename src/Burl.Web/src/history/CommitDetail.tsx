@@ -113,7 +113,7 @@ export function CommitDetail({
       <div className="max-h-[55%] shrink-0 overflow-y-auto border-b border-border bg-panel p-pad">
         <div className="flex items-start gap-2">
           <h2 className="flex-1 font-semibold break-words">
-            <CommitMessageText text={subject} onOpenIssue={gitHub.openIssue} />
+            <CommitMessageText repoId={repoId} text={subject} onOpenIssue={gitHub.openIssue} />
           </h2>
           {gitHub.openCommit !== null && (
             <button
@@ -137,7 +137,7 @@ export function CommitDetail({
         )}
         {body !== '' && (
           <p className="mt-2 font-mono text-small break-words whitespace-pre-wrap">
-            <CommitMessageText text={body} onOpenIssue={gitHub.openIssue} />
+            <CommitMessageText repoId={repoId} text={body} onOpenIssue={gitHub.openIssue} />
           </p>
         )}
         <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-small">

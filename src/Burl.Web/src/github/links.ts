@@ -1,4 +1,5 @@
-import type { GitHubRepository } from '../api/github';
+import type { GitHubIssue, GitHubRepository } from '../api/github';
+import { ApiError } from '../api/problem';
 
 function encodePath(path: string): string {
   return path.split('/').map(encodeURIComponent).join('/');
@@ -47,4 +48,23 @@ export function messageParts(message: string): MessagePart[] {
     parts.push({ kind: 'text', start: last, text: message.slice(last) });
   }
   return parts;
+}
+
+const stateLabels: Record<GitHubIssue['state'], string> = {
+  Open: 'open',
+  Closed: 'closed',
+  Merged: 'merged',
+};
+
+/** "#12 Crash on start (closed issue)"; without the details, what opening it does. */
+export function issueTooltip(text: string, issue: GitHubIssue | undefined, error: Error | null): string {
+  if (issue !== undefined) {
+    const kind = issue.isPullRequest ? 'pull request' : 'issue';
+    const state = issue.isDraft && issue.state === 'Open' ? 'draft' : stateLabels[issue.state];
+    return `${text} ${issue.title} (${state} ${kind})`;
+  }
+  if (error instanceof ApiError && error.kind === 'github-issue-not-found') {
+    return `${text} does not exist on GitHub`;
+  }
+  return `Open ${text} on GitHub`;
 }

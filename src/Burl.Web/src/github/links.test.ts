@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { commitUrl, fileUrl, issueUrl, messageParts } from './links';
+import type { GitHubIssue } from '../api/github';
+import { ApiError } from '../api/problem';
+import { commitUrl, fileUrl, issueTooltip, issueUrl, messageParts } from './links';
 
 const repository = {
   remote: 'origin',
@@ -42,5 +44,26 @@ describe('messageParts', () => {
     ]) {
       expect(messageParts(text)).toEqual([{ kind: 'text', start: 0, text }]);
     }
+  });
+
+  it('describes an issue or pull request in the tooltip of its reference', () => {
+    const issue: GitHubIssue = {
+      number: 7,
+      title: 'Add search',
+      state: 'Open',
+      isPullRequest: true,
+      isDraft: true,
+      url: 'https://github.com/example-org/app/pull/7',
+    };
+
+    expect(issueTooltip('#7', issue, null)).toBe('#7 Add search (draft pull request)');
+    expect(issueTooltip('GH-7', { ...issue, state: 'Merged', isDraft: false }, null)).toBe(
+      'GH-7 Add search (merged pull request)',
+    );
+    expect(issueTooltip('#7', undefined, null)).toBe('Open #7 on GitHub');
+    const missing = new ApiError('GET', 404, { type: 'https://burl.local/problems/github-issue-not-found' });
+    expect(issueTooltip('#7', undefined, missing)).toBe('#7 does not exist on GitHub');
+    const signedOut = new ApiError('GET', 409, { type: 'https://burl.local/problems/github-not-signed-in' });
+    expect(issueTooltip('#7', undefined, signedOut)).toBe('Open #7 on GitHub');
   });
 });

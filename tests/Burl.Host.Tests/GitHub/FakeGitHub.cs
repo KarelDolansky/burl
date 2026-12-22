@@ -23,6 +23,9 @@ internal sealed class FakeGitHub(TimeProvider time) : HttpMessageHandler
 
     public bool Offline { get; set; }
 
+    /// <summary>Answers a GraphQL request whose token is one of <see cref="Users"/>; <c>{"data":{}}</c> without it.</summary>
+    public Func<RecordedRequest, HttpResponseMessage>? GraphQl { get; set; }
+
     /// <summary>Answers of the token endpoint in order; <c>authorization_pending</c> once they run out.</summary>
     public void AnswerToken(params string[] answers)
     {
@@ -45,12 +48,13 @@ internal sealed class FakeGitHub(TimeProvider time) : HttpMessageHandler
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var body = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
-        Requests.Enqueue(new RecordedRequest(
+        var recorded = new RecordedRequest(
             request.Method,
             request.RequestUri!,
             request.Headers.ToDictionary(header => header.Key, header => string.Join(", ", header.Value), StringComparer.OrdinalIgnoreCase),
             body,
-            time.GetUtcNow()));
+            time.GetUtcNow());
+        Requests.Enqueue(recorded);
 
         if (Offline)
         {
@@ -67,6 +71,14 @@ internal sealed class FakeGitHub(TimeProvider time) : HttpMessageHandler
             return Json(_tokenAnswers.TryDequeue(out var answer) ? answer : Error("authorization_pending"));
         }
 
+        if (request.RequestUri == GitHubGraphQlClient.Endpoint)
+        {
+            var token = request.Headers.Authorization?.Parameter;
+            return token is null || !Users.ContainsKey(token)
+                ? new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = new StringContent("""{"message":"Bad credentials"}""") }
+                : GraphQl?.Invoke(recorded) ?? Json("""{"data":{}}""");
+        }
+
         if (request.RequestUri == GitHubAuthClient.UserUri)
         {
             var token = request.Headers.Authorization?.Parameter;
@@ -78,7 +90,7 @@ internal sealed class FakeGitHub(TimeProvider time) : HttpMessageHandler
         return new HttpResponseMessage(HttpStatusCode.NotFound);
     }
 
-    private static HttpResponseMessage Json(string json) =>
+    public static HttpResponseMessage Json(string json) =>
         new(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
 }
 

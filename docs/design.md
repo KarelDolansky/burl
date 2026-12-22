@@ -77,6 +77,16 @@ plain text keeps 7:1 on both. The colours therefore keep the background's lightn
 their hue: light tints in the light theme, dark saturated ones in the dark theme. `tokens.test.ts` checks these
 ratios.
 
+### Check states
+
+| Token              | Light     | Dark      | Use                       |
+| ------------------ | --------- | --------- | ------------------------- |
+| `--status-ok`      | `#256b29` | `#6fd07e` | ✓ checks passed on GitHub |
+| `--status-fail`    | `#a8262d` | `#f49aa0` | ✗ checks failed           |
+| `--status-pending` | `#8a5600` | `#e3a33f` | ● checks running          |
+
+Text colours: each keeps 4.5:1 on `--bg`, `--panel` and `--select` (`tokens.test.ts`).
+
 ### Commit graph lanes
 
 Lane colours repeat by lane index modulo 8. Tab groups use the same eight colours.

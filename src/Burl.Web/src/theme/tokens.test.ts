@@ -45,6 +45,18 @@ describe('design tokens', () => {
     }
   });
 
+  it('keeps the check states readable on the background, the panels and a selected row', () => {
+    for (const scheme of ['light', 'dark'] as const) {
+      const tokens = colorTokens[scheme];
+      for (const state of ['status-ok', 'status-fail', 'status-pending']) {
+        for (const surface of ['bg', 'panel', 'select']) {
+          const ratio = contrast(rgba(tokens[state] ?? '').rgb, rgba(tokens[surface] ?? '').rgb);
+          expect(ratio, `${scheme} ${state} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+  });
+
   it('reads light-dark pairs', () => {
     const parsed = parseColorTokens(':root { --bg: light-dark(#FFFFFF, #101010); --pad: 6px; }');
 
