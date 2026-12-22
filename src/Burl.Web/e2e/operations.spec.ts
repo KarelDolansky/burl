@@ -56,7 +56,9 @@ test('merges a branch, resolves the conflict with the incoming version and commi
   await list.getByRole('option', { name: /notes\.txt/ }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Use the incoming version…' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Replace' }).click();
-  await expect.poll(() => readFileSync(join(repository, 'notes.txt'), 'utf8')).toBe('feature line\n');
+  await expect
+    .poll(() => readFileSync(join(repository, 'notes.txt'), 'utf8').replaceAll('\r\n', '\n'))
+    .toBe('feature line\n');
 
   await list.getByRole('button', { name: 'Mark all conflicts as resolved' }).click();
   await expect(banner).toContainText('All conflicts are resolved');
