@@ -46,7 +46,10 @@ internal sealed class SingleInstance(AppPaths paths, LaunchOptions options) : ID
         return Role;
     }
 
-    public void Dispose() => _lock?.Dispose();
+    /// <summary>Lets another process become the running instance, once this one no longer listens for launches.</summary>
+    public void Release() => _lock?.Dispose();
+
+    public void Dispose() => Release();
 
     /// <summary>On Unix only the user may enter the directory, so no one else can reach the socket.</summary>
     private static void CreatePrivateDirectory(string directory)

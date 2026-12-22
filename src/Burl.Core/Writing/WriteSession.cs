@@ -50,7 +50,7 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
 
 /// <summary>Extra input of a write command.</summary>
 /// <param name="StandardInput">Data written to git's standard input.</param>
-/// <param name="Timeout">Time limit instead of <see cref="GitOptions.DefaultTimeout"/>.</param>
+/// <param name="Timeout">Time limit instead of <see cref="GitOptions.HookTimeout"/>.</param>
 /// <param name="SuccessExitCodes">Exit codes the caller handles itself instead of <see cref="GitRequest.DefaultSuccessExitCodes"/>.</param>
 /// <param name="Progress">Receives git's standard error line by line while it runs (<see cref="GitRequest.StandardErrorProgress"/>).</param>
 /// <param name="ConfigOverrides"><c>-c</c> settings of Burl's own for this command (for example an editor that keeps the message).</param>

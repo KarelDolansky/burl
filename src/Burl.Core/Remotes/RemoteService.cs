@@ -66,7 +66,7 @@ public static partial class RemoteService
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(writer);
-        return writer.RunAsync(repository, async (session, token) =>
+        return writer.RunNetworkAsync(repository, async (session, token) =>
         {
             string[] command = ["fetch", "--progress", "--no-recurse-submodules", "--all"];
             if (remote is not null)
@@ -101,7 +101,7 @@ public static partial class RemoteService
     {
         ArgumentNullException.ThrowIfNull(writer);
         StagingService.EnsureWorkingTree(repository);
-        return writer.RunAsync(repository, async (session, token) =>
+        return writer.RunNetworkAsync(repository, async (session, token) =>
         {
             var head = await ReadHeadAsync(session, token) ?? throw new NoCurrentBranchException();
             if (head.UpstreamRemote is null)
@@ -161,7 +161,7 @@ public static partial class RemoteService
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(writer);
-        return writer.RunAsync(repository, async (session, token) =>
+        return writer.RunNetworkAsync(repository, async (session, token) =>
         {
             var head = await ReadHeadAsync(session, token) ?? throw new NoCurrentBranchException();
             BranchName.Validate(head.Branch);

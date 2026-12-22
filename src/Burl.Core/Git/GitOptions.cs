@@ -10,11 +10,11 @@ public sealed class GitOptions
     [Required]
     public string ExecutablePath { get; set; } = "git";
 
-    /// <summary>Time limit of one invocation unless the request sets its own.</summary>
+    /// <summary>Time limit of one read unless the request sets its own.</summary>
     [Range(typeof(TimeSpan), "00:00:01", "01:00:00")]
     public TimeSpan DefaultTimeout { get; set; } = TimeSpan.FromSeconds(60);
 
-    /// <summary>Time limit of a write that runs the repository's hooks (a commit), which may run tests or linters.</summary>
+    /// <summary>Time limit of a local write unless the request sets its own: it may run hooks (tests, linters) and filters.</summary>
     [Range(typeof(TimeSpan), "00:00:01", "1.00:00:00")]
     public TimeSpan HookTimeout { get; set; } = TimeSpan.FromMinutes(10);
 

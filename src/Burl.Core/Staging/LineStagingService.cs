@@ -20,7 +20,7 @@ public static class LineStagingService
     /// <param name="repository">A repository with a working tree.</param>
     /// <param name="path">The file.</param>
     /// <param name="selection">The lines, in the diff the user saw.</param>
-    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="DiffChangedException">The diff changed since the user saw it.</exception>
     /// <exception cref="LinesNotAppliedException">git could not apply the selected lines.</exception>
     /// <exception cref="ArgumentException">Nothing is selected, a selected line is not a change, or the file can only be staged whole.</exception>

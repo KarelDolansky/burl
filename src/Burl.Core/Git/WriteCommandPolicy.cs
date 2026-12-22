@@ -30,11 +30,13 @@ public static class WriteCommandPolicy
         ],
 
         // Branches: switch to one (git refuses when local changes would be lost), detach at a commit, create one at a
-        // start point (tracking a remote branch or not), delete one (refused while unmerged unless forced), rename one.
+        // start point (tracking a remote branch or not) and switch to it or not, delete one (refused while unmerged unless forced), rename one.
         ["switch"] =
         [
             new(["--quiet", "--no-guess"], TakesPaths: false, Values: 1),
             new(["--quiet", "--detach"], TakesPaths: false, Values: 1),
+            new(["--quiet", "--no-track", "--create"], TakesPaths: false, Values: 2),
+            new(["--quiet", "--track", "--create"], TakesPaths: false, Values: 2),
         ],
         ["branch"] =
         [

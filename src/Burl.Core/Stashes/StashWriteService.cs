@@ -21,7 +21,7 @@ public static class StashWriteService
     /// <param name="repository">A repository with a working tree.</param>
     /// <param name="message">The stash message; null or blank for git's own (<c>WIP on &lt;branch&gt;: …</c>).</param>
     /// <param name="includeUntracked">Also stash untracked files (ignored files stay).</param>
-    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <returns>False when there was nothing to stash.</returns>
     /// <exception cref="GitRefusedException">git refused, for example before the first commit.</exception>
     public static Task<bool> PushAsync(
@@ -59,7 +59,7 @@ public static class StashWriteService
     /// <param name="commit">The stash's commit id (stash names shift when stashes are added or dropped).</param>
     /// <param name="pop">Drop the stash once it applied without conflicts.</param>
     /// <param name="restoreIndex">Stage again what was staged when the stash was made.</param>
-    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="StashNotFoundException">No stash has this commit.</exception>
     /// <exception cref="StashIndexConflictException">The staged part cannot be restored; applying without it may work.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because local changes would be overwritten.</exception>
@@ -116,7 +116,7 @@ public static class StashWriteService
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">The repository.</param>
     /// <param name="commit">The stash's commit id.</param>
-    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="StashNotFoundException">No stash has this commit.</exception>
     public static Task DropAsync(RepositoryWriter writer, RepositoryContext repository, string commit, CancellationToken cancellationToken)
     {

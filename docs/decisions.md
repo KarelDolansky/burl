@@ -70,6 +70,11 @@ for them (`SchemaReferenceIds`).
 - **One write at a time per repository** (keyed by the common git directory, which all worktrees share). git's own
   lock files still guard against other programs: a held `index.lock` is reported as 409 `repository-locked` and
   never removed by Burl.
+- **A local write runs to its end.** Once it has the repository, neither a closed tab nor an aborted request stops it:
+  a git stopped halfway leaves `index.lock` and half of the files behind. Only `Burl:Git:HookTimeout` (10 minutes, as
+  hooks and filters may be slow) limits it. A fetch, pull or push stays cancellable. When Burl ends, the process waits
+  for a running write after the window has closed; it gives up the instance lock first, so a new launch meanwhile
+  starts its own instance.
 - **Writes use the runner without overrides** and the same global arguments as reads (`--literal-pathspecs`, C
   locale, no prompts).
 - **Unstaging** is `reset --quiet -- <paths>`, which also works before the first commit, when `restore --staged`
@@ -99,7 +104,8 @@ for them (`SchemaReferenceIds`).
 - **Branches.** Switching is `switch --quiet --no-guess` (never creates a branch from a remote one by guessing) and
   checking out a commit is `switch --quiet --detach`; a dirty working tree that would be overwritten is git's to
   refuse, and its message comes back as 422 `git-refused`. Creating is `branch --no-track <name> <start>` from a
-  commit id or a full ref name, or `branch --track` from a remote branch, then a switch when asked. Deleting is
+  commit id or a full ref name, or `branch --track` from a remote branch. Creating and switching is one command
+  (`switch --quiet --no-track|--track --create <name> <start>`), so a refused switch leaves no branch. Deleting is
   `branch --delete`; git's "not fully merged" becomes 409 `branch-not-merged` and only a second, explicit
   confirmation sends `--delete --force`. Renaming is `branch --move`. Names are checked with the rules of
   `git check-ref-format --branch` before git runs (tests compare both), and every name or start point is checked
@@ -162,8 +168,11 @@ for them (`SchemaReferenceIds`).
   names (never pathspecs) and rejects the option, so it runs without it.
 - **Long paths on Windows.** `-c core.longpaths=true` is a global argument on Windows, so git reads working trees with
   paths over 260 characters; it changes how files are accessed, not what is written.
-- **Stopping git.** Cancellation, the timeout or a failing output reader kill the process tree at once, which closes
-  every pipe; the first failure is reported, not the follow-up errors of the other pipes.
+- **Stopping git.** Cancellation, the timeout or a failing output reader end the process tree, which closes every
+  pipe; the first failure is reported, not the follow-up errors of the other pipes. A read is killed at once. A write
+  first gets SIGTERM, on which git removes its lock files, and whatever still runs after 5 s is killed; the processes
+  are found through `/proc` and named by id and start time. Windows has no such signal for a process without a
+  console, so there a stopped write is killed at once and can leave `index.lock`.
 - **Tests isolate git from the machine.** An assembly fixture points `GIT_CONFIG_GLOBAL` at an empty file and sets
   `GIT_CONFIG_NOSYSTEM=1`, so the developer's or the CI image's config (identity, signing, `core.autocrlf`) does not
   change results. `tests/Burl.Testing` builds repositories with plain git and a fictional identity.

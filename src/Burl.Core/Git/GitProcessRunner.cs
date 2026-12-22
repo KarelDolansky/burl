@@ -9,10 +9,13 @@ namespace Burl.Core.Git;
 /// <summary>
 /// Runs one process per git request: checks the request against <see cref="ReadOnlyCommandPolicy"/> or, for requests
 /// marked as writes, <see cref="WriteCommandPolicy"/>, feeds its input, reads its output and error streams, and stops the
-/// process tree on cancellation or timeout. Derived runners say which process runs git (<see cref="CreateStartInfo"/>).
+/// process tree on cancellation or timeout (a read at once, a write with time to remove its lock files). Derived runners say which process runs git (<see cref="CreateStartInfo"/>).
 /// </summary>
 public abstract partial class GitProcessRunner(GitOptions options, ILogger logger) : IGitRunner
 {
+    /// <summary>How long a write may take to clean up after it was asked to end.</summary>
+    private static readonly TimeSpan WriteStopGrace = TimeSpan.FromSeconds(5);
+
     protected GitOptions Options { get; } = options;
 
     /// <summary>The process that runs <paramref name="request"/>, with all three standard streams redirected.</summary>
@@ -91,7 +94,7 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
             ReadOnlyCommandPolicy.Validate(request);
         }
 
-        var timeout = request.Timeout ?? Options.DefaultTimeout;
+        var timeout = request.Timeout ?? (request.Writes ? Options.HookTimeout : Options.DefaultTimeout);
         using var timeoutSource = new CancellationTokenSource(timeout);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token);
 
@@ -99,8 +102,9 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
         var started = Stopwatch.GetTimestamp();
         Start(process, request);
 
-        // Killing git closes its pipes, which ends every pending read and write.
-        using var killOnStop = stop.Token.UnsafeRegister(static state => ProcessTree.Kill((Process)state!, entireTree: true), process);
+        // The end of git closes its pipes, which ends every pending read and write.
+        var ending = new Lazy<Task>(() => request.Writes ? ProcessTree.StopAsync(process, WriteStopGrace) : ProcessTree.KillAsync(process));
+        using var endOnStop = stop.Token.UnsafeRegister(static state => _ = ((Lazy<Task>)state!).Value, ending);
 
         // The first I/O failure stops git, so the other pipes cannot block while nobody reads them.
         ExceptionDispatchInfo? failure = null;
@@ -133,7 +137,7 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
         catch (Exception) when (stop.IsCancellationRequested)
         {
             // Return only after git has exited: its working directory and files stay in use until then (Windows).
-            await ProcessTree.KillAsync(process);
+            await ending.Value;
             failure?.Throw();
             if (timeoutSource.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
             {
@@ -146,7 +150,7 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
         }
         catch
         {
-            await ProcessTree.KillAsync(process);
+            await ending.Value;
             throw;
         }
 

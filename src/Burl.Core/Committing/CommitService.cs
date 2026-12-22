@@ -28,7 +28,7 @@ public static class CommitService
     /// <param name="message">The commit message; it must contain more than whitespace.</param>
     /// <param name="amend">Replace the last commit instead of adding one.</param>
     /// <param name="hookTimeout">Time limit of the commit including its hooks.</param>
-    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="ArgumentException">The message is empty.</exception>
     /// <exception cref="UnsupportedRepositoryException">The repository is bare.</exception>
     /// <exception cref="IdentityMissingException"><c>user.name</c> or <c>user.email</c> is not set.</exception>
