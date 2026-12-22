@@ -193,6 +193,118 @@ test('merges an edit with a newer version on disk per change and saves the resul
   await expect(page.getByRole('alert').filter({ hasText: 'changed on disk' })).toHaveCount(0);
 });
 
+test('keeps the edit when a merge is cancelled, and the merge when another file is looked at', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const page = await openBurl([fixtureRepository]);
+  const list = page.getByRole('listbox', { name: 'Changed files' });
+  await list.getByRole('option', { name: /README\.md/ }).click();
+  await page.getByTestId('diff-new').locator('.view-lines').click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('Mine.');
+  const file = path.join(fixtureRepository, 'README.md');
+  const onDisk = (await readFile(file, 'utf8')).replace('# Retry queue', '# Retry queue v2');
+  await writeFile(file, onDisk);
+  const mergeButton = page.getByRole('button', { name: 'Merge…' });
+  await mergeButton.click();
+  const merge = page.getByRole('region', { name: 'Merge README.md' });
+  // The lines are wider than the narrow pane, so their centre can lie outside it.
+  await merge
+    .getByTestId('merge-result')
+    .locator('.view-lines')
+    .click({ position: { x: 10, y: 10 } });
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('Unfinished merge');
+
+  await list
+    .getByRole('option', { name: /app\.ts/ })
+    .last()
+    .click();
+  await expect(merge).toHaveCount(0);
+  await list.getByRole('option', { name: /README\.md/ }).click();
+  await expect(merge.getByTestId('merge-result')).toContainText('Unfinished merge');
+  await merge.getByRole('button', { name: 'Cancel' }).click();
+
+  const editor = page.getByTestId('diff-new');
+  await expect(editor).toContainText('Mine.');
+  await expect(editor).not.toContainText('Unfinished merge');
+  await expect(mergeButton).toBeVisible();
+  expect(await readFile(file, 'utf8')).toBe(onDisk);
+});
+
+test('keeps the cursor while typing goes on after a jump to a change', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const page = await openBurl([fixtureRepository]);
+  await page
+    .getByRole('listbox', { name: 'Changed files' })
+    .getByRole('option', { name: /app\.ts/ })
+    .last()
+    .click();
+  const editor = page.getByTestId('diff-new');
+  await expect(editor).toHaveAttribute('data-editable', 'true');
+  await editor.locator('.view-lines').click();
+  await page.keyboard.press('F7');
+  await page.keyboard.press('Control+Home');
+
+  const refreshes: string[] = [];
+  page.on('response', (response) => {
+    if (response.url().includes('/diff/hunks-for-buffer')) {
+      refreshes.push(response.url());
+    }
+  });
+  const words = ['alpha', 'beta', 'gamma', 'delta'];
+  for (const [index, word] of words.entries()) {
+    await page.keyboard.type(`${word}\n`);
+    await expect.poll(() => refreshes.length).toBeGreaterThan(index);
+  }
+  // A new old side must not move the cursor either.
+  const oldSide = page.getByTestId('diff-old');
+  const staged = await oldSide.textContent();
+  execFileSync('git', ['-C', fixtureRepository, 'reset', '--quiet', '--', 'src/app.ts']);
+  await expect(oldSide).not.toHaveText(staged ?? '');
+  await page.keyboard.type('epsilon\n');
+  await page.keyboard.press('Control+s');
+
+  await expect
+    .poll(() => readFile(path.join(fixtureRepository, 'src', 'app.ts'), 'utf8'))
+    .toMatch(/^alpha\nbeta\ngamma\ndelta\nepsilon\nimport/);
+});
+
+test('keeps the cursor while new lines are typed at a collapsed region', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const file = path.join(fixtureRepository, 'long.txt');
+  const lines = Array.from({ length: 60 }, (_, index) => `line ${String(index + 1)}`);
+  await writeFile(file, `${lines.join('\n')}\n`);
+  execFileSync('git', ['-C', fixtureRepository, 'add', 'long.txt']);
+  await writeFile(file, `${lines.join('\n')}\nlast\n`);
+  const page = await openBurl([fixtureRepository]);
+  await page
+    .getByRole('listbox', { name: 'Changed files' })
+    .getByRole('option', { name: /long\.txt/ })
+    .last()
+    .click();
+  const editor = page.getByTestId('diff-new');
+  await expect(editor.locator('.burl-collapsed-bar')).toHaveCount(1);
+  await editor.getByText('line 1', { exact: true }).click();
+  await page.keyboard.press('End');
+
+  for (const word of ['one', 'two', 'three']) {
+    const refresh = page.waitForResponse(/\/diff\/hunks-for-buffer/);
+    await page.keyboard.type(`\n${word}`);
+    await refresh;
+    // Monaco folds again a moment after the text changed.
+    await page.waitForTimeout(400);
+  }
+  await page.keyboard.press('Control+s');
+
+  await expect.poll(() => readFile(file, 'utf8')).toMatch(/^line 1\none\ntwo\nthree\nline 2\n/);
+});
+
 test('lets the browser ask before a tab with unsaved changes closes', async ({
   openBurl,
   fixtureRepository,

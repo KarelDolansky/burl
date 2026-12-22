@@ -204,6 +204,28 @@ test('stages and unstages single changes of a file from the diff', async ({
   expect(git(fixtureRepository, 'diff', '--cached', '--', 'notes.txt')).toBe('');
 });
 
+test('the position stays among the changes that are left after staging the last one', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const notes = join(fixtureRepository, 'notes.txt');
+  writeFileSync(notes, 'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n');
+  commitNotes(fixtureRepository);
+  writeFileSync(notes, 'one\nTWO\nthree\nFOUR\nfive\nsix\nseven\nEIGHT\n');
+  const page = await openBurl([fixtureRepository]);
+  await page
+    .getByRole('listbox', { name: 'Changed files' })
+    .getByRole('option', { name: /notes\.txt/ })
+    .click();
+  await expect(page.getByText('3 changes')).toBeVisible();
+  await page.keyboard.press('Shift+F7');
+  await expect(page.getByText('Change 3 of 3')).toBeVisible();
+
+  await page.keyboard.press('Alt+S');
+
+  await expect(page.getByText('Change 2 of 2')).toBeVisible();
+});
+
 test('stages and unstages a change with the button on its ribbon', async ({
   openBurl,
   fixtureRepository,

@@ -5,6 +5,8 @@ import { monacoThemeName } from '../theme/monacoTheme';
 import { applyCollapsedRegions } from './collapsedRegions';
 import { highlightMode, positionAtScrollTop, scrollTopForPosition, sideDecorations } from './editorTools';
 import { hunkRanges, mapLine, unchangedRegions, type DiffSide, type Hunk } from './hunks';
+import { hunkParts } from './intraline';
+import { keepView, restoreView, type KeptView } from './keptView';
 import { selectedLineRange, selectionOnSide, stagingSymbol, type LineSelection } from './lineSelection';
 import { createDiffModel, forgetModel, monaco } from './monaco';
 import { revertHunk } from './revert';
@@ -14,20 +16,22 @@ import { splitLines } from './unified';
 import { useDiffEditor, type Editor } from './useDiffEditor';
 
 export interface DiffEditorsProps {
+  /** The file shown; a newer version of the same file keeps the cursor and the scroll position. */
+  fileKey: string;
   path: string;
   oldPath: string;
   oldText: string;
   newText: string;
   hunks: Hunk[];
   preferences: Preferences;
-  /** The change to scroll to; a new object reveals it again. */
+  /** The change to scroll to, once; a new object reveals it again. */
   reveal: { index: number } | null;
   /** The new side can be edited; `newText` then follows the edits and only other changes replace the text. */
   editable?: boolean;
   /** Receives the new side's text after each edit. */
   onChange?: (text: string) => void;
-  /** Hunks that define the collapsed regions, when they differ from `hunks` (an edit in progress). */
-  collapseHunks?: Hunk[];
+  /** Hunks that define the collapsed regions, when they differ from `hunks` (an edit in progress); null: not known yet. */
+  collapseHunks?: Hunk[] | null;
   /** `hunks` describe the new side's current text, so each ribbon offers an arrow that reverts its hunk. */
   revertable?: boolean;
   /** Receives the changed lines the user selects; null when nothing is selected. */
@@ -45,12 +49,13 @@ export interface HunkStaging {
 }
 
 interface Models {
-  old: monaco.editor.ITextModel;
-  new: monaco.editor.ITextModel;
+  old: monaco.editor.ITextModel | null;
+  new: monaco.editor.ITextModel | null;
 }
 
 /** Two editors with ribbons between them; scrolling one scrolls the other through the hunk mapping (4.9). */
 export function SideBySideDiff({
+  fileKey,
   path,
   oldPath,
   oldText,
@@ -102,14 +107,18 @@ export function SideBySideDiff({
       }
     };
   }, [oldEditor, newEditor]);
-  const models = useRef<Models | null>(null);
+  const models = useRef<Models>({ old: null, new: null });
+  const keptViews = useRef<{ old: KeptView | null; new: KeptView | null }>({ old: null, new: null });
   const externalText = useRef<(() => void) | null>(null);
   const [ribbons, setRibbons] = useState<Ribbon[]>([]);
   const ranges = useMemo(() => hunks.map(hunkRanges), [hunks]);
   const oldLines = useMemo(() => splitLines(oldText), [oldText]);
   const newLines = useMemo(() => splitLines(newText), [newText]);
   const regions = useMemo(
-    () => unchangedRegions(collapseHunks, oldLines.length, preferences.contextLines),
+    () =>
+      collapseHunks === null
+        ? []
+        : unchangedRegions(collapseHunks, oldLines.length, preferences.contextLines),
     [collapseHunks, oldLines.length, preferences.contextLines],
   );
   const { syntaxHighlighting, highlight, wordWrap, syncScroll, collapseUnchanged } = preferences;
@@ -128,31 +137,48 @@ export function SideBySideDiff({
     newEditor?.updateOptions({ readOnly: !editable });
   }, [newEditor, editable]);
 
-  // Models of the current file. The effects below list the same inputs, so they run again after this one.
+  // Models of the current file, one effect per side, so a new old side (a commit, a staged change) leaves the edit and
+  // its undo history alone. The effects below list the same inputs, so they run again after these.
   useEffect(() => {
-    if (oldEditor === null || newEditor === null) {
+    if (oldEditor === null) {
       return;
     }
-    const created = {
-      old: createDiffModel(oldText, oldPath, 'old', syntaxHighlighting),
-      new: createDiffModel(latestNewText.current, path, 'new', syntaxHighlighting),
-    };
-    oldEditor.setModel(created.old);
-    newEditor.setModel(created.new);
-    models.current = created;
+    const created = createDiffModel(oldText, oldPath, 'old', syntaxHighlighting);
+    oldEditor.setModel(created);
+    models.current.old = created;
+    restoreView(oldEditor, fileKey, keptViews.current.old);
+    const { current } = models;
+    const { current: kept } = keptViews;
     return () => {
-      models.current = null;
+      kept.old = keepView(oldEditor, fileKey);
+      current.old = null;
       oldEditor.setModel(null);
-      newEditor.setModel(null);
-      forgetModel(created.old);
-      forgetModel(created.new);
+      forgetModel(created);
     };
-  }, [oldEditor, newEditor, oldText, newModelKey, path, oldPath, syntaxHighlighting]);
+  }, [oldEditor, oldText, oldPath, fileKey, syntaxHighlighting]);
+
+  useEffect(() => {
+    if (newEditor === null) {
+      return;
+    }
+    const created = createDiffModel(latestNewText.current, path, 'new', syntaxHighlighting);
+    newEditor.setModel(created);
+    models.current.new = created;
+    restoreView(newEditor, fileKey, keptViews.current.new);
+    const { current } = models;
+    const { current: kept } = keptViews;
+    return () => {
+      kept.new = keepView(newEditor, fileKey);
+      current.new = null;
+      newEditor.setModel(null);
+      forgetModel(created);
+    };
+  }, [newEditor, newModelKey, path, fileKey, syntaxHighlighting]);
 
   // Edits go out through onChange; a text that did not come from the editor (reload from disk) replaces the model's.
   useEffect(() => {
-    const model = models.current?.new;
-    if (!editable || model === undefined) {
+    const model = models.current.new;
+    if (!editable || model === null) {
       return;
     }
     // The text the model was created from or last sent; Monaco may have normalised its line breaks.
@@ -177,23 +203,25 @@ export function SideBySideDiff({
       externalText.current = null;
       subscription.dispose();
     };
-  }, [editable, oldEditor, newEditor, oldText, newModelKey, path, oldPath, syntaxHighlighting]);
+  }, [editable, newEditor, newModelKey, path, fileKey, syntaxHighlighting]);
 
   useEffect(() => {
     externalText.current?.();
   }, [newText]);
 
   useEffect(() => {
-    if (oldEditor === null || newEditor === null || models.current === null) {
+    if (
+      oldEditor === null ||
+      newEditor === null ||
+      models.current.old === null ||
+      models.current.new === null
+    ) {
       return;
     }
     const mode = highlightMode(highlight);
-    const oldDecorations = oldEditor.createDecorationsCollection(
-      sideDecorations('old', hunks, oldLines, newLines, mode),
-    );
-    const newDecorations = newEditor.createDecorationsCollection(
-      sideDecorations('new', hunks, oldLines, newLines, mode),
-    );
+    const parts = hunkParts(hunks, oldLines, newLines, mode);
+    const oldDecorations = oldEditor.createDecorationsCollection(sideDecorations('old', hunks, parts, mode));
+    const newDecorations = newEditor.createDecorationsCollection(sideDecorations('new', hunks, parts, mode));
     return () => {
       oldDecorations.clear();
       newDecorations.clear();
@@ -205,6 +233,7 @@ export function SideBySideDiff({
     newText,
     path,
     oldPath,
+    fileKey,
     syntaxHighlighting,
     hunks,
     oldLines,
@@ -213,8 +242,8 @@ export function SideBySideDiff({
   ]);
 
   useEffect(() => {
-    const current = models.current;
-    if (oldEditor === null || newEditor === null || current === null) {
+    const { old: oldModel, new: newModel } = models.current;
+    if (oldEditor === null || newEditor === null || oldModel === null || newModel === null) {
       return;
     }
     const fold = (side: DiffSide) =>
@@ -224,8 +253,8 @@ export function SideBySideDiff({
       });
     return applyCollapsedRegions(
       [
-        { editor: oldEditor, model: current.old, regions: fold('old') },
-        { editor: newEditor, model: current.new, regions: fold('new') },
+        { editor: oldEditor, model: oldModel, regions: fold('old') },
+        { editor: newEditor, model: newModel, regions: fold('new') },
       ],
       collapseUnchanged,
     );
@@ -236,6 +265,7 @@ export function SideBySideDiff({
     newModelKey,
     path,
     oldPath,
+    fileKey,
     syntaxHighlighting,
     regions,
     collapseUnchanged,
@@ -258,7 +288,8 @@ export function SideBySideDiff({
     };
     const follow = (source: Editor, target: Editor, from: DiffSide) => (event: monaco.IScrollEvent) => {
       redraw();
-      if (!event.scrollTopChanged || !syncScroll) {
+      // An editor without a model is between two versions of the file.
+      if (!event.scrollTopChanged || !syncScroll || source.getModel() === null) {
         return;
       }
       if (ignore === source) {
@@ -289,9 +320,14 @@ export function SideBySideDiff({
     };
   }, [oldEditor, newEditor, hunks, ranges, syncScroll]);
 
+  const revealed = useRef<DiffEditorsProps['reveal']>(null);
   useEffect(() => {
-    const range = reveal === null ? undefined : ranges[reveal.index];
-    if (oldEditor === null || newEditor === null || range === undefined) {
+    if (oldEditor === null || newEditor === null || reveal === null || reveal === revealed.current) {
+      return;
+    }
+    revealed.current = reveal;
+    const range = ranges[reveal.index];
+    if (range === undefined) {
       return;
     }
     const onNewSide = range.newEnd > range.newStart || range.oldEnd === range.oldStart;
@@ -309,8 +345,8 @@ export function SideBySideDiff({
   // An ordinary edit with undo stops around it, so Ctrl+Z restores the reverted lines.
   const revert = (index: number) => {
     const hunk = hunks[index];
-    const model = models.current?.new;
-    if (hunk === undefined || model === undefined || newEditor === null) {
+    const model = models.current.new;
+    if (hunk === undefined || model === null || newEditor === null) {
       return;
     }
     const replacement = revertHunk(hunk, oldText, model.getValue(), model.getEOL());

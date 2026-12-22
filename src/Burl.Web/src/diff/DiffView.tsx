@@ -7,7 +7,7 @@ import { ContentNotice, ImageCompare } from './ContentNotice';
 import { DiffToolbar } from './DiffToolbar';
 import { EncodingPicker } from './EncodingPicker';
 import { isEmptySelection, stagingSymbol, wholeHunk, type LineSelection } from './lineSelection';
-import { editorLine, navigationStep, type Direction } from './navigation';
+import { editorLine, navigationStep, shownIndex, type Direction } from './navigation';
 import type { HunkStaging } from './SideBySideDiff';
 import './diff.css';
 import { editorViews } from '../app/editorViews';
@@ -31,8 +31,8 @@ export interface DiffEditing {
   saving: boolean;
   onChange: (text: string) => void;
   onSave: () => void;
-  /** Hunks of the file on disk, which keep the collapsed regions steady while typing. */
-  collapseHunks: Hunk[];
+  /** Hunks that keep the collapsed regions steady while typing; null while they are not known. */
+  collapseHunks: Hunk[] | null;
   /** The shown hunks describe the current text, so they can be reverted one by one. */
   hunksCurrent: boolean;
 }
@@ -123,13 +123,15 @@ export function DiffView({
   if (fileKey !== shownFileKey) {
     setShownFileKey(fileKey);
     setSelectedLines(null);
-    const index = entryIndex(entry, hunks.length);
-    setState({ index, hint: null });
-    setReveal(index === null ? null : { index });
+    const first = entryIndex(entry, hunks.length);
+    setState({ index: first, hint: null });
+    setReveal(first === null ? null : { index: first });
   }
 
+  // The hunks change under the position: staging the last one leaves fewer.
+  const index = shownIndex(state.index, hunks.length);
   const navigate = (direction: Direction) => {
-    const step = navigationStep(state.index, hunks.length, direction, state.hint);
+    const step = navigationStep(index, hunks.length, direction, state.hint);
     if (step.kind === 'change') {
       setState({ index: step.index, hint: null });
       setReveal({ index: step.index });
@@ -143,7 +145,7 @@ export function DiffView({
     onOpenInEditor === undefined
       ? undefined
       : () => {
-          onOpenInEditor(editorLine(hunks, state.index));
+          onOpenInEditor(editorLine(hunks, index));
         };
   useCommand('diff.nextChange', () => {
     navigate(1);
@@ -158,7 +160,7 @@ export function DiffView({
     },
     openInEditor !== undefined,
   );
-  const currentHunk = state.index === null ? undefined : hunks[state.index];
+  const currentHunk = index === null ? undefined : hunks[index];
   const stageTarget =
     staging === undefined
       ? null
@@ -217,6 +219,7 @@ export function DiffView({
   const images = old?.content.kind === 'Image' || current?.content.kind === 'Image';
   const text = !isBinary && isText(old) && isText(current);
   const editorProps = {
+    fileKey,
     path: current?.path ?? old?.path ?? title,
     oldPath: old?.path ?? current?.path ?? title,
     oldText: old?.content.text ?? '',
@@ -232,7 +235,7 @@ export function DiffView({
       <DiffToolbar
         title={title}
         detail={detail}
-        counter={{ current: state.index, total: hunks.length }}
+        counter={{ current: index, total: hunks.length }}
         preferences={preferences}
         onPreferences={update}
         onNavigate={navigate}

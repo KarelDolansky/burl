@@ -421,7 +421,8 @@ for them (`SchemaReferenceIds`).
   ranges (binary search, O(log n) per scroll event). Ribbons between the editors are SVG paths drawn for the visible
   range only.
 - **Intra-line highlighting** (words, characters, whole lines or none) is computed in the browser with `diff`
-  (jsdiff) for changed line pairs.
+  (jsdiff) for changed line pairs. A pair with more than 200 edits is highlighted whole, and so are the pairs left
+  after 250 ms, so a long line or a huge change does not block the window.
 - **Navigation.** F7 / Shift+F7 move between changes; at the last change the first press shows a hint and the second
   press opens the next file, as in the change list order.
 - **Preferences** (layout, highlighting, whitespace mode, collapsing and context lines, synchronised scrolling,
@@ -474,15 +475,21 @@ for them (`SchemaReferenceIds`).
   asks (`beforeunload`).
 - **Where editing applies**: the working-tree side of a text file (unstaged and untracked changes, comparisons
   with a revision), side by side. The unified
-  layout shows the edited text read-only. Collapsed regions come from the hunks of the file on disk, so typing does
-  not fold or unfold the text around the cursor; the colours and ribbons follow the buffer.
+  layout shows the edited text read-only. The colours and ribbons follow the buffer. The collapsed regions do not:
+  they come from the hunks of the file on disk and move with the text (model decorations), so typing does not fold or
+  unfold the text around the cursor. When the old side or a view setting changes under an edit, they are taken once
+  from the buffer's hunks. A region with the cursor in it is not collapsed.
+- **Cursor and scroll position** belong to the user. A jump to a change happens once, not again with every new set of
+  hunks; the two sides have separate models, so a new old side leaves the edit and its undo history alone; a model
+  replaced by a newer version of the same file gets the view of the old one.
 - **Merging with a newer file on disk.** The banner for a file that changed on disk offers **Merge…** next to
   **Reload from disk**. The merge view shows the file on disk, the result and the edit as it was when the merge
-  started; the result is the edit buffer itself and starts as the edit, so nothing is lost by opening the view.
+  started; the result starts as the edit but is apart from it until it is saved, so Cancel leaves the edit as it was. An
+  unfinished merge stays with its file when another one is shown.
   Arrows copy a change from either side into the result (one undoable edit each); the result can also be edited.
   Both gutters get their hunks from git (`POST …/diff/hunks-for-texts`, the same scratch-directory comparison as
-  the buffer hunks). Saving bases the buffer on the version on disk shown on the left and saves it with that
-  version's hash, so a further change on disk is refused again instead of being overwritten. The merge view shows
+  the buffer hunks). Saving writes the result with the hash of the version on disk shown on the left, and then
+  makes it the buffer's text, so a further change on disk is refused again instead of being overwritten. The merge view shows
   whole files (no collapsed regions) and follows the result's scroll position on both sides.
 - **Revert arrows** appear on the ribbons only while the hunks describe the current text (not while a newer edit
   waits for its hunks), so an arrow never replaces lines that have moved. Reverting replaces whole lines, line

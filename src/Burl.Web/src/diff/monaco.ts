@@ -39,12 +39,17 @@ for (const theme of ['light', 'dark', 'slate'] as const) {
 /** URI scheme of the diff viewer's models; the collapse provider below serves only these. */
 export const diffScheme = 'burl-diff';
 
-const collapsibleRanges = new Map<string, monaco.languages.FoldingRange[]>();
+/** Decorations of each diff model that keep its foldable ranges at their lines while the text is edited. */
+const collapsibleRanges = new Map<string, string[]>();
 const collapsibleRangesChanged = new monaco.Emitter<monaco.languages.FoldingRangeProvider>();
 
 const collapseProvider: monaco.languages.FoldingRangeProvider = {
   onDidChange: collapsibleRangesChanged.event,
-  provideFoldingRanges: (model) => collapsibleRanges.get(model.uri.toString()) ?? [],
+  provideFoldingRanges: (model) =>
+    (collapsibleRanges.get(model.uri.toString()) ?? []).flatMap((_, index) => {
+      const range = collapsibleRange(model, index);
+      return range === null || range.start >= range.end ? [] : [range];
+    }),
 };
 monaco.languages.registerFoldingRangeProvider({ scheme: diffScheme }, collapseProvider);
 
@@ -56,8 +61,24 @@ export function setCollapsibleRanges(
   model: monaco.editor.ITextModel,
   ranges: monaco.languages.FoldingRange[],
 ): void {
-  collapsibleRanges.set(model.uri.toString(), ranges);
+  const key = model.uri.toString();
+  // From the end of the visible line, as Monaco tracks its folds: a line added there becomes part of the range.
+  const decorations = ranges.map(({ start, end }) => ({
+    range: new monaco.Range(start, model.getLineMaxColumn(start), end, model.getLineMaxColumn(end)),
+    options: {},
+  }));
+  collapsibleRanges.set(key, model.deltaDecorations(collapsibleRanges.get(key) ?? [], decorations));
   collapsibleRangesChanged.fire(collapseProvider);
+}
+
+/** Where the foldable range with this index is now, after the edits made since it was set. */
+export function collapsibleRange(
+  model: monaco.editor.ITextModel,
+  index: number,
+): monaco.languages.FoldingRange | null {
+  const id = collapsibleRanges.get(model.uri.toString())?.[index];
+  const range = id === undefined ? null : model.getDecorationRange(id);
+  return range === null ? null : { start: range.startLineNumber, end: range.endLineNumber };
 }
 
 export function forgetModel(model: monaco.editor.ITextModel): void {

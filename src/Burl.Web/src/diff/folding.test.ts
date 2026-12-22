@@ -34,7 +34,12 @@ describe('setFolded', () => {
     ];
     const { editor, toggleCollapseState } = fakeEditor(regions);
 
-    await setFolded(editor, [1, 20, 45], true, () => true);
+    await setFolded(
+      editor,
+      () => [1, 20, 45],
+      true,
+      () => true,
+    );
 
     expect(toggleCollapseState).toHaveBeenCalledWith([regions[0]]);
     expect(regions.map((region) => region.isCollapsed)).toEqual([true, true, false]);
