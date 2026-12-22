@@ -192,7 +192,14 @@ export function FilesView() {
         </div>
       )}
       {top?.data !== undefined && commit === null && <p className="p-pad text-muted">No commits yet.</p>}
-      <FileTree repoId={repoId} rows={rows} selectedPath={cursor} onSelect={select} onToggle={toggle} />
+      <FileTree
+        repoId={repoId}
+        rows={rows}
+        selectedPath={cursor}
+        onSelect={select}
+        onToggle={toggle}
+        commit={commit}
+      />
     </>
   );
 

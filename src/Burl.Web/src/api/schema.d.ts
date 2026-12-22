@@ -172,6 +172,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/app/open-web-page': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Opens an https page on github.com in the default browser. 400 web-page-not-allowed for any other URL; 422 web-page-not-opened when no browser starts. */
+    post: operations['OpenWebPage'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/app/unsaved-changes': {
     parameters: {
       query?: never;
@@ -1374,6 +1391,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/{repoId}/github': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description The repository on github.com that origin, or else the first remote on github.com, points to; null when no remote does. */
+    get: operations['GetGitHubRepository'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1872,6 +1906,24 @@ export interface components {
        */
       endLine: null | number;
     };
+    /** @description A repository on github.com. */
+    GitHubRepositoryInfo: {
+      /** @description The remote that points to it. */
+      remote: string;
+      /** @description The user or organization that owns it. */
+      owner: string;
+      /** @description Its name. */
+      name: string;
+      /**
+       * Format: uri
+       * @description Its page.
+       */
+      url: string;
+    };
+    /** @description The GitHub side of a repository. */
+    GitHubResponse: {
+      repository: null | components['schemas']['GitHubRepositoryInfo'];
+    };
     /** @description A branch, remote-tracking branch or tag that points at a commit. */
     GitRef: {
       /** @description Namespace of the ref. */
@@ -2075,6 +2127,10 @@ export interface components {
     OpenRepositoryRequest: {
       /** @description A directory or file inside the repository. */
       path: string;
+    };
+    OpenWebPageRequest: {
+      /** @description An https page on github.com. */
+      url: string;
     };
     /** @description What the merge or rebase in progress is doing, from the state files git keeps in the git directory. */
     OperationDetails: {
@@ -2893,6 +2949,28 @@ export interface operations {
         content: {
           'text/event-stream': components['schemas']['SseItemOfstring'];
         };
+      };
+    };
+  };
+  OpenWebPage: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['OpenWebPageRequest'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };
@@ -4704,6 +4782,28 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['Comparison'];
+        };
+      };
+    };
+  };
+  GetGitHubRepository: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['GitHubResponse'];
         };
       };
     };

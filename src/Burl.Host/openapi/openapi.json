@@ -241,6 +241,30 @@
         }
       }
     },
+    "/api/app/open-web-page": {
+      "post": {
+        "tags": [
+          "App"
+        ],
+        "description": "Opens an https page on github.com in the default browser. 400 web-page-not-allowed for any other URL; 422 web-page-not-opened when no browser starts.",
+        "operationId": "OpenWebPage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenWebPageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
     "/api/app/unsaved-changes": {
       "put": {
         "tags": [
@@ -3072,6 +3096,37 @@
           }
         }
       }
+    },
+    "/api/repos/{repoId}/github": {
+      "get": {
+        "tags": [
+          "GitHub"
+        ],
+        "description": "The repository on github.com that origin, or else the first remote on github.com, points to; null when no remote does.",
+        "operationId": "GetGitHubRepository",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4364,6 +4419,55 @@
         },
         "description": "Where `burl blame` or `burl log -L` points the Files view; validated by git in the launching process."
       },
+      "GitHubRepositoryInfo": {
+        "required": [
+          "remote",
+          "owner",
+          "name",
+          "url"
+        ],
+        "type": "object",
+        "properties": {
+          "remote": {
+            "type": "string",
+            "description": "The remote that points to it."
+          },
+          "owner": {
+            "type": "string",
+            "description": "The user or organization that owns it."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name."
+          },
+          "url": {
+            "type": "string",
+            "description": "Its page.",
+            "format": "uri"
+          }
+        },
+        "description": "A repository on github.com."
+      },
+      "GitHubResponse": {
+        "required": [
+          "repository"
+        ],
+        "type": "object",
+        "properties": {
+          "repository": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The repository on github.com; null when no remote points to github.com.",
+                "$ref": "#/components/schemas/GitHubRepositoryInfo"
+              }
+            ]
+          }
+        },
+        "description": "The GitHub side of a repository."
+      },
       "GitRef": {
         "required": [
           "kind",
@@ -4874,6 +4978,18 @@
           "path": {
             "type": "string",
             "description": "A directory or file inside the repository."
+          }
+        }
+      },
+      "OpenWebPageRequest": {
+        "required": [
+          "url"
+        ],
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "An https page on github.com."
           }
         }
       },
@@ -6679,6 +6795,9 @@
     },
     {
       "name": "Compare"
+    },
+    {
+      "name": "GitHub"
     }
   ]
 }

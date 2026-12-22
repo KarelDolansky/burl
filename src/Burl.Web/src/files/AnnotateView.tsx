@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { useGitHub } from '../github/useGitHub';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { queryKeys } from '../api/queryKeys';
@@ -7,6 +8,7 @@ import { usePreferences } from '../app/usePreferences';
 import { describeContent } from '../diff/contentDescription';
 import { useCommand } from '../keyboard/useCommand';
 import { ContextMenu, type MenuAction } from '../ui/ContextMenu';
+import { DismissibleError } from '../ui/DismissibleError';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { Toggle } from '../ui/Toggle';
 import type { AnnotateActions } from './AnnotatedText';
@@ -65,6 +67,7 @@ export function AnnotateView({
   const navigate = useNavigate();
   const { preferences, update } = usePreferences();
   const [menu, setMenu] = useState<{ line: number; x: number; y: number } | null>(null);
+  const gitHub = useGitHub(repoId);
   const content = useQuery({
     queryKey: queryKeys.file(repoId, commit, path, false, null),
     queryFn: () => fetchFile(repoId, commit, path),
@@ -130,6 +133,7 @@ export function AnnotateView({
     const found = at(target);
     const step = found === null ? null : previousStep(found.annotation, found.commit);
     return [
+      ...gitHub.fileActions(commit, path, target),
       {
         label: 'Annotate previous revision',
         disabled: step === null,
@@ -199,6 +203,7 @@ export function AnnotateView({
           <ErrorMessage error={error} />
         </div>
       )}
+      {gitHub.failure !== null && <DismissibleError error={gitHub.failure} onDismiss={gitHub.dismiss} />}
       {content.data !== undefined && text === null && (
         <p className="p-pad text-muted">{describeContent(content.data)}: nothing to annotate.</p>
       )}

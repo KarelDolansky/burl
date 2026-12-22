@@ -14,6 +14,7 @@ export const queryKeys = {
   operation: (repoId: string) => ['repo', repoId, 'operation'] as const,
   status: (repoId: string) => ['repo', repoId, 'status'] as const,
   remotes: (repoId: string) => ['repo', repoId, 'remotes'] as const,
+  gitHub: (repoId: string) => ['repo', repoId, 'github'] as const,
   encodings: ['encodings'] as const,
   file: (repoId: string, rev: string, path: string, full: boolean, encoding: string | null) =>
     ['repo', repoId, 'file', rev, path, full, encoding] as const,

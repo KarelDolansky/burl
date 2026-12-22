@@ -1,4 +1,5 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
+import { useGitHub } from '../github/useGitHub';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { TreeEntry } from '../api/files';
 import { useItemActions } from '../app/useItemActions';
@@ -36,9 +37,12 @@ export function FileTree({
   selectedPath,
   onSelect,
   onToggle,
+  commit,
 }: {
   repoId: string;
   rows: TreeRow[];
+  /** The commit the tree is of; its files open on GitHub from the context menu. */
+  commit: string | null;
   selectedPath: string | null;
   /** Selects an entry; files open in the panel. */
   onSelect: (entry: TreeEntry) => void;
@@ -48,6 +52,7 @@ export function FileTree({
   const scroller = useRef<HTMLDivElement>(null);
   const keymap = useKeymap();
   const itemActions = useItemActions(repoId);
+  const gitHub = useGitHub(repoId);
   const [menu, setMenu] = useState<{ entry: TreeEntry; x: number; y: number } | null>(null);
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -132,6 +137,7 @@ export function FileTree({
       {itemActions.failure !== null && (
         <DismissibleError error={itemActions.failure} onDismiss={itemActions.dismiss} />
       )}
+      {gitHub.failure !== null && <DismissibleError error={gitHub.failure} onDismiss={gitHub.dismiss} />}
       <div
         ref={scroller}
         role="tree"
@@ -201,7 +207,12 @@ export function FileTree({
           x={menu.x}
           y={menu.y}
           label={menu.entry.path}
-          actions={itemActions.pathActions(menu.entry.path, menu.entry.kind === 'Directory')}
+          actions={[
+            ...itemActions.pathActions(menu.entry.path, menu.entry.kind === 'Directory'),
+            ...(commit === null || menu.entry.kind === 'Directory'
+              ? []
+              : gitHub.fileActions(commit, menu.entry.path)),
+          ]}
           onClose={() => {
             setMenu(null);
             scroller.current?.focus({ preventScroll: true });
