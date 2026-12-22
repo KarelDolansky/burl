@@ -100,6 +100,21 @@ async function closeRepositories(page: Page): Promise<void> {
   }
 }
 
+/**
+ * Resolves with the next successful save of the preferences. A preference change shows at once and is saved in
+ * the background, so a test that reloads the page must wait for the save first.
+ */
+export async function preferencesSaved(page: Page): Promise<void> {
+  const response = await page.waitForResponse(
+    (candidate) =>
+      candidate.request().method() === 'PUT' &&
+      new URL(candidate.url()).pathname === '/api/settings/preferences',
+  );
+  if (!response.ok()) {
+    throw new Error(`Saving the preferences failed with ${String(response.status())}.`);
+  }
+}
+
 /** Terminates Burl and waits until it has exited, so its log file is closed. */
 async function stop(child: ChildProcess): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) {

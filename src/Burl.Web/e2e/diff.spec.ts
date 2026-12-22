@@ -1,4 +1,4 @@
-import { expect, test } from './burl';
+import { expect, preferencesSaved, test } from './burl';
 
 test('shows the selected change side by side with a ribbon per change', async ({
   openBurl,
@@ -62,7 +62,9 @@ test('switches to the unified layout and keeps it after a reload', async ({
     .click();
   await expect(page.getByTestId('side-by-side-diff')).toBeVisible();
 
+  const saved = preferencesSaved(page);
   await page.getByRole('radiogroup', { name: 'Layout' }).getByRole('radio', { name: 'Unified' }).click();
+  await saved;
 
   const unified = page.getByTestId('unified-diff');
   await expect(unified).toContainText('export const version = 1;');
