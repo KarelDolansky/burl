@@ -1,11 +1,15 @@
+using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Burl.Core.Compare;
+using Burl.Host.Cli;
 using Burl.Host.Features.App;
+using Burl.Host.Hosting;
 using Burl.Host.Instance;
 using Burl.Host.Tests.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace Burl.Host.Tests.Instance;
 
@@ -141,6 +145,25 @@ public sealed class InstanceForwardingTests : IAsyncLifetime
             () => InstanceClient.ForwardAsync(missing, new LaunchRequest(Path.GetTempPath(), IsExplicit: true), TimeSpan.FromMilliseconds(300), Ct));
 
         exception.Message.ShouldContain("did not answer");
+    }
+
+    [Fact]
+    public async Task A_stopping_instance_lets_the_next_launch_start_its_own()
+    {
+        _host.Services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
+
+        var waiting = Stopwatch.StartNew();
+        while (!ClaimNext())
+        {
+            waiting.Elapsed.ShouldBeLessThan(Timeout);
+            await Task.Delay(TimeSpan.FromMilliseconds(20), Ct);
+        }
+
+        bool ClaimNext()
+        {
+            using var next = new SingleInstance(_host.Services.GetRequiredService<AppPaths>(), new LaunchOptions(Browser: true, Port: null, SmokeTest: false));
+            return next.Claim() == InstanceRole.Primary;
+        }
     }
 
     private async Task<List<LaunchRequest>> TakeAsync()

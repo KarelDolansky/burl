@@ -35,7 +35,7 @@ public static partial class OperationService
     /// <param name="repository">A repository with a working tree.</param>
     /// <param name="revision">A commit id or a full ref name.</param>
     /// <param name="timeout">Time limit, the repository's hooks included.</param>
-    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="ArgumentException">The revision is not a commit of the repository.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because local changes would be overwritten.</exception>
     public static Task<OperationOutcome> MergeAsync(
@@ -60,7 +60,7 @@ public static partial class OperationService
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">A repository with a working tree.</param>
     /// <param name="timeout">Time limit, the repository's hooks included.</param>
-    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="GitRefusedException">git refused, for example because conflicts are not resolved yet.</exception>
     /// <exception cref="ConflictsUnresolvedException">Conflicted files are not resolved and staged yet.</exception>
     public static Task<OperationOutcome> ContinueRebaseAsync(RepositoryWriter writer, RepositoryContext repository, TimeSpan timeout, CancellationToken cancellationToken) =>
@@ -74,7 +74,7 @@ public static partial class OperationService
     /// <summary>Stops the merge or rebase in progress and puts the branch and working tree back as they were before it.</summary>
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">A repository with a working tree.</param>
-    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="InvalidOperationException">No merge or rebase is in progress.</exception>
     /// <exception cref="GitRefusedException">git refused.</exception>
     public static Task AbortAsync(RepositoryWriter writer, RepositoryContext repository, CancellationToken cancellationToken)
@@ -98,7 +98,7 @@ public static partial class OperationService
     /// <param name="repository">A repository with a working tree.</param>
     /// <param name="paths">Conflicted paths, relative to the top level.</param>
     /// <param name="side">The version to keep.</param>
-    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="ArgumentException">A path is not conflicted.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because that side deleted the file.</exception>
     public static Task TakeSideAsync(

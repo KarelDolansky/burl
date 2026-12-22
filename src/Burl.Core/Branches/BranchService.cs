@@ -13,7 +13,7 @@ public static partial class BranchService
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">A repository with a working tree.</param>
     /// <param name="branch">Name of an existing local branch (without <c>refs/heads/</c>).</param>
-    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="ArgumentException">The branch does not exist or the name is not valid.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because local changes would be overwritten.</exception>
     public static Task SwitchAsync(RepositoryWriter writer, RepositoryContext repository, string branch, CancellationToken cancellationToken)
@@ -31,7 +31,7 @@ public static partial class BranchService
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">A repository with a working tree.</param>
     /// <param name="commit">Full or abbreviated object id of a commit.</param>
-    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="ArgumentException">The id is not a commit id of this repository.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because local changes would be overwritten.</exception>
     public static Task DetachAsync(RepositoryWriter writer, RepositoryContext repository, string commit, CancellationToken cancellationToken)
@@ -56,10 +56,10 @@ public static partial class BranchService
     /// <param name="name">The new branch's name.</param>
     /// <param name="startPoint">A commit id, or a full ref name (<c>refs/heads/…</c>, <c>refs/remotes/…</c>, <c>refs/tags/…</c>).</param>
     /// <param name="switchTo">Switch the working tree to the new branch.</param>
-    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <remarks>A branch created from <c>refs/remotes/…</c> tracks it (pull and push go there); any other start point is not tracked.</remarks>
     /// <exception cref="ArgumentException">The name or the start point is not valid.</exception>
-    /// <exception cref="GitRefusedException">git refused, for example because the branch exists.</exception>
+    /// <exception cref="GitRefusedException">git refused, for example because the branch exists or, when switching, because local changes would be overwritten; there is no new branch then.</exception>
     public static Task CreateAsync(
         RepositoryWriter writer,
         RepositoryContext repository,
@@ -76,7 +76,10 @@ public static partial class BranchService
             StagingService.EnsureWorkingTree(repository);
         }
 
-        var remote = startPoint.StartsWith("refs/remotes/", StringComparison.Ordinal);
+        var tracking = startPoint.StartsWith("refs/remotes/", StringComparison.Ordinal) ? "--track" : "--no-track";
+        string[] command = switchTo
+            ? ["switch", "--quiet", tracking, "--create", name, startPoint]
+            : ["branch", tracking, name, startPoint];
         if (!ObjectId().IsMatch(startPoint) && !FullRef().IsMatch(startPoint))
         {
             throw new ArgumentException($"'{startPoint}' is not a commit id or a full ref name.", nameof(startPoint));
@@ -85,11 +88,7 @@ public static partial class BranchService
         return RunAsync(writer, repository, async (session, token) =>
         {
             await ResolveCommitAsync(session, startPoint, token);
-            await RefusableAsync(session, ["branch", remote ? "--track" : "--no-track", name, startPoint], token);
-            if (switchTo)
-            {
-                await RefusableAsync(session, ["switch", "--quiet", "--no-guess", name], token);
-            }
+            await RefusableAsync(session, command, token);
         }, cancellationToken);
     }
 
@@ -98,7 +97,7 @@ public static partial class BranchService
     /// <param name="repository">The repository.</param>
     /// <param name="branch">Name of the local branch.</param>
     /// <param name="force">Delete it even when its commits are not merged (they stay reachable through the reflog for a while).</param>
-    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="ArgumentException">The branch does not exist or the name is not valid.</exception>
     /// <exception cref="BranchNotMergedException">The branch has commits that are not merged and <paramref name="force"/> is false.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because the branch is checked out.</exception>
@@ -126,7 +125,7 @@ public static partial class BranchService
     /// <param name="repository">The repository.</param>
     /// <param name="branch">Name of the local branch.</param>
     /// <param name="newName">The new name; git refuses when a branch has it.</param>
-    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="ArgumentException">The branch does not exist or a name is not valid.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because the new name exists.</exception>
     public static Task RenameAsync(RepositoryWriter writer, RepositoryContext repository, string branch, string newName, CancellationToken cancellationToken)

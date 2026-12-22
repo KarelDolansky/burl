@@ -358,6 +358,25 @@ public sealed class LocalGitRunnerTests : IDisposable
     }
 
     [Theory]
+    [InlineData("sleep 30")]
+    [InlineData("trap '' TERM; sleep 30")]
+    public async Task RunAsync_AStoppedWriteRemovesItsLockAndLeavesNoProcess(string filterScript)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Elsewhere a write is killed at once.");
+        var filter = new SlowFilter(_repository, filterScript);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
+
+        var write = Runners.Create().RunAsync(new GitRequest(_repository.Path, "switch", "--quiet", "--no-guess", "topic") { Writes = true }, cancellation.Token);
+        await filter.StartedAsync(Token);
+        File.Exists(filter.IndexLock).ShouldBeTrue();
+        await cancellation.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => write);
+
+        File.Exists(filter.IndexLock).ShouldBeFalse();
+        GitProcesses.AllRunningIn(_repository.Path).ShouldBeEmpty();
+    }
+
+    [Theory]
     [InlineData("*.txt")]
     [InlineData("a?.txt")]
     [InlineData("[ab]1.txt")]

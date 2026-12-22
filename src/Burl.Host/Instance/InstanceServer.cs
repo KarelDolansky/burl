@@ -6,13 +6,15 @@ namespace Burl.Host.Instance;
 
 /// <summary>
 /// In the primary instance, accepts launches forwarded by later processes over the <see cref="InstanceEndpoint"/>,
-/// queues them for the UI and reveals the window.
+/// queues them for the UI and reveals the window. When the application begins to stop, it gives up the instance: a stop
+/// can wait for a running write, and a launch in the meantime starts its own instance.
 /// </summary>
 internal sealed partial class InstanceServer(
     SingleInstance instance,
     InstanceEndpoint endpoint,
     LaunchRequests requests,
     IAppShell shell,
+    IHostApplicationLifetime lifetime,
     ILogger<InstanceServer> logger) : BackgroundService
 {
     private static readonly TimeSpan ClientTimeout = TimeSpan.FromSeconds(5);
@@ -24,6 +26,15 @@ internal sealed partial class InstanceServer(
             return;
         }
 
+        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, lifetime.ApplicationStopping);
+        await ListenAsync(stopping.Token, stoppingToken);
+        await Task.Delay(Timeout.Infinite, stopping.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        instance.Release();
+    }
+
+    /// <summary>Accepts launches until <paramref name="stopping"/>, or returns when the endpoint cannot be created.</summary>
+    private async Task ListenAsync(CancellationToken stopping, CancellationToken stoppingToken)
+    {
         IInstanceListener listener;
         try
         {
@@ -41,11 +52,11 @@ internal sealed partial class InstanceServer(
             {
                 while (true)
                 {
-                    var client = await listener.AcceptAsync(stoppingToken);
+                    var client = await listener.AcceptAsync(stopping);
                     _ = ServeAsync(client, stoppingToken);
                 }
             }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (stopping.IsCancellationRequested)
             {
             }
         }

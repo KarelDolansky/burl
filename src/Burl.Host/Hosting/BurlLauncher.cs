@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using Burl.Core.Writing;
 using Burl.Host.Cli;
 using Burl.Host.Features.App;
 using Burl.Host.Instance;
@@ -74,12 +75,19 @@ internal static class BurlLauncher
         catch (ShellUnavailableException ex)
         {
             LaunchErrors.Report($"cannot open the window. {ex.Message}");
-            app.StopAsync().GetAwaiter().GetResult();
+            StopAsync(app).GetAwaiter().GetResult();
             return 1;
         }
 
-        app.StopAsync().GetAwaiter().GetResult();
+        StopAsync(app).GetAwaiter().GetResult();
         return app.Services.GetRequiredService<ExitCode>().Value;
+    }
+
+    /// <summary>Stops the server and waits for a write it left running, so that no repository stays half changed.</summary>
+    private static async Task StopAsync(WebApplication app)
+    {
+        await app.StopAsync();
+        await app.Services.GetRequiredService<RepositoryWriter>().CompleteAsync();
     }
 
     /// <summary>Hands the launch to the running instance and returns at once, so the shell is free again.</summary>

@@ -5,7 +5,12 @@ namespace Burl.Core.Tests.Infrastructure;
 internal static class GitProcesses
 {
     /// <summary>git processes still running with <paramref name="directory"/> as working directory (Linux: from /proc).</summary>
-    public static List<int> RunningIn(string directory)
+    public static List<int> RunningIn(string directory) => RunningIn(directory, () => Process.GetProcessesByName("git"));
+
+    /// <summary>All processes still running with <paramref name="directory"/> as working directory, also filters and hooks.</summary>
+    public static List<int> AllRunningIn(string directory) => RunningIn(directory, Process.GetProcesses);
+
+    private static List<int> RunningIn(string directory, Func<Process[]> processes)
     {
         if (!OperatingSystem.IsLinux())
         {
@@ -14,7 +19,7 @@ internal static class GitProcesses
         }
 
         var running = new List<int>();
-        foreach (var process in Process.GetProcessesByName("git"))
+        foreach (var process in processes())
         {
             using (process)
             {

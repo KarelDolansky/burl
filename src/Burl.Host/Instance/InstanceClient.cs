@@ -31,7 +31,7 @@ internal static class InstanceClient
         {
             throw new InstanceUnavailableException($"Burl is already running but did not answer within {timeout.TotalSeconds:0} s.", e);
         }
-        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
         {
             throw new InstanceUnavailableException($"Burl is already running but the launch could not be forwarded: {e.Message}", e);
         }

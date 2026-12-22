@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -14,11 +15,54 @@ namespace Burl.Core.Git;
 /// </summary>
 internal static partial class ProcessTree
 {
+    private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(25);
+
+    /// <summary>
+    /// Asks the processes to end (SIGTERM), on which git removes its lock and temporary files, and kills those that
+    /// still run after <paramref name="grace"/>. Windows has no such request for a process without a console, so there
+    /// they are killed at once.
+    /// </summary>
+    public static async Task StopAsync(Process process, TimeSpan grace)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            await KillAsync(process);
+            return;
+        }
+
+        var started = Stopwatch.GetTimestamp();
+        var running = RunningProcesses();
+        if (running.TryGetValue(process.Id, out var root))
+        {
+            var known = new Dictionary<int, long> { [process.Id] = root.Started };
+            AddDescendants(known, running);
+            Signal(known.Keys, SignalTerminate);
+            while (true)
+            {
+                await Task.Delay(PollInterval);
+                running = RunningProcesses();
+                AddDescendants(known, running);
+                var left = known.Where(entry => running.TryGetValue(entry.Key, out var found) && found.Started == entry.Value).Select(entry => entry.Key).ToList();
+                if (left.Count == 0)
+                {
+                    break;
+                }
+
+                if (Stopwatch.GetElapsedTime(started) >= grace)
+                {
+                    Signal(left, SignalKill);
+                }
+            }
+        }
+
+        await process.WaitForExitAsync(CancellationToken.None);
+    }
+
     public static async Task KillAsync(Process process)
     {
         if (!OperatingSystem.IsWindows())
         {
-            Kill(process, entireTree: true);
+            Kill(process);
             await process.WaitForExitAsync(CancellationToken.None);
             return;
         }
@@ -29,7 +73,7 @@ internal static partial class ProcessTree
         var opened = new List<SafeProcessHandle>();
         try
         {
-            Kill(process, entireTree: true);
+            Kill(process);
             await process.WaitForExitAsync(CancellationToken.None);
             while (OpenNewDescendants(known) is { Count: > 0 } found)
             {
@@ -55,13 +99,13 @@ internal static partial class ProcessTree
         }
     }
 
-    public static void Kill(Process process, bool entireTree)
+    public static void Kill(Process process)
     {
         try
         {
             if (!process.HasExited)
             {
-                process.Kill(entireTree);
+                process.Kill(entireProcessTree: true);
             }
         }
         catch (InvalidOperationException)
@@ -72,6 +116,72 @@ internal static partial class ProcessTree
         {
             // The process is exiting and no longer accepts termination.
         }
+    }
+
+    [SupportedOSPlatform("linux")]
+    private static void Signal(IEnumerable<int> processes, int signal)
+    {
+        foreach (var id in processes)
+        {
+            // Fails for a process that has exited meanwhile.
+            _ = SendSignal(id, signal);
+        }
+    }
+
+    /// <summary>Adds the running descendants of the known processes, with their start times.</summary>
+    private static void AddDescendants(Dictionary<int, long> known, Dictionary<int, (int ParentId, long Started)> running)
+    {
+        bool grew;
+        do
+        {
+            grew = false;
+            foreach (var (id, (parentId, started)) in running)
+            {
+                if (!known.ContainsKey(id) && known.TryGetValue(parentId, out var parentStarted) && running.TryGetValue(parentId, out var parent) && parent.Started == parentStarted)
+                {
+                    known[id] = started;
+                    grew = true;
+                }
+            }
+        }
+        while (grew);
+    }
+
+    /// <summary>
+    /// The processes in <c>/proc</c> that have not exited, with their parents and start times (clock ticks since boot).
+    /// An id together with its start time names one process, also when the id is used again.
+    /// </summary>
+    [SupportedOSPlatform("linux")]
+    private static Dictionary<int, (int ParentId, long Started)> RunningProcesses()
+    {
+        var running = new Dictionary<int, (int ParentId, long Started)>();
+        foreach (var directory in Directory.EnumerateDirectories("/proc"))
+        {
+            if (!int.TryParse(Path.GetFileName(directory), NumberStyles.None, CultureInfo.InvariantCulture, out var id))
+            {
+                continue;
+            }
+
+            string stat;
+            try
+            {
+                stat = File.ReadAllText(Path.Combine(directory, "stat"));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The process exited meanwhile, or is hidden from this user.
+                continue;
+            }
+
+            // The name in parentheses may contain spaces and parentheses; the fields after it do not (proc_pid_stat(5)).
+            var fields = stat[(stat.LastIndexOf(')') + 2)..].Split(' ');
+            if (fields[0] is not ("Z" or "X"))
+            {
+                running[id] = (int.Parse(fields[1], CultureInfo.InvariantCulture), long.Parse(fields[19], CultureInfo.InvariantCulture));
+            }
+        }
+
+        return running;
     }
 
     /// <summary>
@@ -176,6 +286,12 @@ internal static partial class ProcessTree
         public ProcessWaitHandle(SafeProcessHandle process) =>
             SafeWaitHandle = new SafeWaitHandle(process.DangerousGetHandle(), ownsHandle: false);
     }
+
+    private const int SignalKill = 9;
+    private const int SignalTerminate = 15;
+
+    [LibraryImport("libc", EntryPoint = "kill", SetLastError = true)]
+    private static partial int SendSignal(int processId, int signal);
 
     private const int KilledExitCode = -1;
     private const uint Synchronize = 0x0010_0000;

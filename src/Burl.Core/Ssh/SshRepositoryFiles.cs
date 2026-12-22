@@ -120,7 +120,7 @@ public sealed class SshRepositoryFiles(SshDestination destination, SshProgram pr
             throw program.Unavailable(ex.Message, ex);
         }
 
-        using var kill = stop.Token.Register(() => ProcessTree.Kill(process, entireTree: true));
+        using var kill = stop.Token.Register(() => ProcessTree.Kill(process));
         process.StandardInput.Close();
         using var output = new MemoryStream();
         var stderr = process.StandardError.ReadToEndAsync(stop.Token);

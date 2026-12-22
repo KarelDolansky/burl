@@ -41,19 +41,35 @@ public sealed class BranchServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task CreateAsync_FromARemoteBranchTracksIt()
+    public async Task CreateAsync_ARefusedSwitchLeavesNoBranch()
+    {
+        _repository.WriteFile("a.txt", "edited\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var refused = await Should.ThrowAsync<GitRefusedException>(() =>
+            BranchService.CreateAsync(Writer, context, "topic", _first, switchTo: true, Token));
+
+        refused.Output.ShouldContain("a.txt");
+        _repository.Git("branch", "--format=%(refname:short)").ShouldBe("main");
+        _repository.Git("symbolic-ref", "--short", "HEAD").ShouldBe("main");
+    }
+
+    [Theory]
+    [InlineData(false, "main")]
+    [InlineData(true, "feature")]
+    public async Task CreateAsync_FromARemoteBranchTracksIt(bool switchTo, string current)
     {
         _repository.Git("update-ref", "refs/remotes/origin/feature", _first);
         _repository.Git("config", "remote.origin.url", "https://example.com/repo.git");
         _repository.Git("config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await BranchService.CreateAsync(Writer, context, "feature", "refs/remotes/origin/feature", switchTo: false, Token);
+        await BranchService.CreateAsync(Writer, context, "feature", "refs/remotes/origin/feature", switchTo, Token);
 
         _repository.Git("rev-parse", "feature").ShouldBe(_first);
         _repository.Git("config", "branch.feature.remote").ShouldBe("origin");
         _repository.Git("config", "branch.feature.merge").ShouldBe("refs/heads/feature");
-        _repository.Git("symbolic-ref", "--short", "HEAD").ShouldBe("main");
+        _repository.Git("symbolic-ref", "--short", "HEAD").ShouldBe(current);
     }
 
     [Fact]
