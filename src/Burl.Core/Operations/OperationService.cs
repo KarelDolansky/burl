@@ -83,7 +83,7 @@ public static partial class OperationService
         StagingService.EnsureWorkingTree(repository);
         return writer.RunAsync(repository, async (session, token) =>
         {
-            string[] command = StatusService.DetectOperation(repository.GitDirectory) switch
+            string[] command = await StatusService.DetectOperationAsync(repository, cancellationToken) switch
             {
                 OperationInProgress.Merge => ["merge", "--abort"],
                 OperationInProgress.Rebase => ["rebase", "--abort"],
@@ -180,7 +180,7 @@ public static partial class OperationService
                 throw new ArgumentException($"'{revision}' is not a commit of this repository.", nameof(revision));
             }
 
-            if (StatusService.DetectOperation(repository.GitDirectory) is { } running)
+            if (await StatusService.DetectOperationAsync(repository, cancellationToken) is { } running)
             {
                 throw new OperationInProgressException(running, name);
             }
@@ -201,7 +201,7 @@ public static partial class OperationService
         StagingService.EnsureWorkingTree(repository);
         return writer.RunAsync(repository, async (session, token) =>
         {
-            if (StatusService.DetectOperation(repository.GitDirectory) != OperationInProgress.Rebase)
+            if (await StatusService.DetectOperationAsync(repository, cancellationToken) != OperationInProgress.Rebase)
             {
                 throw new NoOperationInProgressException();
             }
@@ -223,7 +223,7 @@ public static partial class OperationService
         CancellationToken cancellationToken)
     {
         var result = await RefusableAsync(session, command, input, cancellationToken);
-        var stopped = StatusService.DetectOperation(repository.GitDirectory);
+        var stopped = await StatusService.DetectOperationAsync(repository, cancellationToken);
         if (result.ExitCode == 0 || stopped is not null)
         {
             return new OperationOutcome(stopped);

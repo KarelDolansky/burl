@@ -1,13 +1,26 @@
+using System.Collections.Concurrent;
 using System.Text;
 using Burl.Core.Git;
+using Burl.Core.Ssh;
 using Burl.Core.Trust;
 using Microsoft.Extensions.Options;
 
 namespace Burl.Core.Repositories;
 
-/// <summary>Finds the repository that contains a path and opens it under its trust decision.</summary>
-public sealed class RepositoryOpener(IGitRunner runner, GitEnvironment environment, RepositoryTrust trust, GitObjectCache cache, IOptions<GitOptions> options)
+/// <summary>
+/// Finds the repository that contains a path and opens it under its trust decision. A path in git's remote syntax
+/// (<c>ssh://host/path</c>, <c>host:path</c>) opens a repository on that server, read-only.
+/// </summary>
+public sealed class RepositoryOpener(
+    IGitRunner runner,
+    GitEnvironment environment,
+    RepositoryTrust trust,
+    GitObjectCache cache,
+    IOptions<GitOptions> options,
+    SshGitRunners sshRunners)
 {
+    private readonly ConcurrentDictionary<SshDestination, GitEnvironment> _remoteEnvironments = new();
+
     /// <exception cref="NotARepositoryException">The path is not inside a repository.</exception>
     /// <exception cref="DubiousOwnershipException">git refuses the repository because another user owns it.</exception>
     /// <exception cref="GitUnavailableException">git is missing or older than the minimum version.</exception>
@@ -15,6 +28,11 @@ public sealed class RepositoryOpener(IGitRunner runner, GitEnvironment environme
     public async Task<RepositoryContext> OpenAsync(string path, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        if (SshLocation.TryParse(path, out var remote))
+        {
+            return await OpenRemoteAsync(remote, cancellationToken);
+        }
+
         var capabilities = await environment.GetCapabilitiesAsync(cancellationToken);
         var directory = Path.GetFullPath(path);
         if (File.Exists(directory))
@@ -27,13 +45,13 @@ public sealed class RepositoryOpener(IGitRunner runner, GitEnvironment environme
             throw new NotARepositoryException($"'{path}' does not exist.");
         }
 
-        var locations = await RevParseAsync(directory, ["--is-bare-repository", "--absolute-git-dir", "--git-common-dir"], cancellationToken);
+        var locations = await RevParseAsync(runner, directory, ["--is-bare-repository", "--absolute-git-dir", "--git-common-dir"], cancellationToken);
         var isBare = locations[0] == "true";
         var gitDirectory = Path.GetFullPath(locations[1]);
         var commonDirectory = Path.GetFullPath(Path.Combine(directory, locations[2]));
         var workingTree = isBare
             ? null
-            : Path.GetFullPath((await RevParseAsync(directory, ["--show-toplevel"], cancellationToken))[0]);
+            : Path.GetFullPath((await RevParseAsync(runner, directory, ["--show-toplevel"], cancellationToken))[0]);
 
         var commandDirectory = workingTree ?? gitDirectory;
         var config = await RepositoryConfig.ReadAsync(runner, commandDirectory, cancellationToken);
@@ -43,6 +61,44 @@ public sealed class RepositoryOpener(IGitRunner runner, GitEnvironment environme
         var repositoryRunner = trust.CreateRunner(assessment);
         var objects = new GitObjectReader(repositoryRunner, commandDirectory, cache, options);
         return new RepositoryContext(workingTree, gitDirectory, commonDirectory, isPartialClone, capabilities, assessment, repositoryRunner, objects);
+    }
+
+    /// <summary>
+    /// Opens a repository on a server through its own runner and file reader. Locations are absolute paths on the
+    /// server; the trust decision is kept under the repository's ssh:// URL, and programs of writes are not listed
+    /// because Burl only reads remote repositories.
+    /// </summary>
+    private async Task<RepositoryContext> OpenRemoteAsync(SshLocation location, CancellationToken cancellationToken)
+    {
+        var destination = location.Destination;
+        var remoteRunner = sshRunners.Create(destination);
+        var capabilities = await _remoteEnvironments.GetOrAdd(destination, _ => new GitEnvironment(remoteRunner, "/")).GetCapabilitiesAsync(cancellationToken);
+        var locations = await RevParseAsync(remoteRunner, location.Path, ["--is-bare-repository", "--absolute-git-dir"], cancellationToken);
+        var isBare = locations[0] == "true";
+        var gitDirectory = locations[1];
+        var workingTree = isBare ? null : (await RevParseAsync(remoteRunner, location.Path, ["--show-toplevel"], cancellationToken))[0];
+        var commandDirectory = workingTree ?? gitDirectory;
+        var common = (await RevParseAsync(remoteRunner, commandDirectory, ["--git-common-dir"], cancellationToken))[0];
+        var commonDirectory = PosixPath.Resolve(commandDirectory, common);
+
+        var config = await RepositoryConfig.ReadAsync(remoteRunner, commandDirectory, cancellationToken);
+        var isPartialClone = RepositoryConfig.IsPartialClone(config);
+        EnsureReadable(isPartialClone, capabilities);
+        var url = new SshLocation(destination, commandDirectory).ToString();
+        var assessment = await trust.AssessAsync(url, commonDirectory, config, forWrites: false, cancellationToken);
+        var repositoryRunner = RepositoryTrust.CreateRunner(assessment, remoteRunner);
+        var objects = new GitObjectReader(repositoryRunner, commandDirectory, cache, options);
+        return new RepositoryContext(
+            workingTree,
+            gitDirectory,
+            commonDirectory,
+            isPartialClone,
+            capabilities,
+            assessment,
+            repositoryRunner,
+            objects,
+            destination,
+            sshRunners.CreateFiles(destination));
     }
 
     /// <summary>
@@ -59,7 +115,7 @@ public sealed class RepositoryOpener(IGitRunner runner, GitEnvironment environme
         }
     }
 
-    private async Task<string[]> RevParseAsync(string directory, string[] queries, CancellationToken cancellationToken)
+    private static async Task<string[]> RevParseAsync(IGitRunner runner, string directory, string[] queries, CancellationToken cancellationToken)
     {
         GitResult result;
         try

@@ -1,4 +1,5 @@
 using Burl.Core.Repositories;
+using Burl.Core.Writing;
 using Burl.Host.Editor;
 using Burl.Host.Features.Settings;
 using Burl.Host.Hosting;
@@ -73,6 +74,7 @@ internal static class EditorEndpoints
         CancellationToken cancellationToken)
     {
         var repository = registry.Get(repoId);
+        NotOnThisComputerException.ThrowIfRemote(repository);
         if (repository.WorkingTree is null)
         {
             throw new ArgumentException("A bare repository has no working tree.");
@@ -109,6 +111,7 @@ internal static class EditorEndpoints
         FolderOpener opener)
     {
         var repository = registry.Get(repoId);
+        NotOnThisComputerException.ThrowIfRemote(repository);
         if (repository.WorkingTree is null)
         {
             throw new ArgumentException("A bare repository has no working tree.");

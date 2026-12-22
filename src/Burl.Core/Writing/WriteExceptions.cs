@@ -10,6 +10,36 @@ public sealed class WritesNotAllowedException(TrustAssessment assessment)
     public TrustAssessment Assessment => assessment;
 }
 
+/// <summary>Burl only reads repositories opened over SSH: it neither runs git writes nor changes files there.</summary>
+public sealed class RemoteRepositoryReadOnlyException()
+    : Exception("This repository was opened over SSH, which Burl only reads. Change it on the server, or open a local clone.")
+{
+    /// <exception cref="RemoteRepositoryReadOnlyException"><paramref name="repository"/> is remote.</exception>
+    public static void ThrowIfRemote(Repositories.RepositoryContext repository)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        if (repository.IsRemote)
+        {
+            throw new RemoteRepositoryReadOnlyException();
+        }
+    }
+}
+
+/// <summary>A local program (external editor, file manager) cannot open the files of a repository opened over SSH.</summary>
+public sealed class NotOnThisComputerException()
+    : Exception("The files of this repository are on the server, not on this computer.")
+{
+    /// <exception cref="NotOnThisComputerException"><paramref name="repository"/> is remote.</exception>
+    public static void ThrowIfRemote(Repositories.RepositoryContext repository)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        if (repository.IsRemote)
+        {
+            throw new NotOnThisComputerException();
+        }
+    }
+}
+
 /// <summary>Another git process holds a lock file of the repository (for example <c>index.lock</c>).</summary>
 public sealed class RepositoryLockedException(string message, GitCommandFailedException inner) : Exception(message, inner)
 {

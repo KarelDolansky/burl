@@ -10,6 +10,7 @@ using Burl.Core.Git;
 using Burl.Core.History;
 using Burl.Core.Refs;
 using Burl.Core.Repositories;
+using Burl.Core.Ssh;
 using Burl.Core.Trust;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -33,7 +34,14 @@ public sealed class TargetRunner : IAsyncDisposable
         _repository = repository;
         var runner = new LocalGitRunner(_gitOptions, NullLogger<LocalGitRunner>.Instance);
         _trustStore = new JsonRepositoryTrustStore(Options.Create(new TrustStoreOptions { FilePath = _trustFile }));
-        _opener = new RepositoryOpener(runner, new GitEnvironment(runner), new RepositoryTrust(runner, _trustStore), new GitObjectCache(_gitOptions), _gitOptions);
+        var ssh = Options.Create(new SshOptions());
+        _opener = new RepositoryOpener(
+            runner,
+            new GitEnvironment(runner),
+            new RepositoryTrust(runner, _trustStore),
+            new GitObjectCache(_gitOptions),
+            _gitOptions,
+            new SshGitRunners(ssh, _gitOptions, new SshConnections(ssh, NullLogger<SshConnections>.Instance), NullLoggerFactory.Instance));
         _reader = new FileContentReader(Options.Create(new ContentOptions()), _gitOptions);
     }
 

@@ -56,14 +56,27 @@ public sealed class RepositoryTrust(IGitRunner runner, IRepositoryTrustStore sto
     /// <param name="commonDirectory">Absolute directory shared by all worktrees, which holds the hooks.</param>
     /// <param name="config">The repository's config from <see cref="RepositoryConfig.ReadAsync"/>.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
+    public Task<TrustAssessment> AssessAsync(
+        string repositoryPath,
+        string commonDirectory,
+        IReadOnlyList<ConfigEntry> config,
+        CancellationToken cancellationToken) =>
+        AssessAsync(repositoryPath, commonDirectory, config, forWrites: true, cancellationToken);
+
+    /// <param name="repositoryPath">The repository's location: its top-level directory, or the ssh:// URL of a remote one.</param>
+    /// <param name="commonDirectory">Absolute directory shared by all worktrees, which holds the hooks.</param>
+    /// <param name="config">The repository's config from <see cref="RepositoryConfig.ReadAsync"/>.</param>
+    /// <param name="forWrites">Also list the programs of writes (hooks on this machine's disk); false for a remote repository, which Burl only reads.</param>
+    /// <param name="cancellationToken">Cancels the check.</param>
     public async Task<TrustAssessment> AssessAsync(
         string repositoryPath,
         string commonDirectory,
         IReadOnlyList<ConfigEntry> config,
+        bool forWrites,
         CancellationToken cancellationToken)
     {
         var settings = RepositoryCommandSettings.Detect(config);
-        var writeSettings = RepositoryCommandSettings.DetectForWrites(config, commonDirectory);
+        IReadOnlyList<CommandSetting> writeSettings = forWrites ? RepositoryCommandSettings.DetectForWrites(config, commonDirectory) : [];
         if (settings.Count == 0 && writeSettings.Count == 0)
         {
             return new TrustAssessment(settings, IsTrusted: false, Overrides: []);
@@ -75,6 +88,12 @@ public sealed class RepositoryTrust(IGitRunner runner, IRepositoryTrustStore sto
     }
 
     /// <summary>A runner for one repository that applies the assessment's overrides to every invocation.</summary>
-    public IGitRunner CreateRunner(TrustAssessment assessment) =>
-        assessment.Overrides.Count == 0 ? runner : new OverridingGitRunner(runner, assessment.Overrides);
+    public IGitRunner CreateRunner(TrustAssessment assessment) => CreateRunner(assessment, runner);
+
+    /// <summary>Applies the assessment's overrides to every invocation of <paramref name="baseRunner"/> (a server's runner).</summary>
+    public static IGitRunner CreateRunner(TrustAssessment assessment, IGitRunner baseRunner)
+    {
+        ArgumentNullException.ThrowIfNull(assessment);
+        return assessment.Overrides.Count == 0 ? baseRunner : new OverridingGitRunner(baseRunner, assessment.Overrides);
+    }
 }

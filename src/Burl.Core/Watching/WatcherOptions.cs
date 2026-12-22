@@ -17,4 +17,8 @@ public sealed class WatcherOptions
     /// <summary>Changed working-tree paths checked against the ignore rules per notification; more count as a status change.</summary>
     [Range(1, 1_000_000)]
     public int MaxCheckedPaths { get; set; } = 10_000;
+
+    /// <summary>Time between two polls of a repository on a server, which has no file-system events.</summary>
+    [Range(typeof(TimeSpan), "00:00:00.010", "00:05:00")]
+    public TimeSpan PollInterval { get; set; } = TimeSpan.FromSeconds(3);
 }

@@ -61,7 +61,7 @@ internal static class RepositoryEndpoints
             .WithName("GetChangedFiles")
             .WithDescription("Files that differ between two sides (renames detected, untracked files not included).");
 
-        repo.MapGet("/trust", (string repoId, RepositoryRegistry registry) => TrustInfo.From(registry.Get(repoId).Trust))
+        repo.MapGet("/trust", (string repoId, RepositoryRegistry registry) => TrustInfo.From(registry.Get(repoId)))
             .WithName("GetRepositoryTrust");
         repo.MapPut("/trust", TrustAsync).WithName("TrustRepository");
         repo.MapDelete("/trust", RevokeTrustAsync).WithName("RevokeRepositoryTrust");
@@ -84,7 +84,7 @@ internal static class RepositoryEndpoints
         CancellationToken cancellationToken)
     {
         var opened = await registry.OpenAsync(request.Path, cancellationToken);
-        await settings.AddRecentAsync(opened.Context.CommandDirectory, cancellationToken);
+        await settings.AddRecentAsync(opened.Context.Location, cancellationToken);
         return TypedResults.Ok(RepositoryInfo.From(opened.Id, opened.Context));
     }
 
@@ -195,14 +195,14 @@ internal static class RepositoryEndpoints
 
     private static async Task<TrustInfo> TrustAsync(string repoId, RepositoryRegistry registry, IRepositoryTrustStore store, CancellationToken cancellationToken)
     {
-        await store.TrustAsync(registry.Get(repoId).CommandDirectory, cancellationToken);
-        return TrustInfo.From((await registry.ReopenAsync(repoId, cancellationToken)).Trust);
+        await store.TrustAsync(registry.Get(repoId).Location, cancellationToken);
+        return TrustInfo.From(await registry.ReopenAsync(repoId, cancellationToken));
     }
 
     private static async Task<TrustInfo> RevokeTrustAsync(string repoId, RepositoryRegistry registry, IRepositoryTrustStore store, CancellationToken cancellationToken)
     {
-        await store.RevokeAsync(registry.Get(repoId).CommandDirectory, cancellationToken);
-        return TrustInfo.From((await registry.ReopenAsync(repoId, cancellationToken)).Trust);
+        await store.RevokeAsync(registry.Get(repoId).Location, cancellationToken);
+        return TrustInfo.From(await registry.ReopenAsync(repoId, cancellationToken));
     }
 }
 
@@ -229,17 +229,19 @@ public sealed record TextHunksRequest(string OldContent, string NewContent, Whit
 /// <param name="IsBare">The repository has no working tree.</param>
 /// <param name="IsPartialClone">Objects may be missing locally; they are shown as not downloaded.</param>
 /// <param name="Trust">Whether commands from the repository's config run.</param>
-public sealed record RepositoryInfo(string Id, string? WorkingTree, string GitDirectory, bool IsBare, bool IsPartialClone, TrustInfo Trust)
+/// <param name="Location">The path, or the ssh:// URL of a repository on a server; opening it again opens the same repository.</param>
+/// <param name="Remote">The server (<c>[user@]host[:port]</c>) of a repository opened over SSH, which Burl only reads; null for a local one.</param>
+public sealed record RepositoryInfo(string Id, string? WorkingTree, string GitDirectory, bool IsBare, bool IsPartialClone, TrustInfo Trust, string Location, string? Remote)
 {
     internal static RepositoryInfo From(string id, RepositoryContext context) =>
-        new(id, context.WorkingTree, context.GitDirectory, context.IsBare, context.IsPartialClone, TrustInfo.From(context.Trust));
+        new(id, context.WorkingTree, context.GitDirectory, context.IsBare, context.IsPartialClone, TrustInfo.From(context), context.Location, context.Remote?.ToString());
 }
 
 /// <summary>Commands the repository's own config defines, and whether the user trusted it.</summary>
 /// <param name="IsTrusted">The user trusted the repository; its commands run.</param>
 /// <param name="IsRestricted">Commands are defined and neutralised (restricted mode).</param>
 /// <param name="CommandSettings">The command-bearing settings from the repository's config.</param>
-/// <param name="AllowsWrites">Burl may change the repository (stage, commit, …): it is trusted or defines no programs.</param>
+/// <param name="AllowsWrites">Burl may change the repository (stage, commit, …): it is local, and trusted or defines no programs.</param>
 /// <param name="WriteCommandSettings">Programs only write operations run: hooks and merge drivers.</param>
 public sealed record TrustInfo(
     bool IsTrusted,
@@ -248,6 +250,6 @@ public sealed record TrustInfo(
     bool AllowsWrites,
     IReadOnlyList<CommandSetting> WriteCommandSettings)
 {
-    internal static TrustInfo From(TrustAssessment assessment) =>
-        new(assessment.IsTrusted, assessment.IsRestricted, assessment.CommandSettings, assessment.AllowsWrites, assessment.WriteCommandSettings);
+    internal static TrustInfo From(RepositoryContext context) =>
+        new(context.Trust.IsTrusted, context.Trust.IsRestricted, context.Trust.CommandSettings, !context.IsRemote && context.Trust.AllowsWrites, context.Trust.WriteCommandSettings);
 }

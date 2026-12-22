@@ -24,7 +24,7 @@ internal static class OperationEndpoints
     {
         var repo = app.MapGroup("/api/repos/{repoId}").WithTags("Operations");
 
-        repo.MapGet("/operation", (string repoId, RepositoryRegistry registry) => OperationDetails.Read(registry.Get(repoId).GitDirectory))
+        repo.MapGet("/operation", (string repoId, RepositoryRegistry registry, CancellationToken cancellationToken) => OperationDetails.ReadAsync(registry.Get(repoId), cancellationToken))
             .WithName("GetOperation")
             .WithDescription("The merge or rebase in progress: the merged commit and prepared message, or the rebased branch, its target and the step.");
 

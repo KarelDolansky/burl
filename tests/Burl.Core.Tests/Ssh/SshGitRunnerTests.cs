@@ -40,8 +40,6 @@ public sealed class SshGitRunnerTests : IDisposable
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private static string FakeSsh => Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Burl.FakeSsh.exe" : "Burl.FakeSsh");
-
     private string LogPath => Path.Combine(_scratch.FullName, "ssh.log");
 
     private string SocketDirectory => Path.Combine(_scratch.FullName, "sockets");
@@ -133,6 +131,18 @@ public sealed class SshGitRunnerTests : IDisposable
     }
 
     [Fact]
+    public async Task RunAsync_ReportsAMissingDirectory()
+    {
+        await using var connections = Connections();
+        var runner = Runner(new SshDestination(null, "server.test", null), connections);
+
+        var exception = await Should.ThrowAsync<Burl.Core.Repositories.NotARepositoryException>(() =>
+            runner.RunAsync(new GitRequest(Path.Combine(_scratch.FullName, "missing"), "status"), Token));
+
+        exception.Message.ShouldContain("does not exist on server.test");
+    }
+
+    [Fact]
     public async Task RunAsync_RefusesCommandsThatAreNotReadOnly()
     {
         await using var connections = Connections();
@@ -171,15 +181,15 @@ public sealed class SshGitRunnerTests : IDisposable
 
         command.ShouldStartWith("unset GIT_DIR GIT_WORK_TREE ");
         command.ShouldContain("GIT_EDITOR GIT_SEQUENCE_EDITOR; export GIT_OPTIONAL_LOCKS='0' GIT_TERMINAL_PROMPT='0' GIT_PAGER='cat' LC_ALL='C' GIT_NO_LAZY_FETCH='1'; ");
-        command.ShouldContain("cd -- '/srv/repo' && exec git '--no-optional-locks'");
-        command.ShouldEndWith("'status' '--ignore-submodules=dirty' '--porcelain=v2'");
+        command.ShouldContain("if cd -- '/srv/repo' 2>/dev/null; then exec git '--no-optional-locks'");
+        command.ShouldContain("'status' '--ignore-submodules=dirty' '--porcelain=v2'; else echo ");
         command.ShouldNotContain("core.longpaths");
     }
 
     private SshConnections Connections(bool share = false) =>
         new(Options.Create(Ssh(share)), NullLogger<SshConnections>.Instance);
 
-    private SshOptions Ssh(bool share) => new() { Program = FakeSsh, ShareConnections = share, SocketDirectory = SocketDirectory };
+    private SshOptions Ssh(bool share) => FakeSsh.Options(share, SocketDirectory);
 
     private SshGitRunner Runner(SshDestination destination, SshConnections connections) =>
         new(destination, Ssh(share: false), connections, new GitOptions(), NullLogger.Instance);

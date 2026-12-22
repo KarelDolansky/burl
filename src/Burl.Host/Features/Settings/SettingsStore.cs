@@ -101,5 +101,7 @@ internal sealed class SettingsStore(AppPaths paths) : IDisposable
     }
 
     private static string Normalise(string repositoryPath) =>
-        Path.TrimEndingDirectorySeparator(Path.GetFullPath(repositoryPath));
+        Core.Ssh.SshLocation.TryParse(repositoryPath, out var remote)
+            ? remote.ToString()
+            : Path.TrimEndingDirectorySeparator(Path.GetFullPath(repositoryPath));
 }

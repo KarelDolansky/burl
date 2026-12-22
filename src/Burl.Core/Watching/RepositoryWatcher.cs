@@ -10,7 +10,7 @@ namespace Burl.Core.Watching;
 /// working-tree paths count only when git does not ignore them (<c>git check-ignore</c>, run through the
 /// repository's current runner, so its trust decision applies).
 /// </summary>
-public sealed partial class RepositoryWatcher : IAsyncDisposable
+public sealed partial class RepositoryWatcher : IRepositoryWatcher
 {
     private const int WindowsBufferBytes = 64 * 1024;
 

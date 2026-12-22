@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using Burl.Core.Repositories;
 
 namespace Burl.Core.Operations;
@@ -22,65 +24,63 @@ public sealed record OperationDetails(
     string? StoppedAt)
 {
     /// <summary>Reads the state files; reading starts no git process.</summary>
-    /// <param name="gitDirectory">The worktree's git directory.</param>
-    public static OperationDetails Read(string gitDirectory)
+    public static async Task<OperationDetails> ReadAsync(RepositoryContext repository, CancellationToken cancellationToken)
     {
-        ArgumentException.ThrowIfNullOrEmpty(gitDirectory);
-        var operation = StatusService.DetectOperation(gitDirectory);
+        ArgumentNullException.ThrowIfNull(repository);
+        var files = repository.Files;
+        var gitDirectory = repository.GitDirectory;
+        var operation = await StatusService.DetectOperationAsync(repository, cancellationToken);
+        async Task<string?> FirstLine(params string[] path)
+        {
+            var file = await files.ReadAsync(files.Combine(gitDirectory, path), MaxStateFileBytes, cancellationToken);
+            var line = file.Content is null ? null : FirstLineOf(Encoding.UTF8.GetString(file.Content));
+            return string.IsNullOrEmpty(line) ? null : line;
+        }
+
+        async Task<int?> Number(params string[] path) =>
+            int.TryParse(await FirstLine(path), NumberStyles.None, CultureInfo.InvariantCulture, out var value) ? value : null;
+
         switch (operation)
         {
             case OperationInProgress.Merge:
+                var message = await files.ReadAsync(files.Combine(gitDirectory, "MERGE_MSG"), MaxStateFileBytes, cancellationToken);
                 return new OperationDetails(
                     operation,
-                    FirstLine(Path.Combine(gitDirectory, "MERGE_HEAD")),
-                    MergeMessage(Path.Combine(gitDirectory, "MERGE_MSG")),
+                    await FirstLine("MERGE_HEAD"),
+                    message.Content is null ? null : MergeMessage(Encoding.UTF8.GetString(message.Content)),
                     null,
                     null,
                     null,
                     null,
                     null);
             case OperationInProgress.Rebase:
-                var merge = Path.Combine(gitDirectory, "rebase-merge");
-                var state = Directory.Exists(merge) ? merge : Path.Combine(gitDirectory, "rebase-apply");
-                var isMerge = state == merge;
-                var head = FirstLine(Path.Combine(state, "head-name"));
+                var isMerge = (await files.ExistingAsync([files.Combine(gitDirectory, "rebase-merge")], cancellationToken)).Count == 1;
+                var state = isMerge ? "rebase-merge" : "rebase-apply";
+                var head = await FirstLine(state, "head-name");
                 return new OperationDetails(
                     operation,
                     null,
                     null,
                     head is not null && head.StartsWith("refs/heads/", StringComparison.Ordinal) ? head["refs/heads/".Length..] : null,
-                    FirstLine(Path.Combine(state, "onto")),
-                    Number(Path.Combine(state, isMerge ? "msgnum" : "next")),
-                    Number(Path.Combine(state, isMerge ? "end" : "last")),
-                    FirstLine(Path.Combine(gitDirectory, "REBASE_HEAD")));
+                    await FirstLine(state, "onto"),
+                    await Number(state, isMerge ? "msgnum" : "next"),
+                    await Number(state, isMerge ? "end" : "last"),
+                    await FirstLine("REBASE_HEAD"));
             default:
                 return new OperationDetails(operation, null, null, null, null, null, null, null);
         }
     }
 
-    private static string? FirstLine(string path)
-    {
-        if (!File.Exists(path))
-        {
-            return null;
-        }
+    private const long MaxStateFileBytes = 1024 * 1024;
 
-        using var reader = new StreamReader(path);
-        var line = reader.ReadLine()?.Trim();
-        return string.IsNullOrEmpty(line) ? null : line;
+    private static string FirstLineOf(string text)
+    {
+        var end = text.IndexOf('\n', StringComparison.Ordinal);
+        return (end < 0 ? text : text[..end]).Trim();
     }
-
-    private static int? Number(string path) =>
-        int.TryParse(FirstLine(path), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var value) ? value : null;
-
-    private static string? MergeMessage(string path)
+    private static string? MergeMessage(string text)
     {
-        if (!File.Exists(path))
-        {
-            return null;
-        }
-
-        var lines = File.ReadAllLines(path).Where(line => !line.StartsWith('#'));
+        var lines = text.Split('\n').Select(line => line.TrimEnd('\r')).Where(line => !line.StartsWith('#'));
         var message = string.Join('\n', lines).Trim();
         return message.Length == 0 ? null : message;
     }

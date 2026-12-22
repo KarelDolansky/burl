@@ -5349,7 +5349,9 @@
           "gitDirectory",
           "isBare",
           "isPartialClone",
-          "trust"
+          "trust",
+          "location",
+          "remote"
         ],
         "type": "object",
         "properties": {
@@ -5379,6 +5381,17 @@
           "trust": {
             "description": "Whether commands from the repository's config run.",
             "$ref": "#/components/schemas/TrustInfo"
+          },
+          "location": {
+            "type": "string",
+            "description": "The path, or the ssh:// URL of a repository on a server; opening it again opens the same repository."
+          },
+          "remote": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The server (`[user@]host[:port]`) of a repository opened over SSH, which Burl only reads; null for a local one."
           }
         },
         "description": "An open repository."
@@ -6288,7 +6301,7 @@
           },
           "allowsWrites": {
             "type": "boolean",
-            "description": "Burl may change the repository (stage, commit, …): it is trusted or defines no programs."
+            "description": "Burl may change the repository (stage, commit, …): it is local, and trusted or defines no programs."
           },
           "writeCommandSettings": {
             "type": "array",

@@ -61,7 +61,7 @@ public sealed class RepositoryRegistry(RepositoryOpener opener) : IAsyncDisposab
     public async Task<RepositoryContext> ReopenAsync(string id, CancellationToken cancellationToken)
     {
         var previous = Get(id);
-        var context = await opener.OpenAsync(previous.CommandDirectory, cancellationToken);
+        var context = await opener.OpenAsync(previous.Location, cancellationToken);
         lock (_lock)
         {
             _byId[id] = new OpenRepository(id, context);
@@ -103,7 +103,8 @@ public sealed class RepositoryRegistry(RepositoryOpener opener) : IAsyncDisposab
     }
 
     private static bool SameLocation(RepositoryContext a, RepositoryContext b) =>
-        string.Equals(a.GitDirectory, b.GitDirectory, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        Equals(a.Remote, b.Remote)
+        && string.Equals(a.GitDirectory, b.GitDirectory, OperatingSystem.IsWindows() && !a.IsRemote ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
     private static string NewId() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
 }

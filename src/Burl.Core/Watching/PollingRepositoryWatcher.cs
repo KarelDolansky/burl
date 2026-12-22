@@ -1,0 +1,137 @@
+using System.Security.Cryptography;
+using Burl.Core.Git;
+using Burl.Core.Repositories;
+using Microsoft.Extensions.Logging;
+
+namespace Burl.Core.Watching;
+
+/// <summary>
+/// Watches a repository that has no local file system (a repository on a server) by asking git at a fixed interval:
+/// <c>git status</c> for the working tree, index and HEAD, <c>git for-each-ref</c> for the refs. A change between two
+/// polls is published; a failed poll is logged, and the next successful one reports everything as changed.
+/// </summary>
+public sealed partial class PollingRepositoryWatcher : IRepositoryWatcher
+{
+    private readonly Func<RepositoryContext> _repository;
+    private readonly Action<RepositoryEvent> _publish;
+    private readonly TimeSpan _interval;
+    private readonly TimeProvider _timeProvider;
+    private readonly ILogger<PollingRepositoryWatcher> _logger;
+    private readonly CancellationTokenSource _stopping = new();
+    private Task _loop = Task.CompletedTask;
+    private Snapshot? _last;
+    private bool _failed;
+
+    /// <param name="repository">The repository's current context; it changes when the repository is reopened.</param>
+    /// <param name="publish">Receives the notifications, on a thread-pool thread.</param>
+    /// <param name="options">The poll interval.</param>
+    /// <param name="timeProvider">Clock of the polls.</param>
+    /// <param name="logger">Logs failed polls.</param>
+    public PollingRepositoryWatcher(
+        Func<RepositoryContext> repository,
+        Action<RepositoryEvent> publish,
+        WatcherOptions options,
+        TimeProvider timeProvider,
+        ILogger<PollingRepositoryWatcher> logger)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        ArgumentNullException.ThrowIfNull(publish);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        ArgumentNullException.ThrowIfNull(logger);
+        _repository = repository;
+        _publish = publish;
+        _interval = options.PollInterval;
+        _timeProvider = timeProvider;
+        _logger = logger;
+    }
+
+    public void Start() => _loop = Task.Run(() => RunAsync(_stopping.Token));
+
+    public async ValueTask DisposeAsync()
+    {
+        await _stopping.CancelAsync();
+        try
+        {
+            await _loop;
+        }
+        catch (OperationCanceledException)
+        {
+        }
+
+        _stopping.Dispose();
+    }
+
+    private async Task RunAsync(CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(_interval, _timeProvider);
+        await PollAsync(cancellationToken);
+        while (await timer.WaitForNextTickAsync(cancellationToken))
+        {
+            await PollAsync(cancellationToken);
+        }
+    }
+
+    private async Task PollAsync(CancellationToken cancellationToken)
+    {
+        var repository = _repository();
+        Snapshot current;
+        try
+        {
+            current = await Snapshot.TakeAsync(repository, cancellationToken);
+        }
+        catch (Exception ex) when (ex is GitException or IOException)
+        {
+            LogPollFailed(_logger, ex, repository.Location);
+            _failed = true;
+            return;
+        }
+
+        var changes = _failed ? RepositoryChanges.All : _last is { } last ? current.ChangesSince(last) : RepositoryChanges.None;
+        _last = current;
+        _failed = false;
+        if (changes != RepositoryChanges.None)
+        {
+            _publish(new RepositoryEvent(changes));
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Polling the repository {Repository} failed")]
+    private static partial void LogPollFailed(ILogger logger, Exception exception, string repository);
+
+    private sealed record Snapshot(string Head, string Status, string Refs)
+    {
+        private static readonly byte[] HeadOid = "# branch.oid "u8.ToArray();
+        private static readonly byte[] HeadName = "# branch.head "u8.ToArray();
+
+        public static async Task<Snapshot> TakeAsync(RepositoryContext repository, CancellationToken cancellationToken)
+        {
+            var status = await repository.Runner.RunAsync(
+                repository.Request("status", "--porcelain=v2", "-z", "--branch", "--untracked-files=normal"),
+                cancellationToken);
+            var refs = await repository.Runner.RunAsync(
+                repository.Request("for-each-ref", "--format=%(refname)%00%(objectname)%00%(upstream)"),
+                cancellationToken);
+            using var head = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            using var rest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var output = status.StandardOutput.Span;
+            while (!output.IsEmpty)
+            {
+                var end = output.IndexOf((byte)0);
+                var record = end < 0 ? output : output[..(end + 1)];
+                (record.StartsWith(HeadOid) || record.StartsWith(HeadName) ? head : rest).AppendData(record);
+                output = output[record.Length..];
+            }
+
+            return new Snapshot(
+                Convert.ToHexString(head.GetHashAndReset()),
+                Convert.ToHexString(rest.GetHashAndReset()),
+                Convert.ToHexString(SHA256.HashData(refs.StandardOutput.Span)));
+        }
+
+        public RepositoryChanges ChangesSince(Snapshot previous) =>
+            (Head == previous.Head ? RepositoryChanges.None : RepositoryChanges.Head | RepositoryChanges.Status)
+            | (Status == previous.Status ? RepositoryChanges.None : RepositoryChanges.Status)
+            | (Refs == previous.Refs ? RepositoryChanges.None : RepositoryChanges.Refs);
+    }
+}

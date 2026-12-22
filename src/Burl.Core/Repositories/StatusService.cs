@@ -1,4 +1,5 @@
 using System.Text;
+using Burl.Core.Files;
 using Burl.Core.Models;
 using Burl.Core.Parsing;
 
@@ -38,7 +39,7 @@ public static class StatusService
             Unstaged: entries.Count(e => e.Kind is (StatusEntryKind.Changed or StatusEntryKind.RenamedOrCopied) && e.Worktree != FileChange.Unmodified),
             Untracked: entries.Count(e => e.Kind == StatusEntryKind.Untracked),
             Conflicted: entries.Count(e => e.Kind == StatusEntryKind.Unmerged));
-        return new RepositorySummary(status.Branch, DetectOperation(repository.GitDirectory), counts);
+        return new RepositorySummary(status.Branch, await DetectOperationAsync(repository, cancellationToken), counts);
     }
 
     /// <summary>HEAD of a repository without a working tree; an unborn HEAD reports neither commit nor branch.</summary>
@@ -65,34 +66,45 @@ public static class StatusService
     }
 
     /// <summary>The marker files git leaves in the git directory while an operation waits for the user.</summary>
-    public static OperationInProgress? DetectOperation(string gitDirectory)
+    public static Task<OperationInProgress?> DetectOperationAsync(RepositoryContext repository, CancellationToken cancellationToken)
     {
-        if (Directory.Exists(Path.Combine(gitDirectory, "rebase-merge")))
+        ArgumentNullException.ThrowIfNull(repository);
+        return DetectOperationAsync(repository.Files, repository.GitDirectory, cancellationToken);
+    }
+
+    /// <inheritdoc cref="DetectOperationAsync(RepositoryContext, CancellationToken)"/>
+    public static async Task<OperationInProgress?> DetectOperationAsync(IRepositoryFiles files, string gitDirectory, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+        string Marker(params string[] path) => files.Combine(gitDirectory, path);
+        var existing = await files.ExistingAsync(
+            [Marker("rebase-merge"), Marker("rebase-apply"), Marker("rebase-apply", "applying"), Marker("MERGE_HEAD"), Marker("CHERRY_PICK_HEAD"), Marker("REVERT_HEAD"), Marker("BISECT_LOG")],
+            cancellationToken);
+        if (existing.Contains(Marker("rebase-merge")))
         {
             return OperationInProgress.Rebase;
         }
 
-        var rebaseApply = Path.Combine(gitDirectory, "rebase-apply");
-        if (Directory.Exists(rebaseApply))
+        if (existing.Contains(Marker("rebase-apply")))
         {
-            return File.Exists(Path.Combine(rebaseApply, "applying")) ? OperationInProgress.ApplyMailbox : OperationInProgress.Rebase;
+            return existing.Contains(Marker("rebase-apply", "applying")) ? OperationInProgress.ApplyMailbox : OperationInProgress.Rebase;
         }
 
-        if (File.Exists(Path.Combine(gitDirectory, "MERGE_HEAD")))
+        if (existing.Contains(Marker("MERGE_HEAD")))
         {
             return OperationInProgress.Merge;
         }
 
-        if (File.Exists(Path.Combine(gitDirectory, "CHERRY_PICK_HEAD")))
+        if (existing.Contains(Marker("CHERRY_PICK_HEAD")))
         {
             return OperationInProgress.CherryPick;
         }
 
-        if (File.Exists(Path.Combine(gitDirectory, "REVERT_HEAD")))
+        if (existing.Contains(Marker("REVERT_HEAD")))
         {
             return OperationInProgress.Revert;
         }
 
-        return File.Exists(Path.Combine(gitDirectory, "BISECT_LOG")) ? OperationInProgress.Bisect : null;
+        return existing.Contains(Marker("BISECT_LOG")) ? OperationInProgress.Bisect : null;
     }
 }

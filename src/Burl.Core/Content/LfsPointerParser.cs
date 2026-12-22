@@ -48,6 +48,10 @@ public static class LfsPointerParser
     }
 
     /// <summary>Where git-lfs keeps the object: <c>lfs/objects/&lt;oid[0:2]&gt;/&lt;oid[2:4]&gt;/&lt;oid&gt;</c> in the common git directory.</summary>
-    public static string LocalObjectPath(string commonGitDirectory, LfsPointer lfs) =>
-        Path.Combine(commonGitDirectory, "lfs", "objects", lfs.Oid[..2], lfs.Oid[2..4], lfs.Oid);
+    public static string LocalObjectPath(Files.IRepositoryFiles files, string commonGitDirectory, LfsPointer lfs)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+        ArgumentNullException.ThrowIfNull(lfs);
+        return files.Combine(commonGitDirectory, "lfs", "objects", lfs.Oid[..2], lfs.Oid[2..4], lfs.Oid);
+    }
 }

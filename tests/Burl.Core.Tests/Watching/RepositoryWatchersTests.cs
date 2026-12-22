@@ -27,7 +27,7 @@ public sealed class RepositoryWatchersTests : IAsyncLifetime
             _registry,
             Options.Create(new WatcherOptions { Debounce = TimeSpan.FromMilliseconds(50), MaxDelay = TimeSpan.FromMilliseconds(250) }),
             TimeProvider.System,
-            NullLogger<RepositoryWatcher>.Instance);
+            NullLoggerFactory.Instance);
         _repoId = (await _registry.OpenAsync(_repository.Path, Token)).Id;
     }
 

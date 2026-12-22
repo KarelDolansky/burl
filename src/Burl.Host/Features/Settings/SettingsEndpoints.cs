@@ -91,6 +91,15 @@ public sealed record SettingsResponse(
 /// <param name="Exists">The directory still exists.</param>
 public sealed record RecentRepository(string Path, string Name, bool Exists)
 {
-    internal static RecentRepository From(string path) =>
-        new(path, System.IO.Path.GetFileName(path) is { Length: > 0 } name ? name : path, Directory.Exists(path));
+    /// <summary>A remote repository counts as existing: checking would connect to its server.</summary>
+    internal static RecentRepository From(string path)
+    {
+        if (Core.Ssh.SshLocation.TryParse(path, out var remote))
+        {
+            var folder = remote.Path.TrimEnd('/');
+            return new(path, $"{folder[(folder.LastIndexOf('/') + 1)..]} on {remote.Destination.Host}", true);
+        }
+
+        return new(path, System.IO.Path.GetFileName(path) is { Length: > 0 } name ? name : path, Directory.Exists(path));
+    }
 }
