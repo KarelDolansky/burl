@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 using Burl.Core.Refs;
 
@@ -18,7 +17,7 @@ public static class RefParser
     /// </summary>
     public const string Format =
         "%(refname)%00%(objectname)%00%(objecttype)%00%(*objectname)%00%(*objecttype)%00%(HEAD)%00%(symref)%00%(upstream:short)" +
-        "%00%(contents:subject)%00%(authorname)%00%(committerdate:unix)%00%(*contents:subject)%00%(*authorname)%00%(*committerdate:unix)";
+        "%00%(contents:subject)%00%(authorname)%00%(committerdate:raw)%00%(*contents:subject)%00%(*authorname)%00%(*committerdate:raw)";
 
     private const int FieldCount = 14;
 
@@ -67,15 +66,10 @@ public static class RefParser
             refs.Add(new GitRef(kind, fullName[prefix.Length..], fullName, commit, head == "*")
             {
                 Upstream = upstream.Length == 0 ? null : upstream,
-                Tip = new RefTip(tip[0], tip[1], ParseUnixTime(tip[2], fullName)),
+                Tip = new RefTip(tip[0], tip[1], CommitDate.Parse(tip[2])),
             });
         }
 
         return refs;
     }
-
-    private static DateTimeOffset ParseUnixTime(string value, string fullName) =>
-        long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)
-            ? DateTimeOffset.FromUnixTimeSeconds(seconds)
-            : throw new GitOutputException($"git for-each-ref printed '{value}' as the committer date of '{fullName}'.");
 }

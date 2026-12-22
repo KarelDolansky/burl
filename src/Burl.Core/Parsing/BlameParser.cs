@@ -136,22 +136,8 @@ public sealed class BlameParser
             ? value
             : throw new GitOutputException($"git blame gave no '{key}' for {id}.");
 
-    private DateTimeOffset Date(string id, string role)
-    {
-        var time = Header(id, role + "-time");
-        var zone = Header(id, role + "-tz");
-        if (!long.TryParse(time, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var seconds)
-            || zone.Length != 5
-            || zone[0] is not ('+' or '-')
-            || !int.TryParse(zone.AsSpan(1, 2), NumberStyles.None, CultureInfo.InvariantCulture, out var hours)
-            || !int.TryParse(zone.AsSpan(3, 2), NumberStyles.None, CultureInfo.InvariantCulture, out var minutes))
-        {
-            throw new GitOutputException($"git blame gave an invalid {role} date '{time} {zone}' for {id}.");
-        }
-
-        var offset = new TimeSpan(hours, minutes, 0);
-        return DateTimeOffset.FromUnixTimeSeconds(seconds).ToOffset(zone[0] == '-' ? -offset : offset);
-    }
+    private DateTimeOffset Date(string id, string role) =>
+        CommitDate.Parse(Header(id, role + "-time"), Header(id, role + "-tz"));
 
     private static string Mail(string value) =>
         value.Length >= 2 && value[0] == '<' && value[^1] == '>' ? value[1..^1] : value;

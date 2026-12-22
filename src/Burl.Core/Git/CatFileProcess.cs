@@ -93,13 +93,25 @@ internal sealed class CatFileProcess : IAsyncDisposable
             // The process already failed; the request that saw the failure reported it.
         }
 
+        await EndAsync();
+    }
+
+    /// <summary>Kills git without waiting for the rest of its output, which nobody reads; ends when it has exited.</summary>
+    public async Task KillAsync()
+    {
+        await _stop.CancelAsync();
+        await EndAsync();
+    }
+
+    private async Task EndAsync()
+    {
         try
         {
             await _run;
         }
         catch (Exception ex) when (ex is GitException or OperationCanceledException or IOException)
         {
-            // As above: disposal only waits for the process to end.
+            // The request that saw the failure reported it; this only waits for the process to end.
         }
 
         _stop.Dispose();

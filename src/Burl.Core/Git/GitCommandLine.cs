@@ -20,7 +20,42 @@ internal static class GitCommandLine
         "-c", "core.pager=cat",
         "-c", "log.showSignature=false",
         "-c", "diff.autoRefreshIndex=false",
+        "-c", "i18n.commitEncoding=UTF-8",
+        "-c", "i18n.logOutputEncoding=UTF-8",
     ];
+
+    /// <summary>Cancels the user's <c>diff.orderFile</c>: a missing one is a fatal error, and git reads it for <c>status</c> too.</summary>
+    private static readonly IReadOnlyList<string> NoOrderFile = ["-c", "diff.orderFile=/dev/null"];
+
+    /// <summary>
+    /// Settings of the user that change the form of what a read prints, set to the form the parsers expect. Settings
+    /// that only choose among correct results (<c>diff.algorithm</c>, <c>status.renames</c>) stay the user's.
+    /// </summary>
+    private static readonly IReadOnlyList<string> DiffOutputArguments =
+    [
+        "-c", "color.diff=false",
+        "-c", "diff.context=3",
+        "-c", "diff.dstPrefix=b/",
+        "-c", "diff.interHunkContext=0",
+        "-c", "diff.mnemonicPrefix=false",
+        "-c", "diff.noprefix=false",
+        .. NoOrderFile,
+        "-c", "diff.relative=false",
+        "-c", "diff.srcPrefix=a/",
+        "-c", "diff.submodule=short",
+        "-c", "diff.suppressBlankEmpty=false",
+    ];
+
+    /// <summary><inheritdoc cref="DiffOutputArguments" path="/summary"/> For <c>log</c> and the commands that take its options.</summary>
+    private static readonly IReadOnlyList<string> LogOutputArguments =
+    [
+        "-c", "log.date=raw",
+        "-c", "log.diffMerges=separate",
+        "-c", "log.follow=false",
+        "-c", "log.showRoot=true",
+    ];
+
+    private static readonly FrozenSet<string> LogSubcommands = FrozenSet.Create(StringComparer.Ordinal, "log", "show", "stash");
 
     /// <summary>
     /// <c>--literal-pathspecs</c> for every subcommand that takes pathspecs: paths come from the UI and name files, so
@@ -46,6 +81,9 @@ internal static class GitCommandLine
         "GIT_EXTERNAL_DIFF",
     ];
 
+    /// <summary>Overrides the context lines of a diff, also those given with <c>-U</c>.</summary>
+    private const string DiffOptionsVariable = "GIT_DIFF_OPTS";
+
     /// <summary>Pathspec modes that would change or conflict with <c>--literal-pathspecs</c>.</summary>
     private static readonly string[] PathspecVariables =
     [
@@ -62,7 +100,7 @@ internal static class GitCommandLine
     ];
 
     /// <summary>Variables removed from the inherited environment.</summary>
-    public static IEnumerable<string> RemovedVariables => RepositoryLocationVariables.Concat(PathspecVariables).Concat(EditorVariables);
+    public static IEnumerable<string> RemovedVariables => RepositoryLocationVariables.Concat(PathspecVariables).Concat(EditorVariables).Append(DiffOptionsVariable);
 
     /// <summary>Variables every git process runs with.</summary>
     public static IReadOnlyList<KeyValuePair<string, string>> Variables { get; } =
@@ -84,6 +122,27 @@ internal static class GitCommandLine
             // Paths over 260 characters are read instead of failing.
             arguments.Add("-c");
             arguments.Add("core.longpaths=true");
+        }
+
+        if (!request.Writes && ReadOnlyCommandPolicy.NeedsNoExternalDiff(request.Subcommand))
+        {
+            arguments.AddRange(DiffOutputArguments);
+        }
+
+        if (!request.Writes && LogSubcommands.Contains(request.Subcommand))
+        {
+            arguments.AddRange(LogOutputArguments);
+        }
+
+        if (request.Subcommand == "status")
+        {
+            arguments.AddRange(NoOrderFile);
+        }
+
+        if (request.Subcommand == "apply")
+        {
+            arguments.Add("-c");
+            arguments.Add("apply.ignoreWhitespace=no");
         }
 
         if (!WithoutLiteralPathspecs.Contains(request.Subcommand))

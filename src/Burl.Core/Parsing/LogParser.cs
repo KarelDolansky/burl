@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
 using Burl.Core.History;
@@ -12,8 +11,8 @@ namespace Burl.Core.Parsing;
 /// </summary>
 public static class LogParser
 {
-    /// <summary>Commit id, parent ids, author name, e-mail and strict ISO date, subject.</summary>
-    public const string Format = "tformat:%H%x00%P%x00%an%x00%ae%x00%aI%x00%s";
+    /// <summary>Commit id, parent ids, author name, e-mail and raw date (<c>log.date</c> is <c>raw</c>), subject.</summary>
+    public const string Format = "tformat:%H%x00%P%x00%an%x00%ae%x00%ad%x00%s";
 
     /// <summary><see cref="Format"/> followed by the whole message.</summary>
     public const string MessageFormat = Format + "%x00%B";
@@ -23,7 +22,7 @@ public static class LogParser
 
     private const int MessageFieldCount = FieldCount + 1;
 
-    /// <exception cref="GitOutputException">The output is not NUL-terminated, has a partial commit or a bad date.</exception>
+    /// <exception cref="GitOutputException">The output is not NUL-terminated or has a partial commit.</exception>
     public static IReadOnlyList<CommitSummary> Parse(ReadOnlySpan<byte> output)
     {
         if (output.IsEmpty)
@@ -81,7 +80,7 @@ public static class LogParser
     }
 
     /// <summary>Reads the output of <see cref="MessageFormat"/> commit by commit while git produces it.</summary>
-    /// <exception cref="GitOutputException">The output ends inside a commit or has a bad date.</exception>
+    /// <exception cref="GitOutputException">The output ends inside a commit.</exception>
     public static async IAsyncEnumerable<CommitWithMessage> ReadWithMessagesAsync(
         Stream output,
         [EnumeratorCancellation] CancellationToken cancellationToken)
@@ -123,22 +122,14 @@ public static class LogParser
     }
 
     /// <summary>The commit that the <see cref="FieldCount"/> fields of <see cref="Format"/> describe.</summary>
-    /// <exception cref="GitOutputException">The date is not a strict ISO 8601 date.</exception>
-    internal static CommitSummary ToSummary(ReadOnlySpan<string> fields)
-    {
-        if (!DateTimeOffset.TryParseExact(fields[4], "yyyy-MM-dd'T'HH:mm:ssK", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
-        {
-            throw new GitOutputException($"git log printed the date '{fields[4]}', which is not a strict ISO 8601 date.");
-        }
-
-        return new CommitSummary(
+    internal static CommitSummary ToSummary(ReadOnlySpan<string> fields) =>
+        new(
             fields[0],
             fields[1].Split(' ', StringSplitOptions.RemoveEmptyEntries),
             fields[2],
             fields[3],
-            date,
+            CommitDate.Parse(fields[4]),
             fields[5]);
-    }
 }
 
 /// <summary>A commit of a history list with its whole message.</summary>

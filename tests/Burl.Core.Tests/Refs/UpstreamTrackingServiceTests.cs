@@ -1,6 +1,7 @@
 using Burl.Core.Git;
 using Burl.Core.Refs;
 using Burl.Core.Repositories;
+using Burl.Core.Tests.Infrastructure;
 using Burl.Testing;
 
 namespace Burl.Core.Tests.Refs;
@@ -82,6 +83,33 @@ public sealed class UpstreamTrackingServiceTests : IDisposable
         var tracking = await UpstreamTrackingService.GetAsync(context, ["refs/heads/work", "refs/heads/group"], Token);
 
         tracking.ShouldBe([new UpstreamTracking("refs/heads/work", "main", Gone: false, Ahead: 0, Behind: 1)]);
+    }
+
+    [Theory]
+    [MemberData(nameof(AheadBehindFormat))]
+    public async Task CountsManyUpstreamsWithFewProcessesAtATime(bool aheadBehindFormat)
+    {
+        const int Count = 12;
+        _repository.WriteFile("a.txt", "one\n");
+        _repository.Commit("One");
+        var commits = Enumerable.Range(0, Count).Select(i => _repository.Commit($"Base {i}")).ToList();
+        for (var i = 0; i < Count; i++)
+        {
+            _repository.Git("branch", $"base{i}", commits[i]);
+            _repository.Git("branch", "--quiet", "--track", $"work{i}", $"base{i}");
+        }
+
+        _repository.Git("branch", "--force", "work7", commits[^1]);
+        var runner = new ObservedGitRunner(Runners.Create());
+        using var _ = runner;
+        await using var opened = await Infrastructure.Repositories.OpenAsync(_repository.Path, runner);
+        var context = aheadBehindFormat ? opened : opened with { Capabilities = new GitCapabilities(new GitVersion(2, 40, 0)) };
+
+        var tracking = await UpstreamTrackingService.GetAsync(context, [.. Enumerable.Range(0, Count).Select(i => $"refs/heads/work{i}")], Token);
+
+        tracking.Count.ShouldBe(Count);
+        tracking.ShouldAllBe(state => state.Behind == 0 && state.Ahead == (state.Branch == "refs/heads/work7" ? Count - 8 : 0));
+        runner.MostAtOnce.ShouldBeInRange(1, 4);
     }
 
     [Theory]

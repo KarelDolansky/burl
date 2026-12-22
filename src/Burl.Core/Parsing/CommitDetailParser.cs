@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 using Burl.Core.History;
 
@@ -7,13 +6,13 @@ namespace Burl.Core.Parsing;
 /// <summary>Parses <c>git show -s --format=<see cref="Format"/></c>: eleven NUL-separated fields, the message last.</summary>
 public static class CommitDetailParser
 {
-    /// <summary>Id, parents, author name, e-mail, date, committer name, e-mail, date, signature status, signer, message.</summary>
-    public const string Format = "format:%H%x00%P%x00%an%x00%ae%x00%aI%x00%cn%x00%ce%x00%cI%x00%G?%x00%GS%x00%B";
+    /// <summary>Id, parents, author name, e-mail, raw date, committer name, e-mail, raw date, signature status, signer, message.</summary>
+    public const string Format = "format:%H%x00%P%x00%an%x00%ae%x00%ad%x00%cn%x00%ce%x00%cd%x00%G?%x00%GS%x00%B";
 
     private const int FieldCount = 11;
 
     /// <summary>The commit without its files.</summary>
-    /// <exception cref="GitOutputException">The output has the wrong number of fields, a bad date or an unknown signature status.</exception>
+    /// <exception cref="GitOutputException">The output has the wrong number of fields or an unknown signature status.</exception>
     public static CommitDetail Parse(ReadOnlySpan<byte> output)
     {
         var fields = Encoding.UTF8.GetString(output).Split('\0');
@@ -25,17 +24,12 @@ public static class CommitDetailParser
         return new CommitDetail(
             fields[0],
             fields[1].Split(' ', StringSplitOptions.RemoveEmptyEntries),
-            new Identity(fields[2], fields[3], ParseDate(fields[4])),
-            new Identity(fields[5], fields[6], ParseDate(fields[7])),
+            new Identity(fields[2], fields[3], CommitDate.Parse(fields[4])),
+            new Identity(fields[5], fields[6], CommitDate.Parse(fields[7])),
             fields[10],
             new CommitSignature(ParseStatus(fields[8]), fields[9].Length == 0 ? null : fields[9]),
             []);
     }
-
-    private static DateTimeOffset ParseDate(string value) =>
-        DateTimeOffset.TryParseExact(value, "yyyy-MM-dd'T'HH:mm:ssK", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
-            ? date
-            : throw new GitOutputException($"git show printed the date '{value}', which is not a strict ISO 8601 date.");
 
     private static SignatureStatus ParseStatus(string value) => value switch
     {

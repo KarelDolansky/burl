@@ -5,7 +5,7 @@ namespace Burl.Core.Git;
 /// <summary>
 /// Reads objects of one repository through two long-lived <c>git cat-file</c> processes (<c>--batch-check</c> for
 /// type and size, <c>--batch</c> for content) instead of one process per object. Requests are serialised; a process
-/// that fails or exits is replaced on the next request. Blob contents are cached by object id.
+/// that fails, exits or whose answer is abandoned is killed and replaced on the next request. Blob contents are cached by object id.
 /// </summary>
 public sealed class GitObjectReader : IAsyncDisposable
 {
@@ -16,6 +16,7 @@ public sealed class GitObjectReader : IAsyncDisposable
     private readonly SemaphoreSlim _gate = new(1, 1);
     private CatFileProcess? _check;
     private CatFileProcess? _content;
+    private Task _killed = Task.CompletedTask;
     private bool _disposed;
 
     public GitObjectReader(IGitRunner runner, string repositoryPath, GitObjectCache cache, IOptions<GitOptions> options)
@@ -105,8 +106,10 @@ public sealed class GitObjectReader : IAsyncDisposable
             }
 
             _disposed = true;
-            await DiscardAsync(withContent: false);
-            await DiscardAsync(withContent: true);
+            await Task.WhenAll(
+                _check?.DisposeAsync().AsTask() ?? Task.CompletedTask,
+                _content?.DisposeAsync().AsTask() ?? Task.CompletedTask,
+                _killed);
         }
         finally
         {
@@ -140,7 +143,7 @@ public sealed class GitObjectReader : IAsyncDisposable
                 catch (Exception) when (!cancellationToken.IsCancellationRequested)
                 {
                     // The position in the process output is unknown after any failure.
-                    await DiscardAsync(withContent);
+                    Discard(withContent);
 
                     if (timeoutSource.IsCancellationRequested)
                     {
@@ -156,7 +159,7 @@ public sealed class GitObjectReader : IAsyncDisposable
                 }
                 catch (OperationCanceledException)
                 {
-                    await DiscardAsync(withContent);
+                    Discard(withContent);
                     throw;
                 }
             }
@@ -167,7 +170,8 @@ public sealed class GitObjectReader : IAsyncDisposable
         }
     }
 
-    private async ValueTask DiscardAsync(bool withContent)
+    /// <summary>Kills the process in the background, so the next request does not wait for its end.</summary>
+    private void Discard(bool withContent)
     {
         var discarded = withContent ? _content : _check;
         if (withContent)
@@ -181,7 +185,8 @@ public sealed class GitObjectReader : IAsyncDisposable
 
         if (discarded is not null)
         {
-            await discarded.DisposeAsync();
+            var killed = discarded.KillAsync();
+            _killed = _killed.IsCompleted ? killed : Task.WhenAll(_killed, killed);
         }
     }
 

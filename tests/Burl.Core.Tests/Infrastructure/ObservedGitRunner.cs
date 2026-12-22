@@ -10,19 +10,34 @@ internal sealed class ObservedGitRunner(IGitRunner inner) : IGitRunner, IDisposa
 {
     private readonly Lock _lock = new();
     private readonly List<CancellationTokenSource> _running = [];
+    private int _active;
 
     public List<GitRequest> StreamingRequests { get; } = [];
 
     public List<GitRequest> Requests { get; } = [];
 
-    public Task<GitResult> RunAsync(GitRequest request, CancellationToken cancellationToken)
+    /// <summary>The most <see cref="RunAsync"/> calls that ran at the same time.</summary>
+    public int MostAtOnce { get; private set; }
+
+    public async Task<GitResult> RunAsync(GitRequest request, CancellationToken cancellationToken)
     {
         lock (_lock)
         {
             Requests.Add(request);
+            MostAtOnce = Math.Max(MostAtOnce, ++_active);
         }
 
-        return inner.RunAsync(request, cancellationToken);
+        try
+        {
+            return await inner.RunAsync(request, cancellationToken);
+        }
+        finally
+        {
+            lock (_lock)
+            {
+                _active--;
+            }
+        }
     }
 
     public Task<GitResult> RunStreamingAsync(
