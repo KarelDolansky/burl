@@ -20,9 +20,12 @@ const failure: WatchFailure = {
 function setup(repoId = 'r1') {
   const client = new QueryClient();
   const keys: QueryKey[] = [queryKeys.status(repoId), ['repo', repoId, 'refs'], queryKeys.settings];
-  for (const key of keys) {
-    client.setQueryData(key, {});
-  }
+  const load = () => {
+    for (const key of keys) {
+      client.setQueryData(key, {});
+    }
+  };
+  load();
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
@@ -35,7 +38,7 @@ function setup(repoId = 'r1') {
     }
     return only;
   };
-  return { hook, stale, source };
+  return { hook, load, stale, source };
 }
 
 describe('useRepositoryEvents', () => {
@@ -54,10 +57,11 @@ describe('useRepositoryEvents', () => {
   });
 
   it('invalidates the working-tree queries on a status change and everything on a HEAD change', () => {
-    const { stale, source } = setup();
+    const { load, stale, source } = setup();
 
     act(() => {
       source().emit('ready');
+      load();
       source().emit('status-changed');
     });
     expect(stale()).toEqual([queryKeys.status('r1')]);
@@ -68,14 +72,15 @@ describe('useRepositoryEvents', () => {
     expect(stale()).toEqual([queryKeys.status('r1'), ['repo', 'r1', 'refs']]);
   });
 
-  it('refreshes everything once the stream is back after a lost connection', () => {
-    const { stale, source } = setup();
+  it('refreshes what was loaded before the stream was ready, also after a lost connection', () => {
+    const { load, stale, source } = setup();
     act(() => {
       source().emit('ready');
     });
-    expect(stale()).toEqual([]);
+    expect(stale()).toEqual([queryKeys.status('r1'), ['repo', 'r1', 'refs']]);
 
     act(() => {
+      load();
       source().fail();
       source().emit('ready');
     });

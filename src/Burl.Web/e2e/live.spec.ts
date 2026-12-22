@@ -21,6 +21,26 @@ test('shows a change made by another program in the list and in the open diff', 
   await expect(list.getByText(/^Untracked\s*2$/)).toBeVisible(liveUpdate);
 });
 
+test('shows a change made before the live updates started', async ({ openBurl, fixtureRepository }) => {
+  const page = await openBurl([fixtureRepository]);
+  let start: () => void = () => undefined;
+  const started = new Promise<void>((resolve) => {
+    start = resolve;
+  });
+  await page.route(/\/api\/repos\/\w+\/events$/, async (route) => {
+    await started;
+    await route.continue();
+  });
+  await page.reload();
+  const list = page.getByRole('listbox', { name: 'Changed files' });
+  await expect(list.getByText(/^Untracked\s*1$/)).toBeVisible();
+
+  writeFileSync(join(fixtureRepository, 'scratch.md'), 'A new note.\n');
+  start();
+
+  await expect(list.getByText(/^Untracked\s*2$/)).toBeVisible();
+});
+
 test('follows a branch switch made on the command line', async ({ openBurl, fixtureRepository }) => {
   const page = await openBurl([fixtureRepository]);
   await expect(page.getByRole('listbox', { name: 'Changed files' })).toBeVisible();

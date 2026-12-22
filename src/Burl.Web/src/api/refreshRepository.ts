@@ -14,6 +14,7 @@ declare module '@tanstack/react-query' {
 /**
  * Marks the queries of a repository stale (those `isStale` picks, or all), so the shown ones are fetched again. A
  * paged history is fetched page by page; pages past the commits on screen are dropped first and load on scrolling.
+ * A query that loads for the first time is fetched again afterwards: it may have read the state before the change.
  */
 export async function refreshRepository(
   queryClient: QueryClient,
@@ -35,10 +36,16 @@ export async function refreshRepository(
       );
     }
   }
-  await queryClient.invalidateQueries({
-    queryKey: queryKeys.repository(repoId),
-    predicate: (query) => isStale(query.queryKey),
+  const filters = { queryKey: queryKeys.repository(repoId) };
+  const loading = queryClient.getQueryCache().findAll({
+    ...filters,
+    fetchStatus: 'fetching',
+    predicate: (query) => query.state.data === undefined && isStale(query.queryKey),
   });
+  await queryClient.invalidateQueries({ ...filters, predicate: (query) => isStale(query.queryKey) });
+  if (loading.length > 0) {
+    await queryClient.invalidateQueries({ ...filters, predicate: (query) => loading.includes(query) });
+  }
 }
 
 /** How many pages hold the first `commits` commits; at least one. */

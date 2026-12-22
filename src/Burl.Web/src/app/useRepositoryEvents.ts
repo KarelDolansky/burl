@@ -4,8 +4,8 @@ import { isStaleAfter, repositoryChangeEvents, repositoryEventsUrl, type WatchFa
 import { refreshRepository } from '../api/refreshRepository';
 
 /**
- * Subscribes to the live updates of a repository and invalidates the queries each change makes stale. After a
- * lost connection, the next `ready` refreshes everything, since changes in between were not reported. When the
+ * Subscribes to the live updates of a repository and invalidates the queries each change makes stale. Changes before
+ * `ready` are not reported, neither the first time nor after a lost connection, so it refreshes everything. When the
  * host cannot watch the repository, the repository is refreshed whenever the window regains focus.
  * Returns the watch failure, if any.
  */
@@ -15,15 +15,8 @@ export function useRepositoryEvents(repoId: string): WatchFailure | null {
 
   useEffect(() => {
     const source = new EventSource(repositoryEventsUrl(repoId));
-    let interrupted = false;
     source.addEventListener('ready', () => {
-      if (interrupted) {
-        interrupted = false;
-        void refreshRepository(queryClient, repoId);
-      }
-    });
-    source.addEventListener('error', () => {
-      interrupted = true;
+      void refreshRepository(queryClient, repoId);
     });
     for (const name of repositoryChangeEvents) {
       source.addEventListener(name, () => {
