@@ -222,6 +222,9 @@
           "Microsoft.Extensions.Options": "[11.0.1, )"
         }
       },
+      "burl.fakessh": {
+        "type": "Project"
+      },
       "burl.testing": {
         "type": "Project"
       },

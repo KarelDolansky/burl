@@ -3,6 +3,7 @@ using Burl.Core.Diff;
 using Burl.Core.Git;
 using Burl.Core.History;
 using Burl.Core.Repositories;
+using Burl.Core.Ssh;
 using Burl.Core.Staging;
 using Burl.Core.Storage;
 using Burl.Core.Trust;
@@ -30,6 +31,10 @@ internal static class GitServiceRegistration
             .BindConfiguration(HistoryOptions.SectionName)
             .ValidateDataAnnotations()
             .ValidateOnStart();
+        services.AddOptions<SshOptions>()
+            .BindConfiguration(SshOptions.SectionName)
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
         services.AddOptions<WatcherOptions>()
             .BindConfiguration(WatcherOptions.SectionName)
             .ValidateDataAnnotations()
@@ -45,6 +50,8 @@ internal static class GitServiceRegistration
 
         services.AddSingleton<IGitRunner, LocalGitRunner>();
         services.AddSingleton<GitEnvironment>();
+        services.AddSingleton<SshConnections>();
+        services.AddSingleton<SshGitRunners>();
         services.AddSingleton<GitObjectCache>();
         services.AddSingleton<IRepositoryTrustStore, JsonRepositoryTrustStore>();
         services.AddSingleton<RepositoryTrust>();
