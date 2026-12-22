@@ -64,15 +64,13 @@ public sealed class SshGitRunnerTests : IDisposable
     [Fact]
     public async Task RunAsync_PassesEveryCharacterOfAnArgumentThroughTheRemoteShell()
     {
-        const string name = "it's $HOME `id` \"x\" ; & | *.txt";
-        _repository.WriteFile(name, "odd\n");
-        _repository.Commit("Odd name");
+        const string text = "it's $HOME `id` \"x\" ; & | *.txt \\ ~";
         await using var connections = Connections();
         var runner = Runner(new SshDestination("alice", "server.test", 2222), connections);
 
-        var result = await runner.RunAsync(new GitRequest(_repository.Path, "ls-files", "-z", "--", name), Token);
+        var result = await runner.RunAsync(new GitRequest(_repository.Path, "log", "-1", "--format=tformat:" + text), Token);
 
-        Encoding.UTF8.GetString(result.StandardOutput.Span).ShouldBe(name + "\0");
+        Encoding.UTF8.GetString(result.StandardOutput.Span).ShouldBe(text + "\n");
         var invocation = Invocations().Single();
         invocation.Destination.ShouldBe("alice@server.test");
         invocation.Options.ShouldContain("-p 2222");

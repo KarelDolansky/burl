@@ -39,7 +39,7 @@ var destination = args[index];
 var command = string.Join(' ', args.Skip(index + 1));
 if (Environment.GetEnvironmentVariable("BURL_FAKE_SSH_LOG") is { Length: > 0 } log)
 {
-    File.AppendAllText(log, JsonSerializer.Serialize(new { options, destination, command }) + "\n");
+    Append(log, JsonSerializer.Serialize(new { options, destination, command }) + "\n");
 }
 
 var host = destination[(destination.IndexOf('@', StringComparison.Ordinal) + 1)..];
@@ -87,10 +87,10 @@ if (Environment.GetEnvironmentVariable("BURL_FAKE_SSH_HOME") is { Length: > 0 } 
     shell.Environment["HOME"] = home;
 }
 
-if (Environment.GetEnvironmentVariable("BURL_FAKE_SSH_PATH") is { Length: > 0 } path)
-{
-    shell.Environment["PATH"] = path;
-}
+var path = Environment.GetEnvironmentVariable("BURL_FAKE_SSH_PATH") is { Length: > 0 } serverPath
+    ? serverPath
+    : Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+shell.Environment["PATH"] = OperatingSystem.IsWindows() ? Path.GetDirectoryName(shell.FileName) + Path.PathSeparator + path : path;
 
 using var process = Process.Start(shell)!;
 process.WaitForExit();
@@ -103,18 +103,26 @@ static string Shell()
         return "/bin/sh";
     }
 
-    var onPath = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
-        .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
-        .Select(directory => Path.Combine(directory, "sh.exe"))
-        .FirstOrDefault(File.Exists);
-    if (onPath is not null)
-    {
-        return onPath;
-    }
-
     var git = new ProcessStartInfo("git", "--exec-path") { RedirectStandardOutput = true, UseShellExecute = false };
     using var process = Process.Start(git)!;
     var execPath = process.StandardOutput.ReadToEnd().Trim();
     process.WaitForExit();
-    return Path.GetFullPath(Path.Combine(execPath, "..", "..", "..", "bin", "sh.exe"));
+    return Path.GetFullPath(Path.Combine(execPath, "..", "..", "..", "usr", "bin", "sh.exe"));
+}
+
+static void Append(string path, string text)
+{
+    for (var attempt = 0; ; attempt++)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.None);
+            stream.Write(System.Text.Encoding.UTF8.GetBytes(text));
+            return;
+        }
+        catch (IOException) when (attempt < 200)
+        {
+            Thread.Sleep(10);
+        }
+    }
 }
