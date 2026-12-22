@@ -607,6 +607,10 @@ for them (`SchemaReferenceIds`).
 - **Ignored files.** Changed working-tree paths are checked with `git check-ignore --stdin -z` through the
   repository's current runner, so the trust overrides apply; tracked files are never reported as ignored. A failed
   check, or more paths than `Burl:Watcher:MaxCheckedPaths`, counts as a status change.
+- **Reading while git writes.** Files of the git directory and the working tree are opened with read, write and
+  delete sharing (`SharedFileReader`). On Windows a plain read blocks deleting the file, so a refresh that read the
+  rebase state while `git rebase --continue` removed it left the repository half way out of the rebase. A file that
+  disappears between the check and the read counts as missing.
 - **Debounce.** 300 ms after the last event, at most 1 s after the first one of a burst (`Burl:Watcher`).
 - **Stream.** Server-sent events; the first event is `ready`, which sends the response headers. After a lost
   connection the frontend refreshes the whole repository on the next `ready`. `status-changed` invalidates the
@@ -762,3 +766,7 @@ fixture closes the open repositories through the API (ending their git processes
 its exit before deleting the temp directory: Windows keeps a directory in use while any process holds a handle in it.
 Tests that open files externally configure a stand-in editor (Node with a script that records its arguments) and
 check `GET /api/editor` first, so a test never starts an editor installed on the machine.
+On CI an assertion waits up to 10 s instead of Playwright's 5 s: the shared runners (Windows above all) run two
+workers beside two Burl processes, and the first load of the editor chunk alone can take longer than 5 s there.
+A preference shows at once and saves in the background, so a test that reloads the page waits for the save
+(`preferencesSaved`) first.

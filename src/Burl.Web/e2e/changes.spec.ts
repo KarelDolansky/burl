@@ -1,4 +1,4 @@
-import { expect, test } from './burl';
+import { expect, preferencesSaved, test } from './burl';
 
 test('opens the repository given on the command line and lists its changes', async ({
   openBurl,
@@ -46,7 +46,9 @@ test('groups the changes by directory and keeps the layout after a reload', asyn
   const list = page.getByRole('listbox', { name: 'Changed files' });
   await expect(list.getByRole('option', { name: /app\.ts/ })).toHaveCount(2);
 
+  const saved = preferencesSaved(page);
   await page.getByRole('button', { name: 'Tree' }).click();
+  await saved;
   const sourceDirectories = list.getByRole('button', { name: /^src \d/ });
   await expect(sourceDirectories).toHaveCount(2);
   await expect(list.getByRole('option', { name: /app\.ts/ }).first()).toContainText(/^Mapp\.ts$/);

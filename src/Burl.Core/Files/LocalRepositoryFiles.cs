@@ -30,9 +30,14 @@ public sealed class LocalRepositoryFiles : IRepositoryFiles
             return StoredFile.Missing;
         }
 
-        return file.Length > limit
-            ? new StoredFile(true, file.Length, null)
-            : new StoredFile(true, file.Length, await File.ReadAllBytesAsync(path, cancellationToken));
+        await using var stream = SharedFileReader.TryOpen(path);
+        if (stream is null)
+        {
+            return StoredFile.Missing;
+        }
+
+        var content = stream.Length > limit ? null : await SharedFileReader.ReadToEndAsync(stream, limit, cancellationToken);
+        return new StoredFile(true, content?.LongLength ?? stream.Length, content);
     }
 
     public async Task<WorkingTreeEntry> ReadWorkingTreeAsync(string workingTree, string path, long limit, CancellationToken cancellationToken)
@@ -55,8 +60,15 @@ public sealed class LocalRepositoryFiles : IRepositoryFiles
             return new WorkingTreeEntry(WorkingTreeEntryKind.Other, 0, null);
         }
 
-        return file.Length > limit
-            ? new WorkingTreeEntry(WorkingTreeEntryKind.TooLarge, file.Length, null)
-            : new WorkingTreeEntry(WorkingTreeEntryKind.File, file.Length, await File.ReadAllBytesAsync(location, cancellationToken));
+        await using var stream = SharedFileReader.TryOpen(location);
+        if (stream is null)
+        {
+            return new WorkingTreeEntry(WorkingTreeEntryKind.Missing, 0, null);
+        }
+
+        var content = stream.Length > limit ? null : await SharedFileReader.ReadToEndAsync(stream, limit, cancellationToken);
+        return content is null
+            ? new WorkingTreeEntry(WorkingTreeEntryKind.TooLarge, stream.Length, null)
+            : new WorkingTreeEntry(WorkingTreeEntryKind.File, content.LongLength, content);
     }
 }
