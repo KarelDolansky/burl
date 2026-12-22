@@ -1,9 +1,9 @@
 using Microsoft.Extensions.Logging;
 
-namespace Burl.Core.Tests.Infrastructure;
+namespace Burl.Testing;
 
 /// <summary>Creates loggers that only tell when the first warning was logged.</summary>
-internal sealed class WarningSignal : ILoggerFactory, ILogger
+public sealed class WarningSignal : ILoggerFactory, ILogger
 {
     private readonly TaskCompletionSource _logged = new(TaskCreationOptions.RunContinuationsAsynchronously);
 

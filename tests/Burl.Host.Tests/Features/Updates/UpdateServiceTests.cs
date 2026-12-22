@@ -3,9 +3,10 @@ using Burl.Host.Features.Settings;
 using Burl.Host.Features.Updates;
 using Burl.Host.Hosting;
 using Burl.Host.Tests.Infrastructure;
+using Burl.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
@@ -21,6 +22,7 @@ public sealed class UpdateServiceTests : IAsyncDisposable
     private readonly AppNotifications.Subscription _events;
     private readonly IHostApplicationLifetime _lifetime = Substitute.For<IHostApplicationLifetime>();
     private readonly SettingsStore _settings;
+    private readonly WarningSignal _warning = new();
     private FakeAppUpdater _updater = new();
     private UpdateService? _service;
 
@@ -46,7 +48,7 @@ public sealed class UpdateServiceTests : IAsyncDisposable
         _lifetime,
         Microsoft.Extensions.Options.Options.Create(new UpdateOptions { CheckInterval = Interval }),
         _time,
-        NullLogger<UpdateService>.Instance);
+        _warning.CreateLogger<UpdateService>());
 
     public async ValueTask DisposeAsync()
     {
@@ -56,6 +58,7 @@ public sealed class UpdateServiceTests : IAsyncDisposable
             _service.Dispose();
         }
 
+        _warning.Dispose();
         _events.Dispose();
         _settings.Dispose();
         Directory.Delete(_configDirectory, recursive: true);
@@ -167,7 +170,7 @@ public sealed class UpdateServiceTests : IAsyncDisposable
         await using (hold)
         {
             await Service.StartAsync(Ct);
-            await Should.ThrowAsync<IOException>(() => _settings.GetAsync(Ct));
+            await _warning.Logged.WaitAsync(TimeSpan.FromSeconds(10), Ct);
         }
 
         Service.ExecuteTask.ShouldNotBeNull().IsFaulted.ShouldBeFalse();
