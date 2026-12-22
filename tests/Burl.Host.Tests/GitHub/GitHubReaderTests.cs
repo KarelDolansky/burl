@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Burl.Core.GitHub;
 using Burl.Host.GitHub;
 using Microsoft.Extensions.Time.Testing;
@@ -169,5 +170,91 @@ public sealed class GitHubReaderTests : IDisposable
         _gitHub.GraphQl = _ => FakeGitHub.Json("""{"data":{"repository":{"issueOrPullRequest":null}},"errors":[{"type":"NOT_FOUND","message":"Could not resolve to an issue or pull request with the number of 99."}]}""");
 
         await Should.ThrowAsync<GitHubIssueNotFoundException>(() => _reader.GetIssueAsync(Repository, 99, Ct));
+    }
+
+    [Fact]
+    public async Task Open_pull_requests_are_listed_with_their_reviews_and_checks()
+    {
+        _gitHub.GraphQl = _ => FakeGitHub.Json(GitHubAnswers.PullRequests(
+            GitHubAnswers.PullRequest(7, "OPEN", First, Second, rollup: "SUCCESS", reviewDecision: "APPROVED"),
+            GitHubAnswers.PullRequest(8, "OPEN", Third, Second, isDraft: true, fromFork: true)));
+        var local = new HashSet<string> { First, Second };
+
+        var pullRequests = await _reader.GetOpenPullRequestsAsync(Repository, commit => Task.FromResult(local.Contains(commit)), Ct);
+
+        pullRequests.Count.ShouldBe(2);
+        pullRequests[0].ShouldBe(new PullRequestSummary(
+            7, "Change 7", PullRequestState.Open, IsDraft: false, "bob-example", "topic-7", First, "main", Second, FromFork: false,
+            new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero), ReviewDecision.Approved, CheckState.Success,
+            new Uri("https://github.com/example-org/app/pull/7"), Comparable: true));
+        pullRequests[1].IsDraft.ShouldBeTrue();
+        pullRequests[1].FromFork.ShouldBeTrue();
+        pullRequests[1].ReviewDecision.ShouldBeNull();
+        pullRequests[1].Checks.ShouldBeNull();
+        pullRequests[1].Comparable.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task The_pull_request_of_a_branch_is_the_open_one_of_this_repository()
+    {
+        _gitHub.GraphQl = _ => FakeGitHub.Json(GitHubAnswers.PullRequests(
+            GitHubAnswers.PullRequest(9, "OPEN", First, Second, fromFork: true),
+            GitHubAnswers.PullRequest(5, "MERGED", First, Second),
+            GitHubAnswers.PullRequest(6, "OPEN", First, Second)));
+
+        var pullRequest = await _reader.FindBranchPullRequestAsync(Repository, "topic", _ => Task.FromResult(true), Ct);
+
+        pullRequest!.Number.ShouldBe(6);
+        var body = JsonSerializer.Deserialize<JsonElement>(_gitHub.To(GitHubGraphQlClient.Endpoint).ShouldHaveSingleItem().Body);
+        body.GetProperty("variables").GetProperty("branch").GetString().ShouldBe("topic");
+    }
+
+    [Fact]
+    public async Task A_branch_without_an_open_pull_request_has_its_latest_one()
+    {
+        _gitHub.GraphQl = _ => FakeGitHub.Json(GitHubAnswers.PullRequests(GitHubAnswers.PullRequest(5, "MERGED", First, Second), GitHubAnswers.PullRequest(4, "CLOSED", First, Second)));
+
+        (await _reader.FindBranchPullRequestAsync(Repository, "topic", _ => Task.FromResult(true), Ct))!.State.ShouldBe(PullRequestState.Merged);
+    }
+
+    [Fact]
+    public async Task A_branch_without_pull_requests_has_none()
+    {
+        _gitHub.GraphQl = _ => FakeGitHub.Json(GitHubAnswers.PullRequests());
+
+        (await _reader.FindBranchPullRequestAsync(Repository, "topic", _ => Task.FromResult(true), Ct)).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_pull_request_has_its_reviews_and_the_checks_of_its_last_commit()
+    {
+        var pullRequest = GitHubAnswers.PullRequest(7, "OPEN", First, Second, rollup: "FAILURE");
+        pullRequest["latestOpinionatedReviews"] = JsonNode.Parse("""
+            {"nodes":[{"author":{"login":"carol-example"},"state":"APPROVED"},{"author":null,"state":"CHANGES_REQUESTED"}]}
+            """);
+        pullRequest["checkRuns"] = JsonNode.Parse("""
+            {"nodes":[{"commit":{"statusCheckRollup":{"contexts":{"nodes":[
+              {"__typename":"CheckRun","name":"build","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/example-org/app/runs/2","checkSuite":{"workflowRun":{"url":"https://github.com/example-org/app/actions/runs/20"}}},
+              {"__typename":"StatusContext","context":"ci/external","state":"PENDING","targetUrl":"https://ci.example/7"}
+            ]}}}}]}
+            """);
+        _gitHub.GraphQl = _ => FakeGitHub.Json(GitHubAnswers.Data(new JsonObject { ["pullRequest"] = pullRequest }));
+
+        var detail = await _reader.GetPullRequestAsync(Repository, 7, _ => Task.FromResult(true), Ct);
+
+        detail.PullRequest.Checks.ShouldBe(CheckState.Failure);
+        detail.Reviews.ShouldBe([new PullRequestReview("carol-example", ReviewState.Approved), new PullRequestReview(null, ReviewState.ChangesRequested)]);
+        detail.Checks.ShouldBe([
+            new PullRequestCheck("build", CheckState.Failure, new Uri("https://github.com/example-org/app/actions/runs/20")),
+            new PullRequestCheck("ci/external", CheckState.Pending, null),
+        ]);
+    }
+
+    [Fact]
+    public async Task A_missing_pull_request_is_not_found()
+    {
+        _gitHub.GraphQl = _ => FakeGitHub.Json("""{"data":{"repository":{"pullRequest":null}},"errors":[{"type":"NOT_FOUND","message":"Could not resolve to a PullRequest with the number of 99."}]}""");
+
+        await Should.ThrowAsync<GitHubIssueNotFoundException>(() => _reader.GetPullRequestAsync(Repository, 99, _ => Task.FromResult(true), Ct));
     }
 }

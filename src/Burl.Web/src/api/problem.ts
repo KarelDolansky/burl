@@ -29,6 +29,8 @@ export interface Problem {
   /** `discard-too-large`: the size of the files and the limit of one copy. */
   totalBytes?: number;
   maxBytes?: number;
+  /** `github-rate-limited`: when GitHub's rate limit resets (ISO 8601). */
+  until?: string;
 }
 
 /** A failed API call. `kind` is the last segment of the problem type (`not-a-repository`, `git-command-failed` …). */

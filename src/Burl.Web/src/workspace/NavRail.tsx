@@ -1,7 +1,16 @@
 import { NavLink, useNavigate } from 'react-router';
 import type { CommandId } from '../keyboard/commands';
 import { useCommand, useKeymap } from '../keyboard/useCommand';
-import { BranchesIcon, ChangesIcon, CompareIcon, FilesIcon, HistoryIcon, StashesIcon } from '../ui/icons';
+import { useGitHub } from '../github/useGitHub';
+import {
+  BranchesIcon,
+  ChangesIcon,
+  CompareIcon,
+  FilesIcon,
+  HistoryIcon,
+  PullRequestIcon,
+  StashesIcon,
+} from '../ui/icons';
 
 interface View {
   path: string;
@@ -19,7 +28,18 @@ const views: View[] = [
   { path: 'compare', label: 'Compare', command: 'view.compare', icon: <CompareIcon /> },
 ];
 
-/** Icon rail of the repository views; their shortcuts (`Ctrl+1` … by default) switch between them. */
+/** Shown only for a repository with a remote on github.com. */
+const pullRequestsView: View = {
+  path: 'pull-requests',
+  label: 'Pull requests',
+  command: 'view.pullRequests',
+  icon: <PullRequestIcon />,
+};
+
+/**
+ * Icon rail of the repository views; their shortcuts (`Ctrl+1` … by default) switch between them. Pull requests appear
+ * for a repository on GitHub.
+ */
 export function NavRail({ repoId }: { repoId: string }) {
   const navigate = useNavigate();
   const keymap = useKeymap();
@@ -41,13 +61,17 @@ export function NavRail({ repoId }: { repoId: string }) {
   useCommand('view.compare', () => {
     void navigate(`/repo/${repoId}/compare`);
   });
+  useCommand('view.pullRequests', () => {
+    void navigate(`/repo/${repoId}/pull-requests`);
+  });
+  const onGitHub = useGitHub(repoId).repository !== null;
 
   return (
     <nav
       aria-label="Views"
       className="flex w-nav shrink-0 flex-col items-center gap-1 border-r border-border bg-panel-2 py-1"
     >
-      {views.map((view) => (
+      {(onGitHub ? [...views, pullRequestsView] : views).map((view) => (
         <NavLink
           key={view.path}
           to={`/repo/${repoId}/${view.path}`}

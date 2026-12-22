@@ -69,3 +69,39 @@ export async function fetchGitHubIssue(repoId: string, number: number): Promise<
     await api.GET('/api/repos/{repoId}/github/issues/{number}', { params: { path: { repoId, number } } }),
   );
 }
+
+export type PullRequestSummary = components['schemas']['PullRequestSummary'];
+export type PullRequestDetail = components['schemas']['PullRequestDetail'];
+
+/** The open pull requests, most recently updated first (at most 50). */
+export async function fetchPullRequests(repoId: string): Promise<PullRequestSummary[]> {
+  const response = unwrap(
+    'GET /api/repos/{repoId}/github/pull-requests',
+    await api.GET('/api/repos/{repoId}/github/pull-requests', { params: { path: { repoId } } }),
+  );
+  return response.pullRequests;
+}
+
+/** A pull request with its reviews and the checks of its last commit. */
+export async function fetchPullRequest(repoId: string, number: number): Promise<PullRequestDetail> {
+  return unwrap(
+    'GET /api/repos/{repoId}/github/pull-requests/{number}',
+    await api.GET('/api/repos/{repoId}/github/pull-requests/{number}', {
+      params: { path: { repoId, number } },
+    }),
+  );
+}
+
+/** The pull request of a branch (its name on github.com): the open one, else the one updated last. */
+export async function fetchBranchPullRequest(
+  repoId: string,
+  branch: string,
+): Promise<PullRequestSummary | null> {
+  const response = unwrap(
+    'GET /api/repos/{repoId}/github/branch-pull-request',
+    await api.GET('/api/repos/{repoId}/github/branch-pull-request', {
+      params: { path: { repoId }, query: { branch } },
+    }),
+  );
+  return response.pullRequest;
+}

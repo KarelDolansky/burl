@@ -3169,6 +3169,116 @@
         }
       }
     },
+    "/api/repos/{repoId}/github/pull-requests": {
+      "get": {
+        "tags": [
+          "GitHub"
+        ],
+        "description": "The open pull requests, most recently updated first (at most 50); otherwise the problems of GetCommitChecks.",
+        "operationId": "GetPullRequests",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PullRequestList"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/github/pull-requests/{number}": {
+      "get": {
+        "tags": [
+          "GitHub"
+        ],
+        "description": "A pull request with its reviews and the checks of its last commit. 404 github-issue-not-found; otherwise the problems of GetCommitChecks.",
+        "operationId": "GetPullRequest",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PullRequestDetail"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/github/branch-pull-request": {
+      "get": {
+        "tags": [
+          "GitHub"
+        ],
+        "description": "The pull request of a branch of this repository on github.com (its name there): the open one, else the one updated last; null when it has none.",
+        "operationId": "GetBranchPullRequest",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "branch",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchPullRequest"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/repos/{repoId}/github/issues/{number}": {
       "get": {
         "tags": [
@@ -3495,6 +3605,26 @@
           }
         },
         "description": "A commit that last changed lines of the annotated file."
+      },
+      "BranchPullRequest": {
+        "required": [
+          "pullRequest"
+        ],
+        "type": "object",
+        "properties": {
+          "pullRequest": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "Null when the branch has none.",
+                "$ref": "#/components/schemas/PullRequestSummary"
+              }
+            ]
+          }
+        },
+        "description": "The pull request of a branch."
       },
       "BranchStatus": {
         "required": [
@@ -5752,6 +5882,203 @@
           }
         }
       },
+      "PullRequestCheck": {
+        "required": [
+          "name",
+          "state",
+          "url"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The check run or status context."
+          },
+          "state": {
+            "description": "Its state.",
+            "$ref": "#/components/schemas/CheckState"
+          },
+          "url": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Its page on github.com; null when it is elsewhere.",
+            "format": "uri"
+          }
+        },
+        "description": "One check of the last commit."
+      },
+      "PullRequestDetail": {
+        "required": [
+          "pullRequest",
+          "reviews",
+          "checks"
+        ],
+        "type": "object",
+        "properties": {
+          "pullRequest": {
+            "$ref": "#/components/schemas/PullRequestSummary"
+          },
+          "reviews": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PullRequestReview"
+            }
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PullRequestCheck"
+            }
+          }
+        },
+        "description": "A pull request with its reviews and checks."
+      },
+      "PullRequestList": {
+        "required": [
+          "pullRequests"
+        ],
+        "type": "object",
+        "properties": {
+          "pullRequests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PullRequestSummary"
+            }
+          }
+        },
+        "description": "Open pull requests."
+      },
+      "PullRequestReview": {
+        "required": [
+          "author",
+          "state"
+        ],
+        "type": "object",
+        "properties": {
+          "author": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/ReviewState"
+          }
+        },
+        "description": "The latest review of one reviewer that approved or asked for changes, or a comment."
+      },
+      "PullRequestState": {
+        "enum": [
+          "Open",
+          "Closed",
+          "Merged"
+        ]
+      },
+      "PullRequestSummary": {
+        "required": [
+          "number",
+          "title",
+          "state",
+          "isDraft",
+          "author",
+          "headBranch",
+          "headCommit",
+          "baseBranch",
+          "baseCommit",
+          "fromFork",
+          "updatedAt",
+          "reviewDecision",
+          "checks",
+          "url",
+          "comparable"
+        ],
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "integer",
+            "description": "Its number.",
+            "format": "int32"
+          },
+          "title": {
+            "type": "string",
+            "description": "Its title."
+          },
+          "state": {
+            "description": "Open, closed or merged.",
+            "$ref": "#/components/schemas/PullRequestState"
+          },
+          "isDraft": {
+            "type": "boolean",
+            "description": "Still a draft."
+          },
+          "author": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Login of the author; null for a deleted account."
+          },
+          "headBranch": {
+            "type": "string",
+            "description": "The branch with the changes."
+          },
+          "headCommit": {
+            "type": "string",
+            "description": "The last commit of the changes."
+          },
+          "baseBranch": {
+            "type": "string",
+            "description": "The branch the changes go into."
+          },
+          "baseCommit": {
+            "type": "string",
+            "description": "The commit of the base branch GitHub compares with."
+          },
+          "fromFork": {
+            "type": "boolean",
+            "description": "The changes come from another repository."
+          },
+          "updatedAt": {
+            "type": "string",
+            "description": "Last activity.",
+            "format": "date-time"
+          },
+          "reviewDecision": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "What the reviews decided; null when the repository requires none.",
+                "$ref": "#/components/schemas/ReviewDecision"
+              }
+            ]
+          },
+          "checks": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The combined state of the checks of the last commit; null without checks.",
+                "$ref": "#/components/schemas/CheckState"
+              }
+            ]
+          },
+          "url": {
+            "type": "string",
+            "description": "Its page.",
+            "format": "uri"
+          },
+          "comparable": {
+            "type": "boolean",
+            "description": "Both commits are in the local repository, so the Compare view can show the changes."
+          }
+        },
+        "description": "A pull request as lists show it."
+      },
       "PullResponse": {
         "required": [
           "stoppedIn"
@@ -6102,6 +6429,22 @@
           }
         },
         "description": "The result of restoring the last session's tabs."
+      },
+      "ReviewDecision": {
+        "enum": [
+          "Approved",
+          "ChangesRequested",
+          "ReviewRequired",
+          null
+        ]
+      },
+      "ReviewState": {
+        "enum": [
+          "Approved",
+          "ChangesRequested",
+          "Commented",
+          "Dismissed"
+        ]
       },
       "SaveRepositoryRequest": {
         "required": [

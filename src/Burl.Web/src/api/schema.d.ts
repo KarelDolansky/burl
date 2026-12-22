@@ -1425,6 +1425,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/{repoId}/github/pull-requests': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description The open pull requests, most recently updated first (at most 50); otherwise the problems of GetCommitChecks. */
+    get: operations['GetPullRequests'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/github/pull-requests/{number}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description A pull request with its reviews and the checks of its last commit. 404 github-issue-not-found; otherwise the problems of GetCommitChecks. */
+    get: operations['GetPullRequest'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/github/branch-pull-request': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description The pull request of a branch of this repository on github.com (its name there): the open one, else the one updated last; null when it has none. */
+    get: operations['GetBranchPullRequest'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos/{repoId}/github/issues/{number}': {
     parameters: {
       query?: never;
@@ -1579,6 +1630,10 @@ export interface components {
       previousCommit: null | string;
       /** @description The file's path in PreviousCommit, which differs after a rename. */
       previousPath: null | string;
+    };
+    /** @description The pull request of a branch. */
+    BranchPullRequest: {
+      pullRequest: null | components['schemas']['PullRequestSummary'];
     };
     /** @description The `# branch.*` headers of `git status --porcelain=v2 --branch`. */
     BranchStatus: {
@@ -2433,6 +2488,75 @@ export interface components {
       /** @description Id the client subscribed to for progress. */
       operationId: null | string;
     };
+    /** @description One check of the last commit. */
+    PullRequestCheck: {
+      /** @description The check run or status context. */
+      name: string;
+      /** @description Its state. */
+      state: components['schemas']['CheckState'];
+      /**
+       * Format: uri
+       * @description Its page on github.com; null when it is elsewhere.
+       */
+      url: null | string;
+    };
+    /** @description A pull request with its reviews and checks. */
+    PullRequestDetail: {
+      pullRequest: components['schemas']['PullRequestSummary'];
+      reviews: components['schemas']['PullRequestReview'][];
+      checks: components['schemas']['PullRequestCheck'][];
+    };
+    /** @description Open pull requests. */
+    PullRequestList: {
+      pullRequests: components['schemas']['PullRequestSummary'][];
+    };
+    /** @description The latest review of one reviewer that approved or asked for changes, or a comment. */
+    PullRequestReview: {
+      author: null | string;
+      state: components['schemas']['ReviewState'];
+    };
+    /** @enum {unknown} */
+    PullRequestState: 'Open' | 'Closed' | 'Merged';
+    /** @description A pull request as lists show it. */
+    PullRequestSummary: {
+      /**
+       * Format: int32
+       * @description Its number.
+       */
+      number: number;
+      /** @description Its title. */
+      title: string;
+      /** @description Open, closed or merged. */
+      state: components['schemas']['PullRequestState'];
+      /** @description Still a draft. */
+      isDraft: boolean;
+      /** @description Login of the author; null for a deleted account. */
+      author: null | string;
+      /** @description The branch with the changes. */
+      headBranch: string;
+      /** @description The last commit of the changes. */
+      headCommit: string;
+      /** @description The branch the changes go into. */
+      baseBranch: string;
+      /** @description The commit of the base branch GitHub compares with. */
+      baseCommit: string;
+      /** @description The changes come from another repository. */
+      fromFork: boolean;
+      /**
+       * Format: date-time
+       * @description Last activity.
+       */
+      updatedAt: string;
+      reviewDecision: null | components['schemas']['ReviewDecision'];
+      checks: null | components['schemas']['CheckState'];
+      /**
+       * Format: uri
+       * @description Its page.
+       */
+      url: string;
+      /** @description Both commits are in the local repository, so the Compare view can show the changes. */
+      comparable: boolean;
+    };
     PullResponse: {
       stoppedIn: null | components['schemas']['OperationInProgress'];
     };
@@ -2547,6 +2671,10 @@ export interface components {
       /** @description The groups of the opened tabs. */
       groups: components['schemas']['SavedTabGroup'][];
     };
+    /** @enum {unknown} */
+    ReviewDecision: 'Approved' | 'ChangesRequested' | 'ReviewRequired' | null;
+    /** @enum {unknown} */
+    ReviewState: 'Approved' | 'ChangesRequested' | 'Commented' | 'Dismissed';
     /** @description A repository to save. */
     SaveRepositoryRequest: {
       /** @description An absolute path, or a location on a server (`[user@]host:path`, `ssh://`). */
@@ -5009,6 +5137,75 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['CommitChecksResponse'];
+        };
+      };
+    };
+  };
+  GetPullRequests: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PullRequestList'];
+        };
+      };
+    };
+  };
+  GetPullRequest: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+        number: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PullRequestDetail'];
+        };
+      };
+    };
+  };
+  GetBranchPullRequest: {
+    parameters: {
+      query: {
+        branch: string;
+      };
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BranchPullRequest'];
         };
       };
     };

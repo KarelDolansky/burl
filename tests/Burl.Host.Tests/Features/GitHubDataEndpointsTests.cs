@@ -137,6 +137,43 @@ public sealed class GitHubDataEndpointsTests : IAsyncLifetime
         await ShouldBeProblemAsync(response, HttpStatusCode.BadRequest, "invalid-argument");
     }
 
+    [Fact]
+    public async Task Pull_requests_say_whether_their_commits_are_here_to_compare()
+    {
+        _repository.Git("remote", "add", "origin", "https://github.com/example-org/app.git");
+        _repository.WriteFile("a.txt", "b\n");
+        _repository.Commit("Second");
+        var second = _repository.Git("rev-parse", "HEAD").Trim();
+        const string Missing = "9999999999999999999999999999999999999999";
+        _gitHub.GraphQl = _ => FakeGitHub.Json(GitHubAnswers.PullRequests(
+            GitHubAnswers.PullRequest(7, "OPEN", second, _head),
+            GitHubAnswers.PullRequest(8, "OPEN", Missing, _head)));
+        var repoId = await OpenAsync();
+
+        var list = await _client.GetFromJsonAsync<JsonElement>($"/api/repos/{repoId}/github/pull-requests", Ct);
+
+        var pullRequests = list.GetProperty("pullRequests").EnumerateArray().ToList();
+        pullRequests.Select(pullRequest => pullRequest.GetProperty("number").GetInt32()).ShouldBe([7, 8]);
+        pullRequests[0].GetProperty("comparable").GetBoolean().ShouldBeTrue();
+        pullRequests[1].GetProperty("comparable").GetBoolean().ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task The_pull_request_of_a_branch_is_found_by_its_name()
+    {
+        _repository.Git("remote", "add", "origin", "https://github.com/example-org/app.git");
+        _gitHub.GraphQl = _ => FakeGitHub.Json(GitHubAnswers.PullRequests(GitHubAnswers.PullRequest(7, "OPEN", _head, _head)));
+        var repoId = await OpenAsync();
+
+        var found = await _client.GetFromJsonAsync<JsonElement>($"/api/repos/{repoId}/github/branch-pull-request?branch=topic-7", Ct);
+        using var noBranch = await _client.GetAsync($"/api/repos/{repoId}/github/branch-pull-request?branch=", Ct);
+
+        found.GetProperty("pullRequest").GetProperty("number").GetInt32().ShouldBe(7);
+        JsonSerializer.Deserialize<JsonElement>(_gitHub.To(GitHubGraphQlClient.Endpoint).ShouldHaveSingleItem().Body)
+            .GetProperty("variables").GetProperty("branch").GetString().ShouldBe("topic-7");
+        noBranch.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
     private async Task<string> OpenAsync()
     {
         using var response = await _client.PostAsJsonAsync("/api/repos/open", new OpenRepositoryRequest(_repository.Path), Ct);

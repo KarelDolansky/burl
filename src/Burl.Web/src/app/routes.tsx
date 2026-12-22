@@ -4,6 +4,7 @@ import { ChangesView } from '../changes/ChangesView';
 import { CompareView } from '../compare/CompareView';
 import { FilesView } from '../files/FilesView';
 import { HistoryView } from '../history/HistoryView';
+import { PullRequestsView } from '../pullRequests/PullRequestsView';
 import { SettingsPage } from '../settings/SettingsPage';
 import { StartPage } from '../shell/StartPage';
 import { StashesView } from '../stashes/StashesView';
@@ -28,6 +29,7 @@ export const routes: RouteObject[] = [
           { path: 'branches', element: <BranchesView /> },
           { path: 'stashes', element: <StashesView /> },
           { path: 'compare', element: <CompareView /> },
+          { path: 'pull-requests', element: <PullRequestsView /> },
         ],
       },
       { path: '*', element: <Navigate to="/" replace /> },
