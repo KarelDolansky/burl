@@ -10,6 +10,10 @@ export const queryKeys = {
   update: ['update'] as const,
   gitHubAccount: ['github-account'] as const,
   gitHubSignIn: ['github-sign-in'] as const,
+  /** Data from github.com, kept apart from `['repo', repoId]` so repository changes do not refetch it. */
+  gitHubChecks: (repoId: string, commits: readonly string[]) =>
+    ['github', repoId, 'checks', ...commits] as const,
+  gitHubIssue: (repoId: string, issue: number) => ['github', repoId, 'issue', issue] as const,
   repositories: ['repos'] as const,
   repository: (repoId: string) => ['repo', repoId] as const,
   summary: (repoId: string) => ['repo', repoId, 'summary'] as const,

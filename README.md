@@ -41,8 +41,9 @@ working changes, diffs, history with a graph, branches, blame and file history.
   password. Changes, history, branches, files and annotate work as for a local repository and refresh every few
   seconds. Save repositories on the start page; their servers are offered for the next location.
 - **GitHub:** open a commit, a file at a line or an issue reference (`#123`) on github.com when a remote points
-  there. Sign in under Settings with a code entered on github.com, or let Burl use the sign-in of the GitHub CLI
-  (`gh`); the token stays in the Windows Credential Manager or the system keyring.
+  there. Signed in, History shows the checks of each commit (✓ ✗ ●, opening the run) and an issue reference shows the
+  issue's title and state. Sign in under Settings with a code entered on github.com, or let Burl use the sign-in of
+  the GitHub CLI (`gh`); the token stays in the Windows Credential Manager or the system keyring.
 - **External editor:** open the file at the change (`F4`); file context menus also copy the path and open the
   containing folder.
 - **Lists:** move with the arrows or J/K, copy a commit id, branch name or path with `Ctrl+C`.

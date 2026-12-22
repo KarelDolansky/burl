@@ -44,6 +44,11 @@
   --mod-bg: light-dark(#a1d4ff59, #18458b59);
   --mod-strong: light-dark(#90c4ff73, #1c4a8b73);
 
+  /* Check states (CI on GitHub): text with at least 4.5:1 on the background, panels and selection */
+  --status-ok: light-dark(#256b29, #6fd07e);
+  --status-fail: light-dark(#a8262d, #f49aa0);
+  --status-pending: light-dark(#8a5600, #e3a33f);
+
   /* Commit graph lanes, by lane index modulo 8 */
   --lane-0: light-dark(#2f6fde, #3d8bfd);
   --lane-1: light-dark(#c98212, #e3a33f);

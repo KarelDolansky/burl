@@ -17,6 +17,8 @@ internal static class GitHubServiceRegistration
         services.AddSingleton<IGitHubCliToken, GitHubCliToken>();
         services.AddSingleton(CreateTokenStore);
         services.AddSingleton<GitHubAccount>();
+        services.AddSingleton<GitHubGraphQlClient>();
+        services.AddSingleton<GitHubReader>();
         return services;
     }
 

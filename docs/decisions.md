@@ -752,6 +752,14 @@ for them (`SchemaReferenceIds`).
 - **Credential store:** the Windows Credential Manager (a generic credential of the user), the freedesktop Secret
   Service through `secret-tool` on Linux with the secret on standard input, else memory for the run, which the
   settings say. Helper programs are found by absolute `PATH` entries only and run without a shell.
+- **Data** comes from the GraphQL API with the account's token, variables only (commit ids, owner, name, numbers),
+  never spliced into the query text. The checks of the visible rows are asked about in chunks of 50 commits, one
+  request per chunk, and cached by TanStack Query outside the repository's keys so repository changes do not refetch
+  them. Issue details load when the pointer reaches the reference. A check run links to its workflow run, else its
+  details page, on github.com only; otherwise to the commit's checks page.
+- **Rate limits:** once GitHub reports the limit used up (`x-ratelimit-remaining: 0`, a `RATE_LIMITED` error, or
+  `Retry-After`), every query fails at once with 429 `github-rate-limited` and the reset time until then, without
+  being sent. The UI shows no checks meanwhile.
 - **Requests** carry the User-Agent `Burl` and nothing about the user or the machine. `Burl:GitHub:Enabled=false`
   turns every GitHub request, the GitHub CLI and the credential store off.
 

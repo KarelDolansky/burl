@@ -6,6 +6,9 @@ import { queryKeys } from '../api/queryKeys';
 import { fetchSummary, listRepositories } from '../api/repositories';
 import { useRepositoryAccess } from '../app/repositoryAccess';
 import { useBranchActions } from '../branches/useBranchActions';
+import { CheckStatus } from '../github/CheckStatus';
+import { checksChunkSize, useCommitChecks } from '../github/useCommitChecks';
+import { useGitHub } from '../github/useGitHub';
 import { useOperationActions } from '../operations/useOperationActions';
 import { DismissibleError } from '../ui/DismissibleError';
 import { ErrorMessage } from '../ui/ErrorMessage';
@@ -47,6 +50,18 @@ export function HistoryView() {
   const branchActions = useBranchActions(repoId, hasWorkingTree, focusList);
   const operations = useOperationActions(repoId, hasWorkingTree, focusList);
   const { writable } = useRepositoryAccess();
+  const gitHub = useGitHub(repoId);
+  const [checkedRows, setCheckedRows] = useState({ first: 0, last: checksChunkSize - 1 });
+  const checks = useCommitChecks(repoId, gitHub.repository !== null, history.commits, checkedRows);
+  const onVisibleRange = useCallback((first: number, last: number) => {
+    const next = {
+      first: Math.floor(first / checksChunkSize) * checksChunkSize,
+      last: (Math.floor(last / checksChunkSize) + 1) * checksChunkSize - 1,
+    };
+    setCheckedRows((current) =>
+      current.first === next.first && current.last === next.last ? current : next,
+    );
+  }, []);
   const commitActions = (commit: CommitSummary) => {
     if (!writable) {
       return [];
@@ -174,11 +189,25 @@ export function HistoryView() {
             {operations.failure !== null && (
               <DismissibleError error={operations.failure} onDismiss={operations.dismissFailure} />
             )}
+            {gitHub.failure !== null && (
+              <DismissibleError error={gitHub.failure} onDismiss={gitHub.dismiss} />
+            )}
             {branchActions.dialogs}
             {operations.dialogs}
             {history.commits.length > 0 && (
               <CommitList
                 commitActions={commitActions}
+                commitStatus={
+                  gitHub.repository === null
+                    ? undefined
+                    : (commit) => {
+                        const commitChecks = checks.get(commit.id);
+                        return commitChecks === undefined ? null : (
+                          <CheckStatus checks={commitChecks} onOpen={gitHub.openPage} />
+                        );
+                      }
+                }
+                onVisibleRange={onVisibleRange}
                 ref={list}
                 commits={history.commits}
                 graph={history.graph}

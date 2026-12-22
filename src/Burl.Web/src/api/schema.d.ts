@@ -1408,6 +1408,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/{repoId}/github/checks': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description The checks of up to 50 commits (full ids); commits without checks are left out. 404 no-github-repository or github-repository-not-accessible; 409 github-not-signed-in; 429 github-rate-limited with until; 502 github-unreachable. */
+    post: operations['GetCommitChecks'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/github/issues/{number}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description The title and state of an issue or pull request. 404 github-issue-not-found; otherwise the problems of GetCommitChecks. */
+    get: operations['GetGitHubIssue'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/github/account': {
     parameters: {
       query?: never;
@@ -1616,6 +1650,8 @@ export interface components {
        */
       similarity?: null | number;
     };
+    /** @enum {unknown} */
+    CheckState: 'Success' | 'Failure' | 'Pending';
     /** @description A repository-local config variable that makes git run a program. */
     CommandSetting: {
       /** @description Canonical config key. */
@@ -1624,6 +1660,42 @@ export interface components {
       value: string;
       /** @description The file that defines it. */
       origin: string;
+    };
+    /** @description The checks (GitHub Actions runs and commit statuses) of one commit. */
+    CommitChecks: {
+      /** @description Full commit id. */
+      commit: string;
+      /** @description The combined state. */
+      state: components['schemas']['CheckState'];
+      /**
+       * Format: int32
+       * @description Checks that passed, were skipped or neutral.
+       */
+      passed: number;
+      /**
+       * Format: int32
+       * @description Checks that failed, timed out or were cancelled.
+       */
+      failed: number;
+      /**
+       * Format: int32
+       * @description Checks that have not finished.
+       */
+      pending: number;
+      /**
+       * Format: uri
+       * @description The run to look at: the first failed one, else the first pending, else the first; the commit's checks page when none is on github.com.
+       */
+      url: string;
+    };
+    /** @description Commits to read the checks of. */
+    CommitChecksRequest: {
+      /** @description Full commit ids. */
+      commits: string[];
+    };
+    /** @description The checks of the commits that have any. */
+    CommitChecksResponse: {
+      commits: components['schemas']['CommitChecks'][];
     };
     /** @description One commit with its message, people, signature and changed files. */
     CommitDetail: {
@@ -1977,6 +2049,19 @@ export interface components {
       /** @description Why the credential store of the operating system could not be used. */
       storeProblem: null | string;
     };
+    /** @description An issue or pull request. */
+    GitHubIssue: {
+      /** Format: int32 */
+      number: number;
+      title: string;
+      state: components['schemas']['GitHubIssueState'];
+      isPullRequest: boolean;
+      isDraft: boolean;
+      /** Format: uri */
+      url: string;
+    };
+    /** @enum {unknown} */
+    GitHubIssueState: 'Open' | 'Closed' | 'Merged';
     /** @description A repository on github.com. */
     GitHubRepositoryInfo: {
       /** @description The remote that points to it. */
@@ -4898,6 +4983,55 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['GitHubResponse'];
+        };
+      };
+    };
+  };
+  GetCommitChecks: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CommitChecksRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CommitChecksResponse'];
+        };
+      };
+    };
+  };
+  GetGitHubIssue: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+        number: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['GitHubIssue'];
         };
       };
     };

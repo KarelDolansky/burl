@@ -1,5 +1,13 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useEffect, useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } from 'react';
+import {
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type Ref,
+} from 'react';
 import type { CommitSummary } from '../api/history';
 import { chordOf } from '../keyboard/chords';
 import { useKeymap } from '../keyboard/useCommand';
@@ -40,6 +48,8 @@ export function CommitList({
   onSelect,
   now,
   commitActions,
+  commitStatus,
+  onVisibleRange,
 }: {
   ref?: Ref<CommitListHandle>;
   commits: readonly CommitSummary[];
@@ -56,6 +66,10 @@ export function CommitList({
   now: Date;
   /** More actions of a commit's context menu, after the copy actions. */
   commitActions?: (commit: CommitSummary) => MenuAction[];
+  /** A status column before the author (the checks on GitHub); none when not given. */
+  commitStatus?: ((commit: CommitSummary) => ReactNode) | undefined;
+  /** Called with the indexes of the first and last rendered commit whenever they change. */
+  onVisibleRange?: (first: number, last: number) => void;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const keymap = useKeymap();
@@ -73,7 +87,12 @@ export function CommitList({
     overscan: 16,
   });
   const virtualItems = virtualizer.getVirtualItems();
+  const firstIndex = virtualItems[0]?.index ?? 0;
   const lastIndex = virtualItems.at(-1)?.index ?? -1;
+
+  useEffect(() => {
+    onVisibleRange?.(firstIndex, Math.min(lastIndex, commits.length - 1));
+  }, [onVisibleRange, firstIndex, lastIndex, commits.length]);
 
   useEffect(() => {
     if (hasMore && !loadingMore && lastIndex >= commits.length - loadAhead) {
@@ -177,6 +196,9 @@ export function CommitList({
                     {commit.subject}
                   </span>
                 </span>
+                {commitStatus !== undefined && (
+                  <span className="flex w-4 shrink-0 justify-center">{commitStatus(commit)}</span>
+                )}
                 <span
                   className="w-32 shrink-0 truncate text-muted"
                   title={`${commit.authorName} <${commit.authorEmail}>`}

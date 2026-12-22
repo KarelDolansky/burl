@@ -49,3 +49,23 @@ export async function fetchGitHubSignIn(): Promise<GitHubSignInProgress> {
 export async function cancelGitHubSignIn(): Promise<void> {
   ensureOk('DELETE /api/github/sign-in', await api.DELETE('/api/github/sign-in'));
 }
+
+export type CommitChecks = components['schemas']['CommitChecks'];
+export type GitHubIssue = components['schemas']['GitHubIssue'];
+
+/** The checks of up to 50 commits on github.com; commits without checks are left out. */
+export async function fetchCommitChecks(repoId: string, commits: string[]): Promise<CommitChecks[]> {
+  const response = unwrap(
+    'POST /api/repos/{repoId}/github/checks',
+    await api.POST('/api/repos/{repoId}/github/checks', { params: { path: { repoId } }, body: { commits } }),
+  );
+  return response.commits;
+}
+
+/** The title and state of an issue or pull request on github.com. */
+export async function fetchGitHubIssue(repoId: string, number: number): Promise<GitHubIssue> {
+  return unwrap(
+    'GET /api/repos/{repoId}/github/issues/{number}',
+    await api.GET('/api/repos/{repoId}/github/issues/{number}', { params: { path: { repoId, number } } }),
+  );
+}

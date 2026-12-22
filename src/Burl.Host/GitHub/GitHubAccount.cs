@@ -142,6 +142,23 @@ internal sealed partial class GitHubAccount(
         }
     }
 
+    /// <summary>GitHub refused <paramref name="token"/>; the next request finds the account again.</summary>
+    public async Task ReportRefusedAsync(string token, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            if (_account?.Token == token)
+            {
+                Invalidate();
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     /// <summary>Starts the device flow; the user enters the returned code on github.com while Burl waits in the background.</summary>
     /// <exception cref="GitHubSignInUnavailableException">GitHub access is off, or no GitHub App is configured.</exception>
     /// <exception cref="GitHubUnreachableException">github.com cannot be reached or refused the client id.</exception>
