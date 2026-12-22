@@ -37,7 +37,7 @@ describe('TabSession', () => {
 
   it('keeps the skipped tabs until they are dismissed and settles the start once', () => {
     const session = new TabSession();
-    session.setSkipped([{ path: '/gone', reason: 'The folder no longer exists.' }]);
+    session.setSkipped([{ path: '/gone', reason: 'The folder no longer exists.', canRetry: false }]);
     expect(session.skipped()).toHaveLength(1);
     session.setSkipped([]);
     expect(session.skipped()).toHaveLength(0);
@@ -117,28 +117,29 @@ describe('TabSession groups', () => {
     expect(session.layout().membership.size).toBe(0);
   });
 
-  it('restores the groups that have tabs and gives a clashing group a new id', () => {
+  it('restores the groups that have tabs and adds tabs to a group already shown', () => {
     const session = new TabSession();
     const existing = session.createGroup('r1');
 
     session.restoreGroups(
       [
-        { id: existing, name: 'Restored', color: 3, collapsed: true },
+        { id: existing, name: 'Saved name', color: 3, collapsed: true },
+        { id: 'restored', name: 'Restored', color: 4, collapsed: true },
         { id: 'unused', name: 'Unused', color: 5, collapsed: false },
       ],
       [
         { repoId: 'r2', groupId: existing },
-        { repoId: 'r3', groupId: 'unknown' },
+        { repoId: 'r3', groupId: 'restored' },
+        { repoId: 'r4', groupId: 'unknown' },
       ],
     );
 
     const layout = session.layout();
-    const restoredId = layout.membership.get('r2');
-    expect(restoredId).toBeDefined();
-    expect(restoredId).not.toBe(existing);
-    expect(layout.groups.get(restoredId ?? '')?.name).toBe('Restored');
-    expect(layout.groups.get(existing)?.name).toBe('');
-    expect(layout.membership.has('r3')).toBe(false);
-    expect([...layout.groups.values()].map((group) => group.name).sort()).toEqual(['', 'Restored']);
+    expect([...layout.membership]).toEqual([
+      ['r1', existing],
+      ['r2', existing],
+      ['r3', 'restored'],
+    ]);
+    expect([...layout.groups.values()].map((group) => group.name)).toEqual(['', 'Restored']);
   });
 });

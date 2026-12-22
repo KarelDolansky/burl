@@ -29,6 +29,11 @@ export async function restorePreviousTabsAtStartup(): Promise<RestoredTabs> {
   );
 }
 
+/** Forgets the last session's tabs that were not opened again. */
+export async function forgetPreviousTabs(): Promise<void> {
+  ensureOk('DELETE /api/app-state/previous-tabs', await api.DELETE('/api/app-state/previous-tabs'));
+}
+
 /** Saves the open tabs, in the order shown, and their groups for the next start. */
 export async function saveTabs(
   tabs: TabEntry[],

@@ -26,6 +26,7 @@ public sealed class RemoteRepositoryTests : IAsyncDisposable
     private readonly TestRepository _repository = TestRepository.Create();
     private readonly IRepositoryTrustStore _store = Substitute.For<IRepositoryTrustStore>();
     private readonly List<RepositoryContext> _opened = [];
+    private readonly ServerOutage _outage = new();
     private readonly DirectoryInfo _scratch = Directory.CreateTempSubdirectory("burl-remote-test-");
 
     public RemoteRepositoryTests()
@@ -42,6 +43,7 @@ public sealed class RemoteRepositoryTests : IAsyncDisposable
             await context.DisposeAsync();
         }
 
+        _outage.Dispose();
         _repository.Dispose();
         TestDirectory.Delete(_scratch.FullName);
     }
@@ -223,6 +225,50 @@ public sealed class RemoteRepositoryTests : IAsyncDisposable
 
         _repository.Git("tag", "v1");
         (await NextAsync(subscription.Events)).ShouldBe(RepositoryChanges.Refs);
+    }
+
+    [Fact]
+    public async Task Watchers_GoOnAfterTheServerWasUnreachable()
+    {
+        var url = $"ssh://{_outage.Host}{_repository.Path}";
+        var registry = new RepositoryRegistry(Infrastructure.Repositories.CreateOpener(_store));
+        await using var _ = registry;
+        using var failedPoll = new WarningSignal();
+        await using var watchers = new RepositoryWatchers(
+            registry,
+            Options.Create(new WatcherOptions { PollInterval = TimeSpan.FromMilliseconds(50) }),
+            TimeProvider.System,
+            failedPoll);
+        var repoId = (await registry.OpenAsync(url, Token)).Id;
+        await using var subscription = watchers.Subscribe(repoId);
+        await Task.Delay(300, Token);
+
+        _outage.Start();
+        await failedPoll.Logged.WaitAsync(TimeSpan.FromSeconds(10), Token);
+        _outage.End();
+        (await NextAsync(subscription.Events)).ShouldBe(RepositoryChanges.All);
+
+        _repository.WriteFile("a.txt", "changed\n");
+        (await NextAsync(subscription.Events)).ShouldBe(RepositoryChanges.Status);
+    }
+
+    [Fact]
+    public async Task Watchers_StopWithoutAnErrorWhileTheServerIsUnreachable()
+    {
+        var registry = new RepositoryRegistry(Infrastructure.Repositories.CreateOpener(_store));
+        await using var _ = registry;
+        using var failedPoll = new WarningSignal();
+        await using var watchers = new RepositoryWatchers(
+            registry,
+            Options.Create(new WatcherOptions { PollInterval = TimeSpan.FromMilliseconds(50) }),
+            TimeProvider.System,
+            failedPoll);
+        var repoId = (await registry.OpenAsync($"ssh://{_outage.Host}{_repository.Path}", Token)).Id;
+        await using var subscription = watchers.Subscribe(repoId);
+        _outage.Start();
+        await failedPoll.Logged.WaitAsync(TimeSpan.FromSeconds(10), Token);
+
+        await Should.NotThrowAsync(() => watchers.StopAsync(repoId));
     }
 
     private static async Task<RepositoryChanges> NextAsync(ChannelReader<RepositoryEvent> events)

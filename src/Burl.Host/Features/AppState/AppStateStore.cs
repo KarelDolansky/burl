@@ -43,6 +43,7 @@ internal sealed class AppStateStore(AppPaths paths, IDamagedFiles damagedFiles) 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private SavedAppState? _state;
     private PreviousTabs _previous = PreviousTabs.None;
+    private bool _keepsPrevious;
     private int _startupRestoreClaimed;
 
     public async Task<WindowPlacement?> GetWindowAsync(CancellationToken cancellationToken) =>
@@ -54,32 +55,106 @@ internal sealed class AppStateStore(AppPaths paths, IDamagedFiles damagedFiles) 
     /// <summary>The tabs open when the last session ended, until they are taken.</summary>
     public async Task<PreviousTabs> GetPreviousTabsAsync(CancellationToken cancellationToken)
     {
-        await UpdateAsync(state => state, save: false, cancellationToken);
-        return _previous;
+        var previous = PreviousTabs.None;
+        await UpdateAsync(
+            state =>
+            {
+                previous = _previous;
+                return state;
+            },
+            save: false,
+            cancellationToken);
+        return previous;
     }
 
     /// <summary>Returns the tabs of the last session and forgets them, so they are restored at most once.</summary>
     public async Task<PreviousTabs> TakePreviousTabsAsync(CancellationToken cancellationToken)
     {
-        await UpdateAsync(state => state, save: false, cancellationToken);
-        return Interlocked.Exchange(ref _previous, PreviousTabs.None);
+        var previous = PreviousTabs.None;
+        await UpdateAsync(
+            state =>
+            {
+                previous = _previous;
+                _previous = PreviousTabs.None;
+                _keepsPrevious = false;
+                return state;
+            },
+            save: false,
+            cancellationToken);
+        return previous;
     }
 
-    /// <summary>Saves the tabs; only groups that a tab belongs to are kept.</summary>
-    public Task SaveTabsAsync(IReadOnlyList<SavedTab> tabs, string? activeTab, IReadOnlyList<SavedTabGroup> groups, CancellationToken cancellationToken)
-    {
-        var used = tabs.Select(tab => tab.GroupId).OfType<string>().ToHashSet(StringComparer.Ordinal);
-        return UpdateAsync(
-            state => state with { Tabs = tabs, ActiveTab = activeTab, Groups = [.. groups.Where(group => used.Contains(group.Id))] },
+    /// <summary>
+    /// Puts back taken tabs that could not be tried or whose server was not reached. They are saved with the open tabs
+    /// until they are taken again, opened or forgotten, so the next start tries them too.
+    /// </summary>
+    public Task KeepPreviousTabsAsync(PreviousTabs tabs, CancellationToken cancellationToken) =>
+        UpdateAsync(
+            state =>
+            {
+                _previous = tabs;
+                _keepsPrevious = true;
+                return WithKeptTabs(state);
+            },
             save: true,
             cancellationToken);
-    }
+
+    /// <summary>Forgets the tabs of the last session that are not open.</summary>
+    public Task ForgetPreviousTabsAsync(CancellationToken cancellationToken) =>
+        UpdateAsync(
+            state =>
+            {
+                var forgotten = _keepsPrevious ? _previous.Tabs.Select(tab => tab.Path).ToHashSet(StringComparer.Ordinal) : [];
+                _previous = PreviousTabs.None;
+                _keepsPrevious = false;
+                return WithUsedGroups(state with { Tabs = [.. state.Tabs.Where(tab => !forgotten.Contains(tab.Path))] });
+            },
+            save: true,
+            cancellationToken);
+
+    /// <summary>Saves the tabs; only groups that a tab belongs to are kept.</summary>
+    public Task SaveTabsAsync(IReadOnlyList<SavedTab> tabs, string? activeTab, IReadOnlyList<SavedTabGroup> groups, CancellationToken cancellationToken) =>
+        UpdateAsync(
+            state =>
+            {
+                if (_keepsPrevious)
+                {
+                    var open = tabs.Select(tab => tab.Path).ToHashSet(StringComparer.Ordinal);
+                    _previous = _previous with { Tabs = [.. _previous.Tabs.Where(tab => !open.Contains(tab.Path))] };
+                }
+
+                return WithKeptTabs(state with { Tabs = tabs, ActiveTab = activeTab, Groups = groups });
+            },
+            save: true,
+            cancellationToken);
 
     /// <summary><see langword="true"/> for the first caller only: the start of the UI decides once about restoring.</summary>
     public bool ClaimStartupRestore() => Interlocked.Exchange(ref _startupRestoreClaimed, 1) == 0;
 
     public void Dispose() => _gate.Dispose();
 
+    private SavedAppState WithKeptTabs(SavedAppState state)
+    {
+        if (!_keepsPrevious)
+        {
+            return WithUsedGroups(state);
+        }
+
+        return WithUsedGroups(state with
+        {
+            Tabs = [.. state.Tabs.Concat(_previous.Tabs).DistinctBy(tab => tab.Path, StringComparer.Ordinal)],
+            ActiveTab = state.ActiveTab ?? _previous.ActiveTab,
+            Groups = [.. state.Groups.Concat(_previous.Groups).DistinctBy(group => group.Id, StringComparer.Ordinal)],
+        });
+    }
+
+    private static SavedAppState WithUsedGroups(SavedAppState state)
+    {
+        var used = state.Tabs.Select(tab => tab.GroupId).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        return state with { Groups = [.. state.Groups.Where(group => used.Contains(group.Id))] };
+    }
+
+    /// <summary>Applies the change under the gate, which also guards the previous tabs.</summary>
     private async Task<SavedAppState> UpdateAsync(Func<SavedAppState, SavedAppState> change, bool save, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken);

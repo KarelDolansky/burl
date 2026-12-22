@@ -20,7 +20,14 @@ public sealed class AppStateEndpointsTests : IAsyncLifetime
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private Dictionary<string, string?> Configuration => new() { [AppPaths.StateDirectoryKey] = _stateDirectory };
+    private static string FakeSsh => Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Burl.FakeSsh.exe" : "Burl.FakeSsh");
+
+    private Dictionary<string, string?> Configuration => new()
+    {
+        [AppPaths.StateDirectoryKey] = _stateDirectory,
+        ["Burl:Ssh:Program"] = FakeSsh,
+        ["Burl:Ssh:ShareConnections"] = "false",
+    };
 
     public ValueTask InitializeAsync()
     {
@@ -125,9 +132,99 @@ public sealed class AppStateEndpointsTests : IAsyncLifetime
         {
             var restored = await RestoreAtStartupAsync(client);
 
-            restored.Skipped.Select(tab => tab.Path).ShouldBe([gone.Path]);
+            var skipped = restored.Skipped.ShouldHaveSingleItem();
+            skipped.Path.ShouldBe(gone.Path);
+            skipped.CanRetry.ShouldBeFalse();
             restored.Tabs.Count.ShouldBe(1);
             restored.ActiveRepoId.ShouldBe(restored.Tabs[0].RepoId);
+        });
+    }
+
+    [Fact]
+    public async Task A_tab_on_a_server_is_restored()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "The stand-in server needs a POSIX git.");
+        await RunSessionAsync(async client =>
+        {
+            var remote = await OpenAsync(client, "ssh://server.test" + _first.Path);
+            await SaveTabsAsync(client, new TabsRequest([new TabEntry(remote, "history", null)], remote, null));
+        });
+
+        await RunSessionAsync(async client =>
+        {
+            var restored = await RestoreAtStartupAsync(client);
+
+            restored.Skipped.ShouldBeEmpty();
+            restored.Tabs.ShouldHaveSingleItem().View.ShouldBe("history");
+        });
+    }
+
+    [Fact]
+    public async Task Tabs_of_an_unreachable_server_are_kept_and_open_once_it_is_back()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "The stand-in server needs a POSIX git.");
+        using var outage = new ServerOutage();
+        string[] urls = [$"ssh://{outage.Host}{_first.Path}", $"ssh://{outage.Host}{_second.Path}"];
+        var group = new TabGroupEntry("g1", "Server", 3, Collapsed: false);
+        await RunSessionAsync(async client =>
+        {
+            var local = await OpenAsync(client, _first.Path);
+            var remote = await OpenAsync(client, urls[0]);
+            var other = await OpenAsync(client, urls[1]);
+            await SaveTabsAsync(client, new TabsRequest([new TabEntry(remote, "history", "g1"), new TabEntry(other, null, null), new TabEntry(local, null, null)], remote, [group]));
+        });
+
+        outage.Start();
+        await RunSessionAsync(async client =>
+        {
+            var restored = await RestoreAtStartupAsync(client);
+
+            restored.Tabs.Count.ShouldBe(1);
+            restored.Skipped.Select(tab => (tab.Path, tab.CanRetry)).ShouldBe([(urls[0], true), (urls[1], true)]);
+            await SaveTabsAsync(client, new TabsRequest([new TabEntry(restored.Tabs[0].RepoId, null, null)], null, null));
+        });
+
+        await RunSessionAsync(async client =>
+        {
+            (await RestoreAtStartupAsync(client)).Skipped.Count.ShouldBe(2);
+            outage.End();
+
+            using var retry = await client.PostAsync("/api/app-state/previous-tabs/restore", null, Ct);
+            var restored = await retry.Content.ReadFromJsonAsync<RestoredTabs>(Json, Ct);
+
+            restored!.Skipped.ShouldBeEmpty();
+            restored.Tabs.Select(tab => (tab.View, tab.GroupId)).ShouldBe([("history", "g1"), (null, null)]);
+            restored.ActiveRepoId.ShouldBe(restored.Tabs[0].RepoId);
+            restored.Groups.ShouldBe([new SavedTabGroup("g1", "Server", 3, Collapsed: false)]);
+        });
+    }
+
+    [Fact]
+    public async Task Forgotten_tabs_of_an_unreachable_server_do_not_come_back()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "The stand-in server needs a POSIX git.");
+        using var outage = new ServerOutage();
+        await RunSessionAsync(async client =>
+        {
+            var local = await OpenAsync(client, _first.Path);
+            var remote = await OpenAsync(client, $"ssh://{outage.Host}{_first.Path}");
+            await SaveTabsAsync(client, new TabsRequest([new TabEntry(local, null, null), new TabEntry(remote, null, null)], local, null));
+        });
+
+        outage.Start();
+        await RunSessionAsync(async client =>
+        {
+            (await RestoreAtStartupAsync(client)).Skipped.Count.ShouldBe(1);
+
+            using var forget = await client.DeleteAsync("/api/app-state/previous-tabs", Ct);
+            forget.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        });
+
+        await RunSessionAsync(async client =>
+        {
+            var restored = await RestoreAtStartupAsync(client);
+            restored.Tabs.Count.ShouldBe(1);
+            restored.Skipped.ShouldBeEmpty();
         });
     }
 

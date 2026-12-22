@@ -421,7 +421,8 @@ export interface paths {
     get: operations['GetPreviousTabs'];
     put?: never;
     post?: never;
-    delete?: never;
+    /** @description Forgets the last session's tabs that were not opened again. */
+    delete: operations['ForgetPreviousTabs'];
     options?: never;
     head?: never;
     patch?: never;
@@ -436,7 +437,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Opens the repositories of the last session's tabs again; afterwards there are no previous tabs. */
+    /** @description Opens the repositories of the last session's tabs again; afterwards only tabs whose server was not reached are previous tabs. */
     post: operations['RestorePreviousTabs'];
     delete?: never;
     options?: never;
@@ -2718,7 +2719,7 @@ export interface components {
       tabs: components['schemas']['RestoredTab'][];
       /** @description The tab to show: the saved active tab, or else the last opened one. */
       activeRepoId: null | string;
-      /** @description Tabs whose repository is gone or cannot be opened. */
+      /** @description Tabs whose repository is gone, cannot be opened or is on a server that was not reached. */
       skipped: components['schemas']['SkippedTab'][];
       /** @description The groups of the opened tabs. */
       groups: components['schemas']['SavedTabGroup'][];
@@ -2778,6 +2779,8 @@ export interface components {
       path: string;
       /** @description Why it was not opened. */
       reason: string;
+      /** @description Its server could not be reached: the tab stays among the previous tabs, for another try now or at the next start. */
+      canRetry: boolean;
     };
     SseItemOfRemoteProgress: {
       data?: components['schemas']['RemoteProgress'];
@@ -3670,6 +3673,24 @@ export interface operations {
         content: {
           'application/json': components['schemas']['PreviousTabsResponse'];
         };
+      };
+    };
+  };
+  ForgetPreviousTabs: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };

@@ -1,41 +1,99 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { forgetPreviousTabs, restorePreviousTabs } from '../api/appState';
+import { queryKeys } from '../api/queryKeys';
+import { DismissibleError } from '../ui/DismissibleError';
+import { useApplyRestoredTabs } from './useApplyRestoredTabs';
 import { useSkippedTabs, useTabSession } from './useTabSession';
 
-/** Lists the tabs of the last session that could not be opened again, until dismissed. */
+const buttonClass = 'h-6 rounded-ui border border-border bg-panel-2 px-2 hover:bg-hover disabled:opacity-50';
+
+/**
+ * Lists the tabs of the last session that could not be opened again, until dismissed. Tabs on a server that was not
+ * reached are kept for the next start; they can be tried again or closed.
+ */
 export function RestoreNotice() {
+  const queryClient = useQueryClient();
   const session = useTabSession();
   const skipped = useSkippedTabs();
+  const applyRestoredTabs = useApplyRestoredTabs();
+  const retry = useMutation({ mutationFn: restorePreviousTabs, onSuccess: applyRestoredTabs });
+  const close = useMutation({
+    mutationFn: forgetPreviousTabs,
+    onSuccess: async () => {
+      session.setSkipped([]);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.previousTabs });
+    },
+  });
   if (skipped.length === 0) {
     return null;
   }
 
+  const unavailable = skipped.filter((tab) => tab.canRetry).length;
+  const pending = retry.isPending || close.isPending;
+  const failed = retry.error !== null ? retry : close;
   return (
-    <div
-      role="status"
-      className="flex items-start gap-2 border-b border-border bg-mod-bg px-pad py-1 text-small"
-    >
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <p>
-          {skipped.length === 1
-            ? 'A tab from the last session could not be reopened:'
-            : `${String(skipped.length)} tabs from the last session could not be reopened:`}
-        </p>
-        <ul className="flex flex-col">
-          {skipped.map((tab) => (
-            <li key={tab.path} className="truncate">
-              <span className="font-mono">{tab.path}</span> <span className="text-muted">({tab.reason})</span>
-            </li>
-          ))}
-        </ul>
-      </div>
-      <button
-        type="button"
-        className="h-6 rounded-ui border border-border bg-panel-2 px-2 hover:bg-hover"
-        onClick={() => {
-          session.setSkipped([]);
-        }}
+    <>
+      <div
+        role="status"
+        className="flex items-start gap-2 border-b border-border bg-mod-bg px-pad py-1 text-small"
       >
-        Dismiss
-      </button>
-    </div>
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <p>
+            {skipped.length === 1
+              ? 'A tab from the last session could not be reopened:'
+              : `${String(skipped.length)} tabs from the last session could not be reopened:`}
+          </p>
+          <ul className="flex flex-col">
+            {skipped.map((tab) => (
+              <li key={tab.path} className="truncate" title={tab.reason}>
+                <span className="font-mono">{tab.path}</span>{' '}
+                <span className="text-muted">({tab.reason})</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        {unavailable > 0 && (
+          <>
+            <button
+              type="button"
+              className={buttonClass}
+              disabled={pending}
+              onClick={() => {
+                retry.mutate();
+              }}
+            >
+              {retry.isPending ? 'Connecting…' : 'Retry'}
+            </button>
+            <button
+              type="button"
+              className={buttonClass}
+              disabled={pending}
+              title="Do not open them at the next start either"
+              onClick={() => {
+                close.mutate();
+              }}
+            >
+              {unavailable === 1 ? 'Close the tab' : 'Close the tabs'}
+            </button>
+          </>
+        )}
+        <button
+          type="button"
+          className={buttonClass}
+          disabled={pending}
+          title={
+            unavailable > 0
+              ? 'Hide this notice; tabs on a server are tried again at the next start'
+              : undefined
+          }
+          onClick={() => {
+            session.setSkipped([]);
+          }}
+        >
+          Dismiss
+        </button>
+      </div>
+      {failed.error !== null && <DismissibleError error={failed.error} onDismiss={failed.reset} />}
+    </>
   );
 }

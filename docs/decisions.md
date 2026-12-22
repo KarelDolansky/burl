@@ -216,7 +216,8 @@ for them (`SchemaReferenceIds`).
   inside the working tree, as locally.
 - **Live updates by polling.** A server sends no file-system events, so `PollingRepositoryWatcher` runs `git status`
   and `git for-each-ref` every `Burl:Watcher:PollInterval` (3 s) while a view of the repository is subscribed, and
-  reports the parts whose output changed. A failed poll is logged; the next successful one reports everything.
+  reports the parts whose output changed. A failed poll never ends the watching: the first of an outage is logged,
+  and the next successful one reports everything.
 - **Tests** run ssh's stand-in `tests/Burl.FakeSsh`, which records the arguments and runs the remote command with a
   local POSIX sh (Git for Windows' sh on Windows), so quoting is tested through a real shell. The tests that open a
   repository on the stand-in server skip on Windows, where git reports Windows paths that a POSIX server never has.
@@ -323,7 +324,10 @@ for them (`SchemaReferenceIds`).
   opens only that one, and the start page offers "Reopen N tabs" until the last session is restored or the app
   ends. The host keeps the last session in memory from its first read, so saving the new tabs does not lose it,
   restores it at most once, and decides about the automatic restore once per run (a reload of the page does not
-  restore again). Tabs whose folder is gone or that cannot be opened are listed in a notice. Unsaved edits are
+  restore again). Tabs whose folder is gone or that cannot be opened are listed in a notice. A tab on a server that
+  was not reached is not lost: it stays among the previous tabs and is saved with the open ones, so the notice's
+  Retry, the start page and the next start try it again, until the user closes it; after one failure the other tabs
+  of that server are not tried in the same run. Unsaved edits are
   not restored; closing still asks about them. Switching tabs returns to the tab's last view.
 - **Every tab has its own state.** The components of a repository are mounted per repository id. What must survive
   leaving a view or a tab (a running write, its failure, the question it left, the undo of a discard, the commit

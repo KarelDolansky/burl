@@ -638,6 +638,18 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "App state"
+        ],
+        "description": "Forgets the last session's tabs that were not opened again.",
+        "operationId": "ForgetPreviousTabs",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
       }
     },
     "/api/app-state/previous-tabs/restore": {
@@ -645,7 +657,7 @@
         "tags": [
           "App state"
         ],
-        "description": "Opens the repositories of the last session's tabs again; afterwards there are no previous tabs.",
+        "description": "Opens the repositories of the last session's tabs again; afterwards only tabs whose server was not reached are previous tabs.",
         "operationId": "RestorePreviousTabs",
         "responses": {
           "200": {
@@ -6522,7 +6534,7 @@
             "items": {
               "$ref": "#/components/schemas/SkippedTab"
             },
-            "description": "Tabs whose repository is gone or cannot be opened."
+            "description": "Tabs whose repository is gone, cannot be opened or is on a server that was not reached."
           },
           "groups": {
             "type": "array",
@@ -6647,7 +6659,8 @@
       "SkippedTab": {
         "required": [
           "path",
-          "reason"
+          "reason",
+          "canRetry"
         ],
         "type": "object",
         "properties": {
@@ -6658,6 +6671,10 @@
           "reason": {
             "type": "string",
             "description": "Why it was not opened."
+          },
+          "canRetry": {
+            "type": "boolean",
+            "description": "Its server could not be reached: the tab stays among the previous tabs, for another try now or at the next start."
           }
         },
         "description": "A tab of the last session that could not be opened again."
