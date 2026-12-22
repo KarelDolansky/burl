@@ -305,6 +305,38 @@ test('keeps the cursor while new lines are typed at a collapsed region', async (
   await expect.poll(() => readFile(file, 'utf8')).toMatch(/^line 1\none\ntwo\nthree\nline 2\n/);
 });
 
+test('keeps the cursor in a region that folds only after typing began', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const file = path.join(fixtureRepository, 'long.txt');
+  const lines = Array.from({ length: 60 }, (_, index) => `line ${String(index + 1)}`);
+  await writeFile(file, `${lines.join('\n')}\n`);
+  execFileSync('git', ['-C', fixtureRepository, 'add', 'long.txt']);
+  await writeFile(file, `${lines.join('\n')}\nlast\n`);
+  const page = await openBurl([fixtureRepository]);
+  await page
+    .getByRole('listbox', { name: 'Changed files' })
+    .getByRole('option', { name: /long\.txt/ })
+    .last()
+    .click();
+  // The bar is there at once, the fold only when typing pauses. Playwright's own polling would miss the time between.
+  await page.waitForFunction(
+    () => document.querySelector('[data-testid="diff-new"] .burl-collapsed-bar') !== null,
+  );
+  const editor = page.getByTestId('diff-new');
+  const box = await editor.boundingBox();
+  await page.mouse.click((box?.x ?? 0) + 120, (box?.y ?? 0) + 10);
+  await page.keyboard.press('End');
+  await page.keyboard.type('\none', { delay: 60 });
+  // Monaco folds a moment after the last key.
+  await page.waitForTimeout(1000);
+  await page.keyboard.type('\ntwo');
+  await page.keyboard.press('Control+s');
+
+  await expect.poll(() => readFile(file, 'utf8')).toMatch(/^line 1\none\ntwo\nline 2\n/);
+});
+
 test('lets the browser ask before a tab with unsaved changes closes', async ({
   openBurl,
   fixtureRepository,

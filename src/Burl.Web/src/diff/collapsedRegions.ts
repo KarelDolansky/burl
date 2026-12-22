@@ -26,8 +26,8 @@ function bar(hiddenLines: number): HTMLElement {
  * Clicking a bar (or unfolding in one editor) expands the region in every editor. Regions are given in the same
  * order for every editor, so region `i` is the same stretch of lines on each side. Registering the ranges makes
  * each editor recompute its folding model, and folding waits for that model. The regions move with edits of the text.
- * A region with the cursor in it stays expanded: Monaco would move the cursor out. Returns the cleanup, which removes
- * the bars and listeners.
+ * A region with the cursor in it stays expanded, also when the cursor got there while folding waited: Monaco would
+ * move the cursor out. Returns the cleanup, which removes the bars and listeners.
  */
 export function applyCollapsedRegions(targets: CollapseTarget[], enabled: boolean): () => void {
   let active = true;
@@ -87,20 +87,33 @@ export function applyCollapsedRegions(targets: CollapseTarget[], enabled: boolea
     };
   }
 
-  for (const target of targets) {
-    const cursor = target.editor.getPosition()?.lineNumber ?? 1;
-    target.regions.forEach((region, index) => {
-      if (cursor > region.foldStart && cursor <= region.foldEnd) {
-        expanded.add(index);
-      }
+  const holdsCursor = (index: number) =>
+    targets.some((target) => {
+      const range = collapsibleRange(target.model, index);
+      return (
+        range !== null &&
+        (target.editor.getSelections() ?? []).some((selection) =>
+          [selection.startLineNumber, selection.endLineNumber].some(
+            (line) => line > range.start && line <= range.end,
+          ),
+        )
+      );
     });
-  }
+
+  (targets[0]?.regions ?? []).forEach((_, index) => {
+    if (holdsCursor(index)) {
+      expanded.add(index);
+    }
+  });
 
   targets.forEach((target, editorIndex) => {
     void setFolded(
       target.editor,
       () =>
         target.regions.flatMap((_, index) => {
+          if (holdsCursor(index)) {
+            expand(index);
+          }
           const start = expanded.has(index) ? undefined : foldStart(target, index);
           return start === undefined ? [] : [start];
         }),
