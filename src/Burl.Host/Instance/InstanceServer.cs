@@ -19,6 +19,8 @@ internal sealed partial class InstanceServer(
 {
     private static readonly TimeSpan ClientTimeout = TimeSpan.FromSeconds(5);
 
+    private static readonly TimeSpan AcceptRetryDelay = TimeSpan.FromSeconds(1);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (instance.Role != InstanceRole.Primary)
@@ -52,13 +54,30 @@ internal sealed partial class InstanceServer(
             {
                 while (true)
                 {
-                    var client = await listener.AcceptAsync(stopping);
-                    _ = ServeAsync(client, stoppingToken);
+                    if (await AcceptAsync(listener, stopping) is { } client)
+                    {
+                        _ = ServeAsync(client, stoppingToken);
+                    }
                 }
             }
             catch (OperationCanceledException) when (stopping.IsCancellationRequested)
             {
             }
+        }
+    }
+
+    /// <returns>The next client, or <see langword="null"/> when this one was lost, for example because it gave up while connecting.</returns>
+    private async Task<Stream?> AcceptAsync(IInstanceListener listener, CancellationToken stopping)
+    {
+        try
+        {
+            return await listener.AcceptAsync(stopping);
+        }
+        catch (Exception e) when (e is IOException or SocketException && !stopping.IsCancellationRequested)
+        {
+            LogAcceptFailed(logger, e);
+            await Task.Delay(AcceptRetryDelay, stopping);
+            return null;
         }
     }
 
@@ -98,6 +117,9 @@ internal sealed partial class InstanceServer(
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Cannot listen on the instance endpoint {Address}; later launches cannot be forwarded")]
     private static partial void LogListenFailed(ILogger logger, Exception exception, string address);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A launch could not connect to be forwarded")]
+    private static partial void LogAcceptFailed(ILogger logger, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "A forwarded launch failed")]
     private static partial void LogForwardFailed(ILogger logger, Exception exception);

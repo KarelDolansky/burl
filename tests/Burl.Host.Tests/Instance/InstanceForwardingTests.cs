@@ -10,6 +10,7 @@ using Burl.Host.Instance;
 using Burl.Host.Tests.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Burl.Host.Tests.Instance;
 
@@ -161,7 +162,7 @@ public sealed class InstanceForwardingTests : IAsyncLifetime
 
         bool ClaimNext()
         {
-            using var next = new SingleInstance(_host.Services.GetRequiredService<AppPaths>(), new LaunchOptions(Browser: true, Port: null, SmokeTest: false));
+            using var next = new SingleInstance(_host.Services.GetRequiredService<AppPaths>(), new LaunchOptions(Browser: true, Port: null, SmokeTest: false), NullLogger<SingleInstance>.Instance);
             return next.Claim() == InstanceRole.Primary;
         }
     }

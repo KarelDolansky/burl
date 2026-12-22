@@ -8,14 +8,17 @@ namespace Burl.Host.Instance;
 /// <summary>Where the running instance accepts forwarded launches.</summary>
 internal abstract class InstanceEndpoint
 {
+    /// <summary>The longest socket path Linux accepts: <c>sun_path</c> without its terminating zero (unix(7)).</summary>
+    internal const int MaxSocketPathBytes = 107;
+
     /// <summary>
     /// A named pipe that only the current user may open on Windows; a Unix domain socket in the private instance
-    /// directory elsewhere.
+    /// directory elsewhere, or in the user's runtime directory when the first path is too long for a socket.
     /// </summary>
     public static InstanceEndpoint For(string instanceDirectory) =>
         OperatingSystem.IsWindows()
             ? new NamedPipeInstanceEndpoint(PipeName(instanceDirectory))
-            : new UnixSocketInstanceEndpoint(Path.Combine(instanceDirectory, "instance.sock"));
+            : new UnixSocketInstanceEndpoint(SocketPath(instanceDirectory, Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR")));
 
     /// <summary>The socket path or pipe name, for messages.</summary>
     public abstract string Address { get; }
@@ -29,11 +32,20 @@ internal abstract class InstanceEndpoint
     public abstract Task<Stream> ConnectAsync(CancellationToken cancellationToken);
 
     /// <summary>Pipe names are global on Windows: one per instance directory, which is per user and state directory.</summary>
-    internal static string PipeName(string instanceDirectory)
+    internal static string PipeName(string instanceDirectory) => NameOf(Path.GetFullPath(instanceDirectory).ToUpperInvariant());
+
+    /// <param name="instanceDirectory">The private instance directory.</param>
+    /// <param name="runtimeDirectory"><c>$XDG_RUNTIME_DIR</c>, which belongs to the user alone (XDG Base Directory Specification).</param>
+    internal static string SocketPath(string instanceDirectory, string? runtimeDirectory)
     {
-        var identity = Path.GetFullPath(instanceDirectory).ToUpperInvariant();
-        return "burl-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(identity)))[..32];
+        var path = Path.Combine(instanceDirectory, "instance.sock");
+        return Encoding.UTF8.GetByteCount(path) > MaxSocketPathBytes && Path.IsPathFullyQualified(runtimeDirectory ?? string.Empty)
+            ? Path.Combine(runtimeDirectory!, NameOf(Path.GetFullPath(instanceDirectory)) + ".sock")
+            : path;
     }
+
+    private static string NameOf(string identity) =>
+        "burl-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(identity)))[..32];
 }
 
 /// <summary>Accepts one connection after another until disposed.</summary>
@@ -139,7 +151,19 @@ internal sealed class NamedPipeInstanceEndpoint(string pipeName) : InstanceEndpo
 
         public async Task<Stream> AcceptAsync(CancellationToken cancellationToken)
         {
-            await _waiting.WaitForConnectionAsync(cancellationToken);
+            try
+            {
+                await _waiting.WaitForConnectionAsync(cancellationToken);
+            }
+            catch (IOException)
+            {
+                // A client that left while connecting makes this pipe instance unusable.
+                var broken = _waiting;
+                _waiting = Create(pipeName, Options);
+                await broken.DisposeAsync();
+                throw;
+            }
+
             var connected = _waiting;
             _waiting = Create(pipeName, Options);
             return connected;

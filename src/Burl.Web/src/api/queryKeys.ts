@@ -60,6 +60,7 @@ export const queryKeys = {
   changedFiles: (repoId: string, from: string, to: string, paths: readonly string[]) =>
     ['repo', repoId, 'changed-files', from, to, paths] as const,
   refs: (repoId: string) => ['repo', repoId, 'refs'] as const,
+  logs: (repoId: string) => ['repo', repoId, 'log'] as const,
   log: (repoId: string, query: LogQuery) => ['repo', repoId, 'log', query] as const,
   commit: (repoId: string, id: string) => ['repo', repoId, 'commit', id] as const,
   authors: (repoId: string) => ['repo', repoId, 'authors'] as const,

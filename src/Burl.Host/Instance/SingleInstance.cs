@@ -5,7 +5,7 @@ namespace Burl.Host.Instance;
 
 internal enum InstanceRole
 {
-    /// <summary>Not claimed: the smoke test, or before <see cref="SingleInstance.Claim"/>.</summary>
+    /// <summary>Takes no part: the smoke test, an inaccessible lock, or before <see cref="SingleInstance.Claim"/>.</summary>
     Standalone,
 
     /// <summary>Holds the lock and serves the instance socket.</summary>
@@ -19,7 +19,7 @@ internal enum InstanceRole
 /// Decides whether this process is the running instance. The lock is an exclusively opened file in the private
 /// instance directory; the operating system releases it when the process ends, also after a crash.
 /// </summary>
-internal sealed class SingleInstance(AppPaths paths, LaunchOptions options) : IDisposable
+internal sealed partial class SingleInstance(AppPaths paths, LaunchOptions options, ILogger<SingleInstance> logger) : IDisposable
 {
     private FileStream? _lock;
 
@@ -32,7 +32,16 @@ internal sealed class SingleInstance(AppPaths paths, LaunchOptions options) : ID
             return Role;
         }
 
-        CreatePrivateDirectory(paths.InstanceDirectory);
+        try
+        {
+            CreatePrivateDirectory(paths.InstanceDirectory);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            LogNoAccess(logger, e, paths.InstanceDirectory);
+            return Role;
+        }
+
         try
         {
             _lock = new FileStream(paths.InstanceLockFile, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
@@ -41,6 +50,10 @@ internal sealed class SingleInstance(AppPaths paths, LaunchOptions options) : ID
         catch (IOException)
         {
             Role = InstanceRole.Secondary;
+        }
+        catch (UnauthorizedAccessException e)
+        {
+            LogNoAccess(logger, e, paths.InstanceLockFile);
         }
 
         return Role;
@@ -64,4 +77,7 @@ internal sealed class SingleInstance(AppPaths paths, LaunchOptions options) : ID
         Directory.CreateDirectory(directory, OwnerOnly);
         File.SetUnixFileMode(directory, OwnerOnly);
     }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "No access to {Path}; Burl starts on its own and later launches are not forwarded to it")]
+    private static partial void LogNoAccess(ILogger logger, Exception exception, string path);
 }

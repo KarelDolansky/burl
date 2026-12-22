@@ -95,7 +95,7 @@ public sealed partial record GitHubRepository(string Remote, string Owner, strin
     [GeneratedRegex(@"^(?:[^@/:]+@)?(?<host>[^@/:]+):(?<path>[^/].*)$")]
     private static partial Regex ScpPattern();
 
-    [GeneratedRegex("^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")]
+    [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9_-]{0,38}$")]
     private static partial Regex OwnerPattern();
 
     [GeneratedRegex("^[A-Za-z0-9._-]{1,100}$")]

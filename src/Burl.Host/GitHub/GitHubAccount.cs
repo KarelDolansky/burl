@@ -277,7 +277,7 @@ internal sealed partial class GitHubAccount(
             return null;
         }
 
-        if (await RenewLockedAsync(credential, cancellationToken) is { } current)
+        if (await RenewLockedAsync(credential) is { } current)
         {
             try
             {
@@ -320,8 +320,12 @@ internal sealed partial class GitHubAccount(
         }
     }
 
+    /// <summary>
+    /// A refresh token works once, so a request that is aborted meanwhile does not stop the renewal: the new tokens would
+    /// be lost.
+    /// </summary>
     /// <returns>A credential that works now, or <see langword="null"/> when it expired for good.</returns>
-    private async Task<GitHubCredential?> RenewLockedAsync(GitHubCredential credential, CancellationToken cancellationToken)
+    private async Task<GitHubCredential?> RenewLockedAsync(GitHubCredential credential)
     {
         var now = time.GetUtcNow();
         if (!credential.NeedsRenewal(now))
@@ -334,10 +338,10 @@ internal sealed partial class GitHubAccount(
             return null;
         }
 
-        var renewed = await auth.RenewAsync(clientId, credential.RefreshToken!, cancellationToken);
+        var renewed = await auth.RenewAsync(clientId, credential.RefreshToken!, lifetime.ApplicationStopping);
         if (renewed is not null)
         {
-            await SaveLockedAsync(renewed, cancellationToken);
+            await SaveLockedAsync(renewed, CancellationToken.None);
         }
 
         return renewed;

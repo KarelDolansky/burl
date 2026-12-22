@@ -63,14 +63,17 @@ public sealed class GitHubAuthClient(IHttpClientFactory httpClients, TimeProvide
     }
 
     /// <returns>A new credential, or <see langword="null"/> when GitHub no longer accepts the refresh token.</returns>
-    /// <exception cref="GitHubUnreachableException">No answer.</exception>
+    /// <exception cref="GitHubUnreachableException">No answer, or a refusal that says nothing about the refresh token.</exception>
     public async Task<GitHubCredential?> RenewAsync(string clientId, string refreshToken, CancellationToken cancellationToken)
     {
         var answer = await PostAsync<TokenAnswer>(
             AccessTokenUri,
             [new("client_id", clientId), new("grant_type", "refresh_token"), new("refresh_token", refreshToken)],
             cancellationToken);
-        return CredentialOf(answer);
+        return CredentialOf(answer)
+            ?? (answer?.Error == "bad_refresh_token"
+                ? null
+                : throw new GitHubUnreachableException($"GitHub did not renew the sign-in ({answer?.Error ?? "no token returned"})."));
     }
 
     /// <returns>The login of the user the token belongs to.</returns>

@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { queryKeys } from '../api/queryKeys';
+import { refreshRepository } from '../api/refreshRepository';
 import { fetchBufferHunks, fetchFile, fetchHunks, type FileContent, type Hunk } from '../api/repositories';
 import { useOpenInEditor } from '../app/useOpenInEditor';
 import { useRepositoryAccess } from '../app/repositoryAccess';
@@ -245,7 +246,7 @@ export function ChangeDiff({
       return null;
     } finally {
       setSaving(false);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.repository(repoId) });
+      void refreshRepository(queryClient, repoId);
     }
   };
 

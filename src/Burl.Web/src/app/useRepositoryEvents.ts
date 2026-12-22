@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { isStaleAfter, repositoryChangeEvents, repositoryEventsUrl, type WatchFailure } from '../api/events';
-import { queryKeys } from '../api/queryKeys';
+import { refreshRepository } from '../api/refreshRepository';
 
 /**
  * Subscribes to the live updates of a repository and invalidates the queries each change makes stale. After a
@@ -19,7 +19,7 @@ export function useRepositoryEvents(repoId: string): WatchFailure | null {
     source.addEventListener('ready', () => {
       if (interrupted) {
         interrupted = false;
-        void queryClient.invalidateQueries({ queryKey: queryKeys.repository(repoId) });
+        void refreshRepository(queryClient, repoId);
       }
     });
     source.addEventListener('error', () => {
@@ -27,9 +27,7 @@ export function useRepositoryEvents(repoId: string): WatchFailure | null {
     });
     for (const name of repositoryChangeEvents) {
       source.addEventListener(name, () => {
-        void queryClient.invalidateQueries({
-          predicate: (query) => isStaleAfter(name, repoId, query.queryKey),
-        });
+        void refreshRepository(queryClient, repoId, (queryKey) => isStaleAfter(name, repoId, queryKey));
       });
     }
     source.addEventListener('watch-failed', (event) => {
@@ -47,7 +45,7 @@ export function useRepositoryEvents(repoId: string): WatchFailure | null {
       return;
     }
     const refresh = () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.repository(repoId) });
+      void refreshRepository(queryClient, repoId);
     };
     window.addEventListener('focus', refresh);
     return () => {

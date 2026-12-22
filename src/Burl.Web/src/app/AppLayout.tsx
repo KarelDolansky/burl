@@ -14,6 +14,7 @@ import { TitleBar } from '../shell/TitleBar';
 import { UpdateBanner } from '../shell/UpdateBanner';
 import { RestoreNotice } from '../tabs/RestoreNotice';
 import { useTabPersistence } from '../tabs/useTabPersistence';
+import { DismissibleError } from '../ui/DismissibleError';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { preloadEditorViews, whenIdle } from './editorViews';
 import { applyTheme } from './theme';
@@ -25,7 +26,7 @@ const editorPreloadTimeoutMs = 2000;
 export function AppLayout() {
   const info = useQuery({ queryKey: queryKeys.appInfo, queryFn: fetchAppInfo });
   const settings = useQuery({ queryKey: queryKeys.settings, queryFn: fetchSettings });
-  const launchError = useLaunchRequests();
+  const launch = useLaunchRequests();
   const { overrides } = useShortcutOverrides();
   useTabPersistence();
   const loaded = info.isSuccess;
@@ -64,11 +65,15 @@ export function AppLayout() {
         <UpdateBanner />
         <DamagedFilesNotice />
         <RestoreNotice />
-        {launchError !== null && (
-          <div className="border-b border-border p-pad">
-            <ErrorMessage error={launchError} />
-          </div>
-        )}
+        {launch.errors.map((error, index) => (
+          <DismissibleError
+            key={index}
+            error={error}
+            onDismiss={() => {
+              launch.dismiss(error);
+            }}
+          />
+        ))}
         <Outlet />
       </div>
     </KeyboardProvider>
