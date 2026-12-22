@@ -1,15 +1,16 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { queryKeys } from '../api/queryKeys';
 import { fetchBufferHunks, fetchFile, fetchHunks, type FileContent, type Hunk } from '../api/repositories';
 import { useOpenInEditor } from '../app/useOpenInEditor';
 import { useRepositoryAccess } from '../app/repositoryAccess';
 import { usePreferences } from '../app/usePreferences';
+import { useRepositoryState } from '../app/useRepositoryState';
 import type { LinesSelection } from '../api/changes';
 import { DiffView, type DiffStaging } from '../diff/DiffView';
-import { isDirty, sameContent } from '../edit/editBuffers';
+import { isDirty, sameContent, type DiskVersion } from '../edit/editBuffers';
 import { EditNotice } from '../edit/EditNotice';
-import { saveBuffer, type SaveOutcome } from '../edit/saveBuffer';
+import { saveBuffer, saveMerge, type SaveOutcome } from '../edit/saveBuffer';
 import { useEditBuffer, useEditBuffers } from '../edit/useEditBuffers';
 import type { Direction } from '../diff/navigation';
 import { splitLines } from '../diff/unified';
@@ -17,6 +18,7 @@ import { DismissibleError } from '../ui/DismissibleError';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { useDebouncedValue } from '../ui/useDebouncedValue';
 import type { ChangeItem } from './changeGroups';
+import { useCollapseHunks } from './useCollapseHunks';
 import { diffSpec, type DiffSideSpec } from './diffSides';
 import { editorViews } from '../app/editorViews';
 
@@ -96,6 +98,16 @@ const MergeView = lazy(() => editorViews.mergeView().then((module) => ({ default
 
 let mergeCounter = 0;
 
+/** A merge of an unsaved edit with a newer version on disk. It is apart from the edit until it is saved. */
+interface Merge {
+  id: number;
+  /** The edit as it was when the merge started. */
+  mine: string;
+  result: string;
+  /** Counts edits of the result. */
+  version: number;
+}
+
 /** Idle time before an edited buffer is compared with the old side again (plan 4.9 Editing). */
 const bufferDiffDelay = 300;
 
@@ -147,7 +159,7 @@ export function ChangeDiff({
   const buffer = useEditBuffer(repoId, item.path);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<{ key: string; error: Error } | null>(null);
-  const [merging, setMerging] = useState<{ key: string; mine: string; id: number } | null>(null);
+  const [merging, setMerging] = useRepositoryState<Merge | null>(repoId, `merge:${item.path}`, null);
 
   useEffect(() => {
     if (canEdit && editableContent(disk)) {
@@ -196,14 +208,37 @@ export function ChangeDiff({
     placeholderData: keepPreviousData,
   });
 
-  const save = async (): Promise<SaveOutcome | null> => {
+  const added = spec.hunks === 'added';
+  const diskHunks = useMemo(
+    () => (added ? addedHunks(disk) : (hunks.data?.hunks ?? [])),
+    [added, disk, hunks.data?.hunks],
+  );
+  const shownHunks = bufferActive ? (bufferHunks.data?.hunks ?? diskHunks) : diskHunks;
+  const hunksCurrent = bufferActive
+    ? settledVersion === editing.version && bufferHunks.data !== undefined && !bufferHunks.isPlaceholderData
+    : added || hunks.data !== undefined;
+  const mergeOf = editing !== undefined && merging?.mine === editing.text ? merging : null;
+  const collapseHunks = useCollapseHunks(
+    diskHunks,
+    bufferActive ? { hunks: hunksCurrent && !bufferHunks.isFetching ? shownHunks : null } : null,
+    JSON.stringify([
+      item.key,
+      preferences?.contextLines,
+      preferences?.collapseUnchanged,
+      preferences?.syntaxHighlighting,
+      preferences?.diffLayout,
+      mergeOf === null,
+    ]),
+  );
+
+  const save = async (write: () => Promise<SaveOutcome>): Promise<SaveOutcome | null> => {
     if (!canEdit || saving) {
       return null;
     }
     setSaving(true);
     setSaveError(null);
     try {
-      return await saveBuffer(buffers, repoId, item.path);
+      return await write();
     } catch (error) {
       setSaveError({ key: item.key, error: error instanceof Error ? error : new Error(String(error)) });
       return null;
@@ -231,20 +266,13 @@ export function ChangeDiff({
 
   const inWorkingTree = spec.new !== null && (spec.new.rev === 'worktree' || spec.new.rev === 'index');
   const editorFailure = editor.failure?.path === item.path ? editor.failure.error : null;
-  const diskHunks = spec.hunks === 'added' ? addedHunks(current.data) : (hunks.data?.hunks ?? []);
-  const shownHunks = bufferActive ? (bufferHunks.data?.hunks ?? diskHunks) : diskHunks;
-  const hunksCurrent = bufferActive
-    ? settledVersion === editing.version && bufferHunks.data !== undefined && !bufferHunks.isPlaceholderData
-    : spec.hunks === 'added' || hunks.data !== undefined;
   const staging = stagingOf(item, lineStaging, {
     whitespace,
     bufferActive,
     hunks: hunks.data?.hunks,
   });
-  const mergeOf = merging?.key === item.key && editing !== undefined ? merging : null;
-  const saveMerge = async () => {
-    buffers.rebaseOnDisk(repoId, item.path);
-    const outcome = await save();
+  const saveMergeOf = async (disk: DiskVersion, result: string) => {
+    const outcome = await save(() => saveMerge(buffers, repoId, item.path, disk, result));
     if (outcome === 'saved' || outcome === 'unchanged') {
       setMerging(null);
     }
@@ -265,7 +293,8 @@ export function ChangeDiff({
         }}
         onMerge={() => {
           mergeCounter += 1;
-          setMerging({ key: item.key, mine: editing?.text ?? '', id: mergeCounter });
+          const mine = editing?.text ?? '';
+          setMerging({ id: mergeCounter, mine, result: mine, version: 0 });
         }}
         onDiscard={() => {
           buffers.discard(repoId, item.path);
@@ -283,15 +312,17 @@ export function ChangeDiff({
             path={item.path}
             disk={editing.changedOnDisk ?? editing.base}
             mine={{ text: mergeOf.mine, id: mergeOf.id }}
-            result={editing.text}
-            version={editing.version}
+            result={mergeOf.result}
+            version={mergeOf.version}
             preferences={preferences}
             saving={saving}
             onResultChange={(text) => {
-              buffers.edit(repoId, item.path, text);
+              setMerging((current) =>
+                current === null ? null : { ...current, result: text, version: current.version + 1 },
+              );
             }}
             onSave={() => {
-              void saveMerge();
+              void saveMergeOf(editing.changedOnDisk ?? editing.base, mergeOf.result);
             }}
             onCancel={() => {
               setMerging(null);
@@ -329,9 +360,9 @@ export function ChangeDiff({
                     buffers.edit(repoId, item.path, text);
                   },
                   onSave: () => {
-                    void save();
+                    void save(() => saveBuffer(buffers, repoId, item.path));
                   },
-                  collapseHunks: diskHunks,
+                  collapseHunks,
                   hunksCurrent,
                 }
           }

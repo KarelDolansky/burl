@@ -27,13 +27,13 @@ function foldingContribution(editor: monaco.editor.ICodeEditor): FoldingContribu
 
 /**
  * Collapses or expands the folding regions that start at `lines` (every region for `'all'`) once the editor's
- * folding model includes the latest ranges. Monaco has no public API for this; its fold commands reveal the cursor
+ * folding model includes the latest ranges; `lines` is asked then, because an edit may have moved them. Monaco has no public API for this; its fold commands reveal the cursor
  * when they complete, which moves a viewport the user scrolled in the meantime. `isCurrent` is checked after the
  * wait, so a request for a model that was replaced meanwhile does nothing.
  */
 export async function setFolded(
   editor: monaco.editor.ICodeEditor,
-  lines: readonly number[] | 'all',
+  lines: (() => readonly number[]) | 'all',
   collapsed: boolean,
   isCurrent: () => boolean,
 ): Promise<void> {
@@ -44,9 +44,10 @@ export async function setFolded(
   const regions =
     lines === 'all'
       ? Array.from({ length: model.regions.length }, (_, index) => model.regions.toRegion(index))
-      : lines
-          .map((line) => model.getRegionAtLine(line))
-          .filter((region, index): region is FoldingRegion => region?.startLineNumber === lines[index]);
+      : lines().flatMap((line) => {
+          const region = model.getRegionAtLine(line);
+          return region?.startLineNumber === line ? [region] : [];
+        });
   const toggled = regions.filter((region) => region.isCollapsed !== collapsed);
   if (toggled.length > 0) {
     model.toggleCollapseState(toggled);

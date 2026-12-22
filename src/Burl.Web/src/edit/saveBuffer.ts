@@ -1,6 +1,6 @@
 import { ApiError } from '../api/problem';
 import { saveFile } from '../api/repositories';
-import { isDirty, type EditBuffers } from './editBuffers';
+import { isDirty, sameContent, type DiskVersion, type EditBuffers } from './editBuffers';
 
 export type SaveOutcome = 'saved' | 'unchanged' | 'changed-on-disk';
 
@@ -14,18 +14,51 @@ export async function saveBuffer(store: EditBuffers, repoId: string, path: strin
   if (buffer === undefined || !isDirty(buffer)) {
     return 'unchanged';
   }
+  const hash = await write(repoId, path, buffer.base, buffer.text);
+  if (hash === null) {
+    return 'changed-on-disk';
+  }
+  store.saved(repoId, path, buffer.text, hash);
+  return 'saved';
+}
+
+/**
+ * Writes the result of a merge over the version on disk it was merged with, and only then replaces the edit in the
+ * buffer with it: a save that fails leaves the edit as it was.
+ * @throws {ApiError} As {@link saveBuffer}.
+ */
+export async function saveMerge(
+  store: EditBuffers,
+  repoId: string,
+  path: string,
+  disk: DiskVersion,
+  text: string,
+): Promise<SaveOutcome> {
+  if (sameContent(text, disk.text)) {
+    store.replace(repoId, path, disk);
+    return 'unchanged';
+  }
+  const hash = await write(repoId, path, disk, text);
+  if (hash === null) {
+    return 'changed-on-disk';
+  }
+  store.replace(repoId, path, { ...disk, text, hash });
+  return 'saved';
+}
+
+/** Replaces the version `base` of the file; returns the hash of what was written, or null when the file is newer. */
+async function write(repoId: string, path: string, base: DiskVersion, text: string): Promise<string | null> {
   try {
     const result = await saveFile(repoId, path, {
-      content: buffer.text,
-      encoding: buffer.base.encoding,
-      hasByteOrderMark: buffer.base.hasByteOrderMark,
-      baseHash: buffer.base.hash,
+      content: text,
+      encoding: base.encoding,
+      hasByteOrderMark: base.hasByteOrderMark,
+      baseHash: base.hash,
     });
-    store.saved(repoId, path, buffer.text, result.contentHash);
-    return 'saved';
+    return result.contentHash;
   } catch (error) {
     if (error instanceof ApiError && error.kind === 'file-changed-on-disk') {
-      return 'changed-on-disk';
+      return null;
     }
     throw error;
   }

@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { editorLine, navigationStep } from './navigation';
+import { editorLine, navigationStep, shownIndex } from './navigation';
+
+describe('shownIndex', () => {
+  it('stays among the changes that are left', () => {
+    expect(shownIndex(2, 2)).toBe(1);
+    expect(shownIndex(1, 2)).toBe(1);
+    expect(shownIndex(0, 0)).toBeNull();
+    expect(shownIndex(null, 2)).toBeNull();
+  });
+});
 
 describe('navigationStep', () => {
   it('starts at the first change going down and the last going up', () => {

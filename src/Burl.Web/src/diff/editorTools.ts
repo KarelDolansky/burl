@@ -1,6 +1,6 @@
 import type { IntralineHighlight } from '../api/settings';
-import { pairLines, hunkKind, hunkRanges, type DiffSide, type Hunk } from './hunks';
-import { intralineRanges, type HighlightMode } from './intraline';
+import { hunkKind, hunkRanges, type DiffSide, type Hunk } from './hunks';
+import type { HighlightMode, PairParts } from './intraline';
 import { monaco } from './monaco';
 import type { UnifiedDocument } from './unified';
 
@@ -134,12 +134,11 @@ function inline(line: number, start: number, end: number, className: string): De
 export function sideDecorations(
   side: DiffSide,
   hunks: readonly Hunk[],
-  oldLines: readonly string[],
-  newLines: readonly string[],
+  parts: readonly PairParts[][],
   mode: HighlightMode,
 ): Decoration[] {
   const decorations: Decoration[] = [];
-  for (const hunk of hunks) {
+  for (const [index, hunk] of hunks.entries()) {
     const kind = hunkKind(hunk);
     const ranges = hunkRanges(hunk);
     if (side === 'old') {
@@ -151,10 +150,9 @@ export function sideDecorations(
         ...wholeLines(ranges.newStart, ranges.newEnd, mode, kind === 'added' ? 'added' : 'modified'),
       );
     }
-    for (const pair of pairLines(hunk)) {
-      const parts = intralineRanges(oldLines[pair.oldLine - 1] ?? '', newLines[pair.newLine - 1] ?? '', mode);
+    for (const pair of parts[index] ?? []) {
       const line = side === 'old' ? pair.oldLine : pair.newLine;
-      for (const part of side === 'old' ? parts.old : parts.new) {
+      for (const part of side === 'old' ? pair.old : pair.new) {
         decorations.push(inline(line, part.start, part.end, 'burl-inline-modified'));
       }
     }
@@ -166,8 +164,7 @@ export function sideDecorations(
 export function unifiedDecorations(
   document: UnifiedDocument,
   hunks: readonly Hunk[],
-  oldLines: readonly string[],
-  newLines: readonly string[],
+  parts: readonly PairParts[][],
   mode: HighlightMode,
 ): Decoration[] {
   const decorations: Decoration[] = [];
@@ -196,15 +193,16 @@ export function unifiedDecorations(
         hunkKind(hunk) === 'modified' ? 'modified' : 'added',
       ),
     );
-    pairLines(hunk).forEach((pair, index) => {
-      const parts = intralineRanges(oldLines[pair.oldLine - 1] ?? '', newLines[pair.newLine - 1] ?? '', mode);
-      for (const part of parts.old) {
-        decorations.push(inline(deletedStart + index, part.start, part.end, 'burl-inline-deleted'));
+    for (const pair of parts[unifiedHunk.index] ?? []) {
+      for (const part of pair.old) {
+        const line = deletedStart + pair.oldLine - hunk.oldStart;
+        decorations.push(inline(line, part.start, part.end, 'burl-inline-deleted'));
       }
-      for (const part of parts.new) {
-        decorations.push(inline(addedStart + index, part.start, part.end, 'burl-inline-added'));
+      for (const part of pair.new) {
+        const line = addedStart + pair.newLine - hunk.newStart;
+        decorations.push(inline(line, part.start, part.end, 'burl-inline-added'));
       }
-    });
+    }
   }
   return decorations;
 }

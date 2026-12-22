@@ -3,6 +3,8 @@ import { useThemeName } from '../app/useThemeName';
 import { monacoThemeName } from '../theme/monacoTheme';
 import { applyCollapsedRegions } from './collapsedRegions';
 import { highlightMode, unifiedDecorations } from './editorTools';
+import { hunkParts } from './intraline';
+import { keepView, restoreView, type KeptView } from './keptView';
 import { createDiffModel, forgetModel, monaco } from './monaco';
 import type { DiffEditorsProps } from './SideBySideDiff';
 import { selectedLineRange, selectionInUnified } from './lineSelection';
@@ -11,6 +13,7 @@ import { useDiffEditor } from './useDiffEditor';
 
 /** One editor with the deleted lines inserted above the added ones; the gutter shows both line numbers (4.9). */
 export function UnifiedDiff({
+  fileKey,
   path,
   oldText,
   newText,
@@ -22,6 +25,7 @@ export function UnifiedDiff({
   const theme = useThemeName();
   const [editor, ref] = useDiffEditor();
   const model = useRef<monaco.editor.ITextModel | null>(null);
+  const keptView = useRef<KeptView | null>(null);
   const oldLines = useMemo(() => splitLines(oldText), [oldText]);
   const newLines = useMemo(() => splitLines(newText), [newText]);
   const document = useMemo(() => buildUnified(oldLines, newLines, hunks), [oldLines, newLines, hunks]);
@@ -77,24 +81,27 @@ export function UnifiedDiff({
     const created = createDiffModel(document.text, path, 'unified', syntaxHighlighting);
     editor.setModel(created);
     model.current = created;
+    restoreView(editor, fileKey, keptView.current);
     return () => {
+      keptView.current = keepView(editor, fileKey);
       model.current = null;
       editor.setModel(null);
       forgetModel(created);
     };
-  }, [editor, document, path, syntaxHighlighting]);
+  }, [editor, document, path, fileKey, syntaxHighlighting]);
 
   useEffect(() => {
     if (editor === null || model.current === null) {
       return;
     }
+    const mode = highlightMode(highlight);
     const decorations = editor.createDecorationsCollection(
-      unifiedDecorations(document, hunks, oldLines, newLines, highlightMode(highlight)),
+      unifiedDecorations(document, hunks, hunkParts(hunks, oldLines, newLines, mode), mode),
     );
     return () => {
       decorations.clear();
     };
-  }, [editor, document, path, syntaxHighlighting, hunks, oldLines, newLines, highlight]);
+  }, [editor, document, path, fileKey, syntaxHighlighting, hunks, oldLines, newLines, highlight]);
 
   useEffect(() => {
     if (editor === null || model.current === null) {
@@ -105,11 +112,16 @@ export function UnifiedDiff({
       foldEnd: run.start + run.length - 1,
     }));
     return applyCollapsedRegions([{ editor, model: model.current, regions }], collapseUnchanged);
-  }, [editor, document, path, syntaxHighlighting, runs, collapseUnchanged]);
+  }, [editor, document, path, fileKey, syntaxHighlighting, runs, collapseUnchanged]);
 
+  const revealed = useRef<DiffEditorsProps['reveal']>(null);
   useEffect(() => {
-    const hunk = reveal === null ? undefined : document.hunks[reveal.index];
-    if (editor === null || hunk === undefined) {
+    if (editor === null || reveal === null || reveal === revealed.current) {
+      return;
+    }
+    revealed.current = reveal;
+    const hunk = document.hunks[reveal.index];
+    if (hunk === undefined) {
       return;
     }
     const line = Math.max(1, Math.min(hunk.start, editor.getModel()?.getLineCount() ?? 1));

@@ -1,6 +1,6 @@
 import { isFolded } from './editorTools';
 import { setFolded } from './folding';
-import { monaco, setCollapsibleRanges } from './monaco';
+import { collapsibleRange, monaco, setCollapsibleRanges } from './monaco';
 
 type Editor = monaco.editor.ICodeEditor;
 
@@ -25,8 +25,9 @@ function bar(hiddenLines: number): HTMLElement {
  * The editor's text layer covers view zones, so clicks and hover reach a bar through the editor's mouse events.
  * Clicking a bar (or unfolding in one editor) expands the region in every editor. Regions are given in the same
  * order for every editor, so region `i` is the same stretch of lines on each side. Registering the ranges makes
- * each editor recompute its folding model, and folding waits for that model. Returns the cleanup, which
- * removes the bars and listeners.
+ * each editor recompute its folding model, and folding waits for that model. The regions move with edits of the text.
+ * A region with the cursor in it stays expanded: Monaco would move the cursor out. Returns the cleanup, which removes
+ * the bars and listeners.
  */
 export function applyCollapsedRegions(targets: CollapseTarget[], enabled: boolean): () => void {
   let active = true;
@@ -36,6 +37,8 @@ export function applyCollapsedRegions(targets: CollapseTarget[], enabled: boolea
   const seenFolded = targets.map(() => new Set<number>());
   const zones = targets.map(() => new Map<number, string>());
   const subscriptions: monaco.IDisposable[] = [];
+
+  const foldStart = (target: CollapseTarget, index: number) => collapsibleRange(target.model, index)?.start;
 
   const removeBar = (index: number) => {
     targets.forEach((target, editorIndex) => {
@@ -56,9 +59,14 @@ export function applyCollapsedRegions(targets: CollapseTarget[], enabled: boolea
     expanded.add(index);
     removeBar(index);
     for (const target of targets) {
-      const region = target.regions[index];
-      if (region !== undefined && isFolded(target.editor, region.foldStart)) {
-        void setFolded(target.editor, [region.foldStart], false, isActive);
+      const start = foldStart(target, index);
+      if (start !== undefined && isFolded(target.editor, start)) {
+        void setFolded(
+          target.editor,
+          () => [foldStart(target, index)].filter((line) => line !== undefined),
+          false,
+          isActive,
+        );
       }
     }
   };
@@ -79,16 +87,32 @@ export function applyCollapsedRegions(targets: CollapseTarget[], enabled: boolea
     };
   }
 
+  for (const target of targets) {
+    const cursor = target.editor.getPosition()?.lineNumber ?? 1;
+    target.regions.forEach((region, index) => {
+      if (cursor > region.foldStart && cursor <= region.foldEnd) {
+        expanded.add(index);
+      }
+    });
+  }
+
   targets.forEach((target, editorIndex) => {
     void setFolded(
       target.editor,
-      target.regions.map((region) => region.foldStart),
+      () =>
+        target.regions.flatMap((_, index) => {
+          const start = expanded.has(index) ? undefined : foldStart(target, index);
+          return start === undefined ? [] : [start];
+        }),
       true,
       isActive,
     );
     const bars = new Map<string, { index: number; node: HTMLElement }>();
     target.editor.changeViewZones((accessor) => {
       target.regions.forEach((region, index) => {
+        if (expanded.has(index)) {
+          return;
+        }
         const node = bar(region.foldEnd - region.foldStart);
         const id = accessor.addZone({ afterLineNumber: region.foldEnd, heightInLines: 1, domNode: node });
         zones[editorIndex]?.set(index, id);
@@ -125,8 +149,12 @@ export function applyCollapsedRegions(targets: CollapseTarget[], enabled: boolea
     );
     subscriptions.push(
       target.editor.onDidChangeHiddenAreas(() => {
-        target.regions.forEach((region, index) => {
-          if (isFolded(target.editor, region.foldStart)) {
+        target.regions.forEach((_, index) => {
+          const start = foldStart(target, index);
+          if (start === undefined) {
+            return;
+          }
+          if (isFolded(target.editor, start)) {
             seenFolded[editorIndex]?.add(index);
           } else if (seenFolded[editorIndex]?.has(index) === true && !expanded.has(index)) {
             expand(index);

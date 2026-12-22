@@ -27,6 +27,11 @@ export function navigationStep(
   return pendingHint === direction ? { kind: 'file', direction } : { kind: 'hint', direction };
 }
 
+/** The position among the changes that are left, or null without one. */
+export function shownIndex(index: number | null, total: number): number | null {
+  return index === null || total === 0 ? null : Math.min(index, total - 1);
+}
+
 /** The new-side line of the current change, else of the first change, else the first line. */
 export function editorLine(hunks: Hunk[], index: number | null): number {
   const hunk = hunks[index ?? 0];

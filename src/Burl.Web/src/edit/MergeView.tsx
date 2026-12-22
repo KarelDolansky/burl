@@ -11,6 +11,7 @@ import {
   sideDecorations,
 } from '../diff/editorTools';
 import { hunkRanges, mapLine, type DiffSide, type HunkRanges } from '../diff/hunks';
+import { hunkParts } from '../diff/intraline';
 import { createDiffModel, forgetModel, monaco } from '../diff/monaco';
 import { revertHunk } from '../diff/revert';
 import { RibbonGutter } from '../diff/RibbonGutter';
@@ -64,7 +65,7 @@ function useMergeHunks(
  * Merges an unsaved edit with a newer version of the file on disk (4.9 Conflicts): the version on disk on the left,
  * the result in the middle, the edit as it was when the merge started on the right. The result starts as the edit;
  * the arrows copy a hunk from either side into it, and it can be edited directly. Saving writes the result over the
- * version on disk shown on the left.
+ * version on disk shown on the left; until then the edit stays as it was.
  */
 export function MergeView({
   repoId,
@@ -133,8 +134,11 @@ export function MergeView({
     for (const editor of [diskEditor, mineEditor]) {
       editor?.updateOptions({ readOnly: true });
     }
-    resultEditor?.updateOptions({ readOnly: false });
-  }, [diskEditor, resultEditor, mineEditor]);
+  }, [diskEditor, mineEditor]);
+
+  useEffect(() => {
+    resultEditor?.updateOptions({ readOnly: saving });
+  }, [resultEditor, saving]);
 
   useEffect(() => {
     monaco.editor.setTheme(monacoThemeName[theme]);
@@ -216,16 +220,12 @@ export function MergeView({
     const diskLines = splitLines(disk.text);
     const resultLines = splitLines(result);
     const mineLines = splitLines(mine.text);
+    const leftParts = hunkParts(left.hunks, diskLines, resultLines, mode);
+    const rightParts = hunkParts(right.hunks, resultLines, mineLines, mode);
     const collections = [
-      diskEditor.createDecorationsCollection(
-        sideDecorations('old', left.hunks, diskLines, resultLines, mode),
-      ),
-      resultEditor.createDecorationsCollection(
-        sideDecorations('new', left.hunks, diskLines, resultLines, mode),
-      ),
-      mineEditor.createDecorationsCollection(
-        sideDecorations('new', right.hunks, resultLines, mineLines, mode),
-      ),
+      diskEditor.createDecorationsCollection(sideDecorations('old', left.hunks, leftParts, mode)),
+      resultEditor.createDecorationsCollection(sideDecorations('new', left.hunks, leftParts, mode)),
+      mineEditor.createDecorationsCollection(sideDecorations('new', right.hunks, rightParts, mode)),
     ];
     return () => {
       collections.forEach((collection) => {
