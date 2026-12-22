@@ -11,7 +11,7 @@ namespace Burl.Core.Ssh;
 /// Reads the files of a repository on a server with fixed POSIX commands over ssh (<c>test</c>, <c>wc -c</c>,
 /// <c>cat</c>, <c>readlink</c>, <c>cd -P</c>/<c>pwd -P</c>); every path is quoted. Nothing is written.
 /// </summary>
-public sealed class SshRepositoryFiles(SshDestination destination, SshOptions options, SshConnections connections, TimeSpan timeout) : IRepositoryFiles
+public sealed class SshRepositoryFiles(SshDestination destination, SshProgram program, SshOptions options, SshConnections connections, TimeSpan timeout) : IRepositoryFiles
 {
     public string Combine(string directory, params string[] relativePaths) =>
         string.Join('/', [directory.Length > 1 ? directory.TrimEnd('/') : directory, .. relativePaths.Select(p => p.Trim('/'))]);
@@ -84,7 +84,7 @@ public sealed class SshRepositoryFiles(SshDestination destination, SshOptions op
 
     private async Task<byte[]> RunAsync(string script, long maxOutput, CancellationToken cancellationToken)
     {
-        var info = new ProcessStartInfo(options.Program)
+        var info = new ProcessStartInfo(program.Locate())
         {
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -117,7 +117,7 @@ public sealed class SshRepositoryFiles(SshDestination destination, SshOptions op
         }
         catch (System.ComponentModel.Win32Exception ex)
         {
-            throw new GitUnavailableException($"Cannot start ssh ('{options.Program}'): {ex.Message}. Install the OpenSSH client and make sure it is on PATH.", ex);
+            throw program.Unavailable(ex.Message, ex);
         }
 
         using var kill = stop.Token.Register(() => ProcessTree.Kill(process, entireTree: true));

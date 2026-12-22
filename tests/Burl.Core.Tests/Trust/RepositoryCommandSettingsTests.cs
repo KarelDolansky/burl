@@ -81,29 +81,103 @@ public sealed class RepositoryCommandSettingsTests
     [InlineData("hook.lint.command", "lint")]
     [InlineData("merge.Union.driver", "tool %O %A %B")]
     [InlineData("core.hookspath", "tools/hooks")]
-    [InlineData("remote.origin.uploadpack", "tools/upload")]
-    [InlineData("remote.origin.receivepack", "tools/receive")]
+    [InlineData("core.alternaterefscommand", "tools/refs")]
     [InlineData("core.askpass", "tools/ask")]
     [InlineData("core.gitproxy", "tools/proxy")]
+    [InlineData("gpg.ssh.defaultkeycommand", "tools/key")]
+    [InlineData("gc.recentobjectshook", "tools/recent")]
+    [InlineData("sequence.editor", "tools/editor")]
+    [InlineData("pull.rebase", "interactive")]
+    [InlineData("branch.main.rebase", "interactive")]
+    [InlineData("branch.main.remote", "./inner.git")]
+    [InlineData("branch.main.pushremote", "elsewhere")]
+    [InlineData("remote.pushdefault", "../inner.git")]
+    [InlineData("remote.origin.uploadpack", "tools/upload")]
+    [InlineData("remote.origin.receivepack", "tools/receive")]
+    [InlineData("remote.origin.url", "../upstream.git")]
+    [InlineData("remote.origin.pushurl", "file:///srv/git/upstream.git")]
+    [InlineData("remote.origin.url", "ext::tools/transport")]
+    [InlineData("remote.origin.url", "C:/upstream.git")]
+    [InlineData("remote.origin.url", "unknown://example.com/app.git")]
+    [InlineData("remote.origin.url", "")]
+    [InlineData("submodule.lib.update", "!tools/update")]
     [InlineData("protocol.allow", "always")]
     [InlineData("protocol.ext.allow", "user")]
-    public void DetectForWrites_FindsRepositoryLocalProgramsOfWrites(string key, string value)
+    [InlineData("http.proxy", "http://proxy.example.com")]
+    [InlineData("http.sslverify", "false")]
+    [InlineData("url.https://elsewhere.example/.insteadof", "https://example.com/")]
+    [InlineData("include.path", "../shared.gitconfig")]
+    [InlineData("future.setting", "value")]
+    public void DetectForWrites_ListsWhatIsNotKnownToBeHarmless(string key, string value)
     {
         using var common = new TemporaryDirectory();
 
-        RepositoryCommandSettings.DetectForWrites([Local(key, value)], common.Path)
+        RepositoryCommandSettings.DetectForWrites([Local(key, value)], common.Path, common.Path)
             .ShouldHaveSingleItem().ShouldBe(new CommandSetting(key, value, "file:.git/config"));
     }
 
     [Theory]
     [InlineData("protocol.ext.allow", "never")]
     [InlineData("protocol.file.allow", "always")]
-    [InlineData("remote.origin.url", "../upstream.git")]
-    public void DetectForWrites_IgnoresSettingsThatRunNoProgram(string key, string value)
+    [InlineData("core.fsmonitor", "true")]
+    [InlineData("core.repositoryformatversion", "1")]
+    [InlineData("extensions.objectformat", "sha256")]
+    [InlineData("user.email", "alice@example.com")]
+    [InlineData("commit.gpgsign", "true")]
+    [InlineData("pull.rebase", "true")]
+    [InlineData("pull.rebase", "merges")]
+    [InlineData("branch.main.remote", ".")]
+    [InlineData("branch.feature/x.y.merge", "refs/heads/main")]
+    [InlineData("branch.main.vscode-merge-base", "origin/main")]
+    [InlineData("remote.origin.url", "https://example.com/app.git")]
+    [InlineData("remote.origin.url", "ssh://git@example.com/app.git")]
+    [InlineData("remote.origin.url", "git@example.com:org/app.git")]
+    [InlineData("remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")]
+    [InlineData("remote.origin.gh-resolved", "base")]
+    [InlineData("submodule.lib.url", "../lib.git")]
+    [InlineData("submodule.lib.update", "rebase")]
+    [InlineData("merge.Union.driver", "")]
+    public void DetectForWrites_IgnoresHarmlessSettings(string key, string value)
     {
         using var common = new TemporaryDirectory();
 
-        RepositoryCommandSettings.DetectForWrites([Local(key, value)], common.Path).ShouldBeEmpty();
+        RepositoryCommandSettings.DetectForWrites([Local(key, value)], common.Path, common.Path).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void DetectForWrites_AcceptsABranchOfAConfiguredRemote()
+    {
+        using var common = new TemporaryDirectory();
+
+        RepositoryCommandSettings.DetectForWrites(
+            [Local("remote.origin.url", "https://example.com/app.git"), Local("branch.main.remote", "origin"), Local("remote.pushdefault", "origin")],
+            common.Path,
+            common.Path).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void DetectForWrites_ListsCommandsOfARebaseInProgress()
+    {
+        using var git = new TemporaryDirectory();
+        var state = Directory.CreateDirectory(Path.Combine(git.Path, "rebase-merge")).FullName;
+        File.WriteAllText(
+            Path.Combine(state, "git-rebase-todo"),
+            "pick 1111111 One\nexec tools/check\nx tools/check --fast\nfixup -C 2222222 Two\nupdate-ref refs/heads/topic\n\n# exec in a comment\n");
+
+        RepositoryCommandSettings.DetectForWrites([], git.Path, git.Path)
+            .Select(setting => setting.Value).ShouldBe(["exec tools/check", "x tools/check --fast"]);
+    }
+
+    [Fact]
+    public void DetectForWrites_ListsSubmoduleRecursionOfAnyScopeWhenThereAreSubmodules()
+    {
+        using var common = new TemporaryDirectory();
+        ConfigEntry[] config = [new("global", "file:/home/alice/.gitconfig", "submodule.recurse", "true")];
+
+        RepositoryCommandSettings.DetectForWrites(config, common.Path, common.Path).ShouldBeEmpty();
+        Directory.CreateDirectory(Path.Combine(common.Path, "modules"));
+
+        RepositoryCommandSettings.DetectForWrites(config, common.Path, common.Path).ShouldHaveSingleItem().Key.ShouldBe("submodule.recurse");
     }
 
     [Fact]
@@ -116,7 +190,7 @@ public sealed class RepositoryCommandSettingsTests
             File.SetUnixFileMode(Path.Combine(hooks, "commit-msg"), UnixFileMode.UserRead | UnixFileMode.UserWrite);
         }
 
-        var settings = RepositoryCommandSettings.DetectForWrites([Local("user.name", "Alice Example")], common.Path);
+        var settings = RepositoryCommandSettings.DetectForWrites([Local("user.name", "Alice Example")], common.Path, common.Path);
 
         settings.Select(s => s.Key).ShouldBe(OperatingSystem.IsWindows() ? ["hooks/pre-commit", "hooks/commit-msg"] : ["hooks/pre-commit"]);
         settings[0].Value.ShouldBe(Path.Combine(hooks, "pre-commit"));
@@ -128,7 +202,7 @@ public sealed class RepositoryCommandSettingsTests
         using var common = new TemporaryDirectory();
         common.Hooks("pre-commit");
 
-        RepositoryCommandSettings.DetectForWrites([new ConfigEntry("global", "file:/home/alice/.gitconfig", "core.hookspath", "/home/alice/hooks")], common.Path)
+        RepositoryCommandSettings.DetectForWrites([new ConfigEntry("global", "file:/home/alice/.gitconfig", "core.hookspath", "/home/alice/hooks")], common.Path, common.Path)
             .ShouldBeEmpty();
     }
 
@@ -137,7 +211,7 @@ public sealed class RepositoryCommandSettingsTests
     {
         using var common = new TemporaryDirectory();
 
-        RepositoryCommandSettings.DetectForWrites([new ConfigEntry("global", "file:/home/alice/.gitconfig", "merge.Union.driver", "tool")], common.Path)
+        RepositoryCommandSettings.DetectForWrites([new ConfigEntry("global", "file:/home/alice/.gitconfig", "merge.Union.driver", "tool")], common.Path, common.Path)
             .ShouldBeEmpty();
     }
 

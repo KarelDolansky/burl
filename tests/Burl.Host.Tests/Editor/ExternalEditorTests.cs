@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using Burl.Core.Processes;
 using Burl.Host.Editor;
+using Burl.Testing;
 
 namespace Burl.Host.Tests.Editor;
 
@@ -15,7 +17,7 @@ public sealed class ExternalEditorTests : IDisposable
     public void Open_StartsTheEditorWithTheFileAndLineAsSeparateArguments()
     {
         var bin = _files.CreateDirectory("bin");
-        var code = EditorTestFiles.CreateProgram(bin, "code");
+        var code = TestProgram.Create(bin, "code");
         var file = _files.CreateFile(Path.Combine("work", "a b;$(x).txt"));
 
         Editor(EditorTestFiles.PathEnvironment(bin)).Open(EditorSettings.Default, _files.Root, file, line: 7);
@@ -31,8 +33,8 @@ public sealed class ExternalEditorTests : IDisposable
     public void Open_RunsATerminalEditorInTheTerminal()
     {
         var bin = _files.CreateDirectory("bin");
-        var vim = EditorTestFiles.CreateProgram(bin, "vim");
-        var kitty = EditorTestFiles.CreateProgram(bin, "kitty");
+        var vim = TestProgram.Create(bin, "vim");
+        var kitty = TestProgram.Create(bin, "kitty");
         var file = _files.CreateFile("a.txt");
 
         Editor(EditorTestFiles.PathEnvironment(bin)).Open(new EditorSettings(Preset: "vim", TerminalCommand: "kitty -e {command}"), _files.Root, file, line: 3);
@@ -96,9 +98,9 @@ public sealed class ExternalEditorTests : IDisposable
         }
 
         var bin = _files.CreateDirectory("bin");
-        EditorTestFiles.CreateProgram(bin, "xdg-open");
+        TestProgram.Create(bin, "xdg-open");
         var script = _files.CreateFile("build.sh", "#!/bin/sh\n");
-        EditorTestFiles.MakeExecutable(script);
+        TestProgram.MakeExecutable(script);
         var desktop = _files.CreateFile("app.desktop", "[Desktop Entry]\n");
         var link = Path.Combine(_files.Root, "readme.txt");
         File.CreateSymbolicLink(link, script);
@@ -117,7 +119,7 @@ public sealed class ExternalEditorTests : IDisposable
     public void Open_ReportsAnEditorThatCannotBeStarted()
     {
         var bin = _files.CreateDirectory("bin");
-        EditorTestFiles.CreateProgram(bin, "code");
+        TestProgram.Create(bin, "code");
         _starter.Failure = new Win32Exception(2, "No such file or directory");
 
         var exception = Should.Throw<EditorLaunchException>(

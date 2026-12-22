@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Burl.Core.Processes;
 using Burl.Host.Editor;
 using Burl.Host.Features.Editor;
 using Burl.Host.Features.Repositories;
@@ -30,12 +31,13 @@ public sealed class EditorEndpointsTests : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         var bin = _files.CreateDirectory("bin");
-        _code = EditorTestFiles.CreateProgram(bin, "code");
-        _xdgOpen = EditorTestFiles.CreateProgram(bin, "xdg-open");
+        _code = TestProgram.Create(bin, "code");
+        _xdgOpen = TestProgram.Create(bin, "xdg-open");
         var environment = EditorTestFiles.PathEnvironment(bin);
         _repository.WriteFile("src/app.ts", "one\ntwo\n");
         _repository.Commit("Initial");
-        _host = await TestBurlHost.StartAsync(services: services =>
+        var git = new ExecutableLocator(new ProcessSystemEnvironment()).FindOnPath("git");
+        _host = await TestBurlHost.StartAsync(new Dictionary<string, string?> { ["Burl:Git:ExecutablePath"] = git }, services: services =>
         {
             services.AddSingleton<ISystemEnvironment>(environment);
             services.AddSingleton<IProcessStarter>(_starter);

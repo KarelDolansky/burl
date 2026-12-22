@@ -18,8 +18,8 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
     /// <summary>The process that runs <paramref name="request"/>, with all three standard streams redirected.</summary>
     protected abstract ProcessStartInfo CreateStartInfo(GitRequest request);
 
-    /// <summary>The error for a process that could not be started.</summary>
-    protected abstract Exception Unavailable(GitRequest request, Win32Exception exception);
+    /// <summary>The error for a program that is not installed or could not be started.</summary>
+    protected abstract Exception Unavailable(GitRequest request, string reason, Exception? inner);
 
     /// <summary>The error for an exit code the request does not accept.</summary>
     protected virtual Exception Failed(GitRequest request, GitResult result) =>
@@ -170,7 +170,7 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
         }
         catch (Win32Exception ex)
         {
-            throw Unavailable(request, ex);
+            throw Unavailable(request, ex.Message, ex);
         }
     }
 

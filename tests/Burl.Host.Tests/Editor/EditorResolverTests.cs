@@ -1,4 +1,6 @@
+using Burl.Core.Processes;
 using Burl.Host.Editor;
+using Burl.Testing;
 
 namespace Burl.Host.Tests.Editor;
 
@@ -12,8 +14,8 @@ public sealed class EditorResolverTests : IDisposable
     public void Resolve_DetectsTheFirstInstalledEditorInOrder()
     {
         var bin = _files.CreateDirectory("bin");
-        EditorTestFiles.CreateProgram(bin, "kate");
-        var code = EditorTestFiles.CreateProgram(bin, "code");
+        TestProgram.Create(bin, "kate");
+        var code = TestProgram.Create(bin, "code");
 
         var editor = Resolver(EditorTestFiles.PathEnvironment(bin)).Resolve(EditorSettings.Default);
 
@@ -27,8 +29,8 @@ public sealed class EditorResolverTests : IDisposable
     public void Resolve_PrefersTheCustomCommandAndFindsItsExecutableOnPath()
     {
         var bin = _files.CreateDirectory("bin");
-        EditorTestFiles.CreateProgram(bin, "code");
-        var custom = EditorTestFiles.CreateProgram(bin, "my-editor");
+        TestProgram.Create(bin, "code");
+        var custom = TestProgram.Create(bin, "my-editor");
 
         var editor = Resolver(EditorTestFiles.PathEnvironment(bin)).Resolve(new EditorSettings(Command: "my-editor --line {line} {file}"));
 
@@ -40,7 +42,7 @@ public sealed class EditorResolverTests : IDisposable
     public void Resolve_ReportsAConfiguredEditorThatIsMissingInsteadOfFallingBack()
     {
         var bin = _files.CreateDirectory("bin");
-        EditorTestFiles.CreateProgram(bin, "code");
+        TestProgram.Create(bin, "code");
         var resolver = Resolver(EditorTestFiles.PathEnvironment(bin));
 
         resolver.Resolve(new EditorSettings(Command: "missing-editor {file}")).Problem.ShouldBe("'missing-editor' was not found.");
@@ -51,9 +53,9 @@ public sealed class EditorResolverTests : IDisposable
     public void Resolve_UsesAGuiEditorNamedByTheEnvironmentAndSkipsTerminalEditors()
     {
         var bin = _files.CreateDirectory("bin");
-        EditorTestFiles.CreateProgram(bin, "code");
-        EditorTestFiles.CreateProgram(bin, "vim");
-        var subl = EditorTestFiles.CreateProgram(bin, "subl");
+        TestProgram.Create(bin, "code");
+        TestProgram.Create(bin, "vim");
+        var subl = TestProgram.Create(bin, "subl");
         var environment = EditorTestFiles.PathEnvironment(bin);
         environment.Variables["VISUAL"] = "vim";
         environment.Variables["EDITOR"] = "subl -w";
@@ -70,7 +72,7 @@ public sealed class EditorResolverTests : IDisposable
     public void Resolve_FallsBackToTheSystemDefaultApplication()
     {
         var bin = _files.CreateDirectory("bin");
-        var xdgOpen = EditorTestFiles.CreateProgram(bin, "xdg-open");
+        var xdgOpen = TestProgram.Create(bin, "xdg-open");
 
         var editor = Resolver(EditorTestFiles.PathEnvironment(bin)).Resolve(EditorSettings.Default);
 
@@ -116,7 +118,7 @@ public sealed class EditorResolverTests : IDisposable
         var exports = _files.CreateDirectory(Path.Combine("data", "flatpak", "exports", "bin"));
         var kate = Path.Combine(exports, "org.kde.kate");
         File.WriteAllText(kate, "#!/bin/sh\n");
-        EditorTestFiles.MakeExecutable(kate);
+        TestProgram.MakeExecutable(kate);
         var environment = new FakeSystemEnvironment(isWindows: false, new() { ["XDG_DATA_HOME"] = Path.Combine(_files.Root, "data") });
 
         var editor = Resolver(environment).Resolve(EditorSettings.Default);
@@ -136,7 +138,7 @@ public sealed class EditorResolverTests : IDisposable
     public void ResolveTerminal_UsesTheConfiguredTerminalCommand()
     {
         var bin = _files.CreateDirectory("bin");
-        var kitty = EditorTestFiles.CreateProgram(bin, "kitty");
+        var kitty = TestProgram.Create(bin, "kitty");
 
         var terminal = Resolver(EditorTestFiles.PathEnvironment(bin)).ResolveTerminal(new EditorSettings(TerminalCommand: "kitty -e {command}"));
 
@@ -156,8 +158,8 @@ public sealed class EditorResolverTests : IDisposable
     public void ResolveTerminal_OnLinuxPrefersKonsoleOnKde()
     {
         var bin = _files.CreateDirectory("bin");
-        EditorTestFiles.CreateProgram(bin, "ptyxis");
-        var konsole = EditorTestFiles.CreateProgram(bin, "konsole");
+        TestProgram.Create(bin, "ptyxis");
+        var konsole = TestProgram.Create(bin, "konsole");
         var environment = new FakeSystemEnvironment(isWindows: false, new() { ["PATH"] = bin });
         var resolver = Resolver(environment);
 

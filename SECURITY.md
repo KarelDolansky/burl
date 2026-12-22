@@ -13,7 +13,7 @@ Do not open a public issue for security problems. You will get an answer within 
 Burl opens Git repositories that may come from untrusted sources. Of particular interest are:
 
 - any way to make Burl run a command defined by an opened repository without the user's consent,
-- any way to make Burl modify a repository (v1 is read-only apart from saving a file edited in the diff viewer),
+- any way to make Burl change a repository without an explicit action of the user, or change more than that action says,
 - access to the local API from another process or website without the session token.
 
 ## Supported versions

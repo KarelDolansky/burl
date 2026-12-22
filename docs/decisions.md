@@ -53,6 +53,9 @@ for them (`SchemaReferenceIds`).
   before a process starts, and passes `--no-optional-locks` with `GIT_OPTIONAL_LOCKS=0`. A request marked as a write
   (`GitRequest.Writes`, set only by a `WriteSession`) is checked against `WriteCommandPolicy` instead; neither list
   widens the other.
+- **Programs by absolute path.** Every program Burl starts (`git`, `ssh`, editors, `gh`) is found by
+  `ExecutableLocator`: a full path from the settings, or a name on `PATH`, whose relative entries are skipped. Starting
+  a bare name would search the current directory first, which is often the repository itself.
 
 ## Write operations
 
@@ -61,7 +64,7 @@ for them (`SchemaReferenceIds`).
   `restore --worktree -- <paths>`). A request that differs in any option is refused before git starts.
 - **Only where the repository allows it.** `RepositoryWriter` assesses the repository again before every write (so
   hooks installed or trust revoked after opening count) and refuses with 409 `writes-not-allowed` unless it is
-  trusted or defines no program that reading or writing would run. Writes never run with the read overrides: an
+  trusted or defines nothing that could make reading or writing run a program. Writes never run with the read overrides: an
   empty clean filter or a disabled hook would change what gets committed. The prompt lists the settings from the
   problem's `commandSettings` and `writeCommandSettings`.
 - **One write at a time per repository** (keyed by the common git directory, which all worktrees share). git's own
@@ -109,9 +112,9 @@ for them (`SchemaReferenceIds`).
   the request, so the request itself keeps plain problem details; cancelling aborts the request, which stops git.
   `Burl:Git:NetworkTimeout` (30 minutes) limits each one.
 - **Credentials** come only from git's own credential helpers and the SSH agent: `GIT_TERMINAL_PROMPT=0` stays, and
-  a missing or refused credential is 422 `remote-authentication-failed` with git's output. Repository-local programs
-  of network operations (`remote.<name>.uploadpack`/`receivepack`, `core.askPass`, `core.gitProxy`, an allowed
-  `ext::` transport) count as programs of writes, so an untrusted repository that defines them cannot fetch or push.
+  a missing or refused credential is 422 `remote-authentication-failed` with git's output. Repository-local settings
+  that run programs or redirect the connection (`remote.<name>.uploadpack`, `core.askPass`, `http.proxy`,
+  `url.<base>.insteadOf`) and remotes on this machine, whose hooks a push runs here, need trust.
   Submodules are never fetched or pushed (`--no-recurse-submodules`): their config is outside the trust check.
 - **Fetch** takes a configured remote name or all remotes and otherwise follows the user's config (refspecs,
   `fetch.prune`). **Pull** follows `pull.rebase`, `pull.ff` or `branch.<name>.rebase` when one is set; without them it
@@ -214,12 +217,19 @@ for them (`SchemaReferenceIds`).
   repository-local (`local`, `worktree`, and files they include) variables that run programs in the operations Burl
   uses: `core.fsmonitor` (unless boolean), `diff.external`, `diff.<driver>.textconv|command`,
   `filter.<name>.clean|smudge|process`, `gpg.program`, `gpg.<format>.program`, `core.sshCommand`,
-  `credential[.<url>].helper`. Keys used only by write or network operations are added with the phases that use them.
-- **Programs of writes** are listed separately (`WriteCommandSettings`): `hook.<name>.command`,
-  `merge.<driver>.driver`, a repository-local `core.hooksPath`, and, when no `core.hooksPath` is set, the hooks git
-  would run from the repository's `hooks` directory (known hook names; executable ones outside Windows). Hooks in a
-  `core.hooksPath` from the user's global or system config are the user's own. These settings do not restrict reads,
-  which never run them.
+  `credential[.<url>].helper`.
+- **Writes use an allowlist.** Many settings make a write run a program and new git versions add more, so
+  `HarmlessSettings` names the repository-local settings that cannot; every other one is listed in
+  `WriteCommandSettings` and keeps writes off until the repository is trusted. Some are harmless only with certain
+  values: a remote URL must use a network protocol, a branch must name a configured remote, `pull.rebase` must not be
+  interactive. Names with a hyphen under `branch.<name>` and `remote.<name>` are metadata of other tools, because git's
+  own variables have none.
+- **More than config** can run programs in a write, and is listed the same way: the hooks git would run from the
+  repository's `hooks` directory (known hook names; executable ones outside Windows) or a repository-local
+  `core.hooksPath`; every line of `rebase-merge/git-rebase-todo` that is not one of git's own steps (`exec`); and
+  `submodule.recurse` of any scope in a repository with submodules, whose own config a checkout would then use. Hooks in
+  a `core.hooksPath` from the user's global or system config are the user's own. None of this restricts reads, which
+  never run it.
 - **Neutralising** adds `-c` overrides to every invocation through a per-repository runner: `core.fsmonitor=false`,
   empty filter commands plus `filter.<name>.required=false` (a required filter without a command is otherwise an
   error), empty `gpg.program` (signature status then shows as unverifiable). Diff drivers need nothing: every diff,
@@ -239,7 +249,9 @@ for them (`SchemaReferenceIds`).
 - **The security test** builds a repository whose config points `core.fsmonitor`, a clean filter, textconv, a diff
   command and `gpg.program` at a marker script; untrusted reads never run it, and a trusted control proves each of
   them would run. A second case puts a clean filter and `core.fsmonitor` into a submodule of a repository without
-  commands; Burl's reads never run them, while plain `git status` does.
+  commands; Burl's reads never run them, while plain `git status` does. Writes have the same pair of checks (refused and
+  nothing run, then run once trusted) for a signing key command, a planted `exec` step and the hook of a local remote,
+  and another test puts programs named `git` and `ssh` into the current directory.
 
 ## Benchmarks
 
@@ -416,7 +428,7 @@ for them (`SchemaReferenceIds`).
 
 ## Editing in the diff viewer
 
-- **Saving** (`PUT …/file?path=`) is the only write Burl v1 makes. The request carries the text, the encoding (web
+- **Saving** (`PUT …/file?path=`) is the only write Burl makes without git. The request carries the text, the encoding (web
   name), whether to write a byte order mark, and the SHA-256 of the bytes the edit started from (`contentHash` of
   the working-tree read). A different hash on disk, or a deleted file, answers 409 `file-changed-on-disk` with the
   current hash; nothing is written.

@@ -2,6 +2,7 @@ using Burl.Core.Content;
 using Burl.Core.Diff;
 using Burl.Core.Git;
 using Burl.Core.History;
+using Burl.Core.Processes;
 using Burl.Core.Repositories;
 using Burl.Core.Ssh;
 using Burl.Core.Staging;
@@ -48,6 +49,9 @@ internal static class GitServiceRegistration
             .Configure<AppPaths>((options, paths) => options.FilePath = paths.TrustStoreFile)
             .ValidateDataAnnotations();
 
+        services.AddSingleton<ISystemEnvironment, ProcessSystemEnvironment>();
+        services.AddSingleton<ExecutableLocator>();
+        services.AddSingleton<SshProgram>();
         services.AddSingleton<IGitRunner, LocalGitRunner>();
         services.AddSingleton<GitEnvironment>();
         services.AddSingleton<SshConnections>();

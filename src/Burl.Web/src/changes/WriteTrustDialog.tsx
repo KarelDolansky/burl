@@ -6,8 +6,8 @@ import { useTrustRepository } from '../workspace/useTrustRepository';
 const buttonClass = 'h-7 rounded-ui border border-border px-3 hover:bg-hover disabled:text-muted';
 
 /**
- * Asked when a change was refused because the repository defines programs that git runs while changing it (hooks,
- * filters, merge drivers). Trusting the repository runs the change again.
+ * Asked when a change was refused because the repository has hooks, drivers or other settings that could make git
+ * run a program while changing it. Trusting the repository runs the change again.
  */
 export function WriteTrustDialog({
   repoId,
@@ -48,10 +48,10 @@ export function WriteTrustDialog({
           Trust this repository to change it?
         </h2>
         <div id="write-trust-detail" className="flex flex-col gap-2">
-          <p>Changing this repository runs programs that it defines:</p>
+          <p>Changing this repository can run programs because of its hooks and settings:</p>
           <ul className="flex max-h-48 flex-col gap-1 overflow-y-auto text-small">
             {settings.map((setting) => (
-              <li key={`${setting.origin}\n${setting.key}`} className="flex flex-col">
+              <li key={`${setting.origin}\n${setting.key}\n${setting.value}`} className="flex flex-col">
                 <code className="font-mono break-all">
                   {setting.key} = {setting.value}
                 </code>
@@ -59,7 +59,7 @@ export function WriteTrustDialog({
               </li>
             ))}
           </ul>
-          <p className="text-muted">Trust only repositories whose programs you know.</p>
+          <p className="text-muted">Trust only repositories whose hooks and settings you know.</p>
         </div>
         {trustRepository.error !== null && <ErrorMessage error={trustRepository.error} />}
         <div className="mt-2 flex justify-end gap-2">

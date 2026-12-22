@@ -60,8 +60,6 @@ internal static partial class BurlApplication
         builder.Services.AddSingleton<SettingsStore>();
         builder.Services.AddSingleton<AppStateStore>();
         builder.Services.AddSingleton<TabRestorer>();
-        builder.Services.AddSingleton<ISystemEnvironment, ProcessSystemEnvironment>();
-        builder.Services.AddSingleton<ExecutableLocator>();
         builder.Services.AddSingleton<EditorResolver>();
         builder.Services.AddSingleton<IProcessStarter, ProcessStarter>();
         builder.Services.AddSingleton<ExternalEditor>();

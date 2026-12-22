@@ -75,8 +75,8 @@ working changes, diffs, history with a graph, branches, blame and file history.
 </table>
 
 Burl changes a repository only when you ask it to: staging, committing, branches, merging and rebasing, stashes,
-syncing with remotes and saving a file you edit in the diff viewer. Repositories that define programs git would
-run (hooks, filters, merge drivers) are changed only after you trust them.
+syncing with remotes and saving a file you edit in the diff viewer. Repositories whose hooks or settings could
+make git run programs are changed only after you trust them.
 
 ## Install
 

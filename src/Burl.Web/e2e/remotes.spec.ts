@@ -23,6 +23,9 @@ test('pushes the current branch, fetches new commits and pulls them', async ({
 
   const page = await openBurl([fixtureRepository]);
   await page.getByRole('button', { name: 'Push ↑1' }).click();
+  const trust = page.getByRole('alertdialog', { name: 'Trust this repository to change it?' });
+  await expect(trust).toContainText('remote.origin.url');
+  await trust.getByRole('button', { name: 'Trust and continue' }).click();
   await expect
     .poll(() => git(upstream, 'rev-parse', 'main'))
     .toBe(git(fixtureRepository, 'rev-parse', 'HEAD'));

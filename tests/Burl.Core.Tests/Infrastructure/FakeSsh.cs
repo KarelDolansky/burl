@@ -1,4 +1,5 @@
 using Burl.Core.Git;
+using Burl.Core.Processes;
 using Burl.Core.Ssh;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -16,10 +17,12 @@ internal static class FakeSsh
     public static SshGitRunners Runners(GitOptions? git = null)
     {
         var options = Microsoft.Extensions.Options.Options.Create(Options());
+        var program = new SshProgram(options, new ExecutableLocator(new ProcessSystemEnvironment()));
         return new SshGitRunners(
+            program,
             options,
             Microsoft.Extensions.Options.Options.Create(git ?? new GitOptions()),
-            new SshConnections(options, NullLogger<SshConnections>.Instance),
+            new SshConnections(program, options, NullLogger<SshConnections>.Instance),
             NullLoggerFactory.Instance);
     }
 }

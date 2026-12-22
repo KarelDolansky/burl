@@ -1,5 +1,7 @@
 using System.ComponentModel;
+using Burl.Core.Processes;
 using Burl.Host.Editor;
+using Burl.Testing;
 
 namespace Burl.Host.Tests.Editor;
 
@@ -27,7 +29,7 @@ public sealed class FolderOpenerTests : IDisposable
     public void Open_UsesTheFileManagerOfTheRunningSystem()
     {
         var bin = _files.CreateDirectory("bin");
-        var xdgOpen = EditorTestFiles.CreateProgram(bin, "xdg-open");
+        var xdgOpen = TestProgram.Create(bin, "xdg-open");
         var folder = _files.CreateDirectory("a b;$(x)");
 
         Opener(EditorTestFiles.PathEnvironment(bin)).Open(folder);

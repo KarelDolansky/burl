@@ -24,6 +24,6 @@ public sealed class SshOptions
     [Range(typeof(TimeSpan), "00:00:01", "1.00:00:00")]
     public TimeSpan ConnectionPersist { get; set; } = TimeSpan.FromMinutes(10);
 
-    /// <summary>Directory of the shared connections' sockets; empty for <c>$XDG_RUNTIME_DIR/burl-ssh</c>, else a private temp directory.</summary>
+    /// <summary>Directory of the shared connections' sockets; empty for <c>$XDG_RUNTIME_DIR/burl-ssh</c>, else a new private temp directory.</summary>
     public string? SocketDirectory { get; set; }
 }

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using Burl.Core.Git;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -14,13 +15,14 @@ namespace Burl.Core.Ssh;
 /// persisting master keeps the standard error of the process that started it open, so reading a command's errors to
 /// their end would wait for the master to exit. The masters Burl started are closed when it exits.
 /// </summary>
-public sealed partial class SshConnections(IOptions<SshOptions> options, ILogger<SshConnections> logger) : IAsyncDisposable
+public sealed partial class SshConnections(SshProgram program, IOptions<SshOptions> options, ILogger<SshConnections> logger) : IAsyncDisposable
 {
     private static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(30);
     private readonly SshOptions _options = options.Value;
     private readonly Lock _lock = new();
     private readonly Dictionary<string, (SshDestination Destination, DateTimeOffset Started)> _masters = new(StringComparer.Ordinal);
     private string? _directory;
+    private bool _ownsDirectory;
 
     /// <summary>The ssh options of a command to <paramref name="destination"/>; starts the shared connection if needed.</summary>
     public IReadOnlyList<string> CommandOptions(SshDestination destination)
@@ -58,6 +60,11 @@ public sealed partial class SshConnections(IOptions<SshOptions> options, ILogger
 
             await StopMasterAsync(destination, socket).ConfigureAwait(false);
         }
+
+        if (_ownsDirectory && System.IO.Directory.Exists(_directory))
+        {
+            System.IO.Directory.Delete(_directory, recursive: true);
+        }
     }
 
     private async Task StopMasterAsync(SshDestination destination, string socket)
@@ -94,7 +101,7 @@ public sealed partial class SshConnections(IOptions<SshOptions> options, ILogger
 
         var persist = string.Create(CultureInfo.InvariantCulture, $"{(int)_options.ConnectionPersist.TotalSeconds}s");
         var timeout = string.Create(CultureInfo.InvariantCulture, $"{(int)_options.ConnectTimeout.TotalSeconds}");
-        var info = StartInfo(
+        string[] arguments =
         [
             "-o", "BatchMode=yes",
             "-o", $"ConnectTimeout={timeout}",
@@ -104,13 +111,13 @@ public sealed partial class SshConnections(IOptions<SshOptions> options, ILogger
             "-N", "-f",
             .. PortArguments(destination),
             "--", destination.Target,
-        ]);
+        ];
         Process process;
         try
         {
-            process = Process.Start(info) ?? throw new InvalidOperationException("ssh did not start.");
+            process = Process.Start(StartInfo(arguments)) ?? throw new InvalidOperationException("ssh did not start.");
         }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or GitUnavailableException)
         {
             LogMasterFailed(logger, destination, ex.Message);
             return;
@@ -134,7 +141,7 @@ public sealed partial class SshConnections(IOptions<SshOptions> options, ILogger
 
     private ProcessStartInfo StartInfo(IReadOnlyList<string> arguments)
     {
-        var info = new ProcessStartInfo(_options.Program)
+        var info = new ProcessStartInfo(program.Locate())
         {
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -167,25 +174,38 @@ public sealed partial class SshConnections(IOptions<SshOptions> options, ILogger
             if (_directory is null)
             {
                 var runtime = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
-                var directory = !string.IsNullOrEmpty(_options.SocketDirectory)
-                    ? _options.SocketDirectory
-                    : !string.IsNullOrEmpty(runtime)
-                        ? Path.Combine(runtime, "burl-ssh")
-                        : Path.Combine(Path.GetTempPath(), $"burl-ssh-{Environment.UserName}");
-                if (OperatingSystem.IsWindows())
+                if (!string.IsNullOrEmpty(_options.SocketDirectory))
                 {
-                    System.IO.Directory.CreateDirectory(directory);
+                    _directory = CreatePrivate(_options.SocketDirectory);
+                }
+                else if (!string.IsNullOrEmpty(runtime))
+                {
+                    _directory = CreatePrivate(Path.Combine(runtime, "burl-ssh"));
                 }
                 else
                 {
-                    System.IO.Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                    // A fixed name in the shared temp directory could have been created by another user first.
+                    _directory = System.IO.Directory.CreateTempSubdirectory("burl-ssh-").FullName;
+                    _ownsDirectory = true;
                 }
-
-                _directory = directory;
             }
 
             return _directory;
         }
+    }
+
+    private static string CreatePrivate(string directory)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            System.IO.Directory.CreateDirectory(directory);
+        }
+        else
+        {
+            System.IO.Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        return directory;
     }
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Shared SSH connection to {Destination}: ssh exited with {ExitCode}")]

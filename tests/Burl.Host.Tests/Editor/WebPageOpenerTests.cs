@@ -1,4 +1,6 @@
+using Burl.Core.Processes;
 using Burl.Host.Editor;
+using Burl.Testing;
 
 namespace Burl.Host.Tests.Editor;
 
@@ -25,7 +27,7 @@ public sealed class WebPageOpenerTests : IDisposable
     public void Open_UsesTheBrowserOfTheRunningSystemWithThePageAsOneArgument()
     {
         var bin = _files.CreateDirectory("bin");
-        var xdgOpen = EditorTestFiles.CreateProgram(bin, "xdg-open");
+        var xdgOpen = TestProgram.Create(bin, "xdg-open");
         var page = new Uri("https://github.com/example-org/app/blob/0123abc/a%20b.txt#L4");
 
         Opener(EditorTestFiles.PathEnvironment(bin)).Open(page);

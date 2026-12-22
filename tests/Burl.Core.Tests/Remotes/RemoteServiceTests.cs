@@ -48,7 +48,16 @@ public sealed class RemoteServiceTests : IDisposable
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private static RepositoryWriter Writer => new(new RepositoryTrust(Runners.Create(), Substitute.For<IRepositoryTrustStore>()));
+    /// <summary>The upstream is a repository on this machine, so both working copies are trusted.</summary>
+    private static RepositoryWriter Writer
+    {
+        get
+        {
+            var store = Substitute.For<IRepositoryTrustStore>();
+            store.IsTrustedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);
+            return new RepositoryWriter(new RepositoryTrust(Runners.Create(), store));
+        }
+    }
 
     private string PushFromOther(string file, string content)
     {

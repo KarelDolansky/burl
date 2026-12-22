@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Burl.Core.Git;
+using Burl.Core.Processes;
 using Burl.Core.Ssh;
 using Burl.Core.Tests.Infrastructure;
 using Burl.Testing;
@@ -187,12 +188,14 @@ public sealed class SshGitRunnerTests : IDisposable
     }
 
     private SshConnections Connections(bool share = false) =>
-        new(Options.Create(Ssh(share)), NullLogger<SshConnections>.Instance);
+        new(Program(share), Options.Create(Ssh(share)), NullLogger<SshConnections>.Instance);
+
+    private SshProgram Program(bool share) => new(Options.Create(Ssh(share)), new ExecutableLocator(new ProcessSystemEnvironment()));
 
     private SshOptions Ssh(bool share) => FakeSsh.Options(share, SocketDirectory);
 
     private SshGitRunner Runner(SshDestination destination, SshConnections connections) =>
-        new(destination, Ssh(share: false), connections, new GitOptions(), NullLogger.Instance);
+        new(destination, Program(share: false), Ssh(share: false), connections, new GitOptions(), NullLogger.Instance);
 
     private List<Invocation> Invocations() =>
         File.Exists(LogPath)
