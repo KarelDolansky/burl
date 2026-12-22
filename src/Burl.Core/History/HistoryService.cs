@@ -65,7 +65,7 @@ public static class HistoryService
         }
 
         var slow = query.Skip == 0 && Stopwatch.GetElapsedTime(started) > options.SlowFirstPage;
-        return slow && !HasCommitGraph(repository) ? page with { SuggestCommitGraph = true } : page;
+        return slow && !await HasCommitGraphAsync(repository, cancellationToken) ? page with { SuggestCommitGraph = true } : page;
     }
 
     /// <summary>The <c>git log</c> options for the query's filters, without the format and paging.</summary>
@@ -268,10 +268,13 @@ public static class HistoryService
         return GraphLayout.Advance(GraphState.Empty, LogParser.ParseParents(result.StandardOutput.Span));
     }
 
-    private static bool HasCommitGraph(RepositoryContext repository)
+    private static async Task<bool> HasCommitGraphAsync(RepositoryContext repository, CancellationToken cancellationToken)
     {
-        var info = Path.Combine(repository.CommonDirectory, "objects", "info");
-        return File.Exists(Path.Combine(info, "commit-graph")) || Directory.Exists(Path.Combine(info, "commit-graphs"));
+        var files = repository.Files;
+        var existing = await files.ExistingAsync(
+            [files.Combine(repository.CommonDirectory, "objects", "info", "commit-graph"), files.Combine(repository.CommonDirectory, "objects", "info", "commit-graphs")],
+            cancellationToken);
+        return existing.Count > 0;
     }
 
     /// <summary>Escapes the characters a POSIX basic regular expression treats specially.</summary>

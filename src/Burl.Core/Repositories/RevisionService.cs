@@ -30,8 +30,10 @@ public static class RevisionService
         path = RepositoryPath.Validate(path);
         if (repository.WorkingTree is { } workingTree)
         {
-            var location = RepositoryPath.ResolveInWorkingTree(workingTree, path);
-            if (File.Exists(location) || Directory.Exists(location))
+            var files = repository.Files;
+            if (repository.IsRemote
+                ? (await files.ExistingAsync([files.Combine(workingTree, path)], cancellationToken)).Count > 0
+                : LocalPathExists(RepositoryPath.ResolveInWorkingTree(workingTree, path)))
             {
                 return true;
             }
@@ -44,6 +46,8 @@ public static class RevisionService
 
         return commit is not null && await HasOutputAsync(repository, ["ls-tree", "-r", "--name-only", "-z", commit, "--", path], cancellationToken);
     }
+
+    private static bool LocalPathExists(string location) => File.Exists(location) || Directory.Exists(location);
 
     private static async Task<bool> HasOutputAsync(RepositoryContext repository, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
     {

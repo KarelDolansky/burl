@@ -17,14 +17,16 @@ public sealed class RepositorySubscription(ChannelReader<RepositoryEvent> events
 }
 
 /// <summary>
-/// One <see cref="RepositoryWatcher"/> per open repository with subscribers: started by the first subscription and
-/// stopped with the last one or when the repository closes. A watch failure is kept and sent to later subscribers.
+/// One watcher per open repository with subscribers: started by the first subscription and stopped with the last one or
+/// when the repository closes. A local repository is watched through the file system (<see cref="RepositoryWatcher"/>),
+/// a repository on a server by polling (<see cref="PollingRepositoryWatcher"/>). A watch failure is kept and sent to
+/// later subscribers.
 /// </summary>
 public sealed class RepositoryWatchers(
     RepositoryRegistry registry,
     IOptions<WatcherOptions> options,
     TimeProvider timeProvider,
-    ILogger<RepositoryWatcher> logger) : IAsyncDisposable
+    ILoggerFactory loggers) : IAsyncDisposable
 {
     private readonly Lock _lock = new();
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
@@ -32,7 +34,7 @@ public sealed class RepositoryWatchers(
     /// <exception cref="RepositoryNotFoundException">No repository is open under <paramref name="repoId"/>.</exception>
     public RepositorySubscription Subscribe(string repoId)
     {
-        registry.Get(repoId);
+        var repository = registry.Get(repoId);
         var channel = Channel.CreateUnbounded<RepositoryEvent>(new UnboundedChannelOptions { SingleReader = true });
         Entry? started = null;
         lock (_lock)
@@ -40,7 +42,9 @@ public sealed class RepositoryWatchers(
             if (!_entries.TryGetValue(repoId, out var entry))
             {
                 entry = new Entry();
-                entry.Watcher = new RepositoryWatcher(() => registry.Get(repoId), e => Publish(entry, e), options.Value, timeProvider, logger);
+                entry.Watcher = repository.IsRemote
+                    ? new PollingRepositoryWatcher(() => registry.Get(repoId), e => Publish(entry, e), options.Value, timeProvider, loggers.CreateLogger<PollingRepositoryWatcher>())
+                    : new RepositoryWatcher(() => registry.Get(repoId), e => Publish(entry, e), options.Value, timeProvider, loggers.CreateLogger<RepositoryWatcher>());
                 _entries[repoId] = entry;
                 started = entry;
             }
@@ -129,7 +133,7 @@ public sealed class RepositoryWatchers(
 
     private sealed class Entry
     {
-        public RepositoryWatcher Watcher { get; set; } = null!;
+        public IRepositoryWatcher Watcher { get; set; } = null!;
 
         public List<Channel<RepositoryEvent>> Subscribers { get; } = [];
 

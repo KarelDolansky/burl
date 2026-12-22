@@ -35,6 +35,7 @@ public static class WorkingTreeFileWriter
     {
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(request);
+        Writing.RemoteRepositoryReadOnlyException.ThrowIfRemote(repository);
         var workingTree = repository.WorkingTree ?? throw new ArgumentException("A bare repository has no working tree.");
         var location = RepositoryPath.ResolveInWorkingTree(workingTree, path);
         var encoding = Encoding.GetEncoding(request.Encoding, new RecordingEncoderFallback(), DecoderFallback.ReplacementFallback);

@@ -3,6 +3,7 @@ import { openContainingFolder, openInEditor } from '../api/editor';
 import { queryKeys } from '../api/queryKeys';
 import { listRepositories } from '../api/repositories';
 import type { MenuAction } from '../ui/ContextMenu';
+import { useRepositoryAccess } from './repositoryAccess';
 
 type ItemAction =
   { kind: 'copy'; text: string } | { kind: 'editor'; path: string } | { kind: 'folder'; path: string };
@@ -26,9 +27,13 @@ export function useItemActions(repoId: string) {
   const repositories = useQuery({ queryKey: queryKeys.repositories, queryFn: listRepositories });
   const hasWorkingTree = repositories.data?.find((repository) => repository.id === repoId)?.isBare === false;
   const mutation = useMutation({ mutationFn: (action: ItemAction) => perform(repoId, action) });
-  const noWorkingTree = hasWorkingTree
-    ? {}
-    : { disabled: true, title: 'A bare repository has no working tree.' };
+  const { server } = useRepositoryAccess();
+  const noLocalFiles =
+    server !== null
+      ? { disabled: true, title: `The files are on ${server}.` }
+      : hasWorkingTree
+        ? {}
+        : { disabled: true, title: 'A bare repository has no working tree.' };
 
   return {
     copy: (text: string) => {
@@ -44,14 +49,14 @@ export function useItemActions(repoId: string) {
       },
       {
         label: 'Open in external editor',
-        ...(isDirectory ? { disabled: true, title: 'Only files open in the editor.' } : noWorkingTree),
+        ...(isDirectory ? { disabled: true, title: 'Only files open in the editor.' } : noLocalFiles),
         onSelect: () => {
           mutation.mutate({ kind: 'editor', path });
         },
       },
       {
         label: 'Open containing folder',
-        ...noWorkingTree,
+        ...noLocalFiles,
         onSelect: () => {
           mutation.mutate({ kind: 'folder', path });
         },

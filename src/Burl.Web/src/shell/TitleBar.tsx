@@ -6,7 +6,7 @@ import { closeRepository, listRepositories, type RepositoryInfo } from '../api/r
 import type { ThemePreference } from '../api/settings';
 import { nextTheme } from '../app/theme';
 import { usePreferences } from '../app/usePreferences';
-import { repositoryName } from '../app/paths';
+import { repositoryTitle } from '../app/paths';
 import { UnsavedChangesDialog } from '../edit/UnsavedChangesDialog';
 import { CommandHandler } from '../keyboard/CommandHandler';
 import { useCommand, useKeymap } from '../keyboard/useCommand';
@@ -86,8 +86,8 @@ function RepositoryTab({
   onMenu: (position: MenuPosition) => void;
 }) {
   const keymap = useKeymap();
-  const directory = repository.workingTree ?? repository.gitDirectory;
-  const name = repositoryName(directory);
+  const directory = repository.location;
+  const name = repositoryTitle(repository);
   const isActive = useMatch(`/repo/${repository.id}/*`) !== null;
   const unsaved = useDirtyPaths(repository.id).size > 0;
   const view = useTabViews().get(repository.id) ?? 'changes';
@@ -192,7 +192,7 @@ export function TitleBar() {
         const repository = repositories.data?.find((candidate) => candidate.id === repoId);
         if (repository !== undefined) {
           session.rememberClosed({
-            path: repository.workingTree ?? repository.gitDirectory,
+            path: repository.location,
             view: session.view(repoId),
           });
         }
@@ -217,8 +217,7 @@ export function TitleBar() {
     }
   };
 
-  const nameOf = (repository: RepositoryInfo) =>
-    repositoryName(repository.workingTree ?? repository.gitDirectory);
+  const nameOf = (repository: RepositoryInfo) => repositoryTitle(repository);
 
   const keymap = useKeymap();
   const tabs = stripRepositories(strip);
@@ -449,7 +448,5 @@ export function TitleBar() {
 
 function repositoryNameById(repositories: readonly RepositoryInfo[] | undefined, repoId: string): string {
   const repository = repositories?.find((candidate) => candidate.id === repoId);
-  return repository === undefined
-    ? repoId
-    : repositoryName(repository.workingTree ?? repository.gitDirectory);
+  return repository === undefined ? repoId : repositoryTitle(repository);
 }

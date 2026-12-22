@@ -1,4 +1,6 @@
+using Burl.Core.Files;
 using Burl.Core.Git;
+using Burl.Core.Ssh;
 using Burl.Core.Trust;
 
 namespace Burl.Core.Repositories;
@@ -12,6 +14,8 @@ namespace Burl.Core.Repositories;
 /// <param name="Trust">The trust decision every invocation follows.</param>
 /// <param name="Runner">Runs git in this repository with the trust overrides.</param>
 /// <param name="Objects">Reads objects of this repository.</param>
+/// <param name="Remote">The server of a repository opened over SSH; <see langword="null"/> for a local one.</param>
+/// <param name="RemoteFiles">Reads the files of a repository opened over SSH.</param>
 public sealed record RepositoryContext(
     string? WorkingTree,
     string GitDirectory,
@@ -20,9 +24,26 @@ public sealed record RepositoryContext(
     GitCapabilities Capabilities,
     TrustAssessment Trust,
     IGitRunner Runner,
-    GitObjectReader Objects) : IAsyncDisposable
+    GitObjectReader Objects,
+    SshDestination? Remote = null,
+    IRepositoryFiles? RemoteFiles = null) : IAsyncDisposable
 {
     public bool IsBare => WorkingTree is null;
+
+    /// <summary>The repository is on another machine; Burl only reads it.</summary>
+    public bool IsRemote => Remote is not null;
+
+    /// <summary>Files outside git's output: the disk, or fixed commands on the server.</summary>
+    public IRepositoryFiles Files => RemoteFiles ?? LocalRepositoryFiles.Instance;
+
+    /// <summary>What identifies the repository in settings and the trust store: the local path or the ssh:// URL.</summary>
+    public string Location => Remote is null ? CommandDirectory : new SshLocation(Remote, CommandDirectory).ToString();
+
+    /// <summary>
+    /// What identifies the repository with all its worktrees in settings: the common git directory, as an ssh:// URL for
+    /// a repository on a server.
+    /// </summary>
+    public string CommonLocation => Remote is null ? CommonDirectory : new SshLocation(Remote, CommonDirectory).ToString();
 
     /// <summary>Directory git commands run in.</summary>
     public string CommandDirectory => WorkingTree ?? GitDirectory;

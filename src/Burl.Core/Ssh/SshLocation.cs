@@ -38,7 +38,13 @@ public sealed partial record SshDestination
     /// <summary>The destination argument of <c>ssh</c>: <c>[user@]host</c>.</summary>
     public string Target => User is null ? Host : $"{User}@{Host}";
 
-    public override string ToString() => Port is null ? Target : string.Create(CultureInfo.InvariantCulture, $"{Target}:{Port}");
+    /// <summary><c>[user@]host[:port]</c>, an IPv6 address in brackets: <c>ssh://</c>, this and a path form a location.</summary>
+    public override string ToString()
+    {
+        var host = Host.Contains(':', StringComparison.Ordinal) ? $"[{Host}]" : Host;
+        var user = User is null ? string.Empty : User + "@";
+        return Port is null ? user + host : string.Create(CultureInfo.InvariantCulture, $"{user}{host}:{Port}");
+    }
 
     [GeneratedRegex(@"^[A-Za-z0-9_][A-Za-z0-9._-]*$")]
     private static partial Regex NamePattern();
@@ -60,10 +66,7 @@ public sealed partial record SshLocation(SshDestination Destination, string Path
     public override string ToString()
     {
         var path = Path.StartsWith('/') ? Path : "/" + Path;
-        var host = Destination.Host.Contains(':', StringComparison.Ordinal) ? $"[{Destination.Host}]" : Destination.Host;
-        var user = Destination.User is null ? string.Empty : Destination.User + "@";
-        var port = Destination.Port is null ? string.Empty : string.Create(CultureInfo.InvariantCulture, $":{Destination.Port}");
-        return $"{Scheme}{user}{host}{port}{path}";
+        return $"{Scheme}{Destination}{path}";
     }
 
     /// <summary>Whether <paramref name="text"/> names a remote repository (it may still be invalid).</summary>

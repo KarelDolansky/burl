@@ -12,7 +12,13 @@ internal static class Repositories
     {
         runner ??= Runners.Create();
         var options = Options.Create(new GitOptions());
-        return new RepositoryOpener(runner, new GitEnvironment(runner), new RepositoryTrust(runner, store ?? Substitute.For<IRepositoryTrustStore>()), new GitObjectCache(options), options);
+        return new RepositoryOpener(
+            runner,
+            new GitEnvironment(runner),
+            new RepositoryTrust(runner, store ?? Substitute.For<IRepositoryTrustStore>()),
+            new GitObjectCache(options),
+            options,
+            FakeSsh.Runners());
     }
 
     public static Task<RepositoryContext> OpenAsync(string path, IGitRunner? runner = null) =>

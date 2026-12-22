@@ -1,4 +1,5 @@
 using System.Text;
+using Burl.Core.Files;
 using Burl.Core.Git;
 using Burl.Core.Repositories;
 using Microsoft.Extensions.Options;
@@ -57,18 +58,18 @@ public sealed class FileContentReader(IOptions<ContentOptions> contentOptions, I
         if (LfsPointerParser.TryParse(bytes, out var pointer))
         {
             lfs = pointer;
-            var local = LfsPointerParser.LocalObjectPath(repository.CommonDirectory, pointer);
-            if (!File.Exists(local))
+            var stored = await repository.Files.ReadAsync(LfsPointerParser.LocalObjectPath(repository.Files, repository.CommonDirectory, pointer), limit, cancellationToken);
+            if (!stored.Exists)
             {
                 return new FileContent(ContentKind.LfsObjectMissing, pointer.Size, Lfs: pointer);
             }
 
-            if (pointer.Size > limit)
+            if (stored.Content is null)
             {
                 return new FileContent(ContentKind.TooLarge, pointer.Size, Lfs: pointer);
             }
 
-            bytes = await File.ReadAllBytesAsync(local, cancellationToken);
+            bytes = stored.Content;
         }
 
         if (ImageTypes.TryGetValue(Path.GetExtension(path), out var mediaType))
@@ -107,31 +108,17 @@ public sealed class FileContentReader(IOptions<ContentOptions> contentOptions, I
             throw new ArgumentException("A bare repository has no working tree.");
         }
 
-        var location = RepositoryPath.ResolveInWorkingTree(repository.WorkingTree, path);
-        var file = new FileInfo(location);
-        if (file.LinkTarget is { } target)
+        var entry = await repository.Files.ReadWorkingTreeAsync(repository.WorkingTree, path, limit, cancellationToken);
+        return entry.Kind switch
         {
-            // Like git: the content of a symlink is its target path.
-            return new RawContent(Encoding.UTF8.GetBytes(target.Replace('\\', '/')), null, IsSymbolicLink: true);
-        }
+            WorkingTreeEntryKind.SymbolicLink => new RawContent(entry.Content, null, IsSymbolicLink: true),
+            WorkingTreeEntryKind.File => new RawContent(entry.Content, null),
+            WorkingTreeEntryKind.TooLarge => new RawContent(null, new FileContent(ContentKind.TooLarge, entry.Size)),
 
-        if (!file.Exists)
-        {
-            return new RawContent(null, new FileContent(ContentKind.Missing, 0));
-        }
-
-        if (FileType.Of(location) == FileKind.Other)
-        {
             // Opening a FIFO would block; git does not track such files either.
-            throw new InvalidRepositoryPathException($"The path '{path}' is not allowed: it is not a regular file.");
-        }
-
-        if (file.Length > limit)
-        {
-            return new RawContent(null, new FileContent(ContentKind.TooLarge, file.Length));
-        }
-
-        return new RawContent(await File.ReadAllBytesAsync(location, cancellationToken), null);
+            WorkingTreeEntryKind.Other => throw new InvalidRepositoryPathException($"The path '{path}' is not allowed: it is not a regular file."),
+            _ => new RawContent(null, new FileContent(ContentKind.Missing, 0)),
+        };
     }
 
     private static async Task<RawContent> ReadObjectAsync(RepositoryContext repository, string objectName, int limit, CancellationToken cancellationToken)

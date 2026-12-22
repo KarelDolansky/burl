@@ -2,6 +2,7 @@ using System.CommandLine;
 using System.CommandLine.Parsing;
 using System.Globalization;
 using System.Net;
+using Burl.Core.Ssh;
 
 namespace Burl.Host.Cli;
 
@@ -79,6 +80,22 @@ public static class BurlCommandLine
             CustomParser = result =>
             {
                 var text = result.Tokens.Single().Value;
+                if (SshLocation.LooksRemote(text))
+                {
+                    try
+                    {
+                        if (SshLocation.TryParse(text, out var remote))
+                        {
+                            return remote.ToString();
+                        }
+                    }
+                    catch (ArgumentException e)
+                    {
+                        result.AddError(e.Message);
+                        return null;
+                    }
+                }
+
                 var full = Path.GetFullPath(text);
                 if (Directory.Exists(full) || File.Exists(full))
                 {

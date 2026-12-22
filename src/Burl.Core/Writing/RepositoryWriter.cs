@@ -14,6 +14,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust)
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _locks = new(StringComparer.Ordinal);
 
     /// <exception cref="WritesNotAllowedException">The repository defines programs and is not trusted.</exception>
+    /// <exception cref="RemoteRepositoryReadOnlyException">The repository was opened over SSH.</exception>
     public async Task<T> RunAsync<T>(
         RepositoryContext repository,
         Func<WriteSession, CancellationToken, Task<T>> write,
@@ -21,6 +22,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust)
     {
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(write);
+        RemoteRepositoryReadOnlyException.ThrowIfRemote(repository);
 
         var gate = _locks.GetOrAdd(repository.CommonDirectory, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(cancellationToken);

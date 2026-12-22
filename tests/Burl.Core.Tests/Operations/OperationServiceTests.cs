@@ -64,7 +64,7 @@ public sealed class OperationServiceTests : IDisposable
         var outcome = await OperationService.MergeAsync(Writer, context, "refs/heads/topic", Timeout, Token);
 
         outcome.StoppedIn.ShouldBe(OperationInProgress.Merge);
-        var details = OperationDetails.Read(_repository.GitDirectory);
+        var details = await OperationDetails.ReadAsync(context, Token);
         details.Operation.ShouldBe(OperationInProgress.Merge);
         details.MergeHead.ShouldBe(topic);
         details.Message.ShouldNotBeNull().ShouldStartWith("Merge branch 'topic'");
@@ -77,7 +77,7 @@ public sealed class OperationServiceTests : IDisposable
 
         _repository.Git("rev-parse", "HEAD").ShouldBe(head);
         _repository.Git("status", "--porcelain").ShouldBeEmpty();
-        OperationDetails.Read(_repository.GitDirectory).Operation.ShouldBeNull();
+        (await OperationDetails.ReadAsync(context, Token)).Operation.ShouldBeNull();
     }
 
     [Fact]
@@ -112,7 +112,7 @@ public sealed class OperationServiceTests : IDisposable
         var outcome = await OperationService.RebaseAsync(Writer, context, "refs/heads/main", Timeout, Token);
 
         outcome.StoppedIn.ShouldBe(OperationInProgress.Rebase);
-        var details = OperationDetails.Read(_repository.GitDirectory);
+        var details = await OperationDetails.ReadAsync(context, Token);
         details.Branch.ShouldBe("topic");
         details.Onto.ShouldBe(main);
         details.Step.ShouldBe(1);

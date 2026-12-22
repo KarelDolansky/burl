@@ -17,6 +17,7 @@ import { PaneHeader } from '../ui/PaneHeader';
 import { SplitPane } from '../ui/SplitPane';
 import { StashDetail, type StashPart } from './StashDetail';
 import { StashNotices } from './StashNotices';
+import { useRepositoryAccess } from '../app/repositoryAccess';
 import { useStashActions } from './useStashActions';
 
 function StashList({
@@ -31,8 +32,8 @@ function StashList({
   selectedId: string | null;
   now: Date;
   onSelect: (id: string) => void;
-  /** The context menu of a stash. */
-  actionsOf: (stash: StashEntry) => MenuAction[];
+  /** The context menu of a stash; absent where stashes cannot be changed. */
+  actionsOf?: (stash: StashEntry) => MenuAction[];
   listRef: React.RefObject<HTMLDivElement | null>;
 }) {
   const list = listRef;
@@ -45,7 +46,11 @@ function StashList({
   const onKeyDown = (event: KeyboardEvent) => {
     const index = stashes.findIndex((stash) => stash.commit.id === current);
     const selected = stashes[index];
-    if (selected !== undefined && (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))) {
+    if (
+      selected !== undefined &&
+      actionsOf !== undefined &&
+      (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))
+    ) {
       const element = document.getElementById(`stash-${selected.commit.id}`);
       if (element !== null) {
         event.preventDefault();
@@ -123,7 +128,7 @@ function StashList({
           );
         })}
       </div>
-      {menu !== null && (
+      {menu !== null && actionsOf !== undefined && (
         <ContextMenu
           x={menu.x}
           y={menu.y}
@@ -163,6 +168,7 @@ export function StashesView() {
     list.current?.focus({ preventScroll: true });
   }, []);
   const actions = useStashActions(repoId, focusList);
+  const { writable } = useRepositoryAccess();
   const noWorkingTree = hasWorkingTree ? undefined : 'A bare repository has no working tree';
   const actionsOf = (stash: StashEntry): MenuAction[] => [
     {
@@ -244,15 +250,17 @@ export function StashesView() {
               title="Stashes"
               detail={stashes.data === undefined ? undefined : String(stashes.data.length)}
             >
-              <button
-                type="button"
-                className="rounded-ui border border-border px-2 hover:bg-hover disabled:text-muted"
-                disabled={!hasWorkingTree || actions.pending}
-                title={noWorkingTree}
-                onClick={actions.stashChanges}
-              >
-                Stash changes…
-              </button>
+              {writable && (
+                <button
+                  type="button"
+                  className="rounded-ui border border-border px-2 hover:bg-hover disabled:text-muted"
+                  disabled={!hasWorkingTree || actions.pending}
+                  title={noWorkingTree}
+                  onClick={actions.stashChanges}
+                >
+                  Stash changes…
+                </button>
+              )}
             </PaneHeader>
             <StashNotices actions={actions} />
             {actions.dialogs}
@@ -268,7 +276,7 @@ export function StashesView() {
                 selectedId={selectedId}
                 now={now}
                 onSelect={select}
-                actionsOf={actionsOf}
+                {...(writable ? { actionsOf } : {})}
                 listRef={list}
               />
             )}
@@ -290,7 +298,7 @@ export function StashesView() {
             onSelectCommit={(id) => {
               void navigate(`/repo/${repoId}/history?${new URLSearchParams({ commit: id }).toString()}`);
             }}
-            actions={actionsOf(selected)}
+            actions={writable ? actionsOf(selected) : []}
           />
         )
       }

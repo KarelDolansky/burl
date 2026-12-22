@@ -50,6 +50,7 @@ function settings(editor: EditorSettings = {}): Settings {
     ],
     editor,
     keyboardShortcuts: { overrides: {} },
+    savedRepositories: [],
   };
 }
 

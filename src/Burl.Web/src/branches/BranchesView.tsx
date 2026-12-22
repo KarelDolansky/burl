@@ -8,6 +8,7 @@ import { queryKeys } from '../api/queryKeys';
 import { fetchStatus, listRepositories } from '../api/repositories';
 import { ContextMenu, type MenuAction } from '../ui/ContextMenu';
 import { useOpenRepository } from '../app/useOpenRepository';
+import { useRepositoryAccess } from '../app/repositoryAccess';
 import { absoluteTime, relativeTime } from '../history/relativeTime';
 import { TrackingBadge } from '../history/TrackingBadge';
 import { chordOf } from '../keyboard/chords';
@@ -134,6 +135,7 @@ export function BranchesView() {
   const { repoId = '' } = useParams();
   const navigate = useNavigate();
   const open = useOpenRepository();
+  const access = useRepositoryAccess();
   const refs = useQuery({ queryKey: queryKeys.refs(repoId), queryFn: () => fetchRefs(repoId) });
   const worktrees = useQuery({
     queryKey: queryKeys.worktrees(repoId),
@@ -218,30 +220,35 @@ export function BranchesView() {
         return;
       case 'worktree':
         if (cannotOpen(row) === null) {
-          open.mutate({ path: row.worktree.path });
+          open.mutate({ path: access.locate(row.worktree.path) });
         }
         return;
       case 'submodule':
         if (cannotOpen(row) === null && workingTree !== null) {
-          open.mutate({ path: `${workingTree}/${row.submodule.path}` });
+          open.mutate({ path: access.locate(`${workingTree}/${row.submodule.path}`) });
         }
         return;
     }
   };
 
-  const refActions = (gitRef: GitRef): MenuAction[] => {
+  const refActions = (gitRef: GitRef): MenuAction[] =>
+    access.writable ? writableRefActions(gitRef) : [historyAction(gitRef)];
+
+  const historyAction = (gitRef: GitRef): MenuAction => ({
+    label: 'Show history',
+    onSelect: () => {
+      void navigate(`/repo/${repoId}/history?${new URLSearchParams({ ref: gitRef.fullName }).toString()}`);
+    },
+  });
+
+  const writableRefActions = (gitRef: GitRef): MenuAction[] => {
     const newBranch: MenuAction = {
       label: 'New branch from here…',
       onSelect: () => {
         actions.create(gitRef.fullName, gitRef.name);
       },
     };
-    const history: MenuAction = {
-      label: 'Show history',
-      onSelect: () => {
-        void navigate(`/repo/${repoId}/history?${new URLSearchParams({ ref: gitRef.fullName }).toString()}`);
-      },
-    };
+    const history = historyAction(gitRef);
     switch (gitRef.kind) {
       case 'Branch':
         return [
@@ -347,19 +354,21 @@ export function BranchesView() {
             setFilter(event.target.value);
           }}
         />
-        <button
-          type="button"
-          disabled={headCommit === null || writes.pending}
-          title={headCommit === null ? 'There is no commit yet.' : 'Create a branch at the current commit'}
-          className="h-5 rounded-ui border border-border px-2 text-small hover:bg-hover disabled:opacity-60"
-          onClick={() => {
-            if (headCommit !== null) {
-              actions.create(headCommit, 'the current commit');
-            }
-          }}
-        >
-          New branch…
-        </button>
+        {access.writable && (
+          <button
+            type="button"
+            disabled={headCommit === null || writes.pending}
+            title={headCommit === null ? 'There is no commit yet.' : 'Create a branch at the current commit'}
+            className="h-5 rounded-ui border border-border px-2 text-small hover:bg-hover disabled:opacity-60"
+            onClick={() => {
+              if (headCommit !== null) {
+                actions.create(headCommit, 'the current commit');
+              }
+            }}
+          >
+            New branch…
+          </button>
+        )}
       </PaneHeader>
       {writes.failure !== null && (
         <DismissibleError error={writes.failure} onDismiss={writes.dismissFailure} />

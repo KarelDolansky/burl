@@ -32,6 +32,8 @@ function setup(
           id: 'r1',
           workingTree: '/work/example',
           gitDirectory: '/work/example/.git',
+          location: '/work/example',
+          remote: null,
           isBare: false,
           isPartialClone: false,
           trust: { trusted: false, reason: null },

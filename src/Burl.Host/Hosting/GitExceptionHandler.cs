@@ -6,6 +6,7 @@ using Burl.Core.Operations;
 using Burl.Core.Parsing;
 using Burl.Core.Remotes;
 using Burl.Core.Repositories;
+using Burl.Core.Ssh;
 using Burl.Core.Staging;
 using Burl.Core.Stashes;
 using Burl.Core.Writing;
@@ -47,6 +48,12 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 ("encoding", unrepresentable.Encoding),
                 ("characters", unrepresentable.Characters)),
             ReadOnlyFileException => Problem(StatusCodes.Status422UnprocessableEntity, "file-read-only", "File is read-only", exception.Message),
+            RemoteRepositoryReadOnlyException => Problem(StatusCodes.Status409Conflict, "remote-read-only", "Remote repository is read-only", exception.Message),
+            NotOnThisComputerException => Problem(StatusCodes.Status409Conflict, "not-on-this-computer", "Files are on the server", exception.Message),
+            SshConnectionException ssh => WithExtensions(
+                Problem(StatusCodes.Status502BadGateway, "ssh-failed", "SSH connection failed", ssh.Message),
+                ("failure", ssh.Failure.ToString()),
+                ("host", ssh.Destination.Host)),
             WritesNotAllowedException notAllowed => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "writes-not-allowed", "Repository not trusted to be changed", notAllowed.Message),
                 ("commandSettings", notAllowed.Assessment.CommandSettings),

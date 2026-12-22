@@ -124,7 +124,7 @@ public static partial class RemoteService
                 return new PullResult(null);
             }
 
-            if (StatusService.DetectOperation(repository.GitDirectory) is { } operation)
+            if (await StatusService.DetectOperationAsync(repository, cancellationToken) is { } operation)
             {
                 return new PullResult(operation);
             }

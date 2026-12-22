@@ -46,7 +46,7 @@ internal static class AppStateEndpoints
         RepositoryRegistry registry,
         CancellationToken cancellationToken)
     {
-        var open = registry.List().ToDictionary(repository => repository.Id, repository => repository.Context.CommandDirectory, StringComparer.Ordinal);
+        var open = registry.List().ToDictionary(repository => repository.Id, repository => repository.Context.Location, StringComparer.Ordinal);
         var groups = (request.Groups ?? [])
             .DistinctBy(group => group.Id, StringComparer.Ordinal)
             .Select(group => new SavedTabGroup(group.Id, group.Name, group.Color, group.Collapsed))

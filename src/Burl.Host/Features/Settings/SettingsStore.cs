@@ -6,13 +6,16 @@ namespace Burl.Host.Features.Settings;
 
 /// <summary>
 /// The user's settings file (<see cref="AppPaths.SettingsFile"/>), loaded once and written after every change.
-/// Repository paths are compared case-insensitively on Windows, where the file system is.
+/// Local repository paths are compared case-insensitively on Windows, where the file system is; locations on servers
+/// always case-sensitively.
 /// </summary>
 internal sealed class SettingsStore(AppPaths paths) : IDisposable
 {
     public const int MaxRecentRepositories = 10;
 
-    private static readonly StringComparer PathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    public const int MaxSavedRepositories = 100;
+
+    private static readonly StringComparer LocalPathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private UserSettings? _settings;
@@ -36,7 +39,7 @@ internal sealed class SettingsStore(AppPaths paths) : IDisposable
         return UpdateAsync(
             settings => settings with
             {
-                RecentRepositories = [key, .. settings.RecentRepositories.Where(path => !PathComparer.Equals(path, key)).Take(MaxRecentRepositories - 1)],
+                RecentRepositories = [key, .. settings.RecentRepositories.Where(path => !Same(path, key)).Take(MaxRecentRepositories - 1)],
             },
             save: true,
             cancellationToken);
@@ -46,7 +49,37 @@ internal sealed class SettingsStore(AppPaths paths) : IDisposable
     {
         var key = Normalise(repositoryPath);
         return UpdateAsync(
-            settings => settings with { RecentRepositories = [.. settings.RecentRepositories.Where(path => !PathComparer.Equals(path, key))] },
+            settings => settings with { RecentRepositories = [.. settings.RecentRepositories.Where(path => !Same(path, key))] },
+            save: true,
+            cancellationToken);
+    }
+
+    /// <summary>Adds the repository to the end of the saved list; one already saved keeps its place.</summary>
+    /// <exception cref="InvalidOperationException">The list is full.</exception>
+    public Task<UserSettings> SaveRepositoryAsync(string location, CancellationToken cancellationToken)
+    {
+        var key = Normalise(location);
+        return UpdateAsync(
+            settings =>
+            {
+                if (settings.SavedRepositories.Any(path => Same(path, key)))
+                {
+                    return settings;
+                }
+
+                return settings.SavedRepositories.Count >= MaxSavedRepositories
+                    ? throw new InvalidOperationException($"At most {MaxSavedRepositories} repositories can be saved.")
+                    : settings with { SavedRepositories = [.. settings.SavedRepositories, key] };
+            },
+            save: true,
+            cancellationToken);
+    }
+
+    public Task<UserSettings> RemoveSavedRepositoryAsync(string location, CancellationToken cancellationToken)
+    {
+        var key = Normalise(location);
+        return UpdateAsync(
+            settings => settings with { SavedRepositories = [.. settings.SavedRepositories.Where(path => !Same(path, key))] },
             save: true,
             cancellationToken);
     }
@@ -56,7 +89,7 @@ internal sealed class SettingsStore(AppPaths paths) : IDisposable
     {
         var key = Normalise(commonDirectory);
         var settings = await GetAsync(cancellationToken);
-        return settings.Favourites.FirstOrDefault(entry => PathComparer.Equals(entry.Repository, key))?.Refs ?? [];
+        return settings.Favourites.FirstOrDefault(entry => Same(entry.Repository, key))?.Refs ?? [];
     }
 
     /// <summary>Replaces the favourite refs of the repository with this common git directory.</summary>
@@ -68,7 +101,7 @@ internal sealed class SettingsStore(AppPaths paths) : IDisposable
             {
                 Favourites =
                 [
-                    .. settings.Favourites.Where(entry => !PathComparer.Equals(entry.Repository, key)),
+                    .. settings.Favourites.Where(entry => !Same(entry.Repository, key)),
                     .. refs.Count == 0 ? [] : new[] { new RepositoryFavourites(key, refs) },
                 ],
             },
@@ -100,6 +133,13 @@ internal sealed class SettingsStore(AppPaths paths) : IDisposable
         }
     }
 
+    private static bool Same(string a, string b) =>
+        Core.Ssh.SshLocation.LooksRemote(a) || Core.Ssh.SshLocation.LooksRemote(b)
+            ? StringComparer.Ordinal.Equals(a, b)
+            : LocalPathComparer.Equals(a, b);
+
     private static string Normalise(string repositoryPath) =>
-        Path.TrimEndingDirectorySeparator(Path.GetFullPath(repositoryPath));
+        Core.Ssh.SshLocation.TryParse(repositoryPath, out var remote)
+            ? remote.ToString()
+            : Path.TrimEndingDirectorySeparator(Path.GetFullPath(repositoryPath));
 }

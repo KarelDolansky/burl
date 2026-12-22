@@ -20,6 +20,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Burl.Host/Burl.Host.csproj" />
     <ProjectReference Include="../Burl.Testing/Burl.Testing.csproj" />
+    <ProjectReference Include="../Burl.FakeSsh/Burl.FakeSsh.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -357,6 +357,24 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/settings/saved': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** @description Adds a repository (a local path or a location on a server) to the saved list; 400 when the location is invalid or the list is full. */
+    put: operations['SaveRepository'];
+    post?: never;
+    /** @description Removes a repository from the saved list. */
+    delete: operations['RemoveSavedRepository'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/app-state/previous-tabs': {
     parameters: {
       query?: never;
@@ -2200,13 +2218,13 @@ export interface components {
       /** @description The remote branch already had the local branch's commit. */
       upToDate: boolean;
     };
-    /** @description A recently opened repository. */
+    /** @description A repository in the recent or the saved list. */
     RecentRepository: {
-      /** @description Directory the repository was opened from. */
+      /** @description The path or the ssh:// URL the repository opens from. */
       path: string;
-      /** @description Last segment of the path. */
+      /** @description Last segment of the path, and the host for a repository on a server. */
       name: string;
-      /** @description The directory still exists. */
+      /** @description The directory still exists; always true on a server, which is not asked. */
       exists: boolean;
     };
     /** @enum {unknown} */
@@ -2258,6 +2276,10 @@ export interface components {
       isPartialClone: boolean;
       /** @description Whether commands from the repository's config run. */
       trust: components['schemas']['TrustInfo'];
+      /** @description The path, or the ssh:// URL of a repository on a server; opening it again opens the same repository. */
+      location: string;
+      /** @description The server (`[user@]host[:port]`, an IPv6 address in brackets) of a repository opened over SSH, which Burl only reads; `ssh://`, the server and an absolute path on it form a location. Null for a local repository. */
+      remote: null | string;
     };
     /** @description Working-tree status: branch information and changed, untracked and ignored paths. */
     RepositoryStatus: {
@@ -2290,6 +2312,11 @@ export interface components {
       /** @description The groups of the opened tabs. */
       groups: components['schemas']['SavedTabGroup'][];
     };
+    /** @description A repository to save. */
+    SaveRepositoryRequest: {
+      /** @description An absolute path, or a location on a server (`[user@]host:path`, `ssh://`). */
+      location: string;
+    };
     /** @description A named, coloured group of tabs in the title bar. */
     SavedTabGroup: {
       /** @description Id of the group, unique among the groups. */
@@ -2314,6 +2341,8 @@ export interface components {
       editor: components['schemas']['EditorSettings'];
       /** @description Changes to the default keyboard shortcuts. */
       keyboardShortcuts: components['schemas']['KeyboardShortcuts'];
+      /** @description Repositories the user saved, in the order saved. */
+      savedRepositories: components['schemas']['RecentRepository'][];
     };
     /**
      * @description The result of verifying a commit signature (`%G?`).
@@ -2563,7 +2592,7 @@ export interface components {
       isRestricted: boolean;
       /** @description The command-bearing settings from the repository's config. */
       commandSettings: components['schemas']['CommandSetting'][];
-      /** @description Burl may change the repository (stage, commit, …): it is trusted or defines no programs. */
+      /** @description Burl may change the repository (stage, commit, …): it is local, and trusted or defines no programs. */
       allowsWrites: boolean;
       /** @description Programs only write operations run: hooks and merge drivers. */
       writeCommandSettings: components['schemas']['CommandSetting'][];
@@ -3081,6 +3110,52 @@ export interface operations {
     parameters: {
       query: {
         path: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettingsResponse'];
+        };
+      };
+    };
+  };
+  SaveRepository: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SaveRepositoryRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettingsResponse'];
+        };
+      };
+    };
+  };
+  RemoveSavedRepository: {
+    parameters: {
+      query: {
+        location: string;
       };
       header?: never;
       path?: never;

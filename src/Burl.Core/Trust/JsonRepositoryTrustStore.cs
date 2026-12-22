@@ -67,7 +67,9 @@ public sealed class JsonRepositoryTrustStore(IOptions<TrustStoreOptions> options
         JsonFile.WriteAsync(options.Value.FilePath, new TrustDocument([.. paths]), cancellationToken);
 
     private static string Normalise(string repositoryPath) =>
-        Path.TrimEndingDirectorySeparator(Path.GetFullPath(repositoryPath));
+        Ssh.SshLocation.TryParse(repositoryPath, out var remote)
+            ? remote.ToString()
+            : Path.TrimEndingDirectorySeparator(Path.GetFullPath(repositoryPath));
 
     private sealed record TrustDocument(IReadOnlyList<string> Repositories);
 }

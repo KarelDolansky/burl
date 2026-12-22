@@ -2,16 +2,25 @@ using System.Text;
 
 namespace Burl.Core.Git;
 
-/// <summary>Detects the installed git once and checks the minimum version.</summary>
+/// <summary>Detects the git of a machine once and checks the minimum version.</summary>
 public sealed class GitEnvironment
 {
     private readonly IGitRunner _runner;
+    private readonly string _workingDirectory;
     private readonly Lock _lock = new();
     private Task<GitCapabilities>? _detection;
 
     public GitEnvironment(IGitRunner runner)
+        : this(runner, Path.GetTempPath())
+    {
+    }
+
+    /// <param name="runner">Runs git on the machine to detect.</param>
+    /// <param name="workingDirectory">An existing directory on that machine.</param>
+    public GitEnvironment(IGitRunner runner, string workingDirectory)
     {
         _runner = runner;
+        _workingDirectory = workingDirectory;
     }
 
     /// <summary>
@@ -37,7 +46,7 @@ public sealed class GitEnvironment
 
     private async Task<GitCapabilities> DetectAsync(CancellationToken cancellationToken)
     {
-        var result = await _runner.RunAsync(new GitRequest(Path.GetTempPath(), "version"), cancellationToken);
+        var result = await _runner.RunAsync(new GitRequest(_workingDirectory, "version"), cancellationToken);
         var output = Encoding.UTF8.GetString(result.StandardOutput.Span).Trim();
 
         if (!GitVersion.TryParse(output, out var version))

@@ -259,7 +259,7 @@ public sealed class FileContentReaderTests : IAsyncDisposable
         _repository.Commit("LFS pointer");
         if (storeObject)
         {
-            var objectPath = LfsPointerParser.LocalObjectPath(_repository.GitDirectory, pointer);
+            var objectPath = LfsPointerParser.LocalObjectPath(Burl.Core.Files.LocalRepositoryFiles.Instance, _repository.GitDirectory, pointer);
             Directory.CreateDirectory(Path.GetDirectoryName(objectPath)!);
             File.WriteAllBytes(objectPath, content);
         }
