@@ -84,6 +84,9 @@ for them (`SchemaReferenceIds`).
   and runs `apply --cached --unidiff-zero` (with `--reverse` to unstage a HEAD→index patch). Staging turns unselected
   removals into context and drops unselected additions; unstaging does the opposite. New, deleted, renamed and
   binary files are staged whole.
+  In the side-by-side diff each ribbon carries a `+` (stage) or `−` (unstage) button on the working-tree side, next
+  to the revert arrow on the other side; it sends the whole hunk as the selection. The buttons are disabled with the
+  same reasons as `Alt+S` (whitespace ignored, unsaved edit, another write running).
 - **Committing** is `commit --quiet --cleanup=whitespace --file=-` (with `--amend` to replace the last commit): the
   message comes on standard input exactly as written, so no editor starts and lines starting with `#` are kept. The
   repository's hooks run (a repository that allows writes is trusted or defines none) with `Burl:Git:HookTimeout`

@@ -97,6 +97,24 @@ function git(repository: string, ...args: string[]): string {
   return execFileSync('git', ['-C', repository, ...args], { encoding: 'utf8' }).trim();
 }
 
+/** Commits `notes.txt` as it is now, so the tests can change it against a known version. */
+function commitNotes(repository: string): void {
+  git(repository, 'add', 'notes.txt');
+  git(
+    repository,
+    '-c',
+    'user.name=Alice Example',
+    '-c',
+    'user.email=alice@example.com',
+    'commit',
+    '--quiet',
+    '-m',
+    'Add notes',
+    '--',
+    'notes.txt',
+  );
+}
+
 test('commits the staged changes and amends the commit', async ({ openBurl, fixtureRepository }) => {
   git(fixtureRepository, 'config', 'user.name', 'Alice Example');
   git(fixtureRepository, 'config', 'user.email', 'alice@example.com');
@@ -159,20 +177,7 @@ test('stages and unstages single changes of a file from the diff', async ({
 }) => {
   const notes = join(fixtureRepository, 'notes.txt');
   writeFileSync(notes, 'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n');
-  git(fixtureRepository, 'add', 'notes.txt');
-  git(
-    fixtureRepository,
-    '-c',
-    'user.name=Alice Example',
-    '-c',
-    'user.email=alice@example.com',
-    'commit',
-    '--quiet',
-    '-m',
-    'Add notes',
-    '--',
-    'notes.txt',
-  );
+  commitNotes(fixtureRepository);
   writeFileSync(notes, 'one\nTWO\nthree\nfour\nfive\nsix\nseven\nEIGHT\n');
   const page = await openBurl([fixtureRepository]);
   const list = page.getByRole('listbox', { name: 'Changed files' });
@@ -199,23 +204,41 @@ test('stages and unstages single changes of a file from the diff', async ({
   expect(git(fixtureRepository, 'diff', '--cached', '--', 'notes.txt')).toBe('');
 });
 
+test('stages and unstages a change with the button on its ribbon', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const notes = join(fixtureRepository, 'notes.txt');
+  writeFileSync(notes, 'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n');
+  commitNotes(fixtureRepository);
+  writeFileSync(notes, 'one\nTWO\nthree\nfour\nfive\nsix\nseven\nEIGHT\n');
+  const page = await openBurl([fixtureRepository]);
+  const list = page.getByRole('listbox', { name: 'Changed files' });
+
+  await list.getByRole('option', { name: /notes\.txt/ }).click();
+  await expect(page.getByText('2 changes')).toBeVisible();
+  await page.getByRole('button', { name: 'Stage change 2' }).click();
+
+  await expect(list.getByRole('option', { name: /notes\.txt/ })).toHaveCount(2);
+  expect(git(fixtureRepository, 'diff', '--cached', '--unified=0', '--', 'notes.txt')).toContain('+EIGHT');
+  expect(git(fixtureRepository, 'diff', '--cached', '--unified=0', '--', 'notes.txt')).not.toContain('TWO');
+  expect(git(fixtureRepository, 'diff', '--unified=0', '--', 'notes.txt')).toContain('+TWO');
+
+  await list
+    .getByRole('option', { name: /notes\.txt/ })
+    .first()
+    .click();
+  await expect(page.getByText('1 change', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Unstage change 1' }).click();
+
+  await expect(list.getByRole('option', { name: /notes\.txt/ })).toHaveCount(1);
+  expect(git(fixtureRepository, 'diff', '--cached', '--', 'notes.txt')).toBe('');
+});
+
 test('stages the lines selected in the diff', async ({ openBurl, fixtureRepository }) => {
   const notes = join(fixtureRepository, 'notes.txt');
   writeFileSync(notes, 'one\ntwo\nthree\nfour\n');
-  git(fixtureRepository, 'add', 'notes.txt');
-  git(
-    fixtureRepository,
-    '-c',
-    'user.name=Alice Example',
-    '-c',
-    'user.email=alice@example.com',
-    'commit',
-    '--quiet',
-    '-m',
-    'Add notes',
-    '--',
-    'notes.txt',
-  );
+  commitNotes(fixtureRepository);
   writeFileSync(notes, 'one\nTWO\nTHREE\nfour\n');
   const page = await openBurl([fixtureRepository]);
 

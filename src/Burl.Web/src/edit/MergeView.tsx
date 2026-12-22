@@ -388,17 +388,21 @@ export function MergeView({
           ribbons={ribbons.left}
           hunkCount={left.hunks.length}
           height={height}
-          arrows={
+          actions={
             left.current
-              ? {
-                  from: 'old',
-                  label: (index) => `Take change ${String(index + 1)} from disk`,
-                  title: 'Take this change from the file on disk (Ctrl+Z undoes it)',
-                  onApply: (index) => {
-                    take(left.hunks[index], 'disk');
+              ? [
+                  {
+                    side: 'old',
+                    symbol: '»',
+                    label: (index) => `Take change ${String(index + 1)} from disk`,
+                    title: 'Take this change from the file on disk (Ctrl+Z undoes it)',
+                    disabledReason: null,
+                    onApply: (index) => {
+                      take(left.hunks[index], 'disk');
+                    },
                   },
-                }
-              : null
+                ]
+              : []
           }
           testId="merge-ribbons-disk"
         />
@@ -407,17 +411,21 @@ export function MergeView({
           ribbons={ribbons.right}
           hunkCount={right.hunks.length}
           height={height}
-          arrows={
+          actions={
             right.current
-              ? {
-                  from: 'new',
-                  label: (index) => `Take change ${String(index + 1)} from your edit`,
-                  title: 'Take this change from your edit (Ctrl+Z undoes it)',
-                  onApply: (index) => {
-                    take(right.hunks[index], 'mine');
+              ? [
+                  {
+                    side: 'new',
+                    symbol: '«',
+                    label: (index) => `Take change ${String(index + 1)} from your edit`,
+                    title: 'Take this change from your edit (Ctrl+Z undoes it)',
+                    disabledReason: null,
+                    onApply: (index) => {
+                      take(right.hunks[index], 'mine');
+                    },
                   },
-                }
-              : null
+                ]
+              : []
           }
           testId="merge-ribbons-mine"
         />

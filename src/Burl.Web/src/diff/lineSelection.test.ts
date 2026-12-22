@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { selectedLineRange, selectionInUnified, selectionOnSide, wholeHunk } from './lineSelection';
+import {
+  selectedLineRange,
+  selectionInUnified,
+  selectionOnSide,
+  stagingSymbol,
+  wholeHunk,
+} from './lineSelection';
 import { buildUnified } from './unified';
 
 const replaced = { oldStart: 2, oldCount: 2, newStart: 2, newCount: 3 };
@@ -46,5 +52,12 @@ describe('selectedLineRange', () => {
     expect(selectedLineRange({ startLineNumber: 3, startColumn: 4, endLineNumber: 3, endColumn: 6 })).toEqual(
       [3, 3],
     );
+  });
+});
+
+describe('stagingSymbol', () => {
+  it('marks staging with a plus and unstaging with a minus sign', () => {
+    expect(stagingSymbol('Stage')).toBe('+');
+    expect(stagingSymbol('Unstage')).toBe('−');
   });
 });

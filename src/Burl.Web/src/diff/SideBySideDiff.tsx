@@ -5,7 +5,7 @@ import { monacoThemeName } from '../theme/monacoTheme';
 import { applyCollapsedRegions } from './collapsedRegions';
 import { highlightMode, positionAtScrollTop, scrollTopForPosition, sideDecorations } from './editorTools';
 import { hunkRanges, mapLine, unchangedRegions, type DiffSide, type Hunk } from './hunks';
-import { selectedLineRange, selectionOnSide, type LineSelection } from './lineSelection';
+import { selectedLineRange, selectionOnSide, stagingSymbol, type LineSelection } from './lineSelection';
 import { createDiffModel, forgetModel, monaco } from './monaco';
 import { revertHunk } from './revert';
 import { RibbonGutter } from './RibbonGutter';
@@ -32,6 +32,16 @@ export interface DiffEditorsProps {
   revertable?: boolean;
   /** Receives the changed lines the user selects; null when nothing is selected. */
   onSelectLines?: (selection: LineSelection | null) => void;
+  /** Each ribbon offers a button that stages or unstages its hunk. */
+  hunkStaging?: HunkStaging;
+}
+
+/** Staging or unstaging a whole hunk from its ribbon. */
+export interface HunkStaging {
+  verb: 'Stage' | 'Unstage';
+  /** Why hunks cannot be staged now, or null. */
+  disabledReason: string | null;
+  onApply: (index: number) => void;
 }
 
 interface Models {
@@ -53,6 +63,7 @@ export function SideBySideDiff({
   collapseHunks = hunks,
   revertable = false,
   onSelectLines,
+  hunkStaging,
 }: DiffEditorsProps) {
   const scheme = useColorScheme();
   const change = useRef(onChange);
@@ -325,16 +336,32 @@ export function SideBySideDiff({
         ribbons={ribbons}
         hunkCount={hunks.length}
         height={gutterHeight}
-        arrows={
-          revertable
-            ? {
-                from: 'old',
-                label: (index) => `Revert change ${String(index + 1)}`,
-                title: 'Revert this change (Ctrl+Z undoes it)',
-                onApply: revert,
-              }
-            : null
-        }
+        actions={[
+          ...(revertable
+            ? [
+                {
+                  side: 'old' as const,
+                  symbol: '»',
+                  label: (index: number) => `Revert change ${String(index + 1)}`,
+                  title: 'Revert this change (Ctrl+Z undoes it)',
+                  disabledReason: null,
+                  onApply: revert,
+                },
+              ]
+            : []),
+          ...(hunkStaging === undefined
+            ? []
+            : [
+                {
+                  side: 'new' as const,
+                  symbol: stagingSymbol(hunkStaging.verb),
+                  label: (index: number) => `${hunkStaging.verb} change ${String(index + 1)}`,
+                  title: `${hunkStaging.verb} this change`,
+                  disabledReason: hunkStaging.disabledReason,
+                  onApply: hunkStaging.onApply,
+                },
+              ]),
+        ]}
         testId="diff-ribbons"
       />
       <div
