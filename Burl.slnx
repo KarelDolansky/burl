@@ -7,6 +7,7 @@
     <Project Path="tests/Burl.Benchmarks/Burl.Benchmarks.csproj" />
     <Project Path="tests/Burl.Benchmarks.Tests/Burl.Benchmarks.Tests.csproj" />
     <Project Path="tests/Burl.Core.Tests/Burl.Core.Tests.csproj" />
+    <Project Path="tests/Burl.FakeSsh/Burl.FakeSsh.csproj" />
     <Project Path="tests/Burl.Host.Tests/Burl.Host.Tests.csproj" />
     <Project Path="tests/Burl.Testing/Burl.Testing.csproj" />
   </Folder>

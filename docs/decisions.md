@@ -161,6 +161,30 @@ for them (`SchemaReferenceIds`).
   `GIT_CONFIG_NOSYSTEM=1`, so the developer's or the CI image's config (identity, signing, `core.autocrlf`) does not
   change results. `tests/Burl.Testing` builds repositories with plain git and a fictional identity.
 
+## Remote repositories over SSH
+
+- **The system `ssh`, not a library.** `SshGitRunner` runs every git command as
+  `ssh -T -o BatchMode=yes -o ConnectTimeout=15 [-p <port>] -- [user@]host '<command>'`, so the user's
+  `~/.ssh/config`, keys, agent (also the Windows OpenSSH agent) and known hosts apply, and ssh never prompts:
+  `BatchMode` turns a password or host-key question into a failure. `--` ends ssh's options before the destination,
+  and user and host names are checked so that none starts with `-`.
+- **One POSIX command line.** ssh hands the command to the remote login shell, which must be POSIX-compatible (sh,
+  dash, bash, zsh, ksh). The command removes the same inherited variables as a local run, exports the same ones,
+  changes to the repository (`~` and `~/…` become `"$HOME"`) and `exec`s git with the arguments of
+  `GitCommandLine`, every one in single quotes. Both runners share `GitProcessRunner` (policies, streams, timeouts,
+  stopping), so the read-only and write allowlists apply unchanged.
+- **Failures.** ssh's exit code 255 becomes `SshConnectionException` with the reason (keys refused, unknown or
+  changed host key, no connection) and ssh's output; a shell that finds no git (127) is reported as git missing on
+  the server.
+- **Connection sharing (Linux).** The first command to a server starts a master connection in the background
+  (`ControlMaster=yes`, `ControlPersist=10m`, socket in `$XDG_RUNTIME_DIR/burl-ssh`); commands use it with
+  `ControlMaster=no` and connect on their own while it is not there. Commands never become the master themselves: a
+  persisting master keeps the standard error of the process that started it, so reading that command's errors to the
+  end would wait for the master. Burl closes the masters it started (`-O exit`) when it exits. The Windows OpenSSH
+  client cannot share connections, so there each command connects.
+- **Tests** run ssh's stand-in `tests/Burl.FakeSsh`, which records the arguments and runs the remote command with a
+  local POSIX sh (Git for Windows' sh on Windows), so quoting is tested through a real shell.
+
 ## Partial clones
 
 - **git 2.44 or newer is required for partial clones.** In a repository with a promisor remote, every read of a missing
