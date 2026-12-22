@@ -2,6 +2,12 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [1.3.0] - 2026-12-22
+
+### Features
+
+- **diff:** Stage or unstage a change with a button on its ribbon
+
 ## [1.2.0] - 2026-12-22
 
 ### Features
