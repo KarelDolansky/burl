@@ -35,7 +35,7 @@ public sealed class TargetRunner : IAsyncDisposable
         _repository = repository;
         var locator = new ExecutableLocator(new ProcessSystemEnvironment());
         var runner = new LocalGitRunner(_gitOptions, locator, NullLogger<LocalGitRunner>.Instance);
-        _trustStore = new JsonRepositoryTrustStore(Options.Create(new TrustStoreOptions { FilePath = _trustFile }));
+        _trustStore = new JsonRepositoryTrustStore(Options.Create(new TrustStoreOptions { FilePath = _trustFile }), new ConsoleDamagedFiles());
         var ssh = Options.Create(new SshOptions());
         var sshProgram = new SshProgram(ssh, locator);
         _opener = new RepositoryOpener(

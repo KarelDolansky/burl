@@ -9,7 +9,7 @@ namespace Burl.Host.Features.Settings;
 /// Local repository paths are compared case-insensitively on Windows, where the file system is; locations on servers
 /// always case-sensitively.
 /// </summary>
-internal sealed class SettingsStore(AppPaths paths) : IDisposable
+internal sealed class SettingsStore(AppPaths paths, IDamagedFiles damagedFiles) : IDisposable
 {
     public const int MaxRecentRepositories = 10;
 
@@ -120,7 +120,7 @@ internal sealed class SettingsStore(AppPaths paths) : IDisposable
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            var current = _settings ?? await JsonFile.ReadAsync<UserSettings>(paths.SettingsFile, cancellationToken) ?? new UserSettings();
+            var current = _settings ?? await JsonFile.ReadOrSetAsideAsync<UserSettings>(paths.SettingsFile, damagedFiles, cancellationToken) ?? new UserSettings();
             var updated = change(current);
             if (save)
             {

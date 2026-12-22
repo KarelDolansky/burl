@@ -1,13 +1,14 @@
 using Burl.Host.Features.AppState;
 using Burl.Host.Hosting;
+using Burl.Host.Tests.Infrastructure;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Burl.Host.Tests.Features.AppState;
 
 public sealed class AppStateStoreTests : IDisposable
 {
     private readonly string _stateDirectory = Directory.CreateTempSubdirectory("burl-state-").FullName;
+    private readonly RecordedDamagedFiles _damaged = new();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -19,6 +20,7 @@ public sealed class AppStateStoreTests : IDisposable
         using var store = CreateStore();
 
         (await store.GetWindowAsync(Ct)).ShouldBeNull();
+        _damaged.Files.ShouldBeEmpty();
     }
 
     [Fact]
@@ -39,16 +41,19 @@ public sealed class AppStateStoreTests : IDisposable
     {
         var paths = Paths();
         await File.WriteAllTextAsync(paths.AppStateFile, "{ not json", Ct);
-        using var store = new AppStateStore(paths, NullLogger<AppStateStore>.Instance);
+        using var store = new AppStateStore(paths, _damaged);
 
         (await store.GetWindowAsync(Ct)).ShouldBeNull();
+        var damaged = _damaged.Files.ShouldHaveSingleItem();
+        damaged.Path.ShouldBe(paths.AppStateFile);
+        (await File.ReadAllTextAsync(damaged.KeptAs.ShouldNotBeNull(), Ct)).ShouldBe("{ not json");
         var placement = new WindowPlacement(0, 0, 800, 600, Maximized: false);
         await store.SaveWindowAsync(placement, Ct);
         using var restarted = CreateStore();
         (await restarted.GetWindowAsync(Ct)).ShouldBe(placement);
     }
 
-    private AppStateStore CreateStore() => new(Paths(), NullLogger<AppStateStore>.Instance);
+    private AppStateStore CreateStore() => new(Paths(), _damaged);
 
     private AppPaths Paths() => AppPaths.FromConfiguration(
         new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { [AppPaths.StateDirectoryKey] = _stateDirectory }).Build());

@@ -1,4 +1,5 @@
 using Burl.Core.Storage;
+using NSubstitute;
 
 namespace Burl.Core.Tests.Storage;
 
@@ -37,6 +38,38 @@ public sealed class JsonFileTests : IDisposable
         await File.WriteAllTextAsync(path, "null", Ct);
 
         await Should.ThrowAsync<InvalidDataException>(() => JsonFile.ReadAsync<Document>(path, Ct));
+    }
+
+    [Theory]
+    [InlineData("{ not json")]
+    [InlineData("null")]
+    [InlineData("")]
+    [InlineData("""{ "Name": null, "Values": [] }""")]
+    [InlineData("""{ "Name": "one", "Values": "two" }""")]
+    public async Task ReadOrSetAsideAsync_KeepsADamagedFileAndReportsIt(string content)
+    {
+        var path = Path.Combine(_directory.FullName, "damaged.json");
+        await File.WriteAllTextAsync(path, content, Ct);
+        var damagedFiles = Substitute.For<IDamagedFiles>();
+
+        (await JsonFile.ReadOrSetAsideAsync<Document>(path, damagedFiles, Ct)).ShouldBeNull();
+
+        damagedFiles.Received(1).Report(Arg.Is<DamagedFile>(file => file.Path == path && file.KeptAs == path + ".damaged" && file.Reason.Length > 0));
+        File.Exists(path).ShouldBeFalse();
+        (await File.ReadAllTextAsync(path + ".damaged", Ct)).ShouldBe(content);
+    }
+
+    [Fact]
+    public async Task ReadOrSetAsideAsync_ReadsAGoodFileAndIgnoresAMissingOne()
+    {
+        var path = Path.Combine(_directory.FullName, "good.json");
+        await JsonFile.WriteAsync(path, new Document("one", [1]), Ct);
+        var damagedFiles = Substitute.For<IDamagedFiles>();
+
+        (await JsonFile.ReadOrSetAsideAsync<Document>(path, damagedFiles, Ct))!.Name.ShouldBe("one");
+        (await JsonFile.ReadOrSetAsideAsync<Document>(path + ".none", damagedFiles, Ct)).ShouldBeNull();
+
+        damagedFiles.DidNotReceiveWithAnyArgs().Report(default!);
     }
 
     private sealed record Document(string Name, IReadOnlyList<int> Values);

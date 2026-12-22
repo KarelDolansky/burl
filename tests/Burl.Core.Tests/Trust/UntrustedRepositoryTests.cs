@@ -5,11 +5,13 @@ using Burl.Core.Git;
 using Burl.Core.Operations;
 using Burl.Core.Remotes;
 using Burl.Core.Repositories;
+using Burl.Core.Storage;
 using Burl.Core.Tests.Infrastructure;
 using Burl.Core.Trust;
 using Burl.Core.Writing;
 using Burl.Testing;
 using Microsoft.Extensions.Options;
+using NSubstitute;
 
 namespace Burl.Core.Tests.Trust;
 
@@ -25,7 +27,7 @@ public sealed class UntrustedRepositoryTests : IDisposable
 
     public UntrustedRepositoryTests()
     {
-        _store = new JsonRepositoryTrustStore(Options.Create(new TrustStoreOptions { FilePath = Path.Combine(_settings.FullName, "trust.json") }));
+        _store = new JsonRepositoryTrustStore(Options.Create(new TrustStoreOptions { FilePath = Path.Combine(_settings.FullName, "trust.json") }), Substitute.For<IDamagedFiles>());
         BuildHostileRepository();
     }
 

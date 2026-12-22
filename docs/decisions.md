@@ -299,6 +299,9 @@ for them (`SchemaReferenceIds`).
   click acts on the new selection.
 - **Settings** live in `settings.json` next to the trust store (`%APPDATA%\Burl`, `$XDG_CONFIG_HOME/burl`):
   UI preferences and the ten most recently opened repositories, written atomically.
+- **Damaged files.** A settings, trust or app state file that is not valid does not stop Burl: it is moved to
+  `<name>.damaged`, the defaults apply (so no repository is trusted), and a notice names the file until it is
+  dismissed (`/api/app/damaged-files`).
 - **Settings page.** Every preference is on `/settings` (`Ctrl+,`) and applies at once: theme, code font and size,
   the diff viewer's defaults (the toolbar changes the same preferences), the change list layout, annotate columns,
   update checks; then the external editor, the recent repositories and the keyboard shortcuts. Window size and
@@ -309,8 +312,7 @@ for them (`SchemaReferenceIds`).
 - **Editor test.** `POST /api/editor/test` writes a sample file to the state directory and opens it at line 3 with
   the saved editor settings, so the test shows what opening a file from a diff will do.
 - **App state** is not a setting: `app-state.json` in the state directory (`%LOCALAPPDATA%\Burl`,
-  `$XDG_STATE_HOME/burl`) keeps what the next start restores, so deleting it loses no preference. A damaged file
-  is logged and replaced. The window's normal bounds and maximised state are saved when it closes; while it is
+  `$XDG_STATE_HOME/burl`) keeps what the next start restores, so deleting it loses no preference. The window's normal bounds and maximised state are saved when it closes; while it is
   maximised or minimised the last normal bounds are kept. At start the saved window must have its top edge
   (120 × 32 px) on a monitor's work area, else it opens centred on the primary monitor; a window larger than its
   monitor is shrunk into it. Wayland does not let applications read or set a window position, so there only the

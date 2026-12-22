@@ -5,9 +5,9 @@ namespace Burl.Core.Trust;
 
 /// <summary>
 /// Keeps trusted repository paths in a JSON file, written atomically (temp file, then rename). Paths are compared
-/// case-insensitively on Windows, where the file system is.
+/// case-insensitively on Windows, where the file system is. With a damaged file, no repository is trusted.
 /// </summary>
-public sealed class JsonRepositoryTrustStore(IOptions<TrustStoreOptions> options) : IRepositoryTrustStore, IDisposable
+public sealed class JsonRepositoryTrustStore(IOptions<TrustStoreOptions> options, IDamagedFiles damagedFiles) : IRepositoryTrustStore, IDisposable
 {
     private static readonly StringComparer PathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
@@ -72,7 +72,7 @@ public sealed class JsonRepositoryTrustStore(IOptions<TrustStoreOptions> options
 
     private async Task<SortedSet<string>> LoadAsync(CancellationToken cancellationToken)
     {
-        var document = await JsonFile.ReadAsync<TrustDocument>(options.Value.FilePath, cancellationToken);
+        var document = await JsonFile.ReadOrSetAsideAsync<TrustDocument>(options.Value.FilePath, damagedFiles, cancellationToken);
         return new SortedSet<string>(document?.Repositories ?? [], PathComparer);
     }
 

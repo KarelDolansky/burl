@@ -2,6 +2,7 @@ using Burl.Host.Features.App;
 using Burl.Host.Features.Settings;
 using Burl.Host.Features.Updates;
 using Burl.Host.Hosting;
+using Burl.Host.Tests.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -33,7 +34,7 @@ public sealed class UpdateServiceTests : IAsyncDisposable
                 [AppPaths.ConfigDirectoryKey] = _configDirectory,
             })
             .Build();
-        _settings = new SettingsStore(AppPaths.FromConfiguration(configuration));
+        _settings = new SettingsStore(AppPaths.FromConfiguration(configuration), new RecordedDamagedFiles());
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -142,6 +143,39 @@ public sealed class UpdateServiceTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_timeout_of_a_scheduled_check_is_a_failed_check()
+    {
+        _updater.CheckFailure = new TaskCanceledException("The request timed out.");
+
+        await Service.StartAsync(Ct);
+        await WaitForAsync(() => Service.Status.Error is not null);
+
+        Service.Status.Error.ShouldBe("Checking for updates failed: The request timed out.");
+        Service.Status.Phase.ShouldBe(UpdatePhase.Idle);
+        _updater.CheckFailure = null;
+        _updater.Available = "1.1.0";
+        _time.Advance(Interval);
+        await WaitForAsync(() => Service.Status.AvailableVersion == "1.1.0");
+    }
+
+    [Fact]
+    public async Task Unreadable_settings_do_not_end_the_schedule()
+    {
+        var file = Path.Combine(_configDirectory, "settings.json");
+        await File.WriteAllTextAsync(file, "{}", Ct);
+        var hold = new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        await using (hold)
+        {
+            await Service.StartAsync(Ct);
+            await Should.ThrowAsync<IOException>(() => _settings.GetAsync(Ct));
+        }
+
+        Service.ExecuteTask.ShouldNotBeNull().IsFaulted.ShouldBeFalse();
+        _time.Advance(Interval);
+        await WaitForAsync(() => _updater.Checks == 1);
+    }
+
+    [Fact]
     public async Task Restart_without_an_available_update_is_refused()
     {
         await Service.CheckAsync(Ct);
@@ -173,11 +207,18 @@ public sealed class UpdateServiceTests : IAsyncDisposable
         _lifetime.Received(1).StopApplication();
     }
 
-    [Fact]
-    public async Task A_failed_download_reports_the_error_and_allows_a_retry()
+    public static TheoryData<Exception, string> DownloadFailures => new()
+    {
+        { new IOException("disk full"), "Updating failed: disk full" },
+        { new TaskCanceledException("The request timed out."), "Updating failed: The request timed out." },
+    };
+
+    [Theory]
+    [MemberData(nameof(DownloadFailures))]
+    public async Task A_failed_download_reports_the_error_and_allows_a_retry(Exception failure, string error)
     {
         _updater.Available = "1.1.0";
-        _updater.DownloadFailure = new IOException("disk full");
+        _updater.DownloadFailure = failure;
         await Service.CheckAsync(Ct);
 
         Service.StartRestartToUpdate().ShouldBeTrue();
@@ -185,7 +226,7 @@ public sealed class UpdateServiceTests : IAsyncDisposable
         _updater.Download.SetResult();
         await WaitForAsync(() => Service.Status.Error is not null);
 
-        Service.Status.ShouldBe(new UpdateStatus(Supported: true, CurrentVersion: "1.0.0", AvailableVersion: "1.1.0", UpdatePhase.Idle, DownloadProgress: null, Error: "Updating failed: disk full"));
+        Service.Status.ShouldBe(new UpdateStatus(Supported: true, CurrentVersion: "1.0.0", AvailableVersion: "1.1.0", UpdatePhase.Idle, DownloadProgress: null, Error: error));
         _updater.Applied.ShouldBe(0);
         _lifetime.DidNotReceive().StopApplication();
         await WaitForAsync(Service.StartRestartToUpdate);

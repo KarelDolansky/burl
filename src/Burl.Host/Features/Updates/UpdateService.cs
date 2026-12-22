@@ -32,6 +32,7 @@ public sealed record UpdateStatus(
 /// <summary>
 /// Looks for a newer release at startup and every <see cref="UpdateOptions.CheckInterval"/> unless the user turned it
 /// off, and updates only when the user asks (plan 3.1 Updates). Every change is announced as <c>update-changed</c>.
+/// <see cref="HttpClient"/> reports a timeout as a cancellation, so only a cancelled token means that Burl is closing.
 /// </summary>
 internal sealed partial class UpdateService(
     IAppUpdater updater,
@@ -71,7 +72,7 @@ internal sealed partial class UpdateService(
             var available = await updater.CheckAsync(cancellationToken);
             Change(status => status with { Phase = UpdatePhase.Idle, AvailableVersion = available });
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             Change(status => status with { Phase = UpdatePhase.Idle });
             throw;
@@ -116,16 +117,29 @@ internal sealed partial class UpdateService(
         {
             do
             {
-                if ((await settings.GetAsync(stoppingToken)).Preferences.CheckForUpdates)
-                {
-                    await CheckAsync(stoppingToken);
-                }
+                await CheckIfWantedAsync(stoppingToken);
             }
             while (await timer.WaitForNextTickAsync(stoppingToken));
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
             // Burl is closing.
+        }
+    }
+
+    /// <summary>A failure waits for the next interval: an exception that leaves a background service ends Burl.</summary>
+    private async Task CheckIfWantedAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            if ((await settings.GetAsync(stoppingToken)).Preferences.CheckForUpdates)
+            {
+                await CheckAsync(stoppingToken);
+            }
+        }
+        catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+        {
+            LogCheckFailed(logger, ex);
         }
     }
 
@@ -151,7 +165,7 @@ internal sealed partial class UpdateService(
         {
             // Burl is closing.
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
             LogUpdateFailed(logger, ex);
             Change(status => status with { Phase = UpdatePhase.Idle, DownloadProgress = null, Error = $"Updating failed: {ex.Message}" });

@@ -172,6 +172,24 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/app/damaged-files': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Files of the user's configuration that could not be read in this session. Burl went on with the defaults and kept the damaged file. The event damaged-files-changed announces changes of the list. */
+    get: operations['GetDamagedFiles'];
+    put?: never;
+    post?: never;
+    /** @description Forgets the list, after the user has seen it. */
+    delete: operations['DismissDamagedFiles'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/app/open-web-page': {
     parameters: {
       query?: never;
@@ -1901,6 +1919,15 @@ export interface components {
       /** @description Switch to the new branch. */
       switchTo: null | boolean;
     };
+    /** @description A document of the user's configuration that could not be read. */
+    DamagedFile: {
+      /** @description The file; its content is replaced by the defaults. */
+      path: string;
+      /** @description Where the damaged file was moved; `null` when it could not be moved. */
+      keptAs: null | string;
+      /** @description What is wrong with it. */
+      reason: string;
+    };
     /**
      * @description Colours of the dark scheme.
      * @enum {unknown}
@@ -3285,6 +3312,44 @@ export interface operations {
         content: {
           'text/event-stream': components['schemas']['SseItemOfstring'];
         };
+      };
+    };
+  };
+  GetDamagedFiles: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['DamagedFile'][];
+        };
+      };
+    };
+  };
+  DismissDamagedFiles: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };

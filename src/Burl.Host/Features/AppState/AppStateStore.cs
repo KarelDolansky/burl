@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Burl.Core.Storage;
 using Burl.Host.Hosting;
 
@@ -38,11 +37,8 @@ public sealed record PreviousTabs(IReadOnlyList<SavedTab> Tabs, string? ActiveTa
     public static readonly PreviousTabs None = new([], null, []);
 }
 
-/// <summary>
-/// The app state file, loaded once and written after every change. A damaged file is logged and replaced:
-/// losing the last window placement must not stop Burl from starting.
-/// </summary>
-internal sealed partial class AppStateStore(AppPaths paths, ILogger<AppStateStore> logger) : IDisposable
+/// <summary>The app state file, loaded once and written after every change.</summary>
+internal sealed class AppStateStore(AppPaths paths, IDamagedFiles damagedFiles) : IDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private SavedAppState? _state;
@@ -91,7 +87,7 @@ internal sealed partial class AppStateStore(AppPaths paths, ILogger<AppStateStor
         {
             if (_state is null)
             {
-                _state = await LoadAsync(cancellationToken);
+                _state = await JsonFile.ReadOrSetAsideAsync<SavedAppState>(paths.AppStateFile, damagedFiles, cancellationToken) ?? new SavedAppState();
                 _previous = new PreviousTabs(_state.Tabs, _state.ActiveTab, _state.Groups);
             }
 
@@ -110,20 +106,4 @@ internal sealed partial class AppStateStore(AppPaths paths, ILogger<AppStateStor
             _gate.Release();
         }
     }
-
-    private async Task<SavedAppState> LoadAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await JsonFile.ReadAsync<SavedAppState>(paths.AppStateFile, cancellationToken) ?? new SavedAppState();
-        }
-        catch (Exception ex) when (ex is JsonException or InvalidDataException)
-        {
-            LogDamagedFile(logger, paths.AppStateFile, ex);
-            return new SavedAppState();
-        }
-    }
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The app state file {Path} cannot be read; starting with the defaults.")]
-    private static partial void LogDamagedFile(ILogger logger, string path, Exception exception);
 }
