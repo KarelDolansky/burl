@@ -3,6 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 
 import { fetchLog, fetchRefs } from '../api/history';
 import { queryKeys } from '../api/queryKeys';
 import { ErrorMessage } from '../ui/ErrorMessage';
+import { Modal } from '../ui/Modal';
 import { pickerSections, type RevisionOption } from './revisionOptions';
 
 const recentCommits = 50;
@@ -138,119 +139,103 @@ export function RevisionPicker({
     } else if (event.key === 'Enter') {
       event.preventDefault();
       void choose(options[current]);
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      onClose();
     }
   };
 
   const shownError = failure ?? refs.error ?? log.error;
   let index = 0;
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 pt-[12vh]"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
+    <Modal
+      layout="picker"
+      width="w-[560px]"
+      label={
+        title ??
+        (path === null ? 'Show the files at a branch or revision' : `Compare ${path} with branch or revision`)
+      }
+      onDismiss={onClose}
+      onKeyDown={onKeyDown}
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={
-          title ??
-          (path === null
-            ? 'Show the files at a branch or revision'
-            : `Compare ${path} with branch or revision`)
-        }
-        className="flex max-h-[70vh] w-[560px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-ui border border-border bg-panel shadow-lg"
-        onKeyDown={onKeyDown}
-      >
+      <div className="border-b border-border p-pad">
+        <div className="mb-1 truncate text-small text-muted">
+          {title !== undefined ? (
+            title
+          ) : path === null ? (
+            'Show the files at'
+          ) : (
+            <>
+              Compare <span className="font-mono">{path}</span> with
+            </>
+          )}
+        </div>
+        <input
+          ref={input}
+          role="combobox"
+          aria-expanded="true"
+          aria-controls={`${id}-list`}
+          aria-activedescendant={options.length === 0 ? undefined : `${id}-option-${String(current)}`}
+          aria-label="Branch, tag, commit or revision"
+          placeholder="Branch, tag, commit or revision (HEAD~3, a1b2c3d)"
+          className="w-full rounded-ui border border-border bg-bg px-2 py-1 outline-none focus-visible:border-focus"
+          value={filter}
+          onChange={(event) => {
+            setFilter(event.target.value);
+            setActive(0);
+            setFailure(null);
+          }}
+        />
+      </div>
+      {shownError !== null && (
         <div className="border-b border-border p-pad">
-          <div className="mb-1 truncate text-small text-muted">
-            {title !== undefined ? (
-              title
-            ) : path === null ? (
-              'Show the files at'
-            ) : (
-              <>
-                Compare <span className="font-mono">{path}</span> with
-              </>
+          <ErrorMessage error={shownError} />
+        </div>
+      )}
+      <div
+        id={`${id}-list`}
+        role="listbox"
+        aria-label="Revisions"
+        className="min-h-0 flex-1 overflow-y-auto py-1"
+      >
+        {(refs.isPending || log.isPending) && <p className="px-pad py-1 text-muted">Loading…</p>}
+        {!refs.isPending && !log.isPending && options.length === 0 && (
+          <p className="px-pad py-1 text-muted">Nothing matches.</p>
+        )}
+        {sections.map((section) => (
+          <div key={section.title} role="group" aria-label={section.title}>
+            <div
+              role="presentation"
+              className="px-pad pt-1 text-small font-semibold tracking-[0.04em] text-muted uppercase"
+            >
+              {section.title}
+            </div>
+            {section.options.map((option) => {
+              const optionIndex = index++;
+              return (
+                <div
+                  key={optionIndex}
+                  id={`${id}-option-${String(optionIndex)}`}
+                  role="option"
+                  aria-selected={optionIndex === current}
+                  className={`flex h-row cursor-default items-center gap-2 px-pad ${
+                    optionIndex === current ? 'bg-select' : 'hover:bg-hover'
+                  }`}
+                  onMouseMove={() => {
+                    setActive(optionIndex);
+                  }}
+                  onClick={() => {
+                    void choose(option);
+                  }}
+                >
+                  <OptionContent option={option} />
+                </div>
+              );
+            })}
+            {section.hidden > 0 && (
+              <p className="px-pad text-small text-muted">{section.hidden} more. Type to narrow the list.</p>
             )}
           </div>
-          <input
-            ref={input}
-            role="combobox"
-            aria-expanded="true"
-            aria-controls={`${id}-list`}
-            aria-activedescendant={options.length === 0 ? undefined : `${id}-option-${String(current)}`}
-            aria-label="Branch, tag, commit or revision"
-            placeholder="Branch, tag, commit or revision (HEAD~3, a1b2c3d)"
-            className="w-full rounded-ui border border-border bg-bg px-2 py-1 outline-none focus-visible:border-focus"
-            value={filter}
-            onChange={(event) => {
-              setFilter(event.target.value);
-              setActive(0);
-              setFailure(null);
-            }}
-          />
-        </div>
-        {shownError !== null && (
-          <div className="border-b border-border p-pad">
-            <ErrorMessage error={shownError} />
-          </div>
-        )}
-        <div
-          id={`${id}-list`}
-          role="listbox"
-          aria-label="Revisions"
-          className="min-h-0 flex-1 overflow-y-auto py-1"
-        >
-          {(refs.isPending || log.isPending) && <p className="px-pad py-1 text-muted">Loading…</p>}
-          {!refs.isPending && !log.isPending && options.length === 0 && (
-            <p className="px-pad py-1 text-muted">Nothing matches.</p>
-          )}
-          {sections.map((section) => (
-            <div key={section.title} role="group" aria-label={section.title}>
-              <div
-                role="presentation"
-                className="px-pad pt-1 text-small font-semibold tracking-[0.04em] text-muted uppercase"
-              >
-                {section.title}
-              </div>
-              {section.options.map((option) => {
-                const optionIndex = index++;
-                return (
-                  <div
-                    key={optionIndex}
-                    id={`${id}-option-${String(optionIndex)}`}
-                    role="option"
-                    aria-selected={optionIndex === current}
-                    className={`flex h-row cursor-default items-center gap-2 px-pad ${
-                      optionIndex === current ? 'bg-select' : 'hover:bg-hover'
-                    }`}
-                    onMouseMove={() => {
-                      setActive(optionIndex);
-                    }}
-                    onClick={() => {
-                      void choose(option);
-                    }}
-                  >
-                    <OptionContent option={option} />
-                  </div>
-                );
-              })}
-              {section.hidden > 0 && (
-                <p className="px-pad text-small text-muted">
-                  {section.hidden} more. Type to narrow the list.
-                </p>
-              )}
-            </div>
-          ))}
-        </div>
-        {resolving && <p className="border-t border-border px-pad py-1 text-small text-muted">Resolving…</p>}
+        ))}
       </div>
-    </div>
+      {resolving && <p className="border-t border-border px-pad py-1 text-small text-muted">Resolving…</p>}
+    </Modal>
   );
 }

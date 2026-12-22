@@ -126,7 +126,8 @@ for them (`SchemaReferenceIds`).
   which becomes the upstream (`--set-upstream`), as git's `push.default=simple` would. A rejection is 409
   `push-rejected` with `reason` (`fetch-first`, `non-fast-forward`, `stale-info`, `remote-rejected`, `other`). Forcing
   is only `--force-with-lease --force-if-includes`: the remote branch must still be where the last fetch saw it,
-  and that commit must have been part of the local branch.
+  and that commit must have been part of the local branch. A forced push goes to the remote the rejected one went to
+  and sets the upstream like it.
 - **Stashes** are addressed by their commit id; right before the write Burl finds its `stash@{n}` in
   `stash list`, so a stash added or dropped meanwhile cannot shift the target (404 `stash-not-found` when it is
   gone). Saving is `stash push --quiet [--include-untracked] [--message <text>]`; the message follows `--message`,
@@ -306,6 +307,10 @@ for them (`SchemaReferenceIds`).
   restores it at most once, and decides about the automatic restore once per run (a reload of the page does not
   restore again). Tabs whose folder is gone or that cannot be opened are listed in a notice. Unsaved edits are
   not restored; closing still asks about them. Switching tabs returns to the tab's last view.
+- **Every tab has its own state.** The components of a repository are mounted per repository id. What must survive
+  leaving a view or a tab (a running write, its failure, the question it left, the undo of a discard, the commit
+  draft) is in `RepositoryStates`, keyed by repository. A write holds the state object of the repository it started
+  in, so its result reaches the right tab, or none when that tab was closed.
 - **Tab groups** are UI state, not settings: a group has a name (may be empty, then its colour names it), one of
   the eight lane colours and a collapsed flag. A group's tabs stand together where its first tab is, so the strip
   never splits a group; a group left without tabs is dropped. Groups are saved with the tabs of the session and
@@ -338,6 +343,9 @@ for them (`SchemaReferenceIds`).
   handled (`defaultPrevented`) and plain typing in text fields are left alone. File-list commands (`Ctrl+D`) are
   matched by the focused list through the same keymap. The Monaco editors handle only their own editing keys; the
   rest reaches the window, so `F7` works in an editor as everywhere else.
+- **Dialogs are modal for the keyboard too.** Every dialog uses `ui/Modal.tsx`. While one is open, a combination of
+  a global command does nothing, so the tab or the view cannot change under a question about it, and `Tab` stays in
+  the dialog.
 - **Combinations as text.** `Ctrl+Shift+Tab`: modifiers in the order Ctrl, Alt, Shift, Meta, then the key. Letters
   follow the keyboard layout; digits, punctuation and the other keys are named by their position
   (`KeyboardEvent.code`), so `Ctrl+1` also works on layouts whose number row types other characters. AltGr is never

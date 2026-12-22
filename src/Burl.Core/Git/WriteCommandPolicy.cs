@@ -48,8 +48,8 @@ public static class WriteCommandPolicy
         // Network: progress on standard error and submodules never visited (their config is not part of the trust check).
         // Fetch one remote or all of them. Pull follows the user's pull.rebase/pull.ff when set, else only
         // fast-forwards, or merges or rebases when the user chose to. Push one branch to an explicit destination
-        // (porcelain status on standard output), optionally setting the upstream, or replacing the remote branch only
-        // when it is still where this repository last saw it and that commit is part of the local branch.
+        // (porcelain status on standard output), optionally setting the upstream, and optionally replacing the remote
+        // branch, but only when it is still where this repository last saw it and that commit is part of the local branch.
         ["fetch"] =
         [
             new(["--progress", "--no-recurse-submodules"], TakesPaths: false, Values: 1),
@@ -67,6 +67,7 @@ public static class WriteCommandPolicy
             new(["--progress", "--porcelain", "--no-recurse-submodules"], TakesPaths: false, Values: 2),
             new(["--progress", "--porcelain", "--no-recurse-submodules", "--set-upstream"], TakesPaths: false, Values: 2),
             new(["--progress", "--porcelain", "--no-recurse-submodules", "--force-with-lease", "--force-if-includes"], TakesPaths: false, Values: 2),
+            new(["--progress", "--porcelain", "--no-recurse-submodules", "--set-upstream", "--force-with-lease", "--force-if-includes"], TakesPaths: false, Values: 2),
         ],
 
         // Stashes: save the local changes (with untracked files when asked) under an optional message, which follows

@@ -10,6 +10,8 @@ export interface KeyboardContextValue {
   isAvailable: (id: CommandId) => boolean;
   /** Runs a global command's handler, as its shortcut would; returns false when it has none. */
   run: (id: CommandId) => boolean;
+  /** Turns the global shortcuts off until the returned function is called; a modal dialog is open meanwhile. */
+  enterModal: () => () => void;
 }
 
 /** Outside a `KeyboardProvider` (component tests) commands show their default keys and nothing listens for them. */
@@ -18,4 +20,5 @@ export const KeyboardContext = createContext<KeyboardContextValue>({
   register: () => () => undefined,
   isAvailable: () => false,
   run: () => false,
+  enterModal: () => () => undefined,
 });

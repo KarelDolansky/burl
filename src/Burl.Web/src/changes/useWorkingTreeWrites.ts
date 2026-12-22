@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
 import {
   commitChanges,
   discardPaths,
@@ -11,6 +11,7 @@ import {
 } from '../api/changes';
 import { pathsWithConflictMarkers, takeConflictSide, type ConflictSide } from '../api/operations';
 import { ApiError } from '../api/problem';
+import { useRepositoryState } from '../app/useRepositoryState';
 import { useWriteRunner } from '../app/useWriteRunner';
 import { useEditBuffers } from '../edit/useEditBuffers';
 
@@ -41,11 +42,23 @@ export interface MarkedConflicts {
  */
 export function useWorkingTreeWrites(repoId: string) {
   const buffers = useEditBuffers();
-  const runner = useWriteRunner<'commit' | 'change'>(repoId);
+  const runner = useWriteRunner<'commit' | 'change'>(repoId, 'changes');
   const { perform: performAs } = runner;
-  const [oversized, setOversized] = useState<OversizedDiscard | null>(null);
-  const [undoable, setUndoable] = useState<UndoableDiscard | null>(null);
-  const [markedConflicts, setMarkedConflicts] = useState<MarkedConflicts | null>(null);
+  const [oversized, setOversized] = useRepositoryState<OversizedDiscard | null>(
+    repoId,
+    'changes.oversized',
+    null,
+  );
+  const [undoable, setUndoable] = useRepositoryState<UndoableDiscard | null>(
+    repoId,
+    'changes.undoable',
+    null,
+  );
+  const [markedConflicts, setMarkedConflicts] = useRepositoryState<MarkedConflicts | null>(
+    repoId,
+    'changes.marked-conflicts',
+    null,
+  );
   const perform = useCallback(
     (write: () => Promise<void>, kind: 'commit' | 'change' = 'change') => {
       performAs(kind, write);
@@ -92,7 +105,7 @@ export function useWorkingTreeWrites(repoId: string) {
       };
       perform(write);
     },
-    [buffers, perform, repoId],
+    [buffers, perform, repoId, setOversized, setUndoable],
   );
 
   const undo = useCallback(() => {
@@ -102,10 +115,10 @@ export function useWorkingTreeWrites(repoId: string) {
     const { backupId } = undoable;
     const write = async () => {
       await undoDiscard(repoId, backupId);
-      setUndoable(null);
+      setUndoable((current) => (current?.backupId === backupId ? null : current));
     };
     perform(write);
-  }, [perform, repoId, undoable]);
+  }, [perform, repoId, setUndoable, undoable]);
 
   const stageLines = useCallback(
     (selection: LinesSelection, direction: 'stage' | 'unstage') => {
@@ -128,7 +141,7 @@ export function useWorkingTreeWrites(repoId: string) {
         await stagePaths(repoId, paths);
       });
     },
-    [perform, repoId],
+    [perform, repoId, setMarkedConflicts],
   );
 
   const takeSide = useCallback(
@@ -171,12 +184,12 @@ export function useWorkingTreeWrites(repoId: string) {
     dismissTrustRequest: runner.dismissTrustRequest,
     dismissOversized: useCallback(() => {
       setOversized(null);
-    }, []),
+    }, [setOversized]),
     dismissMarkedConflicts: useCallback(() => {
       setMarkedConflicts(null);
-    }, []),
+    }, [setMarkedConflicts]),
     dismissUndo: useCallback(() => {
       setUndoable(null);
-    }, []),
+    }, [setUndoable]),
   };
 }

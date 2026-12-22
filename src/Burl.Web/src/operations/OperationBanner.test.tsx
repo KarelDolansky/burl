@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OperationDetails } from '../api/operations';
 import type { RepositorySummary } from '../api/repositories';
+import { RepositoryStatesProvider } from '../app/RepositoryStatesProvider';
 import { EditBuffersProvider } from '../edit/EditBuffersProvider';
 import { json, mockApi, problem } from '../test/mockApi';
 import { OperationBanner } from './OperationBanner';
@@ -41,9 +42,11 @@ function renderBanner(client = new QueryClient({ defaultOptions: { queries: { re
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <EditBuffersProvider>
-          <OperationBanner repoId={repoId} />
-        </EditBuffersProvider>
+        <RepositoryStatesProvider>
+          <EditBuffersProvider>
+            <OperationBanner repoId={repoId} />
+          </EditBuffersProvider>
+        </RepositoryStatesProvider>
       </MemoryRouter>
     </QueryClientProvider>,
   );

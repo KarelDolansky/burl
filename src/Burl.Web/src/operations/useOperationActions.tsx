@@ -20,7 +20,7 @@ interface Start {
  * continued from the operation banner. Render `dialogs`; `onDone` gets the focus back after a dialog closes.
  */
 export function useOperationActions(repoId: string, hasWorkingTree: boolean, onDone: () => void) {
-  const runner = useWriteRunner<'operation'>(repoId);
+  const runner = useWriteRunner<'operation'>(repoId, 'operations');
   const { summary } = useOperation(repoId);
   const workingTree = useWorkingTreeGuard(repoId, onDone);
   const [start, setStart] = useState<Start | null>(null);

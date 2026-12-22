@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type SyntheticEvent } from 'react';
+import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
+import { Modal } from '../ui/Modal';
 
 const buttonClass = 'h-7 rounded-ui border border-border px-3 hover:bg-hover disabled:text-muted';
 
@@ -23,23 +24,9 @@ export function StashDialog({
     onSubmit(message.trim(), includeUntracked);
   };
 
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      onCancel();
-    }
-  };
-
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 pt-[18vh]">
-      <form
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="stash-title"
-        className="flex w-[440px] max-w-[calc(100vw-2rem)] flex-col gap-2 rounded-ui border border-border bg-panel p-4 shadow-lg"
-        onKeyDown={onKeyDown}
-        onSubmit={submit}
-      >
+    <Modal width="w-[440px]" labelledBy="stash-title" onDismiss={onCancel}>
+      <form className="flex flex-col gap-2" onSubmit={submit}>
         <h2 id="stash-title" className="font-semibold">
           Stash the changes
         </h2>
@@ -79,6 +66,6 @@ export function StashDialog({
           </button>
         </div>
       </form>
-    </div>
+    </Modal>
   );
 }

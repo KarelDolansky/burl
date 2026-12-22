@@ -3,6 +3,7 @@ import type { CommandDefinition } from '../keyboard/commands';
 import { KeyboardContext } from '../keyboard/keyboardContext';
 import { useCommand } from '../keyboard/useCommand';
 import { PathIndex } from '../quickOpen/pathIndex';
+import { Modal } from '../ui/Modal';
 
 const paletteCommand = 'app.commandPalette';
 
@@ -81,84 +82,66 @@ function PaletteDialog({ onClose }: { onClose: () => void }) {
     } else if (event.key === 'Enter') {
       event.preventDefault();
       choose(shown[current]);
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      onClose();
     }
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 pt-[12vh]"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Commands"
-        className="flex max-h-[70vh] w-[560px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-ui border border-border bg-panel shadow-lg"
-        onKeyDown={onKeyDown}
-      >
-        <div className="border-b border-border p-pad">
-          <input
-            ref={input}
-            role="combobox"
-            aria-expanded="true"
-            aria-controls={`${id}-list`}
-            aria-activedescendant={shown.length === 0 ? undefined : `${id}-option-${String(current)}`}
-            aria-label="Command"
-            placeholder="Type a command"
-            className="w-full rounded-ui border border-border bg-bg px-2 py-1 outline-none focus-visible:border-focus"
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setActive(0);
-            }}
-          />
-        </div>
-        <div
-          id={`${id}-list`}
-          role="listbox"
-          aria-label="Commands"
-          className="min-h-0 flex-1 overflow-y-auto py-1"
-        >
-          {shown.length === 0 && <p className="px-pad py-1 text-muted">No command matches.</p>}
-          {shown.map((definition, optionIndex) => (
-            <div
-              key={definition.id}
-              id={`${id}-option-${String(optionIndex)}`}
-              role="option"
-              aria-selected={optionIndex === current}
-              className={`flex h-row cursor-default items-center gap-2 px-pad ${
-                optionIndex === current ? 'bg-select' : 'hover:bg-hover'
-              }`}
-              onMouseMove={() => {
-                setActive(optionIndex);
-              }}
-              onClick={() => {
-                choose(definition);
-              }}
-            >
-              <span className="shrink-0 text-muted">{definition.category}:</span>
-              <span className="truncate">{definition.title}</span>
-              <span className="ml-auto flex shrink-0 gap-1">
-                {keymap.keys(definition.id).map((chord) => (
-                  <kbd
-                    key={chord}
-                    className="rounded-ui border border-border bg-bg px-1.5 font-mono text-small text-muted"
-                  >
-                    {chord}
-                  </kbd>
-                ))}
-              </span>
-            </div>
-          ))}
-        </div>
+    <Modal layout="picker" width="w-[560px]" label="Commands" onDismiss={onClose} onKeyDown={onKeyDown}>
+      <div className="border-b border-border p-pad">
+        <input
+          ref={input}
+          role="combobox"
+          aria-expanded="true"
+          aria-controls={`${id}-list`}
+          aria-activedescendant={shown.length === 0 ? undefined : `${id}-option-${String(current)}`}
+          aria-label="Command"
+          placeholder="Type a command"
+          className="w-full rounded-ui border border-border bg-bg px-2 py-1 outline-none focus-visible:border-focus"
+          value={query}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setActive(0);
+          }}
+        />
       </div>
-    </div>
+      <div
+        id={`${id}-list`}
+        role="listbox"
+        aria-label="Commands"
+        className="min-h-0 flex-1 overflow-y-auto py-1"
+      >
+        {shown.length === 0 && <p className="px-pad py-1 text-muted">No command matches.</p>}
+        {shown.map((definition, optionIndex) => (
+          <div
+            key={definition.id}
+            id={`${id}-option-${String(optionIndex)}`}
+            role="option"
+            aria-selected={optionIndex === current}
+            className={`flex h-row cursor-default items-center gap-2 px-pad ${
+              optionIndex === current ? 'bg-select' : 'hover:bg-hover'
+            }`}
+            onMouseMove={() => {
+              setActive(optionIndex);
+            }}
+            onClick={() => {
+              choose(definition);
+            }}
+          >
+            <span className="shrink-0 text-muted">{definition.category}:</span>
+            <span className="truncate">{definition.title}</span>
+            <span className="ml-auto flex shrink-0 gap-1">
+              {keymap.keys(definition.id).map((chord) => (
+                <kbd
+                  key={chord}
+                  className="rounded-ui border border-border bg-bg px-1.5 font-mono text-small text-muted"
+                >
+                  {chord}
+                </kbd>
+              ))}
+            </span>
+          </div>
+        ))}
+      </div>
+    </Modal>
   );
 }

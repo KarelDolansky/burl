@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ErrorMessage } from '../ui/ErrorMessage';
+import { Modal } from '../ui/Modal';
 import { saveBuffer } from './saveBuffer';
 import { useEditBuffers } from './useEditBuffers';
 
@@ -59,71 +60,60 @@ export function UnsavedChangesDialog({
     }
   };
 
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Escape' && !busy) {
-      event.preventDefault();
-      onCancel();
-    }
-  };
-
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 pt-[18vh]">
-      <div
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="unsaved-title"
-        aria-describedby="unsaved-files"
-        className="flex w-[480px] max-w-[calc(100vw-2rem)] flex-col gap-2 rounded-ui border border-border bg-panel p-4 shadow-lg"
-        onKeyDown={onKeyDown}
-      >
-        <h2 id="unsaved-title" className="font-semibold">
-          {action}: save your changes?
-        </h2>
-        <div id="unsaved-files">
-          <p className="text-muted">
-            {files.length === 1
-              ? 'This file has unsaved changes:'
-              : `${String(files.length)} files have unsaved changes:`}
-          </p>
-          <ul className="mt-1 max-h-40 overflow-y-auto font-mono text-small">
-            {files.map((file) => (
-              <li key={`${file.repoId}/${file.path}`} className="truncate" title={file.label}>
-                {file.label}
-              </li>
-            ))}
-          </ul>
-        </div>
-        {problem !== null && <ErrorMessage error={problem} />}
-        <div className="mt-2 flex justify-end gap-2">
-          <button
-            ref={first}
-            type="button"
-            disabled={busy}
-            className={`${buttonClass} border-accent bg-accent text-accent-text hover:bg-accent`}
-            onClick={() => {
-              void saveAll();
-            }}
-          >
-            {busy ? 'Saving…' : files.length === 1 ? 'Save' : 'Save all'}
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            className={buttonClass}
-            onClick={() => {
-              for (const file of files) {
-                buffers.discard(file.repoId, file.path);
-              }
-              onProceed();
-            }}
-          >
-            Discard
-          </button>
-          <button type="button" disabled={busy} className={buttonClass} onClick={onCancel}>
-            Cancel
-          </button>
-        </div>
+    <Modal
+      role="alertdialog"
+      labelledBy="unsaved-title"
+      describedBy="unsaved-files"
+      onDismiss={busy ? undefined : onCancel}
+    >
+      <h2 id="unsaved-title" className="font-semibold">
+        {action}: save your changes?
+      </h2>
+      <div id="unsaved-files">
+        <p className="text-muted">
+          {files.length === 1
+            ? 'This file has unsaved changes:'
+            : `${String(files.length)} files have unsaved changes:`}
+        </p>
+        <ul className="mt-1 max-h-40 overflow-y-auto font-mono text-small">
+          {files.map((file) => (
+            <li key={`${file.repoId}/${file.path}`} className="truncate" title={file.label}>
+              {file.label}
+            </li>
+          ))}
+        </ul>
       </div>
-    </div>
+      {problem !== null && <ErrorMessage error={problem} />}
+      <div className="mt-2 flex justify-end gap-2">
+        <button
+          ref={first}
+          type="button"
+          disabled={busy}
+          className={`${buttonClass} border-accent bg-accent text-accent-text hover:bg-accent`}
+          onClick={() => {
+            void saveAll();
+          }}
+        >
+          {busy ? 'Saving…' : files.length === 1 ? 'Save' : 'Save all'}
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          className={buttonClass}
+          onClick={() => {
+            for (const file of files) {
+              buffers.discard(file.repoId, file.path);
+            }
+            onProceed();
+          }}
+        >
+          Discard
+        </button>
+        <button type="button" disabled={busy} className={buttonClass} onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </Modal>
   );
 }

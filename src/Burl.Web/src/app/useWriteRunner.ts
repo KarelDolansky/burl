@@ -1,8 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback } from 'react';
 import type { CommandSetting } from '../api/changes';
 import { ApiError } from '../api/problem';
 import { queryKeys } from '../api/queryKeys';
+import { useRepositoryStates, useStateValue } from './useRepositoryState';
 
 /** A write refused because the repository defines programs the user has not trusted; `retry` runs it again. */
 export interface TrustRequest {
@@ -16,6 +17,14 @@ export interface WriteFailure<Kind extends string> {
   error: Error;
 }
 
+interface WriterState<Kind extends string> {
+  pending: boolean;
+  failure: WriteFailure<Kind> | null;
+  trustRequest: TrustRequest | null;
+}
+
+const idle: WriterState<never> = { pending: false, failure: null, trustRequest: null };
+
 function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
@@ -23,44 +32,50 @@ function asError(error: unknown): Error {
 /**
  * Runs writes to a repository one at a time. Afterwards every query of the repository is refetched, because the
  * write may have changed anything. A write refused for trust becomes a {@link TrustRequest} that can run it again;
- * other failures are kept until dismissed or the next write.
+ * other failures are kept until dismissed or the next write. All of it belongs to the repository and to `name`, so it
+ * stays when the view or the tab is left; views shown at the same time use different names.
  */
-export function useWriteRunner<Kind extends string>(repoId: string) {
+export function useWriteRunner<Kind extends string>(repoId: string, name: string) {
   const queryClient = useQueryClient();
-  const running = useRef(false);
-  const [pending, setPending] = useState(false);
-  const [failure, setFailure] = useState<WriteFailure<Kind> | null>(null);
-  const [trustRequest, setTrustRequest] = useState<TrustRequest | null>(null);
+  const repository = useRepositoryStates().of(repoId);
+  const stateName = `writer.${name}`;
+  const state = useStateValue<WriterState<Kind>>(repository, stateName, idle);
+
+  const update = useCallback(
+    (change: Partial<WriterState<Kind>>) => {
+      repository.set(stateName, { ...repository.get<WriterState<Kind>>(stateName, idle), ...change });
+    },
+    [repository, stateName],
+  );
 
   const run = useCallback(
     async (kind: Kind, write: () => Promise<void>, retry: () => void): Promise<void> => {
-      if (running.current) {
+      if (repository.get<WriterState<Kind>>(stateName, idle).pending) {
         return;
       }
-      running.current = true;
-      setPending(true);
-      setFailure(null);
+      update({ pending: true, failure: null });
       try {
         await write();
       } catch (error) {
         if (error instanceof ApiError && error.kind === 'writes-not-allowed') {
-          setTrustRequest({
-            settings: [
-              ...(error.problem?.commandSettings ?? []),
-              ...(error.problem?.writeCommandSettings ?? []),
-            ],
-            retry,
+          update({
+            trustRequest: {
+              settings: [
+                ...(error.problem?.commandSettings ?? []),
+                ...(error.problem?.writeCommandSettings ?? []),
+              ],
+              retry,
+            },
           });
         } else {
-          setFailure({ kind, error: asError(error) });
+          update({ failure: { kind, error: asError(error) } });
         }
       } finally {
-        running.current = false;
-        setPending(false);
+        update({ pending: false });
         await queryClient.invalidateQueries({ queryKey: queryKeys.repository(repoId) });
       }
     },
-    [queryClient, repoId],
+    [queryClient, repoId, repository, stateName, update],
   );
 
   /** Runs `write`; a trust refusal offers to run it again once the repository is trusted. */
@@ -75,15 +90,13 @@ export function useWriteRunner<Kind extends string>(repoId: string) {
   );
 
   return {
-    pending,
-    failure,
-    trustRequest,
+    ...state,
     perform,
     dismissFailure: useCallback(() => {
-      setFailure(null);
-    }, []),
+      update({ failure: null });
+    }, [update]),
     dismissTrustRequest: useCallback(() => {
-      setTrustRequest(null);
-    }, []),
+      update({ trustRequest: null });
+    }, [update]),
   };
 }

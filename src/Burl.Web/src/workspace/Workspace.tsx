@@ -15,7 +15,10 @@ import { StatusStrip } from './StatusStrip';
 import { TrustNotice } from './TrustNotice';
 import { WatchNotice } from './WatchNotice';
 
-/** One repository tab: status strip, navigation rail and the active view, kept current by live updates. */
+/**
+ * One repository tab: status strip, navigation rail and the active view, kept current by live updates. Every
+ * repository has its own components, so nothing a view holds passes to another tab.
+ */
 export function Workspace() {
   const { repoId = '' } = useParams();
   const repositories = useQuery({ queryKey: queryKeys.repositories, queryFn: listRepositories });
@@ -36,7 +39,7 @@ export function Workspace() {
     );
   }
 
-  return <OpenWorkspace repository={repository} />;
+  return <OpenWorkspace key={repository.id} repository={repository} />;
 }
 
 function OpenWorkspace({ repository }: { repository: RepositoryInfo }) {
@@ -59,18 +62,16 @@ function OpenWorkspace({ repository }: { repository: RepositoryInfo }) {
           }
         />
         {writable && <RemotePanel repoId={repoId} remote={remote} hasWorkingTree={hasWorkingTree} />}
-        <OperationBanner key={`operation-${repoId}`} repoId={repoId} />
-        {writable && (
-          <StashChangesCommand key={`stash-${repoId}`} repoId={repoId} hasWorkingTree={hasWorkingTree} />
-        )}
-        <TrustNotice key={repoId} repoId={repoId} trust={repository.trust} />
+        <OperationBanner repoId={repoId} />
+        {writable && <StashChangesCommand repoId={repoId} hasWorkingTree={hasWorkingTree} />}
+        <TrustNotice repoId={repoId} trust={repository.trust} />
         {watchFailure !== null && <WatchNotice failure={watchFailure} />}
         <div className="flex min-h-0 flex-1">
           <NavRail repoId={repoId} />
           <Outlet />
         </div>
-        <QuickOpen key={repoId} repoId={repoId} available={!repository.isBare} />
-        <GoToRevision key={`go-to-${repoId}`} repoId={repoId} />
+        <QuickOpen repoId={repoId} available={!repository.isBare} />
+        <GoToRevision repoId={repoId} />
       </div>
     </RepositoryAccessProvider>
   );

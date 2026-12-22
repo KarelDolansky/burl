@@ -1,6 +1,7 @@
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
 import { createBranch, deleteBranch, detachHead, renameBranch, switchBranch } from '../api/branches';
 import { ApiError } from '../api/problem';
+import { useRepositoryState } from '../app/useRepositoryState';
 import { useWriteRunner } from '../app/useWriteRunner';
 
 /** A branch git did not delete because its commits are not merged; the user may delete it anyway. */
@@ -14,9 +15,13 @@ export interface UnmergedBranch {
  * becomes an {@link UnmergedBranch} for the user to confirm.
  */
 export function useBranchWrites(repoId: string) {
-  const runner = useWriteRunner<'branch'>(repoId);
+  const runner = useWriteRunner<'branch'>(repoId, 'branches');
   const { perform } = runner;
-  const [unmerged, setUnmerged] = useState<UnmergedBranch | null>(null);
+  const [unmerged, setUnmerged] = useRepositoryState<UnmergedBranch | null>(
+    repoId,
+    'branches.unmerged',
+    null,
+  );
 
   const run = useCallback(
     (write: () => Promise<void>) => {
@@ -69,12 +74,12 @@ export function useBranchWrites(repoId: string) {
           }
         });
       },
-      [repoId, run],
+      [repoId, run, setUnmerged],
     ),
     dismissFailure: runner.dismissFailure,
     dismissTrustRequest: runner.dismissTrustRequest,
     dismissUnmerged: useCallback(() => {
       setUnmerged(null);
-    }, []),
+    }, [setUnmerged]),
   };
 }

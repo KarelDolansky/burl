@@ -29,7 +29,7 @@ function isTextField(target: EventTarget | null): boolean {
 /**
  * The one listener for global shortcuts: a key press runs the handler of the first command bound to its combination
  * that has one. Presses a component already handled (`defaultPrevented`) and plain typing in text fields are left
- * alone.
+ * alone. While a modal dialog is open a bound combination does nothing, not even what the browser would do with it.
  */
 export function KeyboardProvider({
   overrides,
@@ -40,6 +40,7 @@ export function KeyboardProvider({
 }) {
   const keymap = useMemo(() => new Keymap(commands, overrides), [overrides]);
   const handlers = useRef(new Map<CommandId, (() => void)[]>());
+  const modals = useRef(0);
 
   const register = useCallback((id: CommandId, run: () => void) => {
     const entry = () => {
@@ -71,6 +72,13 @@ export function KeyboardProvider({
     [handlerOf],
   );
 
+  const enterModal = useCallback(() => {
+    modals.current += 1;
+    return () => {
+      modals.current -= 1;
+    };
+  }, []);
+
   useLayoutEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) {
@@ -84,7 +92,9 @@ export function KeyboardProvider({
         const handler = handlerOf(id);
         if (handler !== undefined) {
           event.preventDefault();
-          handler();
+          if (modals.current === 0) {
+            handler();
+          }
           return;
         }
       }
@@ -96,8 +106,8 @@ export function KeyboardProvider({
   }, [keymap, handlerOf]);
 
   const value = useMemo<KeyboardContextValue>(
-    () => ({ keymap, register, isAvailable, run }),
-    [keymap, register, isAvailable, run],
+    () => ({ keymap, register, isAvailable, run, enterModal }),
+    [keymap, register, isAvailable, run, enterModal],
   );
   return <KeyboardContext value={value}>{children}</KeyboardContext>;
 }

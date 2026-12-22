@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback } from 'react';
 import { ApiError } from '../api/problem';
 import {
   fetchRemote,
@@ -8,6 +8,7 @@ import {
   type PullMode,
   type RemoteProgress,
 } from '../api/remotes';
+import { useRepositoryState } from '../app/useRepositoryState';
 import { useWriteRunner } from '../app/useWriteRunner';
 import { useWorkingTreeGuard } from '../edit/useWorkingTreeGuard';
 
@@ -17,13 +18,15 @@ export type RemoteOperation = 'fetch' | 'pull' | 'push';
 export interface RunningOperation {
   operation: RemoteOperation;
   progress: RemoteProgress | null;
+  cancel: () => void;
 }
 
 /** A question the user answers before the operation goes on. */
 export type RemoteQuestion =
   | { kind: 'diverged'; output: string }
   | { kind: 'upstream-missing'; branch: string; upstream: string | null }
-  | { kind: 'push-rejected'; reason: string; output: string };
+  /** `remote` is where the push was asked to go; null: the branch's own remote. */
+  | { kind: 'push-rejected'; remote: string | null; reason: string; output: string };
 
 function newOperationId(): string {
   return crypto.randomUUID();
@@ -36,24 +39,29 @@ function newOperationId(): string {
  * banner.
  */
 export function useRemoteOperations(repoId: string) {
-  const runner = useWriteRunner<'remote'>(repoId);
+  const runner = useWriteRunner<'remote'>(repoId, 'remote');
   const { perform } = runner;
-  const [running, setRunning] = useState<RunningOperation | null>(null);
-  const [question, setQuestion] = useState<RemoteQuestion | null>(null);
-  const abort = useRef<AbortController | null>(null);
+  const [running, setRunning] = useRepositoryState<RunningOperation | null>(repoId, 'remote.running', null);
+  const [question, setQuestion] = useRepositoryState<RemoteQuestion | null>(repoId, 'remote.question', null);
   const workingTree = useWorkingTreeGuard(repoId);
   const { guard } = workingTree;
 
   const run = useCallback(
-    (operation: RemoteOperation, call: (operationId: string, signal: AbortSignal) => Promise<void>) => {
+    (
+      operation: RemoteOperation,
+      call: (operationId: string, signal: AbortSignal) => Promise<void>,
+      remote: string | null = null,
+    ) => {
       perform('remote', async () => {
         const operationId = newOperationId();
         const controller = new AbortController();
-        abort.current = controller;
+        const cancel = () => {
+          controller.abort();
+        };
         setQuestion(null);
-        setRunning({ operation, progress: null });
+        setRunning({ operation, progress: null, cancel });
         const subscription = subscribeProgress(repoId, operationId, (progress) => {
-          setRunning({ operation, progress });
+          setRunning({ operation, progress, cancel });
         });
         try {
           await subscription.ready;
@@ -82,6 +90,7 @@ export function useRemoteOperations(repoId: string) {
                 if (problem?.reason !== 'remote-rejected' && problem?.reason !== 'other') {
                   setQuestion({
                     kind: 'push-rejected',
+                    remote,
                     reason: problem?.reason ?? 'other',
                     output: problem?.output ?? '',
                   });
@@ -95,12 +104,11 @@ export function useRemoteOperations(repoId: string) {
           throw error;
         } finally {
           subscription.close();
-          abort.current = null;
           setRunning(null);
         }
       });
     },
-    [perform, repoId],
+    [perform, repoId, setQuestion, setRunning],
   );
 
   return {
@@ -127,19 +135,20 @@ export function useRemoteOperations(repoId: string) {
     ),
     push: useCallback(
       (remote: string | null = null, forceWithLease = false) => {
-        run('push', async (operationId, signal) => {
-          await push(repoId, remote, forceWithLease, operationId, signal);
-        });
+        run(
+          'push',
+          async (operationId, signal) => {
+            await push(repoId, remote, forceWithLease, operationId, signal);
+          },
+          remote,
+        );
       },
       [repoId, run],
     ),
-    cancel: useCallback(() => {
-      abort.current?.abort();
-    }, []),
     dismissFailure: runner.dismissFailure,
     dismissTrustRequest: runner.dismissTrustRequest,
     dismissQuestion: useCallback(() => {
       setQuestion(null);
-    }, []),
+    }, [setQuestion]),
   };
 }

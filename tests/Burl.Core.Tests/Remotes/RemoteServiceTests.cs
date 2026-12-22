@@ -289,6 +289,26 @@ public sealed class RemoteServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task PushAsync_ForcesABranchWithoutAnUpstreamToTheGivenRemoteAndTracksIt()
+    {
+        _local.Git("switch", "--quiet", "--create", "topic");
+        _local.WriteFile("c.txt", "c\n");
+        var pushed = _local.Commit("Pushed");
+        _local.Git("push", "--quiet", "origin", "topic");
+        _local.Git("commit", "--quiet", "--amend", "--message", "Amended");
+        var amended = _local.Git("rev-parse", "HEAD").Trim();
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+
+        await Should.ThrowAsync<PushRejectedException>(() =>
+            RemoteService.PushAsync(Writer, context, "origin", forceWithLease: false, progress: null, Timeout, Token));
+        await RemoteService.PushAsync(Writer, context, "origin", forceWithLease: true, progress: null, Timeout, Token);
+
+        amended.ShouldNotBe(pushed);
+        GitCli.Expect(_upstream, null, "rev-parse", "refs/heads/topic").ShouldBe(amended);
+        _local.Git("rev-parse", "--abbrev-ref", "topic@{upstream}").Trim().ShouldBe("origin/topic");
+    }
+
+    [Fact]
     public async Task PushAsync_ReportsWhenTheRemoteItselfRefuses()
     {
         var hook = Path.Combine(_upstream, "hooks", "pre-receive");
