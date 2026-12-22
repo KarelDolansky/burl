@@ -2,6 +2,20 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [1.1.0] - 2026-12-22
+
+### Features
+
+- **core:** Add the write allowlist, trust for writes and staging of paths
+- **core:** Discard changes with a backup for undo
+- **web:** Stage, unstage and discard changes from the Changes view
+- Commit and amend from the Changes view
+- Stage and unstage single changes and selected lines
+- Switch, create, rename and delete branches
+- Fetch, pull and push with progress
+- Stash, apply, pop and drop stashes
+- Merge and rebase with conflict resolution
+
 ## [1.0.0] - 2026-12-21
 
 ### Documentation
