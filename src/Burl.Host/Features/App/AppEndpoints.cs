@@ -1,5 +1,6 @@
 using System.Net.ServerSentEvents;
 using System.Runtime.CompilerServices;
+using Burl.Host.Editor;
 using Burl.Host.Frontend;
 using Burl.Host.Hosting;
 using Burl.Host.Shell;
@@ -33,6 +34,10 @@ internal static class AppEndpoints
             .WithName("GetAppEvents")
             .WithSummary("Server-sent events: ready, then launch-requested whenever a later launch was forwarded, "
                 + "and close-requested when the window is closed while the UI reported unsaved edits.");
+
+        group.MapPost("/open-web-page", OpenWebPage)
+            .WithName("OpenWebPage")
+            .WithDescription("Opens an https page on github.com in the default browser. 400 web-page-not-allowed for any other URL; 422 web-page-not-opened when no browser starts.");
 
         group.MapPut("/unsaved-changes", (UnsavedChangesReport report, WindowCloseGuard guard) =>
             {
@@ -76,6 +81,32 @@ internal static class AppEndpoints
                 detail: "Only the window can be closed this way; a browser tab is closed by the browser.",
                 type: ProblemTypes.Base + "no-window");
 
+    private static Results<NoContent, ProblemHttpResult> OpenWebPage(OpenWebPageRequest request, WebPageOpener opener)
+    {
+        if (!Uri.TryCreate(request.Url, UriKind.Absolute, out var url) || !WebPageOpener.IsAllowed(url))
+        {
+            return TypedResults.Problem(
+                statusCode: StatusCodes.Status400BadRequest,
+                title: "Page not allowed",
+                detail: $"Burl opens only https pages on {Core.GitHub.GitHubRepository.Host}.",
+                type: ProblemTypes.Base + "web-page-not-allowed");
+        }
+
+        try
+        {
+            opener.Open(url);
+            return TypedResults.NoContent();
+        }
+        catch (EditorLaunchException e)
+        {
+            return TypedResults.Problem(
+                statusCode: StatusCodes.Status422UnprocessableEntity,
+                title: "Page not opened",
+                detail: e.Message,
+                type: ProblemTypes.Base + "web-page-not-opened");
+        }
+    }
+
     private static async Task<Results<Ok<PickedFolder>, ProblemHttpResult>> PickFolderAsync(IFolderPicker folderPicker)
     {
         if (!folderPicker.IsAvailable)
@@ -95,6 +126,9 @@ internal static class AppEndpoints
 /// <param name="Version">Semantic version of the build.</param>
 /// <param name="CanPickFolder">A native folder dialog is available (window mode).</param>
 public sealed record AppInfoResponse(string Version, bool CanPickFolder);
+
+/// <param name="Url">An https page on github.com.</param>
+public sealed record OpenWebPageRequest(string Url);
 
 /// <param name="HasUnsavedChanges">Some edit in the UI is not saved.</param>
 public sealed record UnsavedChangesReport(bool HasUnsavedChanges);

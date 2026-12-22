@@ -233,6 +233,42 @@ describe('HistoryView', () => {
     ).toContain("Merge branch 'topic'");
   });
 
+  it('opens the commit and its issue references on GitHub', async () => {
+    const opened: string[] = [];
+    mockApi(
+      handlers({
+        [`GET /api/repos/${repoId}/github`]: () =>
+          json({
+            repository: {
+              remote: 'origin',
+              owner: 'example-org',
+              name: 'app',
+              url: 'https://github.com/example-org/app',
+            },
+          }),
+        [`GET /api/repos/${repoId}/commit/${id(2)}`]: () =>
+          json({ ...detail(2), message: 'Commit 2\n\nFixes #42.\n' }),
+        'POST /api/app/open-web-page': async (request) => {
+          opened.push(((await request.json()) as { url: string }).url);
+          return new Response(null, { status: 204 });
+        },
+      }),
+    );
+    renderHistory();
+
+    fireEvent.click(await screen.findByRole('option', { name: /Commit 2/ }));
+    const detailPane = await screen.findByRole('region', { name: 'Commit detail' });
+    fireEvent.click(await within(detailPane).findByRole('button', { name: 'Open on GitHub' }));
+    fireEvent.click(within(detailPane).getByRole('button', { name: '#42' }));
+
+    await waitFor(() => {
+      expect(opened).toEqual([
+        `https://github.com/example-org/app/commit/${id(2)}`,
+        'https://github.com/example-org/app/issues/42',
+      ]);
+    });
+  });
+
   it('moves the selection with the keyboard', async () => {
     mockApi(handlers());
     renderHistory(`?commit=${id(3)}`);

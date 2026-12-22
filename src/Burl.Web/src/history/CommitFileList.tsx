@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useGitHub } from '../github/useGitHub';
 import type { CommitFileChange } from '../api/history';
 import { useItemActions } from '../app/useItemActions';
 import { usePreferences } from '../app/usePreferences';
@@ -22,12 +23,15 @@ export function CommitFileList({
   files,
   openedPath,
   onOpenFile,
+  webCommit,
 }: {
   repoId: string;
   label: string;
   id: string;
   parent: string | null;
   files: readonly CommitFileChange[];
+  /** The commit whose files open on GitHub from the context menu; none for a stash, which is not pushed. */
+  webCommit?: string;
   /** The file whose diff is shown, if any. */
   openedPath: string | null;
   onOpenFile: (path: string) => void;
@@ -38,6 +42,7 @@ export function CommitFileList({
   const [pickedFile, setPickedFile] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ item: ChangeItem; x: number; y: number } | null>(null);
   const itemActions = useItemActions(repoId);
+  const gitHub = useGitHub(repoId);
   const selectedFile = openedPath === null ? pickedFile : `commit:${openedPath}`;
   const list = useMemo(() => commitFiles(id, parent, files), [id, parent, files]);
   // The pane header names the files, so the list leaves out its group row.
@@ -52,6 +57,7 @@ export function CommitFileList({
       {itemActions.failure !== null && (
         <DismissibleError error={itemActions.failure} onDismiss={itemActions.dismiss} />
       )}
+      {gitHub.failure !== null && <DismissibleError error={gitHub.failure} onDismiss={gitHub.dismiss} />}
       <ChangeList
         label={label}
         rows={rows}
@@ -87,7 +93,12 @@ export function CommitFileList({
           x={menu.x}
           y={menu.y}
           label={menu.item.path}
-          actions={itemActions.pathActions(menu.item.path, menu.item.isDirectory)}
+          actions={[
+            ...itemActions.pathActions(menu.item.path, menu.item.isDirectory),
+            ...(webCommit === undefined || menu.item.isDirectory || menu.item.type === 'Deleted'
+              ? []
+              : gitHub.fileActions(webCommit, menu.item.path)),
+          ]}
           onClose={() => {
             setMenu(null);
           }}

@@ -6,6 +6,7 @@ using Burl.Host.Features.App;
 using Burl.Host.Features.AppState;
 using Burl.Host.Features.Editor;
 using Burl.Host.Features.Events;
+using Burl.Host.Features.GitHub;
 using Burl.Host.Features.Remotes;
 using Burl.Host.Features.Repositories;
 using Burl.Host.Features.Settings;
@@ -64,6 +65,7 @@ internal static partial class BurlApplication
         builder.Services.AddSingleton<IProcessStarter, ProcessStarter>();
         builder.Services.AddSingleton<ExternalEditor>();
         builder.Services.AddSingleton<FolderOpener>();
+        builder.Services.AddSingleton<WebPageOpener>();
 
         builder.Services.AddGit();
         builder.Services.AddProblemDetails();
@@ -161,6 +163,7 @@ internal static partial class BurlApplication
         app.MapFavouriteEndpoints();
         app.MapBranchEndpoints();
         app.MapCompareEndpoints();
+        app.MapGitHubEndpoints();
         app.MapOpenApi();
         if (app.Environment.IsDevelopment())
         {

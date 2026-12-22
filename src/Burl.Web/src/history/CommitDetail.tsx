@@ -1,4 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
+import { DismissibleError } from '../ui/DismissibleError';
+import { CommitMessageText } from '../github/CommitMessageText';
+import { useGitHub } from '../github/useGitHub';
 import { fetchCommit, type CommitDetail as Detail } from '../api/history';
 import { queryKeys } from '../api/queryKeys';
 import { LayoutToggle } from '../changes/LayoutToggle';
@@ -86,6 +89,7 @@ export function CommitDetail({
   /** Shows the diff of a file (Enter, the "show diff" shortcut or a double click). */
   onOpenFile: (path: string) => void;
 }) {
+  const gitHub = useGitHub(repoId);
   const commit = useQuery({
     queryKey: queryKeys.commit(repoId, commitId),
     queryFn: () => fetchCommit(repoId, commitId),
@@ -107,7 +111,23 @@ export function CommitDetail({
   return (
     <section aria-label="Commit detail" className="flex min-h-0 flex-1 flex-col">
       <div className="max-h-[55%] shrink-0 overflow-y-auto border-b border-border bg-panel p-pad">
-        <h2 className="font-semibold break-words">{subject}</h2>
+        <div className="flex items-start gap-2">
+          <h2 className="flex-1 font-semibold break-words">
+            <CommitMessageText text={subject} onOpenIssue={gitHub.openIssue} />
+          </h2>
+          {gitHub.openCommit !== null && (
+            <button
+              type="button"
+              className="shrink-0 rounded-ui border border-border px-2 text-small hover:bg-hover"
+              onClick={() => {
+                gitHub.openCommit?.(detail.id);
+              }}
+            >
+              Open on GitHub
+            </button>
+          )}
+        </div>
+        {gitHub.failure !== null && <DismissibleError error={gitHub.failure} onDismiss={gitHub.dismiss} />}
         {labels.length > 0 && (
           <div className="mt-1 flex flex-wrap gap-1">
             {labels.map((label) => (
@@ -115,7 +135,11 @@ export function CommitDetail({
             ))}
           </div>
         )}
-        {body !== '' && <p className="mt-2 font-mono text-small break-words whitespace-pre-wrap">{body}</p>}
+        {body !== '' && (
+          <p className="mt-2 font-mono text-small break-words whitespace-pre-wrap">
+            <CommitMessageText text={body} onOpenIssue={gitHub.openIssue} />
+          </p>
+        )}
         <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-small">
           <Person label="Author" identity={detail.author} />
           {!sameIdentity(detail.author, detail.committer) && (
@@ -153,6 +177,7 @@ export function CommitDetail({
           id={commitId}
           parent={detail.parents[0] ?? null}
           files={detail.files}
+          webCommit={detail.id}
           openedPath={openedPath}
           onOpenFile={onOpenFile}
         />
