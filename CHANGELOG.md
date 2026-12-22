@@ -2,6 +2,12 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [1.4.0] - 2026-12-22
+
+### Features
+
+- **theme:** Add the slate dark theme
+
 ## [1.3.0] - 2026-12-22
 
 ### Features
