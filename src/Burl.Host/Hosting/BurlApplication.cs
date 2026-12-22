@@ -12,6 +12,7 @@ using Burl.Host.Features.Repositories;
 using Burl.Host.Features.Settings;
 using Burl.Host.Features.Updates;
 using Burl.Host.Frontend;
+using Burl.Host.GitHub;
 using Burl.Host.Instance;
 using Burl.Host.Security;
 using Burl.Host.Shell;
@@ -68,6 +69,7 @@ internal static partial class BurlApplication
         builder.Services.AddSingleton<WebPageOpener>();
 
         builder.Services.AddGit();
+        builder.Services.AddGitHub();
         builder.Services.AddProblemDetails();
         builder.Services.AddValidation();
         builder.Services.AddExceptionHandler<GitExceptionHandler>();

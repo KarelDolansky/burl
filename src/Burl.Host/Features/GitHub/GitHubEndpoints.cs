@@ -13,7 +13,7 @@ internal static class GitHubEndpoints
             .WithName("GetGitHubRepository")
             .WithDescription("The repository on github.com that origin, or else the first remote on github.com, points to; null when no remote does.");
 
-        return app;
+        return app.MapGitHubAccountEndpoints();
     }
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>

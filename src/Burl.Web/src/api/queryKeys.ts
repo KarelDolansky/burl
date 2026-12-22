@@ -8,6 +8,8 @@ export const queryKeys = {
   editor: ['editor'] as const,
   previousTabs: ['previous-tabs'] as const,
   update: ['update'] as const,
+  gitHubAccount: ['github-account'] as const,
+  gitHubSignIn: ['github-sign-in'] as const,
   repositories: ['repos'] as const,
   repository: (repoId: string) => ['repo', repoId] as const,
   summary: (repoId: string) => ['repo', repoId, 'summary'] as const,

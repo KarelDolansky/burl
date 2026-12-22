@@ -24,12 +24,16 @@ function makeFixtureRepository(directory: string): string {
   return repository;
 }
 
-/** The environment that gives every Burl process of a test the same config and state directories. */
+/**
+ * The environment that gives every Burl process of a test the same config and state directories, with GitHub access
+ * off so a test never reads the GitHub CLI's or the system keyring's sign-in.
+ */
 function burlEnvironment(directory: string): NodeJS.ProcessEnv {
   return {
     ...process.env,
     Burl__Paths__ConfigDirectory: join(directory, 'config'),
     Burl__Paths__StateDirectory: join(directory, 'state'),
+    Burl__GitHub__Enabled: 'false',
   };
 }
 

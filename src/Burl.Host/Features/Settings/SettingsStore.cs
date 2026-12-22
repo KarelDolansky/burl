@@ -32,6 +32,9 @@ internal sealed class SettingsStore(AppPaths paths) : IDisposable
     public Task<UserSettings> SetKeyboardShortcutsAsync(KeyboardShortcuts shortcuts, CancellationToken cancellationToken) =>
         UpdateAsync(settings => settings with { KeyboardShortcuts = shortcuts }, save: true, cancellationToken);
 
+    public Task<UserSettings> SetGitHubAsync(GitHubSettings gitHub, CancellationToken cancellationToken) =>
+        UpdateAsync(settings => settings with { GitHub = gitHub }, save: true, cancellationToken);
+
     /// <summary>Moves the repository to the top of the recent list.</summary>
     public Task<UserSettings> AddRecentAsync(string repositoryPath, CancellationToken cancellationToken)
     {
