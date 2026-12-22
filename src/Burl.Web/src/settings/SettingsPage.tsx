@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router';
 import { CloseIcon } from '../ui/icons';
 import { EditorSettingsForm } from './EditorSettingsForm';
+import { GitHubSettings } from './GitHubSettings';
 import { PreferenceSettings } from './PreferenceSettings';
 import { RecentSettings } from './RecentSettings';
 import { ShortcutSettings } from './ShortcutSettings';
@@ -31,6 +32,7 @@ export function SettingsPage() {
         <PreferenceSettings />
         <EditorSettingsForm />
         <RecentSettings />
+        <GitHubSettings />
         <ShortcutSettings />
       </div>
     </main>

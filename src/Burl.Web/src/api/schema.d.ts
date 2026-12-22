@@ -1408,6 +1408,60 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/github/account': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description The github.com account Burl reads with: its own sign-in, else the GitHub CLI's. 502 github-unreachable when the token cannot be checked. */
+    get: operations['GetGitHubAccount'];
+    put?: never;
+    post?: never;
+    /** @description Forgets Burl's sign-in and stops using the GitHub CLI's. 503 credential-store-unavailable when the stored token could not be deleted. */
+    delete: operations['SignOutOfGitHub'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/github/account/cli-sign-in': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** @description Uses the GitHub CLI's sign-in again whenever Burl has none of its own. */
+    put: operations['UseGitHubCliSignIn'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/github/sign-in': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description How far the last device-flow sign-in got. 404 no-github-sign-in when none was started. */
+    get: operations['GetGitHubSignIn'];
+    put?: never;
+    /** @description Starts a device-flow sign-in: the user enters the returned code on the returned page. 409 github-sign-in-unavailable without a configured GitHub App; 502 github-unreachable. */
+    post: operations['StartGitHubSignIn'];
+    /** @description Stops waiting for the device-flow sign-in. */
+    delete: operations['CancelGitHubSignIn'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1906,6 +1960,23 @@ export interface components {
        */
       endLine: null | number;
     };
+    GitHubAccountStatus: {
+      /** @description GitHub access is on in the configuration; when off, nothing else is checked. */
+      enabled: boolean;
+      /** @description The signed-in user; null when Burl has no usable token. */
+      login: null | string;
+      source: null | components['schemas']['GitHubTokenSource'];
+      /** @description A GitHub App is configured, so Burl can sign in on its own. */
+      canSignIn: boolean;
+      /** @description Burl's own sign-in survives a restart. */
+      remembersSignIn: boolean;
+      /** @description The GitHub CLI is on PATH. */
+      cliInstalled: boolean;
+      /** @description Without its own sign-in Burl uses the GitHub CLI's. */
+      usesCliSignIn: boolean;
+      /** @description Why the credential store of the operating system could not be used. */
+      storeProblem: null | string;
+    };
     /** @description A repository on github.com. */
     GitHubRepositoryInfo: {
       /** @description The remote that points to it. */
@@ -1924,6 +1995,29 @@ export interface components {
     GitHubResponse: {
       repository: null | components['schemas']['GitHubRepositoryInfo'];
     };
+    /** @description A device-flow sign-in: the code the user enters on github.com and how far it got. */
+    GitHubSignInProgress: {
+      /** @description Where the sign-in is. */
+      state: components['schemas']['GitHubSignInState'];
+      /** @description The code to enter. */
+      userCode: string;
+      /**
+       * Format: uri
+       * @description The page to enter it on.
+       */
+      verificationUri: string;
+      /**
+       * Format: date-time
+       * @description When the code stops working.
+       */
+      expiresAt: string;
+      /** @description Why the sign-in did not succeed. */
+      problem: null | string;
+    };
+    /** @enum {unknown} */
+    GitHubSignInState: 'Waiting' | 'SignedIn' | 'Expired' | 'Denied' | 'Failed' | 'Cancelled';
+    /** @enum {unknown} */
+    GitHubTokenSource: 'Burl' | 'Cli' | null;
     /** @description A branch, remote-tracking branch or tag that points at a commit. */
     GitRef: {
       /** @description Namespace of the ref. */
@@ -4805,6 +4899,120 @@ export interface operations {
         content: {
           'application/json': components['schemas']['GitHubResponse'];
         };
+      };
+    };
+  };
+  GetGitHubAccount: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['GitHubAccountStatus'];
+        };
+      };
+    };
+  };
+  SignOutOfGitHub: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  UseGitHubCliSignIn: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  GetGitHubSignIn: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['GitHubSignInProgress'];
+        };
+      };
+    };
+  };
+  StartGitHubSignIn: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['GitHubSignInProgress'];
+        };
+      };
+    };
+  };
+  CancelGitHubSignIn: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };

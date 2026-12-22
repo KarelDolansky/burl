@@ -119,6 +119,15 @@ internal sealed record UserSettings
 
     /// <summary>Favourite branches of each repository.</summary>
     public IReadOnlyList<RepositoryFavourites> Favourites { get; init; } = [];
+
+    public GitHubSettings GitHub { get; init; } = GitHubSettings.Default;
+}
+
+/// <summary>How Burl signs in to github.com.</summary>
+/// <param name="UseCliSignIn">Without a sign-in of its own, Burl uses the token of the GitHub CLI; off after the user signed out.</param>
+internal sealed record GitHubSettings(bool UseCliSignIn)
+{
+    public static readonly GitHubSettings Default = new(UseCliSignIn: true);
 }
 
 /// <summary>Refs the user marked as favourite in one repository.</summary>

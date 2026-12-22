@@ -3127,6 +3127,105 @@
           }
         }
       }
+    },
+    "/api/github/account": {
+      "get": {
+        "tags": [
+          "GitHub"
+        ],
+        "description": "The github.com account Burl reads with: its own sign-in, else the GitHub CLI's. 502 github-unreachable when the token cannot be checked.",
+        "operationId": "GetGitHubAccount",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubAccountStatus"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "GitHub"
+        ],
+        "description": "Forgets Burl's sign-in and stops using the GitHub CLI's. 503 credential-store-unavailable when the stored token could not be deleted.",
+        "operationId": "SignOutOfGitHub",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/github/account/cli-sign-in": {
+      "put": {
+        "tags": [
+          "GitHub"
+        ],
+        "description": "Uses the GitHub CLI's sign-in again whenever Burl has none of its own.",
+        "operationId": "UseGitHubCliSignIn",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/github/sign-in": {
+      "post": {
+        "tags": [
+          "GitHub"
+        ],
+        "description": "Starts a device-flow sign-in: the user enters the returned code on the returned page. 409 github-sign-in-unavailable without a configured GitHub App; 502 github-unreachable.",
+        "operationId": "StartGitHubSignIn",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubSignInProgress"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "GitHub"
+        ],
+        "description": "How far the last device-flow sign-in got. 404 no-github-sign-in when none was started.",
+        "operationId": "GetGitHubSignIn",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubSignInProgress"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "GitHub"
+        ],
+        "description": "Stops waiting for the device-flow sign-in.",
+        "operationId": "CancelGitHubSignIn",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4419,6 +4518,66 @@
         },
         "description": "Where `burl blame` or `burl log -L` points the Files view; validated by git in the launching process."
       },
+      "GitHubAccountStatus": {
+        "required": [
+          "enabled",
+          "login",
+          "source",
+          "canSignIn",
+          "remembersSignIn",
+          "cliInstalled",
+          "usesCliSignIn",
+          "storeProblem"
+        ],
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "GitHub access is on in the configuration; when off, nothing else is checked."
+          },
+          "login": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The signed-in user; null when Burl has no usable token."
+          },
+          "source": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "Where the token comes from.",
+                "$ref": "#/components/schemas/GitHubTokenSource"
+              }
+            ]
+          },
+          "canSignIn": {
+            "type": "boolean",
+            "description": "A GitHub App is configured, so Burl can sign in on its own."
+          },
+          "remembersSignIn": {
+            "type": "boolean",
+            "description": "Burl's own sign-in survives a restart."
+          },
+          "cliInstalled": {
+            "type": "boolean",
+            "description": "The GitHub CLI is on PATH."
+          },
+          "usesCliSignIn": {
+            "type": "boolean",
+            "description": "Without its own sign-in Burl uses the GitHub CLI's."
+          },
+          "storeProblem": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Why the credential store of the operating system could not be used."
+          }
+        }
+      },
       "GitHubRepositoryInfo": {
         "required": [
           "remote",
@@ -4467,6 +4626,61 @@
           }
         },
         "description": "The GitHub side of a repository."
+      },
+      "GitHubSignInProgress": {
+        "required": [
+          "state",
+          "userCode",
+          "verificationUri",
+          "expiresAt",
+          "problem"
+        ],
+        "type": "object",
+        "properties": {
+          "state": {
+            "description": "Where the sign-in is.",
+            "$ref": "#/components/schemas/GitHubSignInState"
+          },
+          "userCode": {
+            "type": "string",
+            "description": "The code to enter."
+          },
+          "verificationUri": {
+            "type": "string",
+            "description": "The page to enter it on.",
+            "format": "uri"
+          },
+          "expiresAt": {
+            "type": "string",
+            "description": "When the code stops working.",
+            "format": "date-time"
+          },
+          "problem": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Why the sign-in did not succeed."
+          }
+        },
+        "description": "A device-flow sign-in: the code the user enters on github.com and how far it got."
+      },
+      "GitHubSignInState": {
+        "enum": [
+          "Waiting",
+          "SignedIn",
+          "Expired",
+          "Denied",
+          "Failed",
+          "Cancelled"
+        ]
+      },
+      "GitHubTokenSource": {
+        "enum": [
+          "Burl",
+          "Cli",
+          null
+        ]
       },
       "GitRef": {
         "required": [

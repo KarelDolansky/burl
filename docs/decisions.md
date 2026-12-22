@@ -734,12 +734,30 @@ for them (`SchemaReferenceIds`).
   with the Linux packages and published once the Windows packages are added, so it never appears half-uploaded. Its
   notes are the version's git-cliff section.
 
+## GitHub
+
+- **Links:** the repository on github.com is taken from `origin`, else the first remote whose URL points to
+  github.com (https, ssh, `git@github.com:` and `ssh.github.com` forms). Commit, file and issue pages open through
+  `POST /api/app/open-web-page`, which accepts only https URLs on github.com at the default port without user info.
+- **Sign-in:** Burl's own sign-in uses the OAuth device flow of a GitHub App (`Burl:GitHub:ClientId`; without it the
+  sign-in of the GitHub CLI is the only one). The user enters a code on github.com while the backend polls at the
+  interval GitHub sets (`slow_down` adds five seconds). The device flow needs no client secret, and neither does
+  renewing its expiring user tokens with the refresh token, so nothing secret ships with Burl.
+- **Token order:** Burl's own sign-in, else `gh auth token --hostname github.com` unless the user signed out. A token
+  GitHub refuses is forgotten. Tokens stay in the backend; the UI sees only the login and where the token comes from.
+- **Credential store:** the Windows Credential Manager (a generic credential of the user), the freedesktop Secret
+  Service through `secret-tool` on Linux with the secret on standard input, else memory for the run, which the
+  settings say. Helper programs are found by absolute `PATH` entries only and run without a shell.
+- **Requests** carry the User-Agent `Burl` and nothing about the user or the machine. `Burl:GitHub:Enabled=false`
+  turns every GitHub request, the GitHub CLI and the credential store off.
+
 ## End-to-end tests
 
 Playwright drives the release build in browser mode. The hidden `--print-start-url` option serves without opening
 a browser and prints the start URL with the session token, which the test opens. Each test builds the fixture
 repository (`scripts/make-fixture-repo.sh`) and points `Burl__Paths__ConfigDirectory` and
-`Burl__Paths__StateDirectory` at a temp directory, so it never touches the user's settings. After a test the
+`Burl__Paths__StateDirectory` at a temp directory, so it never touches the user's settings, and sets
+`Burl__GitHub__Enabled=false`, so it never reads the GitHub CLI's or the keyring's sign-in. After a test the
 fixture closes the open repositories through the API (ending their git processes), terminates Burl and waits for
 its exit before deleting the temp directory: Windows keeps a directory in use while any process holds a handle in it.
 Tests that open files externally configure a stand-in editor (Node with a script that records its arguments) and

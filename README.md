@@ -40,6 +40,9 @@ working changes, diffs, history with a graph, branches, blame and file history.
   and browse it read-only through the system `ssh`, with your keys, agent and config; Burl never asks for a
   password. Changes, history, branches, files and annotate work as for a local repository and refresh every few
   seconds. Save repositories on the start page; their servers are offered for the next location.
+- **GitHub:** open a commit, a file at a line or an issue reference (`#123`) on github.com when a remote points
+  there. Sign in under Settings with a code entered on github.com, or let Burl use the sign-in of the GitHub CLI
+  (`gh`); the token stays in the Windows Credential Manager or the system keyring.
 - **External editor:** open the file at the change (`F4`); file context menus also copy the path and open the
   containing folder.
 - **Lists:** move with the arrows or J/K, copy a commit id, branch name or path with `Ctrl+C`.
@@ -121,7 +124,9 @@ check off with `"CheckForUpdates": false` under `"Preferences"` in the settings 
 
 ## No telemetry
 
-Burl collects nothing. The only network requests are update checks against this repository's GitHub Releases.
+Burl collects nothing. It sends network requests only to check for updates against this repository's GitHub Releases
+and, when you are signed in to GitHub, to read github.com for your repositories there. Setting `Burl__GitHub__Enabled`
+to `false` turns all GitHub access off.
 
 ## Requirements
 
