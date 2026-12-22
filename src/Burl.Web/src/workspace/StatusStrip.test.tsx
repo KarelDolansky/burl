@@ -1,0 +1,111 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createMemoryRouter, RouterProvider, useLocation } from 'react-router';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { RepositorySummary } from '../api/repositories';
+import { json, mockApi } from '../test/mockApi';
+import { StatusStrip } from './StatusStrip';
+
+const repoId = '00000000000000aa';
+
+const summary: RepositorySummary = {
+  branch: {
+    commit: 'a'.repeat(40),
+    head: 'local-search',
+    upstream: 'origin/feature/search',
+    ahead: 0,
+    behind: 0,
+    isDetached: false,
+    isUnborn: false,
+    isUpstreamGone: false,
+  },
+  operation: null,
+  changes: { staged: 0, unstaged: 0, untracked: 0, conflicted: 0 },
+};
+
+function LocationProbe() {
+  const current = useLocation();
+  return <span data-testid="location">{`${current.pathname}${current.search}`}</span>;
+}
+
+function renderStrip() {
+  const router = createMemoryRouter(
+    [
+      { path: '/repo/:repoId/changes', element: <StatusStrip repoId={repoId} /> },
+      { path: '/repo/:repoId/pull-requests', element: <LocationProbe /> },
+    ],
+    { initialEntries: [`/repo/${repoId}/changes`] },
+  );
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+}
+
+describe('StatusStrip', () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('shows the pull request of the branch on GitHub and opens it', async () => {
+    const calls = mockApi({
+      [`GET /api/repos/${repoId}/summary`]: () => json(summary),
+      [`GET /api/repos/${repoId}/github`]: () =>
+        json({
+          repository: {
+            remote: 'origin',
+            owner: 'example-org',
+            name: 'app',
+            url: 'https://github.com/example-org/app',
+          },
+        }),
+      [`GET /api/repos/${repoId}/github/branch-pull-request`]: () =>
+        json({
+          pullRequest: {
+            number: 7,
+            title: 'Add search',
+            state: 'Open',
+            isDraft: false,
+            author: 'bob-example',
+            headBranch: 'feature/search',
+            headCommit: 'a'.repeat(40),
+            baseBranch: 'main',
+            baseCommit: 'b'.repeat(40),
+            fromFork: false,
+            updatedAt: '2026-03-01T12:00:00Z',
+            reviewDecision: null,
+            checks: 'Success',
+            url: 'https://github.com/example-org/app/pull/7',
+            comparable: true,
+          },
+        }),
+    });
+    renderStrip();
+
+    const chip = await screen.findByRole('button', { name: /#7 open/ });
+    expect(chip.title).toBe('Pull request #7: Add search (open)');
+    expect(calls).toContain(`GET /api/repos/${repoId}/github/branch-pull-request?branch=feature%2Fsearch`);
+    fireEvent.click(chip);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('location').textContent).toBe(`/repo/${repoId}/pull-requests?number=7`);
+    });
+  });
+
+  it('asks nothing of GitHub for a repository that is not there', async () => {
+    const calls = mockApi({
+      [`GET /api/repos/${repoId}/summary`]: () => json(summary),
+      [`GET /api/repos/${repoId}/github`]: () => json({ repository: null }),
+    });
+    renderStrip();
+
+    expect(await screen.findByText('local-search')).toBeTruthy();
+    await waitFor(() => {
+      expect(calls).toContain(`GET /api/repos/${repoId}/github`);
+    });
+    expect(calls.some((call) => call.includes('branch-pull-request'))).toBe(false);
+    expect(screen.queryByRole('button', { name: /#\d+/ })).toBeNull();
+  });
+});

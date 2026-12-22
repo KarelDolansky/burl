@@ -14,6 +14,10 @@ export const queryKeys = {
   gitHubChecks: (repoId: string, commits: readonly string[]) =>
     ['github', repoId, 'checks', ...commits] as const,
   gitHubIssue: (repoId: string, issue: number) => ['github', repoId, 'issue', issue] as const,
+  gitHubPullRequests: (repoId: string) => ['github', repoId, 'pull-requests'] as const,
+  gitHubPullRequest: (repoId: string, number: number) => ['github', repoId, 'pull-request', number] as const,
+  gitHubBranchPullRequest: (repoId: string, branch: string) =>
+    ['github', repoId, 'branch-pull-request', branch] as const,
   repositories: ['repos'] as const,
   repository: (repoId: string) => ['repo', repoId] as const,
   summary: (repoId: string) => ['repo', repoId, 'summary'] as const,

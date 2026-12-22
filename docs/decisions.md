@@ -757,6 +757,12 @@ for them (`SchemaReferenceIds`).
   request per chunk, and cached by TanStack Query outside the repository's keys so repository changes do not refetch
   them. Issue details load when the pointer reaches the reference. A check run links to its workflow run, else its
   details page, on github.com only; otherwise to the commit's checks page.
+- **Pull requests:** the Pull requests view (`Ctrl+7`, on the rail only for a repository on GitHub) lists the open
+  pull requests, 50 most recently updated, and the selected one's reviews (latest opinionated review per reviewer)
+  and the checks of its last commit. The current branch's pull request is found by the upstream's branch name when
+  the upstream is on the GitHub remote, else the local name, among pull requests from this repository (not forks):
+  the open one, else the one updated last. Compare shows `base...head` by commit id when both commits are in the local
+  repository (checked through the repository's `cat-file --batch-check`); Burl never fetches for it.
 - **Rate limits:** once GitHub reports the limit used up (`x-ratelimit-remaining: 0`, a `RATE_LIMITED` error, or
   `Retry-After`), every query fails at once with 429 `github-rate-limited` and the reset time until then, without
   being sent. The UI shows no checks meanwhile.

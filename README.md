@@ -41,8 +41,9 @@ working changes, diffs, history with a graph, branches, blame and file history.
   password. Changes, history, branches, files and annotate work as for a local repository and refresh every few
   seconds. Save repositories on the start page; their servers are offered for the next location.
 - **GitHub:** open a commit, a file at a line or an issue reference (`#123`) on github.com when a remote points
-  there. Signed in, History shows the checks of each commit (✓ ✗ ●, opening the run) and an issue reference shows the
-  issue's title and state. Sign in under Settings with a code entered on github.com, or let Burl use the sign-in of
+  there. Signed in, History shows the checks of each commit (✓ ✗ ●, opening the run), an issue reference shows the
+  issue's title and state, the status strip shows the current branch's pull request, and the Pull requests view lists
+  the open ones with their reviews and checks and shows their changes in the Compare view. Sign in under Settings with a code entered on github.com, or let Burl use the sign-in of
   the GitHub CLI (`gh`); the token stays in the Windows Credential Manager or the system keyring.
 - **External editor:** open the file at the change (`F4`); file context menus also copy the path and open the
   containing folder.
@@ -195,27 +196,27 @@ The window talks to a local server that listens only on `127.0.0.1` and requires
 
 ## Keyboard shortcuts
 
-| Keys                         | Command                                                     |
-| ---------------------------- | ----------------------------------------------------------- |
-| `Ctrl+K`, `Ctrl+Shift+P`     | Command palette: every command with its shortcut            |
-| `Ctrl+P`                     | Go to file                                                  |
-| `Ctrl+1` … `Ctrl+6`          | Changes, History, Files, Branches, Stashes, Compare         |
-| `F7`, `Shift+F7`             | Next and previous change, continuing in the next file       |
-| `F4`                         | Open the file at the change in the external editor          |
-| `Ctrl+S`                     | Save the edited file                                        |
-| `Ctrl+D`                     | Show the diff of the selected file                          |
-| `Space`, `Delete`            | Stage or unstage, discard the changes of the selected file  |
-| `Ctrl+Enter`                 | Commit (in the commit message box)                          |
-| `Alt+S`                      | Stage or unstage the selected lines or the current change   |
-| `Ctrl+C`                     | Copy the commit id, name or path of the selected item       |
-| `Alt+H`                      | History of the selected lines                               |
-| `Alt+Left`, `Alt+Right`      | Back and forward                                            |
-| `F5`                         | Refresh                                                     |
-| `Ctrl+O`                     | Open a repository                                           |
-| `Ctrl+Tab`, `Ctrl+Shift+Tab` | Next and previous tab (also `Ctrl+PageDown`, `Ctrl+PageUp`) |
-| `Alt+1` … `Alt+8`, `Alt+9`   | Go to a tab, go to the last tab                             |
-| `Ctrl+W`, `Ctrl+Shift+T`     | Close a tab, reopen a closed tab                            |
-| `Ctrl+,`                     | Settings                                                    |
+| Keys                         | Command                                                            |
+| ---------------------------- | ------------------------------------------------------------------ |
+| `Ctrl+K`, `Ctrl+Shift+P`     | Command palette: every command with its shortcut                   |
+| `Ctrl+P`                     | Go to file                                                         |
+| `Ctrl+1` … `Ctrl+7`          | Changes, History, Files, Branches, Stashes, Compare, Pull requests |
+| `F7`, `Shift+F7`             | Next and previous change, continuing in the next file              |
+| `F4`                         | Open the file at the change in the external editor                 |
+| `Ctrl+S`                     | Save the edited file                                               |
+| `Ctrl+D`                     | Show the diff of the selected file                                 |
+| `Space`, `Delete`            | Stage or unstage, discard the changes of the selected file         |
+| `Ctrl+Enter`                 | Commit (in the commit message box)                                 |
+| `Alt+S`                      | Stage or unstage the selected lines or the current change          |
+| `Ctrl+C`                     | Copy the commit id, name or path of the selected item              |
+| `Alt+H`                      | History of the selected lines                                      |
+| `Alt+Left`, `Alt+Right`      | Back and forward                                                   |
+| `F5`                         | Refresh                                                            |
+| `Ctrl+O`                     | Open a repository                                                  |
+| `Ctrl+Tab`, `Ctrl+Shift+Tab` | Next and previous tab (also `Ctrl+PageDown`, `Ctrl+PageUp`)        |
+| `Alt+1` … `Alt+8`, `Alt+9`   | Go to a tab, go to the last tab                                    |
+| `Ctrl+W`, `Ctrl+Shift+T`     | Close a tab, reopen a closed tab                                   |
+| `Ctrl+,`                     | Settings                                                           |
 
 Lists move with the arrows, `J`/`K`, `PageUp`/`PageDown`, `Home` and `End`; the context menu key or `Shift+F10`
 opens an item's menu. Every shortcut can be changed in Settings.

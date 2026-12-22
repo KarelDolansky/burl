@@ -44,6 +44,7 @@ export const commands: readonly CommandDefinition[] = [
   global('view.branches', 'Views', 'Branches', ['Ctrl+4']),
   global('view.stashes', 'Views', 'Stashes', ['Ctrl+5']),
   global('view.compare', 'Views', 'Compare', ['Ctrl+6']),
+  global('view.pullRequests', 'Views', 'Pull requests', ['Ctrl+7']),
   global('view.refresh', 'Views', 'Refresh', ['F5']),
   global('remote.fetch', 'Remote', 'Fetch from all remotes', []),
   global('remote.pull', 'Remote', 'Pull into the current branch', []),
