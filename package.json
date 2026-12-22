@@ -17,7 +17,7 @@
     "test:e2e": "pnpm --filter @burl/web test:e2e",
     "screenshots": "pnpm --filter @burl/web screenshots",
     "build": "pnpm -r build",
-    "changelog": "git-cliff --output CHANGELOG.md --tag",
+    "changelog": "git-cliff --unreleased --prepend CHANGELOG.md --tag",
     "prepare": "lefthook install"
   },
   "devDependencies": {

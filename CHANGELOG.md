@@ -2,6 +2,21 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [1.2.0] - 2026-12-22
+
+### Features
+
+- Run git on servers through the system ssh
+- Open repositories on servers read-only over ssh
+- Open commits, files, lines and issues on github
+- **github:** Sign in with the device flow or the github cli
+- **github:** Show the checks of commits and the titles of issues
+- **github:** Show pull requests and the pull request of the current branch
+
+### Bug fixes
+
+- **files:** Read repository files without blocking git from deleting them
+
 ## [1.1.0] - 2026-12-22
 
 ### Features

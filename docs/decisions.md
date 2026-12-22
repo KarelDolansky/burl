@@ -733,7 +733,8 @@ for them (`SchemaReferenceIds`).
   (`scripts/appimage-smoke-test.sh`).
 - **Releases** (`release.yml`, on a `vX.Y.Z` tag): the full CI workflow runs first; the tag's commit must already
   list the version in `CHANGELOG.md` (`pnpm changelog vX.Y.Z`, merged before tagging, since `main` takes changes only
-  through pull requests). Each platform is published and packed on its own runner (`scripts/build.sh`,
+  through pull requests). The command prepends only the unreleased section, so earlier sections stay as they were
+  merged. Each platform is published and packed on its own runner (`scripts/build.sh`,
   `scripts/pack.sh`) against the previous release for delta packages; the GitHub release is then created as a draft
   with the Linux packages and published once the Windows packages are added, so it never appears half-uploaded. Its
   notes are the version's git-cliff section.
