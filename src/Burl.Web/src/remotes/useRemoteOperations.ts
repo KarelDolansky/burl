@@ -6,7 +6,6 @@ import {
   push,
   subscribeProgress,
   type PullMode,
-  type PullResponse,
   type RemoteProgress,
 } from '../api/remotes';
 import { useWriteRunner } from '../app/useWriteRunner';
@@ -33,14 +32,14 @@ function newOperationId(): string {
 /**
  * Fetch, pull and push of the current branch through {@link useWriteRunner}, with git's progress and cancellation.
  * Refusals that the user can resolve (diverged branches, no upstream, a rejected push) become a
- * {@link RemoteQuestion}; a pull that stopped with conflicts is kept as `stoppedIn`.
+ * {@link RemoteQuestion}. A pull that stops at conflicts leaves a merge or rebase in progress, shown by the operation
+ * banner.
  */
 export function useRemoteOperations(repoId: string) {
   const runner = useWriteRunner<'remote'>(repoId);
   const { perform } = runner;
   const [running, setRunning] = useState<RunningOperation | null>(null);
   const [question, setQuestion] = useState<RemoteQuestion | null>(null);
-  const [stoppedIn, setStoppedIn] = useState<PullResponse['stoppedIn']>(null);
   const abort = useRef<AbortController | null>(null);
   const workingTree = useWorkingTreeGuard(repoId);
   const { guard } = workingTree;
@@ -52,7 +51,6 @@ export function useRemoteOperations(repoId: string) {
         const controller = new AbortController();
         abort.current = controller;
         setQuestion(null);
-        setStoppedIn(null);
         setRunning({ operation, progress: null });
         const subscription = subscribeProgress(repoId, operationId, (progress) => {
           setRunning({ operation, progress });
@@ -113,7 +111,6 @@ export function useRemoteOperations(repoId: string) {
     failure: runner.failure?.error ?? null,
     trustRequest: runner.trustRequest,
     question,
-    stoppedIn,
     fetch: useCallback(() => {
       run('fetch', (operationId, signal) => fetchRemote(repoId, null, operationId, signal));
     }, [repoId, run]),
@@ -122,7 +119,7 @@ export function useRemoteOperations(repoId: string) {
       (mode: PullMode = 'Default') => {
         guard('Pull', () => {
           run('pull', async (operationId, signal) => {
-            setStoppedIn((await pull(repoId, mode, operationId, signal)).stoppedIn);
+            await pull(repoId, mode, operationId, signal);
           });
         });
       },
@@ -143,9 +140,6 @@ export function useRemoteOperations(repoId: string) {
     dismissTrustRequest: runner.dismissTrustRequest,
     dismissQuestion: useCallback(() => {
       setQuestion(null);
-    }, []),
-    dismissStoppedIn: useCallback(() => {
-      setStoppedIn(null);
     }, []),
   };
 }

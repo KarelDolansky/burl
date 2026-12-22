@@ -1151,6 +1151,142 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/{repoId}/operation': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description The merge or rebase in progress: the merged commit and prepared message, or the rebased branch, its target and the step. */
+    get: operations['GetOperation'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/merge': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Merges a commit into the current branch with git's message. stoppedIn is Merge when conflicts are left to resolve; 409 operation-in-progress. */
+    post: operations['Merge'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/rebase': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Rebases the current branch onto a commit. stoppedIn is Rebase when it stopped at a conflict. */
+    post: operations['Rebase'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/rebase/continue': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Continues the rebase with each commit's message. 409 conflicts-unresolved with the paths still conflicted. */
+    post: operations['ContinueRebase'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/rebase/skip': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Leaves out the commit the rebase stopped at and continues. */
+    post: operations['SkipRebaseCommit'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/operation/abort': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Aborts the merge or rebase in progress. 409 no-operation when there is none. */
+    post: operations['AbortOperation'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/conflicts/take': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Replaces conflicted files with HEAD's or the incoming version; they stay conflicted until staged. */
+    post: operations['TakeConflictSide'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/conflicts/markers': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Which of the given conflicted paths still contain conflict markers, to ask before marking them as resolved. */
+    get: operations['GetConflictMarkers'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos/{repoId}/favourites': {
     parameters: {
       query?: never;
@@ -1501,6 +1637,15 @@ export interface components {
       | 'BothAdded'
       | 'BothModified'
       | null;
+    ConflictMarkersResponse: {
+      /** @description The given conflicted paths whose file still has conflict markers. */
+      paths: string[];
+    };
+    /**
+     * @description Which version of a conflicted file to keep.
+     * @enum {unknown}
+     */
+    ConflictSide: 'Head' | 'Incoming';
     /** @enum {unknown} */
     ContentKind: 'Text' | 'Binary' | 'Image' | 'TooLarge' | 'LfsObjectMissing' | 'Missing' | 'NotDownloaded';
     CreateBranchRequest: {
@@ -1913,8 +2058,36 @@ export interface components {
       /** @description A directory or file inside the repository. */
       path: string;
     };
+    /** @description What the merge or rebase in progress is doing, from the state files git keeps in the git directory. */
+    OperationDetails: {
+      operation: null | components['schemas']['OperationInProgress'];
+      /** @description Merge: the commit being merged. */
+      mergeHead: null | string;
+      /** @description Merge: the message git prepared for the merge commit, without comment lines. */
+      message: null | string;
+      /** @description Rebase: the branch being rebased (without `refs/heads/`), null for a detached HEAD. */
+      branch: null | string;
+      /** @description Rebase: the commit the branch is rebased onto. */
+      onto: null | string;
+      /**
+       * Format: int32
+       * @description Rebase: the number of the commit being applied, from 1.
+       */
+      step: null | number;
+      /**
+       * Format: int32
+       * @description Rebase: the number of commits to apply.
+       */
+      total: null | number;
+      /** @description Rebase: the commit the rebase stopped at, null when none. */
+      stoppedAt: null | string;
+    };
     /** @enum {unknown} */
     OperationInProgress: 'Merge' | 'Rebase' | 'ApplyMailbox' | 'CherryPick' | 'Revert' | 'Bisect' | null;
+    /** @description A merge, rebase, continue or skip that finished or stopped. */
+    OperationOutcome: {
+      stoppedIn: null | components['schemas']['OperationInProgress'];
+    };
     /** @description A hunk of a patch with its lines, in git's numbering. */
     PatchHunk: {
       /** Format: int32 */
@@ -2180,6 +2353,10 @@ export interface components {
       eventId?: null | string;
       reconnectionInterval?: null | string;
     };
+    StartOperationRequest: {
+      /** @description A commit id or a full ref name. */
+      revision: string;
+    };
     StashApplyRequest: {
       /** @description The stash's commit id from `GET /stashes`. */
       commit: string;
@@ -2323,6 +2500,12 @@ export interface components {
       activeRepoId: null | string;
       /** @description The tab groups; a tab naming no listed group is ungrouped. */
       groups: null | components['schemas']['TabGroupEntry'][];
+    };
+    TakeSideRequest: {
+      /** @description Conflicted paths, relative to the top level. */
+      paths: string[];
+      /** @description The version to keep. */
+      side: components['schemas']['ConflictSide'];
     };
     TerminalInfo: {
       /** @description Terminal name. */
@@ -4143,6 +4326,192 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  GetOperation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OperationDetails'];
+        };
+      };
+    };
+  };
+  Merge: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['StartOperationRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OperationOutcome'];
+        };
+      };
+    };
+  };
+  Rebase: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['StartOperationRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OperationOutcome'];
+        };
+      };
+    };
+  };
+  ContinueRebase: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OperationOutcome'];
+        };
+      };
+    };
+  };
+  SkipRebaseCommit: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OperationOutcome'];
+        };
+      };
+    };
+  };
+  AbortOperation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  TakeConflictSide: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TakeSideRequest'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  GetConflictMarkers: {
+    parameters: {
+      query: {
+        paths: string[];
+      };
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ConflictMarkersResponse'];
+        };
       };
     };
   };

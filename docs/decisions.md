@@ -113,7 +113,8 @@ for them (`SchemaReferenceIds`).
 - **Fetch** takes a configured remote name or all remotes and otherwise follows the user's config (refspecs,
   `fetch.prune`). **Pull** follows `pull.rebase`, `pull.ff` or `branch.<name>.rebase` when one is set; without them it
   only fast-forwards and a diverged branch is 409 `pull-not-fast-forward`, after which the user chooses `--no-rebase`
-  or `--rebase`. A merge or rebase that stops with conflicts returns `stoppedIn`.
+  or `--rebase`. A merge or rebase that stops with conflicts returns `stoppedIn` and is continued like one started
+  in Burl.
 - **Push** sends exactly one branch with an explicit refspec (`refs/heads/<b>:refs/heads/<b>`, `--porcelain` for
   the result): to its upstream when the upstream has the same name, otherwise only to a remote the user chooses,
   which becomes the upstream (`--set-upstream`), as git's `push.default=simple` would. A rejection is 409
@@ -127,8 +128,23 @@ for them (`SchemaReferenceIds`).
   chose otherwise after 409 `stash-index-conflict`; conflicts leave unmerged files and keep a popped stash
   (`conflicts: true`). `stash` runs without `--literal-pathspecs`: Burl passes it no paths, and it hands its own
   `:/` pathspec to the commands it runs, which literal pathspecs would turn into a file name.
+- **Merge and rebase** start from a branch, tag or commit as `merge --no-edit <rev>` (git's message, the user's
+  `merge.ff`) or `rebase <rev>`, after `rev-parse --verify`; another operation in progress is 409
+  `operation-in-progress`. Exit code 1 with unmerged files is a stop, not a failure: the result's `stoppedIn` names
+  the operation, and `GET …/operation` reads its state from git's own files (`MERGE_HEAD`, `MERGE_MSG` without
+  comment lines, `rebase-merge/` or `rebase-apply/` with the branch, onto, step and `REBASE_HEAD`). A merge ends with
+  a normal commit, which git makes a merge commit; the message box starts from `MERGE_MSG`. A rebase continues
+  (`rebase --continue`, refused with 409 `conflicts-unresolved` while `ls-files --unmerged` lists paths), skips the
+  stopped commit (`rebase --skip`) or aborts; a merge aborts with `merge --abort`. Continuing passes
+  `-c core.editor=true`, so each commit keeps its message and no editor starts, and the runner removes inherited
+  `GIT_EDITOR`/`GIT_SEQUENCE_EDITOR`, which would override it.
+- **Conflicts are resolved in the editor** of the Changes view (HEAD → working tree). Marking a file as resolved stages
+  it; files that still have lines starting with `<<<<<<< ` or `>>>>>>> ` are listed first and need a second
+  confirmation. `checkout --ours`/`--theirs -- <paths>` replaces a conflicted file with one side (in a rebase, HEAD is
+  the commit being built on and the incoming side the commit being applied); the file stays conflicted until it is
+  marked as resolved. Interactive rebase, cherry-pick and revert are not offered.
 - **Unsaved edits** are saved or dropped before any write that changes the working tree (switch, checkout, pull,
-  stash, apply, pop), with the same prompt as closing a tab.
+  stash, apply, pop, merge, rebase, continue, skip, abort), with the same prompt as closing a tab.
 - **`-c diff.autoRefreshIndex=false` is a global argument.** Porcelain `git diff` rewrites `.git/index` when it finds
   files whose stat data is stale but whose content is unchanged, and it does so even with `--no-optional-locks`.
   With the option off, the output is the same (git drops those files from the diff) and the index is never written.

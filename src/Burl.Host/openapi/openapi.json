@@ -2540,6 +2540,281 @@
         }
       }
     },
+    "/api/repos/{repoId}/operation": {
+      "get": {
+        "tags": [
+          "Operations"
+        ],
+        "description": "The merge or rebase in progress: the merged commit and prepared message, or the rebased branch, its target and the step.",
+        "operationId": "GetOperation",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/merge": {
+      "post": {
+        "tags": [
+          "Operations"
+        ],
+        "description": "Merges a commit into the current branch with git's message. stoppedIn is Merge when conflicts are left to resolve; 409 operation-in-progress.",
+        "operationId": "Merge",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartOperationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationOutcome"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/rebase": {
+      "post": {
+        "tags": [
+          "Operations"
+        ],
+        "description": "Rebases the current branch onto a commit. stoppedIn is Rebase when it stopped at a conflict.",
+        "operationId": "Rebase",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartOperationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationOutcome"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/rebase/continue": {
+      "post": {
+        "tags": [
+          "Operations"
+        ],
+        "description": "Continues the rebase with each commit's message. 409 conflicts-unresolved with the paths still conflicted.",
+        "operationId": "ContinueRebase",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationOutcome"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/rebase/skip": {
+      "post": {
+        "tags": [
+          "Operations"
+        ],
+        "description": "Leaves out the commit the rebase stopped at and continues.",
+        "operationId": "SkipRebaseCommit",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationOutcome"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/operation/abort": {
+      "post": {
+        "tags": [
+          "Operations"
+        ],
+        "description": "Aborts the merge or rebase in progress. 409 no-operation when there is none.",
+        "operationId": "AbortOperation",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/conflicts/take": {
+      "post": {
+        "tags": [
+          "Operations"
+        ],
+        "description": "Replaces conflicted files with HEAD's or the incoming version; they stay conflicted until staged.",
+        "operationId": "TakeConflictSide",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TakeSideRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/conflicts/markers": {
+      "get": {
+        "tags": [
+          "Operations"
+        ],
+        "description": "Which of the given conflicted paths still contain conflict markers, to ask before marking them as resolved.",
+        "operationId": "GetConflictMarkers",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "paths",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictMarkersResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/repos/{repoId}/favourites": {
       "get": {
         "tags": [
@@ -3426,6 +3701,28 @@
           "BothModified",
           null
         ]
+      },
+      "ConflictMarkersResponse": {
+        "required": [
+          "paths"
+        ],
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The given conflicted paths whose file still has conflict markers."
+          }
+        }
+      },
+      "ConflictSide": {
+        "enum": [
+          "Head",
+          "Incoming"
+        ],
+        "description": "Which version of a conflicted file to keep."
       },
       "ContentKind": {
         "enum": [
@@ -4520,6 +4817,84 @@
           }
         }
       },
+      "OperationDetails": {
+        "required": [
+          "operation",
+          "mergeHead",
+          "message",
+          "branch",
+          "onto",
+          "step",
+          "total",
+          "stoppedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "operation": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The operation in progress, or null.",
+                "$ref": "#/components/schemas/OperationInProgress"
+              }
+            ]
+          },
+          "mergeHead": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Merge: the commit being merged."
+          },
+          "message": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Merge: the message git prepared for the merge commit, without comment lines."
+          },
+          "branch": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Rebase: the branch being rebased (without `refs/heads/`), null for a detached HEAD."
+          },
+          "onto": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Rebase: the commit the branch is rebased onto."
+          },
+          "step": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "Rebase: the number of the commit being applied, from 1.",
+            "format": "int32"
+          },
+          "total": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "Rebase: the number of commits to apply.",
+            "format": "int32"
+          },
+          "stoppedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Rebase: the commit the rebase stopped at, null when none."
+          }
+        },
+        "description": "What the merge or rebase in progress is doing, from the state files git keeps in the git directory."
+      },
       "OperationInProgress": {
         "enum": [
           "Merge",
@@ -4530,6 +4905,26 @@
           "Bisect",
           null
         ]
+      },
+      "OperationOutcome": {
+        "required": [
+          "stoppedIn"
+        ],
+        "type": "object",
+        "properties": {
+          "stoppedIn": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The operation that stopped with conflicts (or at a commit to resolve); null when it finished.",
+                "$ref": "#/components/schemas/OperationInProgress"
+              }
+            ]
+          }
+        },
+        "description": "A merge, rebase, continue or skip that finished or stopped."
       },
       "PatchHunk": {
         "required": [
@@ -5278,6 +5673,18 @@
           }
         }
       },
+      "StartOperationRequest": {
+        "required": [
+          "revision"
+        ],
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "string",
+            "description": "A commit id or a full ref name."
+          }
+        }
+      },
       "StashApplyRequest": {
         "required": [
           "commit",
@@ -5700,6 +6107,26 @@
           }
         },
         "description": "The open tabs in the order shown."
+      },
+      "TakeSideRequest": {
+        "required": [
+          "paths",
+          "side"
+        ],
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Conflicted paths, relative to the top level."
+          },
+          "side": {
+            "description": "The version to keep.",
+            "$ref": "#/components/schemas/ConflictSide"
+          }
+        }
       },
       "TerminalInfo": {
         "required": [
@@ -6152,6 +6579,9 @@
     },
     {
       "name": "Stashes"
+    },
+    {
+      "name": "Operations"
     },
     {
       "name": "Compare"

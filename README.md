@@ -28,7 +28,9 @@ working changes, diffs, history with a graph, branches, blame and file history.
   ahead/behind, filters by branch, author, date, path and text.
 - **Branches:** local and remote branches and tags with their last commit, worktrees and submodules; a worktree or
   submodule opens in a new tab. Switch, create (from any branch, tag or commit in History), rename and delete
-  branches, or check out a commit without a branch. **Stashes** with their staged, unstaged and untracked changes; stash the changes, apply, pop or drop a stash.
+  branches, or check out a commit without a branch. Merge a branch or commit into the current branch or rebase onto
+  it; a banner shows the merge or rebase in progress with Continue, Skip and Abort, and conflicts are resolved in the
+  editor, with one side's version, then marked as resolved. **Stashes** with their staged, unstaged and untracked changes; stash the changes, apply, pop or drop a stash.
 - **Compare:** any two branches, tags or revisions, from their merge base (`a...b`) or directly (`a..b`), with the
   files and commits of the range.
 - **Files:** go to any tracked file with `Ctrl+P`, the tree at any revision with a syntax-highlighted preview, the
@@ -63,8 +65,9 @@ working changes, diffs, history with a graph, branches, blame and file history.
   </tr>
 </table>
 
-Burl changes a repository only when you ask it to: staging, unstaging, discarding changes, committing and saving a
-file you edit in the diff viewer. Branches, stashes and syncing with remotes are planned for the next versions.
+Burl changes a repository only when you ask it to: staging, committing, branches, merging and rebasing, stashes,
+syncing with remotes and saving a file you edit in the diff viewer. Repositories that define programs git would
+run (hooks, filters, merge drivers) are changed only after you trust them.
 
 ## Install
 

@@ -63,6 +63,13 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
         "GIT_ICASE_PATHSPECS",
     ];
 
+    /// <summary>Editors that would override <c>core.editor</c> and start without a terminal; Burl never needs one.</summary>
+    private static readonly string[] EditorVariables =
+    [
+        "GIT_EDITOR",
+        "GIT_SEQUENCE_EDITOR",
+    ];
+
     public async Task<GitResult> RunAsync(GitRequest request, CancellationToken cancellationToken)
     {
         using var output = new MemoryStream();
@@ -245,7 +252,7 @@ public sealed partial class LocalGitRunner(IOptions<GitOptions> options, ILogger
             info.ArgumentList.Add(argument);
         }
 
-        foreach (var variable in RepositoryLocationVariables.Concat(PathspecVariables))
+        foreach (var variable in RepositoryLocationVariables.Concat(PathspecVariables).Concat(EditorVariables))
         {
             info.Environment.Remove(variable);
         }

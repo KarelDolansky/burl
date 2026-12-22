@@ -2,6 +2,7 @@ using Burl.Core.Branches;
 using Burl.Core.Committing;
 using Burl.Core.Content;
 using Burl.Core.Git;
+using Burl.Core.Operations;
 using Burl.Core.Parsing;
 using Burl.Core.Remotes;
 using Burl.Core.Repositories;
@@ -65,6 +66,13 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 ("branch", notMerged.Branch),
                 ("output", notMerged.Output)),
             IdentityMissingException => Problem(StatusCodes.Status409Conflict, "identity-missing", "Name and e-mail not set", exception.Message),
+            OperationInProgressException inProgress => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "operation-in-progress", "Another operation in progress", inProgress.Message),
+                ("operation", inProgress.Running.ToString())),
+            NoOperationInProgressException => Problem(StatusCodes.Status409Conflict, "no-operation", "No merge or rebase in progress", exception.Message),
+            ConflictsUnresolvedException unresolved => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "conflicts-unresolved", "Conflicts not resolved", unresolved.Message),
+                ("paths", unresolved.Paths)),
             StashNotFoundException => Problem(StatusCodes.Status404NotFound, "stash-not-found", "Stash not found", exception.Message),
             StashIndexConflictException indexConflict => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "stash-index-conflict", "Staged changes not restorable", indexConflict.Message),

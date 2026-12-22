@@ -1,5 +1,8 @@
 import type { ChangedFile, FileChange, StatusEntry } from '../api/repositories';
+import type { components } from '../api/schema';
 import { withinPaths } from './scope';
+
+export type ConflictKind = NonNullable<components['schemas']['ConflictKind']>;
 
 export type ChangeGroupId = 'conflicts' | 'staged' | 'unstaged' | 'untracked' | 'revision' | 'commit';
 
@@ -22,6 +25,8 @@ export interface ChangeItem {
   revision?: { rev: string; label: string };
   /** The commit that made the change and its first parent, null for a root commit (group `commit`). */
   commit?: { id: string; parent: string | null };
+  /** Which sides changed or deleted the path (group `conflicts`). */
+  conflict?: ConflictKind;
 }
 
 export interface ChangeGroup {
@@ -54,6 +59,7 @@ function item(
     originalPath,
     type,
     isDirectory: entry.isDirectory === true,
+    ...(entry.conflict !== null && entry.conflict !== undefined ? { conflict: entry.conflict } : {}),
   };
 }
 
