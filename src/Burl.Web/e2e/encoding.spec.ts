@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from './burl';
 
@@ -29,4 +29,35 @@ test('shows the detected encoding and decodes the file with a picked one', async
   await encoding.selectOption({ label: 'Detect automatically' });
   await expect(encoding).toHaveAttribute('title', /fallback encoding/);
   await expect(page.getByTestId('diff-new')).not.toContainText('Žluťoučký kůň');
+});
+
+test('a file with bytes that are not valid in its encoding is read-only until another one is picked', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const file = join(fixtureRepository, 'mixed.txt');
+  const content = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('one\ntwo '), windows1250Text]);
+  writeFileSync(file, content);
+  const page = await openBurl([fixtureRepository]);
+
+  await page
+    .getByRole('listbox', { name: 'Changed files' })
+    .getByRole('option', { name: /mixed\.txt/ })
+    .click();
+  const notice = page.getByRole('status').filter({ hasText: 'some bytes of this file are not valid utf-8' });
+  await expect(notice).toBeVisible();
+  await page.getByTestId('diff-new').getByText('one').click();
+  await page.keyboard.type('x');
+  await page.keyboard.press('Control+s');
+  await expect(page.getByTestId('diff-new')).not.toContainText('x');
+  expect(readFileSync(file).equals(content)).toBe(true);
+
+  await page.getByRole('combobox', { name: 'Encoding' }).selectOption('windows-1250');
+  await expect(notice).toBeHidden();
+  await page.getByTestId('diff-new').getByText('two').click();
+  await page.keyboard.press('Home');
+  await page.keyboard.type('x');
+  await page.keyboard.press('Control+s');
+  await expect.poll(() => readFileSync(file).length).toBe(content.length + 1);
+  expect(readFileSync(file).subarray(-windows1250Text.length).equals(windows1250Text)).toBe(true);
 });

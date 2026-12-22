@@ -90,6 +90,7 @@ public sealed class FileContentReader(IOptions<ContentOptions> contentOptions, I
 
         var fallback = TextDecoding.ResolveFallback(contentOptions.Value.FallbackEncoding);
         var decoded = TextDecoding.Decode(bytes, requested, attribute, fallback);
+        var canBeSaved = side.Kind == FileSideKind.WorkingTree && lfs is null && !raw.IsSymbolicLink;
         return new FileContent(
             ContentKind.Text,
             bytes.Length,
@@ -98,7 +99,8 @@ public sealed class FileContentReader(IOptions<ContentOptions> contentOptions, I
             HasByteOrderMark: decoded.HasByteOrderMark,
             EncodingSource: decoded.Source,
             Lfs: lfs,
-            ContentHash: side.Kind == FileSideKind.WorkingTree && lfs is null && !raw.IsSymbolicLink ? Content.ContentHash.Of(bytes) : null);
+            ContentHash: canBeSaved ? Content.ContentHash.Of(bytes) : null,
+            IsLossy: canBeSaved && !TextDecoding.RoundTrips(bytes, decoded.Encoding));
     }
 
     private static async Task<RawContent> ReadWorkingTreeAsync(RepositoryContext repository, string path, int limit, CancellationToken cancellationToken)

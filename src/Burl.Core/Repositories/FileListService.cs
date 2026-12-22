@@ -22,7 +22,7 @@ public static class FileListService
     public static async Task<IReadOnlyList<string>> ListUntrackedAsync(RepositoryContext repository, string directory, CancellationToken cancellationToken)
     {
         RequireWorkingTree(repository);
-        directory = RepositoryPath.Validate(directory.TrimEnd('/', '\\'));
+        directory = RepositoryPath.ValidateDirectory(directory);
         var result = await repository.Runner.RunAsync(
             repository.Request("ls-files", "-z", "--others", "--exclude-standard", "--", directory + "/"),
             cancellationToken);

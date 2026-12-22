@@ -633,10 +633,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description Files that differ between two sides (renames detected, untracked files not included). */
-    get: operations['GetChangedFiles'];
+    get?: never;
     put?: never;
-    post?: never;
+    /** @description Files that differ between two sides (renames detected, untracked files not included). A POST because a list of paths can exceed the length of a URL. */
+    post: operations['GetChangedFiles'];
     delete?: never;
     options?: never;
     head?: never;
@@ -699,10 +699,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description Ahead/behind against their upstream of the local branches named by `ref` (full names, at most 200); branches without an upstream are left out. */
-    get: operations['GetUpstreamTracking'];
+    get?: never;
     put?: never;
-    post?: never;
+    /** @description Ahead/behind against their upstream of the local branches named by `refs` (full names, at most 200); branches without an upstream are left out. A POST because a list of names can exceed the length of a URL. */
+    post: operations['GetUpstreamTracking'];
     delete?: never;
     options?: never;
     head?: never;
@@ -1312,10 +1312,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description Which of the given conflicted paths still contain conflict markers, to ask before marking them as resolved. */
-    get: operations['GetConflictMarkers'];
+    get?: never;
     put?: never;
-    post?: never;
+    /** @description Which of the given conflicted paths still contain conflict markers, to ask before marking them as resolved. A POST because a list of paths can exceed the length of a URL. */
+    post: operations['GetConflictMarkers'];
     delete?: never;
     options?: never;
     head?: never;
@@ -1705,6 +1705,14 @@ export interface components {
        */
       similarity?: null | number;
     };
+    ChangedFilesRequest: {
+      /** @description Old side: `worktree`, `index` or a revision. */
+      from: string;
+      /** @description New side: `worktree`, `index` or a revision. */
+      to: string;
+      /** @description Limit to these repository-relative paths; all files when absent. */
+      paths: null | string[];
+    };
     /** @enum {unknown} */
     CheckState: 'Success' | 'Failure' | 'Pending';
     /** @description A repository-local config variable that makes git run a program. */
@@ -1870,6 +1878,10 @@ export interface components {
       | 'BothAdded'
       | 'BothModified'
       | null;
+    ConflictMarkersRequest: {
+      /** @description Conflicted paths about to be marked as resolved, relative to the top level. */
+      paths: string[];
+    };
     ConflictMarkersResponse: {
       /** @description The given conflicted paths whose file still has conflict markers. */
       paths: string[];
@@ -2019,6 +2031,12 @@ export interface components {
       lfs?: null | components['schemas']['LfsPointer'];
       /** @description For working-tree text: hash of the bytes on disk, the base of a save. */
       contentHash?: null | string;
+      /**
+       * @description For working-tree text: saving it in this encoding would change bytes the user did not touch, because some are not
+       *     valid in it. Such a file cannot be saved; another encoding may represent it.
+       * @default false
+       */
+      isLossy: boolean;
     };
     /** @description A page of the commits that changed a file, newest first, across renames. */
     FileHistoryPage: {
@@ -3012,6 +3030,10 @@ export interface components {
        */
       behind: number;
     };
+    UpstreamTrackingRequest: {
+      /** @description Full names of local branches (`refs/heads/…`). */
+      refs: string[];
+    };
     /** @description Why changes are not reported live; the commands raise a Linux inotify limit. */
     WatchFailureInfo: {
       kind: components['schemas']['WatchFailureKind'];
@@ -3919,18 +3941,18 @@ export interface operations {
   };
   GetChangedFiles: {
     parameters: {
-      query: {
-        from: string;
-        to: string;
-        path?: string[];
-      };
+      query?: never;
       header?: never;
       path: {
         repoId: string;
       };
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ChangedFilesRequest'];
+      };
+    };
     responses: {
       /** @description OK */
       200: {
@@ -4053,16 +4075,18 @@ export interface operations {
   };
   GetUpstreamTracking: {
     parameters: {
-      query?: {
-        ref?: string[];
-      };
+      query?: never;
       header?: never;
       path: {
         repoId: string;
       };
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['UpstreamTrackingRequest'];
+      };
+    };
     responses: {
       /** @description OK */
       200: {
@@ -4960,16 +4984,18 @@ export interface operations {
   };
   GetConflictMarkers: {
     parameters: {
-      query: {
-        paths: string[];
-      };
+      query?: never;
       header?: never;
       path: {
         repoId: string;
       };
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ConflictMarkersRequest'];
+      };
+    };
     responses: {
       /** @description OK */
       200: {

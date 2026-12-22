@@ -33,6 +33,12 @@ public sealed record GitRequest
     public Stream? StandardInput { get; init; }
 
     /// <summary>
+    /// Paths for <c>--pathspec-from-file=- --pathspec-file-nul</c>, written to standard input instead of
+    /// <see cref="StandardInput"/>. Their number is not limited by the length of a command line.
+    /// </summary>
+    public IReadOnlyList<string>? StandardInputPaths { get; init; }
+
+    /// <summary>
     /// Receives every line of standard error while git runs, also the progress lines git ends with a carriage return
     /// (<c>--progress</c>). The result's <see cref="GitResult.StandardError"/> then keeps only the lines ended with a
     /// newline, as a terminal would show them at the end.

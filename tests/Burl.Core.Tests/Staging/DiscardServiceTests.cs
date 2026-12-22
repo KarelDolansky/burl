@@ -53,6 +53,41 @@ public sealed class DiscardServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task DiscardAsync_ANameWithABackslashIsNotAPathInADirectory()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "A Windows file name has no backslash.");
+        _repository.WriteFile("dir/c.txt", "mine\n");
+        File.WriteAllText(_repository.Path + @"/dir\c.txt", "untracked\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var result = await DiscardService.DiscardAsync(_writer, Backups(), context, [@"dir\c.txt"], withoutBackup: false, Token);
+
+        result.Paths.ShouldBe([@"dir\c.txt"]);
+        File.Exists(_repository.Path + @"/dir\c.txt").ShouldBeFalse();
+        File.ReadAllText(_repository.FullPath("dir/c.txt")).ShouldBe("mine\n");
+    }
+
+    [Fact]
+    public async Task DiscardAsync_BringsBackTheOldNameOfARename()
+    {
+        File.Move(_repository.FullPath("dir/c.txt"), _repository.FullPath("dir/renamed.txt"));
+        _repository.Git("add", "--intent-to-add", "dir/renamed.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var before = Status();
+        var backups = Backups();
+
+        var result = await DiscardService.DiscardAsync(_writer, backups, context, ["dir/renamed.txt", "dir/c.txt"], withoutBackup: false, Token);
+
+        result.Paths.ShouldBe(["dir/renamed.txt", "dir/c.txt"]);
+        File.ReadAllText(_repository.FullPath("dir/c.txt")).ShouldBe("c\n");
+
+        await DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token);
+
+        Status().ShouldBe(before);
+        File.ReadAllText(_repository.FullPath("dir/renamed.txt")).ShouldBe("c\n");
+    }
+
+    [Fact]
     public async Task UndoAsync_PutsEveryFileBackAsItWas()
     {
         _repository.WriteFile("a.txt", "mine\n").DeleteFile("b.txt").WriteFile("new/one.txt", "1\n");

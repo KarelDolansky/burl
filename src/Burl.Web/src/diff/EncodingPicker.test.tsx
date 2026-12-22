@@ -12,6 +12,7 @@ function text(encoding: string, extra: Partial<FileContent> = {}): FileContent {
     text: 'hello',
     encoding,
     hasByteOrderMark: false,
+    isLossy: false,
     encodingSource: 'Utf8',
     ...extra,
   };
@@ -87,7 +88,7 @@ describe('EncodingPicker', () => {
   });
 
   it('shows nothing for content that is not text', () => {
-    renderPicker({ current: { kind: 'Binary', size: 10, hasByteOrderMark: false } });
+    renderPicker({ current: { kind: 'Binary', size: 10, hasByteOrderMark: false, isLossy: false } });
 
     expect(screen.queryByRole('combobox', { name: 'Encoding' })).toBeNull();
   });

@@ -275,3 +275,17 @@ test('stages the lines selected in the diff', async ({ openBurl, fixtureReposito
 
   await expect.poll(() => git(fixtureRepository, 'show', ':notes.txt')).toBe('one\ntwo\nthree\nTHREE\nfour');
 });
+
+test('unstages both sides of a rename', async ({ openBurl, fixtureRepository }) => {
+  git(fixtureRepository, 'stash', 'push', '--quiet', '--include-untracked');
+  git(fixtureRepository, 'mv', 'README.md', 'GUIDE.md');
+  const page = await openBurl([fixtureRepository]);
+  const list = page.getByRole('listbox', { name: 'Changed files' });
+  await expect(list.getByText(/^Staged\s*1/)).toBeVisible();
+
+  await list.getByRole('option', { name: /GUIDE\.md/ }).hover();
+  await list.getByRole('button', { name: 'Unstage GUIDE.md' }).click();
+
+  await expect(list.getByText(/^Staged/)).toBeHidden();
+  expect(status(fixtureRepository)).toEqual([' D README.md', '?? GUIDE.md']);
+});

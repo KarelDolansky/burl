@@ -59,7 +59,7 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
             request,
             (process, token) =>
             [
-                () => WriteStandardInputAsync(process, request.StandardInput, token),
+                () => WriteStandardInputAsync(process, request, token),
                 () => readOutput(process.StandardOutput.BaseStream, token),
             ],
             cancellationToken);
@@ -72,7 +72,7 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(session);
-        if (request.StandardInput is not null)
+        if (request.StandardInput is not null || request.StandardInputPaths is not null)
         {
             throw new ArgumentException("An interactive session writes standard input itself.", nameof(request));
         }
@@ -250,12 +250,16 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
         return kept.ToString();
     }
 
-    private static async Task WriteStandardInputAsync(Process process, Stream? input, CancellationToken cancellationToken)
+    private static async Task WriteStandardInputAsync(Process process, GitRequest request, CancellationToken cancellationToken)
     {
         var stdin = process.StandardInput.BaseStream;
         try
         {
-            if (input is not null)
+            if (request.StandardInputPaths is { } paths)
+            {
+                await stdin.WriteAsync(Encoding.UTF8.GetBytes(string.Concat(paths.Select(path => path + '\0'))), cancellationToken);
+            }
+            else if (request.StandardInput is { } input)
             {
                 await input.CopyToAsync(stdin, cancellationToken);
             }

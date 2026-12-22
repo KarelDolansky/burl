@@ -49,6 +49,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 Problem(StatusCodes.Status422UnprocessableEntity, "unrepresentable-characters", "Characters not representable", unrepresentable.Message),
                 ("encoding", unrepresentable.Encoding),
                 ("characters", unrepresentable.Characters)),
+            LossyEncodingException => Problem(StatusCodes.Status422UnprocessableEntity, "lossy-encoding", "Encoding does not fit the file", exception.Message),
             ReadOnlyFileException => Problem(StatusCodes.Status422UnprocessableEntity, "file-read-only", "File is read-only", exception.Message),
             RemoteRepositoryReadOnlyException => Problem(StatusCodes.Status409Conflict, "remote-read-only", "Remote repository is read-only", exception.Message),
             NotOnThisComputerException => Problem(StatusCodes.Status409Conflict, "not-on-this-computer", "Files are on the server", exception.Message),

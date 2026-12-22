@@ -15,6 +15,11 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
     public Task<GitResult> RunAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken) =>
         RunAsync(arguments, WriteInput.None, cancellationToken);
 
+    /// <summary>Runs a write command on paths, which git reads from its standard input.</summary>
+    /// <exception cref="RepositoryLockedException">Another git process holds a lock of the repository.</exception>
+    public Task<GitResult> RunOnPathsAsync(IReadOnlyList<string> command, IReadOnlyList<string> paths, CancellationToken cancellationToken) =>
+        RunAsync([.. command, .. WriteCommandPolicy.PathArguments], WriteInput.None with { Paths = paths }, cancellationToken);
+
     /// <summary>Runs a write command with data on standard input or its own time limit.</summary>
     /// <exception cref="RepositoryLockedException">Another git process holds a lock of the repository.</exception>
     public async Task<GitResult> RunAsync(IReadOnlyList<string> arguments, WriteInput input, CancellationToken cancellationToken)
@@ -24,6 +29,7 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
         {
             Writes = true,
             StandardInput = input.StandardInput,
+            StandardInputPaths = input.Paths,
             Timeout = input.Timeout,
             SuccessExitCodes = input.SuccessExitCodes ?? GitRequest.DefaultSuccessExitCodes,
             StandardErrorProgress = input.Progress,
@@ -54,12 +60,14 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
 /// <param name="SuccessExitCodes">Exit codes the caller handles itself instead of <see cref="GitRequest.DefaultSuccessExitCodes"/>.</param>
 /// <param name="Progress">Receives git's standard error line by line while it runs (<see cref="GitRequest.StandardErrorProgress"/>).</param>
 /// <param name="ConfigOverrides"><c>-c</c> settings of Burl's own for this command (for example an editor that keeps the message).</param>
+/// <param name="Paths">Paths written to git's standard input (<see cref="GitRequest.StandardInputPaths"/>).</param>
 public sealed record WriteInput(
     Stream? StandardInput,
     TimeSpan? Timeout,
     IReadOnlySet<int>? SuccessExitCodes = null,
     IProgress<string>? Progress = null,
-    IReadOnlyList<KeyValuePair<string, string>>? ConfigOverrides = null)
+    IReadOnlyList<KeyValuePair<string, string>>? ConfigOverrides = null,
+    IReadOnlyList<string>? Paths = null)
 {
     public static WriteInput None { get; } = new(null, null);
 }

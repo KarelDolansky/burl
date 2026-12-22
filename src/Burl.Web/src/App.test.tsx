@@ -151,7 +151,8 @@ describe('App', () => {
   });
 
   it('shows the working tree against the revision and paths of a burl diff launch', async () => {
-    const calls = mockApi(
+    const bodies: unknown[] = [];
+    mockApi(
       baseHandlers({
         'POST /api/app/launch-requests/take': () =>
           json([
@@ -161,7 +162,10 @@ describe('App', () => {
               target: { staged: false, revision: 'c4653c6aa0', revisionLabel: 'HEAD~1', paths: ['src'] },
             },
           ]),
-        'GET /api/repos/00000000000000aa/diff/files': () => json([{ type: 'Modified', path: 'src/app.ts' }]),
+        'POST /api/repos/00000000000000aa/diff/files': async (request) => {
+          bodies.push(await request.json());
+          return json([{ type: 'Modified', path: 'src/app.ts' }]);
+        },
       }),
     );
 
@@ -174,9 +178,7 @@ describe('App', () => {
       'Working tree vs HEAD~1 (c4653c6) · Limited to src',
     );
     expect(window.location.search).toBe('?rev=c4653c6aa0&label=HEAD%7E1&path=src');
-    expect(calls).toContain(
-      'GET /api/repos/00000000000000aa/diff/files?from=c4653c6aa0&to=worktree&path=src',
-    );
+    expect(bodies).toEqual([{ from: 'c4653c6aa0', to: 'worktree', paths: ['src'] }]);
 
     fireEvent.click(screen.getByRole('link', { name: 'Show all changes' }));
 

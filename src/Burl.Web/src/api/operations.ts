@@ -68,9 +68,10 @@ export async function takeConflictSide(
 /** The given conflicted paths whose file still has conflict markers. */
 export async function pathsWithConflictMarkers(repoId: string, paths: readonly string[]): Promise<string[]> {
   const response = unwrap(
-    'GET /api/repos/{repoId}/conflicts/markers',
-    await api.GET('/api/repos/{repoId}/conflicts/markers', {
-      params: { path: { repoId }, query: { paths: [...paths] } },
+    'POST /api/repos/{repoId}/conflicts/markers',
+    await api.POST('/api/repos/{repoId}/conflicts/markers', {
+      params: { path: { repoId } },
+      body: { paths: [...paths] },
     }),
   );
   return response.paths;

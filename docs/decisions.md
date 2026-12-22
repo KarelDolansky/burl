@@ -60,8 +60,11 @@ for them (`SchemaReferenceIds`).
 ## Write operations
 
 - **One shape per operation.** `WriteCommandPolicy` allows each write as one exact command: fixed options, then
-  paths after `--` where the operation takes them (`add --all -- <paths>`, `reset --quiet -- <paths>`,
-  `restore --worktree -- <paths>`). A request that differs in any option is refused before git starts.
+  `--pathspec-from-file=- --pathspec-file-nul` where the operation takes paths (`add --all`, `reset --quiet`,
+  `restore --worktree`, `checkout --ours|--theirs`). A request that differs in any option is refused before git starts,
+  and so is one without a path, which git would apply to all files. git reads the paths from standard input, because a
+  Windows command line holds only 32,767 characters. `status` and `diff` take paths only as arguments, so these reads
+  are split into several commands (`PathBatches`).
 - **Only where the repository allows it.** `RepositoryWriter` assesses the repository again before every write (so
   hooks installed or trust revoked after opening count) and refuses with 409 `writes-not-allowed` unless it is
   trusted or defines nothing that could make reading or writing run a program. Writes never run with the read overrides: an
@@ -77,7 +80,7 @@ for them (`SchemaReferenceIds`).
   starts its own instance.
 - **Writes use the runner without overrides** and the same global arguments as reads (`--literal-pathspecs`, C
   locale, no prompts).
-- **Unstaging** is `reset --quiet -- <paths>`, which also works before the first commit, when `restore --staged`
+- **Unstaging** is `reset --quiet` with paths, which also works before the first commit, when `restore --staged`
   has no HEAD to restore from; with paths, `reset` never moves HEAD.
 - **Discarding keeps a copy.** Before `restore --worktree` or deleting untracked files, Burl copies every file it
   will change (content, Unix mode, symlink target) to `discarded/<id>` in its state directory, with a manifest of the
@@ -166,6 +169,10 @@ for them (`SchemaReferenceIds`).
   `GIT_*_PATHSPECS` variables are removed: every path Burl passes names a file or directory, so a name with `*`, `[`
   or a leading `:(` is matched as written and never as a pattern or pathspec magic. `check-ignore` takes plain path
   names (never pathspecs) and rejects the option, so it runs without it.
+- **Names stay as git printed them.** A backslash is a separator only on Windows. On Linux it is a character of the name,
+  so `a\b` and `a/b` are two files.
+- **Lists in the body.** Reads that take a list of paths or refs (`diff/files`, `refs/tracking`, `conflicts/markers`) are
+  POST requests with a JSON body: a long list does not fit in a URL.
 - **Long paths on Windows.** `-c core.longpaths=true` is a global argument on Windows, so git reads working trees with
   paths over 260 characters; it changes how files are accessed, not what is written.
 - **Stopping git.** Cancellation, the timeout or a failing output reader end the process tree, which closes every
@@ -453,6 +460,9 @@ for them (`SchemaReferenceIds`).
 - **Bytes.** Line breaks of the text are rewritten to the file's dominant style on disk (LF on ties and for files
   without line breaks; NEL, LS, PS and form feeds are content). Characters the encoding cannot hold answer 422
   `unrepresentable-characters` with the list, instead of a replacement character.
+- **Untouched bytes stay.** A file whose bytes do not come back when its text is encoded again (invalid sequences, two
+  sequences for one character) is read-only in that encoding (`isLossy` of the read): a save would replace bytes the
+  user did not touch. A notice asks for another encoding, and a save checks the file again (422 `lossy-encoding`).
 - **Atomic replace.** A temporary file next to the target, flushed to disk, then `File.Replace` (`ReplaceFile` on
   Windows keeps attributes and the ACL; `rename(2)` on Unix, after copying the permission bits, so an executable
   script stays executable). Hard links to the file are not kept, as with any editor that saves atomically.

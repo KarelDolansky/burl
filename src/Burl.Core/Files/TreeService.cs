@@ -17,7 +17,7 @@ public static class TreeService
     public static async Task<TreeListing> ListAsync(RepositoryContext repository, string? revision, string? directory, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repository);
-        var path = string.IsNullOrEmpty(directory) ? string.Empty : RepositoryPath.Validate(directory.TrimEnd('/'));
+        var path = string.IsNullOrEmpty(directory) ? string.Empty : RepositoryPath.ValidateDirectory(directory);
         var commit = await RevisionService.ResolveCommitAsync(repository, revision ?? "HEAD", cancellationToken);
         if (commit is null)
         {

@@ -64,6 +64,32 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
         Directory.EnumerateFiles(_repository.FullPath("files")).ShouldHaveSingleItem();
     }
 
+    public static TheoryData<string?, byte[]> LossyContents => new()
+    {
+        { null, [0xEF, 0xBB, 0xBF, .. Bytes("one\ntwo "), 0xE8, 0xF8, 0x0A] },
+        { "utf-8", [.. Bytes("one\ntwo "), 0xE8, 0xF8, 0x0A] },
+        { null, [0xFF, 0xFE, .. Encoding.Unicode.GetBytes("one\n"), 0x61] },
+    };
+
+    [Theory]
+    [MemberData(nameof(LossyContents))]
+    public async Task RefusesToReplaceBytesThatAreNotValidInTheEncoding(string? encoding, byte[] original)
+    {
+        _repository.WriteFile("mixed.txt", original);
+        var read = await _reader.ReadAsync(_context, FileSide.WorkingTree, "mixed.txt", full: false, encoding, Token);
+
+        read.IsLossy.ShouldBeTrue();
+        await Should.ThrowAsync<LossyEncodingException>(() => WorkingTreeFileWriter.SaveAsync(
+            _context,
+            "mixed.txt",
+            new FileSaveRequest("1\n" + read.Text, read.Encoding!, read.HasByteOrderMark, read.ContentHash!),
+            Token));
+        (await File.ReadAllBytesAsync(_repository.FullPath("mixed.txt"), Token)).ShouldBe(original);
+
+        var other = await _reader.ReadAsync(_context, FileSide.WorkingTree, "mixed.txt", full: false, "iso-8859-1", Token);
+        other.IsLossy.ShouldBeFalse();
+    }
+
     [Fact]
     public async Task KeepsTheExecutableBit()
     {

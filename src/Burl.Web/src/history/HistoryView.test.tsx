@@ -131,7 +131,7 @@ function handlers(overrides: Record<string, Handler> = {}): Record<string, Handl
         ],
       }),
     [`GET /api/repos/${repoId}/favourites`]: () => json([]),
-    [`GET /api/repos/${repoId}/refs/tracking`]: () =>
+    [`POST /api/repos/${repoId}/refs/tracking`]: () =>
       json([
         {
           branch: 'refs/heads/topic',
@@ -445,7 +445,7 @@ describe('HistoryView', () => {
     const tree = await screen.findByRole('listbox', { name: 'Branches and tags' });
 
     expect(await within(tree).findByText('↑2 ↓1')).toBeDefined();
-    expect(calls).toContain(`GET /api/repos/${repoId}/refs/tracking?ref=refs%2Fheads%2Ftopic`);
+    expect(calls).toContain(`POST /api/repos/${repoId}/refs/tracking`);
 
     fireEvent.click(within(tree).getByRole('button', { name: 'Add topic to favourites' }));
 

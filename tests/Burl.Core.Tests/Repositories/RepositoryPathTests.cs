@@ -8,13 +8,30 @@ public sealed class RepositoryPathTests
     [Theory]
     [InlineData("a.txt", "a.txt")]
     [InlineData("dir/sub/file name ž.txt", "dir/sub/file name ž.txt")]
-    [InlineData(@"dir\file.txt", "dir/file.txt")]
     [InlineData(".gitignore", ".gitignore")]
     [InlineData(".github/workflows/ci.yml", ".github/workflows/ci.yml")]
     [InlineData("dir/.gitattributes", "dir/.gitattributes")]
     [InlineData("..hidden", "..hidden")]
     public void Validate_AcceptsPlainRelativePaths(string path, string expected) =>
         RepositoryPath.Validate(path).ShouldBe(expected);
+
+    [Fact]
+    public void Validate_ABackslashSeparatesDirectoriesOnlyOnWindows() =>
+        RepositoryPath.Validate(@"dir\file.txt").ShouldBe(OperatingSystem.IsWindows() ? "dir/file.txt" : @"dir\file.txt");
+
+    [Theory]
+    [InlineData("dir", "dir")]
+    [InlineData("dir/", "dir")]
+    [InlineData("dir/sub/", "dir/sub")]
+    public void ValidateDirectory_DropsTheSeparatorAtTheEnd(string path, string expected) =>
+        RepositoryPath.ValidateDirectory(path).ShouldBe(expected);
+
+    [Theory]
+    [InlineData("/")]
+    [InlineData("dir//")]
+    [InlineData(".git/")]
+    public void ValidateDirectory_RejectsWhatValidateRejects(string path) =>
+        Should.Throw<InvalidRepositoryPathException>(() => RepositoryPath.ValidateDirectory(path));
 
     [Theory]
     [InlineData("")]
@@ -25,7 +42,6 @@ public sealed class RepositoryPathTests
     [InlineData("dir//a.txt")]
     [InlineData("dir/")]
     [InlineData("/etc/passwd")]
-    [InlineData(@"\\server\share\a.txt")]
     [InlineData("C:/Windows/win.ini")]
     [InlineData(@"C:\Windows\win.ini")]
     [InlineData("c:relative.txt")]
@@ -40,6 +56,16 @@ public sealed class RepositoryPathTests
     [InlineData("a\nb")]
     public void Validate_RejectsPathsThatLeaveTheRepositoryOrEnterGit(string path) =>
         Should.Throw<InvalidRepositoryPathException>(() => RepositoryPath.Validate(path));
+
+    [Theory]
+    [InlineData(@"\\server\share\a.txt")]
+    [InlineData(@"dir\..\..\outside.txt")]
+    [InlineData(@"sub\.git\config")]
+    public void Validate_RejectsWindowsPathsThatLeaveTheRepositoryOrEnterGit(string path)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Elsewhere a backslash is a character of a name.");
+        Should.Throw<InvalidRepositoryPathException>(() => RepositoryPath.Validate(path));
+    }
 
     [Fact]
     public void ResolveInWorkingTree_RejectsADirectoryLinkThatLeadsOutside()

@@ -5,11 +5,6 @@ namespace Burl.Core.Tests.Git;
 public sealed class WriteCommandPolicyTests
 {
     [Theory]
-    [InlineData("add --all -- a.txt")]
-    [InlineData("add --all -- a.txt dir")]
-    [InlineData("add --all -- --force")]
-    [InlineData("reset --quiet -- a.txt")]
-    [InlineData("restore --worktree -- a.txt")]
     [InlineData("commit --quiet --cleanup=whitespace --file=-")]
     [InlineData("commit --quiet --cleanup=whitespace --amend --file=-")]
     [InlineData("apply --cached --unidiff-zero --whitespace=nowarn -")]
@@ -31,8 +26,6 @@ public sealed class WriteCommandPolicyTests
     [InlineData("rebase --continue")]
     [InlineData("rebase --skip")]
     [InlineData("rebase --abort")]
-    [InlineData("checkout --ours -- a.txt")]
-    [InlineData("checkout --theirs -- a.txt b.txt")]
     [InlineData("stash push --quiet --include-untracked --message -wip")]
     [InlineData("stash apply --quiet --index stash@{1}")]
     [InlineData("stash pop --quiet stash@{0}")]
@@ -116,8 +109,44 @@ public sealed class WriteCommandPolicyTests
     [InlineData("push --progress --porcelain --no-recurse-submodules origin")]
     [InlineData("config user.name x")]
     [InlineData("status")]
+    [InlineData("add --all -- a.txt")]
+    [InlineData("reset --quiet -- a.txt")]
     public void Validate_RejectsEverythingElse(string command) =>
         Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(Write(command)));
+
+    [Theory]
+    [InlineData("add --all")]
+    [InlineData("reset --quiet")]
+    [InlineData("restore --worktree")]
+    [InlineData("checkout --ours")]
+    [InlineData("checkout --theirs")]
+    public void Validate_PathsComeFromStandardInput(string command)
+    {
+        string[] arguments = [.. command.Split(' '), .. WriteCommandPolicy.PathArguments];
+        var request = new GitRequest(".", arguments) { Writes = true };
+
+        Should.NotThrow(() => WriteCommandPolicy.Validate(request with { StandardInputPaths = ["a.txt", "--force", "dir"] }));
+
+        // Without a path these commands would change all files.
+        GitRequest[] refused =
+        [
+            request,
+            request with { StandardInputPaths = [] },
+            request with { StandardInputPaths = ["a.txt", ""] },
+            request with { StandardInputPaths = ["a.txt\0b.txt"] },
+            request with { StandardInputPaths = ["a.txt"], StandardInput = new MemoryStream() },
+            new GitRequest(".", command.Split(' ')) { Writes = true, StandardInputPaths = ["a.txt"] },
+            new GitRequest(".", [.. arguments, "a.txt"]) { Writes = true, StandardInputPaths = ["a.txt"] },
+        ];
+        foreach (var other in refused)
+        {
+            Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(other));
+        }
+    }
+
+    [Fact]
+    public void Validate_RejectsPathsForACommandWithoutThem() =>
+        Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(Write("merge --abort") with { StandardInputPaths = ["a.txt"] }));
 
     [Fact]
     public void Validate_RejectsARequestNotMarkedAsAWrite() =>

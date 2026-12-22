@@ -81,10 +81,10 @@ function stagingOf(
   };
 }
 
-/** Whether a read of the working-tree side can be edited: decoded text read from disk, not an LFS object. */
-function editableContent(
-  content: FileContent | undefined,
-): content is FileContent & { text: string; encoding: string; contentHash: string } {
+type TextOnDisk = FileContent & { text: string; encoding: string; contentHash: string };
+
+/** Whether a read of the working-tree side is decoded text read from disk, not an LFS object. */
+function isTextOnDisk(content: FileContent | undefined): content is TextOnDisk {
   return (
     content?.kind === 'Text' &&
     content.text != null &&
@@ -155,22 +155,23 @@ export function ChangeDiff({
   const buffers = useEditBuffers();
   const disk = current.data;
   const inWorkingTreeFile = spec.new?.rev === 'worktree';
-  const canEdit = access.writable && inWorkingTreeFile && editableContent(disk);
+  const textOnDisk = access.writable && inWorkingTreeFile && isTextOnDisk(disk) ? disk : null;
+  const canEdit = textOnDisk !== null && !textOnDisk.isLossy;
   const buffer = useEditBuffer(repoId, item.path);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<{ key: string; error: Error } | null>(null);
   const [merging, setMerging] = useRepositoryState<Merge | null>(repoId, `merge:${item.path}`, null);
 
   useEffect(() => {
-    if (canEdit && editableContent(disk)) {
+    if (canEdit) {
       buffers.sync(repoId, item.path, {
-        text: disk.text,
-        hash: disk.contentHash,
-        encoding: disk.encoding,
-        hasByteOrderMark: disk.hasByteOrderMark,
+        text: textOnDisk.text,
+        hash: textOnDisk.contentHash,
+        encoding: textOnDisk.encoding,
+        hasByteOrderMark: textOnDisk.hasByteOrderMark,
       });
     }
-  }, [buffers, repoId, item.path, canEdit, disk]);
+  }, [buffers, repoId, item.path, canEdit, textOnDisk]);
 
   useEffect(
     () => () => {
@@ -287,6 +288,7 @@ export function ChangeDiff({
         path={item.path}
         changedOnDisk={mergeOf === null && editing?.changedOnDisk != null}
         deletedOnDisk={deletedOnDisk}
+        lossyEncoding={textOnDisk?.isLossy === true ? textOnDisk.encoding : null}
         saveError={saveError?.key === item.key ? saveError.error : null}
         onReload={() => {
           buffers.reload(repoId, item.path);

@@ -5,11 +5,12 @@ namespace Burl.Core.Repositories;
 /// <summary>
 /// Validates repository-relative paths from requests: forward slashes, no absolute or drive paths, no <c>.</c> or
 /// <c>..</c> segments, nothing inside a <c>.git</c> directory (including the NTFS aliases git itself rejects:
-/// <c>GIT~1</c>, trailing dots and spaces).
+/// <c>GIT~1</c>, trailing dots and spaces). A backslash separates directories on Windows; elsewhere it is an ordinary
+/// character of a name.
 /// </summary>
 public static partial class RepositoryPath
 {
-    /// <returns>The path with backslashes turned into slashes.</returns>
+    /// <returns>The path as git names it: with forward slashes, otherwise unchanged.</returns>
     /// <exception cref="InvalidRepositoryPathException">The path could leave the repository or enter <c>.git</c>.</exception>
     public static string Validate(string path)
     {
@@ -23,7 +24,7 @@ public static partial class RepositoryPath
             throw Invalid(path, "it contains a control character");
         }
 
-        var normalised = path.Replace('\\', '/');
+        var normalised = OperatingSystem.IsWindows() ? path.Replace('\\', '/') : path;
         if (normalised.StartsWith('/') || DrivePrefix().IsMatch(normalised))
         {
             throw Invalid(path, "it is absolute");
@@ -44,6 +45,15 @@ public static partial class RepositoryPath
         }
 
         return normalised;
+    }
+
+    /// <summary>Validates a directory, which may end with a separator.</summary>
+    /// <returns>The path without the separator at its end.</returns>
+    /// <exception cref="InvalidRepositoryPathException">The path could leave the repository or enter <c>.git</c>.</exception>
+    public static string ValidateDirectory(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        return Validate(path.EndsWith('/') || (OperatingSystem.IsWindows() && path.EndsWith('\\')) ? path[..^1] : path);
     }
 
     /// <summary>

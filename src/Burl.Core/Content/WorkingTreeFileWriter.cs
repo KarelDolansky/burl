@@ -25,6 +25,7 @@ public static class WorkingTreeFileWriter
     /// <exception cref="ArgumentException">The repository is bare, or the encoding is unknown or has no byte order mark.</exception>
     /// <exception cref="InvalidRepositoryPathException">The path is not allowed, or is not a regular file.</exception>
     /// <exception cref="FileChangedOnDiskException">The file changed or disappeared since the edit started.</exception>
+    /// <exception cref="LossyEncodingException">The file has bytes that are not valid in the encoding, so a save would change them.</exception>
     /// <exception cref="UnrepresentableCharactersException">The encoding cannot represent some characters.</exception>
     /// <exception cref="ReadOnlyFileException">The file is read-only.</exception>
     public static async Task<FileSaveResult> SaveAsync(
@@ -38,7 +39,7 @@ public static class WorkingTreeFileWriter
         Writing.RemoteRepositoryReadOnlyException.ThrowIfRemote(repository);
         var workingTree = repository.WorkingTree ?? throw new ArgumentException("A bare repository has no working tree.");
         var location = RepositoryPath.ResolveInWorkingTree(workingTree, path);
-        var encoding = Encoding.GetEncoding(request.Encoding, new RecordingEncoderFallback(), DecoderFallback.ReplacementFallback);
+        var encoding = TextDecoding.GetEncoding(request.Encoding, new RecordingEncoderFallback(), DecoderFallback.ReplacementFallback);
         var preamble = request.HasByteOrderMark ? encoding.GetPreamble() : [];
         if (request.HasByteOrderMark && preamble.Length == 0)
         {
@@ -65,6 +66,11 @@ public static class WorkingTreeFileWriter
         if (!string.Equals(currentHash, request.BaseHash, StringComparison.OrdinalIgnoreCase))
         {
             throw new FileChangedOnDiskException($"'{path}' changed on disk after it was opened.") { CurrentHash = currentHash };
+        }
+
+        if (!TextDecoding.RoundTrips(current, encoding))
+        {
+            throw new LossyEncodingException($"'{path}' has bytes that are not valid {encoding.WebName}; saving would replace them. Choose another encoding.");
         }
 
         var ending = LineEndings.Dominant(Decode(current, encoding));

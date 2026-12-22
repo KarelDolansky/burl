@@ -4,6 +4,7 @@ using Burl.Core.Tests.Infrastructure;
 using Burl.Core.Trust;
 using Burl.Core.Writing;
 using Burl.Testing;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 
 namespace Burl.Core.Tests.Staging;
@@ -57,6 +58,40 @@ public sealed class StagingServiceTests : IDisposable
         await StagingService.StageAsync(Writer, context, ["[a].txt"], Token);
 
         Status().ShouldBe(["A  [a].txt", " M a.txt"]);
+    }
+
+    [Fact]
+    public async Task ManyPathsAreStagedUnstagedAndDiscardedAtOnce()
+    {
+        var directory = "directory-" + new string('d', 60);
+        var paths = Enumerable.Range(0, 600).Select(number => $"{directory}/file-{number:D4}.txt").ToList();
+        paths.Sum(path => path.Length).ShouldBeGreaterThan(32_767);
+        foreach (var path in paths)
+        {
+            _repository.WriteFile(path, "new\n");
+        }
+
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await StagingService.StageAsync(Writer, context, paths, Token);
+        Status().Count(line => line.StartsWith("A ", StringComparison.Ordinal)).ShouldBe(paths.Count);
+
+        await StagingService.UnstageAsync(Writer, context, paths, Token);
+        Status().ShouldAllBe(line => line.StartsWith("??", StringComparison.Ordinal));
+
+        var state = Directory.CreateTempSubdirectory("burl-discarded-");
+        try
+        {
+            var backups = new DiscardBackupStore(Options.Create(new DiscardBackupOptions { Directory = state.FullName }), TimeProvider.System);
+            var discarded = await DiscardService.DiscardAsync(Writer, backups, context, paths, withoutBackup: false, Token);
+            discarded.Paths.ShouldBe(paths, ignoreOrder: true);
+        }
+        finally
+        {
+            state.Delete(recursive: true);
+        }
+
+        Directory.Exists(_repository.FullPath(directory)).ShouldBeFalse();
     }
 
     [Fact]

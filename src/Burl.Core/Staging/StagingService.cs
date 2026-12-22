@@ -32,7 +32,7 @@ public static class StagingService
             throw new ArgumentException("At least one path is needed.", nameof(paths));
         }
 
-        return [.. paths.Select(path => RepositoryPath.Validate(path.EndsWith('/') ? path[..^1] : path)).Distinct(StringComparer.Ordinal)];
+        return [.. paths.Select(RepositoryPath.ValidateDirectory).Distinct(StringComparer.Ordinal)];
     }
 
     /// <exception cref="UnsupportedRepositoryException">The repository is bare.</exception>
@@ -59,7 +59,7 @@ public static class StagingService
             repository,
             async (session, token) =>
             {
-                await session.RunAsync([.. command, "--", .. validated], token);
+                await session.RunOnPathsAsync(command, validated, token);
             },
             cancellationToken);
     }

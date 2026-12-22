@@ -35,6 +35,10 @@ public sealed record LfsPointer(string Oid, long Size);
 /// <param name="MediaType">Media type of an image.</param>
 /// <param name="Lfs">The LFS pointer when the content came from (or is missing in) the LFS store.</param>
 /// <param name="ContentHash">For working-tree text: hash of the bytes on disk, the base of a save.</param>
+/// <param name="IsLossy">
+/// For working-tree text: saving it in this encoding would change bytes the user did not touch, because some are not
+/// valid in it. Such a file cannot be saved; another encoding may represent it.
+/// </param>
 public sealed record FileContent(
     ContentKind Kind,
     long Size,
@@ -45,7 +49,8 @@ public sealed record FileContent(
     string? ImageBase64 = null,
     string? MediaType = null,
     LfsPointer? Lfs = null,
-    string? ContentHash = null);
+    string? ContentHash = null,
+    bool IsLossy = false);
 
 public enum EncodingSource
 {

@@ -28,6 +28,7 @@ import {
   expandUntracked,
   groupChanges,
   limitToPaths,
+  pathsOf,
   revisionGroup,
   type ChangeGroup,
   type ChangeItem,
@@ -90,7 +91,7 @@ function canDiscard(item: ChangeItem): boolean {
 
 /** The paths a group action changes: files listed under an expanded directory are covered by the directory. */
 function groupPaths(group: ChangeGroup): string[] {
-  return group.items.filter((item) => item.parent === undefined).map((item) => item.path);
+  return group.items.filter((item) => item.parent === undefined).flatMap(pathsOf);
 }
 
 /** The item to select after `item` leaves the list: the next one shown, else the previous one. */
@@ -260,9 +261,9 @@ export function ChangesView() {
     }
     leave(item);
     if (direction === 'stage') {
-      writes.stage([item.path]);
+      writes.stage(pathsOf(item));
     } else {
-      writes.unstage([item.path]);
+      writes.unstage(pathsOf(item));
     }
   };
 
@@ -484,7 +485,7 @@ export function ChangesView() {
           )}
           {discarding !== null && (
             <DiscardDialog
-              paths={[discarding.path]}
+              paths={pathsOf(discarding)}
               dirtyPaths={dirtyPaths}
               onCancel={() => {
                 setDiscarding(null);
@@ -492,7 +493,7 @@ export function ChangesView() {
               }}
               onConfirm={() => {
                 leave(discarding);
-                writes.discard([discarding.path]);
+                writes.discard(pathsOf(discarding));
                 setDiscarding(null);
                 list.current?.focus();
               }}
