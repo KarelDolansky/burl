@@ -4265,6 +4265,13 @@
           }
         }
       },
+      "DarkTheme": {
+        "enum": [
+          "Graphite",
+          "Slate"
+        ],
+        "description": "Colours of the dark scheme."
+      },
       "DeleteBranchRequest": {
         "required": [
           "branch",
@@ -5763,6 +5770,10 @@
           "theme": {
             "description": "Colour scheme.",
             "$ref": "#/components/schemas/ThemePreference"
+          },
+          "darkTheme": {
+            "description": "Colours used whenever the scheme is dark.",
+            "$ref": "#/components/schemas/DarkTheme"
           },
           "codeFont": {
             "maxLength": 200,

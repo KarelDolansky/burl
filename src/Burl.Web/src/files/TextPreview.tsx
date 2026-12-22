@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useColorScheme } from '../app/useColorScheme';
+import { useThemeName } from '../app/useThemeName';
 import { usePreferences } from '../app/usePreferences';
 import { createDiffModel, forgetModel, monaco } from '../diff/monaco';
 import { useDiffEditor } from '../diff/useDiffEditor';
@@ -19,7 +19,7 @@ export function TextPreview({
   onSelectLines: (range: LineRange) => void;
   onShowSelectionHistory: () => void;
 }) {
-  const scheme = useColorScheme();
+  const theme = useThemeName();
   const { preferences } = usePreferences();
   const [editor, ref] = useDiffEditor();
   const highlight = preferences?.syntaxHighlighting ?? true;
@@ -27,8 +27,8 @@ export function TextPreview({
   useLineSelection(editor, onSelectLines, onShowSelectionHistory);
 
   useEffect(() => {
-    monaco.editor.setTheme(monacoThemeName[scheme]);
-  }, [scheme]);
+    monaco.editor.setTheme(monacoThemeName[theme]);
+  }, [theme]);
 
   useEffect(() => {
     editor?.updateOptions({ wordWrap: wordWrap ? 'on' : 'off' });

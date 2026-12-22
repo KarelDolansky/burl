@@ -13,6 +13,16 @@ public enum ThemePreference
     Dark,
 }
 
+/// <summary>Colours of the dark scheme.</summary>
+public enum DarkTheme
+{
+    /// <summary>Neutral greys.</summary>
+    Graphite,
+
+    /// <summary>Blue-grey chrome around neutral code.</summary>
+    Slate,
+}
+
 /// <summary>Layout of the diff viewer.</summary>
 public enum DiffLayout
 {
@@ -53,6 +63,9 @@ public sealed record Preferences
 
     /// <summary>Colour scheme.</summary>
     public ThemePreference Theme { get; init; } = ThemePreference.System;
+
+    /// <summary>Colours used whenever the scheme is dark.</summary>
+    public DarkTheme DarkTheme { get; init; } = DarkTheme.Graphite;
 
     /// <summary>CSS font family of code (diffs, previews, annotate); empty for the built-in monospace fonts.</summary>
     [MaxLength(MaxCodeFontLength)]

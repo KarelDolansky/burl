@@ -1,6 +1,10 @@
+import slateCss from './slate.css?raw';
 import tokensCss from './tokens.css?raw';
 
 export type ColorScheme = 'light' | 'dark';
+
+/** The colours in effect: the light scheme, or the dark scheme in one of its themes. */
+export type ThemeName = 'light' | 'dark' | 'slate';
 
 /** Colour tokens by name without the leading dashes, for code that cannot use CSS variables (Monaco, canvas). */
 export type ColorTokens = Readonly<Record<string, string>>;
@@ -25,3 +29,13 @@ export function parseColorTokens(css: string): Record<ColorScheme, ColorTokens> 
 }
 
 export const colorTokens = parseColorTokens(tokensCss);
+
+/** Overrides of the Slate dark theme (slate.css); its light values repeat tokens.css. */
+export const slateTokens = parseColorTokens(slateCss);
+
+/** Every colour of each theme. */
+export const themeTokens: Record<ThemeName, ColorTokens> = {
+  light: colorTokens.light,
+  dark: colorTokens.dark,
+  slate: { ...colorTokens.dark, ...slateTokens.dark },
+};

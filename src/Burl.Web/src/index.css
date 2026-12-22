@@ -1,6 +1,7 @@
 @import 'tailwindcss';
 @import '@fontsource-variable/inter';
 @import './theme/tokens.css';
+@import './theme/slate.css';
 
 @theme inline {
   --font-sans: var(--font-ui);

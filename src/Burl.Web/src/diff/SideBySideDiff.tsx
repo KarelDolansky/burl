@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Preferences } from '../api/settings';
-import { useColorScheme } from '../app/useColorScheme';
+import { useThemeName } from '../app/useThemeName';
 import { monacoThemeName } from '../theme/monacoTheme';
 import { applyCollapsedRegions } from './collapsedRegions';
 import { highlightMode, positionAtScrollTop, scrollTopForPosition, sideDecorations } from './editorTools';
@@ -65,7 +65,7 @@ export function SideBySideDiff({
   onSelectLines,
   hunkStaging,
 }: DiffEditorsProps) {
-  const scheme = useColorScheme();
+  const theme = useThemeName();
   const change = useRef(onChange);
   const latestNewText = useRef(newText);
   const selectLines = useRef(onSelectLines);
@@ -115,8 +115,8 @@ export function SideBySideDiff({
   const { syntaxHighlighting, highlight, wordWrap, syncScroll, collapseUnchanged } = preferences;
 
   useEffect(() => {
-    monaco.editor.setTheme(monacoThemeName[scheme]);
-  }, [scheme]);
+    monaco.editor.setTheme(monacoThemeName[theme]);
+  }, [theme]);
 
   useEffect(() => {
     for (const editor of [oldEditor, newEditor]) {

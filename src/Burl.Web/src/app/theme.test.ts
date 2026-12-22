@@ -5,12 +5,21 @@ describe('applyTheme', () => {
   it('forces a scheme with data-theme and removes it to follow the system', () => {
     const root = document.createElement('html');
 
-    applyTheme('Dark', root);
+    applyTheme('Dark', 'Graphite', root);
     expect(root.dataset['theme']).toBe('dark');
-    applyTheme('Light', root);
+    applyTheme('Light', 'Graphite', root);
     expect(root.dataset['theme']).toBe('light');
-    applyTheme('System', root);
+    applyTheme('System', 'Graphite', root);
     expect(root.dataset['theme']).toBeUndefined();
+  });
+
+  it('marks the Slate dark theme with data-dark-theme and removes it for Graphite', () => {
+    const root = document.createElement('html');
+
+    applyTheme('System', 'Slate', root);
+    expect(root.dataset['darkTheme']).toBe('slate');
+    applyTheme('System', 'Graphite', root);
+    expect(root.dataset['darkTheme']).toBeUndefined();
   });
 
   it('cycles system, light, dark', () => {

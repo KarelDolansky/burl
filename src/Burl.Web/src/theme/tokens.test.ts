@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createMonacoTheme } from './monacoTheme';
-import { colorTokens, parseColorTokens } from './tokens';
+import { colorTokens, parseColorTokens, slateTokens, themeTokens, type ThemeName } from './tokens';
 
 type Rgb = [number, number, number];
 
@@ -29,6 +29,8 @@ function contrast(a: Rgb, b: Rgb): number {
   return (light + 0.05) / (dark + 0.05);
 }
 
+const themes: readonly ThemeName[] = ['light', 'dark', 'slate'];
+
 const syntaxTokens = ['keyword', 'string', 'comment', 'number', 'type', 'function', 'tag'].map(
   (name) => `syn-${name}`,
 );
@@ -46,15 +48,35 @@ describe('design tokens', () => {
   });
 
   it('keeps the check states readable on the background, the panels and a selected row', () => {
-    for (const scheme of ['light', 'dark'] as const) {
-      const tokens = colorTokens[scheme];
+    for (const theme of themes) {
+      const tokens = themeTokens[theme];
       for (const state of ['status-ok', 'status-fail', 'status-pending']) {
         for (const surface of ['bg', 'panel', 'select']) {
           const ratio = contrast(rgba(tokens[state] ?? '').rgb, rgba(tokens[surface] ?? '').rgb);
-          expect(ratio, `${scheme} ${state} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+          expect(ratio, `${theme} ${state} on ${surface}`).toBeGreaterThanOrEqual(4.5);
         }
       }
     }
+  });
+
+  it('keeps text and muted text readable on the background and the panels', () => {
+    for (const theme of themes) {
+      const tokens = themeTokens[theme];
+      for (const foreground of ['text', 'muted']) {
+        for (const surface of ['bg', 'panel', 'panel-2']) {
+          const ratio = contrast(rgba(tokens[foreground] ?? '').rgb, rgba(tokens[surface] ?? '').rgb);
+          expect(ratio, `${theme} ${foreground} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+  });
+
+  it('changes only dark colours of existing tokens in the Slate theme', () => {
+    expect(Object.keys(slateTokens.dark).length).toBeGreaterThan(0);
+    for (const [name, value] of Object.entries(slateTokens.light)) {
+      expect(colorTokens.light[name], `--${name}`).toBe(value);
+    }
+    expect(Object.keys(themeTokens.slate)).toEqual(Object.keys(colorTokens.dark));
   });
 
   it('reads light-dark pairs', () => {
@@ -80,12 +102,11 @@ describe('design tokens', () => {
 });
 
 describe('code on diff colours', () => {
-  const schemes = ['light', 'dark'] as const;
   const surfaces = ['bg', 'panel'];
   const kinds = ['add', 'del', 'mod'];
 
-  function token(scheme: (typeof schemes)[number], name: string): string {
-    const value = colorTokens[scheme][name];
+  function token(theme: ThemeName, name: string): string {
+    const value = themeTokens[theme][name];
     if (value === undefined) {
       throw new Error(`--${name} is missing`);
     }
@@ -93,7 +114,7 @@ describe('code on diff colours', () => {
   }
 
   it('keeps every syntax colour at 4.5:1 on the editor surfaces', () => {
-    for (const scheme of schemes) {
+    for (const scheme of themes) {
       for (const surface of surfaces) {
         for (const name of syntaxTokens) {
           const ratio = contrast(rgba(token(scheme, name)).rgb, rgba(token(scheme, surface)).rgb);
@@ -104,7 +125,7 @@ describe('code on diff colours', () => {
   });
 
   it('keeps code readable on a changed line and under the intra-line highlight on top of it', () => {
-    for (const scheme of schemes) {
+    for (const scheme of themes) {
       for (const surface of surfaces) {
         for (const kind of kinds) {
           const line = over(token(scheme, `${kind}-bg`), rgba(token(scheme, surface)).rgb);
@@ -136,6 +157,14 @@ describe('Monaco theme', () => {
     expect(dark.rules.find((r) => r.token === 'keyword')?.foreground).toBe(
       colorTokens.dark['syn-keyword']?.slice(1),
     );
+  });
+
+  it('gives the Slate theme its own panel colours on the dark base', () => {
+    const slate = createMonacoTheme('slate');
+
+    expect(slate.base).toBe('vs-dark');
+    expect(slate.colors['editorWidget.background']).toBe(slateTokens.dark['panel']);
+    expect(slate.colors['editor.background']).toBe(colorTokens.dark['bg']);
   });
 
   it('names a missing token', () => {

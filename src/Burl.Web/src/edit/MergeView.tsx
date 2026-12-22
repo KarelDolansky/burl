@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { queryKeys } from '../api/queryKeys';
 import { fetchTextHunks, type Hunk } from '../api/repositories';
 import type { Preferences } from '../api/settings';
-import { useColorScheme } from '../app/useColorScheme';
+import { useThemeName } from '../app/useThemeName';
 import {
   highlightMode,
   positionAtScrollTop,
@@ -92,7 +92,7 @@ export function MergeView({
   onSave: () => void;
   onCancel: () => void;
 }) {
-  const scheme = useColorScheme();
+  const theme = useThemeName();
   const [diskEditor, diskRef] = useDiffEditor();
   const [resultEditor, resultRef] = useDiffEditor();
   const [mineEditor, mineRef] = useDiffEditor();
@@ -137,8 +137,8 @@ export function MergeView({
   }, [diskEditor, resultEditor, mineEditor]);
 
   useEffect(() => {
-    monaco.editor.setTheme(monacoThemeName[scheme]);
-  }, [scheme]);
+    monaco.editor.setTheme(monacoThemeName[theme]);
+  }, [theme]);
 
   const externalResult = useRef<(() => void) | null>(null);
 

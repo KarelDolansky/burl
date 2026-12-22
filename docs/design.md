@@ -57,6 +57,26 @@ upper case with 0.04 em letter spacing.
 | `--hover`       | `#eaecf0` | `#2d3036` | Hovered row, current line                                          |
 | `--focus`       | `#2f6fde` | `#6aa6ff` | Keyboard focus ring (2 px)                                         |
 
+### Dark themes
+
+The dark scheme comes in two themes (Settings → Appearance → Dark theme). **Graphite**, the default, keeps every
+surface neutral grey (the values above). **Slate** (`theme/slate.css`, `data-dark-theme="slate"` on `<html>`) tints
+the chrome blue-grey and leaves the editor, text, accent, selection and diff colours as they are, so code looks the
+same in both and the panes stand apart from it:
+
+| Token        | Slate     |
+| ------------ | --------- |
+| `--panel`    | `#1d2433` |
+| `--panel-2`  | `#252e40` |
+| `--titlebar` | `#161c29` |
+| `--border`   | `#323c52` |
+| `--hover`    | `#29324a` |
+| `--muted`    | `#929bad` |
+| `--age-old`  | `#1d2433` |
+
+A theme overrides only dark values (its light halves repeat `tokens.css`) and gets its own Monaco theme. The token
+tests check every theme for the contrast rules of this section.
+
 ### Diff
 
 | Token          | Light       | Dark        | Use                                                                |

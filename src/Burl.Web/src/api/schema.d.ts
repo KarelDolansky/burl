@@ -1889,6 +1889,11 @@ export interface components {
       /** @description Switch to the new branch. */
       switchTo: null | boolean;
     };
+    /**
+     * @description Colours of the dark scheme.
+     * @enum {unknown}
+     */
+    DarkTheme: 'Graphite' | 'Slate';
     DeleteBranchRequest: {
       /** @description Local branch name without `refs/heads/`. */
       branch: string;
@@ -2442,6 +2447,8 @@ export interface components {
     Preferences: {
       /** @description Colour scheme. */
       theme?: components['schemas']['ThemePreference'];
+      /** @description Colours used whenever the scheme is dark. */
+      darkTheme?: components['schemas']['DarkTheme'];
       /** @description CSS font family of code (diffs, previews, annotate); empty for the built-in monospace fonts. */
       codeFont?: string;
       /**

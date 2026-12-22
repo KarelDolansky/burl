@@ -1,4 +1,4 @@
-import { colorTokens, type ColorScheme, type ColorTokens } from './tokens';
+import { themeTokens, type ColorTokens, type ThemeName } from './tokens';
 
 /** The shape of Monaco's IStandaloneThemeData, so the theme is plain data until Monaco is loaded. */
 export interface MonacoThemeData {
@@ -8,7 +8,11 @@ export interface MonacoThemeData {
   colors: Record<string, string>;
 }
 
-export const monacoThemeName: Record<ColorScheme, string> = { light: 'burl-light', dark: 'burl-dark' };
+export const monacoThemeName: Record<ThemeName, string> = {
+  light: 'burl-light',
+  dark: 'burl-dark',
+  slate: 'burl-slate',
+};
 
 function token(tokens: ColorTokens, name: string): string {
   const value = tokens[name];
@@ -19,15 +23,15 @@ function token(tokens: ColorTokens, name: string): string {
   return value;
 }
 
-/** Editor theme built from the design tokens of one colour scheme. */
+/** Editor theme built from the design tokens of one theme. */
 export function createMonacoTheme(
-  scheme: ColorScheme,
-  tokens: ColorTokens = colorTokens[scheme],
+  theme: ThemeName,
+  tokens: ColorTokens = themeTokens[theme],
 ): MonacoThemeData {
   const color = (name: string) => token(tokens, name);
   const rule = (name: string) => color(name).slice(1);
   return {
-    base: scheme === 'dark' ? 'vs-dark' : 'vs',
+    base: theme === 'light' ? 'vs' : 'vs-dark',
     inherit: true,
     rules: [
       { token: 'keyword', foreground: rule('syn-keyword') },
