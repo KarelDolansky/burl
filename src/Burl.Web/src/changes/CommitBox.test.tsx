@@ -1,21 +1,25 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import type { CommitResult } from '../api/changes';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { RepositoryStatesProvider } from '../app/RepositoryStatesProvider';
 import { CommitBox, type CommitOperation } from './CommitBox';
 
 const repoId = '00000000000000aa';
 
 function renderBox(operation: CommitOperation | null, onCommit = vi.fn()) {
   render(
-    <CommitBox
-      repoId={repoId}
-      head="a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
-      operation={operation}
-      stagedCount={0}
-      pending={false}
-      failure={null}
-      onDismissFailure={() => undefined}
-      onCommit={onCommit}
-    />,
+    <RepositoryStatesProvider>
+      <CommitBox
+        repoId={repoId}
+        head="a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        operation={operation}
+        stagedCount={0}
+        pending={false}
+        failure={null}
+        onDismissFailure={() => undefined}
+        onCommit={onCommit}
+      />
+    </RepositoryStatesProvider>,
   );
   return onCommit;
 }
@@ -59,5 +63,40 @@ describe('CommitBox', () => {
     expect(screen.getByRole('button', { name: 'Commit' }).getAttribute('title')).toBe(
       'A rebase is in progress: continue it instead.',
     );
+  });
+
+  it('clears the message after the commit, but not one written meanwhile', () => {
+    const results: ((result: CommitResult) => void)[] = [];
+    renderBox(
+      { kind: 'Merge', message: null, conflicts: 0 },
+      vi.fn((_message: string, _amend: boolean, onCommitted: (result: CommitResult) => void) => {
+        results.push(onCommitted);
+      }),
+    );
+    const committed: CommitResult = { id: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', summary: 'First' };
+
+    fireEvent.change(message(), { target: { value: 'First' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Commit merge' }));
+    act(() => {
+      results[0]?.(committed);
+    });
+    expect(message().value).toBe('');
+
+    fireEvent.change(message(), { target: { value: 'Second' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Commit merge' }));
+    fireEvent.change(message(), { target: { value: 'Third' } });
+    act(() => {
+      results[1]?.(committed);
+    });
+    expect(message().value).toBe('Third');
+    expect(sessionStorage.getItem(`burl.commit-draft.${repoId}`)).toBe('Third');
+  });
+
+  it('stays empty when the merge message is deleted', () => {
+    renderBox({ kind: 'Merge', message: "Merge branch 'feature'", conflicts: 0 });
+
+    fireEvent.change(message(), { target: { value: '' } });
+
+    expect(message().value).toBe('');
   });
 });

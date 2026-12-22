@@ -182,11 +182,6 @@ public static partial class RemoteService
                 await EnsureRemoteAsync(session, remote, token);
                 if (!(head.UpstreamRemote == remote && head.UpstreamRef == source))
                 {
-                    if (forceWithLease)
-                    {
-                        throw new ArgumentException("A push that sets the upstream cannot replace the remote branch.", nameof(forceWithLease));
-                    }
-
                     command.Add("--set-upstream");
                 }
             }

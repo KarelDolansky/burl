@@ -5,6 +5,7 @@ import { KeyboardContext, type KeyboardContextValue } from './keyboardContext';
 import { KeyboardProvider } from './KeyboardProvider';
 import { noOverrides, type ShortcutOverrides } from './keymap';
 import { useCommand } from './useCommand';
+import { Modal } from '../ui/Modal';
 
 function Handler({ id, run, enabled = true }: { id: string; run: () => void; enabled?: boolean }) {
   useCommand(id, run, enabled);
@@ -173,5 +174,27 @@ describe('KeyboardProvider', () => {
     expect(keyboard.run('diff.nextChange')).toBe(false);
     expect(keyboard.run('tab.close')).toBe(true);
     expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs nothing while a modal dialog is open, and keeps the press from the browser', () => {
+    const close = vi.fn();
+    const content = (open: boolean) => (
+      <KeyboardProvider overrides={noOverrides}>
+        <Handler id="tab.close" run={close} />
+        {open && (
+          <Modal label="Question" onDismiss={undefined}>
+            <button type="button">OK</button>
+          </Modal>
+        )}
+      </KeyboardProvider>
+    );
+    const view = render(content(true));
+
+    expect(press(ctrlW)).toBe(true);
+    expect(close).not.toHaveBeenCalled();
+
+    view.rerender(content(false));
+    press(ctrlW);
+    expect(close).toHaveBeenCalledOnce();
   });
 });

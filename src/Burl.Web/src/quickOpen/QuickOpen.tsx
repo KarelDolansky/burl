@@ -6,6 +6,7 @@ import { queryKeys } from '../api/queryKeys';
 import { readFilesLocation, writeFilesLocation } from '../files/filesUrl';
 import { useCommand } from '../keyboard/useCommand';
 import { ErrorMessage } from '../ui/ErrorMessage';
+import { Modal } from '../ui/Modal';
 import { quickOpenLimit, type PathMatch, type PathSearchResult } from './pathIndex';
 import { PathSearchContext, type PathSearch } from './pathSearch';
 
@@ -189,86 +190,68 @@ function QuickOpenDialog({
     } else if (event.key === 'Enter') {
       event.preventDefault();
       choose(matches[current]);
-    } else if (event.key === 'Escape') {
-      event.preventDefault();
-      onClose();
     }
   };
 
   const shown = result !== null && result.query === query;
   const hidden = result === null ? 0 : result.total - matches.length;
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 pt-[12vh]"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) {
-          onClose();
-        }
-      }}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Go to file"
-        className="flex max-h-[70vh] w-[640px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-ui border border-border bg-panel shadow-lg"
-        onKeyDown={onKeyDown}
-      >
-        <div className="border-b border-border p-pad">
-          <input
-            ref={input}
-            role="combobox"
-            aria-expanded="true"
-            aria-controls={`${id}-list`}
-            aria-activedescendant={matches.length === 0 ? undefined : `${id}-option-${String(current)}`}
-            aria-label="File name or path"
-            placeholder="File name or path"
-            className="w-full rounded-ui border border-border bg-bg px-2 py-1 outline-none focus-visible:border-focus"
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setActive(0);
-            }}
-          />
-        </div>
-        {files.error !== null && (
-          <div className="border-b border-border p-pad">
-            <ErrorMessage error={files.error} />
-          </div>
-        )}
-        <div
-          id={`${id}-list`}
-          role="listbox"
-          aria-label="Files"
-          aria-busy={!shown}
-          className="min-h-0 flex-1 overflow-y-auto py-1"
-        >
-          {files.isPending && <p className="px-pad py-1 text-muted">Listing files…</p>}
-          {shown && matches.length === 0 && <p className="px-pad py-1 text-muted">No file matches.</p>}
-          {matches.map((match, index) => (
-            <div
-              key={match.path}
-              id={`${id}-option-${String(index)}`}
-              role="option"
-              aria-selected={index === current}
-              title={match.path}
-              className={`flex h-row cursor-default items-baseline gap-2 px-pad ${
-                index === current ? 'bg-select' : 'hover:bg-hover'
-              }`}
-              onMouseMove={() => {
-                setActive(index);
-              }}
-              onClick={() => {
-                choose(match);
-              }}
-            >
-              <MatchContent match={match} />
-            </div>
-          ))}
-          {hidden > 0 && (
-            <p className="px-pad text-small text-muted">{hidden} more. Type to narrow the list.</p>
-          )}
-        </div>
+    <Modal layout="picker" width="w-[640px]" label="Go to file" onDismiss={onClose} onKeyDown={onKeyDown}>
+      <div className="border-b border-border p-pad">
+        <input
+          ref={input}
+          role="combobox"
+          aria-expanded="true"
+          aria-controls={`${id}-list`}
+          aria-activedescendant={matches.length === 0 ? undefined : `${id}-option-${String(current)}`}
+          aria-label="File name or path"
+          placeholder="File name or path"
+          className="w-full rounded-ui border border-border bg-bg px-2 py-1 outline-none focus-visible:border-focus"
+          value={query}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setActive(0);
+          }}
+        />
       </div>
-    </div>
+      {files.error !== null && (
+        <div className="border-b border-border p-pad">
+          <ErrorMessage error={files.error} />
+        </div>
+      )}
+      <div
+        id={`${id}-list`}
+        role="listbox"
+        aria-label="Files"
+        aria-busy={!shown}
+        className="min-h-0 flex-1 overflow-y-auto py-1"
+      >
+        {files.isPending && <p className="px-pad py-1 text-muted">Listing files…</p>}
+        {shown && matches.length === 0 && <p className="px-pad py-1 text-muted">No file matches.</p>}
+        {matches.map((match, index) => (
+          <div
+            key={match.path}
+            id={`${id}-option-${String(index)}`}
+            role="option"
+            aria-selected={index === current}
+            title={match.path}
+            className={`flex h-row cursor-default items-baseline gap-2 px-pad ${
+              index === current ? 'bg-select' : 'hover:bg-hover'
+            }`}
+            onMouseMove={() => {
+              setActive(index);
+            }}
+            onClick={() => {
+              choose(match);
+            }}
+          >
+            <MatchContent match={match} />
+          </div>
+        ))}
+        {hidden > 0 && (
+          <p className="px-pad text-small text-muted">{hidden} more. Type to narrow the list.</p>
+        )}
+      </div>
+    </Modal>
   );
 }

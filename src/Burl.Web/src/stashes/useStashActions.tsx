@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { StashEntry } from '../api/branches';
 import { ApiError } from '../api/problem';
 import { applyStash, dropStash, pushStash } from '../api/stashWrites';
+import { useRepositoryState } from '../app/useRepositoryState';
 import { useWriteRunner } from '../app/useWriteRunner';
 import { WriteTrustDialog } from '../changes/WriteTrustDialog';
 import { useWorkingTreeGuard } from '../edit/useWorkingTreeGuard';
@@ -18,14 +19,14 @@ type StashQuestion =
  * Stash actions with their dialogs, for any view: save the local changes (with a message, optionally with untracked
  * files), apply or pop a stash (restoring what was staged, or without it when that cannot be done), and drop one
  * after asking. Changing the working tree first saves or drops unsaved edits. Render `dialogs` and `notice`;
- * `onDone` gets the focus back after a dialog closes.
+ * `onDone` gets the focus back after a dialog closes. Views shown at the same time use different names.
  */
-export function useStashActions(repoId: string, onDone: () => void = () => undefined) {
-  const runner = useWriteRunner<'stash'>(repoId);
+export function useStashActions(repoId: string, name: string, onDone: () => void = () => undefined) {
+  const runner = useWriteRunner<'stash'>(repoId, name);
   const { perform } = runner;
   const workingTree = useWorkingTreeGuard(repoId, onDone);
-  const [question, setQuestion] = useState<StashQuestion | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [question, setQuestion] = useRepositoryState<StashQuestion | null>(repoId, `${name}.question`, null);
+  const [notice, setNotice] = useRepositoryState<string | null>(repoId, `${name}.notice`, null);
 
   const closed = () => {
     setQuestion(null);

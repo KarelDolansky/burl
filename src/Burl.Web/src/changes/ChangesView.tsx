@@ -455,7 +455,7 @@ export function ChangesView() {
           )}
           {writable && status.data !== undefined && (
             <CommitBox
-              key={`${repoId}:${operation?.kind === 'Merge' ? (operation.details?.mergeHead ?? '') : ''}`}
+              key={operation?.kind === 'Merge' ? operation.details?.mergeHead : undefined}
               repoId={repoId}
               head={status.data.branch.commit ?? null}
               operation={

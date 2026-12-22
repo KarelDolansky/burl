@@ -33,7 +33,7 @@ export function RemoteButtons({
   const branch = summary.data?.branch;
 
   if (remote.running !== null) {
-    const { operation, progress } = remote.running;
+    const { operation, progress, cancel } = remote.running;
     return (
       <span className="ml-auto flex min-w-0 items-center gap-2" role="status">
         <span className="truncate text-muted" title={progress?.text}>
@@ -41,7 +41,7 @@ export function RemoteButtons({
           {progress !== null && (progress.percent !== null ? `${String(progress.percent)}% ` : '')}
           {progress?.text.split(':')[0]}
         </span>
-        <button type="button" className={buttonClass} onClick={remote.cancel}>
+        <button type="button" className={buttonClass} onClick={cancel}>
           Cancel
         </button>
       </span>
@@ -158,7 +158,7 @@ export function RemotePanel({
                     label: 'Force push',
                     destructive: true,
                     onSelect: () => {
-                      remote.push(null, true);
+                      remote.push(question.remote, true);
                     },
                   },
                 ]

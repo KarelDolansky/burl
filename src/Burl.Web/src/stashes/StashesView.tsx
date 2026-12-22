@@ -167,7 +167,7 @@ export function StashesView() {
   const focusList = useCallback(() => {
     list.current?.focus({ preventScroll: true });
   }, []);
-  const actions = useStashActions(repoId, focusList);
+  const actions = useStashActions(repoId, 'stashes', focusList);
   const { writable } = useRepositoryAccess();
   const noWorkingTree = hasWorkingTree ? undefined : 'A bare repository has no working tree';
   const actionsOf = (stash: StashEntry): MenuAction[] => [

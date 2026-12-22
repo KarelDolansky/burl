@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RepositorySummary } from '../api/repositories';
+import { RepositoryStatesProvider } from '../app/RepositoryStatesProvider';
 import { EditBuffersProvider } from '../edit/EditBuffersProvider';
 import { FakeEventSource } from '../test/fakeEventSource';
 import { json, mockApi, problem, type Handler } from '../test/mockApi';
@@ -43,9 +44,11 @@ function Harness() {
 function renderControls() {
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <EditBuffersProvider>
-        <Harness />
-      </EditBuffersProvider>
+      <RepositoryStatesProvider>
+        <EditBuffersProvider>
+          <Harness />
+        </EditBuffersProvider>
+      </RepositoryStatesProvider>
     </QueryClientProvider>,
   );
 }
@@ -113,6 +116,36 @@ describe('RemoteControls', () => {
     await waitFor(() => {
       expect(screen.queryByRole('alertdialog')).toBeNull();
     });
+  });
+
+  it('forces the push to the remote the rejected push went to', async () => {
+    const bodies: unknown[] = [];
+    mockApi({
+      [`GET /api/repos/${repoId}/summary`]: () => json(summary('topic', null, 0, 0)),
+      [`GET /api/repos/${repoId}/remotes`]: () => json([{ name: 'backup', url: '/srv/backup.git' }]),
+      [`POST /api/repos/${repoId}/push`]: sequence(bodies, [
+        () => problem(409, 'upstream-missing', 'No upstream', { branch: 'topic', upstream: null }),
+        () => problem(409, 'push-rejected', 'Rejected', { reason: 'non-fast-forward', output: '' }),
+        () => json({ remote: 'backup', branch: 'topic', upToDate: false }),
+      ]),
+    });
+    renderControls();
+
+    const pushButton = await screen.findByRole<HTMLButtonElement>('button', { name: 'Push' });
+    await waitFor(() => {
+      expect(pushButton.disabled).toBe(false);
+    });
+    fireEvent.click(pushButton);
+    (await progressStream()).emit('ready');
+    fireEvent.click(await screen.findByRole('button', { name: 'Push and track' }));
+    (await progressStream()).emit('ready');
+    fireEvent.click(await screen.findByRole('button', { name: 'Force push' }));
+    (await progressStream()).emit('ready');
+
+    await waitFor(() => {
+      expect(bodies).toHaveLength(3);
+    });
+    expect(bodies[2]).toMatchObject({ remote: 'backup', forceWithLease: true });
   });
 
   it('shows git progress while an operation runs and cancels it', async () => {

@@ -5,6 +5,7 @@ import { queryKeys } from '../api/queryKeys';
 import { closeRepository, listRepositories, type RepositoryInfo } from '../api/repositories';
 import type { ThemePreference } from '../api/settings';
 import { nextTheme } from '../app/theme';
+import { useRepositoryStates } from '../app/useRepositoryState';
 import { usePreferences } from '../app/usePreferences';
 import { repositoryTitle } from '../app/paths';
 import { UnsavedChangesDialog } from '../edit/UnsavedChangesDialog';
@@ -22,6 +23,7 @@ import {
 } from '../tabs/tabGroups';
 import { useTabLayout, useTabSession, useTabViews } from '../tabs/useTabSession';
 import { ContextMenu, type MenuAction } from '../ui/ContextMenu';
+import { DismissibleError } from '../ui/DismissibleError';
 import { AppIcon, CloseIcon, MonitorIcon, MoonIcon, PlusIcon, SunIcon } from '../ui/icons';
 import { startState } from './startRequest';
 
@@ -172,6 +174,7 @@ export function TitleBar() {
   const active = useMatch('/repo/:repoId/*')?.params.repoId;
   const repositories = useQuery({ queryKey: queryKeys.repositories, queryFn: listRepositories });
   const buffers = useEditBuffers();
+  const states = useRepositoryStates();
   const session = useTabSession();
   const layout = useTabLayout();
   const [closing, setClosing] = useState<{ ids: string[]; action: string } | null>(null);
@@ -180,31 +183,36 @@ export function TitleBar() {
   );
   const [editing, setEditing] = useState<{ groupId: string; position: MenuPosition } | null>(null);
   const strip = tabStrip(repositories.data ?? [], layout);
+  /** Leaves and drops the closed tabs. */
+  const removeTabs = async (repoIds: readonly string[]) => {
+    if (active !== undefined && repoIds.includes(active)) {
+      const next = stripRepositories(strip)
+        .filter((repository) => !repoIds.includes(repository.id))
+        .at(-1);
+      await navigate(next === undefined ? '/' : `/repo/${next.id}/${session.view(next.id) ?? 'changes'}`);
+    }
+    for (const repoId of repoIds) {
+      const repository = repositories.data?.find((candidate) => candidate.id === repoId);
+      if (repository !== undefined) {
+        session.rememberClosed({ path: repository.location, view: session.view(repoId) });
+      }
+      buffers.forget(repoId);
+      states.forget(repoId);
+      session.forget(repoId);
+      queryClient.removeQueries({ queryKey: queryKeys.repository(repoId) });
+    }
+    await queryClient.invalidateQueries({ queryKey: queryKeys.repositories });
+  };
   const close = useMutation({
     mutationFn: async (repoIds: string[]) => {
-      for (const repoId of repoIds) {
-        await closeRepository(repoId);
-      }
-      return repoIds;
-    },
-    onSuccess: async (repoIds) => {
-      for (const repoId of repoIds) {
-        const repository = repositories.data?.find((candidate) => candidate.id === repoId);
-        if (repository !== undefined) {
-          session.rememberClosed({
-            path: repository.location,
-            view: session.view(repoId),
-          });
+      const closed: string[] = [];
+      try {
+        for (const repoId of repoIds) {
+          await closeRepository(repoId);
+          closed.push(repoId);
         }
-        buffers.forget(repoId);
-        session.forget(repoId);
-        queryClient.removeQueries({ queryKey: queryKeys.repository(repoId) });
-      }
-      const remaining = stripRepositories(strip).filter((repository) => !repoIds.includes(repository.id));
-      await queryClient.invalidateQueries({ queryKey: queryKeys.repositories });
-      if (active !== undefined && repoIds.includes(active)) {
-        const next = remaining.at(-1);
-        await navigate(next === undefined ? '/' : `/repo/${next.id}/${session.view(next.id) ?? 'changes'}`);
+      } finally {
+        await removeTabs(closed);
       }
     },
   });
@@ -349,100 +357,105 @@ export function TitleBar() {
   const editedGroup = editing === null ? undefined : layout.groups.get(editing.groupId);
 
   return (
-    <header className="flex h-[34px] shrink-0 items-end gap-1 border-b border-border bg-titlebar px-2">
-      {tabNumberCommands.map((command) => (
-        <CommandHandler
-          key={command.id}
-          id={command.id}
-          run={() => {
-            showTab(tabs[command.index]);
-          }}
-        />
-      ))}
-      <span className="flex h-full items-center pr-2">
-        <AppIcon />
-      </span>
-      <nav aria-label="Repositories" className="flex min-w-0 flex-1 items-end">
-        <ul className="flex min-w-0 items-end gap-0.5 overflow-x-auto">
-          {strip.map((item) =>
-            item.kind === 'tab' ? (
-              renderTab(item.repository, undefined)
-            ) : (
-              <Fragment key={item.group.id}>
-                <GroupLabel
-                  group={item.group}
-                  count={item.repositories.length}
-                  containsActive={item.repositories.some((repository) => repository.id === active)}
-                  onMenu={(position) => {
-                    groupMenu(item.group, item.repositories, position);
-                  }}
-                />
-                {!item.group.collapsed &&
-                  item.repositories.map((repository) => renderTab(repository, item.group))}
-              </Fragment>
-            ),
-          )}
-        </ul>
-        <NavLink
-          to="/"
-          end
-          aria-label="Open a repository"
-          title={keymap.describe('Open a repository', 'repository.open')}
-          className={({ isActive }) =>
-            `mb-0.5 ml-1 flex size-7 items-center justify-center rounded-ui ${
-              isActive ? 'bg-panel text-text' : 'text-muted hover:bg-hover hover:text-text'
-            }`
-          }
-        >
-          <PlusIcon />
-        </NavLink>
-      </nav>
-      <div className="flex h-full items-center">
-        <ThemeButton />
-      </div>
-      {menu !== null && (
-        <ContextMenu
-          x={menu.position.x}
-          y={menu.position.y}
-          label={menu.label}
-          actions={menu.actions}
-          onClose={() => {
-            setMenu(null);
-          }}
-        />
-      )}
-      {editing !== null && editedGroup !== undefined && (
-        <TabGroupEditor
-          group={editedGroup}
-          x={editing.position.x}
-          y={editing.position.y}
-          onClose={() => {
-            setEditing(null);
-          }}
-        />
-      )}
-      {closing !== null && (
-        <UnsavedChangesDialog
-          files={closing.ids.flatMap((repoId) =>
-            [...buffers.dirtyPaths(repoId)].map((path) => ({
-              repoId,
-              path,
-              label:
-                closing.ids.length === 1 ? path : `${repositoryNameById(repositories.data, repoId)}: ${path}`,
-            })),
-          )}
-          action={closing.action}
-          onProceed={() => {
-            const ids = closing.ids;
-            setClosing(null);
-            close.mutate(ids);
-          }}
-          onCancel={() => {
-            setClosing(null);
-          }}
-        />
-      )}
-    </header>
+    <>
+      <header className="flex h-[34px] shrink-0 items-end gap-1 border-b border-border bg-titlebar px-2">
+        {tabNumberCommands.map((command) => (
+          <CommandHandler
+            key={command.id}
+            id={command.id}
+            run={() => {
+              showTab(tabs[command.index]);
+            }}
+          />
+        ))}
+        <span className="flex h-full items-center pr-2">
+          <AppIcon />
+        </span>
+        <nav aria-label="Repositories" className="flex min-w-0 flex-1 items-end">
+          <ul className="flex min-w-0 items-end gap-0.5 overflow-x-auto">
+            {strip.map((item) =>
+              item.kind === 'tab' ? (
+                renderTab(item.repository, undefined)
+              ) : (
+                <Fragment key={item.group.id}>
+                  <GroupLabel
+                    group={item.group}
+                    count={item.repositories.length}
+                    containsActive={item.repositories.some((repository) => repository.id === active)}
+                    onMenu={(position) => {
+                      groupMenu(item.group, item.repositories, position);
+                    }}
+                  />
+                  {!item.group.collapsed &&
+                    item.repositories.map((repository) => renderTab(repository, item.group))}
+                </Fragment>
+              ),
+            )}
+          </ul>
+          <NavLink
+            to="/"
+            end
+            aria-label="Open a repository"
+            title={keymap.describe('Open a repository', 'repository.open')}
+            className={({ isActive }) =>
+              `mb-0.5 ml-1 flex size-7 items-center justify-center rounded-ui ${
+                isActive ? 'bg-panel text-text' : 'text-muted hover:bg-hover hover:text-text'
+              }`
+            }
+          >
+            <PlusIcon />
+          </NavLink>
+        </nav>
+        <div className="flex h-full items-center">
+          <ThemeButton />
+        </div>
+        {menu !== null && (
+          <ContextMenu
+            x={menu.position.x}
+            y={menu.position.y}
+            label={menu.label}
+            actions={menu.actions}
+            onClose={() => {
+              setMenu(null);
+            }}
+          />
+        )}
+        {editing !== null && editedGroup !== undefined && (
+          <TabGroupEditor
+            group={editedGroup}
+            x={editing.position.x}
+            y={editing.position.y}
+            onClose={() => {
+              setEditing(null);
+            }}
+          />
+        )}
+        {closing !== null && (
+          <UnsavedChangesDialog
+            files={closing.ids.flatMap((repoId) =>
+              [...buffers.dirtyPaths(repoId)].map((path) => ({
+                repoId,
+                path,
+                label:
+                  closing.ids.length === 1
+                    ? path
+                    : `${repositoryNameById(repositories.data, repoId)}: ${path}`,
+              })),
+            )}
+            action={closing.action}
+            onProceed={() => {
+              const ids = closing.ids;
+              setClosing(null);
+              close.mutate(ids);
+            }}
+            onCancel={() => {
+              setClosing(null);
+            }}
+          />
+        )}
+      </header>
+      {close.error !== null && <DismissibleError error={close.error} onDismiss={close.reset} />}
+    </>
   );
 }
 

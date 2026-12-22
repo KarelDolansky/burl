@@ -4,20 +4,7 @@ import { fetchCommit } from '../api/history';
 import { chordOf } from '../keyboard/chords';
 import { useKeymap } from '../keyboard/useCommand';
 import { ErrorMessage } from '../ui/ErrorMessage';
-
-const draftKey = (repoId: string) => `burl.commit-draft.${repoId}`;
-
-function readDraft(repoId: string): string {
-  return sessionStorage.getItem(draftKey(repoId)) ?? '';
-}
-
-function writeDraft(repoId: string, message: string): void {
-  if (message === '') {
-    sessionStorage.removeItem(draftKey(repoId));
-  } else {
-    sessionStorage.setItem(draftKey(repoId), message);
-  }
-}
+import { useCommitDraft } from './useCommitDraft';
 
 /** The merge or rebase in progress, as the commit box needs it. */
 export interface CommitOperation {
@@ -53,7 +40,7 @@ function blocker(
 /**
  * The commit message box under the change list. The draft is kept per repository for the window session. Amend
  * fills in the last commit's message when the box is empty. `Ctrl+Enter` commits; a refusal (a hook failed,
- * nothing staged) shows git's output and keeps the message. During a merge it commits the merge, starting from git's
+ * nothing staged) shows git's output and keeps the message, and so does a message changed while the commit runs. During a merge it commits the merge, starting from git's
  * message when there is no draft; during a rebase it does not commit, because the rebase commits as it continues.
  */
 export function CommitBox({
@@ -77,7 +64,9 @@ export function CommitBox({
   onCommit: (message: string, amend: boolean, onCommitted: (result: CommitResult) => void) => void;
 }) {
   const keymap = useKeymap();
-  const [message, setMessage] = useState(() => readDraft(repoId) || (operation?.message ?? ''));
+  const { draft, change: changeDraft, replace: replaceDraft } = useCommitDraft(repoId);
+  const [cleared, setCleared] = useState(false);
+  const message = draft ?? (cleared ? '' : (operation?.message ?? ''));
   const [amend, setAmend] = useState(false);
   const [amendedMessage, setAmendedMessage] = useState<string | null>(null);
   const [committed, setCommitted] = useState<CommitResult | null>(null);
@@ -85,8 +74,8 @@ export function CommitBox({
   const reason = blocker(message, stagedCount, amend, pending, operation);
 
   const change = (next: string) => {
-    setMessage(next);
-    writeDraft(repoId, next);
+    changeDraft(next);
+    setCleared(next === '');
   };
 
   const toggleAmend = async (checked: boolean) => {
@@ -96,7 +85,7 @@ export function CommitBox({
       try {
         const previous = (await fetchCommit(repoId, head)).message.replace(/\n+$/, '');
         setAmendedMessage(previous);
-        change(previous);
+        replaceDraft(draft, previous);
       } catch (error) {
         setLoadFailure(error instanceof Error ? error : new Error(String(error)));
       }
@@ -115,7 +104,8 @@ export function CommitBox({
       setCommitted(result);
       setAmend(false);
       setAmendedMessage(null);
-      change('');
+      setCleared(true);
+      replaceDraft(message, '');
     });
   };
 

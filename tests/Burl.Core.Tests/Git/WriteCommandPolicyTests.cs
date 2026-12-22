@@ -43,6 +43,7 @@ public sealed class WriteCommandPolicyTests
     [InlineData("push --progress --porcelain --no-recurse-submodules origin refs/heads/main:refs/heads/main")]
     [InlineData("push --progress --porcelain --no-recurse-submodules --set-upstream origin refs/heads/a:refs/heads/a")]
     [InlineData("push --progress --porcelain --no-recurse-submodules --force-with-lease --force-if-includes origin refs/heads/a:refs/heads/a")]
+    [InlineData("push --progress --porcelain --no-recurse-submodules --set-upstream --force-with-lease --force-if-includes origin refs/heads/a:refs/heads/a")]
     public void Validate_AllowsTheWriteCommandShapes(string command) =>
         Should.NotThrow(() => WriteCommandPolicy.Validate(Write(command)));
 
@@ -103,6 +104,7 @@ public sealed class WriteCommandPolicyTests
     [InlineData("pull --progress --no-recurse-submodules --rebase=interactive")]
     [InlineData("push --progress --porcelain --no-recurse-submodules --force origin refs/heads/a:refs/heads/a")]
     [InlineData("push --progress --porcelain --no-recurse-submodules --force-with-lease origin refs/heads/a:refs/heads/a")]
+    [InlineData("push --progress --porcelain --no-recurse-submodules --set-upstream --force-with-lease origin refs/heads/a:refs/heads/a")]
     [InlineData("push --progress --porcelain --no-recurse-submodules --receive-pack=evil origin refs/heads/a")]
     [InlineData("push --progress --porcelain --no-recurse-submodules --mirror origin")]
     [InlineData("push --progress --porcelain --no-recurse-submodules origin")]
