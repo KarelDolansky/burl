@@ -48,12 +48,13 @@ public sealed class SettingsEndpointsTests : IAsyncLifetime
     [Fact]
     public async Task Preferences_are_saved_and_survive_a_restart()
     {
-        using var put = await _client.PutAsJsonAsync("/api/settings/preferences", Preferences.Default with { Theme = ThemePreference.Dark }, Json, Ct);
+        var preferences = Preferences.Default with { Theme = ThemePreference.Dark, DarkTheme = DarkTheme.Slate };
+        using var put = await _client.PutAsJsonAsync("/api/settings/preferences", preferences, Json, Ct);
         put.StatusCode.ShouldBe(HttpStatusCode.OK);
 
         await using var restarted = await TestBurlHost.StartAsync(Configuration);
         using var client = restarted.CreateAuthenticatedClient();
-        (await GetSettingsAsync(client)).Preferences.Theme.ShouldBe(ThemePreference.Dark);
+        (await GetSettingsAsync(client)).Preferences.ShouldBe(preferences);
     }
 
     [Fact]

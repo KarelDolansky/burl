@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import type { BlameCommit } from '../api/blame';
-import { useColorScheme } from '../app/useColorScheme';
+import { useThemeName } from '../app/useThemeName';
 import { usePreferences } from '../app/usePreferences';
 import { lineHeightOf } from '../diff/editorTools';
 import { createDiffModel, forgetModel, monaco } from '../diff/monaco';
@@ -103,7 +103,7 @@ export function AnnotatedText({
   revealLine: number | null;
   actions: AnnotateActions;
 }) {
-  const scheme = useColorScheme();
+  const theme = useThemeName();
   const { preferences } = usePreferences();
   const [editor, ref] = useDiffEditor();
   const highlight = preferences?.syntaxHighlighting ?? true;
@@ -119,8 +119,8 @@ export function AnnotatedText({
   );
 
   useEffect(() => {
-    monaco.editor.setTheme(monacoThemeName[scheme]);
-  }, [scheme]);
+    monaco.editor.setTheme(monacoThemeName[theme]);
+  }, [theme]);
 
   useEffect(() => {
     if (editor === null) {

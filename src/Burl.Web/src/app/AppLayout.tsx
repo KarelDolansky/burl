@@ -29,6 +29,7 @@ export function AppLayout() {
   useTabPersistence();
   const loaded = info.isSuccess;
   const theme = settings.data?.preferences.theme;
+  const darkTheme = settings.data?.preferences.darkTheme;
 
   useEffect(() => {
     if (loaded) {
@@ -39,10 +40,10 @@ export function AppLayout() {
   useEffect(() => (loaded ? whenIdle(preloadEditorViews, editorPreloadTimeoutMs) : undefined), [loaded]);
 
   useEffect(() => {
-    if (theme !== undefined) {
-      applyTheme(theme);
+    if (theme !== undefined && darkTheme !== undefined) {
+      applyTheme(theme, darkTheme);
     }
-  }, [theme]);
+  }, [theme, darkTheme]);
 
   if (info.isError) {
     return (

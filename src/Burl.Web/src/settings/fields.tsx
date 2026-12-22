@@ -43,16 +43,18 @@ export function SelectField<T extends string>({
   label,
   value,
   options,
+  hint,
   onChange,
 }: {
   label: string;
   value: T;
   options: readonly { value: T; label: string }[];
+  hint?: string;
   onChange: (value: T) => void;
 }) {
   const id = useId();
   return (
-    <Field id={id} label={label}>
+    <Field id={id} label={label} {...(hint === undefined ? {} : { hint })}>
       <select
         id={id}
         className={controlClass}

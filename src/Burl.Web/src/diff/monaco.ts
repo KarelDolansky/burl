@@ -32,8 +32,8 @@ self.MonacoEnvironment = {
   getWorker: () => new EditorWorker(),
 };
 
-for (const scheme of ['light', 'dark'] as const) {
-  monaco.editor.defineTheme(monacoThemeName[scheme], createMonacoTheme(scheme));
+for (const theme of ['light', 'dark', 'slate'] as const) {
+  monaco.editor.defineTheme(monacoThemeName[theme], createMonacoTheme(theme));
 }
 
 /** URI scheme of the diff viewer's models; the collapse provider below serves only these. */

@@ -37,8 +37,8 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
-    // tokens.css is read as text (?raw) by the token parser; other stylesheets stay empty in tests.
-    css: { include: [/tokens\.css/] },
+    // The token stylesheets are read as text (?raw) by the token parser; other stylesheets stay empty in tests.
+    css: { include: [/theme\/(tokens|slate)\.css/] },
     include: ['src/**/*.test.{ts,tsx}'],
     setupFiles: ['src/test/setup.ts'],
   },

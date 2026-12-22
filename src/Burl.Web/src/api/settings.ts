@@ -11,6 +11,7 @@ export type Settings = Omit<components['schemas']['SettingsResponse'], 'preferen
   preferences: Preferences;
 };
 export type ThemePreference = components['schemas']['ThemePreference'];
+export type DarkTheme = components['schemas']['DarkTheme'];
 export type DiffLayout = components['schemas']['DiffLayout'];
 export type IntralineHighlight = components['schemas']['IntralineHighlight'];
 export type WhitespaceMode = components['schemas']['WhitespaceMode'];

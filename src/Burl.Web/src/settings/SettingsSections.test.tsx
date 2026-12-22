@@ -11,6 +11,7 @@ import { RecentSettings } from './RecentSettings';
 
 const preferences: Preferences = {
   theme: 'System',
+  darkTheme: 'Graphite',
   codeFont: '',
   codeFontSize: 12.5,
   diffLayout: 'SideBySide',
@@ -81,10 +82,11 @@ describe('settings sections', () => {
     renderWith(<PreferenceSettings />);
 
     fireEvent.change(await screen.findByLabelText('Theme'), { target: { value: 'Dark' } });
+    fireEvent.change(screen.getByLabelText('Dark theme'), { target: { value: 'Slate' } });
     fireEvent.click(screen.getByLabelText('Wrap long lines'));
 
     await waitFor(() => {
-      expect(saved.at(-1)).toMatchObject({ theme: 'Dark', wordWrap: true });
+      expect(saved.at(-1)).toMatchObject({ theme: 'Dark', darkTheme: 'Slate', wordWrap: true });
     });
   });
 

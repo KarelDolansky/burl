@@ -1,5 +1,6 @@
 import type {
   ChangeListLayout,
+  DarkTheme,
   DiffLayout,
   IntralineHighlight,
   ThemePreference,
@@ -14,6 +15,7 @@ function options<T extends string>(labels: Record<T, string>): { value: T; label
 }
 
 const themes = options<ThemePreference>({ System: 'Follow the system', Light: 'Light', Dark: 'Dark' });
+const darkThemes = options<DarkTheme>({ Graphite: 'Graphite', Slate: 'Slate' });
 const layouts = options<DiffLayout>({ SideBySide: 'Side by side', Unified: 'Unified' });
 const highlights = options<IntralineHighlight>(highlightLabels);
 const whitespaces = options<WhitespaceMode>(whitespaceLabels);
@@ -34,6 +36,15 @@ export function PreferenceSettings() {
           options={themes}
           onChange={(theme) => {
             update({ theme });
+          }}
+        />
+        <SelectField
+          label="Dark theme"
+          value={preferences.darkTheme}
+          options={darkThemes}
+          hint="Graphite keeps every surface neutral grey; Slate tints the panels and bars blue-grey around the code."
+          onChange={(darkTheme) => {
+            update({ darkTheme });
           }}
         />
         <TextField
