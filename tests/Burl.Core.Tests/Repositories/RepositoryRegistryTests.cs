@@ -58,6 +58,22 @@ public sealed class RepositoryRegistryTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task ReopenAsync_ARepositoryClosedMeanwhileStaysClosed()
+    {
+        _repository.Git("config", "core.fsmonitor", "hook-command");
+        var opened = await _registry.OpenAsync(_repository.Path, TestContext.Current.CancellationToken);
+        _store.IsTrustedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(async _ =>
+        {
+            await _registry.CloseAsync(opened.Id);
+            return true;
+        });
+
+        await Should.ThrowAsync<RepositoryNotFoundException>(() => _registry.ReopenAsync(opened.Id, TestContext.Current.CancellationToken));
+
+        _registry.List().ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task CloseAsync_ForgetsTheRepository()
     {
         var opened = await _registry.OpenAsync(_repository.Path, TestContext.Current.CancellationToken);

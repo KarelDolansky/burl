@@ -275,6 +275,48 @@ public sealed class GitHubAccountTests : IDisposable
     }
 
     [Fact]
+    public async Task A_refused_refresh_token_ends_the_sign_in()
+    {
+        await StoreExpiredAsync();
+        _gitHub.AnswerToken(FakeGitHub.Error("bad_refresh_token"));
+
+        (await Account().GetStatusAsync(Ct)).Login.ShouldBeNull();
+
+        (await _store.ReadAsync(Ct)).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Another_refusal_of_the_renewal_keeps_the_sign_in()
+    {
+        await StoreExpiredAsync();
+        _gitHub.AnswerToken(
+            FakeGitHub.Error("incorrect_client_credentials"),
+            FakeGitHub.Token("ghu_renewed", expiresIn: 28800, refreshToken: "ghr_next", refreshExpiresIn: 15897600));
+        _gitHub.Users["ghu_renewed"] = "alice-example";
+        var account = Account();
+
+        var refusal = await Should.ThrowAsync<GitHubUnreachableException>(() => account.GetStatusAsync(Ct));
+
+        refusal.Message.ShouldContain("incorrect_client_credentials");
+        (await account.GetStatusAsync(Ct)).Login.ShouldBe("alice-example");
+    }
+
+    [Fact]
+    public async Task A_renewal_is_kept_when_the_request_that_needed_it_is_aborted()
+    {
+        await StoreExpiredAsync();
+        _gitHub.AnswerToken(FakeGitHub.Token("ghu_renewed", expiresIn: 28800, refreshToken: "ghr_next", refreshExpiresIn: 15897600));
+        _gitHub.Users["ghu_renewed"] = "alice-example";
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        _gitHub.TokenRequested = request.Cancel;
+
+        await Should.ThrowAsync<OperationCanceledException>(() => Account().GetTokenAsync(request.Token));
+
+        GitHubCredential.Deserialize((await _store.ReadAsync(Ct))!)!.RefreshToken.ShouldBe("ghr_next");
+        (await Account().GetTokenAsync(Ct)).ShouldBe("ghu_renewed");
+    }
+
+    [Fact]
     public async Task A_sign_in_past_its_refresh_token_is_forgotten()
     {
         var now = _time.GetUtcNow();
@@ -359,6 +401,12 @@ public sealed class GitHubAccountTests : IDisposable
         _gitHub.Offline = true;
 
         await Should.ThrowAsync<GitHubUnreachableException>(() => Account().GetStatusAsync(Ct));
+    }
+
+    private Task StoreExpiredAsync()
+    {
+        var now = _time.GetUtcNow();
+        return _store.WriteAsync(new GitHubCredential("ghu_old", now.AddMinutes(1), "ghr_refresh", now.AddDays(30)).Serialize(), Ct);
     }
 
     private GitHubAccount Account(string? clientId = ClientId, bool enabled = true)

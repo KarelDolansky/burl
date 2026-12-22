@@ -12,18 +12,19 @@ public sealed class LinuxDesktopIntegrationTests : IDisposable
 
     private string AppImage => Path.Combine(_home, "Apps $pecial", "Burl.AppImage");
 
-    private LinuxDesktopIntegration Create()
+    private LinuxDesktopIntegration Create(string? appImage = null)
     {
         if (!OperatingSystem.IsLinux())
         {
             throw new PlatformNotSupportedException();
         }
 
-        Directory.CreateDirectory(Path.GetDirectoryName(AppImage)!);
-        File.WriteAllText(AppImage, "app");
+        appImage ??= AppImage;
+        Directory.CreateDirectory(Path.GetDirectoryName(appImage)!);
+        File.WriteAllText(appImage, "app");
         var icon = Path.Combine(_home, "icon.png");
         File.WriteAllBytes(icon, [137, 80, 78, 71]);
-        return new LinuxDesktopIntegration(AppImage, Path.Combine(_home, ".local", "bin"), Path.Combine(_home, ".local", "share"), icon);
+        return new LinuxDesktopIntegration(appImage, Path.Combine(_home, ".local", "bin"), Path.Combine(_home, ".local", "share"), icon);
     }
 
     [Fact]
@@ -90,7 +91,45 @@ public sealed class LinuxDesktopIntegrationTests : IDisposable
         File.Exists(integration.CommandLink).ShouldBeTrue();
     }
 
+    [Fact]
+    public void Integrate_keeps_a_link_to_another_program()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        var integration = Create();
+        Directory.CreateDirectory(Path.GetDirectoryName(integration.CommandLink)!);
+        File.CreateSymbolicLink(integration.CommandLink, "/opt/other/burl");
+
+        Should.Throw<InvalidOperationException>(integration.Install);
+
+        integration.Uninstall().ShouldBeEmpty();
+        new FileInfo(integration.CommandLink).LinkTarget.ShouldBe("/opt/other/burl");
+    }
+
+    [Fact]
+    public void Integrate_replaces_its_own_link_after_the_app_image_moved()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        Create().Install();
+        var moved = Path.Combine(_home, "Burl 100%.AppImage");
+        File.Move(AppImage, moved);
+        var integration = Create(moved);
+
+        integration.Install();
+
+        new FileInfo(integration.CommandLink).LinkTarget.ShouldBe(moved);
+        integration.Uninstall().Count.ShouldBe(5);
+    }
+
     [Theory]
+    [InlineData("/opt/50%/Burl.AppImage", "\"/opt/50%%/Burl.AppImage\"")]
     [InlineData("/opt/Burl.AppImage", "\"/opt/Burl.AppImage\"")]
     [InlineData("/home/a b/x\"y`z$w\\v", "\"/home/a b/x\\\\\"y\\\\`z\\\\$w\\\\\\\\v\"")]
     public void Exec_paths_are_quoted_and_escaped_for_desktop_entries(string path, string expected)

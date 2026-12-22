@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { queryKeys } from '../api/queryKeys';
 import type { TrustInfo } from '../api/repositories';
 import { json, mockApi, problem } from '../test/mockApi';
 import { TrustNotice } from './TrustNotice';
@@ -63,15 +64,17 @@ describe('TrustNotice', () => {
         json({ ...restricted, isTrusted: true, isRestricted: false, allowsWrites: true }),
     });
     const client = new QueryClient();
-    const invalidate = vi.spyOn(client, 'invalidateQueries');
+    const refetched = [queryKeys.status(repoId), queryKeys.repositories];
+    for (const key of refetched) {
+      client.setQueryData(key, {});
+    }
     renderNotice(restricted, client);
 
     fireEvent.click(screen.getByRole('button', { name: 'Trust repository' }));
 
     await waitFor(() => {
-      expect(invalidate).toHaveBeenCalledWith({ queryKey: ['repo', repoId] });
+      expect(refetched.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual([true, true]);
     });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['repos'] });
     expect(calls).toEqual([`PUT /api/repos/${repoId}/trust`]);
   });
 

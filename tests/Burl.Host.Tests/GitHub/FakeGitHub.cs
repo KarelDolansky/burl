@@ -23,6 +23,9 @@ internal sealed class FakeGitHub(TimeProvider time) : HttpMessageHandler
 
     public bool Offline { get; set; }
 
+    /// <summary>Called when the token endpoint is asked, before the answer.</summary>
+    public Action? TokenRequested { get; set; }
+
     /// <summary>Answers a GraphQL request whose token is one of <see cref="Users"/>; <c>{"data":{}}</c> without it.</summary>
     public Func<RecordedRequest, HttpResponseMessage>? GraphQl { get; set; }
 
@@ -68,6 +71,7 @@ internal sealed class FakeGitHub(TimeProvider time) : HttpMessageHandler
 
         if (request.RequestUri == GitHubAuthClient.AccessTokenUri)
         {
+            TokenRequested?.Invoke();
             return Json(_tokenAnswers.TryDequeue(out var answer) ? answer : Error("authorization_pending"));
         }
 

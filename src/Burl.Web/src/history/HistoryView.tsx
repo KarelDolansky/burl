@@ -53,15 +53,20 @@ export function HistoryView() {
   const gitHub = useGitHub(repoId);
   const [checkedRows, setCheckedRows] = useState({ first: 0, last: checksChunkSize - 1 });
   const checks = useCommitChecks(repoId, gitHub.repository !== null, history.commits, checkedRows);
-  const onVisibleRange = useCallback((first: number, last: number) => {
-    const next = {
-      first: Math.floor(first / checksChunkSize) * checksChunkSize,
-      last: (Math.floor(last / checksChunkSize) + 1) * checksChunkSize - 1,
-    };
-    setCheckedRows((current) =>
-      current.first === next.first && current.last === next.last ? current : next,
-    );
-  }, []);
+  const { onShown } = history;
+  const onVisibleRange = useCallback(
+    (first: number, last: number) => {
+      onShown(last + 1);
+      const next = {
+        first: Math.floor(first / checksChunkSize) * checksChunkSize,
+        last: (Math.floor(last / checksChunkSize) + 1) * checksChunkSize - 1,
+      };
+      setCheckedRows((current) =>
+        current.first === next.first && current.last === next.last ? current : next,
+      );
+    },
+    [onShown],
+  );
   const commitActions = (commit: CommitSummary) => {
     if (!writable) {
       return [];

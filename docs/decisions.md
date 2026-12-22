@@ -129,6 +129,7 @@ for them (`SchemaReferenceIds`).
   lines as the error text. The client picks an operation id, subscribes to
   `GET …/operations/{id}/progress` (server-sent events: `ready`, then the latest `progress`), and sends the id with
   the request, so the request itself keeps plain problem details; cancelling aborts the request, which stops git.
+  Ended ids are remembered for a minute, so a subscriber that comes late gets the end instead of waiting for it.
   `Burl:Git:NetworkTimeout` (30 minutes) limits each one.
 - **Credentials** come only from git's own credential helpers and the SSH agent: `GIT_TERMINAL_PROMPT=0` stays, and
   a missing or refused credential is 422 `remote-authentication-failed` with git's output. Repository-local settings
@@ -363,7 +364,10 @@ for them (`SchemaReferenceIds`).
 - **Launch requests.** `burl <path>`, `burl diff`, `burl log`, `burl show` and `burl blame` queue a request; the UI takes the queue once it has loaded
   (`POST /api/app/launch-requests/take`). A launch without a path queues the current directory as an implicit
   request, which the UI drops silently when it is not inside a repository (for example a start from the desktop
-  menu).
+  menu). A request that fails does not stop the others; each failure is shown until it is dismissed.
+- **Requests of the UI** (`api/queryClient.ts`). An answer of the host is final, also a failure: git would only say the
+  same again. Only a request without any answer is sent again, twice. Requests go out while the computer is offline,
+  because the host runs on it.
 - **Lint.** `react-hooks/incompatible-library` is off: it reports components that React Compiler would skip
   (TanStack Virtual), and Burl does not use the compiler.
 
@@ -410,7 +414,8 @@ for them (`SchemaReferenceIds`).
   request and exits with 0. On Windows the transport is a named pipe whose name is derived from the instance
   directory (pipe names are global), opened with `PipeOptions.CurrentUserOnly`; the first pipe instance is created
   with `FirstPipeInstance`, so no other process can hold the name first. On Linux it is the Unix domain socket
-  `instance/instance.sock`. The running instance queues the request, publishes `launch-requested` on
+  `instance/instance.sock`, or `$XDG_RUNTIME_DIR/burl-<hash>.sock` when that path is longer than the 107 bytes a
+  socket address holds. The running instance queues the request, publishes `launch-requested` on
   `GET /api/app/events` and the UI opens the repository in a tab. When the instance does not answer within 10 s,
   the launch exits with 1 and a message on stderr.
 - **Protocol.** One JSON line each way: `{version, launch}` and `{accepted, error}`, at most 64 KiB, 5 s per
@@ -422,7 +427,8 @@ for them (`SchemaReferenceIds`).
   instance refuses versions outside the range it speaks and a path that is not absolute.
 - **Access.** The instance directory is created with mode 0700 on Unix, so only the user can reach the socket; a
   socket file left by a crashed instance is replaced by the next lock holder. On Windows the lock lies in the
-  user's local application data and the pipe accepts only the current user.
+  user's local application data and the pipe accepts only the current user. A process without access to the lock
+  starts on its own, and later launches are not forwarded to it.
 - **Reveal.** The window is restored when it is minimised. Bringing it to the front is up to the window manager
   (Wayland compositors do not let an application take the focus), and in browser mode the tab stays where it is.
 
@@ -679,7 +685,8 @@ for them (`SchemaReferenceIds`).
 - **Debounce.** 300 ms after the last event, at most 1 s after the first one of a burst (`Burl:Watcher`).
 - **Stream.** Server-sent events; the first event is `ready`, which sends the response headers. After a lost
   connection the frontend refreshes the whole repository on the next `ready`. `status-changed` invalidates the
-  working-tree queries; `refs-changed` and `head-changed` invalidate every query of the repository. Event streams
+  working-tree queries; `refs-changed` and `head-changed` invalidate every query of the repository. A paged history
+  first drops the pages past the commits on screen, because every page left is one more `git log`. Event streams
   end when the application stops, because the graceful shutdown of Kestrel waits for open responses.
 - **Watch limits.** On Linux the runtime reports an exhausted inotify limit as an `IOException` whose HResult is the
   errno (ENOSPC for watches, EMFILE for instances). The `watch-failed` event carries the setting, its current value
@@ -782,8 +789,8 @@ for them (`SchemaReferenceIds`).
   backgrounds (`HKCU\Software\Classes\Directory\shell` and `Directory\Background\shell`). After an update they run again,
   and Start menu and desktop shortcuts that still point at `burl.exe` are pointed at `burlw.exe`.
 - **Linux** (`burl --integrate` / `--unintegrate`, for the AppImage only; hidden from help and completion, documented
-  in the README): a `~/.local/bin/burl` link to the AppImage (an existing file that is not a link is never
-  replaced), the icon under `hicolor`, a menu entry that also offers Burl for folders (`MimeType=inode/directory`),
+  in the README): a `~/.local/bin/burl` link to the AppImage (anything else with that name is neither replaced
+  nor removed; the link is known by its target, this AppImage or the one the menu entry starts), the icon under `hicolor`, a menu entry that also offers Burl for folders (`MimeType=inode/directory`),
   a Nautilus script "Open in Burl" (Nautilus lists scripts in its Scripts submenu) and a Dolphin service menu. All of
   them point at the AppImage path, which Velopack updates in place.
 - **Updates** come from the GitHub releases of the public repository (`Burl:Updates:RepositoryUrl`, no token). An
@@ -814,7 +821,9 @@ for them (`SchemaReferenceIds`).
   interval GitHub sets (`slow_down` adds five seconds). The device flow needs no client secret, and neither does
   renewing its expiring user tokens with the refresh token, so nothing secret ships with Burl.
 - **Token order:** Burl's own sign-in, else `gh auth token --hostname github.com` unless the user signed out. A token
-  GitHub refuses is forgotten. Tokens stay in the backend; the UI sees only the login and where the token comes from.
+  GitHub refuses is forgotten, and so is a sign-in whose refresh token GitHub refuses (`bad_refresh_token`); after any
+  other failed renewal it is kept and tried again. A renewal goes on when the request that needed it is aborted,
+  because a refresh token works once. Tokens stay in the backend; the UI sees only the login and where the token comes from.
 - **Credential store:** the Windows Credential Manager (a generic credential of the user), the freedesktop Secret
   Service through `secret-tool` on Linux with the secret on standard input, else memory for the run, which the
   settings say. Helper programs are found by absolute `PATH` entries only and run without a shell.

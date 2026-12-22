@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import type { CommandSetting } from '../api/changes';
 import { ApiError } from '../api/problem';
-import { queryKeys } from '../api/queryKeys';
+import { refreshRepository } from '../api/refreshRepository';
 import { useRepositoryStates, useStateValue } from './useRepositoryState';
 
 /** A write refused because the repository defines programs the user has not trusted; `retry` runs it again. */
@@ -72,7 +72,7 @@ export function useWriteRunner<Kind extends string>(repoId: string, name: string
         }
       } finally {
         update({ pending: false });
-        await queryClient.invalidateQueries({ queryKey: queryKeys.repository(repoId) });
+        await refreshRepository(queryClient, repoId);
       }
     },
     [queryClient, repoId, repository, stateName, update],

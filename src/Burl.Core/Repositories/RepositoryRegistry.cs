@@ -52,22 +52,31 @@ public sealed class RepositoryRegistry(RepositoryOpener opener) : IAsyncDisposab
         {
             return _byId.TryGetValue(id, out var repository)
                 ? repository.Context
-                : throw new RepositoryNotFoundException($"No repository is open with id '{id}'.");
+                : throw NotOpen(id);
         }
     }
 
     /// <summary>Opens the repository again under the same id, for example after its trust changed.</summary>
-    /// <exception cref="RepositoryNotFoundException">No repository is open under <paramref name="id"/>.</exception>
+    /// <exception cref="RepositoryNotFoundException">No repository is open under <paramref name="id"/>, or it was closed meanwhile.</exception>
     public async Task<RepositoryContext> ReopenAsync(string id, CancellationToken cancellationToken)
     {
-        var previous = Get(id);
-        var context = await opener.OpenAsync(previous.Location, cancellationToken);
+        var context = await opener.OpenAsync(Get(id).Location, cancellationToken);
+        OpenRepository? previous;
         lock (_lock)
         {
-            _byId[id] = new OpenRepository(id, context);
+            if (_byId.TryGetValue(id, out previous))
+            {
+                _byId[id] = new OpenRepository(id, context);
+            }
         }
 
-        await previous.DisposeAsync();
+        if (previous is null)
+        {
+            await context.DisposeAsync();
+            throw NotOpen(id);
+        }
+
+        await previous.Context.DisposeAsync();
         return context;
     }
 
@@ -105,6 +114,8 @@ public sealed class RepositoryRegistry(RepositoryOpener opener) : IAsyncDisposab
     private static bool SameLocation(RepositoryContext a, RepositoryContext b) =>
         Equals(a.Remote, b.Remote)
         && string.Equals(a.GitDirectory, b.GitDirectory, OperatingSystem.IsWindows() && !a.IsRemote ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+    private static RepositoryNotFoundException NotOpen(string id) => new($"No repository is open with id '{id}'.");
 
     private static string NewId() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
 }

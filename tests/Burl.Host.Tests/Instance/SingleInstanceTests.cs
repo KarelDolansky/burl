@@ -2,6 +2,7 @@ using Burl.Host.Cli;
 using Burl.Host.Hosting;
 using Burl.Host.Instance;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Burl.Host.Tests.Instance;
 
@@ -58,6 +59,29 @@ public sealed class SingleInstanceTests : IDisposable
         Directory.Exists(directory).ShouldBeTrue();
     }
 
+    [Fact]
+    public void Claim_WithoutAccessToTheLockTheProcessRunsOnItsOwn()
+    {
+        var directory = Directory.CreateDirectory(Path.Combine(_state.FullName, "instance"));
+        var file = new FileInfo(Path.Combine(directory.FullName, "instance.lock"));
+        file.Create().Dispose();
+        file.IsReadOnly = true;
+        using var instance = Create();
+
+        instance.Claim().ShouldBe(InstanceRole.Standalone);
+
+        file.IsReadOnly = false;
+    }
+
+    [Fact]
+    public void Claim_WithoutTheDirectoryTheProcessRunsOnItsOwn()
+    {
+        File.WriteAllText(Path.Combine(_state.FullName, "instance"), "not a directory");
+        using var instance = Create();
+
+        instance.Claim().ShouldBe(InstanceRole.Standalone);
+    }
+
     private SingleInstance Create(bool smokeTest = false)
     {
         var configuration = new ConfigurationBuilder()
@@ -67,6 +91,6 @@ public sealed class SingleInstanceTests : IDisposable
                 [AppPaths.ConfigDirectoryKey] = Path.Combine(_state.FullName, "config"),
             })
             .Build();
-        return new SingleInstance(AppPaths.FromConfiguration(configuration), new LaunchOptions(Browser: true, Port: null, SmokeTest: smokeTest));
+        return new SingleInstance(AppPaths.FromConfiguration(configuration), new LaunchOptions(Browser: true, Port: null, SmokeTest: smokeTest), NullLogger<SingleInstance>.Instance);
     }
 }

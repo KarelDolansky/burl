@@ -41,6 +41,14 @@ public sealed class GitHubRepositoryTests
         GitHubRepository.TryParse(url, out _, out _).ShouldBeFalse();
 
     [Fact]
+    public void TryParse_AcceptsTheUnderscoreOfAManagedUser()
+    {
+        GitHubRepository.TryParse("git@github.com:alice_example/app.git", out var owner, out _).ShouldBeTrue();
+
+        owner.ShouldBe("alice_example");
+    }
+
+    [Fact]
     public async Task Of_PrefersOriginAndElseTheFirstRemoteOnGitHub()
     {
         using var repository = TestRepository.Create();

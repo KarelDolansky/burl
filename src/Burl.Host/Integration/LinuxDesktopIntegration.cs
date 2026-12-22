@@ -43,24 +43,27 @@ internal sealed class LinuxDesktopIntegration(string appImage, string binDirecto
     /// <returns>The files written, for the user.</returns>
     public IReadOnlyList<string> Install()
     {
-        if (File.Exists(CommandLink) && new FileInfo(CommandLink).LinkTarget is null)
+        if (IsOwnCommandLink())
         {
-            throw new InvalidOperationException($"{CommandLink} exists and is not a link; remove it first.");
+            File.Delete(CommandLink);
+        }
+        else if (Path.Exists(CommandLink) || new FileInfo(CommandLink).LinkTarget is not null)
+        {
+            throw new InvalidOperationException($"{CommandLink} exists and was not created by Burl; remove it first.");
         }
 
         Directory.CreateDirectory(binDirectory);
-        File.Delete(CommandLink);
         File.CreateSymbolicLink(CommandLink, appImage);
 
         Write(IconFile, File.ReadAllBytes(icon), executable: false);
-        var exec = DesktopEntryExec(appImage);
+        var exec = ExecLine(appImage);
         Write(DesktopFile, Encoding.UTF8.GetBytes(
             $"""
             [Desktop Entry]
             Type=Application
             Name=Burl
             Comment=Fast Git repository viewer
-            Exec={exec} %f
+            {exec}
             Icon={Id}
             Terminal=false
             Categories=Development;RevisionControl;
@@ -83,7 +86,7 @@ internal sealed class LinuxDesktopIntegration(string appImage, string binDirecto
             [Desktop Action openInBurl]
             Name=Open in Burl
             Icon={Id}
-            Exec={exec} %f
+            {exec}
 
             """), executable: true);
         return [CommandLink, IconFile, DesktopFile, NautilusScript, DolphinServiceMenu];
@@ -93,7 +96,7 @@ internal sealed class LinuxDesktopIntegration(string appImage, string binDirecto
     public IReadOnlyList<string> Uninstall()
     {
         var removed = new List<string>();
-        if (new FileInfo(CommandLink).LinkTarget is not null)
+        if (IsOwnCommandLink())
         {
             File.Delete(CommandLink);
             removed.Add(CommandLink);
@@ -111,7 +114,20 @@ internal sealed class LinuxDesktopIntegration(string appImage, string binDirecto
         return removed;
     }
 
-    /// <summary>A program path for the <c>Exec</c> key: quoted and escaped twice, as the Desktop Entry spec requires.</summary>
+    /// <summary>
+    /// The command is a link to this AppImage, or to the one the menu entry starts: the AppImage was moved or renamed
+    /// since Burl wrote both.
+    /// </summary>
+    private bool IsOwnCommandLink() =>
+        new FileInfo(CommandLink).LinkTarget is { } target
+        && (target == appImage || (File.Exists(DesktopFile) && File.ReadLines(DesktopFile).Contains(ExecLine(target))));
+
+    private static string ExecLine(string program) => $"Exec={DesktopEntryExec(program)} %f";
+
+    /// <summary>
+    /// A program path for the <c>Exec</c> key: quoted and escaped twice, with <c>%</c> doubled because it starts a field
+    /// code, as the Desktop Entry spec requires.
+    /// </summary>
     internal static string DesktopEntryExec(string path)
     {
         var quoted = new StringBuilder("\"");
@@ -120,6 +136,10 @@ internal sealed class LinuxDesktopIntegration(string appImage, string binDirecto
             if (character is '"' or '`' or '$' or '\\')
             {
                 quoted.Append('\\');
+            }
+            else if (character is '%')
+            {
+                quoted.Append('%');
             }
 
             quoted.Append(character);
