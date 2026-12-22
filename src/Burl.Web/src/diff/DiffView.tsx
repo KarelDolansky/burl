@@ -6,8 +6,9 @@ import { useCommand, useKeymap } from '../keyboard/useCommand';
 import { ContentNotice, ImageCompare } from './ContentNotice';
 import { DiffToolbar } from './DiffToolbar';
 import { EncodingPicker } from './EncodingPicker';
-import { isEmptySelection, wholeHunk, type LineSelection } from './lineSelection';
+import { isEmptySelection, stagingSymbol, wholeHunk, type LineSelection } from './lineSelection';
 import { editorLine, navigationStep, type Direction } from './navigation';
+import type { HunkStaging } from './SideBySideDiff';
 import './diff.css';
 import { editorViews } from '../app/editorViews';
 
@@ -173,6 +174,20 @@ export function DiffView({
     }
   };
   useCommand('diff.stage', applyStaging, staging !== undefined);
+  const hunkStaging: HunkStaging | undefined =
+    staging === undefined
+      ? undefined
+      : {
+          verb: staging.verb,
+          disabledReason: staging.disabledReason,
+          onApply: (index) => {
+            const hunk = hunks[index];
+            if (hunk !== undefined && staging.disabledReason === null) {
+              staging.onApply(wholeHunk(hunk));
+              setSelectedLines(null);
+            }
+          },
+        };
   useCommand(
     'file.save',
     () => {
@@ -229,7 +244,11 @@ export function DiffView({
                 label: stageTarget?.label ?? `${staging.verb} this change`,
                 disabledReason:
                   staging.disabledReason ??
-                  (stageTarget === null ? 'Go to a change (F7) or select changed lines first.' : null),
+                  (stageTarget === null
+                    ? preferences.diffLayout === 'Unified'
+                      ? 'Go to a change (F7) or select changed lines first.'
+                      : `Use the ${stagingSymbol(staging.verb)} beside a change, go to a change (F7) or select changed lines first.`
+                    : null),
                 onApply: applyStaging,
               }
         }
@@ -283,6 +302,7 @@ export function DiffView({
                     collapseHunks: editing.collapseHunks,
                     revertable: editing.hunksCurrent,
                   })}
+              {...(hunkStaging === undefined ? {} : { hunkStaging })}
             />
           )}
         </Suspense>

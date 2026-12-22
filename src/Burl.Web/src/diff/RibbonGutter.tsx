@@ -1,30 +1,34 @@
 import { gutterWidth, type Ribbon } from './ribbons';
 
-const arrowSize = 16;
+const buttonSize = 16;
 const ribbonClass = { added: 'fill-add-strong', deleted: 'fill-del-strong', modified: 'fill-mod-strong' };
 
-/** Arrows that copy a hunk's lines from one editor into the other. */
-export interface RibbonArrows {
-  /** The editor the lines come from: `old` (left, arrow »), `new` (right, arrow «). */
-  from: 'old' | 'new';
+/** A button on each ribbon that acts on its hunk, such as copying its lines into the other editor or staging it. */
+export interface RibbonAction {
+  /** The edge of the gutter the button sits on, level with the middle of the hunk in that side's editor. */
+  side: 'old' | 'new';
+  symbol: string;
   label: (index: number) => string;
+  /** The tooltip; when `disabledReason` is set, that is shown instead. */
   title: string;
+  /** Why the action cannot run now, or null. */
+  disabledReason: string | null;
   onApply: (index: number) => void;
 }
 
-/** The gutter between two editors: one ribbon per visible hunk, optionally with an arrow on each (4.9). */
+/** The gutter between two editors: one ribbon per visible hunk, with the given actions on each (4.9). */
 export function RibbonGutter({
   ribbons,
   hunkCount,
   height,
-  arrows,
+  actions,
   testId,
 }: {
   ribbons: readonly Ribbon[];
   hunkCount: number;
-  /** Height of the editors, to keep arrows inside the gutter. */
+  /** Height of the editors, to keep the buttons inside the gutter. */
   height: number;
-  arrows: RibbonArrows | null;
+  actions: readonly RibbonAction[];
   testId: string;
 }) {
   return (
@@ -45,29 +49,31 @@ export function RibbonGutter({
           />
         ))}
       </svg>
-      {arrows !== null &&
+      {actions.map((action) =>
         ribbons.map((ribbon) => {
-          const middle = arrows.from === 'old' ? ribbon.oldMiddle : ribbon.newMiddle;
+          const middle = action.side === 'old' ? ribbon.oldMiddle : ribbon.newMiddle;
           return (
             <button
-              key={ribbon.key}
+              key={`${action.side}-${String(ribbon.key)}`}
               type="button"
-              className={`absolute ${arrows.from === 'old' ? 'left-0.5' : 'right-0.5'} flex items-center justify-center rounded-sm bg-bg text-xs leading-none text-text shadow-sm ring-1 ring-border hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus`}
+              className={`absolute ${action.side === 'old' ? 'left-0.5' : 'right-0.5'} flex items-center justify-center rounded-sm bg-bg text-xs leading-none text-text shadow-sm ring-1 ring-border hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus disabled:text-muted disabled:hover:bg-bg`}
               style={{
-                width: arrowSize,
-                height: arrowSize,
-                top: Math.min(Math.max(middle - arrowSize / 2, 0), Math.max(height - arrowSize, 0)),
+                width: buttonSize,
+                height: buttonSize,
+                top: Math.min(Math.max(middle - buttonSize / 2, 0), Math.max(height - buttonSize, 0)),
               }}
-              aria-label={arrows.label(ribbon.key)}
-              title={arrows.title}
+              aria-label={action.label(ribbon.key)}
+              title={action.disabledReason ?? action.title}
+              disabled={action.disabledReason !== null}
               onClick={() => {
-                arrows.onApply(ribbon.key);
+                action.onApply(ribbon.key);
               }}
             >
-              {arrows.from === 'old' ? '»' : '«'}
+              {action.symbol}
             </button>
           );
-        })}
+        }),
+      )}
     </div>
   );
 }

@@ -12,8 +12,8 @@ working changes, diffs, history with a graph, branches, blame and file history.
 ## Features
 
 - **Changes view:** staged, unstaged, untracked and conflicted files as a flat list or a directory tree, refreshed
-  live when anything changes the repository. Stage and unstage files (`Space`), whole groups, single changes or
-  selected lines (`Alt+S` in the diff), discard changes (`Delete`) with undo, commit or amend (`Ctrl+Enter`) with
+  live when anything changes the repository. Stage and unstage files (`Space`), whole groups, single changes (the
+  `+` / `−` beside a change in the side-by-side diff) or selected lines (`Alt+S` in the diff), discard changes (`Delete`) with undo, commit or amend (`Ctrl+Enter`) with
   the repository's hooks. Fetch, pull and push from the status strip with git's progress, your credential helpers
   and SSH agent; pull merges or rebases only when your config or your choice says so, and a forced push only
   replaces what the last fetch saw.

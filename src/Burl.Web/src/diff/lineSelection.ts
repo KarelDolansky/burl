@@ -16,6 +16,11 @@ export function wholeHunk(hunk: Hunk): LineSelection {
   return { removed: range(hunk.oldStart, hunk.oldCount), added: range(hunk.newStart, hunk.newCount) };
 }
 
+/** The symbol of the button that stages (+) or unstages (−) a change. */
+export function stagingSymbol(verb: 'Stage' | 'Unstage'): string {
+  return verb === 'Stage' ? '+' : '−';
+}
+
 export function isEmptySelection(selection: LineSelection): boolean {
   return selection.removed.length === 0 && selection.added.length === 0;
 }
