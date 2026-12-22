@@ -35,6 +35,18 @@ internal static class AppEndpoints
             .WithSummary("Server-sent events: ready, then launch-requested whenever a later launch was forwarded, "
                 + "and close-requested when the window is closed while the UI reported unsaved edits.");
 
+        group.MapGet("/damaged-files", (DamagedFiles files) => files.List())
+            .WithName("GetDamagedFiles")
+            .WithDescription("Files of the user's configuration that could not be read in this session. Burl went on with the defaults and kept the damaged file. The event damaged-files-changed announces changes of the list.");
+
+        group.MapDelete("/damaged-files", (DamagedFiles files) =>
+            {
+                files.Dismiss();
+                return TypedResults.NoContent();
+            })
+            .WithName("DismissDamagedFiles")
+            .WithDescription("Forgets the list, after the user has seen it.");
+
         group.MapPost("/open-web-page", OpenWebPage)
             .WithName("OpenWebPage")
             .WithDescription("Opens an https page on github.com in the default browser. 400 web-page-not-allowed for any other URL; 422 web-page-not-opened when no browser starts.");

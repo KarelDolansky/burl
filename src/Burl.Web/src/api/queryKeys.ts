@@ -8,6 +8,7 @@ export const queryKeys = {
   editor: ['editor'] as const,
   previousTabs: ['previous-tabs'] as const,
   update: ['update'] as const,
+  damagedFiles: ['damaged-files'] as const,
   gitHubAccount: ['github-account'] as const,
   gitHubSignIn: ['github-sign-in'] as const,
   /** Data from github.com, kept apart from `['repo', repoId]` so repository changes do not refetch it. */

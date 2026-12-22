@@ -36,6 +36,7 @@ function baseHandlers(overrides: Record<string, Handler> = {}): Record<string, H
     'GET /api/app/info': () => json({ version: '1.2.3', canPickFolder: false }),
     'POST /api/app/ready': () => new Response(null, { status: 204 }),
     'PUT /api/app/unsaved-changes': () => new Response(null, { status: 204 }),
+    'GET /api/app/damaged-files': () => json([]),
     'GET /api/app/update': () =>
       json({
         supported: false,

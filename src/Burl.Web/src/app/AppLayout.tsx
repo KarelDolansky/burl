@@ -9,6 +9,7 @@ import { GlobalCommands } from '../keyboard/GlobalCommands';
 import { KeyboardProvider } from '../keyboard/KeyboardProvider';
 import { useShortcutOverrides } from '../keyboard/useShortcutOverrides';
 import { CommandPalette } from '../palette/CommandPalette';
+import { DamagedFilesNotice } from '../shell/DamagedFilesNotice';
 import { TitleBar } from '../shell/TitleBar';
 import { UpdateBanner } from '../shell/UpdateBanner';
 import { RestoreNotice } from '../tabs/RestoreNotice';
@@ -61,6 +62,7 @@ export function AppLayout() {
         <TitleBar />
         <QuitGuard />
         <UpdateBanner />
+        <DamagedFilesNotice />
         <RestoreNotice />
         {launchError !== null && (
           <div className="border-b border-border p-pad">

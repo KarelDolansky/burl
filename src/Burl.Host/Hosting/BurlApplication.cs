@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json.Serialization;
+using Burl.Core.Storage;
 using Burl.Host.Cli;
 using Burl.Host.Editor;
 using Burl.Host.Features.App;
@@ -57,6 +58,8 @@ internal static partial class BurlApplication
         builder.Services.AddSingleton<SingleInstance>();
         builder.Services.AddSingleton(provider => InstanceEndpoint.For(provider.GetRequiredService<AppPaths>().InstanceDirectory));
         builder.Services.AddHostedService<InstanceServer>();
+        builder.Services.AddSingleton<DamagedFiles>();
+        builder.Services.AddSingleton<IDamagedFiles>(provider => provider.GetRequiredService<DamagedFiles>());
         builder.Services.AddSingleton<SettingsStore>();
         builder.Services.AddSingleton<AppStateStore>();
         builder.Services.AddSingleton<TabRestorer>();
