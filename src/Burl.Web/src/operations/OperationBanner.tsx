@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { abortOperation, continueRebase, skipRebaseCommit } from '../api/operations';
+import { useRepositoryAccess } from '../app/repositoryAccess';
 import { useWriteRunner } from '../app/useWriteRunner';
 import { WriteTrustDialog } from '../changes/WriteTrustDialog';
 import { useWorkingTreeGuard } from '../edit/useWorkingTreeGuard';
@@ -36,6 +37,7 @@ export function OperationBanner({ repoId }: { repoId: string }) {
   const runner = useWriteRunner<'operation'>(repoId);
   const workingTree = useWorkingTreeGuard(repoId);
   const [confirmAbort, setConfirmAbort] = useState(false);
+  const { writable, server } = useRepositoryAccess();
 
   if (operation === null || summary === undefined) {
     return null;
@@ -49,8 +51,9 @@ export function OperationBanner({ repoId }: { repoId: string }) {
       });
     });
   };
-  const conflictText =
-    conflicts === 0
+  const conflictText = !writable
+    ? `${String(conflicts)} ${conflicts === 1 ? 'file has' : 'files have'} conflicts. Burl only reads repositories on ${server ?? 'a server'}.`
+    : conflicts === 0
       ? operation.kind === 'Merge'
         ? 'All conflicts are resolved: commit the merge in Changes.'
         : 'All conflicts are resolved.'
@@ -66,7 +69,7 @@ export function OperationBanner({ repoId }: { repoId: string }) {
             Changes
           </Link>
         </span>
-        {operation.kind === 'Rebase' && (
+        {writable && operation.kind === 'Rebase' && (
           <>
             <button
               type="button"
@@ -92,16 +95,18 @@ export function OperationBanner({ repoId }: { repoId: string }) {
             </button>
           </>
         )}
-        <button
-          type="button"
-          className={buttonClass}
-          disabled={runner.pending}
-          onClick={() => {
-            setConfirmAbort(true);
-          }}
-        >
-          Abort {operation.kind === 'Merge' ? 'merge' : 'rebase'}
-        </button>
+        {writable && (
+          <button
+            type="button"
+            className={buttonClass}
+            disabled={runner.pending}
+            onClick={() => {
+              setConfirmAbort(true);
+            }}
+          >
+            Abort {operation.kind === 'Merge' ? 'merge' : 'rebase'}
+          </button>
+        )}
       </div>
       {operation.kind === 'Rebase' &&
         operation.details?.stoppedAt !== null &&

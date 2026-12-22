@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { queryKeys } from '../api/queryKeys';
 import { fetchBufferHunks, fetchFile, fetchHunks, type FileContent, type Hunk } from '../api/repositories';
 import { useOpenInEditor } from '../app/useOpenInEditor';
+import { useRepositoryAccess } from '../app/repositoryAccess';
 import { usePreferences } from '../app/usePreferences';
 import type { LinesSelection } from '../api/changes';
 import { DiffView, type DiffStaging } from '../diff/DiffView';
@@ -122,6 +123,7 @@ export function ChangeDiff({
   };
 }) {
   const { preferences } = usePreferences();
+  const access = useRepositoryAccess();
   const editor = useOpenInEditor(repoId);
   const [fullKey, setFullKey] = useState<string | null>(null);
   const full = fullKey === item.key;
@@ -141,7 +143,7 @@ export function ChangeDiff({
   const buffers = useEditBuffers();
   const disk = current.data;
   const inWorkingTreeFile = spec.new?.rev === 'worktree';
-  const canEdit = inWorkingTreeFile && editableContent(disk);
+  const canEdit = access.writable && inWorkingTreeFile && editableContent(disk);
   const buffer = useEditBuffer(repoId, item.path);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<{ key: string; error: Error } | null>(null);
@@ -334,7 +336,7 @@ export function ChangeDiff({
                 }
           }
           onOpenInEditor={
-            inWorkingTree
+            inWorkingTree && access.onThisComputer
               ? (line) => {
                   editor.open(item.path, line);
                 }

@@ -32,7 +32,60 @@ internal static class SettingsEndpoints
             .WithName("RemoveRecentRepository")
             .WithDescription("Removes a repository from the recent list.");
 
+        group.MapPut("/saved", SaveRepositoryAsync)
+            .WithName("SaveRepository")
+            .WithDescription("Adds a repository (a local path or a location on a server) to the saved list; 400 when the location is invalid or the list is full.");
+
+        group.MapDelete("/saved", async (string location, SettingsStore store, CancellationToken cancellationToken) =>
+                SettingsResponse.From(await store.RemoveSavedRepositoryAsync(location, cancellationToken)))
+            .WithName("RemoveSavedRepository")
+            .WithDescription("Removes a repository from the saved list.");
+
         return app;
+    }
+
+    private static async Task<Results<Ok<SettingsResponse>, ProblemHttpResult>> SaveRepositoryAsync(
+        SaveRepositoryRequest request,
+        SettingsStore store,
+        CancellationToken cancellationToken)
+    {
+        var problem = InvalidLocation(request.Location);
+        if (problem is null)
+        {
+            try
+            {
+                return TypedResults.Ok(SettingsResponse.From(await store.SaveRepositoryAsync(request.Location, cancellationToken)));
+            }
+            catch (InvalidOperationException ex)
+            {
+                problem = ex.Message;
+            }
+        }
+
+        return TypedResults.Problem(
+            statusCode: StatusCodes.Status400BadRequest,
+            title: "Repository not saved",
+            detail: problem,
+            type: ProblemTypes.Base + "invalid-saved-repository");
+    }
+
+    private static string? InvalidLocation(string location)
+    {
+        if (string.IsNullOrWhiteSpace(location) || location.Length > 4096)
+        {
+            return "The location is empty or too long.";
+        }
+
+        try
+        {
+            return Core.Ssh.SshLocation.TryParse(location, out _) || Path.IsPathFullyQualified(location)
+                ? null
+                : "The location is neither an absolute path nor a location on a server ([user@]host:path or ssh://).";
+        }
+        catch (ArgumentException ex)
+        {
+            return ex.Message;
+        }
     }
 
     private static async Task<Results<Ok<EditorSettings>, ProblemHttpResult>> SetEditorAsync(
@@ -75,20 +128,31 @@ internal static class SettingsEndpoints
 /// <param name="RecentRepositories">Recently opened repositories, most recent first.</param>
 /// <param name="Editor">External editor settings.</param>
 /// <param name="KeyboardShortcuts">Changes to the default keyboard shortcuts.</param>
+/// <param name="SavedRepositories">Repositories the user saved, in the order saved.</param>
 public sealed record SettingsResponse(
     Preferences Preferences,
     IReadOnlyList<RecentRepository> RecentRepositories,
     EditorSettings Editor,
-    KeyboardShortcuts KeyboardShortcuts)
+    KeyboardShortcuts KeyboardShortcuts,
+    IReadOnlyList<RecentRepository> SavedRepositories)
 {
     internal static SettingsResponse From(UserSettings settings) =>
-        new(settings.Preferences, [.. settings.RecentRepositories.Select(RecentRepository.From)], settings.Editor, settings.KeyboardShortcuts);
+        new(
+            settings.Preferences,
+            [.. settings.RecentRepositories.Select(RecentRepository.From)],
+            settings.Editor,
+            settings.KeyboardShortcuts,
+            [.. settings.SavedRepositories.Select(RecentRepository.From)]);
 }
 
-/// <summary>A recently opened repository.</summary>
-/// <param name="Path">Directory the repository was opened from.</param>
-/// <param name="Name">Last segment of the path.</param>
-/// <param name="Exists">The directory still exists.</param>
+/// <summary>A repository to save.</summary>
+/// <param name="Location">An absolute path, or a location on a server (<c>[user@]host:path</c>, <c>ssh://</c>).</param>
+public sealed record SaveRepositoryRequest(string Location);
+
+/// <summary>A repository in the recent or the saved list.</summary>
+/// <param name="Path">The path or the ssh:// URL the repository opens from.</param>
+/// <param name="Name">Last segment of the path, and the host for a repository on a server.</param>
+/// <param name="Exists">The directory still exists; always true on a server, which is not asked.</param>
 public sealed record RecentRepository(string Path, string Name, bool Exists)
 {
     /// <summary>A remote repository counts as existing: checking would connect to its server.</summary>

@@ -11,6 +11,8 @@ const repository: RepositoryInfo = {
   id: '00000000000000aa',
   workingTree: '/home/alice/projects/example',
   gitDirectory: '/home/alice/projects/example/.git',
+  location: '/home/alice/projects/example',
+  remote: null,
   isBare: false,
   isPartialClone: false,
   trust: {

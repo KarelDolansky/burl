@@ -114,6 +114,9 @@ internal sealed record UserSettings
     /// <summary>Repository directories, most recently opened first.</summary>
     public IReadOnlyList<string> RecentRepositories { get; init; } = [];
 
+    /// <summary>Repositories the user saved to open again, local paths or locations on servers, in the order saved.</summary>
+    public IReadOnlyList<string> SavedRepositories { get; init; } = [];
+
     /// <summary>Favourite branches of each repository.</summary>
     public IReadOnlyList<RepositoryFavourites> Favourites { get; init; } = [];
 }

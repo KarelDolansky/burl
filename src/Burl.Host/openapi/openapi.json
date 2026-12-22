@@ -499,6 +499,66 @@
         }
       }
     },
+    "/api/settings/saved": {
+      "put": {
+        "tags": [
+          "Settings"
+        ],
+        "description": "Adds a repository (a local path or a location on a server) to the saved list; 400 when the location is invalid or the list is full.",
+        "operationId": "SaveRepository",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveRepositoryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Settings"
+        ],
+        "description": "Removes a repository from the saved list.",
+        "operationId": "RemoveSavedRepository",
+        "parameters": [
+          {
+            "name": "location",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/app-state/previous-tabs": {
       "get": {
         "tags": [
@@ -5243,18 +5303,18 @@
         "properties": {
           "path": {
             "type": "string",
-            "description": "Directory the repository was opened from."
+            "description": "The path or the ssh:// URL the repository opens from."
           },
           "name": {
             "type": "string",
-            "description": "Last segment of the path."
+            "description": "Last segment of the path, and the host for a repository on a server."
           },
           "exists": {
             "type": "boolean",
-            "description": "The directory still exists."
+            "description": "The directory still exists; always true on a server, which is not asked."
           }
         },
-        "description": "A recently opened repository."
+        "description": "A repository in the recent or the saved list."
       },
       "RefKind": {
         "enum": [
@@ -5391,7 +5451,7 @@
               "null",
               "string"
             ],
-            "description": "The server (`[user@]host[:port]`) of a repository opened over SSH, which Burl only reads; null for a local one."
+            "description": "The server (`[user@]host[:port]`, an IPv6 address in brackets) of a repository opened over SSH, which Burl only reads; `ssh://`, the server and an absolute path on it form a location. Null for a local repository."
           }
         },
         "description": "An open repository."
@@ -5511,6 +5571,19 @@
         },
         "description": "The result of restoring the last session's tabs."
       },
+      "SaveRepositoryRequest": {
+        "required": [
+          "location"
+        ],
+        "type": "object",
+        "properties": {
+          "location": {
+            "type": "string",
+            "description": "An absolute path, or a location on a server (`[user@]host:path`, `ssh://`)."
+          }
+        },
+        "description": "A repository to save."
+      },
       "SavedTabGroup": {
         "required": [
           "id",
@@ -5545,7 +5618,8 @@
           "preferences",
           "recentRepositories",
           "editor",
-          "keyboardShortcuts"
+          "keyboardShortcuts",
+          "savedRepositories"
         ],
         "type": "object",
         "properties": {
@@ -5567,6 +5641,13 @@
           "keyboardShortcuts": {
             "description": "Changes to the default keyboard shortcuts.",
             "$ref": "#/components/schemas/KeyboardShortcuts"
+          },
+          "savedRepositories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecentRepository"
+            },
+            "description": "Repositories the user saved, in the order saved."
           }
         },
         "description": "The user's settings."

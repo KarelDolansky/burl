@@ -16,7 +16,7 @@ internal static class FavouriteEndpoints
         var repo = app.MapGroup("/api/repos/{repoId}/favourites").WithTags("History");
 
         repo.MapGet("/", (string repoId, RepositoryRegistry registry, SettingsStore store, CancellationToken cancellationToken) =>
-                store.GetFavouritesAsync(registry.Get(repoId).CommonDirectory, cancellationToken))
+                store.GetFavouritesAsync(registry.Get(repoId).CommonLocation, cancellationToken))
             .WithName("GetFavourites")
             .WithDescription("Full names of the refs marked as favourite in this repository; its worktrees share them.");
 
@@ -44,7 +44,7 @@ internal static class FavouriteEndpoints
                 type: ProblemTypes.Base + "invalid-favourites");
         }
 
-        return TypedResults.Ok(await store.SetFavouritesAsync(registry.Get(repoId).CommonDirectory, refs, cancellationToken));
+        return TypedResults.Ok(await store.SetFavouritesAsync(registry.Get(repoId).CommonLocation, refs, cancellationToken));
     }
 }
 

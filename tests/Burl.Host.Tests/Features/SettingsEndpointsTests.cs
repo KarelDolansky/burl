@@ -232,6 +232,43 @@ public sealed class SettingsEndpointsTests : IAsyncLifetime
         response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
     }
 
+    [Fact]
+    public async Task Saved_repositories_keep_their_order_and_canonical_locations_and_can_be_removed()
+    {
+        using var local = TestRepository.Create();
+
+        await SaveAsync("alice@server.test:/srv/app");
+        await SaveAsync(local.Path);
+        var saved = await SaveAsync("ssh://alice@server.test/srv/app");
+
+        saved.Select(repository => repository.Path).ShouldBe(["ssh://alice@server.test/srv/app", local.Path]);
+        saved[0].Name.ShouldBe("app on server.test");
+        saved[0].Exists.ShouldBeTrue();
+        using var delete = await _client.DeleteAsync($"/api/settings/saved?location={Uri.EscapeDataString("server.test:/srv/app")}", Ct);
+        (await delete.Content.ReadFromJsonAsync<SettingsResponse>(Json, Ct))!.SavedRepositories.Count.ShouldBe(2);
+        using var deleteSaved = await _client.DeleteAsync($"/api/settings/saved?location={Uri.EscapeDataString("alice@server.test:/srv/app")}", Ct);
+        (await deleteSaved.Content.ReadFromJsonAsync<SettingsResponse>(Json, Ct))!.SavedRepositories.ShouldHaveSingleItem().Path.ShouldBe(local.Path);
+    }
+
+    [Theory]
+    [InlineData("relative/repo")]
+    [InlineData("-oProxyCommand=x:/srv/app")]
+    [InlineData("")]
+    public async Task Saving_an_invalid_location_is_refused(string location)
+    {
+        using var response = await _client.PutAsJsonAsync("/api/settings/saved", new SaveRepositoryRequest(location), Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await GetSettingsAsync(_client)).SavedRepositories.ShouldBeEmpty();
+    }
+
+    private async Task<IReadOnlyList<RecentRepository>> SaveAsync(string location)
+    {
+        using var response = await _client.PutAsJsonAsync("/api/settings/saved", new SaveRepositoryRequest(location), Ct);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
+        return (await response.Content.ReadFromJsonAsync<SettingsResponse>(Json, Ct))!.SavedRepositories;
+    }
+
     private static async Task<SettingsResponse> GetSettingsAsync(HttpClient client) =>
         (await client.GetFromJsonAsync<SettingsResponse>("/api/settings", Json, Ct))!;
 }

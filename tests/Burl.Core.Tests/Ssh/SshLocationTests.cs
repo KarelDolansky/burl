@@ -26,6 +26,14 @@ public sealed class SshLocationTests
     }
 
     [Theory]
+    [InlineData(null, "server.test", null, "server.test")]
+    [InlineData("alice", "server.test", 2222, "alice@server.test:2222")]
+    [InlineData("alice", "fe80::1", null, "alice@[fe80::1]")]
+    [InlineData(null, "fe80::1", 22, "[fe80::1]:22")]
+    public void Destination_ToString_PutsAnIpv6AddressInBrackets(string? user, string host, int? port, string expected) =>
+        new SshDestination(user, host, port).ToString().ShouldBe(expected);
+
+    [Theory]
     [InlineData("/home/alice/repo")]
     [InlineData("relative/repo")]
     [InlineData(@"C:\Users\alice\repo")]

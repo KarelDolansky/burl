@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { queryKeys } from '../api/queryKeys';
 import { listRepositories } from '../api/repositories';
-import { repositoryName } from '../app/paths';
+import { repositoryTitle } from '../app/paths';
 import type { UnsavedFile } from './UnsavedChangesDialog';
 import { useEditBuffers } from './useEditBuffers';
 
@@ -12,10 +12,7 @@ export function useUnsavedFiles(): () => UnsavedFile[] {
 
   return () => {
     const names = new Map(
-      (repositories.data ?? []).map((repository) => [
-        repository.id,
-        repositoryName(repository.workingTree ?? repository.gitDirectory),
-      ]),
+      (repositories.data ?? []).map((repository) => [repository.id, repositoryTitle(repository)]),
     );
     return buffers.dirtyFiles().map((file) => ({
       ...file,

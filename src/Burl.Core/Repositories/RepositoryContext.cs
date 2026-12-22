@@ -39,6 +39,12 @@ public sealed record RepositoryContext(
     /// <summary>What identifies the repository in settings and the trust store: the local path or the ssh:// URL.</summary>
     public string Location => Remote is null ? CommandDirectory : new SshLocation(Remote, CommandDirectory).ToString();
 
+    /// <summary>
+    /// What identifies the repository with all its worktrees in settings: the common git directory, as an ssh:// URL for
+    /// a repository on a server.
+    /// </summary>
+    public string CommonLocation => Remote is null ? CommonDirectory : new SshLocation(Remote, CommonDirectory).ToString();
+
     /// <summary>Directory git commands run in.</summary>
     public string CommandDirectory => WorkingTree ?? GitDirectory;
 

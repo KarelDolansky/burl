@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { queryKeys } from '../api/queryKeys';
 import { fetchChangedFiles, fetchStatus, fetchUntracked } from '../api/repositories';
 import { useItemActions } from '../app/useItemActions';
+import { useRepositoryAccess } from '../app/repositoryAccess';
 import { usePreferences } from '../app/usePreferences';
 import type { Direction } from '../diff/navigation';
 import type { ConflictSide } from '../api/operations';
@@ -140,6 +141,7 @@ export function ChangesView() {
   const [entry, setEntry] = useState<{ key: string; at: 'first' | 'last' } | null>(null);
   const [menu, setMenu] = useState<{ item: ChangeItem; x: number; y: number } | null>(null);
   const itemActions = useItemActions(repoId);
+  const access = useRepositoryAccess();
   const [comparing, setComparing] = useState<ChangeItem | null>(null);
   const [discarding, setDiscarding] = useState<ChangeItem | null>(null);
   const [taking, setTaking] = useState<{ item: ChangeItem; side: ConflictSide } | null>(null);
@@ -235,7 +237,7 @@ export function ChangesView() {
     });
   };
 
-  const writable = scope.rev === null;
+  const writable = access.writable && scope.rev === null;
 
   /** Moves the selection off an item that is about to leave the list. */
   const leave = (item: ChangeItem) => {

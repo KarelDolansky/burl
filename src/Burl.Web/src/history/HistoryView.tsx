@@ -4,6 +4,7 @@ import { useParams, useSearchParams } from 'react-router';
 import { fetchRefs, type CommitSummary } from '../api/history';
 import { queryKeys } from '../api/queryKeys';
 import { fetchSummary, listRepositories } from '../api/repositories';
+import { useRepositoryAccess } from '../app/repositoryAccess';
 import { useBranchActions } from '../branches/useBranchActions';
 import { useOperationActions } from '../operations/useOperationActions';
 import { DismissibleError } from '../ui/DismissibleError';
@@ -45,7 +46,11 @@ export function HistoryView() {
   }, []);
   const branchActions = useBranchActions(repoId, hasWorkingTree, focusList);
   const operations = useOperationActions(repoId, hasWorkingTree, focusList);
+  const { writable } = useRepositoryAccess();
   const commitActions = (commit: CommitSummary) => {
+    if (!writable) {
+      return [];
+    }
     const short = commit.id.slice(0, 7);
     return [
       {

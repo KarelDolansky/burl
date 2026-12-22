@@ -230,7 +230,7 @@ public sealed record TextHunksRequest(string OldContent, string NewContent, Whit
 /// <param name="IsPartialClone">Objects may be missing locally; they are shown as not downloaded.</param>
 /// <param name="Trust">Whether commands from the repository's config run.</param>
 /// <param name="Location">The path, or the ssh:// URL of a repository on a server; opening it again opens the same repository.</param>
-/// <param name="Remote">The server (<c>[user@]host[:port]</c>) of a repository opened over SSH, which Burl only reads; null for a local one.</param>
+/// <param name="Remote">The server (<c>[user@]host[:port]</c>, an IPv6 address in brackets) of a repository opened over SSH, which Burl only reads; <c>ssh://</c>, the server and an absolute path on it form a location. Null for a local repository.</param>
 public sealed record RepositoryInfo(string Id, string? WorkingTree, string GitDirectory, bool IsBare, bool IsPartialClone, TrustInfo Trust, string Location, string? Remote)
 {
     internal static RepositoryInfo From(string id, RepositoryContext context) =>

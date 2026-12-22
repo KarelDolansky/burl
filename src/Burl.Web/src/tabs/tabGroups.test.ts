@@ -14,6 +14,8 @@ function repository(id: string): RepositoryInfo {
     id,
     workingTree: `/home/alice/projects/${id}`,
     gitDirectory: `/home/alice/projects/${id}/.git`,
+    location: `/home/alice/projects/${id}`,
+    remote: null,
     isBare: false,
     isPartialClone: false,
     trust: {
