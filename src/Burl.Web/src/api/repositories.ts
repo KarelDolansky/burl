@@ -104,9 +104,10 @@ export async function fetchChangedFiles(
   paths: readonly string[],
 ): Promise<ChangedFile[]> {
   return unwrap(
-    'GET /api/repos/{repoId}/diff/files',
-    await api.GET('/api/repos/{repoId}/diff/files', {
-      params: { path: { repoId }, query: { from, to, path: [...paths] } },
+    'POST /api/repos/{repoId}/diff/files',
+    await api.POST('/api/repos/{repoId}/diff/files', {
+      params: { path: { repoId } },
+      body: { from, to, paths: [...paths] },
     }),
   );
 }

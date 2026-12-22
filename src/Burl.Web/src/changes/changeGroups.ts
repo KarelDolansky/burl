@@ -35,6 +35,11 @@ export interface ChangeGroup {
   items: ChangeItem[];
 }
 
+/** The paths a write on the item changes: a rename is the new file and the deletion of the old one. */
+export function pathsOf(item: ChangeItem): string[] {
+  return item.type === 'Renamed' && item.originalPath !== null ? [item.path, item.originalPath] : [item.path];
+}
+
 const labels: Record<ChangeGroupId, string> = {
   conflicts: 'Conflicts',
   staged: 'Staged',

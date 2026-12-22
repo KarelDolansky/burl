@@ -45,6 +45,24 @@ public sealed class UnrepresentableCharactersException : Exception
     public IReadOnlyList<string> Characters { get; init; } = [];
 }
 
+/// <summary>The file has bytes the chosen encoding cannot keep, so a save would change text the user did not touch.</summary>
+public sealed class LossyEncodingException : Exception
+{
+    public LossyEncodingException()
+    {
+    }
+
+    public LossyEncodingException(string message)
+        : base(message)
+    {
+    }
+
+    public LossyEncodingException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}
+
 /// <summary>The file is read-only, so Burl does not replace it.</summary>
 public sealed class ReadOnlyFileException : Exception
 {

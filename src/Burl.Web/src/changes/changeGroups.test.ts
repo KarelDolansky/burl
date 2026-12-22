@@ -5,6 +5,7 @@ import {
   expandUntracked,
   groupChanges,
   limitToPaths,
+  pathsOf,
   revisionGroup,
   splitPath,
 } from './changeGroups';
@@ -110,6 +111,21 @@ describe('revisionGroup', () => {
       ['revision:c.txt', 'Conflict', null, revision],
     ]);
     expect(revisionGroup([], revision)).toEqual([]);
+  });
+});
+
+describe('pathsOf', () => {
+  it('names both files of a rename and only the new one of a copy', () => {
+    const [group] = revisionGroup(
+      [
+        { type: 'Renamed', path: 'b.txt', originalPath: 'a.txt', similarity: 100 },
+        { type: 'Copied', path: 'c.txt', originalPath: 'a.txt', similarity: 100 },
+        { type: 'Modified', path: 'd.txt' },
+      ],
+      { rev: 'c4653c6aa', label: 'HEAD~1' },
+    );
+
+    expect(group?.items.map(pathsOf)).toEqual([['b.txt', 'a.txt'], ['c.txt'], ['d.txt']]);
   });
 });
 

@@ -14,6 +14,9 @@ public sealed record StartOperationRequest(string Revision);
 /// <param name="Side">The version to keep.</param>
 public sealed record TakeSideRequest(IReadOnlyList<string> Paths, ConflictSide Side);
 
+/// <param name="Paths">Conflicted paths about to be marked as resolved, relative to the top level.</param>
+public sealed record ConflictMarkersRequest(IReadOnlyList<string> Paths);
+
 /// <param name="Paths">The given conflicted paths whose file still has conflict markers.</param>
 public sealed record ConflictMarkersResponse(IReadOnlyList<string> Paths);
 
@@ -52,9 +55,9 @@ internal static class OperationEndpoints
             .WithName("TakeConflictSide")
             .WithDescription("Replaces conflicted files with HEAD's or the incoming version; they stay conflicted until staged.");
 
-        repo.MapGet("/conflicts/markers", MarkersAsync)
+        repo.MapPost("/conflicts/markers", MarkersAsync)
             .WithName("GetConflictMarkers")
-            .WithDescription("Which of the given conflicted paths still contain conflict markers, to ask before marking them as resolved.");
+            .WithDescription("Which of the given conflicted paths still contain conflict markers, to ask before marking them as resolved. A POST because a list of paths can exceed the length of a URL.");
 
         return app;
     }
@@ -115,9 +118,9 @@ internal static class OperationEndpoints
     }
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
-    /// <param name="paths">Conflicted paths about to be marked as resolved.</param>
+    /// <param name="request">Conflicted paths about to be marked as resolved.</param>
     /// <param name="registry">Open repositories.</param>
     /// <param name="cancellationToken">Request aborted.</param>
-    private static async Task<ConflictMarkersResponse> MarkersAsync(string repoId, string[] paths, RepositoryRegistry registry, CancellationToken cancellationToken) =>
-        new(await OperationService.PathsWithConflictMarkersAsync(registry.Get(repoId), paths, cancellationToken));
+    private static async Task<ConflictMarkersResponse> MarkersAsync(string repoId, ConflictMarkersRequest request, RepositoryRegistry registry, CancellationToken cancellationToken) =>
+        new(await OperationService.PathsWithConflictMarkersAsync(registry.Get(repoId), request.Paths, cancellationToken));
 }

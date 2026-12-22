@@ -136,6 +136,52 @@ public sealed class RepositoryEndpointsTests : IAsyncLifetime
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
+    [Theory]
+    [InlineData("file?rev=HEAD&path=")]
+    [InlineData("file?rev=worktree&path=")]
+    [InlineData("diff/hunks?from=HEAD&to=worktree&path=")]
+    [InlineData("tree?rev=HEAD&path=")]
+    [InlineData("blame?rev=HEAD&path=")]
+    [InlineData("file-history?rev=HEAD&path=")]
+    [InlineData("line-history?rev=HEAD&start=1&end=1&path=")]
+    [InlineData("untracked?dir=")]
+    [InlineData("log?path=")]
+    public async Task Reads_reject_paths_inside_the_git_directory(string endpoint)
+    {
+        var repository = await OpenAsync(_repository.Path);
+
+        using var response = await _client.GetAsync($"/api/repos/{repository.Id}/{endpoint}.git/config", Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync(Ct));
+        (await response.Content.ReadAsStringAsync(Ct)).ShouldContain("invalid-path");
+    }
+
+    [Theory]
+    [InlineData("utf-7")]
+    [InlineData("no-such-encoding")]
+    public async Task File_rejects_an_unsupported_encoding(string encoding)
+    {
+        var repository = await OpenAsync(_repository.Path);
+
+        using var response = await _client.GetAsync($"/api/repos/{repository.Id}/file?rev=HEAD&path=src/a.txt&encoding={encoding}", Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync(Ct)).ShouldContain("not a supported encoding");
+    }
+
+    [Fact]
+    public async Task Lists_of_paths_are_not_limited_by_the_length_of_a_url()
+    {
+        _repository.WriteFile("src/a.txt", "changed\n");
+        var repository = await OpenAsync(_repository.Path);
+        List<string> paths = [.. Enumerable.Range(0, 1000).Select(number => $"some/long/directory/name/file-{number:D4}.txt"), "src/a.txt"];
+
+        using var response = await _client.PostAsJsonAsync($"/api/repos/{repository.Id}/diff/files", new ChangedFilesRequest("HEAD", "worktree", paths), Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
+        (await response.Content.ReadAsStringAsync(Ct)).ShouldContain("src/a.txt");
+    }
+
     [Fact]
     public async Task Revision_that_looks_like_an_option_is_rejected()
     {

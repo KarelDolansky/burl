@@ -175,10 +175,11 @@ public sealed class HistoryEndpointsTests : IAsyncLifetime
         _repository.Git("branch", "--force", "work", _first);
         var id = await OpenAsync();
 
-        var tracking = await GetAsync<List<UpstreamTracking>>($"/api/repos/{id}/refs/tracking?ref=refs/heads/work&ref=refs/heads/main");
-        using var invalid = await _client.GetAsync($"/api/repos/{id}/refs/tracking?ref=main", Ct);
+        using var response = await _client.PostAsJsonAsync($"/api/repos/{id}/refs/tracking", new UpstreamTrackingRequest(["refs/heads/work", "refs/heads/main"]), Ct);
+        using var invalid = await _client.PostAsJsonAsync($"/api/repos/{id}/refs/tracking", new UpstreamTrackingRequest(["main"]), Ct);
 
-        tracking.ShouldBe([new UpstreamTracking("refs/heads/work", "main", Gone: false, Ahead: 0, Behind: 1)]);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await response.Content.ReadFromJsonAsync<List<UpstreamTracking>>(Json, Ct)).ShouldBe([new UpstreamTracking("refs/heads/work", "main", Gone: false, Ahead: 0, Behind: 1)]);
         invalid.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 

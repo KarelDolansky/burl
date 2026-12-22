@@ -51,9 +51,10 @@ export async function fetchTracking(
   branches: readonly string[],
 ): Promise<UpstreamTracking[]> {
   return unwrap(
-    'GET /api/repos/{repoId}/refs/tracking',
-    await api.GET('/api/repos/{repoId}/refs/tracking', {
-      params: { path: { repoId }, query: { ref: [...branches] } },
+    'POST /api/repos/{repoId}/refs/tracking',
+    await api.POST('/api/repos/{repoId}/refs/tracking', {
+      params: { path: { repoId } },
+      body: { refs: [...branches] },
     }),
   );
 }

@@ -77,13 +77,16 @@ public static class DiffService
             throw new ArgumentException("A bare repository has no working tree or index to compare.");
         }
 
-        List<string> arguments = ["diff", "--name-status", "-z", "-M"];
-        arguments.AddRange(SideArguments(from, to));
-        arguments.Add("--");
-        arguments.AddRange(validated);
+        var files = new List<ChangedFile>();
+        foreach (var batch in validated.Count == 0 ? [[]] : PathBatches.Split(validated))
+        {
+            var result = await repository.Runner.RunAsync(
+                repository.Request(["diff", "--name-status", "-z", "-M", .. SideArguments(from, to), "--", .. batch]),
+                cancellationToken);
+            files.AddRange(NameStatusParser.Parse(result.StandardOutput.Span));
+        }
 
-        var result = await repository.Runner.RunAsync(repository.Request(arguments), cancellationToken);
-        return NameStatusParser.Parse(result.StandardOutput.Span);
+        return [.. files.DistinctBy(file => file.Path, StringComparer.Ordinal)];
     }
 
     /// <summary>The user's <c>diff.algorithm</c>, histogram when unset or unknown.</summary>

@@ -4,12 +4,13 @@ const buttonClass = 'shrink-0 rounded-ui border border-border bg-bg px-2 text-sm
 
 /**
  * States what stands between an edit and the file on disk: a newer version on disk (never applied over unsaved
- * changes), a deleted file, or a failed save.
+ * changes), a deleted file, a failed save, or bytes the shown encoding cannot keep.
  */
 export function EditNotice({
   path,
   changedOnDisk,
   deletedOnDisk,
+  lossyEncoding,
   saveError,
   onReload,
   onMerge,
@@ -19,6 +20,8 @@ export function EditNotice({
   path: string;
   changedOnDisk: boolean;
   deletedOnDisk: boolean;
+  /** The encoding the file is shown in when saving in it would change bytes the user did not touch. */
+  lossyEncoding: string | null;
   saveError: Error | null;
   onReload: () => void;
   onMerge: () => void;
@@ -72,6 +75,14 @@ export function EditNotice({
         <button type="button" className={buttonClass} onClick={onDismissError}>
           Dismiss
         </button>
+      </div>
+    );
+  }
+  if (lossyEncoding !== null) {
+    return (
+      <div role="status" className="border-b border-border bg-mod-bg px-pad py-1 text-small">
+        Read-only: some bytes of this file are not valid {lossyEncoding}, and saving would replace them.
+        Choose another encoding to edit the file.
       </div>
     );
   }

@@ -4,12 +4,16 @@ namespace Burl.Core.Git;
 
 /// <summary>
 /// The allowlist of commands that change the repository. Every write is one exact command shape: fixed options, then
-/// a fixed number of values (branch names, commits) that never start with <c>-</c>, or paths after <c>--</c> where the
-/// operation takes them. Anything else throws before a process starts. Read requests
+/// a fixed number of values (branch names, commits) that never start with <c>-</c>, or
+/// <c>--pathspec-from-file=- --pathspec-file-nul</c> with at least one path on standard input where the operation takes
+/// paths (without any, git would change all files). Anything else throws before a process starts. Read requests
 /// are checked by <see cref="ReadOnlyCommandPolicy"/>; this list never widens it.
 /// </summary>
 public static class WriteCommandPolicy
 {
+    /// <summary>The arguments of a command that takes its paths from <see cref="GitRequest.StandardInputPaths"/>.</summary>
+    public static IReadOnlyList<string> PathArguments { get; } = ["--pathspec-from-file=-", "--pathspec-file-nul"];
+
     private static readonly FrozenDictionary<string, WriteCommandShape[]> Shapes = new Dictionary<string, WriteCommandShape[]>(StringComparer.Ordinal)
     {
         // Stage paths as they are in the working tree, deletions included.
@@ -128,14 +132,14 @@ public static class WriteCommandPolicy
             throw new GitCommandNotAllowedException($"Refused to run {request}: it is not marked as a write.");
         }
 
-        if (!Shapes.TryGetValue(request.Subcommand, out var shapes) || !shapes.Any(shape => shape.Matches(request.Arguments)))
+        if (!Shapes.TryGetValue(request.Subcommand, out var shapes) || !shapes.Any(shape => shape.Matches(request)))
         {
             throw new GitCommandNotAllowedException($"Refused to run {request}: it is not one of the write commands Burl runs.");
         }
     }
 
     /// <param name="Options">The options right after the subcommand, in this order.</param>
-    /// <param name="TakesPaths">The options are followed by <c>--</c> and at least one path.</param>
+    /// <param name="TakesPaths">The options are followed by <see cref="PathArguments"/>, and standard input has the paths.</param>
     /// <param name="Values">Number of values after the options; none may be empty or start with <c>-</c>.</param>
     /// <param name="FirstValueIsOptionArgument">
     /// The last option takes the first value as its argument (<c>--message &lt;text&gt;</c>), so git never reads that
@@ -143,9 +147,9 @@ public static class WriteCommandPolicy
     /// </param>
     private sealed record WriteCommandShape(string[] Options, bool TakesPaths, int Values = 0, bool FirstValueIsOptionArgument = false)
     {
-        public bool Matches(IReadOnlyList<string> arguments)
+        public bool Matches(GitRequest request)
         {
-            var rest = arguments.Skip(1).ToList();
+            var rest = request.Arguments.Skip(1).ToList();
             if (rest.Count < Options.Length || !rest.Take(Options.Length).SequenceEqual(Options, StringComparer.Ordinal))
             {
                 return false;
@@ -159,8 +163,12 @@ public static class WriteCommandPolicy
 
             tail = tail.Skip(Values).ToList();
             return TakesPaths
-                ? tail.Count >= 2 && tail[0] == "--"
-                : tail.Count == 0;
+                ? tail.SequenceEqual(PathArguments, StringComparer.Ordinal) && HasPaths(request)
+                : tail.Count == 0 && request.StandardInputPaths is null;
         }
+
+        private static bool HasPaths(GitRequest request) =>
+            request is { StandardInput: null, StandardInputPaths: { Count: > 0 } paths }
+            && paths.All(path => path.Length > 0 && !path.Contains('\0', StringComparison.Ordinal));
     }
 }

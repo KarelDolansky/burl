@@ -61,8 +61,40 @@ public static partial class TextDecoding
         }
     }
 
-    /// <exception cref="ArgumentException">The name is not a known encoding.</exception>
-    public static Encoding GetEncoding(string name) => Encoding.GetEncoding(name);
+    /// <exception cref="ArgumentException">The name is not a known encoding, or one .NET refuses as insecure (UTF-7).</exception>
+    public static Encoding GetEncoding(string name) => GetEncoding(name, EncoderFallback.ReplacementFallback, DecoderFallback.ReplacementFallback);
+
+    /// <inheritdoc cref="GetEncoding(string)"/>
+    public static Encoding GetEncoding(string name, EncoderFallback encoderFallback, DecoderFallback decoderFallback)
+    {
+        try
+        {
+            return Encoding.GetEncoding(name, encoderFallback, decoderFallback);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
+        {
+            throw new ArgumentException($"'{name}' is not a supported encoding.", nameof(name), ex);
+        }
+    }
+
+    /// <summary>
+    /// Whether decoding the bytes and encoding the text again gives the same bytes. It does not when some of them are
+    /// not valid in the encoding, or when the encoding has several byte sequences for one character.
+    /// </summary>
+    public static bool RoundTrips(ReadOnlySpan<byte> content, Encoding encoding)
+    {
+        ArgumentNullException.ThrowIfNull(encoding);
+        var body = content.StartsWith(encoding.Preamble) ? content[encoding.Preamble.Length..] : content;
+        var strict = Encoding.GetEncoding(encoding.CodePage, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
+        try
+        {
+            return strict.GetBytes(strict.GetString(body)).AsSpan().SequenceEqual(body);
+        }
+        catch (Exception ex) when (ex is DecoderFallbackException or EncoderFallbackException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>The configured fallback, or the platform default: the ANSI code page on Windows, windows-1252 elsewhere.</summary>
     public static Encoding ResolveFallback(string? configured) =>

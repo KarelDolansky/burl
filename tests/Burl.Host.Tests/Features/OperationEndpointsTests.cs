@@ -53,8 +53,8 @@ public sealed class OperationEndpointsTests : IAsyncLifetime
         var details = await _client.GetFromJsonAsync<OperationDetails>($"/api/repos/{id}/operation", Json, Ct);
         details!.Operation.ShouldBe(OperationInProgress.Merge);
         details.Message.ShouldNotBeNull().ShouldStartWith("Merge branch 'topic'");
-        var markers = await _client.GetFromJsonAsync<ConflictMarkersResponse>($"/api/repos/{id}/conflicts/markers?paths=a.txt", Ct);
-        markers!.Paths.ShouldBe(["a.txt"]);
+        var markers = await PostAsync<ConflictMarkersResponse>($"/api/repos/{id}/conflicts/markers", new ConflictMarkersRequest(["a.txt"]));
+        markers.Paths.ShouldBe(["a.txt"]);
 
         using (var take = await _client.PostAsJsonAsync($"/api/repos/{id}/conflicts/take", new TakeSideRequest(["a.txt"], ConflictSide.Incoming), Json, Ct))
         {

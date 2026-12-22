@@ -1118,11 +1118,11 @@
       }
     },
     "/api/repos/{repoId}/diff/files": {
-      "get": {
+      "post": {
         "tags": [
           "Repositories"
         ],
-        "description": "Files that differ between two sides (renames detected, untracked files not included).",
+        "description": "Files that differ between two sides (renames detected, untracked files not included). A POST because a list of paths can exceed the length of a URL.",
         "operationId": "GetChangedFiles",
         "parameters": [
           {
@@ -1132,34 +1132,18 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "name": "from",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "to",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "path",
-            "in": "query",
-            "schema": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangedFilesRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "OK",
@@ -1321,11 +1305,11 @@
       }
     },
     "/api/repos/{repoId}/refs/tracking": {
-      "get": {
+      "post": {
         "tags": [
           "History"
         ],
-        "description": "Ahead/behind against their upstream of the local branches named by `ref` (full names, at most 200); branches without an upstream are left out.",
+        "description": "Ahead/behind against their upstream of the local branches named by `refs` (full names, at most 200); branches without an upstream are left out. A POST because a list of names can exceed the length of a URL.",
         "operationId": "GetUpstreamTracking",
         "parameters": [
           {
@@ -1335,18 +1319,18 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "name": "ref",
-            "in": "query",
-            "schema": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpstreamTrackingRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "OK",
@@ -2858,11 +2842,11 @@
       }
     },
     "/api/repos/{repoId}/conflicts/markers": {
-      "get": {
+      "post": {
         "tags": [
           "Operations"
         ],
-        "description": "Which of the given conflicted paths still contain conflict markers, to ask before marking them as resolved.",
+        "description": "Which of the given conflicted paths still contain conflict markers, to ask before marking them as resolved. A POST because a list of paths can exceed the length of a URL.",
         "operationId": "GetConflictMarkers",
         "parameters": [
           {
@@ -2872,19 +2856,18 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "name": "paths",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConflictMarkersRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "OK",
@@ -3815,6 +3798,34 @@
         },
         "description": "A file that differs between two sides."
       },
+      "ChangedFilesRequest": {
+        "required": [
+          "from",
+          "to",
+          "paths"
+        ],
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "Old side: `worktree`, `index` or a revision."
+          },
+          "to": {
+            "type": "string",
+            "description": "New side: `worktree`, `index` or a revision."
+          },
+          "paths": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Limit to these repository-relative paths; all files when absent."
+          }
+        }
+      },
       "CheckState": {
         "enum": [
           "Success",
@@ -4206,6 +4217,21 @@
           "BothModified",
           null
         ]
+      },
+      "ConflictMarkersRequest": {
+        "required": [
+          "paths"
+        ],
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Conflicted paths about to be marked as resolved, relative to the top level."
+          }
+        }
       },
       "ConflictMarkersResponse": {
         "required": [
@@ -4633,6 +4659,11 @@
               "string"
             ],
             "description": "For working-tree text: hash of the bytes on disk, the base of a save."
+          },
+          "isLossy": {
+            "type": "boolean",
+            "description": "For working-tree text: saving it in this encoding would change bytes the user did not touch, because some are not\nvalid in it. Such a file cannot be saved; another encoding may represent it.",
+            "default": false
           }
         },
         "description": "Content of one side of a diff, decoded for display."
@@ -7385,6 +7416,21 @@
           }
         },
         "description": "How a local branch relates to its upstream."
+      },
+      "UpstreamTrackingRequest": {
+        "required": [
+          "refs"
+        ],
+        "type": "object",
+        "properties": {
+          "refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Full names of local branches (`refs/heads/…`)."
+          }
+        }
       },
       "WatchFailureInfo": {
         "required": [

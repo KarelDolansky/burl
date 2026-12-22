@@ -1,3 +1,4 @@
+using Burl.Core.Git;
 using Burl.Core.Models;
 using Burl.Core.Parsing;
 using Burl.Core.Repositories;
@@ -21,7 +22,7 @@ public static class DiscardService
     /// <param name="repository">A repository with a working tree.</param>
     /// <param name="paths">Repository-relative files or directories (a trailing <c>/</c> names a directory).</param>
     /// <param name="withoutBackup">Discard without a copy (the user agreed after <see cref="DiscardBackupTooLargeException"/>).</param>
-    /// <param name="cancellationToken">Cancels the discard before files change.</param>
+    /// <param name="cancellationToken">Cancels the discard until it starts.</param>
     /// <exception cref="InvalidRepositoryPathException">A path is not allowed.</exception>
     /// <exception cref="ArgumentException">A path is in conflict or holds another repository.</exception>
     /// <exception cref="DiscardBackupTooLargeException">The files are too large to copy.</exception>
@@ -90,10 +91,7 @@ public static class DiscardService
     {
         var repository = session.Repository;
         var workingTree = repository.WorkingTree!;
-        var result = await repository.Runner.RunAsync(
-            repository.Request(["status", "--porcelain=v2", "-z", "--untracked-files=all", "--", .. paths]),
-            cancellationToken);
-        var entries = StatusParser.Parse(result.StandardOutput.Span).Entries.Where(e => e.Kind != StatusEntryKind.Ignored && e.Submodule is null).ToList();
+        var entries = await ReadStatusAsync(repository, paths, cancellationToken);
 
         if (entries.FirstOrDefault(e => e.Kind == StatusEntryKind.Unmerged) is { } conflict)
         {
@@ -105,7 +103,10 @@ public static class DiscardService
             throw new ArgumentException($"'{nested.Path}' holds another git repository; Burl does not delete it.", nameof(paths));
         }
 
-        var restore = entries.Where(e => e.Kind is StatusEntryKind.Changed or StatusEntryKind.RenamedOrCopied && e.Worktree != FileChange.Unmodified).Select(e => e.Path).ToList();
+        var restore = entries.Where(e => e.Kind is StatusEntryKind.Changed or StatusEntryKind.RenamedOrCopied && e.Worktree != FileChange.Unmodified)
+            .SelectMany(e => e.Worktree == FileChange.Renamed && e.OriginalPath is { } original ? [e.Path, original] : (string[])[e.Path])
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
         var delete = entries.Where(e => e.Kind == StatusEntryKind.Untracked).Select(e => e.Path).ToList();
         var files = restore.Select(path => (path, DiscardKind.Restored)).Concat(delete.Select(path => (path, DiscardKind.Deleted)))
             .Select(f => (Path: f.path, Location: RepositoryPath.ResolveInWorkingTree(workingTree, f.path), Kind: f.Item2))
@@ -119,7 +120,7 @@ public static class DiscardService
 
         if (restore.Count > 0)
         {
-            await session.RunAsync(["restore", "--worktree", "--", .. restore], CancellationToken.None);
+            await session.RunOnPathsAsync(["restore", "--worktree"], restore, CancellationToken.None);
         }
 
         foreach (var file in files.Where(f => f.Kind == DiscardKind.Deleted))
@@ -137,6 +138,20 @@ public static class DiscardService
         }
 
         return new DiscardResult(backup?.Id, [.. files.Select(f => f.Path)]);
+    }
+
+    private static async Task<List<StatusEntry>> ReadStatusAsync(RepositoryContext repository, IReadOnlyList<string> paths, CancellationToken cancellationToken)
+    {
+        var entries = new List<StatusEntry>();
+        foreach (var batch in PathBatches.Split(paths))
+        {
+            var result = await repository.Runner.RunAsync(
+                repository.Request(["status", "--porcelain=v2", "-z", "--untracked-files=all", "--", .. batch]),
+                cancellationToken);
+            entries.AddRange(StatusParser.Parse(result.StandardOutput.Span).Entries.Where(e => e.Kind != StatusEntryKind.Ignored && e.Submodule is null));
+        }
+
+        return [.. entries.DistinctBy(e => e.Path, StringComparer.Ordinal)];
     }
 
     private static void PutBack(DiscardBackupStore backups, DiscardBackup backup, DiscardedFile file, string location)

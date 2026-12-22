@@ -16,10 +16,10 @@ internal static class HistoryEndpoints
             .WithName("GetRefs")
             .WithDescription("Local branches (with the name of their upstream), remote-tracking branches and tags that point at commits, each sorted by name.");
 
-        repo.MapGet("/refs/tracking", (string repoId, string[]? @ref, RepositoryRegistry registry, CancellationToken cancellationToken) =>
-                UpstreamTrackingService.GetAsync(registry.Get(repoId), @ref ?? [], cancellationToken))
+        repo.MapPost("/refs/tracking", (string repoId, UpstreamTrackingRequest request, RepositoryRegistry registry, CancellationToken cancellationToken) =>
+                UpstreamTrackingService.GetAsync(registry.Get(repoId), request.Refs, cancellationToken))
             .WithName("GetUpstreamTracking")
-            .WithDescription($"Ahead/behind against their upstream of the local branches named by `ref` (full names, at most {UpstreamTrackingService.MaxBranches}); branches without an upstream are left out.");
+            .WithDescription($"Ahead/behind against their upstream of the local branches named by `refs` (full names, at most {UpstreamTrackingService.MaxBranches}); branches without an upstream are left out. A POST because a list of names can exceed the length of a URL.");
 
         repo.MapGet("/log", GetLogAsync)
             .WithName("GetLog")
@@ -89,3 +89,6 @@ internal static class HistoryEndpoints
             cache,
             cancellationToken);
 }
+
+/// <param name="Refs">Full names of local branches (<c>refs/heads/…</c>).</param>
+public sealed record UpstreamTrackingRequest(IReadOnlyList<string> Refs);

@@ -122,8 +122,8 @@ public static partial class OperationService
 
             await RefusableAsync(
                 session,
-                ["checkout", side == ConflictSide.Head ? "--ours" : "--theirs", "--", .. checkedPaths],
-                WriteInput.None,
+                ["checkout", side == ConflictSide.Head ? "--ours" : "--theirs", .. WriteCommandPolicy.PathArguments],
+                WriteInput.None with { Paths = checkedPaths },
                 token);
         }, cancellationToken);
     }

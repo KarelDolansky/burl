@@ -57,9 +57,9 @@ internal static class RepositoryEndpoints
             .WithName("GetTextHunks")
             .WithDescription("Hunks between two unsaved texts, with git's diff algorithm (merging an edit with the file on disk).");
 
-        repo.MapGet("/diff/files", GetChangedFilesAsync)
+        repo.MapPost("/diff/files", GetChangedFilesAsync)
             .WithName("GetChangedFiles")
-            .WithDescription("Files that differ between two sides (renames detected, untracked files not included).");
+            .WithDescription("Files that differ between two sides (renames detected, untracked files not included). A POST because a list of paths can exceed the length of a URL.");
 
         repo.MapGet("/trust", (string repoId, RepositoryRegistry registry) => TrustInfo.From(registry.Get(repoId)))
             .WithName("GetRepositoryTrust");
@@ -153,19 +153,15 @@ internal static class RepositoryEndpoints
             cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
-    /// <param name="from">Old side: <c>worktree</c>, <c>index</c> or a revision.</param>
-    /// <param name="to">New side: <c>worktree</c>, <c>index</c> or a revision.</param>
-    /// <param name="path">Limit to these repository-relative paths; all files when absent.</param>
+    /// <param name="request">The sides and the paths.</param>
     /// <param name="registry">Open repositories.</param>
     /// <param name="cancellationToken">Request aborted.</param>
     private static Task<IReadOnlyList<ChangedFile>> GetChangedFilesAsync(
         string repoId,
-        string from,
-        string to,
-        string[]? path,
+        ChangedFilesRequest request,
         RepositoryRegistry registry,
         CancellationToken cancellationToken) =>
-        DiffService.GetChangedFilesAsync(registry.Get(repoId), FileSide.Parse(from), FileSide.Parse(to), path ?? [], cancellationToken);
+        DiffService.GetChangedFilesAsync(registry.Get(repoId), FileSide.Parse(request.From), FileSide.Parse(request.To), request.Paths ?? [], cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
     /// <param name="from">Old side: <c>worktree</c>, <c>index</c> or a revision.</param>
@@ -208,6 +204,11 @@ internal static class RepositoryEndpoints
 
 /// <param name="Path">A directory or file inside the repository.</param>
 public sealed record OpenRepositoryRequest(string Path);
+
+/// <param name="From">Old side: <c>worktree</c>, <c>index</c> or a revision.</param>
+/// <param name="To">New side: <c>worktree</c>, <c>index</c> or a revision.</param>
+/// <param name="Paths">Limit to these repository-relative paths; all files when absent.</param>
+public sealed record ChangedFilesRequest(string From, string To, IReadOnlyList<string>? Paths);
 
 /// <param name="From">Old side: <c>index</c> or a revision.</param>
 /// <param name="Path">Repository-relative path of the edited working-tree file.</param>
