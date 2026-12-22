@@ -1,4 +1,4 @@
-import { InfiniteQueryObserver, QueryClient, type InfiniteData } from '@tanstack/react-query';
+import { InfiniteQueryObserver, QueryClient, QueryObserver, type InfiniteData } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import type { LogPage } from './history';
 import { queryKeys } from './queryKeys';
@@ -68,6 +68,31 @@ describe('refreshRepository', () => {
 
     expect(requests).not.toHaveBeenCalled();
     expect(pages()).toBe(1);
+  });
+
+  it('fetches a query again that was loading for the first time', async () => {
+    const client = new QueryClient();
+    const answers: ((value: string) => void)[] = [];
+    const observer = new QueryObserver(client, {
+      queryKey: queryKeys.status('r1'),
+      queryFn: () =>
+        new Promise<string>((resolve) => {
+          answers.push(resolve);
+        }),
+    });
+    const unsubscribe = observer.subscribe(() => undefined);
+
+    const refreshed = refreshRepository(client, 'r1');
+    answers[0]?.('before the change');
+    await vi.waitFor(() => {
+      expect(answers).toHaveLength(2);
+    });
+    answers[1]?.('after the change');
+    await refreshed;
+
+    expect(observer.getCurrentResult().data).toBe('after the change');
+    expect(answers).toHaveLength(2);
+    unsubscribe();
   });
 
   it('leaves the history alone when it is not stale, and other repositories always', async () => {

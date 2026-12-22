@@ -683,8 +683,9 @@ for them (`SchemaReferenceIds`).
   rebase state while `git rebase --continue` removed it left the repository half way out of the rebase. A file that
   disappears between the check and the read counts as missing.
 - **Debounce.** 300 ms after the last event, at most 1 s after the first one of a burst (`Burl:Watcher`).
-- **Stream.** Server-sent events; the first event is `ready`, which sends the response headers. After a lost
-  connection the frontend refreshes the whole repository on the next `ready`. `status-changed` invalidates the
+- **Stream.** Server-sent events; the first event is `ready`, which sends the response headers. On every
+  `ready`, the first one and those after a lost connection, the frontend refreshes the whole repository, because
+  nothing reports the changes made before it. `status-changed` invalidates the
   working-tree queries; `refs-changed` and `head-changed` invalidate every query of the repository. A paged history
   first drops the pages past the commits on screen, because every page left is one more `git log`. Event streams
   end when the application stops, because the graceful shutdown of Kestrel waits for open responses.
