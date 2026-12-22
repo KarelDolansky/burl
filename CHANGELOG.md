@@ -2,6 +2,14 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [1.4.1] - 2026-12-22
+
+### Bug fixes
+
+- **security:** Never run programs of an untrusted repository
+- **web:** Keep writes, questions and drafts with their repository tab
+- **web:** Keep the cursor, the edit and the window steady in the diff editor
+
 ## [1.4.0] - 2026-12-22
 
 ### Features
