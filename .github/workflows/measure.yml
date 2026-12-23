@@ -1,0 +1,35 @@
+name: Measure
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: measure-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repeat:
+    name: Repeat Core (${{ matrix.round }})
+    strategy:
+      fail-fast: false
+      matrix:
+        round: [1, 2, 3]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        with:
+          node: false
+      - run: dotnet build Burl.slnx -c Release
+      - shell: bash
+        run: |
+          failed=false
+          for round in 1 2 3 4; do
+            dotnet test --project tests/Burl.Core.Tests/Burl.Core.Tests.csproj --no-build -c Release || failed=true
+          done
+          [ "$failed" = false ]
