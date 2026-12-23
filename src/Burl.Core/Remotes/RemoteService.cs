@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.RegularExpressions;
 using Burl.Core.Branches;
 using Burl.Core.Git;
 using Burl.Core.Parsing;
@@ -36,9 +35,15 @@ public sealed record PullResult(OperationInProgress? StoppedIn);
 public sealed record PushResult(string Remote, string Branch, bool UpToDate);
 
 /// <summary>Fetches from remotes, pulls into and pushes the current branch, with git's progress reported line by line.</summary>
-public static partial class RemoteService
+public static class RemoteService
 {
     private static readonly IReadOnlySet<int> ConfigExitCodes = new HashSet<int> { 0, 1 };
+
+    /// <summary>Variables with an ssh program of the user's.</summary>
+    private static readonly IReadOnlyList<string> SshVariables = ["GIT_SSH_COMMAND", "GIT_SSH"];
+
+    /// <summary>git's default ssh, told not to ask for a passphrase or a host key on the terminal Burl was started from.</summary>
+    private static readonly IReadOnlyList<KeyValuePair<string, string>> BatchSsh = [new("core.sshCommand", "ssh -o BatchMode=yes")];
 
     /// <summary>The configured remotes in the order git lists them.</summary>
     public static async Task<IReadOnlyList<RemoteInfo>> ListAsync(IGitRunner runner, string repositoryPath, CancellationToken cancellationToken)
@@ -76,6 +81,32 @@ public static partial class RemoteService
             }
 
             await NetworkAsync(session, command, new WriteInput(null, timeout, Progress: progress), token);
+        }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Fetches all remotes while nobody waits for it: it asks for no credentials and gives way to the user's own fetch,
+    /// pull and push (<see cref="RepositoryWriter.RunInBackgroundAsync"/>).
+    /// </summary>
+    /// <param name="writer">Runs the write.</param>
+    /// <param name="repository">The repository.</param>
+    /// <param name="timeout">Time limit of the transfer.</param>
+    /// <param name="cancellationToken">Cancels the fetch.</param>
+    /// <returns>Whether it ran to its end; false when it gave way.</returns>
+    /// <exception cref="RemoteAuthenticationFailedException">A remote refused or needed credentials.</exception>
+    /// <exception cref="GitRefusedException">git failed and said why (for example an unreachable host).</exception>
+    public static Task<bool> FetchInBackgroundAsync(RepositoryWriter writer, RepositoryContext repository, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        return writer.RunInBackgroundAsync(repository, async (session, token) =>
+        {
+            var configured = await session.ReadAsync(["config", "--get", "core.sshCommand"], ConfigExitCodes, token);
+            var hasSshCommand = configured.ExitCode == 0 || SshVariables.Any(name => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(name)));
+            await NetworkAsync(
+                session,
+                ["fetch", "--quiet", "--no-recurse-submodules", "--no-write-fetch-head", "--all"],
+                new WriteInput(null, timeout, ConfigOverrides: hasSshCommand ? null : BatchSsh, Unattended: true),
+                token);
         }, cancellationToken);
     }
 
@@ -164,7 +195,7 @@ public static partial class RemoteService
         return writer.RunNetworkAsync(repository, async (session, token) =>
         {
             var head = await ReadHeadAsync(session, token) ?? throw new NoCurrentBranchException();
-            BranchName.Validate(head.Branch);
+            RefName.ValidateBranch(head.Branch);
             var source = "refs/heads/" + head.Branch;
             var refspec = source + ":" + source;
             List<string> command = ["push", "--progress", "--porcelain", "--no-recurse-submodules"];
@@ -222,14 +253,12 @@ public static partial class RemoteService
                 && entry.Key.Length > "remote..url".Length
                 && entry.Value is { Length: > 0 } url)
             {
-                remotes[entry.Key["remote.".Length..^".url".Length]] = WithoutCredentials(url);
+                remotes[entry.Key["remote.".Length..^".url".Length]] = RemoteUrl.WithoutCredentials(url);
             }
         }
 
         return [.. remotes.Select(remote => new RemoteInfo(remote.Key, remote.Value))];
     }
-
-    private static string WithoutCredentials(string url) => UserInfo().Replace(url, "$1");
 
     private static async Task EnsureRemoteAsync(WriteSession session, string remote, CancellationToken cancellationToken)
     {
@@ -302,9 +331,6 @@ public static partial class RemoteService
         var output = Encoding.UTF8.GetString(result.StandardOutput.Span).Trim();
         return string.Join('\n', new[] { output, error }.Where(part => part.Length > 0));
     }
-
-    [GeneratedRegex("^(https?://)[^/@]*@", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
-    private static partial Regex UserInfo();
 
     private sealed record HeadBranch(string Branch, string? UpstreamRemote, string? UpstreamRef, string? UpstreamDisplay);
 }

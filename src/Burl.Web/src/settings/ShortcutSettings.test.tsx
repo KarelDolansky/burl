@@ -5,6 +5,7 @@ import { KeyboardProvider } from '../keyboard/KeyboardProvider';
 import type { ShortcutOverrides } from '../keyboard/keymap';
 import { useShortcutOverrides } from '../keyboard/useShortcutOverrides';
 import { json, mockApi } from '../test/mockApi';
+import { defaultPreferences } from '../test/preferences';
 import { ShortcutSettings } from './ShortcutSettings';
 
 function Harness() {
@@ -22,7 +23,7 @@ function setup(initial: ShortcutOverrides = {}) {
   mockApi({
     'GET /api/settings': () =>
       json({
-        preferences: { theme: 'System' },
+        preferences: defaultPreferences,
         recentRepositories: [],
         keyboardShortcuts: { overrides: stored },
       }),

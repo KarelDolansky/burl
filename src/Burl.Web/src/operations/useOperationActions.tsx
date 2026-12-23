@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { merge, rebase } from '../api/operations';
+import { cherryPick, merge, rebase, revertCommit } from '../api/operations';
 import { useWriteRunner } from '../app/useWriteRunner';
 import { WriteTrustDialog } from '../changes/WriteTrustDialog';
 import { useWorkingTreeGuard } from '../edit/useWorkingTreeGuard';
@@ -8,15 +8,48 @@ import type { MenuAction } from '../ui/ContextMenu';
 import { useOperation } from './useOperation';
 
 interface Start {
-  kind: 'merge' | 'rebase';
+  kind: 'merge' | 'rebase' | 'cherry-pick' | 'revert';
   revision: string;
   label: string;
   branch: string;
 }
 
+const starts = { merge, rebase, 'cherry-pick': cherryPick, revert: revertCommit };
+
+/** The texts of the question asked before an operation. */
+function question({ kind, label, branch }: Start): { title: string; confirmLabel: string; detail: string } {
+  switch (kind) {
+    case 'merge':
+      return {
+        title: `Merge ${label} into ${branch}?`,
+        confirmLabel: 'Merge',
+        detail:
+          'The branch moves forward, or gets a merge commit. Conflicts stop the merge for you to resolve in Changes.',
+      };
+    case 'rebase':
+      return {
+        title: `Rebase ${branch} onto ${label}?`,
+        confirmLabel: 'Rebase',
+        detail: `The commits of ${branch} are applied again on top of ${label} and get new ids. Conflicts stop the rebase for you to resolve in Changes.`,
+      };
+    case 'cherry-pick':
+      return {
+        title: `Cherry-pick ${label} onto ${branch}?`,
+        confirmLabel: 'Cherry-pick',
+        detail: `${branch} gets a new commit with the same changes, message and author. Conflicts stop it for you to resolve in Changes.`,
+      };
+    case 'revert':
+      return {
+        title: `Revert ${label} on ${branch}?`,
+        confirmLabel: 'Revert',
+        detail: `${branch} gets a new commit that takes the changes back; the commit itself stays in the history. Conflicts stop it for you to resolve in Changes.`,
+      };
+  }
+}
+
 /**
- * Starts a merge into, or a rebase of, the current branch, for the menus of any view. Each asks first, then saves or
- * drops unsaved edits; a refusal for trust asks to trust the repository. A merge or rebase that stops at conflicts is
+ * Starts a merge into, a rebase of, a cherry-pick onto or a revert on the current branch, for the menus of any view. Each asks first, then saves or
+ * drops unsaved edits; a refusal for trust asks to trust the repository. One that stops at conflicts is
  * continued from the operation banner. Render `dialogs`; `onDone` gets the focus back after a dialog closes.
  */
 export function useOperationActions(repoId: string, hasWorkingTree: boolean, onDone: () => void) {
@@ -31,17 +64,19 @@ export function useOperationActions(repoId: string, hasWorkingTree: boolean, onD
     onDone();
   };
 
-  const run = ({ kind, revision, label }: Start) => {
-    const action = kind === 'merge' ? `Merge ${label}` : `Rebase onto ${label}`;
-    workingTree.guard(action, () => {
+  const run = (chosen: Start) => {
+    workingTree.guard(question(chosen).confirmLabel, () => {
       runner.perform('operation', async () => {
-        await (kind === 'merge' ? merge(repoId, revision) : rebase(repoId, revision));
+        await starts[chosen.kind](repoId, chosen.revision);
       });
     });
   };
 
-  /** Why merging or rebasing onto `revision` is not possible, or null. */
-  const blocker = (isCurrent: boolean): string | null => {
+  /** Why no operation can start, or null. */
+  const blocker = (): string | null => {
+    if (runner.pending) {
+      return 'Another change is running.';
+    }
     if (!hasWorkingTree) {
       return 'The repository has no working tree.';
     }
@@ -51,22 +86,31 @@ export function useOperationActions(repoId: string, hasWorkingTree: boolean, onD
     if (summary.operation !== null) {
       return 'Another operation is in progress.';
     }
-    if (branch === null) {
-      return 'Check out a branch first.';
-    }
-    return isCurrent ? 'The current branch already points here.' : null;
+    return branch === null ? 'Check out a branch first.' : null;
   };
+
+  const action = (
+    kind: Start['kind'],
+    text: string,
+    revision: string,
+    label: string,
+    reason: string | null,
+  ) => ({
+    label: text,
+    ...(reason === null ? {} : { disabled: true, title: reason }),
+    onSelect: () => {
+      if (branch !== null) {
+        setStart({ kind, revision, label, branch });
+      }
+    },
+  });
 
   const dialogs: ReactNode = (
     <>
       {start !== null && (
         <ConfirmDialog
-          title={
-            start.kind === 'merge'
-              ? `Merge ${start.label} into ${start.branch}?`
-              : `Rebase ${start.branch} onto ${start.label}?`
-          }
-          confirmLabel={start.kind === 'merge' ? 'Merge' : 'Rebase'}
+          title={question(start).title}
+          confirmLabel={question(start).confirmLabel}
           onCancel={closed}
           onConfirm={() => {
             const chosen = start;
@@ -74,11 +118,7 @@ export function useOperationActions(repoId: string, hasWorkingTree: boolean, onD
             run(chosen);
           }}
         >
-          <p className="text-muted">
-            {start.kind === 'merge'
-              ? 'The branch moves forward, or gets a merge commit. Conflicts stop the merge for you to resolve in Changes.'
-              : `The commits of ${start.branch} are applied again on top of ${start.label} and get new ids. Conflicts stop the rebase for you to resolve in Changes.`}
-          </p>
+          <p className="text-muted">{question(start).detail}</p>
         </ConfirmDialog>
       )}
       {workingTree.dialog}
@@ -106,33 +146,33 @@ export function useOperationActions(repoId: string, hasWorkingTree: boolean, onD
     pending: runner.pending,
     failure: runner.failure?.error ?? null,
     dismissFailure: runner.dismissFailure,
+    blocker,
     /**
      * Menu actions that merge `revision` (a commit id or full ref name, described as `label`) into the current
      * branch, or rebase the current branch onto it. `isCurrent` marks the current branch or its commit.
      */
     menuActions: (revision: string, label: string, isCurrent = false): MenuAction[] => {
-      const reason = runner.pending ? 'Another change is running.' : blocker(isCurrent);
-      const disabled = reason === null ? {} : { disabled: true, title: reason };
+      const reason = blocker() ?? (isCurrent ? 'The current branch already points here.' : null);
       const current = branch ?? 'the current branch';
       return [
-        {
-          label: `Merge ${label} into ${current}…`,
-          ...disabled,
-          onSelect: () => {
-            if (branch !== null) {
-              setStart({ kind: 'merge', revision, label, branch });
-            }
-          },
-        },
-        {
-          label: `Rebase ${current} onto ${label}…`,
-          ...disabled,
-          onSelect: () => {
-            if (branch !== null) {
-              setStart({ kind: 'rebase', revision, label, branch });
-            }
-          },
-        },
+        action('merge', `Merge ${label} into ${current}…`, revision, label, reason),
+        action('rebase', `Rebase ${current} onto ${label}…`, revision, label, reason),
+      ];
+    },
+    /** Menu actions that apply one commit to the current branch, or take it back there. */
+    commitActions: (commit: { id: string; parents: readonly string[] }, isCurrent: boolean): MenuAction[] => {
+      const label = `commit ${commit.id.slice(0, 7)}`;
+      const reason =
+        blocker() ?? (commit.parents.length > 1 ? 'A merge commit has more than one side to take.' : null);
+      return [
+        action(
+          'cherry-pick',
+          `Cherry-pick onto ${branch ?? 'the current branch'}…`,
+          commit.id,
+          label,
+          reason ?? (isCurrent ? 'The current branch already points here.' : null),
+        ),
+        action('revert', 'Revert…', commit.id, label, reason),
       ];
     },
   };

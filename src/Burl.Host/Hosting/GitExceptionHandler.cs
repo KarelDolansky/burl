@@ -64,6 +64,12 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             CommitRefusedException refused => WithExtensions(
                 Problem(StatusCodes.Status422UnprocessableEntity, "commit-refused", "Not committed", refused.Message),
                 ("output", refused.Output)),
+            HeadMovedException => Problem(StatusCodes.Status409Conflict, "head-moved", "The branch has moved", exception.Message),
+            CommitNotUndoableException => Problem(StatusCodes.Status422UnprocessableEntity, "commit-not-undoable", "Commit cannot be undone", exception.Message),
+            HistoryNotEditableException => Problem(StatusCodes.Status422UnprocessableEntity, "history-not-editable", "Commits cannot be edited", exception.Message),
+            CommitPublishedException published => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "commit-published", "Commit already pushed", published.Message),
+                ("remoteBranch", published.RemoteBranch)),
             DiffChangedException => Problem(StatusCodes.Status409Conflict, "diff-changed", "The diff changed", exception.Message),
             LinesNotAppliedException notApplied => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "lines-not-applied", "Lines not staged", notApplied.Message),
@@ -71,6 +77,10 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             GitRefusedException refused => WithExtensions(
                 Problem(StatusCodes.Status422UnprocessableEntity, "git-refused", "git refused the change", refused.Output),
                 ("output", refused.Output)),
+            DirectoryNotUsableException => Problem(StatusCodes.Status409Conflict, "directory-not-usable", "Folder not usable", exception.Message),
+            RepositoryNotCreatedException notCreated => WithExtensions(
+                Problem(StatusCodes.Status422UnprocessableEntity, "repository-not-created", "Repository not created", notCreated.Message),
+                ("output", notCreated.Output)),
             BranchNotMergedException notMerged => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "branch-not-merged", "Branch not merged", notMerged.Message),
                 ("branch", notMerged.Branch),
@@ -79,11 +89,13 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             OperationInProgressException inProgress => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "operation-in-progress", "Another operation in progress", inProgress.Message),
                 ("operation", inProgress.Running.ToString())),
-            NoOperationInProgressException => Problem(StatusCodes.Status409Conflict, "no-operation", "No merge or rebase in progress", exception.Message),
+            NoOperationInProgressException => Problem(StatusCodes.Status409Conflict, "no-operation", "No such operation in progress", exception.Message),
+            NothingToApplyException => Problem(StatusCodes.Status409Conflict, "nothing-to-apply", "Nothing to apply", exception.Message),
             ConflictsUnresolvedException unresolved => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "conflicts-unresolved", "Conflicts not resolved", unresolved.Message),
                 ("paths", unresolved.Paths)),
             StashNotFoundException => Problem(StatusCodes.Status404NotFound, "stash-not-found", "Stash not found", exception.Message),
+            PathNotStashableException => Problem(StatusCodes.Status409Conflict, "path-not-stashable", "File not stashed", exception.Message),
             StashIndexConflictException indexConflict => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "stash-index-conflict", "Staged changes not restorable", indexConflict.Message),
                 ("output", indexConflict.Output)),

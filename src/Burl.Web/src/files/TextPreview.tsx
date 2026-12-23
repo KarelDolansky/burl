@@ -1,9 +1,8 @@
 import { useEffect } from 'react';
-import { useThemeName } from '../app/useThemeName';
+import { useMonacoTheme } from '../diff/useMonacoTheme';
 import { usePreferences } from '../app/usePreferences';
-import { createDiffModel, forgetModel, monaco } from '../diff/monaco';
+import { createDiffModel, forgetModel } from '../diff/monaco';
 import { useDiffEditor } from '../diff/useDiffEditor';
-import { monacoThemeName } from '../theme/monacoTheme';
 import type { LineRange } from './selectionLines';
 import { useLineSelection } from './useLineSelection';
 
@@ -19,16 +18,12 @@ export function TextPreview({
   onSelectLines: (range: LineRange) => void;
   onShowSelectionHistory: () => void;
 }) {
-  const theme = useThemeName();
+  useMonacoTheme();
   const { preferences } = usePreferences();
   const [editor, ref] = useDiffEditor();
   const highlight = preferences?.syntaxHighlighting ?? true;
   const wordWrap = preferences?.wordWrap ?? false;
   useLineSelection(editor, onSelectLines, onShowSelectionHistory);
-
-  useEffect(() => {
-    monaco.editor.setTheme(monacoThemeName[theme]);
-  }, [theme]);
 
   useEffect(() => {
     editor?.updateOptions({ wordWrap: wordWrap ? 'on' : 'off' });

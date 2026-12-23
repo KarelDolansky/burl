@@ -5,7 +5,10 @@ import { fetchSummary, type RepositorySummary } from '../api/repositories';
 import { CheckMark } from '../github/CheckMark';
 import { gitHubBranchName, useBranchPullRequest } from '../github/useBranchPullRequest';
 import { useGitHub } from '../github/useGitHub';
+import { useRepositoryAccess } from '../app/repositoryAccess';
+import { useKeymap } from '../keyboard/useCommand';
 import { pullRequestState } from '../pullRequests/labels';
+import { BranchIcon } from '../ui/icons';
 
 const operationLabels: Record<NonNullable<RepositorySummary['operation']>, string> = {
   Merge: 'merging',
@@ -71,9 +74,20 @@ function BranchPullRequest({ repoId, summary }: { repoId: string; summary: Repos
 
 /**
  * Branch, upstream with ahead/behind, the branch's pull request on GitHub, operation in progress and the number of
- * changes; `actions` on the right.
+ * changes; `actions` on the right. Where the branch can be switched, its name is the button for it; where commits
+ * can be pulled and pushed, those buttons show how many there are.
  */
-export function StatusStrip({ repoId, actions }: { repoId: string; actions?: React.ReactNode }) {
+export function StatusStrip({
+  repoId,
+  actions,
+  onSwitchBranch,
+}: {
+  repoId: string;
+  actions?: React.ReactNode;
+  onSwitchBranch?: (() => void) | undefined;
+}) {
+  const keymap = useKeymap();
+  const { writable } = useRepositoryAccess();
   const summary = useQuery({ queryKey: queryKeys.summary(repoId), queryFn: () => fetchSummary(repoId) });
 
   return (
@@ -82,10 +96,26 @@ export function StatusStrip({ repoId, actions }: { repoId: string; actions?: Rea
         <span className="text-muted">{summary.isError ? 'Status unavailable' : 'Loading…'}</span>
       ) : (
         <>
-          <span className="font-semibold">{headLabel(summary.data)}</span>
+          {onSwitchBranch === undefined ? (
+            <span className="font-semibold">{headLabel(summary.data)}</span>
+          ) : (
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              title={keymap.describe('Switch to another branch', 'branch.switch')}
+              className="-ml-1 flex h-5 min-w-0 items-center gap-1 rounded-ui px-1 font-semibold hover:bg-hover"
+              onClick={onSwitchBranch}
+            >
+              <BranchIcon size={12} />
+              <span className="truncate">{headLabel(summary.data)}</span>
+              <span aria-hidden="true" className="text-muted">
+                ▾
+              </span>
+            </button>
+          )}
           {summary.data.branch.upstream !== null && (
             <>
-              {summary.data.branch.ahead !== null && summary.data.branch.behind !== null && (
+              {!writable && summary.data.branch.ahead !== null && summary.data.branch.behind !== null && (
                 <Pill title="Commits ahead / behind the upstream">
                   ↑{summary.data.branch.ahead} ↓{summary.data.branch.behind}
                 </Pill>

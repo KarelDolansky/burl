@@ -29,7 +29,7 @@ function summary(operation: RepositorySummary['operation'], conflicted: number):
 
 const rebase: OperationDetails = {
   operation: 'Rebase',
-  mergeHead: null,
+  incoming: null,
   message: null,
   branch: 'feature',
   onto: ontoId,
@@ -125,7 +125,7 @@ describe('OperationBanner', () => {
         json({
           ...rebase,
           operation: 'Merge',
-          mergeHead: ontoId,
+          incoming: ontoId,
           message: "Merge branch 'feature'",
           branch: null,
         }),

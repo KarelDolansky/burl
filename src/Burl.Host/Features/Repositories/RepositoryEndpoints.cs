@@ -89,7 +89,7 @@ internal static class RepositoryEndpoints
     }
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
-    /// <param name="rev"><c>worktree</c>, <c>index</c> or a revision.</param>
+    /// <param name="rev"><c>worktree</c>, <c>index</c>, <c>conflict:head</c> or <c>conflict:incoming</c> (a conflicted path's versions), or a revision.</param>
     /// <param name="path">Repository-relative path with forward slashes.</param>
     /// <param name="full">Load a file above the inline size limit.</param>
     /// <param name="encoding">Decode with this encoding (web name) instead of detecting it.</param>

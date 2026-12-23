@@ -31,10 +31,17 @@ export async function fetchLog(repoId: string, query: LogQuery): Promise<LogPage
   );
 }
 
-export async function fetchCommit(repoId: string, revision: string): Promise<CommitDetail> {
+export async function fetchCommit(
+  repoId: string,
+  revision: string,
+  signal: AbortSignal | null = null,
+): Promise<CommitDetail> {
   return unwrap(
     'GET /api/repos/{repoId}/commit/{revision}',
-    await api.GET('/api/repos/{repoId}/commit/{revision}', { params: { path: { repoId, revision } } }),
+    await api.GET('/api/repos/{repoId}/commit/{revision}', {
+      params: { path: { repoId, revision } },
+      signal,
+    }),
   );
 }
 

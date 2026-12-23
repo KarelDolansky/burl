@@ -2,18 +2,28 @@ using System.Buffers;
 
 namespace Burl.Core.Branches;
 
-/// <summary>The rules of <c>git check-ref-format --branch</c> for a new local branch name.</summary>
-public static class BranchName
+/// <summary>The rules of <c>git check-ref-format --branch</c> for a new local branch name, which are also those of <c>git tag</c>.</summary>
+public static class RefName
 {
     private static readonly SearchValues<char> Forbidden = SearchValues.Create(" ~^:?*[\\");
 
     /// <returns>The name, unchanged.</returns>
     /// <exception cref="ArgumentException">git would not accept the name for a branch.</exception>
-    public static string Validate(string name)
+    public static string ValidateBranch(string name)
+    {
+        return Validate(name, "branch");
+    }
+
+    /// <summary>Checks the name of a new tag.</summary>
+    /// <returns>The name, unchanged.</returns>
+    /// <exception cref="ArgumentException">git would not accept the name for a tag.</exception>
+    public static string ValidateTag(string name) => Validate(name, "tag");
+
+    private static string Validate(string name, string kind)
     {
         ArgumentNullException.ThrowIfNull(name);
         var problem = Problem(name);
-        return problem is null ? name : throw new ArgumentException($"'{name}' is not a valid branch name: {problem}", nameof(name));
+        return problem is null ? name : throw new ArgumentException($"'{name}' is not a valid {kind} name: {problem}", nameof(name));
     }
 
     private static string? Problem(string name)
@@ -61,6 +71,6 @@ public static class BranchName
             }
         }
 
-        return name == "HEAD" ? "HEAD is not a branch name." : null;
+        return name == "HEAD" ? "HEAD is the name of the checked-out commit." : null;
     }
 }

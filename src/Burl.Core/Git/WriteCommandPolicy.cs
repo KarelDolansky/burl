@@ -3,7 +3,7 @@ using System.Collections.Frozen;
 namespace Burl.Core.Git;
 
 /// <summary>
-/// The allowlist of commands that change the repository. Every write is one exact command shape: fixed options, then
+/// The allowlist of commands that change or create a repository. Every write is one exact command shape: fixed options, then
 /// a fixed number of values (branch names, commits) that never start with <c>-</c>, or
 /// <c>--pathspec-from-file=- --pathspec-file-nul</c> with at least one path on standard input where the operation takes
 /// paths (without any, git would change all files). Anything else throws before a process starts. Read requests
@@ -20,7 +20,15 @@ public static class WriteCommandPolicy
         ["add"] = [new(["--all"], TakesPaths: true)],
 
         // Unstage paths: the index entries go back to HEAD (removed before the first commit). HEAD does not move.
-        ["reset"] = [new(["--quiet"], TakesPaths: true)],
+        // Move the branch to a commit: the index and the working tree stay (--soft), or only the working tree (--mixed),
+        // or the files the commits changed go back too (--keep: git refuses when that would lose local changes, unlike --hard).
+        ["reset"] =
+        [
+            new(["--quiet"], TakesPaths: true),
+            new(["--quiet", "--soft"], TakesPaths: false, Values: 1),
+            new(["--quiet", "--mixed"], TakesPaths: false, Values: 1),
+            new(["--quiet", "--keep"], TakesPaths: false, Values: 1),
+        ],
 
         // Discard unstaged changes: the working-tree files go back to the index.
         ["restore"] = [new(["--worktree"], TakesPaths: true)],
@@ -52,7 +60,8 @@ public static class WriteCommandPolicy
         ],
 
         // Network: progress on standard error and submodules never visited (their config is not part of the trust check).
-        // Fetch one remote or all of them. Pull follows the user's pull.rebase/pull.ff when set, else only
+        // Fetch one remote or all of them; in the background without writing FETCH_HEAD, which a pull in a terminal may
+        // be about to read. Pull follows the user's pull.rebase/pull.ff when set, else only
         // fast-forwards, or merges or rebases when the user chose to. Push one branch to an explicit destination
         // (porcelain status on standard output), optionally setting the upstream, and optionally replacing the remote
         // branch, but only when it is still where this repository last saw it and that commit is part of the local branch.
@@ -60,6 +69,7 @@ public static class WriteCommandPolicy
         [
             new(["--progress", "--no-recurse-submodules"], TakesPaths: false, Values: 1),
             new(["--progress", "--no-recurse-submodules", "--all"], TakesPaths: false),
+            new(["--quiet", "--no-recurse-submodules", "--no-write-fetch-head", "--all"], TakesPaths: false),
         ],
         ["pull"] =
         [
@@ -76,8 +86,8 @@ public static class WriteCommandPolicy
             new(["--progress", "--porcelain", "--no-recurse-submodules", "--set-upstream", "--force-with-lease", "--force-if-includes"], TakesPaths: false, Values: 2),
         ],
 
-        // Stashes: save the local changes (with untracked files when asked) under an optional message, which follows
-        // --message and so may start with '-'; apply or pop one (restoring what was staged, or not), drop one. Stashes
+        // Stashes: save the local changes (with untracked files when asked), or those of the given paths, under an optional
+        // message, which follows --message and so may start with '-'; apply or pop one (restoring what was staged, or not), drop one. Stashes
         // are named stash@{n}, resolved from their commit id right before the write.
         ["stash"] =
         [
@@ -85,6 +95,8 @@ public static class WriteCommandPolicy
             new(["push", "--quiet", "--include-untracked"], TakesPaths: false),
             new(["push", "--quiet", "--message"], TakesPaths: false, Values: 1, FirstValueIsOptionArgument: true),
             new(["push", "--quiet", "--include-untracked", "--message"], TakesPaths: false, Values: 1, FirstValueIsOptionArgument: true),
+            new(["push", "--quiet", "--include-untracked"], TakesPaths: true),
+            new(["push", "--quiet", "--include-untracked", "--message"], TakesPaths: true, Values: 1, FirstValueIsOptionArgument: true),
             new(["apply", "--quiet", "--index"], TakesPaths: false, Values: 1),
             new(["apply", "--quiet"], TakesPaths: false, Values: 1),
             new(["pop", "--quiet", "--index"], TakesPaths: false, Values: 1),
@@ -93,7 +105,7 @@ public static class WriteCommandPolicy
         ],
 
         // Merge a commit into the current branch with git's own message (no editor), rebase the current branch onto a
-        // commit, and continue, skip or abort what stopped. A merge that stopped is concluded by a commit.
+        // commit, rewrite its last commits by a list of steps (Burl's sequence.editor puts it in place), and continue, skip or abort what stopped. A merge that stopped is concluded by a commit.
         ["merge"] =
         [
             new(["--no-edit"], TakesPaths: false, Values: 1),
@@ -102,9 +114,36 @@ public static class WriteCommandPolicy
         ["rebase"] =
         [
             new([], TakesPaths: false, Values: 1),
+            new(["--interactive", "--no-autosquash", "--empty=drop"], TakesPaths: false, Values: 1),
+            new(["--interactive", "--no-autosquash", "--empty=drop", "--root"], TakesPaths: false),
             new(["--continue"], TakesPaths: false),
             new(["--skip"], TakesPaths: false),
             new(["--abort"], TakesPaths: false),
+        ],
+
+        // A commit object with the message from standard input on top of a commit and with a tree; no ref moves.
+        ["commit-tree"] = [new(["-F", "-", "-p"], TakesPaths: false, Values: 2)],
+
+        // Apply one commit on top of HEAD, or its reverse, with a message git prepares (no editor). One that stopped with
+        // conflicts is concluded by a commit or aborted.
+        ["cherry-pick"] =
+        [
+            new([], TakesPaths: false, Values: 1),
+            new(["--abort"], TakesPaths: false),
+        ],
+        ["revert"] =
+        [
+            new(["--no-edit"], TakesPaths: false, Values: 1),
+            new(["--abort"], TakesPaths: false),
+        ],
+
+        // Tag a commit: a plain tag (never signed, which would need a message), or an annotated one with the message
+        // from standard input. Delete one tag.
+        ["tag"] =
+        [
+            new(["--no-sign"], TakesPaths: false, Values: 2),
+            new(["--annotate", "--cleanup=whitespace", "--file=-"], TakesPaths: false, Values: 2),
+            new(["--delete"], TakesPaths: false, Values: 1),
         ],
 
         // Resolve conflicted paths with one side: HEAD's version or the incoming one.
@@ -113,6 +152,11 @@ public static class WriteCommandPolicy
             new(["--ours"], TakesPaths: true),
             new(["--theirs"], TakesPaths: true),
         ],
+
+        // Create a repository: a clone of a URL or path in a directory (submodules are not cloned: each is a repository of
+        // its own to trust), or an empty one.
+        ["clone"] = [new(["--progress", "--no-recurse-submodules"], TakesPaths: false, Values: 2)],
+        ["init"] = [new(["--quiet"], TakesPaths: false, Values: 1)],
 
         // Commit the index, or replace the last commit with it, with the message from standard input. Comment lines
         // stay: only surrounding whitespace is removed, so a line starting with '#' is kept as written.

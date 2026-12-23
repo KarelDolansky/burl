@@ -3,24 +3,40 @@ import { fetchOperation, type OperationDetails } from '../api/operations';
 import { queryKeys } from '../api/queryKeys';
 import { fetchSummary } from '../api/repositories';
 
-/** The merge or rebase in progress, with its details once they are loaded. */
-export type CurrentOperation =
-  | { kind: 'Merge'; details: OperationDetails | undefined }
-  | { kind: 'Rebase'; details: OperationDetails | undefined };
+/** The operations Burl starts, concludes and aborts. */
+export type OperationKind = 'Merge' | 'Rebase' | 'CherryPick' | 'Revert';
+
+/** Their names in the middle of a sentence. */
+export const operationNames: Record<OperationKind, string> = {
+  Merge: 'merge',
+  Rebase: 'rebase',
+  CherryPick: 'cherry-pick',
+  Revert: 'revert',
+};
+
+/** The operation in progress, with its details once they are loaded. */
+export interface CurrentOperation {
+  kind: OperationKind;
+  details: OperationDetails | undefined;
+}
+
+function isOperationKind(operation: string): operation is OperationKind {
+  return operation in operationNames;
+}
 
 /**
- * The repository's summary and the merge or rebase in progress (null for none, or for an operation Burl does not run,
- * such as a cherry-pick).
+ * The repository's summary and the operation in progress (null for none, or for one Burl does not run, such as
+ * a bisect).
  */
 export function useOperation(repoId: string) {
   const summary = useQuery({ queryKey: queryKeys.summary(repoId), queryFn: () => fetchSummary(repoId) });
-  const kind = summary.data?.operation;
-  const running = kind === 'Merge' || kind === 'Rebase';
+  const running = summary.data?.operation ?? null;
+  const kind = running !== null && isOperationKind(running) ? running : null;
   const details = useQuery({
     queryKey: queryKeys.operation(repoId),
     queryFn: () => fetchOperation(repoId),
-    enabled: running,
+    enabled: kind !== null,
   });
-  const operation: CurrentOperation | null = running ? { kind, details: details.data } : null;
+  const operation: CurrentOperation | null = kind === null ? null : { kind, details: details.data };
   return { summary: summary.data, operation, error: details.error };
 }

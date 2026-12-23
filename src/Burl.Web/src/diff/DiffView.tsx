@@ -1,13 +1,13 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import type { FileContent, Hunk } from '../api/repositories';
 import { usePreferences } from '../app/usePreferences';
-import type { Keymap } from '../keyboard/keymap';
 import { useCommand, useKeymap } from '../keyboard/useCommand';
 import { ContentNotice, ImageCompare } from './ContentNotice';
 import { DiffToolbar } from './DiffToolbar';
-import { EncodingPicker } from './EncodingPicker';
+import { EncodingNote, EncodingPicker } from './EncodingPicker';
 import { isEmptySelection, stagingSymbol, wholeHunk, type LineSelection } from './lineSelection';
 import { editorLine, navigationStep, shownIndex, type Direction } from './navigation';
+import { navigationHint } from './navigationHint';
 import type { HunkStaging } from './SideBySideDiff';
 import './diff.css';
 import { editorViews } from '../app/editorViews';
@@ -68,15 +68,6 @@ export interface DiffViewProps {
   editing?: DiffEditing | undefined;
   /** Present when the shown changes can be staged or unstaged line by line. */
   staging?: DiffStaging | undefined;
-}
-
-function hintText(direction: Direction, keymap: Keymap): string {
-  const [edge, command, file] =
-    direction === 1
-      ? (['Last', 'diff.nextChange', 'next'] as const)
-      : (['First', 'diff.previousChange', 'previous'] as const);
-  const key = keymap.label(command);
-  return `${edge} change. ${key === '' ? 'Go on' : `Press ${key} again`} for the ${file} file.`;
 }
 
 function entryIndex(entry: 'first' | 'last' | null, total: number): number | null {
@@ -265,7 +256,8 @@ export function DiffView({
                 onSave: editing.onSave,
               }
         }
-        encoding={
+        encodingNote={<EncodingNote old={old?.content ?? null} current={current?.content ?? null} />}
+        encodingPicker={
           <EncodingPicker
             old={old?.content ?? null}
             current={current?.content ?? null}
@@ -276,7 +268,7 @@ export function DiffView({
       />
       {state.hint !== null && (
         <div role="status" className="border-b border-border bg-select px-pad py-0.5 text-small">
-          {hintText(state.hint, keymap)}
+          {navigationHint('change', state.hint, keymap)}
         </div>
       )}
       {images ? (

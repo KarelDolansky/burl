@@ -12,25 +12,36 @@ working changes, diffs, history with a graph, branches, blame and file history.
 ## Features
 
 - **Changes view:** staged, unstaged, untracked and conflicted files as a flat list or a directory tree, refreshed
-  live when anything changes the repository. Stage and unstage files (`Space`), whole groups, single changes (the
-  `+` / `−` beside a change in the side-by-side diff) or selected lines (`Alt+S` in the diff), discard changes (`Delete`) with undo, commit or amend (`Ctrl+Enter`) with
-  the repository's hooks. Fetch, pull and push from the status strip with git's progress, your credential helpers
-  and SSH agent; pull merges or rebases only when your config or your choice says so, and a forced push only
-  replaces what the last fetch saw.
+  live when anything changes the repository. Stage and unstage files (`Space`), several files at once (`Shift` or
+  `Ctrl` with a click, `Shift+↑` / `Shift+↓`), whole groups, single changes (the `+` / `−` beside a change in the
+  side-by-side diff) or selected lines (`Alt+S` in the diff). Discard changes (`Delete`) with undo.
+- **Commit** or amend (`Ctrl+Enter`) with the repository's hooks. The message starts from `commit.template` or a recent
+  one. Undo the last commit while its changes stay staged.
+- **Clone or create** a repository on the start page: from a URL or a folder, with git's progress and Cancel, or make a
+  folder an empty repository.
+- **Fetch, pull and push** from the status strip with git's progress, your credential helpers and SSH agent. Burl fetches
+  the open repositories in the background if you turn it on in the settings. Pull merges or rebases only when your
+  config or your choice says so, and a forced push only replaces what the last fetch saw.
 - **Diff viewer:** side by side with connecting ribbons or unified, change navigation (`F7`), whitespace and highlight
   modes, collapsed unchanged lines, word wrap, syntax highlighting, encoding picker, comparison with any revision.
 - **Editing in the diff:** edit the working-tree side, revert a change with its arrow, save with `Ctrl+S`, merge
   your edit with a newer version on disk; Burl asks before unsaved edits would be lost.
 - **Command line:** `burl .`, `burl diff` with staged, revision and path targets, `burl diff a..b` and `a...b` for
   the Compare view, `burl log` and `burl show` for the history, `burl blame` and `burl log -L` for a file's lines,
-  shell completion, a single running instance.
-- **History:** the commits of all refs with a graph, commit detail with its files, a branch tree with favourites and
-  ahead/behind, filters by branch, author, date, path and text.
+  shell completion, a single running instance. `burl difftool` shows the files of `git difftool` (see below).
+- **Overview:** until you select a file or commit, Burl shows where the branch stands against its upstream, the last
+  commits, the branches with the newest commits and the stashes.
+- **History:** the commits of all refs with a graph and coloured initials of their authors, commit detail with its files, a branch tree with favourites and
+  ahead/behind, filters by branch, author, date, path and text. From a commit: cherry-pick or revert it, reset the branch to it
+  (Burl asks first when that takes pushed commits off the branch), tag it, or start a branch there. **Edit commits from
+  here…** squashes, drops, reorders and renames the last commits of the branch in one step.
 - **Branches:** local and remote branches and tags with their last commit, worktrees and submodules; a worktree or
-  submodule opens in a new tab. Switch, create (from any branch, tag or commit in History), rename and delete
+  submodule opens in a new tab. Click the branch in the status strip (`Ctrl+B`) to switch to another one. Switch, create (from any branch, tag or commit in History), rename and delete
   branches, or check out a commit without a branch. Merge a branch or commit into the current branch or rebase onto
-  it; a banner shows the merge or rebase in progress with Continue, Skip and Abort, and conflicts are resolved in the
-  editor, with one side's version, then marked as resolved. **Stashes** with their staged, unstaged and untracked changes; stash the changes, apply, pop or drop a stash.
+  it; a banner shows the merge or rebase in progress with Continue, Skip and Abort, and conflicts are resolved in a
+  three-way merge view (HEAD, the file, the incoming version) or with one side's version of the whole file. **Stashes** with their staged, unstaged and untracked changes; stash all changes or those of the
+  selected files, apply, pop or drop a stash. **Lost commits** after a reset, an amended commit, a rebase or a deleted
+  branch are listed from git's reflog and brought back with a new branch.
 - **Compare:** any two branches, tags or revisions, from their merge base (`a...b`) or directly (`a..b`), with the
   files and commits of the range.
 - **Files:** go to any tracked file with `Ctrl+P`, the tree at any revision with a syntax-highlighted preview, the
@@ -51,7 +62,8 @@ working changes, diffs, history with a graph, branches, blame and file history.
 - **Keyboard shortcuts:** a command palette (`Ctrl+K` or `Ctrl+Shift+P`) with every command and its shortcut, tabs
   (`Ctrl+Tab`, `Ctrl+W`, `Ctrl+Shift+T`, `Alt+1`…`9`), views, refresh and back/forward; every shortcut can be changed
   in Settings (`Ctrl+,`).
-- **Settings:** theme (light, dark in Graphite or Slate, or the system's), code font and size, diff viewer defaults,
+- **Settings:** theme (light, dark in Graphite or Slate, or the system's), high contrast, accent colour, density and font
+  size of the UI, code font and size, diff viewer defaults,
   annotate columns, the external editor with a test, recent repositories, update checks.
 - **Untrusted repositories** open restricted until you trust them.
 
@@ -71,6 +83,14 @@ working changes, diffs, history with a graph, branches, blame and file history.
   <tr>
     <td align="center">Annotate</td>
     <td align="center">Unified diff, dark theme</td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/overview.png" alt="Overview with the last commits, the recent branches and a stash"></td>
+    <td><img src="docs/images/high-contrast.png" alt="Diff in the dark high-contrast theme"></td>
+  </tr>
+  <tr>
+    <td align="center">Overview of the repository</td>
+    <td align="center">High contrast</td>
   </tr>
 </table>
 
@@ -105,6 +125,15 @@ and Ubuntu 22.04 are not supported.
 3. Integrate it with the desktop: `~/Applications/Burl.AppImage --integrate`. This creates the `~/.local/bin/burl`
    link (`~/.local/bin` must be on `PATH`), a menu entry with the icon and "Open in Burl" for folders in Nautilus
    (Scripts menu) and Dolphin. `burl --unintegrate` removes all of it; then delete the AppImage.
+
+### Burl as `git difftool`
+
+```sh
+git config --global diff.tool burl
+git config --global difftool.burl.cmd 'burl difftool "$LOCAL" "$REMOTE" "$MERGED"'
+```
+
+`git difftool` then opens each changed file in its own Burl window and goes on when you close it.
 
 ### Updates
 
@@ -205,7 +234,8 @@ The window talks to a local server that listens only on `127.0.0.1` and requires
 | `F4`                         | Open the file at the change in the external editor                 |
 | `Ctrl+S`                     | Save the edited file                                               |
 | `Ctrl+D`                     | Show the diff of the selected file                                 |
-| `Space`, `Delete`            | Stage or unstage, discard the changes of the selected file         |
+| `Space`, `Delete`            | Stage or unstage, discard the changes of the selected files        |
+| `Shift+↑`, `Shift+↓`         | Select several files in the Changes view                           |
 | `Ctrl+Enter`                 | Commit (in the commit message box)                                 |
 | `Alt+S`                      | Stage or unstage the selected lines or the current change          |
 | `Ctrl+C`                     | Copy the commit id, name or path of the selected item              |

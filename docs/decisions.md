@@ -114,6 +114,22 @@ for them (`SchemaReferenceIds`).
   (10 minutes). Exit code 1 is git refusing (nothing staged, a hook failed) and becomes 422 `commit-refused` with
   git's or the hook's output; a missing `user.name`/`user.email` is 409 `identity-missing`. Burl never sets the
   identity itself and never passes `--no-verify`.
+- **Commit template:** `GET …/commit-message` returns the text of `commit.template` without comment lines
+  (`core.commentChar`) and the last messages. git's own rule applies: the unchanged template is not a message. A
+  template named by the repository's own config is read only from its working tree, so a repository cannot make Burl
+  read other files or open a Windows network share; the user's own config may name any file.
+- **Undoing the last commit** is `reset --quiet --soft <parent>`: only the branch moves, and the commit's message goes
+  back into the message box. The client sends the commit it showed (409 `head-moved` when HEAD is another one). The
+  first commit and merges are refused (422 `commit-not-undoable`), and a commit that a remote-tracking branch contains
+  is 409 `commit-published` until the user confirms it.
+- **Resetting the branch** to a commit is `reset --quiet` with `--soft`, `--mixed` or `--keep`, as the user chooses what
+  happens to the changes of the commits that leave it. `--hard` is not in the allowlist: `--keep` drops the same
+  changes but refuses when that would lose an uncommitted one. HEAD and pushed commits are checked as for undo.
+- **Cherry-pick and revert** apply one commit (`cherry-pick <id>`, `revert --no-edit <id>`). One that stops at conflicts
+  is concluded with a commit from the message box, like a merge (git keeps the original author of a cherry-pick), or
+  aborted. One that would make an empty commit is taken back and reported as 409 `nothing-to-apply`.
+- **Tags** are plain (`tag --no-sign`, so `tag.gpgSign` does not ask for a message) or, with a message from standard
+  input, annotated. Deleting one never touches the remote.
 - **Branches.** Switching is `switch --quiet --no-guess` (never creates a branch from a remote one by guessing) and
   checking out a commit is `switch --quiet --detach`; a dirty working tree that would be overwritten is git's to
   refuse, and its message comes back as 422 `git-refused`. Creating is `branch --no-track <name> <start>` from a
@@ -136,6 +152,13 @@ for them (`SchemaReferenceIds`).
   that run programs or redirect the connection (`remote.<name>.uploadpack`, `core.askPass`, `http.proxy`,
   `url.<base>.insteadOf`) and remotes on this machine, whose hooks a push runs here, need trust.
   Submodules are never fetched or pushed (`--no-recurse-submodules`): their config is outside the trust check.
+- **Background fetch** is off until the user turns it on (`fetchInBackground`), because it contacts the remotes of every
+  open repository. `BackgroundFetchService` fetches each one every `Burl:BackgroundFetch:Interval` (10 minutes) with
+  `fetch --quiet --no-recurse-submodules --no-write-fetch-head --all`; repositories on servers and those that do not
+  allow writes are skipped. It does not hold the repository's write lock, so a slow remote never delays a commit, and
+  the user's own fetch, pull or push cancels it (`RepositoryWriter.RunInBackgroundAsync`). Nobody is there to answer,
+  so askpass programs, ssh prompts (`BatchMode`, unless the user has an ssh command of their own) and the windows of
+  the Git Credential Manager are off. Failures are only logged.
 - **Fetch** takes a configured remote name or all remotes and otherwise follows the user's config (refspecs,
   `fetch.prune`). **Pull** follows `pull.rebase`, `pull.ff` or `branch.<name>.rebase` when one is set; without them it
   only fast-forwards and a diverged branch is 409 `pull-not-fast-forward`, after which the user chooses `--no-rebase`
@@ -153,8 +176,12 @@ for them (`SchemaReferenceIds`).
   gone). Saving is `stash push --quiet [--include-untracked] [--message <text>]`; the message follows `--message`,
   so the policy allows it to start with `-`. Applying and popping restore the staged part (`--index`) unless the user
   chose otherwise after 409 `stash-index-conflict`; conflicts leave unmerged files and keep a popped stash
-  (`conflicts: true`). `stash` runs without `--literal-pathspecs`: Burl passes it no paths, and it hands its own
-  `:/` pathspec to the commands it runs, which literal pathspecs would turn into a file name.
+  (`conflicts: true`). Without paths `stash` runs without `--literal-pathspecs`, because it hands its own `:/`
+  pathspec to the commands it runs, which literal pathspecs would turn into a file name.
+- **Stashing some files** passes their paths like staging does, always with `--include-untracked`. git then checks the
+  paths only after it created the stash, so Burl first refuses (409 `path-not-stashable`) a staged deletion, a staged
+  new file missing from the working tree and a path that is gone; git would leave a stash that may not apply. git
+  copies what is staged in other files into such a stash too, which the dialog says.
 - **Merge and rebase** start from a branch, tag or commit as `merge --no-edit <rev>` (git's message, the user's
   `merge.ff`) or `rebase <rev>`, after `rev-parse --verify`; another operation in progress is 409
   `operation-in-progress`. Exit code 1 with unmerged files is a stop, not a failure: the result's `stoppedIn` names
@@ -165,11 +192,30 @@ for them (`SchemaReferenceIds`).
   stopped commit (`rebase --skip`) or aborts; a merge aborts with `merge --abort`. Continuing passes
   `-c core.editor=true`, so each commit keeps its message and no editor starts, and the runner removes inherited
   `GIT_EDITOR`/`GIT_SEQUENCE_EDITOR`, which would override it.
-- **Conflicts are resolved in the editor** of the Changes view (HEAD → working tree). Marking a file as resolved stages
-  it; files that still have lines starting with `<<<<<<< ` or `>>>>>>> ` are listed first and need a second
-  confirmation. `checkout --ours`/`--theirs -- <paths>` replaces a conflicted file with one side (in a rebase, HEAD is
-  the commit being built on and the incoming side the commit being applied); the file stays conflicted until it is
-  marked as resolved. Interactive rebase, cherry-pick and revert are not offered.
+- **Conflicts are resolved in a merge view** in the Changes view: HEAD's version, the working-tree file and the
+  incoming version side by side. Both sides come from the index (`:2:` and `:3:`, read as `conflict:head` and
+  `conflict:incoming`), so they are the versions git merged. The middle is the working-tree file with git's conflict
+  markers, in the same edit buffer as any other edit: a merge started elsewhere, half resolved or edited in another
+  program opens as it is, and nothing is written until it is saved. The conflicts are found in the text again after
+  every edit; a block without all of its markers is text. The gutters compare a side with the text in which every
+  conflict has that side's lines, so git's hunks are only the other side's clean changes and the user's edits; the
+  conflicts are put between them afterwards. A file that one side deleted, that is not text, or that has undecodable
+  bytes is shown as HEAD → working tree, which is also there on request.
+- **Editing the history** is one interactive rebase whose steps the user prepares in Burl. The request names every
+  commit from the oldest edited one to HEAD, checked against `log --first-parent`: they must be the end of the branch
+  as it is now, without a merge and at most 200. The commits before the first change are left out of the rebase and keep
+  their ids; only those that change count for the question about pushed commits (409 `commit-published`). The command is
+  `rebase --interactive --no-autosquash --empty=drop <onto>` (or `--root`) with `sequence.editor` set to `cp '<file>'`,
+  so git gets Burl's list in place of its own, and `core.editor=true`. No message goes through an editor, which would
+  drop lines starting with `#`: a new message is a commit without changes from `commit-tree`, and `fixup -C` takes the
+  message over (git 2.32; with an older one messages cannot be changed, the rest works). A conflict stops the edit like
+  any other rebase.
+- **The committer is checked first** (`git var GIT_COMMITTER_IDENT`) by a history edit, a cherry-pick and a revert.
+  Without `user.name` or `user.email` git fails only at the first commit and leaves its changes staged.
+- **Marking a conflicted file as resolved** stages it; files that still have lines starting with `<<<<<<< ` or
+  `>>>>>>> ` are listed first and need a second confirmation. `checkout --ours`/`--theirs -- <paths>` replaces a
+  conflicted file with one side (in a rebase, HEAD is the commit being built on and the incoming side the commit being
+  applied); the file stays conflicted until it is marked as resolved.
 - **Unsaved edits** are saved or dropped before any write that changes the working tree (switch, checkout, pull,
   stash, apply, pop, merge, rebase, continue, skip, abort), with the same prompt as closing a tab.
 - **`-c diff.autoRefreshIndex=false` is a global argument.** Porcelain `git diff` rewrites `.git/index` when it finds
@@ -194,6 +240,15 @@ for them (`SchemaReferenceIds`).
 - **Tests isolate git from the machine.** An assembly fixture points `GIT_CONFIG_GLOBAL` at an empty file and sets
   `GIT_CONFIG_NOSYSTEM=1`, so the developer's or the CI image's config (identity, signing, `core.autocrlf`) does not
   change results. `tests/Burl.Testing` builds repositories with plain git and a fictional identity.
+- **New repositories are created outside every repository.** `clone` and `init` have no repository whose trust could be
+  asked, so they run through `RepositoryCreator` instead of `RepositoryWriter`, with the same command check. git runs in
+  the root directory of the target's drive, so the config of a repository around the target never applies. Only network
+  URLs and existing absolute paths are cloned: `ext::` and other helper transports would run a program. Submodules are not
+  cloned, because their URLs come from the cloned repository.
+- **A cancelled clone leaves nothing.** The target must be empty or not exist, so everything in it was written by the clone
+  and is removed when it is cancelled or takes too long. One repository is created in a folder at a time, and closing Burl
+  waits for that clean-up. Credentials in a URL are left out of the log.
+- **The start page opens what was created** like any other folder, with the usual question about trust.
 
 ## Remote repositories over SSH
 
@@ -394,7 +449,8 @@ for them (`SchemaReferenceIds`).
 - **Open and reopen go through the start page.** "Open a repository" (`Ctrl+O`) shows the start page and its folder
   dialog, or focuses the path field where there is no dialog. "Reopen closed tab" (the last 20 of the window) asks
   the start page to open the repository in the view it showed and replaces that history entry, so its errors appear
-  where opening errors always do.
+  where opening errors always do. The dialogs to clone and to create a repository are part of the start page as well; the
+  navigation state says which one is shown, so their commands work from every view.
 - **Command palette.** `Ctrl+K` lists every global command that has a handler where it is pressed, with its
   current combinations, and runs the chosen one through the same handler as its shortcut (`KeyboardContext.run`).
   Commands of focused lists are not listed: they act on the focused list. The search is the quick-open matcher over
@@ -613,6 +669,12 @@ for them (`SchemaReferenceIds`).
   expression), so a comparison follows its branches. The commits listed are those whose changes make up the files:
   `a..b` for three-dot, `a...b` (both sides of the fork) for two-dot.
 
+- **Lost commits come from the reflogs.** `git log --reflog --not --all` lists what only reflogs still name. Stashes below
+  the newest one and the HEADs of other worktrees are excluded as well (`--stdin`), because `--all` does not reach them.
+  Each line of commits is shown once, by its newest commit, since a branch there brings all of them back. The reflog of
+  HEAD says when and by what the commit was left. A dropped stash is not found: its reflog entry goes with it, and only
+  a scan of all objects (`git fsck`) would show it. The list only reads; a commit is brought back by creating a branch.
+
 ## Files and blame
 
 - **Tree one directory at a time.** `GET /tree?rev=&path=` runs `git ls-tree -z -l <commit> -- <dir>/` for one
@@ -714,6 +776,13 @@ for them (`SchemaReferenceIds`).
   file at that commit; the start must be within it and the end is clamped to it, as git does.
   `burl blame <file>[:<line>]` annotates a file of HEAD; a trailing `:<digits>` is the line unless the whole
   argument is a file of HEAD, so a file named `notes:2` still opens.
+- **`burl difftool <old> <new> [<name>]`** is a tool for `git difftool`, which writes temporary files, waits for its tool
+  and then deletes them. So it takes no part in the single instance: each call is its own process with its own window
+  until that window is closed, or **Done** or `Ctrl+W` is pressed; on Windows `burl.exe` waits for the `burlw.exe` it
+  starts. The files are read only from the command line of that launch (`/api/difftool`), shown read-only and compared by
+  the same `git diff --no-index` as an edited buffer, in the root directory, where no repository's config applies. It
+  runs beside a Burl that may be open, so it writes neither the settings nor the app state: a changed layout or
+  whitespace mode holds until the window closes. It does not check for updates. Directories (`--dir-diff`) are refused.
 - **Validation in the launching process.** The repository of the current directory is opened under its trust
   decision; revisions resolve with `git rev-parse --verify <rev>^{commit}` and paths, relative to the current
   directory (`git rev-parse --show-prefix`), must exist in the working tree, the index or the compared commit.
@@ -804,13 +873,13 @@ for them (`SchemaReferenceIds`).
   NuGet is built against it, and Burl ships it unchanged rather than building its own. CI runs the AppImage's window
   smoke test in a clean `debian:13` container with only the documented runtime packages
   (`scripts/appimage-smoke-test.sh`).
-- **Releases** (`release.yml`, on a `vX.Y.Z` tag): the full CI workflow runs first; the tag's commit must already
-  list the version in `CHANGELOG.md` (`pnpm changelog vX.Y.Z`, merged before tagging, since `main` takes changes only
-  through pull requests). The command prepends only the unreleased section, so earlier sections stay as they were
-  merged. Each platform is published and packed on its own runner (`scripts/build.sh`,
-  `scripts/pack.sh`) against the previous release for delta packages; the GitHub release is then created as a draft
-  with the Linux packages and published once the Windows packages are added, so it never appears half-uploaded. Its
-  notes are the version's git-cliff section.
+- **Releases** (`release.yml`, on a `vX.Y.Z` tag): the tagged commit must have passed the CI of `main`, which always
+  runs every check, so the tests do not run a second time; it must also list the version in `CHANGELOG.md`
+  (`pnpm changelog vX.Y.Z`, merged before tagging, since `main` takes changes only through pull requests). The command
+  prepends only the unreleased section, so earlier sections stay as they were merged. Each platform is published and
+  packed on its own runner (`scripts/build.sh`, `scripts/pack.sh`) against the previous release for delta packages;
+  the GitHub release is then created as a draft with the Linux packages and published once the Windows packages are
+  added, so it never appears half-uploaded. Its notes are the version's git-cliff section.
 
 ## GitHub
 
@@ -856,6 +925,8 @@ fixture closes the open repositories through the API (ending their git processes
 its exit before deleting the temp directory: Windows keeps a directory in use while any process holds a handle in it.
 Tests that open files externally configure a stand-in editor (Node with a script that records its arguments) and
 check `GET /api/editor` first, so a test never starts an editor installed on the machine.
+The browser is Playwright's headless shell on both systems. On Windows it is installed without `--with-deps`, which
+would add Media Foundation to the runner: that takes minutes, and only audio and video need it.
 On CI an assertion waits up to 10 s instead of Playwright's 5 s: the shared runners (Windows above all) run two
 workers beside two Burl processes, and the first load of the editor chunk alone can take longer than 5 s there.
 A preference shows at once and saves in the background, so a test that reloads the page waits for the save

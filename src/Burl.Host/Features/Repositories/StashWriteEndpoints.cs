@@ -6,8 +6,9 @@ using Microsoft.AspNetCore.Http.HttpResults;
 namespace Burl.Host.Features.Repositories;
 
 /// <param name="Message">The stash message; omit or leave blank for git's own.</param>
-/// <param name="IncludeUntracked">Also stash untracked files.</param>
-public sealed record StashPushRequest(string? Message, bool? IncludeUntracked);
+/// <param name="IncludeUntracked">Also stash untracked files. Ignored with <paramref name="Paths"/>, whose untracked files are always stashed.</param>
+/// <param name="Paths">Stash only the changes of these files or directories; omit for all changes.</param>
+public sealed record StashPushRequest(string? Message, bool? IncludeUntracked, IReadOnlyList<string>? Paths = null);
 
 /// <param name="Created">False when there was nothing to stash.</param>
 public sealed record StashPushResponse(bool Created);
@@ -29,7 +30,7 @@ internal static class StashWriteEndpoints
 
         repo.MapPost(string.Empty, PushAsync)
             .WithName("PushStash")
-            .WithDescription("Saves the local changes as a stash and cleans the working tree. created is false when there was nothing to stash.");
+            .WithDescription("Saves the local changes, or those of the given paths, as a stash and cleans the working tree. created is false when there was nothing to stash; 409 path-not-stashable when a path has a staged deletion or no longer exists.");
 
         repo.MapPost("/apply", ApplyAsync)
             .WithName("ApplyStash")
@@ -48,7 +49,9 @@ internal static class StashWriteEndpoints
     /// <param name="writer">Runs write operations.</param>
     /// <param name="cancellationToken">Request aborted.</param>
     private static async Task<StashPushResponse> PushAsync(string repoId, StashPushRequest request, RepositoryRegistry registry, RepositoryWriter writer, CancellationToken cancellationToken) =>
-        new(await StashWriteService.PushAsync(writer, registry.Get(repoId), request.Message, request.IncludeUntracked ?? false, cancellationToken));
+        new(request.Paths is { } paths
+            ? await StashWriteService.PushPathsAsync(writer, registry.Get(repoId), request.Message, paths, cancellationToken)
+            : await StashWriteService.PushAsync(writer, registry.Get(repoId), request.Message, request.IncludeUntracked ?? false, cancellationToken));
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
     /// <param name="request">The stash and how to apply it.</param>

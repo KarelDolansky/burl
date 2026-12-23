@@ -1,5 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
 
+// The git commands of the tests must not take index.lock while Burl writes to the same repository.
+process.env['GIT_OPTIONAL_LOCKS'] = '0';
+
 // E2E against the release build in --browser mode (plan section 8); `pnpm build` and
 // `dotnet build src/Burl.Host -c Release` must run first. BURL_EXE overrides the executable.
 export default defineConfig({
@@ -7,6 +10,7 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: process.env['CI'] !== undefined,
   reporter: process.env['CI'] !== undefined ? [['github'], ['list']] : 'list',
+  timeout: process.env['CI'] !== undefined ? 60_000 : 30_000,
   expect: { timeout: process.env['CI'] !== undefined ? 10_000 : 5_000 },
   use: {
     ...devices['Desktop Chrome'],

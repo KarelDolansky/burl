@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChangeItem } from './changeGroups';
-import { diffSpec } from './diffSides';
+import { conflictSides, diffSpec } from './diffSides';
 
 function item(
   group: ChangeItem['group'],
@@ -65,5 +65,21 @@ describe('diffSpec', () => {
     });
     expect(diffSpec({ ...renamed, type: 'Deleted' }, true).new).toBeNull();
     expect(() => diffSpec(item('revision', 'Modified'), true)).toThrow('no revision');
+  });
+});
+
+describe('conflictSides', () => {
+  it('names both versions of a file that both sides changed or added', () => {
+    for (const conflict of ['BothModified', 'BothAdded'] as const) {
+      expect(conflictSides({ ...item('conflicts', 'Conflict'), conflict })).toMatchObject({
+        head: { rev: 'conflict:head', path: 'b.txt' },
+        incoming: { rev: 'conflict:incoming', path: 'b.txt' },
+      });
+    }
+  });
+
+  it('has no versions to merge when one side lacks the file, or without a conflict', () => {
+    expect(conflictSides({ ...item('conflicts', 'Conflict'), conflict: 'DeletedByThem' })).toBeNull();
+    expect(conflictSides(item('unstaged', 'Modified'))).toBeNull();
   });
 });

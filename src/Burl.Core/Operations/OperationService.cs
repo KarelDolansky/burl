@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using Burl.Core.Committing;
 using Burl.Core.Git;
 using Burl.Core.Repositories;
 using Burl.Core.Staging;
@@ -7,7 +8,7 @@ using Burl.Core.Writing;
 
 namespace Burl.Core.Operations;
 
-/// <summary>A merge, rebase, continue or skip that finished or stopped.</summary>
+/// <summary>A merge, rebase, cherry-pick, revert, continue or skip that finished or stopped.</summary>
 /// <param name="StoppedIn">The operation that stopped with conflicts (or at a commit to resolve); null when it finished.</param>
 public sealed record OperationOutcome(OperationInProgress? StoppedIn);
 
@@ -21,14 +22,19 @@ public enum ConflictSide
     Incoming,
 }
 
-/// <summary>Starts merges and rebases, continues, skips or aborts them, and resolves conflicted files with one side.</summary>
+/// <summary>Starts merges, rebases, cherry-picks and reverts, continues, skips or aborts them, and resolves conflicted files with one side.</summary>
 public static partial class OperationService
 {
-    private static readonly IReadOnlySet<int> StopExitCodes = new HashSet<int> { 0, 1, 2 };
+    internal static readonly IReadOnlySet<int> StopExitCodes = new HashSet<int> { 0, 1, 2 };
+    private static readonly IReadOnlySet<int> DifferenceExitCodes = new HashSet<int> { 0, 1 };
+
+    /// <summary>What git says when a revert changes nothing (stable in the C locale); unlike a cherry-pick, it leaves nothing in progress.</summary>
+    private static readonly IReadOnlyList<string> NothingToCommit = ["nothing to commit", "nothing added to commit", "no changes added to commit"];
+
     private static readonly IReadOnlySet<int> VerifyExitCodes = new HashSet<int> { 0, 1, 128 };
 
     /// <summary>Burl's editor for commands that would open one: <c>true</c> exits at once and keeps git's message.</summary>
-    private static readonly IReadOnlyList<KeyValuePair<string, string>> KeepMessage = [new("core.editor", "true")];
+    internal static readonly IReadOnlyList<KeyValuePair<string, string>> KeepMessage = [new("core.editor", "true")];
 
     /// <summary>Merges a commit into the current branch with git's message, as the user's <c>merge.ff</c> says.</summary>
     /// <param name="writer">Runs the write.</param>
@@ -56,6 +62,33 @@ public static partial class OperationService
         CancellationToken cancellationToken) =>
         StartAsync(writer, repository, revision, "rebase", ["rebase"], timeout, cancellationToken);
 
+    /// <summary>
+    /// Applies one commit on top of the current branch with its message and author. One that stopped with conflicts is
+    /// concluded by a commit once they are resolved.
+    /// </summary>
+    /// <inheritdoc cref="MergeAsync"/>
+    /// <exception cref="NothingToApplyException">The current branch has the commit's changes already.</exception>
+    /// <exception cref="IdentityMissingException"><c>user.name</c> or <c>user.email</c> is not set.</exception>
+    public static Task<OperationOutcome> CherryPickAsync(
+        RepositoryWriter writer,
+        RepositoryContext repository,
+        string revision,
+        TimeSpan timeout,
+        CancellationToken cancellationToken) =>
+        StartAsync(writer, repository, revision, "cherry-pick", ["cherry-pick"], timeout, cancellationToken);
+
+    /// <summary>Adds a commit that takes the changes of an earlier commit back, with git's message.</summary>
+    /// <inheritdoc cref="CherryPickAsync"/>
+    /// <exception cref="NothingToApplyException">The current branch does not have the commit's changes any more.</exception>
+    /// <exception cref="IdentityMissingException"><c>user.name</c> or <c>user.email</c> is not set.</exception>
+    public static Task<OperationOutcome> RevertAsync(
+        RepositoryWriter writer,
+        RepositoryContext repository,
+        string revision,
+        TimeSpan timeout,
+        CancellationToken cancellationToken) =>
+        StartAsync(writer, repository, revision, "revert", ["revert", "--no-edit"], timeout, cancellationToken);
+
     /// <summary>Continues the rebase that stopped, keeping each commit's message.</summary>
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">A repository with a working tree.</param>
@@ -71,11 +104,11 @@ public static partial class OperationService
     public static Task<OperationOutcome> SkipRebaseCommitAsync(RepositoryWriter writer, RepositoryContext repository, TimeSpan timeout, CancellationToken cancellationToken) =>
         StepAsync(writer, repository, ["rebase", "--skip"], timeout, cancellationToken);
 
-    /// <summary>Stops the merge or rebase in progress and puts the branch and working tree back as they were before it.</summary>
+    /// <summary>Stops the merge, rebase, cherry-pick or revert in progress and puts the branch and working tree back as they were before it.</summary>
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">A repository with a working tree.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
-    /// <exception cref="InvalidOperationException">No merge or rebase is in progress.</exception>
+    /// <exception cref="InvalidOperationException">Nothing that can be aborted is in progress.</exception>
     /// <exception cref="GitRefusedException">git refused.</exception>
     public static Task AbortAsync(RepositoryWriter writer, RepositoryContext repository, CancellationToken cancellationToken)
     {
@@ -87,6 +120,8 @@ public static partial class OperationService
             {
                 OperationInProgress.Merge => ["merge", "--abort"],
                 OperationInProgress.Rebase => ["rebase", "--abort"],
+                OperationInProgress.CherryPick => ["cherry-pick", "--abort"],
+                OperationInProgress.Revert => ["revert", "--abort"],
                 _ => throw new NoOperationInProgressException(),
             };
             await RefusableAsync(session, command, WriteInput.None, token);
@@ -185,10 +220,35 @@ public static partial class OperationService
                 throw new OperationInProgressException(running, name);
             }
 
+            if (command[0] is "cherry-pick" or "revert")
+            {
+                await CommitterIdentity.EnsureKnownAsync(session, token);
+            }
+
             var target = FullRef().IsMatch(revision) ? await ShortNameAsync(session, revision, token) : revision;
-            return await RunStoppableAsync(session, repository, [.. command, target], new WriteInput(null, timeout, StopExitCodes), token);
+            OperationOutcome outcome;
+            try
+            {
+                outcome = await RunStoppableAsync(session, repository, [.. command, target], new WriteInput(null, timeout, StopExitCodes), token);
+            }
+            catch (GitRefusedException refused) when (command[0] == "revert" && NothingToCommit.Any(text => refused.Output.Contains(text, StringComparison.Ordinal)))
+            {
+                throw new NothingToApplyException(OperationInProgress.Revert);
+            }
+
+            if (outcome.StoppedIn is OperationInProgress.CherryPick && await IndexIsHeadAsync(session, token))
+            {
+                await RefusableAsync(session, ["cherry-pick", "--abort"], WriteInput.None, token);
+                throw new NothingToApplyException(OperationInProgress.CherryPick);
+            }
+
+            return outcome;
         }, cancellationToken);
     }
+
+    /// <summary>A cherry-pick stopped without a conflict because its commit would be empty.</summary>
+    private static async Task<bool> IndexIsHeadAsync(WriteSession session, CancellationToken cancellationToken) =>
+        (await session.ReadAsync(["diff", "--cached", "--quiet"], DifferenceExitCodes, cancellationToken)).ExitCode == 0;
 
     private static Task<OperationOutcome> StepAsync(
         RepositoryWriter writer,
@@ -215,7 +275,8 @@ public static partial class OperationService
         }, cancellationToken);
     }
 
-    private static async Task<OperationOutcome> RunStoppableAsync(
+    /// <summary>Runs a command that may stop for the user; an exit code of a stop without an operation in progress is a refusal.</summary>
+    internal static async Task<OperationOutcome> RunStoppableAsync(
         WriteSession session,
         RepositoryContext repository,
         IReadOnlyList<string> command,
@@ -296,9 +357,9 @@ public static partial class OperationService
     private static partial Regex FullRef();
 }
 
-/// <summary>A merge or rebase cannot start while another operation waits for the user.</summary>
+/// <summary>An operation cannot start while another operation waits for the user.</summary>
 public sealed class OperationInProgressException(OperationInProgress running, string requested)
-    : Exception($"Finish or abort the {running.ToString().ToLowerInvariant()} in progress before starting a {requested}.")
+    : Exception($"Finish or abort the {OperationNames.Of(running)} in progress before starting a {requested}.")
 {
     public OperationInProgress Running => running;
 }
@@ -310,6 +371,23 @@ public sealed class ConflictsUnresolvedException(IReadOnlyList<string> paths)
     public IReadOnlyList<string> Paths => paths;
 }
 
-/// <summary>No merge or rebase (for continue and skip: no rebase) is in progress.</summary>
+/// <summary>The cherry-pick or revert would make an empty commit; it was taken back.</summary>
+public sealed class NothingToApplyException(OperationInProgress operation)
+    : Exception(operation == OperationInProgress.Revert
+        ? "There is nothing to revert: the current branch does not have the changes of this commit any more."
+        : "There is nothing to cherry-pick: the current branch has the changes of this commit already.");
+
+/// <summary>Nothing that Burl can continue or abort is in progress (for continue and skip: no rebase).</summary>
 public sealed class NoOperationInProgressException()
-    : Exception("No merge or rebase is in progress.");
+    : Exception("No such operation is in progress.");
+
+/// <summary>The names of operations as messages use them.</summary>
+internal static class OperationNames
+{
+    public static string Of(OperationInProgress operation) => operation switch
+    {
+        OperationInProgress.CherryPick => "cherry-pick",
+        OperationInProgress.ApplyMailbox => "patch series",
+        _ => operation.ToString().ToLowerInvariant(),
+    };
+}

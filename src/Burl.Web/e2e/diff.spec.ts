@@ -50,6 +50,24 @@ test('moves through the changes with F7 and continues in the next file', async (
   await expect(list.getByRole('option', { selected: true })).toContainText('app.ts');
 });
 
+test('moves through the changes with F7 while the cursor is on a word that occurs again', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const page = await openBurl([fixtureRepository]);
+  await page
+    .getByRole('listbox', { name: 'Changed files' })
+    .getByRole('option', { name: /app\.ts/ })
+    .first()
+    .click();
+  const editor = page.getByTestId('diff-new');
+  await editor.getByText('attempt').first().click();
+  await expect(editor.locator('.wordHighlightText').first()).toBeVisible();
+
+  await page.keyboard.press('F7');
+  await expect(page.getByText('Change 1 of 1')).toBeVisible();
+});
+
 test('switches to the unified layout and keeps it after a reload', async ({
   openBurl,
   fixtureRepository,
@@ -62,7 +80,7 @@ test('switches to the unified layout and keeps it after a reload', async ({
     .click();
   await expect(page.getByTestId('side-by-side-diff')).toBeVisible();
 
-  const saved = preferencesSaved(page);
+  const saved = preferencesSaved(page, 'diffLayout', 'Unified');
   await page.getByRole('radiogroup', { name: 'Layout' }).getByRole('radio', { name: 'Unified' }).click();
   await saved;
 

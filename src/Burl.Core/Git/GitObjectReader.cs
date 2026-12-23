@@ -7,6 +7,10 @@ namespace Burl.Core.Git;
 /// type and size, <c>--batch</c> for content) instead of one process per object. Requests are serialised; a process
 /// that fails, exits or whose answer is abandoned is killed and replaced on the next request. Blob contents are cached by object id.
 /// </summary>
+/// <remarks>
+/// git reads the index once per process, so a name in the index (<c>:path</c>, <c>:2:path</c>) always gets a new
+/// process; objects and refs are looked up again for every request.
+/// </remarks>
 public sealed class GitObjectReader : IAsyncDisposable
 {
     private readonly IGitRunner _runner;
@@ -16,7 +20,7 @@ public sealed class GitObjectReader : IAsyncDisposable
     private readonly SemaphoreSlim _gate = new(1, 1);
     private CatFileProcess? _check;
     private CatFileProcess? _content;
-    private Task _killed = Task.CompletedTask;
+    private Task _ended = Task.CompletedTask;
     private bool _disposed;
 
     public GitObjectReader(IGitRunner runner, string repositoryPath, GitObjectCache cache, IOptions<GitOptions> options)
@@ -37,7 +41,7 @@ public sealed class GitObjectReader : IAsyncDisposable
             return new GitObjectInfo(objectName, "blob", cached.Length);
         }
 
-        return await RunAsync(withContent: false, (process, ct) => process.RequestAsync(objectName, ct), cancellationToken);
+        return await RunAsync(objectName, withContent: false, (process, ct) => process.RequestAsync(objectName, ct), cancellationToken);
     }
 
     /// <summary>An object with its content.</summary>
@@ -53,6 +57,7 @@ public sealed class GitObjectReader : IAsyncDisposable
 
         var limit = _options.Value.MaxObjectBytes;
         var result = await RunAsync(
+            objectName,
             withContent: true,
             async (process, ct) =>
             {
@@ -109,7 +114,7 @@ public sealed class GitObjectReader : IAsyncDisposable
             await Task.WhenAll(
                 _check?.DisposeAsync().AsTask() ?? Task.CompletedTask,
                 _content?.DisposeAsync().AsTask() ?? Task.CompletedTask,
-                _killed);
+                _ended);
         }
         finally
         {
@@ -117,7 +122,7 @@ public sealed class GitObjectReader : IAsyncDisposable
         }
     }
 
-    private async Task<T?> RunAsync<T>(bool withContent, Func<CatFileProcess, CancellationToken, Task<T?>> request, CancellationToken cancellationToken)
+    private async Task<T?> RunAsync<T>(string objectName, bool withContent, Func<CatFileProcess, CancellationToken, Task<T?>> request, CancellationToken cancellationToken)
         where T : class
     {
         await _gate.WaitAsync(cancellationToken);
@@ -125,6 +130,10 @@ public sealed class GitObjectReader : IAsyncDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             var timeout = _options.Value.DefaultTimeout;
+            if (objectName.StartsWith(':'))
+            {
+                Replace(withContent, process => process.DisposeAsync().AsTask());
+            }
 
             // A reused process that fails gets one fresh replacement: it may have exited since the previous request.
             for (var attempt = 1; ; attempt++)
@@ -171,9 +180,12 @@ public sealed class GitObjectReader : IAsyncDisposable
     }
 
     /// <summary>Kills the process in the background, so the next request does not wait for its end.</summary>
-    private void Discard(bool withContent)
+    private void Discard(bool withContent) => Replace(withContent, process => process.KillAsync());
+
+    /// <summary>Lets the next request start a new process, and ends the current one in the background.</summary>
+    private void Replace(bool withContent, Func<CatFileProcess, Task> end)
     {
-        var discarded = withContent ? _content : _check;
+        var replaced = withContent ? _content : _check;
         if (withContent)
         {
             _content = null;
@@ -183,10 +195,10 @@ public sealed class GitObjectReader : IAsyncDisposable
             _check = null;
         }
 
-        if (discarded is not null)
+        if (replaced is not null)
         {
-            var killed = discarded.KillAsync();
-            _killed = _killed.IsCompleted ? killed : Task.WhenAll(_killed, killed);
+            var ended = end(replaced);
+            _ended = _ended.IsCompleted ? ended : Task.WhenAll(_ended, ended);
         }
     }
 

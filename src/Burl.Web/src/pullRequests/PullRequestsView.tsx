@@ -132,8 +132,8 @@ export function PullRequestsView() {
                     ) : (
                       <CheckMark state={pullRequest.checks} />
                     )}
-                    <span className="w-28 shrink-0 truncate text-muted">{pullRequest.author ?? ''}</span>
-                    <span className="w-16 shrink-0 text-right text-muted" title={absoluteTime(updated)}>
+                    <span className="w-[9em] shrink-0 truncate text-muted">{pullRequest.author ?? ''}</span>
+                    <span className="w-[5.6em] shrink-0 text-right text-muted" title={absoluteTime(updated)}>
                       {relativeTime(updated, now)}
                     </span>
                   </div>

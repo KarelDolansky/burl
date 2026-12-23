@@ -19,7 +19,7 @@ public static partial class BranchService
     public static Task SwitchAsync(RepositoryWriter writer, RepositoryContext repository, string branch, CancellationToken cancellationToken)
     {
         StagingService.EnsureWorkingTree(repository);
-        BranchName.Validate(branch);
+        RefName.ValidateBranch(branch);
         return RunAsync(writer, repository, async (session, token) =>
         {
             await EnsureBranchAsync(session, branch, token);
@@ -70,7 +70,7 @@ public static partial class BranchService
     {
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(startPoint);
-        BranchName.Validate(name);
+        RefName.ValidateBranch(name);
         if (switchTo)
         {
             StagingService.EnsureWorkingTree(repository);
@@ -104,7 +104,7 @@ public static partial class BranchService
     public static Task DeleteAsync(RepositoryWriter writer, RepositoryContext repository, string branch, bool force, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repository);
-        BranchName.Validate(branch);
+        RefName.ValidateBranch(branch);
         return RunAsync(writer, repository, async (session, token) =>
         {
             await EnsureBranchAsync(session, branch, token);
@@ -131,8 +131,8 @@ public static partial class BranchService
     public static Task RenameAsync(RepositoryWriter writer, RepositoryContext repository, string branch, string newName, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repository);
-        BranchName.Validate(branch);
-        BranchName.Validate(newName);
+        RefName.ValidateBranch(branch);
+        RefName.ValidateBranch(newName);
         return RunAsync(writer, repository, async (session, token) =>
         {
             await EnsureBranchAsync(session, branch, token);

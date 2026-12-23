@@ -1,6 +1,7 @@
 using Burl.Core.Git;
 using Burl.Core.Operations;
 using Burl.Core.Repositories;
+using Burl.Core.Storage;
 using Burl.Core.Writing;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Options;
@@ -9,6 +10,11 @@ namespace Burl.Host.Features.Repositories;
 
 /// <param name="Revision">A commit id or a full ref name.</param>
 public sealed record StartOperationRequest(string Revision);
+
+/// <param name="Head">Full id of the commit shown as HEAD.</param>
+/// <param name="Steps">Every commit from the oldest one to edit to HEAD, each once, in the new order, oldest first.</param>
+/// <param name="EvenIfPublished">Edit commits although a remote branch contains them.</param>
+public sealed record EditHistoryRequest(string Head, IReadOnlyList<HistoryEditStep> Steps, bool? EvenIfPublished);
 
 /// <param name="Paths">Conflicted paths, relative to the top level.</param>
 /// <param name="Side">The version to keep.</param>
@@ -20,7 +26,7 @@ public sealed record ConflictMarkersRequest(IReadOnlyList<string> Paths);
 /// <param name="Paths">The given conflicted paths whose file still has conflict markers.</param>
 public sealed record ConflictMarkersResponse(IReadOnlyList<string> Paths);
 
-/// <summary>Merge and rebase: start, state, continue, skip, abort, and resolving conflicted files with one side.</summary>
+/// <summary>Merge, rebase, cherry-pick and revert: start, state, continue, skip, abort, and resolving conflicted files with one side.</summary>
 internal static class OperationEndpoints
 {
     public static IEndpointRouteBuilder MapOperationEndpoints(this IEndpointRouteBuilder app)
@@ -29,7 +35,7 @@ internal static class OperationEndpoints
 
         repo.MapGet("/operation", (string repoId, RepositoryRegistry registry, CancellationToken cancellationToken) => OperationDetails.ReadAsync(registry.Get(repoId), cancellationToken))
             .WithName("GetOperation")
-            .WithDescription("The merge or rebase in progress: the merged commit and prepared message, or the rebased branch, its target and the step.");
+            .WithDescription("The operation in progress: the merged, cherry-picked or reverted commit and the prepared message, or the rebased branch, its target and the step.");
 
         repo.MapPost("/merge", MergeAsync)
             .WithName("Merge")
@@ -38,6 +44,22 @@ internal static class OperationEndpoints
         repo.MapPost("/rebase", RebaseAsync)
             .WithName("Rebase")
             .WithDescription("Rebases the current branch onto a commit. stoppedIn is Rebase when it stopped at a conflict.");
+
+        repo.MapGet("/history-edit", ReadHistoryAsync)
+            .WithName("GetEditableHistory")
+            .WithDescription("The commits from HEAD back to a commit, newest first with their messages, to edit. 422 history-not-editable when a merge is among them or the commit is not among the last commits of the current branch.");
+
+        repo.MapPost("/history-edit", EditHistoryAsync)
+            .WithName("EditHistory")
+            .WithDescription("Rewords, squashes, reorders and drops the last commits of the current branch (git rebase --interactive with Burl's steps). stoppedIn is Rebase when a step conflicts. 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch has commits that change unless evenIfPublished is set.");
+
+        repo.MapPost("/cherry-pick", CherryPickAsync)
+            .WithName("CherryPick")
+            .WithDescription("Applies one commit on top of the current branch. stoppedIn is CherryPick when conflicts are left to resolve and commit; 409 nothing-to-apply when the branch has the changes already, 422 git-refused for a merge commit.");
+
+        repo.MapPost("/revert", RevertAsync)
+            .WithName("Revert")
+            .WithDescription("Adds a commit that takes the changes of an earlier one back. Same answers as cherry-pick, with stoppedIn Revert.");
 
         repo.MapPost("/rebase/continue", ContinueAsync)
             .WithName("ContinueRebase")
@@ -49,7 +71,7 @@ internal static class OperationEndpoints
 
         repo.MapPost("/operation/abort", AbortAsync)
             .WithName("AbortOperation")
-            .WithDescription("Aborts the merge or rebase in progress. 409 no-operation when there is none.");
+            .WithDescription("Aborts the merge, rebase, cherry-pick or revert in progress. 409 no-operation when there is none.");
 
         repo.MapPost("/conflicts/take", TakeSideAsync)
             .WithName("TakeConflictSide")
@@ -79,6 +101,41 @@ internal static class OperationEndpoints
     /// <param name="cancellationToken">Request aborted.</param>
     private static Task<OperationOutcome> RebaseAsync(string repoId, StartOperationRequest request, RepositoryRegistry registry, RepositoryWriter writer, IOptions<GitOptions> options, CancellationToken cancellationToken) =>
         OperationService.RebaseAsync(writer, registry.Get(repoId), request.Revision, options.Value.HookTimeout, cancellationToken);
+
+    /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
+    /// <param name="from">Full id of the oldest commit to edit.</param>
+    /// <param name="registry">Open repositories.</param>
+    /// <param name="cancellationToken">Request aborted.</param>
+    private static Task<EditableHistory> ReadHistoryAsync(string repoId, string from, RepositoryRegistry registry, CancellationToken cancellationToken) =>
+        HistoryEditService.ReadAsync(registry.Get(repoId), from, cancellationToken);
+
+    /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
+    /// <param name="request">The new history.</param>
+    /// <param name="registry">Open repositories.</param>
+    /// <param name="writer">Runs write operations.</param>
+    /// <param name="temp">Holds the list of steps.</param>
+    /// <param name="options">The hook time limit.</param>
+    /// <param name="cancellationToken">Request aborted.</param>
+    private static Task<OperationOutcome> EditHistoryAsync(string repoId, EditHistoryRequest request, RepositoryRegistry registry, RepositoryWriter writer, SessionTempDirectory temp, IOptions<GitOptions> options, CancellationToken cancellationToken) =>
+        HistoryEditService.EditAsync(writer, temp, registry.Get(repoId), new HistoryEdit(request.Head, request.Steps, request.EvenIfPublished ?? false), options.Value.HookTimeout, cancellationToken);
+
+    /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
+    /// <param name="request">The commit to apply.</param>
+    /// <param name="registry">Open repositories.</param>
+    /// <param name="writer">Runs write operations.</param>
+    /// <param name="options">The hook time limit.</param>
+    /// <param name="cancellationToken">Request aborted.</param>
+    private static Task<OperationOutcome> CherryPickAsync(string repoId, StartOperationRequest request, RepositoryRegistry registry, RepositoryWriter writer, IOptions<GitOptions> options, CancellationToken cancellationToken) =>
+        OperationService.CherryPickAsync(writer, registry.Get(repoId), request.Revision, options.Value.HookTimeout, cancellationToken);
+
+    /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
+    /// <param name="request">The commit to take back.</param>
+    /// <param name="registry">Open repositories.</param>
+    /// <param name="writer">Runs write operations.</param>
+    /// <param name="options">The hook time limit.</param>
+    /// <param name="cancellationToken">Request aborted.</param>
+    private static Task<OperationOutcome> RevertAsync(string repoId, StartOperationRequest request, RepositoryRegistry registry, RepositoryWriter writer, IOptions<GitOptions> options, CancellationToken cancellationToken) =>
+        OperationService.RevertAsync(writer, registry.Get(repoId), request.Revision, options.Value.HookTimeout, cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
     /// <param name="registry">Open repositories.</param>

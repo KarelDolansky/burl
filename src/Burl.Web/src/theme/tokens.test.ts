@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { createMonacoTheme } from './monacoTheme';
-import { colorTokens, parseColorTokens, slateTokens, themeTokens, type ThemeName } from './tokens';
+import {
+  accents,
+  accentTokens,
+  colorTokens,
+  contrastTokens,
+  parseColorTokens,
+  schemeOf,
+  slateTokens,
+  themeTokens,
+  tokensOf,
+  type ThemeName,
+} from './tokens';
 
 type Rgb = [number, number, number];
 
@@ -29,7 +40,7 @@ function contrast(a: Rgb, b: Rgb): number {
   return (light + 0.05) / (dark + 0.05);
 }
 
-const themes: readonly ThemeName[] = ['light', 'dark', 'slate'];
+const themes: readonly ThemeName[] = ['light', 'dark', 'slate', 'light-contrast', 'dark-contrast'];
 
 const syntaxTokens = ['keyword', 'string', 'comment', 'number', 'type', 'function', 'tag'].map(
   (name) => `syn-${name}`,
@@ -71,12 +82,70 @@ describe('design tokens', () => {
     }
   });
 
+  it('keeps the marks of changed lines visible on the editor surfaces', () => {
+    for (const theme of themes) {
+      const tokens = themeTokens[theme];
+      for (const kind of ['add', 'del', 'mod']) {
+        for (const surface of ['bg', 'panel']) {
+          const ratio = contrast(rgba(tokens[`${kind}-mark`] ?? '').rgb, rgba(tokens[surface] ?? '').rgb);
+          expect(ratio, `${theme} ${kind}-mark on ${surface}`).toBeGreaterThanOrEqual(3);
+        }
+      }
+    }
+  });
+
   it('changes only dark colours of existing tokens in the Slate theme', () => {
     expect(Object.keys(slateTokens.dark).length).toBeGreaterThan(0);
     for (const [name, value] of Object.entries(slateTokens.light)) {
       expect(colorTokens.light[name], `--${name}`).toBe(value);
     }
     expect(Object.keys(themeTokens.slate)).toEqual(Object.keys(colorTokens.dark));
+  });
+
+  it('keeps text at 7:1 and dividers at 3:1 in the high-contrast themes', () => {
+    expect(Object.keys(contrastTokens.light).filter((name) => !(name in colorTokens.light))).toEqual([]);
+    for (const theme of ['light-contrast', 'dark-contrast'] as const) {
+      const color = (name: string) => rgba(themeTokens[theme][name] ?? '').rgb;
+      for (const surface of ['bg', 'panel', 'panel-2', 'titlebar', 'hover']) {
+        for (const name of ['text', 'muted']) {
+          const ratio = contrast(color(name), color(surface));
+          expect(ratio, `${theme} ${name} on ${surface}`).toBeGreaterThanOrEqual(7);
+        }
+        const divider = contrast(color('border'), color(surface));
+        expect(divider, `${theme} border on ${surface}`).toBeGreaterThanOrEqual(3);
+      }
+      expect(contrast(color('text'), color('select')), `${theme} select`).toBeGreaterThanOrEqual(7);
+      expect(contrast(color('accent-text'), color('accent')), `${theme} accent`).toBeGreaterThanOrEqual(7);
+      for (const name of syntaxTokens) {
+        expect(contrast(color(name), color('bg')), `${theme} ${name}`).toBeGreaterThanOrEqual(7);
+      }
+    }
+  });
+
+  it('keeps every accent readable as text, under its own text and as the selection', () => {
+    for (const accent of accents.filter((name) => name !== 'blue')) {
+      expect(Object.keys(accentTokens[accent].light)).toEqual([
+        'accent',
+        'accent-text',
+        'select',
+        'focus',
+        'age-new',
+      ]);
+      for (const theme of ['light', 'dark', 'slate'] as const) {
+        const tokens = tokensOf(theme, accent);
+        const color = (name: string) => rgba(tokens[name] ?? '').rgb;
+        const where = `${accent} in ${theme}`;
+        for (const surface of ['bg', 'panel']) {
+          expect(contrast(color('accent'), color(surface)), where).toBeGreaterThanOrEqual(4.5);
+          expect(contrast(color('focus'), color(surface)), where).toBeGreaterThanOrEqual(3);
+        }
+        expect(contrast(color('accent-text'), color('accent')), where).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(color('text'), color('select')), where).toBeGreaterThanOrEqual(7);
+        for (const state of ['status-ok', 'status-fail', 'status-pending']) {
+          expect(contrast(color(state), color('select')), `${where} ${state}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
   });
 
   it('reads light-dark pairs', () => {
@@ -167,7 +236,16 @@ describe('Monaco theme', () => {
     expect(slate.colors['editor.background']).toBe(colorTokens.dark['bg']);
   });
 
+  it('takes the accent, but not in high contrast', () => {
+    const focus = (theme: ThemeName, accent: 'blue' | 'teal') =>
+      createMonacoTheme(theme, accent).colors['focusBorder'];
+
+    expect(focus('dark', 'teal')).toBe(accentTokens.teal.dark['focus']);
+    expect(focus('dark-contrast', 'teal')).toBe(focus('dark-contrast', 'blue'));
+    expect(schemeOf('light-contrast')).toBe('light');
+  });
+
   it('names a missing token', () => {
-    expect(() => createMonacoTheme('dark', {})).toThrow(/Design token --[a-z-]+ is missing/);
+    expect(() => createMonacoTheme('dark', 'blue', {})).toThrow(/Design token --[a-z-]+ is missing/);
   });
 });

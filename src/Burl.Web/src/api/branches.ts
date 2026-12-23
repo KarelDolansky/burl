@@ -3,6 +3,7 @@ import { ensureOk, unwrap } from './problem';
 import type { components } from './schema';
 
 export type StashEntry = components['schemas']['StashEntry'];
+export type LostCommit = components['schemas']['LostCommit'];
 export type Worktree = components['schemas']['Worktree'];
 export type Submodule = components['schemas']['Submodule'];
 export type Comparison = components['schemas']['Comparison'];
@@ -12,6 +13,14 @@ export async function fetchStashes(repoId: string): Promise<StashEntry[]> {
   return unwrap(
     'GET /api/repos/{repoId}/stashes',
     await api.GET('/api/repos/{repoId}/stashes', { params: { path: { repoId } } }),
+  );
+}
+
+/** Commits that only the reflogs still name, last lost first. */
+export async function fetchLostCommits(repoId: string): Promise<LostCommit[]> {
+  return unwrap(
+    'GET /api/repos/{repoId}/lost-commits',
+    await api.GET('/api/repos/{repoId}/lost-commits', { params: { path: { repoId } } }),
   );
 }
 
@@ -91,5 +100,50 @@ export async function renameBranch(repoId: string, branch: string, newName: stri
       params: { path: { repoId } },
       body: { branch, newName },
     }),
+  );
+}
+
+export type ResetMode = components['schemas']['ResetMode'];
+
+/**
+ * Moves the current branch from `head` (the commit the user saw) to `target`. 409 `commit-published` when a remote
+ * branch contains a commit that leaves the branch, unless `evenIfPublished`.
+ */
+export async function resetBranch(
+  repoId: string,
+  head: string,
+  target: string,
+  mode: ResetMode,
+  evenIfPublished: boolean,
+): Promise<void> {
+  ensureOk(
+    'POST /api/repos/{repoId}/reset',
+    await api.POST('/api/repos/{repoId}/reset', {
+      params: { path: { repoId } },
+      body: { head, target, mode, evenIfPublished },
+    }),
+  );
+}
+
+/** Tags a commit; with a message as an annotated tag. */
+export async function createTag(
+  repoId: string,
+  name: string,
+  commit: string,
+  message: string | null,
+): Promise<void> {
+  ensureOk(
+    'POST /api/repos/{repoId}/tags',
+    await api.POST('/api/repos/{repoId}/tags', {
+      params: { path: { repoId } },
+      body: { name, commit, message },
+    }),
+  );
+}
+
+export async function deleteTag(repoId: string, name: string): Promise<void> {
+  ensureOk(
+    'POST /api/repos/{repoId}/tags/delete',
+    await api.POST('/api/repos/{repoId}/tags/delete', { params: { path: { repoId } }, body: { name } }),
   );
 }

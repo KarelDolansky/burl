@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Burl.Core.Committing;
 using Burl.Core.Diff;
 using Burl.Host.Features.Repositories;
 using Burl.Host.Tests.Infrastructure;
@@ -29,6 +30,19 @@ public sealed class ChangeEndpointsTests : IAsyncLifetime
         _client.Dispose();
         await _host.DisposeAsync();
         _repository.Dispose();
+    }
+
+    [Fact]
+    public async Task Commit_message_help_has_the_template_and_recent_messages()
+    {
+        _repository.WriteFile("template.txt", "Why:\n# comment\n");
+        _repository.Git("config", "commit.template", "template.txt");
+        var id = await OpenAsync();
+
+        var help = await _client.GetFromJsonAsync<CommitMessageHelp>($"/api/repos/{id}/commit-message", Ct);
+
+        help!.Template.ShouldBe("Why:");
+        help.Recent.ShouldBe(["Initial"]);
     }
 
     [Fact]
@@ -200,6 +214,42 @@ public sealed class ChangeEndpointsTests : IAsyncLifetime
         result.GetProperty("id").GetString().ShouldBe(_repository.Git("rev-parse", "HEAD"));
         result.GetProperty("summary").GetString().ShouldBe("Change a");
         _repository.Git("log", "-1", "--format=%an <%ae>%n%B").ShouldBe("Alice Example <alice@example.com>\nChange a\n\nWith a body.");
+    }
+
+    [Fact]
+    public async Task Undo_commit_returns_the_message_and_asks_about_a_pushed_commit()
+    {
+        var parent = _repository.Git("rev-parse", "HEAD");
+        _repository.WriteFile("a.txt", "changed\n");
+        var commit = _repository.Commit("Change a");
+        _repository.Git("update-ref", "refs/remotes/origin/main", commit);
+        var id = await OpenAsync();
+
+        using (var moved = await _client.PostAsJsonAsync($"/api/repos/{id}/commit/undo", new UndoCommitRequest(parent, null), Ct))
+        {
+            moved.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            (await moved.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("type").GetString().ShouldEndWith("/head-moved");
+        }
+
+        using (var published = await _client.PostAsJsonAsync($"/api/repos/{id}/commit/undo", new UndoCommitRequest(commit, null), Ct))
+        {
+            published.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            var problem = await published.Content.ReadFromJsonAsync<JsonElement>(Ct);
+            problem.GetProperty("type").GetString().ShouldEndWith("/commit-published");
+            problem.GetProperty("remoteBranch").GetString().ShouldBe("origin/main");
+        }
+
+        using (var undone = await _client.PostAsJsonAsync($"/api/repos/{id}/commit/undo", new UndoCommitRequest(commit, true), Ct))
+        {
+            undone.StatusCode.ShouldBe(HttpStatusCode.OK, await undone.Content.ReadAsStringAsync(Ct));
+            (await undone.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("message").GetString().ShouldBe("Change a");
+        }
+
+        _repository.Git("rev-parse", "HEAD").ShouldBe(parent);
+
+        using var first = await _client.PostAsJsonAsync($"/api/repos/{id}/commit/undo", new UndoCommitRequest(parent, null), Ct);
+        first.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await first.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("type").GetString().ShouldEndWith("/commit-not-undoable");
     }
 
     [Fact]

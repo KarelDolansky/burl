@@ -45,6 +45,10 @@ internal static class GitServiceRegistration
             .Configure<AppPaths>((options, paths) => options.Directory = paths.DiscardBackupDirectory)
             .ValidateDataAnnotations()
             .ValidateOnStart();
+        services.AddOptions<BackgroundFetchOptions>()
+            .BindConfiguration(BackgroundFetchOptions.SectionName)
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
         services.AddOptions<TrustStoreOptions>()
             .Configure<AppPaths>((options, paths) => options.FilePath = paths.TrustStoreFile)
             .ValidateDataAnnotations();
@@ -63,11 +67,14 @@ internal static class GitServiceRegistration
         services.AddSingleton<RepositoryRegistry>();
         services.AddSingleton<RepositoryWatchers>();
         services.AddSingleton<RepositoryWriter>();
+        services.AddSingleton<RepositoryCreator>();
         services.AddSingleton<OperationProgressHub>();
+        services.AddHostedService<BackgroundFetchService>();
         services.AddSingleton<DiscardBackupStore>();
         services.AddSingleton<FileContentReader>();
         services.AddSingleton<SessionTempDirectory>();
         services.AddSingleton<BufferDiffService>();
+        services.AddSingleton<FilePairService>();
         services.AddSingleton<HistoryCache>();
         services.AddSingleton<IValidateOptions<ContentOptions>, ContentOptionsValidator>();
         return services;

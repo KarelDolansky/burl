@@ -4,6 +4,10 @@ export type Hunk = components['schemas']['Hunk'];
 export type DiffSide = 'old' | 'new';
 export type HunkKind = 'added' | 'deleted' | 'modified';
 
+/** The indexes of the hunks that are merge conflicts; they have their own colour. */
+export type ConflictHunks = ReadonlySet<number>;
+export const noConflicts: ConflictHunks = new Set();
+
 /**
  * Line ranges of a hunk as half-open intervals `[start, end)` of 1-based lines. An empty side is the point between
  * line `Start` and the next line, so `start === end === Start + 1` (git places it after line `Start`).
@@ -26,6 +30,16 @@ export function hunkKind(hunk: Hunk): HunkKind {
     return 'added';
   }
   return hunk.newCount === 0 ? 'deleted' : 'modified';
+}
+
+/** The same difference seen from the other text: the old side becomes the new one. */
+export function swapSides(hunk: Hunk): Hunk {
+  return {
+    oldStart: hunk.newStart,
+    oldCount: hunk.newCount,
+    newStart: hunk.oldStart,
+    newCount: hunk.oldCount,
+  };
 }
 
 function bounds(ranges: HunkRanges, side: DiffSide): [number, number] {

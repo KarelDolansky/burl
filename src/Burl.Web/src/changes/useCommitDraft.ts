@@ -26,6 +26,15 @@ export function useCommitDraft(repoId: string) {
     [repoId, state],
   );
 
+  /** Puts a message back into the box, in front of what the user wrote meanwhile. */
+  const restore = useCallback(
+    (message: string) => {
+      const current = state.get(stateName, sessionStorage.getItem(storageKey(repoId)))?.trim() ?? '';
+      change(current === '' || current === message ? message : `${message}\n\n${current}`);
+    },
+    [change, repoId, state],
+  );
+
   /** Changes the draft unless it is no longer `expected`: the user went on writing meanwhile. */
   const replace = useCallback(
     (expected: string | null, text: string) => {
@@ -36,5 +45,5 @@ export function useCommitDraft(repoId: string) {
     [change, repoId, state],
   );
 
-  return useMemo(() => ({ draft, change, replace }), [draft, change, replace]);
+  return useMemo(() => ({ draft, change, replace, restore }), [draft, change, replace, restore]);
 }

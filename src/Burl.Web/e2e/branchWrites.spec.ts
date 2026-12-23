@@ -81,3 +81,38 @@ test('creates a branch at a commit of the history', async ({ openBurl, fixtureRe
     .toContain('fix/at-rename');
   expect(git(fixtureRepository, 'log', '-1', '--format=%s', 'fix/at-rename')).toBe('Rename util to helpers');
 });
+
+test('switches the branch from the status strip and starts a new one there', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  git(fixtureRepository, 'update-ref', 'refs/remotes/origin/feature/remote', 'topic/unmerged');
+  git(fixtureRepository, 'remote', 'add', 'origin', 'https://example.com/fixture.git');
+  git(fixtureRepository, 'stash', '--include-untracked');
+  const page = await openBurl([fixtureRepository]);
+  const head = () => git(fixtureRepository, 'symbolic-ref', '--short', 'HEAD');
+  const picker = page.getByRole('dialog', { name: 'Switch to a branch' });
+
+  await page.getByRole('button', { name: 'main', exact: true }).click();
+  await expect(picker.getByRole('option', { name: /^main/ })).toHaveCount(0);
+  await picker.getByRole('option', { name: /^topic\/unmerged/ }).click();
+  await expect(page.getByRole('button', { name: 'topic/unmerged', exact: true })).toBeVisible();
+  expect(head()).toBe('topic/unmerged');
+
+  await page.keyboard.press('Control+b');
+  await picker.getByRole('combobox', { name: 'Branch' }).fill('remote');
+  await expect(picker.getByRole('option').first()).toContainText('origin/feature/remote');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'feature/remote', exact: true })).toBeVisible();
+  expect(head()).toBe('feature/remote');
+  expect(git(fixtureRepository, 'config', 'branch.feature/remote.merge')).toBe('refs/heads/feature/remote');
+
+  await page.keyboard.press('Control+b');
+  await picker.getByRole('combobox', { name: 'Branch' }).fill('topic/next');
+  await picker.getByRole('option', { name: /New branch topic\/next/ }).click();
+  const create = page.getByRole('dialog', { name: 'New branch' });
+  await expect(create.getByRole('textbox', { name: 'Branch name' })).toHaveValue('topic/next');
+  await create.getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByRole('button', { name: 'topic/next', exact: true })).toBeVisible();
+  expect(head()).toBe('topic/next');
+});

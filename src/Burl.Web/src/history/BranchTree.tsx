@@ -1,6 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { useRemeasure, useRowHeight } from '../ui/rowHeight';
 import { fetchFavourites, fetchRefs, fetchTracking, saveFavourites, type GitRef } from '../api/history';
 import { queryKeys } from '../api/queryKeys';
 import { chordOf } from '../keyboard/chords';
@@ -14,7 +15,6 @@ import { useDebouncedValue } from '../ui/useDebouncedValue';
 import { branchTreeRows, initiallyCollapsed, type BranchTreeRow } from './branchTreeRows';
 import { TrackingBadge } from './TrackingBadge';
 
-const rowHeight = 22;
 const indent = 12;
 const favouritesKey = ['save-favourites'] as const;
 
@@ -62,12 +62,14 @@ export function BranchTree({
     () => branchTreeRows(refs.data ?? [], favourites.data ?? [], filter, collapsed),
     [refs.data, favourites.data, filter, collapsed],
   );
+  const rowHeight = useRowHeight();
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroller.current,
     estimateSize: () => rowHeight,
     overscan: 8,
   });
+  useRemeasure(virtualizer, rowHeight);
   const virtualItems = virtualizer.getVirtualItems();
 
   // Ahead/behind only for the local branches on screen (4.10), once scrolling pauses.

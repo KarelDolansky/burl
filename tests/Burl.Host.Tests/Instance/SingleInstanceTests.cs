@@ -45,6 +45,16 @@ public sealed class SingleInstanceTests : IDisposable
     }
 
     [Fact]
+    public void Claim_DifftoolNeverTakesPart()
+    {
+        using var primary = Create();
+        using var difftool = Create(difftool: new DifftoolCommand(null, "app.txt", "app.txt", "Old", "New"));
+
+        primary.Claim().ShouldBe(InstanceRole.Primary);
+        difftool.Claim().ShouldBe(InstanceRole.Standalone);
+    }
+
+    [Fact]
     public void Claim_TheInstanceDirectoryIsPrivateOnUnix()
     {
         using var instance = Create();
@@ -82,7 +92,7 @@ public sealed class SingleInstanceTests : IDisposable
         instance.Claim().ShouldBe(InstanceRole.Standalone);
     }
 
-    private SingleInstance Create(bool smokeTest = false)
+    private SingleInstance Create(bool smokeTest = false, DifftoolCommand? difftool = null)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -91,6 +101,6 @@ public sealed class SingleInstanceTests : IDisposable
                 [AppPaths.ConfigDirectoryKey] = Path.Combine(_state.FullName, "config"),
             })
             .Build();
-        return new SingleInstance(AppPaths.FromConfiguration(configuration), new LaunchOptions(Browser: true, Port: null, SmokeTest: smokeTest), NullLogger<SingleInstance>.Instance);
+        return new SingleInstance(AppPaths.FromConfiguration(configuration), new LaunchOptions(Browser: true, Port: null, SmokeTest: smokeTest, Difftool: difftool), NullLogger<SingleInstance>.Instance);
     }
 }

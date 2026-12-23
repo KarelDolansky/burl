@@ -1,12 +1,17 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { CommitResult } from '../api/changes';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RepositoryStatesProvider } from '../app/RepositoryStatesProvider';
 import { CommitBox, type CommitOperation } from './CommitBox';
 
 const repoId = '00000000000000aa';
 
-function renderBox(operation: CommitOperation | null, onCommit = vi.fn()) {
+function renderBox(
+  operation: CommitOperation | null,
+  onCommit = vi.fn(),
+  onUndoCommit = vi.fn(),
+  help: { template?: string; recentMessages?: string[]; stagedCount?: number } = {},
+) {
   render(
     <RepositoryStatesProvider>
       <CommitBox
@@ -18,6 +23,8 @@ function renderBox(operation: CommitOperation | null, onCommit = vi.fn()) {
         failure={null}
         onDismissFailure={() => undefined}
         onCommit={onCommit}
+        onUndoCommit={onUndoCommit}
+        {...help}
       />
     </RepositoryStatesProvider>,
   );
@@ -29,9 +36,24 @@ function message(): HTMLTextAreaElement {
 }
 
 describe('CommitBox', () => {
+  let respond: (response: Response) => void;
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            respond = resolve;
+          }),
+      ),
+    );
+  });
+
   afterEach(() => {
     cleanup();
     sessionStorage.clear();
+    vi.unstubAllGlobals();
   });
 
   it("starts a merge from git's message and commits it without staged changes", () => {
@@ -42,6 +64,84 @@ describe('CommitBox', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Commit merge' }));
 
     expect(onCommit).toHaveBeenCalledWith("Merge branch 'feature'", false, expect.any(Function));
+  });
+
+  it('starts from the template, which has to be filled in, and again after the commit', () => {
+    const onCommit = vi.fn(
+      (_message: string, _amend: boolean, onCommitted: (result: CommitResult) => void) => {
+        onCommitted({ id: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', summary: 'Fix' });
+      },
+    );
+    renderBox(null, onCommit, vi.fn(), { template: 'Why:', stagedCount: 1 });
+
+    expect(message().value).toBe('Why:');
+    expect(screen.getByRole('button', { name: 'Commit 1' }).getAttribute('title')).toBe(
+      'Fill in the commit template.',
+    );
+
+    fireEvent.change(message(), { target: { value: 'Fix\n\nWhy: it broke' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Commit 1' }));
+
+    expect(onCommit).toHaveBeenCalledOnce();
+    expect(message().value).toBe('Why:');
+
+    fireEvent.change(message(), { target: { value: '' } });
+    expect(message().value).toBe('');
+  });
+
+  it('fills in the message of the commit that is amended', async () => {
+    renderBox(null);
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Amend last commit' }));
+    await act(async () => {
+      respond(Response.json({ message: 'Add retry queue\n' }));
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(message().value).toBe('Add retry queue');
+    });
+  });
+
+  it('leaves the box empty when amending was switched off before the message arrived', async () => {
+    renderBox(null);
+    const amend = screen.getByRole('checkbox', { name: 'Amend last commit' });
+
+    fireEvent.click(amend);
+    fireEvent.click(amend);
+    await act(async () => {
+      respond(Response.json({ message: 'Add retry queue\n' }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(message().value).toBe('');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('does not mix the template into a merge', () => {
+    renderBox({ kind: 'Merge', message: null, conflicts: 0 }, vi.fn(), vi.fn(), { template: 'Why:' });
+
+    expect(message().value).toBe('');
+  });
+
+  it('picks a recent message and gives the replaced draft back', () => {
+    renderBox(null, vi.fn(), vi.fn(), { recentMessages: ['Second\n\nBody', 'First'] });
+    fireEvent.change(message(), { target: { value: 'My own words' } });
+    const pick = (name: string) => {
+      fireEvent.click(screen.getByRole('button', { name: 'Recent messages' }));
+      fireEvent.click(screen.getByRole('menuitem', { name }));
+    };
+
+    pick('Second');
+    expect(message().value).toBe('Second\n\nBody');
+    pick('Your message: My own words');
+    expect(message().value).toBe('My own words');
+  });
+
+  it('counts the characters of the first line', () => {
+    renderBox(null);
+    fireEvent.change(message(), { target: { value: `Přidá 👨‍👩‍👧\n${'x'.repeat(100)}` } });
+    expect(screen.getByText('7/72')).toBeDefined();
   });
 
   it('keeps the draft over the merge message', () => {
@@ -63,6 +163,31 @@ describe('CommitBox', () => {
     expect(screen.getByRole('button', { name: 'Commit' }).getAttribute('title')).toBe(
       'A rebase is in progress: continue it instead.',
     );
+  });
+
+  it('undoes the commit just made, also before the new HEAD is read', () => {
+    const onUndoCommit = vi.fn();
+    const committed: CommitResult = { id: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', summary: 'First' };
+    renderBox(
+      null,
+      vi.fn((_message: string, _amend: boolean, onCommitted: (result: CommitResult) => void) => {
+        onCommitted(committed);
+      }),
+      onUndoCommit,
+    );
+    const undo = screen.getByRole('button', { name: 'Undo last commit' });
+
+    fireEvent.click(undo);
+    expect(onUndoCommit).toHaveBeenLastCalledWith('a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Amend last commit' }));
+    fireEvent.change(message(), { target: { value: 'First' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Amend' }));
+    expect(screen.getByRole('status').textContent).toContain('First');
+    fireEvent.click(undo);
+
+    expect(onUndoCommit).toHaveBeenLastCalledWith(committed.id);
+    expect(screen.queryByRole('status')).toBeNull();
   });
 
   it('clears the message after the commit, but not one written meanwhile', () => {

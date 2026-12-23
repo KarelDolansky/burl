@@ -24,7 +24,9 @@ public sealed class ReadOnlyCommandPolicyTests
     [InlineData("submodule status")]
     [InlineData("worktree list --porcelain")]
     [InlineData("config --get diff.algorithm")]
+    [InlineData("config --get --type=path -z commit.template")]
     [InlineData("config --list --show-origin -z")]
+    [InlineData("var GIT_COMMITTER_IDENT")]
     [InlineData("version")]
     [InlineData("diff -- --output=file-named-like-an-option")]
     public void Validate_AllowsReadOnlyCommands(string command) =>
@@ -44,6 +46,8 @@ public sealed class ReadOnlyCommandPolicyTests
     [InlineData("stash pop")]
     [InlineData("submodule update --init")]
     [InlineData("worktree add ../other")]
+    [InlineData("var")]
+    [InlineData("var -l")]
     [InlineData("config user.name x")]
     [InlineData("config --add x.y z")]
     [InlineData("config --unset x.y")]

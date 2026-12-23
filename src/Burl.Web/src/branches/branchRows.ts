@@ -20,6 +20,12 @@ export function shortBranch(fullName: string): string {
   return fullName.startsWith('refs/heads/') ? fullName.slice('refs/heads/'.length) : fullName;
 }
 
+/** The local name for a remote branch: its name without the remote (`origin/feature` → `feature`). */
+export function localNameOf(remoteBranch: string): string {
+  const slash = remoteBranch.indexOf('/');
+  return slash < 0 ? remoteBranch : remoteBranch.slice(slash + 1);
+}
+
 function section<T>(
   id: BranchSectionId,
   label: string,

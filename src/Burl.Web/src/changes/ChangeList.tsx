@@ -1,5 +1,6 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useImperativeHandle, useMemo, useRef, type KeyboardEvent, type Ref } from 'react';
+import { useRemeasure, useRowHeight } from '../ui/rowHeight';
 import { chordOf } from '../keyboard/chords';
 import { useKeymap } from '../keyboard/useCommand';
 import { listMoveTarget } from '../ui/listKeys';
@@ -11,7 +12,6 @@ export interface ChangeListHandle {
   focus: () => void;
 }
 
-const rowHeight = 22;
 const indent = 12;
 const noPaths: ReadonlySet<string> = new Set();
 
@@ -30,7 +30,8 @@ export interface LineCounts {
 
 /**
  * Grouped, virtualised list of changed paths, flat or as a directory tree. Arrow keys, J/K, Page Up/Down, Home and
- * End move the selection through the paths shown. The context menu key, Shift+F10 or a right click asks for the selected
+ * End move the selection through the paths shown. Where several paths can be selected, Shift with a click or one of
+ * these keys selects a range and Ctrl+click adds or removes a path. The context menu key, Shift+F10 or a right click asks for the selected
  * path's context menu. Where the list can change the repository, Space stages or unstages the selected path, Delete
  * asks to discard its changes, and rows and group labels carry buttons for the same.
  */
@@ -39,10 +40,13 @@ export function ChangeList({
   label = 'Changed files',
   rows,
   selectedKey,
+  selectedKeys,
   expanded = noPaths,
   dirtyPaths = noPaths,
   counts,
   onSelect,
+  onExtendSelection,
+  onToggleSelection,
   onOpen,
   onToggleDirectory,
   onContextMenu,
@@ -57,6 +61,8 @@ export function ChangeList({
   label?: string;
   rows: ChangeRow[];
   selectedKey: string | null;
+  /** All selected items where several can be selected; `selectedKey` is the active one of them. */
+  selectedKeys?: ReadonlySet<string>;
   /** Untracked directories whose files are listed. */
   expanded?: ReadonlySet<string>;
   /** Working-tree files with unsaved edits. */
@@ -64,6 +70,10 @@ export function ChangeList({
   /** Added and deleted lines by item key; binary files have no counts. */
   counts?: ReadonlyMap<string, LineCounts>;
   onSelect: (item: ChangeItem) => void;
+  /** Selects the range up to the item (Shift+click, Shift+arrows). */
+  onExtendSelection?: (item: ChangeItem) => void;
+  /** Adds the item to the selection or removes it (Ctrl+click). */
+  onToggleSelection?: (item: ChangeItem) => void;
   /** Opens the item (Enter, double click or `Ctrl+D`). */
   onOpen?: (item: ChangeItem) => void;
   /** Collapses or expands a directory of the tree, by row key. */
@@ -89,20 +99,26 @@ export function ChangeList({
     },
   }));
   const keymap = useKeymap();
+  const rowHeight = useRowHeight();
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroller.current,
     estimateSize: () => rowHeight,
     overscan: 12,
   });
+  useRemeasure(virtualizer, rowHeight);
 
   const pageSize = () => Math.max(1, Math.floor((scroller.current?.clientHeight ?? 0) / rowHeight) - 1);
 
-  const move = (target: ChangeItem | undefined) => {
+  const move = (target: ChangeItem | undefined, extend: boolean) => {
     if (target === undefined) {
       return;
     }
-    onSelect(target);
+    if (extend && onExtendSelection !== undefined) {
+      onExtendSelection(target);
+    } else {
+      onSelect(target);
+    }
     const rowIndex = rows.findIndex((row) => row.kind === 'item' && row.item.key === target.key);
     virtualizer.scrollToIndex(rowIndex, { align: 'auto' });
   };
@@ -155,7 +171,7 @@ export function ChangeList({
     const target = listMoveTarget(event, current, items.length, pageSize());
     if (target !== null) {
       event.preventDefault();
-      move(items[target]);
+      move(items[target], event.shiftKey);
     }
   };
 
@@ -164,6 +180,7 @@ export function ChangeList({
       ref={scroller}
       role="listbox"
       aria-label={label}
+      aria-multiselectable={onExtendSelection === undefined ? undefined : true}
       aria-activedescendant={selectedKey === null ? undefined : `change-${selectedKey}`}
       tabIndex={0}
       className="min-h-0 flex-1 overflow-y-auto bg-panel outline-none focus-visible:outline-2"
@@ -232,7 +249,7 @@ export function ChangeList({
             );
           }
           const { item, name, detail, depth } = row;
-          const selected = item.key === selectedKey;
+          const selected = selectedKeys?.has(item.key) ?? item.key === selectedKey;
           const itemCounts = counts?.get(item.key);
           const action = rowAction?.(item) ?? null;
           return (
@@ -242,7 +259,7 @@ export function ChangeList({
               style={style}
               className={`group absolute top-0 left-0 flex w-full items-center ${
                 selected ? 'bg-select' : 'hover:bg-hover'
-              }`}
+              } ${item.key === selectedKey && (selectedKeys?.size ?? 1) > 1 ? 'shadow-[inset_2px_0_0_var(--accent)]' : ''}`}
             >
               <div
                 id={`change-${item.key}`}
@@ -252,9 +269,21 @@ export function ChangeList({
                 title={item.originalPath === null ? item.path : `${item.originalPath} → ${item.path}`}
                 style={{ paddingLeft: `calc(var(--pad) + ${String(depth * indent)}px)` }}
                 className="flex h-full min-w-0 flex-1 cursor-default items-center gap-2 px-pad"
-                onClick={() => {
+                onMouseDown={(event) => {
+                  if (event.shiftKey) {
+                    // No text selection up to the clicked row.
+                    event.preventDefault();
+                  }
+                }}
+                onClick={(event) => {
                   scroller.current?.focus({ preventScroll: true });
-                  onSelect(item);
+                  if (event.shiftKey && onExtendSelection !== undefined) {
+                    onExtendSelection(item);
+                  } else if ((event.ctrlKey || event.metaKey) && onToggleSelection !== undefined) {
+                    onToggleSelection(item);
+                  } else {
+                    onSelect(item);
+                  }
                 }}
                 onDoubleClick={
                   onOpen === undefined
@@ -269,7 +298,9 @@ export function ChangeList({
                     : (event) => {
                         event.preventDefault();
                         scroller.current?.focus({ preventScroll: true });
-                        onSelect(item);
+                        if (!selected) {
+                          onSelect(item);
+                        }
                         onContextMenu(item, { x: event.clientX, y: event.clientY });
                       }
                 }

@@ -1,5 +1,6 @@
 import type { CompareMode } from './branches';
 import type { LogQuery } from './history';
+import type { WhitespaceMode } from './repositories';
 
 /** TanStack Query keys. Repository data is keyed under `['repo', repoId]` so one invalidation refreshes it all. */
 export const queryKeys = {
@@ -24,6 +25,7 @@ export const queryKeys = {
   summary: (repoId: string) => ['repo', repoId, 'summary'] as const,
   operation: (repoId: string) => ['repo', repoId, 'operation'] as const,
   status: (repoId: string) => ['repo', repoId, 'status'] as const,
+  commitMessage: (repoId: string) => ['repo', repoId, 'commit-message'] as const,
   remotes: (repoId: string) => ['repo', repoId, 'remotes'] as const,
   gitHub: (repoId: string) => ['repo', repoId, 'github'] as const,
   encodings: ['encodings'] as const,
@@ -46,15 +48,15 @@ export const queryKeys = {
     encoding: string | null,
     version: number,
   ) => ['repo', repoId, 'buffer-hunks', from, path, oldPath, whitespace, encoding, version] as const,
-  /** Hunks of a merge pane; `left` and `right` identify the texts compared, `version` the edit of the result. */
+  /** Hunks between a side of a merge and its result; `identity` names the side's text, `version` the edit. */
   mergeHunks: (
     repoId: string,
     path: string,
-    pane: 'disk' | 'mine',
-    left: string,
+    side: string,
+    identity: string,
     whitespace: string,
     version: number,
-  ) => ['repo', repoId, 'merge-hunks', path, pane, left, whitespace, version] as const,
+  ) => ['repo', repoId, 'merge-hunks', path, side, identity, whitespace, version] as const,
   untracked: (repoId: string, dir: string) => ['repo', repoId, 'untracked', dir] as const,
   trackedFiles: (repoId: string) => ['repo', repoId, 'tracked-files'] as const,
   changedFiles: (repoId: string, from: string, to: string, paths: readonly string[]) =>
@@ -67,8 +69,11 @@ export const queryKeys = {
   tracking: (repoId: string, branches: readonly string[]) => ['repo', repoId, 'tracking', branches] as const,
   favourites: (repoId: string) => ['repo', repoId, 'favourites'] as const,
   stashes: (repoId: string) => ['repo', repoId, 'stashes'] as const,
+  lostCommits: (repoId: string) => ['repo', repoId, 'lost-commits'] as const,
   worktrees: (repoId: string) => ['repo', repoId, 'worktrees'] as const,
   submodules: (repoId: string) => ['repo', repoId, 'submodules'] as const,
+  difftool: (whitespace: WhitespaceMode, full: boolean, encoding: string | null) =>
+    ['difftool', whitespace, full, encoding] as const,
   comparison: (repoId: string, a: string, b: string, mode: CompareMode) =>
     ['repo', repoId, 'comparison', a, b, mode] as const,
   tree: (repoId: string, rev: string | null, dir: string) => ['repo', repoId, 'tree', rev, dir] as const,

@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
-import { expect, test } from './burl';
+import { expect, openDiffOptions, test } from './burl';
 
 async function selectChange(page: Page, name: RegExp, index = 0): Promise<void> {
   await page.getByRole('listbox', { name: 'Changed files' }).getByRole('option', { name }).nth(index).click();
@@ -26,11 +26,12 @@ test('the whitespace modes change which hunks git reports', async ({ openBurl, f
   );
   const page = await openBurl([fixtureRepository]);
   await selectChange(page, /helpers\.ts/);
-  const whitespace = page.getByRole('combobox', { name: 'Whitespace' });
+  const whitespace = (await openDiffOptions(page)).getByRole('combobox', { name: 'Whitespace' });
 
   await expect(page.getByText('4 changes')).toBeVisible();
   await whitespace.selectOption({ label: 'Ignore trailing whitespace' });
   await expect(page.getByText('3 changes')).toBeVisible();
+  await expect(page.getByText('Whitespace ignored')).toBeVisible();
   await whitespace.selectOption({ label: 'Ignore all whitespace' });
   await expect(page.getByText('2 changes')).toBeVisible();
   await whitespace.selectOption({ label: 'Ignore whitespace and blank lines' });
@@ -49,7 +50,9 @@ test('the highlight modes mark words, characters, whole lines or nothing', async
   const page = await openBurl([fixtureRepository]);
   await selectChange(page, /README\.md/);
   const newSide = page.getByTestId('diff-new');
-  const highlight = page.getByRole('combobox', { name: 'Intra-line highlighting' });
+  const highlight = (await openDiffOptions(page)).getByRole('combobox', {
+    name: 'Intra-line highlighting',
+  });
   const parts = newSide.locator('.burl-inline-modified');
   const lines = newSide.locator('.burl-line-modified');
 
@@ -72,9 +75,9 @@ test('word wrap breaks a long line into several view lines', async ({ openBurl, 
   const viewLines = page.getByTestId('diff-new').locator('.view-line');
   await expect(viewLines).toHaveCount(3);
 
-  const wrap = page.getByRole('button', { name: 'Wrap' });
-  await wrap.click();
-  await expect(wrap).toHaveAttribute('aria-pressed', 'true');
+  const option = (await openDiffOptions(page)).getByRole('checkbox', { name: 'Wrap long lines' });
+  await option.click();
+  await expect(option).toBeChecked();
   await expect.poll(() => viewLines.count()).toBeGreaterThan(5);
 });
 
@@ -91,9 +94,9 @@ test('syntax highlighting colours tokens only when it is on', async ({ openBurl,
       );
 
   await expect.poll(tokenClasses).toBeGreaterThan(1);
-  const syntax = page.getByRole('button', { name: 'Syntax' });
-  await syntax.click();
-  await expect(syntax).toHaveAttribute('aria-pressed', 'false');
+  const option = (await openDiffOptions(page)).getByRole('checkbox', { name: 'Syntax highlighting' });
+  await option.click();
+  await expect(option).not.toBeChecked();
   await expect.poll(tokenClasses).toBe(1);
 });
 
@@ -110,7 +113,7 @@ test('synchronised scrolling moves the other side only when it is on', async ({
   await selectChange(page, /lines\.txt/, 1);
   const oldSide = page.getByTestId('diff-old');
   const newSide = page.getByTestId('diff-new');
-  await page.getByRole('button', { name: 'Collapse unchanged' }).click();
+  await (await openDiffOptions(page)).getByRole('checkbox', { name: 'Collapse unchanged lines' }).click();
   await expect(oldSide.getByText('line 2', { exact: true })).toBeVisible();
   await expect(newSide.getByText('line 2', { exact: true })).toBeVisible();
 
@@ -121,9 +124,9 @@ test('synchronised scrolling moves the other side only when it is on', async ({
   await expect.poll(() => top(newSide)).toBeGreaterThan(200);
   await expect.poll(() => top(oldSide)).toBeGreaterThan(200);
 
-  const sync = page.getByRole('button', { name: 'Sync scroll' });
+  const sync = (await openDiffOptions(page)).getByRole('checkbox', { name: 'Scroll both sides together' });
   await sync.click();
-  await expect(sync).toHaveAttribute('aria-pressed', 'false');
+  await expect(sync).not.toBeChecked();
   const oldTop = await top(oldSide);
   await newSide.locator('.view-lines').click();
   await page.keyboard.press('Control+Home');
@@ -140,10 +143,15 @@ test('the context lines setting changes how much stays around a change', async (
   const newSide = page.getByTestId('diff-new');
   await expect(newSide.getByText('⋯ 8 unchanged lines')).toBeVisible();
 
-  await page.getByRole('combobox', { name: 'Context lines' }).selectOption({ label: '2 context lines' });
+  const options = await openDiffOptions(page);
+  await options.getByRole('combobox', { name: 'Context lines' }).selectOption({ label: '2 context lines' });
   await expect(newSide.getByText('⋯ 10 unchanged lines')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Collapse unchanged' }).click();
+  await options.getByRole('checkbox', { name: 'Collapse unchanged lines' }).click();
   await expect(newSide.getByText(/unchanged lines/)).toHaveCount(0);
-  await expect(page.getByRole('combobox', { name: 'Context lines' })).toHaveCount(0);
+  await expect(options.getByRole('combobox', { name: 'Context lines' })).toHaveCount(0);
+
+  await page.keyboard.press('Escape');
+  await expect(options).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Diff options' })).toBeFocused();
 });

@@ -3,21 +3,31 @@ import { WriteTrustDialog } from '../changes/WriteTrustDialog';
 import { useWorkingTreeGuard } from '../edit/useWorkingTreeGuard';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { BranchNameDialog } from './BranchNameDialog';
+import { ResetDialog } from './ResetDialog';
+import { TagDialog } from './TagDialog';
 import { useBranchWrites } from './useBranchWrites';
 
 type BranchDialog =
   | { kind: 'create'; startPoint: string; from: string; name: string }
   | { kind: 'rename'; branch: string }
-  | { kind: 'delete'; branch: string };
+  | { kind: 'delete'; branch: string }
+  | { kind: 'reset'; branch: string | null; head: string; target: string; label: string }
+  | { kind: 'create-tag'; commit: string; from: string }
+  | { kind: 'delete-tag'; tag: string };
 
 /**
  * Branch actions with their dialogs, for any view: create (with "switch to it"), switch, check out a commit without a
- * branch, rename and delete (asking again for an unmerged branch). Changing the working tree first saves or drops
+ * branch, rename, reset, tag and delete (asking again for an unmerged branch or pushed commits). Changing the working tree first saves or drops
  * unsaved edits; a refusal for trust asks to trust the repository. Render `dialogs` in the view; `onDone` gets the
- * focus back after a dialog closes.
+ * focus back after a dialog closes. A place shown beside a view has its own `name`, so each shows its own failures.
  */
-export function useBranchActions(repoId: string, hasWorkingTree: boolean, onDone: () => void) {
-  const writes = useBranchWrites(repoId);
+export function useBranchActions(
+  repoId: string,
+  hasWorkingTree: boolean,
+  onDone: () => void,
+  name = 'branches',
+) {
+  const writes = useBranchWrites(repoId, name);
   const [dialog, setDialog] = useState<BranchDialog | null>(null);
   const workingTree = useWorkingTreeGuard(repoId, onDone);
   const changeWorkingTree = workingTree.guard;
@@ -84,6 +94,79 @@ export function useBranchActions(repoId: string, hasWorkingTree: boolean, onDone
           </p>
         </ConfirmDialog>
       )}
+      {dialog?.kind === 'reset' && (
+        <ResetDialog
+          branch={dialog.branch}
+          label={dialog.label}
+          onCancel={dialogClosed}
+          onConfirm={(mode) => {
+            const { head, target, label } = dialog;
+            dialogClosed();
+            const reset = () => {
+              writes.reset({ head, target, mode }, false);
+            };
+            if (mode === 'Drop') {
+              changeWorkingTree(`Reset to ${label}`, reset);
+            } else {
+              reset();
+            }
+          }}
+        />
+      )}
+      {dialog?.kind === 'create-tag' && (
+        <TagDialog
+          detail={`On ${dialog.from}`}
+          onCancel={dialogClosed}
+          onSubmit={(tag, message) => {
+            const { commit } = dialog;
+            dialogClosed();
+            writes.createTag(tag, commit, message);
+          }}
+        />
+      )}
+      {dialog?.kind === 'delete-tag' && (
+        <ConfirmDialog
+          title={`Delete the tag ${dialog.tag}?`}
+          confirmLabel="Delete"
+          destructive
+          onCancel={dialogClosed}
+          onConfirm={() => {
+            const { tag } = dialog;
+            dialogClosed();
+            writes.deleteTag(tag);
+          }}
+        >
+          <p className="text-muted">
+            The tag is deleted here; when it was pushed, it stays on the remote. Its commit stays where
+            branches or other tags reach it.
+          </p>
+        </ConfirmDialog>
+      )}
+      {writes.publishedReset !== null && (
+        <ConfirmDialog
+          title="Take pushed commits off the branch?"
+          confirmLabel="Reset anyway"
+          destructive
+          onCancel={() => {
+            writes.dismissPublishedReset();
+            onDone();
+          }}
+          onConfirm={() => {
+            if (writes.publishedReset !== null) {
+              writes.reset(writes.publishedReset, true);
+            }
+            onDone();
+          }}
+        >
+          <p>
+            Commits that would leave the branch are already on{' '}
+            <span className="font-mono">{writes.publishedReset.remoteBranch}</span>, so others may have them.
+          </p>
+          <p className="text-muted">
+            The two branches diverge once you commit again, and only a forced push removes the commits there.
+          </p>
+        </ConfirmDialog>
+      )}
       {writes.unmerged !== null && (
         <ConfirmDialog
           title={`${writes.unmerged.branch} is not merged`}
@@ -138,11 +221,28 @@ export function useBranchActions(repoId: string, hasWorkingTree: boolean, onDone
         writes.switchTo(branch);
       });
     },
+    /** Creates the local branch `name` tracking a remote branch (a full ref name) and switches to it. */
+    checkOutRemote: (remoteBranch: string, name: string) => {
+      changeWorkingTree(`Switch to ${name}`, () => {
+        writes.create(name, remoteBranch, true);
+      });
+    },
     /** Checks out a commit without a branch; `label` names it (a tag or a short id). */
     detach: (commit: string, label: string) => {
       changeWorkingTree(`Check out ${label}`, () => {
         writes.detach(commit);
       });
+    },
+    /** Asks how to move the current branch (null: a detached HEAD) from `head` to `target`, described as `label`. */
+    reset: (branch: string | null, head: string, target: string, label: string) => {
+      setDialog({ kind: 'reset', branch, head, target, label });
+    },
+    /** Asks for the name of a tag for `commit`, described as `from`. */
+    createTag: (commit: string, from: string) => {
+      setDialog({ kind: 'create-tag', commit, from });
+    },
+    deleteTag: (tag: string) => {
+      setDialog({ kind: 'delete-tag', tag });
     },
     rename: (branch: string) => {
       setDialog({ kind: 'rename', branch });

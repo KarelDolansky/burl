@@ -2,6 +2,60 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [1.9.0] - 2026-12-23
+
+### Features
+
+- **changes:** Resolve conflicts in a three-way merge view
+- **history:** Squash, drop, reorder and rename the last commits
+
+## [1.8.0] - 2026-12-23
+
+### Features
+
+- Clone and create repositories from the start page
+- **cli:** Add burl difftool as the tool of git difftool
+- **branches:** Recover lost commits from the reflog
+
+## [1.7.0] - 2026-12-23
+
+### Features
+
+- **settings:** Add high contrast, accent colours, density and the UI font size
+- **web:** Show an overview of the repository until something is selected
+- **history:** Mark commits with the coloured initials of their author
+
+### Bug fixes
+
+- **web:** Run a change made during another one instead of losing it
+
+### Documentation
+
+- Refresh the screenshots
+
+## [1.6.0] - 2026-12-23
+
+### Features
+
+- Cherry-pick, revert, reset and tag from the history
+- Select several files to stage, discard or stash
+- Start commit messages from the template or a recent message
+
+### Bug fixes
+
+- **git:** Show what is staged now on the index side of a diff
+- **web:** Keep F7 on the changes when the cursor is on a repeated word
+
+## [1.5.0] - 2026-12-23
+
+### Features
+
+- **web:** Move the less used diff options into one menu
+- **web:** Mark changed lines with a solid bar and stronger dark colours
+- Undo the last commit and keep its changes staged
+- **web:** Switch branches from the status strip and open the settings from the title bar
+- Fetch the open repositories in the background when it is turned on
+
 ## [1.4.2] - 2026-12-23
 
 ### Bug fixes

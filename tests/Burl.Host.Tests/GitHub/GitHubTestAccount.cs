@@ -1,3 +1,4 @@
+using Burl.Host.Cli;
 using Burl.Host.Features.Settings;
 using Burl.Host.GitHub;
 using Burl.Host.Hosting;
@@ -24,7 +25,7 @@ internal sealed class GitHubTestAccount : IDisposable
                 [AppPaths.ConfigDirectoryKey] = _directory,
             })
             .Build();
-        _settings = new SettingsStore(AppPaths.FromConfiguration(configuration), new RecordedDamagedFiles());
+        _settings = new SettingsStore(AppPaths.FromConfiguration(configuration), new RecordedDamagedFiles(), new LaunchOptions(Browser: true, Port: null, SmokeTest: false));
         Account = new GitHubAccount(
             new GitHubAuthClient(new FakeHttpClientFactory(gitHub), time),
             store,

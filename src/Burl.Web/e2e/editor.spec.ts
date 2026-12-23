@@ -15,7 +15,13 @@ function configureRecordingEditor(workDirectory: string): () => string[] | null 
   const script = join(workDirectory, 'recording-editor.cjs');
   writeFileSync(
     script,
-    "require('node:fs').writeFileSync(process.argv[2], JSON.stringify(process.argv.slice(3)));\n",
+    [
+      "const { renameSync, writeFileSync } = require('node:fs');",
+      'const record = process.argv[2];',
+      'writeFileSync(`${record}.new`, JSON.stringify(process.argv.slice(3)));',
+      'renameSync(`${record}.new`, record);',
+      '',
+    ].join('\n'),
   );
   mkdirSync(join(workDirectory, 'config'), { recursive: true });
   writeFileSync(

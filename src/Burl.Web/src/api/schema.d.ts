@@ -983,6 +983,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/{repoId}/commit-message': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description The commit template without comment lines, and the messages of the last commits. A template set by the repository's own config is read only from the working tree. */
+    get: operations['GetCommitMessageHelp'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/commit/undo': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Takes the last commit off the current branch (git reset --soft to its parent); its changes stay staged, and its message is returned. The commit is the one the user saw: 409 head-moved when HEAD is another one, 409 commit-published when a remote branch contains it unless evenIfPublished is set, 409 operation-in-progress, 422 commit-not-undoable for the first commit or a merge. */
+    post: operations['UndoCommit'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos/{repoId}/branches/switch': {
     parameters: {
       query?: never;
@@ -1062,6 +1096,57 @@ export interface paths {
     put?: never;
     /** @description Renames a local branch with its upstream and reflog. 422 git-refused when the new name exists. */
     post: operations['RenameBranch'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/reset': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Moves the current branch to a commit. The changes of the commits that leave it stay staged, stay unstaged, or go away (git reset --soft, --mixed or --keep, never --hard). 409 head-moved when HEAD is not the given commit, 409 commit-published when a remote branch contains a commit that leaves unless evenIfPublished is set, 409 operation-in-progress, 422 git-refused when local changes would be lost. */
+    post: operations['ResetBranch'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/tags': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Tags a commit; with a message as an annotated tag. 422 git-refused when the tag exists, 409 identity-missing. */
+    post: operations['CreateTag'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/tags/delete': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Deletes a tag of this repository; a pushed one stays on the remote. */
+    post: operations['DeleteTag'];
     delete?: never;
     options?: never;
     head?: never;
@@ -1153,6 +1238,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/clone': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Clones a repository into a new or empty folder; submodules are not cloned. Aborting the request cancels the clone and removes what it wrote. 409 directory-not-usable when the folder is not empty, 422 with git's output when git fails. */
+    post: operations['CloneRepository'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/clone/{operationId}/progress': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Server-sent events: ready, then progress (git's latest progress line and percentage) until the clone with this id ends. */
+    get: operations['GetCloneProgress'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/init': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Creates an empty repository in a folder (git init); files in it stay. 409 directory-not-usable when it already is a repository. */
+    post: operations['InitializeRepository'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos/{repoId}/stashes': {
     parameters: {
       query?: never;
@@ -1163,7 +1299,7 @@ export interface paths {
     /** @description Stashes, newest first, with the commit of each and of its untracked part; their changes come from `/commit/{revision}`. */
     get: operations['GetStashes'];
     put?: never;
-    /** @description Saves the local changes as a stash and cleans the working tree. created is false when there was nothing to stash. */
+    /** @description Saves the local changes, or those of the given paths, as a stash and cleans the working tree. created is false when there was nothing to stash; 409 path-not-stashable when a path has a staged deletion or no longer exists. */
     post: operations['PushStash'];
     delete?: never;
     options?: never;
@@ -1212,7 +1348,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description The merge or rebase in progress: the merged commit and prepared message, or the rebased branch, its target and the step. */
+    /** @description The operation in progress: the merged, cherry-picked or reverted commit and the prepared message, or the rebased branch, its target and the step. */
     get: operations['GetOperation'];
     put?: never;
     post?: never;
@@ -1250,6 +1386,58 @@ export interface paths {
     put?: never;
     /** @description Rebases the current branch onto a commit. stoppedIn is Rebase when it stopped at a conflict. */
     post: operations['Rebase'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/history-edit': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description The commits from HEAD back to a commit, newest first with their messages, to edit. 422 history-not-editable when a merge is among them or the commit is not among the last commits of the current branch. */
+    get: operations['GetEditableHistory'];
+    put?: never;
+    /** @description Rewords, squashes, reorders and drops the last commits of the current branch (git rebase --interactive with Burl's steps). stoppedIn is Rebase when a step conflicts. 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch has commits that change unless evenIfPublished is set. */
+    post: operations['EditHistory'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/cherry-pick': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Applies one commit on top of the current branch. stoppedIn is CherryPick when conflicts are left to resolve and commit; 409 nothing-to-apply when the branch has the changes already, 422 git-refused for a merge commit. */
+    post: operations['CherryPick'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/revert': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Adds a commit that takes the changes of an earlier one back. Same answers as cherry-pick, with stoppedIn Revert. */
+    post: operations['Revert'];
     delete?: never;
     options?: never;
     head?: never;
@@ -1299,7 +1487,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Aborts the merge or rebase in progress. 409 no-operation when there is none. */
+    /** @description Aborts the merge, rebase, cherry-pick or revert in progress. 409 no-operation when there is none. */
     post: operations['AbortOperation'];
     delete?: never;
     options?: never;
@@ -1376,6 +1564,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/{repoId}/lost-commits': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Commits that only the reflogs still name, last lost first: the newest commit of each line, how many a branch at it brings back and what HEAD did when it left it. */
+    get: operations['GetLostCommits'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos/{repoId}/submodules': {
     parameters: {
       query?: never;
@@ -1404,6 +1609,40 @@ export interface paths {
     get: operations['Compare'];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/difftool': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Reads and compares the two files of burl difftool. 404 when Burl was not started by burl difftool. */
+    get: operations['GetDifftoolFiles'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/difftool/close': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Ends burl difftool, so git goes on with the next file. */
+    post: operations['CloseDifftool'];
     delete?: never;
     options?: never;
     head?: never;
@@ -1570,6 +1809,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /**
+     * @description The colour of focus, selection and primary buttons in the standard-contrast themes.
+     * @enum {unknown}
+     */
+    AccentColor: 'Blue' | 'Teal' | 'Green' | 'Violet' | 'Orange' | 'Pink';
     /** @description Basic information about the running application. */
     AppInfoResponse: {
       /** @description Semantic version of the build. */
@@ -1734,6 +1978,16 @@ export interface components {
     };
     /** @enum {unknown} */
     CheckState: 'Success' | 'Failure' | 'Pending';
+    CloneRequest: {
+      /** @description URL (`https://`, `ssh://`, `host:path`) or absolute path of the repository to clone. */
+      source: string;
+      /** @description Absolute path of the folder the clone is created in. */
+      parentDirectory: string;
+      /** @description Name of the clone's own folder. */
+      name: string;
+      /** @description Id the client subscribed to for progress (letters, digits and '-', at most 64). */
+      operationId: null | string;
+    };
     /** @description A repository-local config variable that makes git run a program. */
     CommandSetting: {
       /** @description Canonical config key. */
@@ -1819,6 +2073,13 @@ export interface components {
        * @description Deleted lines; `null` for a binary file.
        */
       deletions: null | number;
+    };
+    /** @description What helps to write a commit message. */
+    CommitMessageHelp: {
+      /** @description The text of `commit.template` without comment lines; null when there is none. */
+      template: null | string;
+      /** @description Messages of the last commits on the current branch without merges, newest first, each once. */
+      recent: string[];
     };
     CommitRequest: {
       /** @description The commit message as written; surrounding whitespace is removed. */
@@ -1912,6 +2173,11 @@ export interface components {
     ConflictSide: 'Head' | 'Incoming';
     /** @enum {unknown} */
     ContentKind: 'Text' | 'Binary' | 'Image' | 'TooLarge' | 'LfsObjectMissing' | 'Missing' | 'NotDownloaded';
+    /**
+     * @description Whether the UI uses the high-contrast colours.
+     * @enum {unknown}
+     */
+    ContrastPreference: 'System' | 'Standard' | 'High';
     CreateBranchRequest: {
       /** @description The new branch's name. */
       name: string;
@@ -1919,6 +2185,18 @@ export interface components {
       startPoint: string;
       /** @description Switch to the new branch. */
       switchTo: null | boolean;
+    };
+    CreateTagRequest: {
+      /** @description Name of the new tag. */
+      name: string;
+      /** @description Id of the commit to tag. */
+      commit: string;
+      /** @description Message of an annotated tag; omit for a plain one. */
+      message: null | string;
+    };
+    CreatedRepository: {
+      /** @description Full path of the new repository, to open it. */
+      path: string;
     };
     /** @description A document of the user's configuration that could not be read. */
     DamagedFile: {
@@ -1940,6 +2218,15 @@ export interface components {
       /** @description Delete it even when its commits are not merged. */
       force: null | boolean;
     };
+    DeleteTagRequest: {
+      /** @description Name of the tag. */
+      name: string;
+    };
+    /**
+     * @description Height and padding of rows and pane headers.
+     * @enum {unknown}
+     */
+    Density: 'Compact' | 'Comfortable';
     DetachRequest: {
       /** @description Full or abbreviated commit id. */
       commit: string;
@@ -1949,6 +2236,20 @@ export interface components {
      * @enum {unknown}
      */
     DiffLayout: 'SideBySide' | 'Unified';
+    DifftoolResponse: {
+      /** @description The name of the compared file. */
+      title: string;
+      /** @description Name of the old side. */
+      oldLabel: string;
+      /** @description Name of the new side. */
+      newLabel: string;
+      /** @description Old side; missing for an added file. */
+      old: components['schemas']['FileContent'];
+      /** @description New side; missing for a deleted file. */
+      current: components['schemas']['FileContent'];
+      /** @description The changes; empty unless both sides are text or missing. */
+      hunks: components['schemas']['Hunk'][];
+    };
     DiscardRequest: {
       /** @description Repository-relative files or directories; a directory may end with `/`. */
       paths: string[];
@@ -1961,6 +2262,35 @@ export interface components {
       backupId: null | string;
       /** @description The files that were set back or deleted. */
       paths: string[];
+    };
+    EditHistoryRequest: {
+      /** @description Full id of the commit shown as HEAD. */
+      head: string;
+      /** @description Every commit from the oldest one to edit to HEAD, each once, in the new order, oldest first. */
+      steps: components['schemas']['HistoryEditStep'][];
+      /** @description Edit commits although a remote branch contains them. */
+      evenIfPublished: null | boolean;
+    };
+    /** @description A commit of the current branch that can be edited. */
+    EditableCommit: {
+      /** @description Full object id. */
+      id: string;
+      /** @description Its whole message. */
+      message: string;
+      /** @description Its author. */
+      authorName: string;
+      /**
+       * Format: date-time
+       * @description When it was written.
+       */
+      authorDate: string;
+    };
+    /** @description The end of the current branch, from HEAD back to the commit asked for. */
+    EditableHistory: {
+      /** @description Full id of HEAD, to send back with the edit. */
+      head: string;
+      /** @description The commits, newest first. */
+      commits: components['schemas']['EditableCommit'][];
     };
     /** @description The editor files open in. */
     EditorInfo: {
@@ -2256,6 +2586,19 @@ export interface components {
       /** @description Line segments: those from the row above in lane order, then those to the parents. */
       lines: components['schemas']['GraphLine'][];
     };
+    /**
+     * @description What happens to a commit when the history is edited.
+     * @enum {unknown}
+     */
+    HistoryEditAction: 'Keep' | 'Squash' | 'Drop';
+    HistoryEditStep: {
+      /** @description Full id of the commit. */
+      commit: string;
+      /** @description What happens to it. */
+      action: components['schemas']['HistoryEditAction'];
+      /** @description A new message for a kept commit; null to keep its own. */
+      message: null | string;
+    };
     /** @description Where `burl log` or `burl show` points the History view; validated by git in the launching process. */
     HistoryTarget: {
       /** @description Where the history starts, as typed: revisions, `^rev` exclusions and ranges. */
@@ -2290,6 +2633,10 @@ export interface components {
        * @description Date with the person's offset.
        */
       date: string;
+    };
+    InitializeRequest: {
+      /** @description Absolute path of the folder to make a repository; it is created when it does not exist. */
+      directory: string;
     };
     /**
      * @description Which parts of a changed line pair the diff viewer highlights.
@@ -2396,6 +2743,26 @@ export interface components {
        */
       graph?: null | components['schemas']['GraphRow'][];
     };
+    /** @description The newest commit of a line of commits that only the reflogs still name. */
+    LostCommit: {
+      /** @description The commit; a branch at it brings the whole line back. */
+      commit: components['schemas']['CommitSummary'];
+      /**
+       * Format: int32
+       * @description How many lost commits such a branch brings back, this one included.
+       */
+      commits: number;
+      /**
+       * @description What HEAD did when it left the commit, as git recorded it (`reset: moving to HEAD~1`); `null`
+       *     when the commit was not left by HEAD.
+       */
+      lostBy: null | string;
+      /**
+       * Format: date-time
+       * @description When HEAD left the commit.
+       */
+      lostAt: null | string;
+    };
     OpenFolderRequest: {
       /** @description Repository-relative path of a working-tree file or directory; the folder that contains it opens. */
       path: string;
@@ -2417,12 +2784,12 @@ export interface components {
       /** @description An https page on github.com. */
       url: string;
     };
-    /** @description What the merge or rebase in progress is doing, from the state files git keeps in the git directory. */
+    /** @description What the merge, rebase, cherry-pick or revert in progress is doing, from the state files git keeps in the git directory. */
     OperationDetails: {
       operation: null | components['schemas']['OperationInProgress'];
-      /** @description Merge: the commit being merged. */
-      mergeHead: null | string;
-      /** @description Merge: the message git prepared for the merge commit, without comment lines. */
+      /** @description The commit being merged, cherry-picked or reverted; null for a rebase. */
+      incoming: null | string;
+      /** @description The message git prepared for the commit that concludes it, without comment lines; null for a rebase. */
       message: null | string;
       /** @description Rebase: the branch being rebased (without `refs/heads/`), null for a detached HEAD. */
       branch: null | string;
@@ -2443,7 +2810,7 @@ export interface components {
     };
     /** @enum {unknown} */
     OperationInProgress: 'Merge' | 'Rebase' | 'ApplyMailbox' | 'CherryPick' | 'Revert' | 'Bisect' | null;
-    /** @description A merge, rebase, continue or skip that finished or stopped. */
+    /** @description A merge, rebase, cherry-pick, revert, continue or skip that finished or stopped. */
     OperationOutcome: {
       stoppedIn: null | components['schemas']['OperationInProgress'];
     };
@@ -2495,6 +2862,17 @@ export interface components {
       theme?: components['schemas']['ThemePreference'];
       /** @description Colours used whenever the scheme is dark. */
       darkTheme?: components['schemas']['DarkTheme'];
+      /** @description High-contrast colours, which replace those of the scheme, the dark theme and the accent. */
+      contrast?: components['schemas']['ContrastPreference'];
+      /** @description Accent of the standard-contrast themes. */
+      accentColor?: components['schemas']['AccentColor'];
+      /** @description Compact or comfortable rows. */
+      density?: components['schemas']['Density'];
+      /**
+       * Format: double
+       * @description Font size of the UI in CSS pixels; rows grow with it.
+       */
+      uiFontSize?: number;
       /** @description CSS font family of code (diffs, previews, annotate); empty for the built-in monospace fonts. */
       codeFont?: string;
       /**
@@ -2527,6 +2905,8 @@ export interface components {
       annotateDate?: boolean;
       /** @description Annotate gutter: the short commit id of each group of lines. */
       annotateCommit?: boolean;
+      /** @description Fetch the open repositories every few minutes; off unless the user turns it on, because it contacts their remotes. */
+      fetchInBackground?: boolean;
       /** @description Look for a newer release at startup and every few hours (installed builds only). */
       checkForUpdates?: boolean;
     };
@@ -2704,6 +3084,21 @@ export interface components {
       operation: null | components['schemas']['OperationInProgress'];
       changes: components['schemas']['ChangeCounts'];
     };
+    /**
+     * @description What happens to the changes of the commits a reset takes off the branch.
+     * @enum {unknown}
+     */
+    ResetMode: 'KeepStaged' | 'KeepUnstaged' | 'Drop';
+    ResetRequest: {
+      /** @description Full id of the commit HEAD pointed to when the user asked. */
+      head: string;
+      /** @description Id of the commit to move the branch to. */
+      target: string;
+      /** @description What happens to the changes of the commits that leave the branch. */
+      mode: components['schemas']['ResetMode'];
+      /** @description Move it although a remote branch contains commits that leave it. */
+      evenIfPublished: null | boolean;
+    };
     /** @description A tab opened again from the last session. */
     RestoredTab: {
       /** @description Id of the opened repository. */
@@ -2840,8 +3235,10 @@ export interface components {
     StashPushRequest: {
       /** @description The stash message; omit or leave blank for git's own. */
       message: null | string;
-      /** @description Also stash untracked files. */
+      /** @description Also stash untracked files. Ignored with Paths, whose untracked files are always stashed. */
       includeUntracked: null | boolean;
+      /** @description Stash only the changes of these files or directories; omit for all changes. */
+      paths?: null | string[];
     };
     StashPushResponse: {
       /** @description False when there was nothing to stash. */
@@ -3014,6 +3411,19 @@ export interface components {
       allowsWrites: boolean;
       /** @description Programs only write operations run: hooks and merge drivers. */
       writeCommandSettings: components['schemas']['CommandSetting'][];
+    };
+    UndoCommitRequest: {
+      /** @description Full id of the commit to undo: the one HEAD pointed to when the user asked. */
+      commit: string;
+      /** @description Undo it although a remote branch contains it. */
+      evenIfPublished: null | boolean;
+    };
+    /** @description The commit that was undone. */
+    UndoneCommit: {
+      /** @description Its full object id; the reflog keeps it for a while. */
+      id: string;
+      /** @description Its whole message, to commit the changes again. */
+      message: string;
     };
     UnsavedChangesReport: {
       /** @description Some edit in the UI is not saved. */
@@ -4567,6 +4977,54 @@ export interface operations {
       };
     };
   };
+  GetCommitMessageHelp: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CommitMessageHelp'];
+        };
+      };
+    };
+  };
+  UndoCommit: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['UndoCommitRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['UndoneCommit'];
+        };
+      };
+    };
+  };
   SwitchBranch: {
     parameters: {
       query?: never;
@@ -4675,6 +5133,78 @@ export interface operations {
     requestBody: {
       content: {
         'application/json': components['schemas']['RenameBranchRequest'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  ResetBranch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ResetRequest'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  CreateTag: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CreateTagRequest'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  DeleteTag: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DeleteTagRequest'];
       };
     };
     responses: {
@@ -4804,6 +5334,76 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['PushResult'];
+        };
+      };
+    };
+  };
+  CloneRepository: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CloneRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CreatedRepository'];
+        };
+      };
+    };
+  };
+  GetCloneProgress: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        operationId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/event-stream': components['schemas']['SseItemOfRemoteProgress'];
+        };
+      };
+    };
+  };
+  InitializeRepository: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['InitializeRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CreatedRepository'];
         };
       };
     };
@@ -4955,6 +5555,108 @@ export interface operations {
     };
   };
   Rebase: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['StartOperationRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OperationOutcome'];
+        };
+      };
+    };
+  };
+  GetEditableHistory: {
+    parameters: {
+      query: {
+        from: string;
+      };
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EditableHistory'];
+        };
+      };
+    };
+  };
+  EditHistory: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['EditHistoryRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OperationOutcome'];
+        };
+      };
+    };
+  };
+  CherryPick: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['StartOperationRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OperationOutcome'];
+        };
+      };
+    };
+  };
+  Revert: {
     parameters: {
       query?: never;
       header?: never;
@@ -5164,6 +5866,28 @@ export interface operations {
       };
     };
   };
+  GetLostCommits: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['LostCommit'][];
+        };
+      };
+    };
+  };
   GetSubmodules: {
     parameters: {
       query?: never;
@@ -5209,6 +5933,62 @@ export interface operations {
         content: {
           'application/json': components['schemas']['Comparison'];
         };
+      };
+    };
+  };
+  GetDifftoolFiles: {
+    parameters: {
+      query?: {
+        whitespace?: components['schemas']['WhitespaceMode'];
+        full?: boolean;
+        encoding?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['DifftoolResponse'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  CloseDifftool: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };

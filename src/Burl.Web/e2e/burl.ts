@@ -1,9 +1,10 @@
-import { test as base, type Page } from '@playwright/test';
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { test as base, type Locator, type Page } from '@playwright/test';
+import { execFileSync, spawn, type ChildProcess, type ChildProcessByStdio } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
+import type { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -48,14 +49,7 @@ async function startBurl(
     env: burlEnvironment(directory),
     stdio: ['ignore', 'pipe', 'inherit'],
   });
-  const startUrl = await new Promise<string>((resolveUrl, reject) => {
-    child.once('error', reject);
-    child.once('exit', (code) => {
-      reject(new Error(`burl exited with code ${String(code)} before printing the start URL`));
-    });
-    createInterface({ input: child.stdout }).once('line', resolveUrl);
-  });
-  return { process: child, startUrl };
+  return { process: child, startUrl: await printedStartUrl(child) };
 }
 
 /** Runs a later launch of Burl, which hands its arguments to the running instance; resolves with how it ended. */
@@ -101,18 +95,26 @@ async function closeRepositories(page: Page): Promise<void> {
 }
 
 /**
- * Resolves with the next successful save of the preferences. A preference change shows at once and is saved in
- * the background, so a test that reloads the page must wait for the save first.
+ * Resolves with the next successful save of the preferences that has `value` for `name`. A preference change shows at
+ * once and is saved in the background after the changes before it, so a test that reloads the page must wait for its
+ * own save first.
  */
-export async function preferencesSaved(page: Page): Promise<void> {
+export async function preferencesSaved(page: Page, name: string, value: string): Promise<void> {
   const response = await page.waitForResponse(
     (candidate) =>
       candidate.request().method() === 'PUT' &&
-      new URL(candidate.url()).pathname === '/api/settings/preferences',
+      new URL(candidate.url()).pathname === '/api/settings/preferences' &&
+      (candidate.request().postDataJSON() as Record<string, unknown>)[name] === value,
   );
   if (!response.ok()) {
     throw new Error(`Saving the preferences failed with ${String(response.status())}.`);
   }
+}
+
+/** Opens the options menu of the diff viewer; a click outside or Escape closes it. */
+export async function openDiffOptions(page: Page): Promise<Locator> {
+  await page.getByRole('button', { name: 'Diff options' }).click();
+  return page.getByRole('dialog', { name: 'Diff options' });
 }
 
 /** Terminates Burl and waits until it has exited, so its log file is closed. */
@@ -129,6 +131,17 @@ async function stop(child: ChildProcess): Promise<void> {
   await exited;
 }
 
+/** Resolves with the first line `child` prints, the start URL. */
+async function printedStartUrl(child: ChildProcessByStdio<null, Readable, null>): Promise<string> {
+  return await new Promise<string>((resolveUrl, reject) => {
+    child.once('error', reject);
+    child.once('exit', (code) => {
+      reject(new Error(`burl exited with code ${String(code)} before printing the start URL`));
+    });
+    createInterface({ input: child.stdout }).once('line', resolveUrl);
+  });
+}
+
 interface BurlFixtures {
   /** A fresh copy of the fixture repository. */
   fixtureRepository: string;
@@ -141,6 +154,8 @@ interface BurlFixtures {
   restartBurl: (args: string[], cwd?: string) => Promise<Page>;
   /** Launches Burl again while it runs, as a second `burl …` in `cwd` on the command line does. */
   launchBurlAgain: (args: string[], cwd?: string) => Promise<{ exitCode: number | null; stderr: string }>;
+  /** Runs `git difftool` for a file with Burl as its tool and opens the tool's UI in a new page; `exited` resolves with git's exit code. */
+  gitDifftool: (repository: string, path: string) => Promise<{ page: Page; exited: Promise<number | null> }>;
 }
 
 export const test = base.extend<BurlFixtures & { workDirectory: string; burlProcesses: ChildProcess[] }>({
@@ -174,6 +189,25 @@ export const test = base.extend<BurlFixtures & { workDirectory: string; burlProc
       await page.goto(burl.startUrl);
       return page;
     });
+  },
+  gitDifftool: async ({ context, workDirectory }, use) => {
+    const started: ChildProcess[] = [];
+    await use(async (repository, path) => {
+      const command = `'${executable.replaceAll('\\', '/')}' difftool "$LOCAL" "$REMOTE" "$MERGED" --print-start-url`;
+      const git = spawn(
+        'git',
+        ['-c', `difftool.burl.cmd=${command}`, 'difftool', '--no-prompt', '--tool=burl', '--', path],
+        { cwd: repository, env: burlEnvironment(workDirectory), stdio: ['ignore', 'pipe', 'inherit'] },
+      );
+      started.push(git);
+      const exited = new Promise<number | null>((resolveExit) => {
+        git.once('exit', resolveExit);
+      });
+      const page = await context.newPage();
+      await page.goto(await printedStartUrl(git));
+      return { page, exited };
+    });
+    await Promise.all(started.map(stop));
   },
   launchBurlAgain: async ({ workDirectory }, use) => {
     await use((args, cwd) => launchAgain(args, workDirectory, cwd));

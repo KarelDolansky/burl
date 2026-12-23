@@ -37,6 +37,10 @@ upper case with 0.04 em letter spacing.
 | `--radius`      | 3 px   | Rows, badges, buttons, inputs; tabs round the top corners only |
 | `--border-w`    | 1 px   | Every divider                                                  |
 
+Settings → Appearance changes the sizes (`app/uiMetrics.ts` sets the properties on `<html>`). `--row-h`,
+`--pane-head-h` and `--fs-small` grow with the UI font size (11 to 18 px); the comfortable density adds 6 px to the rows
+and pane headers and 4 px to `--pad`. Columns of text are sized in `em`, so they grow with the font too.
+
 ## Colours
 
 ### Surfaces and text
@@ -77,25 +81,50 @@ same in both and the panes stand apart from it:
 A theme overrides only dark values (its light halves repeat `tokens.css`) and gets its own Monaco theme. The token
 tests check every theme for the contrast rules of this section.
 
+### Accent colours
+
+Settings → Appearance → Accent colour replaces the blue accent (`theme/accents.css`, `data-accent` on `<html>`): `--accent`,
+`--accent-text`, `--select`, `--focus` and `--age-new`. The colours of added, deleted and modified lines and of the
+graph lanes stay, because they carry a meaning of their own.
+
+| Accent | Light     | Dark      |
+| ------ | --------- | --------- |
+| Blue   | `#2f6fde` | `#3d8bfd` |
+| Teal   | `#0f7a85` | `#3fb3bd` |
+| Green  | `#2b7a38` | `#55b368` |
+| Violet | `#7a4fc4` | `#a98bf0` |
+| Orange | `#a84f00` | `#f0953f` |
+| Pink   | `#b83a78` | `#ec7fb0` |
+
+### High contrast
+
+`data-contrast="high"` on `<html>` (`theme/contrast.css`) has its own light and dark colours: black on white or white on
+black, borders of at least 3:1, and one blue accent. It replaces the dark theme and the accent colour. Settings →
+Appearance → Contrast turns it on; "Follow the system" uses `prefers-contrast: more`.
+
 ### Diff
 
-| Token          | Light       | Dark        | Use                                                                |
-| -------------- | ----------- | ----------- | ------------------------------------------------------------------ |
-| `--add-bg`     | `#9ee89e59` | `#0d5c1059` | Added lines                                                        |
-| `--add-strong` | `#8bda8d73` | `#0d5b1f73` | Added ribbon, marker strip, intra-line change, `A` badge           |
-| `--del-bg`     | `#ffafa959` | `#8d231e59` | Deleted lines                                                      |
-| `--del-strong` | `#ffa09c73` | `#7f2a3073` | Deleted ribbon, marker, intra-line change, `D` badge, minus counts |
-| `--mod-bg`     | `#a1d4ff59` | `#18458b59` | Modified lines                                                     |
-| `--mod-strong` | `#90c4ff73` | `#1c4a8b73` | Modified ribbon, marker, `M` badge                                 |
+| Token          | Light       | Dark        | Use                                                                    |
+| -------------- | ----------- | ----------- | ---------------------------------------------------------------------- |
+| `--add-bg`     | `#9ee89e59` | `#03531380` | Added lines                                                            |
+| `--add-strong` | `#8bda8d73` | `#03571280` | Added ribbon, intra-line change                                        |
+| `--add-mark`   | `#3a9443`   | `#3fb554`   | Added line bar, ribbon outline, marker strip, outline of the `A` badge |
+| `--del-bg`     | `#ffafa959` | `#84181c80` | Deleted lines                                                          |
+| `--del-strong` | `#ffa09c73` | `#a01d2380` | Deleted ribbon, intra-line change, minus counts                        |
+| `--del-mark`   | `#cc3f48`   | `#f0606a`   | The same marks of deleted lines and the `D` badge                      |
+| `--mod-bg`     | `#a1d4ff59` | `#0d439080` | Modified lines                                                         |
+| `--mod-strong` | `#90c4ff73` | `#0a499880` | Modified ribbon, intra-line change                                     |
+| `--mod-mark`   | `#2f7fd6`   | `#4d9bff`   | The same marks of modified lines and the `M` badge                     |
 
-The diff colours are translucent: the editor draws line and intra-line backgrounds over the text selection, so an
+The `*-bg` and `*-strong` colours are translucent: the editor draws line and intra-line backgrounds over the text selection, so an
 opaque colour would hide the selection on changed lines.
 
 Code must stay readable on them, on `--bg` and on `--panel` (the read-only side), with the intra-line highlight
 painted over the line background. Every syntax colour keeps 4.5:1 on a changed line and 3.5:1 under the highlight;
 plain text keeps 7:1 on both. The colours therefore keep the background's lightness and show the change through
-their hue: light tints in the light theme, dark saturated ones in the dark theme. `tokens.test.ts` checks these
-ratios.
+their hue: light tints in the light theme, dark saturated ones in the dark theme. The `*-mark` colours never lie under text, so they are
+solid and bright: a 3 px bar before the code of a changed line shows the change at a glance. They keep 3:1 on `--bg`
+and `--panel`. `tokens.test.ts` checks these ratios.
 
 ### Check states
 
@@ -147,7 +176,7 @@ and the surface tokens; the diff editor uses the diff tokens. Every syntax colou
 ## Components
 
 - **Title bar** (34 px, `--titlebar`): app icon at 16 px, repository tabs (active tab: `--panel` background, weight 600,
-  top corners rounded), window buttons on the right.
+  top corners rounded), then the theme switch and the settings on the right.
 - **Tab group label** (20 px pill before the group's tabs, `--fs-small`, weight 600, `--text`): lane colour as a
   1 px border over a 22 % tint of it; the name, or the tab count when it has no name or is collapsed. Its tabs carry
   a 2 px bottom border in the lane colour. Clicking the label collapses or shows the tabs; a collapsed group that
@@ -155,26 +184,41 @@ and the surface tokens; the diff editor uses the diff tokens. Every syntax colou
 - **Navigation rail** (`--nav-w`, `--panel-2`): 16 px line icons (stroke 1.6, `currentColor`) in 32 px items;
   the active item uses `--select` and `--text`, others `--muted`. Their current shortcuts appear in the tooltip.
 - **Pane header** (`--pane-head-h`, `--panel-2`, bottom border): title in weight 600 and a muted count or path.
-- **Status strip** (`--panel`, `--fs-small`): branch in weight 600, ahead/behind and operation as pills
-  (`--panel-2`, 1 px border, fully rounded).
+- **Status strip** (`--panel`, `--fs-small`): the branch in weight 600 as a button that opens the branch switcher,
+  operation as a pill (`--panel-2`, 1 px border, fully rounded). Fetch, Pull and Push on the right have 12 px icons;
+  the commits they would move are a count on `--accent`. A repository on a server shows ahead/behind as a pill.
 - **List rows** (`--row-h`): icon, name, muted directory, right-aligned monospace counts (`+` in `--lane-2`,
-  `−` in `--lane-4`); selection `--select`, hover `--hover`. Group labels are small upper case `--muted`.
+  `−` in `--lane-4`); selection `--select`, hover `--hover`; with several files selected the active one, whose diff
+  is shown, has a 2 px `--accent` bar on its left. Group labels are small upper case `--muted`.
 - **Change badges** (18 px square, monospace 11 px bold, 1 px outline): `M` in the modified pair, `A` added, `D`
   deleted, `R` and `U` neutral (`--panel-2`, `--muted`, `--border`).
 - **Ref labels** (18 px, 11 px weight 600, 1 px border in the text colour): HEAD filled with `--accent`; local
   branches `--lane-0`, remote branches `--lane-2`, tags `--lane-1`.
-- **Toolbar** (above a diff or detail): path in `--fs-ui` weight 600, then `--fs-small` controls; segmented controls
-  for side-by-side/unified and whitespace modes.
-- **Diff view**: both editors on `--bg`; changed lines in the `*-bg` colours, intra-line changes and ribbons in the
-  `*-strong` colours; the marker strip next to the scrollbar uses the strong colours. When the working-tree side is
+- **Toolbar** (above a diff or detail): path in `--fs-ui` weight 600, then `--fs-small` controls: editing, staging,
+  navigation and the segmented side-by-side/unified layout. The other view options are in one menu at the right end
+  (a 288 px `--panel` panel); pills say when whitespace is ignored or the encoding is not plain UTF-8.
+- **Diff view**: both editors on `--bg`; changed lines in the `*-bg` colours with a 3 px `*-mark` bar before the
+  code, intra-line changes and ribbons in the `*-strong` colours; ribbon outlines and the marker strip next to the
+  scrollbar use the `*-mark` colours. When the working-tree side is
   editable, the other side is on `--panel`, each ribbon gets a 16 px "»" revert button (`--bg`, 1 px `--border`
   ring) at the left edge of the gutter, the toolbar shows an "Editable" pill and a Save button, and an unsaved
   file has a `--accent` dot before its path, its list row and its repository tab.
+- **Conflicts** (three panes, 56 px gutters): the working-tree file in the middle on `--bg`, HEAD's version on the left
+  and the incoming one on the right on `--panel`. Conflicts use the red `--del-*` colours in all panes and ribbons,
+  clean changes the blue ones of modified lines. "»" and "«" buttons take a side's lines; the toolbar has the same for
+  the current conflict, the count of what is left, and "Mark as resolved" filled with `--accent`.
+- **Overview** (`--bg`, centred column up to 52 em), where nothing is selected in Changes or History: the branch at
+  1.3 em weight 600 with its state against the upstream in words, then lists of up to five links (`--panel`, 1 px
+  `--border`, rows `--row-h`): last commits or the working tree, recent branches and stashes.
 - **Commit graph**: 2 px lines, 8 px nodes with a 2 px `--panel` outline, merge nodes hollow; colours from the lanes.
   Lanes are 14 px apart; a line that changes lanes bends within its row and takes the colour of the lane it
   continues in.
-- **Commit rows** (`--row-h`): graph, ref labels and the subject, then author (`--muted`), relative date (`--muted`,
+- **Commit rows** (`--row-h`): graph, ref labels and the subject, then the author badge and name (`--muted`), relative date (`--muted`,
   absolute in the tooltip) and the short id in monospace `--fs-small`.
+- **Author badge** (1.45 em circle, 0.7 em weight 600, `--text`): the author's initials on a 22 % tint of a lane colour
+  (0 to 5) with a 1 px border of it. The colour comes from the e-mail address, so an author keeps it in every repository. Nothing
+  is loaded from the network. A narrow list keeps the subject readable: it drops the author's name first, then the id
+  and the date.
 - **Commit detail**: subject in weight 600, ref labels, the body in monospace, then a label/value grid (`--muted`
   labels) of author, committer when different, id, parents and children as `--accent` links and the signature
   (`--lane-2` when good, `--lane-4` otherwise); the changed files below a pane header.
@@ -187,6 +231,10 @@ and the surface tokens; the diff editor uses the diff tokens. Every syntax colou
   1 px `--border`; `--accent` border and `--select` when their filter is set) opening a 288 px `--panel` panel with
   a search box and checkbox rows, then the text search with `.*` and `Aa` toggles. Active filters follow as
   removable chips (20 px, fully rounded, 1 px `--border`) and a "Clear all" link.
+- **Edit commits** (720 px dialog): buttons for the selected commit above a list of rows (`--row-h`, `--bg`, 1 px
+  `--border`, newest first), its message in a monospace field below. A row ends with what happens to it: "dropped"
+  (`--del-mark`, subject struck through and `--muted`), "squashed" (`--accent`, subject indented) or "new message"
+  (`--accent`); on the selected row (`--select`) the word has the text colour.
 - **Settings page** (`--bg`, centred column up to 768 px): title at 18 px weight 600, sections with a weight 600
   heading. Keyboard shortcuts are a table grouped by category (small upper case `--muted` headers): the command, its
   combinations as chips (20 px, monospace `--fs-small`, `--panel`, 1 px `--border`, a remove button), a dashed "+"

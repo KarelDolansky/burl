@@ -79,6 +79,44 @@ public sealed class BranchWriteEndpointsTests : IAsyncLifetime
         invalid.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
+    [Fact]
+    public async Task A_reset_moves_the_branch_and_asks_about_pushed_commits()
+    {
+        var head = _repository.Git("rev-parse", "HEAD");
+        _repository.Git("update-ref", "refs/remotes/origin/main", head);
+        var id = await OpenAsync();
+        var request = new { head, target = _first, mode = "KeepStaged" };
+
+        using (var published = await _client.PostAsJsonAsync($"/api/repos/{id}/reset", request, Ct))
+        {
+            published.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            var problem = await published.Content.ReadFromJsonAsync<JsonElement>(Ct);
+            problem.GetProperty("type").GetString().ShouldEndWith("/commit-published");
+            problem.GetProperty("remoteBranch").GetString().ShouldBe("origin/main");
+        }
+
+        await ExpectNoContentAsync($"/api/repos/{id}/reset", new { head, target = _first, mode = "KeepStaged", evenIfPublished = true });
+
+        _repository.Git("rev-parse", "refs/heads/main").ShouldBe(_first);
+        _repository.Git("diff", "--cached", "--name-only").ShouldNotBeEmpty();
+    }
+
+    [Fact]
+    public async Task Tags_are_created_and_deleted()
+    {
+        var id = await OpenAsync();
+
+        await ExpectNoContentAsync($"/api/repos/{id}/tags", new CreateTagRequest("v1", _first, null));
+        _repository.Git("rev-parse", "refs/tags/v1").ShouldBe(_first);
+        using (var taken = await _client.PostAsJsonAsync($"/api/repos/{id}/tags", new CreateTagRequest("v1", _first, null), Ct))
+        {
+            taken.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        }
+
+        await ExpectNoContentAsync($"/api/repos/{id}/tags/delete", new DeleteTagRequest("v1"));
+        _repository.Git("tag", "--list").ShouldBeEmpty();
+    }
+
     private async Task ExpectNoContentAsync<T>(string url, T body)
     {
         using var response = await _client.PostAsJsonAsync(url, body, Ct);

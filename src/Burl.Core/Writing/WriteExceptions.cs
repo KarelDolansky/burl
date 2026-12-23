@@ -50,11 +50,22 @@ public sealed class RepositoryLockedException(string message, GitCommandFailedEx
 
 /// <summary>git does not know who the author or committer is: <c>user.name</c> or <c>user.email</c> is not set.</summary>
 public sealed class IdentityMissingException(GitCommandFailedException inner)
-    : Exception("git does not know your name and e-mail. Set user.name and user.email in your git config, then commit again.", inner)
+    : Exception("git does not know your name and e-mail. Set user.name and user.email in your git config, then try again.", inner)
 {
     /// <summary>git's message when the identity is missing (stable in the C locale).</summary>
     internal static bool IsIdentityFailure(string standardError) =>
         standardError.Contains("identity unknown", StringComparison.Ordinal);
+}
+
+/// <summary>A repository cannot be created in the directory: it is not empty, already a repository, or in use.</summary>
+public sealed class DirectoryNotUsableException(string message) : Exception(message);
+
+/// <summary>git could not clone or create a repository and said why.</summary>
+public sealed class RepositoryNotCreatedException(string output, GitCommandFailedException inner)
+    : Exception("git could not create the repository.", inner)
+{
+    /// <summary>git's explanation (its standard error).</summary>
+    public string Output => output;
 }
 
 /// <summary>git refused a write and said why (for example local changes that a switch would overwrite).</summary>

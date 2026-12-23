@@ -44,8 +44,30 @@ internal static class ChangeEndpoints
             .WithName("Commit")
             .WithDescription("Commits what is staged, or replaces the last commit with it (amend). The repository's hooks run. 400 for an empty message, 409 identity-missing when user.name or user.email is not set, 422 commit-refused when git does not commit (nothing staged, a hook failed, unresolved conflicts) with git's or the hook's output.");
 
+        repo.MapGet("/commit-message", (string repoId, RepositoryRegistry registry, CancellationToken cancellationToken) =>
+                CommitMessageService.ReadAsync(registry.Get(repoId), cancellationToken))
+            .WithName("GetCommitMessageHelp")
+            .WithDescription("The commit template without comment lines, and the messages of the last commits. A template set by the repository's own config is read only from the working tree.");
+
+        repo.MapPost("/commit/undo", UndoCommitAsync)
+            .WithName("UndoCommit")
+            .WithDescription("Takes the last commit off the current branch (git reset --soft to its parent); its changes stay staged, and its message is returned. The commit is the one the user saw: 409 head-moved when HEAD is another one, 409 commit-published when a remote branch contains it unless evenIfPublished is set, 409 operation-in-progress, 422 commit-not-undoable for the first commit or a merge.");
+
         return app;
     }
+
+    /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
+    /// <param name="request">The commit to undo.</param>
+    /// <param name="registry">Open repositories.</param>
+    /// <param name="writer">Runs write operations.</param>
+    /// <param name="cancellationToken">Request aborted.</param>
+    private static Task<UndoneCommit> UndoCommitAsync(
+        string repoId,
+        UndoCommitRequest request,
+        RepositoryRegistry registry,
+        RepositoryWriter writer,
+        CancellationToken cancellationToken) =>
+        UndoCommitService.UndoAsync(writer, registry.Get(repoId), request.Commit, request.EvenIfPublished ?? false, cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
     /// <param name="request">The message and whether to amend.</param>
@@ -162,6 +184,10 @@ public sealed record DiscardRequest(IReadOnlyList<string> Paths, bool? WithoutBa
 /// <param name="Message">The commit message as written; surrounding whitespace is removed.</param>
 /// <param name="Amend">Replace the last commit instead of adding one.</param>
 public sealed record CommitRequest(string Message, bool? Amend);
+
+/// <param name="Commit">Full id of the commit to undo: the one HEAD pointed to when the user asked.</param>
+/// <param name="EvenIfPublished">Undo it although a remote branch contains it.</param>
+public sealed record UndoCommitRequest(string Commit, bool? EvenIfPublished);
 
 /// <param name="Path">The file.</param>
 /// <param name="Hunks">The hunks of the diff the lines were selected in.</param>

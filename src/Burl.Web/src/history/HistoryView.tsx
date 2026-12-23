@@ -14,6 +14,7 @@ import { DismissibleError } from '../ui/DismissibleError';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { PaneHeader } from '../ui/PaneHeader';
 import { SplitPane } from '../ui/SplitPane';
+import { RepositoryOverview } from '../overview/RepositoryOverview';
 import { CommitDetail } from './CommitDetail';
 import { CommitFileDiff } from './CommitFileDiff';
 import { CommitGraphNotice } from './CommitGraphNotice';
@@ -24,6 +25,7 @@ import { FilterBar } from './FilterBar';
 import { logQuery, readFilters, writeFilters, type HistoryFilters } from './historyUrl';
 import { refLabelsByCommit } from './refLabels';
 import { useHistory } from './useHistory';
+import { useHistoryEdit } from './useHistoryEdit';
 
 /**
  * History view (section 5, the Log layout): the branch tree, the filter bar over the commit list with its graph, and
@@ -49,6 +51,7 @@ export function HistoryView() {
   }, []);
   const branchActions = useBranchActions(repoId, hasWorkingTree, focusList);
   const operations = useOperationActions(repoId, hasWorkingTree, focusList);
+  const historyEdit = useHistoryEdit(repoId, focusList);
   const { writable } = useRepositoryAccess();
   const gitHub = useGitHub(repoId);
   const [checkedRows, setCheckedRows] = useState({ first: 0, last: checksChunkSize - 1 });
@@ -67,6 +70,43 @@ export function HistoryView() {
     },
     [onShown],
   );
+  const detachedHead = summary.data?.branch.isDetached === true ? summary.data.branch.commit : null;
+  const labels = useMemo(() => refLabelsByCommit(refs.data ?? [], detachedHead), [refs.data, detachedHead]);
+  const resetAction = (commitId: string, short: string) => {
+    const branch = summary.data?.branch;
+    const head = branch?.commit ?? null;
+    const reason = !hasWorkingTree
+      ? 'The repository has no working tree.'
+      : summary.data?.operation !== null
+        ? 'Another operation is in progress.'
+        : head === commitId
+          ? 'It already points here.'
+          : null;
+    return {
+      label: `Reset ${branch?.head ?? 'HEAD'} to this commit…`,
+      ...(reason === null ? {} : { disabled: true, title: reason }),
+      onSelect: () => {
+        if (head !== null) {
+          branchActions.reset(branch?.head ?? null, head, commitId, `commit ${short}`);
+        }
+      },
+    };
+  };
+  const editAction = (commit: CommitSummary) => {
+    const branch = summary.data?.branch.head ?? null;
+    const reason =
+      operations.blocker() ??
+      (commit.parents.length > 1 ? 'The history can be edited only after the last merge.' : null);
+    return {
+      label: 'Edit commits from here…',
+      ...(reason === null ? {} : { disabled: true, title: reason }),
+      onSelect: () => {
+        if (branch !== null) {
+          historyEdit.open(branch, commit.id);
+        }
+      },
+    };
+  };
   const commitActions = (commit: CommitSummary) => {
     if (!writable) {
       return [];
@@ -80,18 +120,33 @@ export function HistoryView() {
         },
       },
       {
+        label: 'New tag here…',
+        onSelect: () => {
+          branchActions.createTag(commit.id, `commit ${short}`);
+        },
+      },
+      {
         label: 'Check out this commit (no branch)',
         disabled: !hasWorkingTree,
         onSelect: () => {
           branchActions.detach(commit.id, short);
         },
       },
+      ...operations.commitActions(commit, commit.id === summary.data?.branch.commit),
+      resetAction(commit.id, short),
+      editAction(commit),
       ...operations.menuActions(commit.id, `commit ${short}`, commit.id === summary.data?.branch.commit),
+      ...(labels.get(commit.id) ?? [])
+        .filter((label) => label.kind === 'tag')
+        .map((label) => ({
+          label: `Delete the tag ${label.text}…`,
+          onSelect: () => {
+            branchActions.deleteTag(label.text);
+          },
+        })),
     ];
   };
 
-  const detachedHead = summary.data?.branch.isDetached === true ? summary.data.branch.commit : null;
-  const labels = useMemo(() => refLabelsByCommit(refs.data ?? [], detachedHead), [refs.data, detachedHead]);
   const children = useMemo(() => {
     const byParent = new Map<string, string[]>();
     for (const commit of history.commits) {
@@ -194,11 +249,15 @@ export function HistoryView() {
             {operations.failure !== null && (
               <DismissibleError error={operations.failure} onDismiss={operations.dismissFailure} />
             )}
+            {historyEdit.failure !== null && (
+              <DismissibleError error={historyEdit.failure} onDismiss={historyEdit.dismissFailure} />
+            )}
             {gitHub.failure !== null && (
               <DismissibleError error={gitHub.failure} onDismiss={gitHub.dismiss} />
             )}
             {branchActions.dialogs}
             {operations.dialogs}
+            {historyEdit.dialogs}
             {history.commits.length > 0 && (
               <CommitList
                 commitActions={commitActions}
@@ -233,9 +292,11 @@ export function HistoryView() {
       }
       right={
         selectedId === null ? (
-          <div className="flex flex-1 items-center justify-center bg-bg text-muted">
-            Select a commit to see its details.
-          </div>
+          <RepositoryOverview
+            repoId={repoId}
+            showChanges={hasWorkingTree}
+            hint={history.commits.length > 0 ? 'Select a commit to see its details.' : null}
+          />
         ) : (
           <CommitDetail
             key={selectedId}

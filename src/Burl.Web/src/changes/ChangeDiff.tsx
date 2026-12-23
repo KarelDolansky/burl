@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { hashKey, keepPreviousData, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { queryKeys } from '../api/queryKeys';
 import { refreshRepository } from '../api/refreshRepository';
@@ -20,18 +20,35 @@ import { ErrorMessage } from '../ui/ErrorMessage';
 import { useDebouncedValue } from '../ui/useDebouncedValue';
 import type { ChangeItem } from './changeGroups';
 import { useCollapseHunks } from './useCollapseHunks';
-import { diffSpec, type DiffSideSpec } from './diffSides';
+import { conflictSides, diffSpec, type DiffSideSpec } from './diffSides';
 import { editorViews } from '../app/editorViews';
 
+/**
+ * The number of leading parts of a `file` and of a `hunks` query key that name the content; the parts after them
+ * only say how to read it (size limit and encoding, whitespace).
+ */
+const contentKeyLength = { file: 5, hunks: 7 };
+
+/** Placeholder data that keeps the same content on screen while it is read again in another way. */
+function keepSameContent(queryKey: QueryKey, length: number) {
+  return <T,>(previous: T | undefined, previousQuery: { queryKey: QueryKey } | undefined): T | undefined =>
+    previousQuery !== undefined &&
+    hashKey(previousQuery.queryKey.slice(0, length)) === hashKey(queryKey.slice(0, length))
+      ? previous
+      : undefined;
+}
+
 function useSide(repoId: string, side: DiffSideSpec | null, full: boolean, encoding: string | null) {
+  const queryKey = queryKeys.file(repoId, side?.rev ?? '', side?.path ?? '', full, encoding);
   return useQuery({
-    queryKey: queryKeys.file(repoId, side?.rev ?? '', side?.path ?? '', full, encoding),
+    queryKey,
     queryFn: () =>
       fetchFile(repoId, side?.rev ?? '', side?.path ?? '', {
         full,
         ...(encoding === null ? {} : { encoding }),
       }),
     enabled: side !== null,
+    placeholderData: keepSameContent(queryKey, contentKeyLength.file),
   });
 }
 
@@ -96,6 +113,14 @@ function isTextOnDisk(content: FileContent | undefined): content is TextOnDisk {
 }
 
 const MergeView = lazy(() => editorViews.mergeView().then((module) => ({ default: module.MergeView })));
+const ConflictView = lazy(() =>
+  editorViews.conflictView().then((module) => ({ default: module.ConflictView })),
+);
+
+/** The text of one version of a conflicted file, or null when it is not text that can be merged. */
+function conflictText(content: FileContent | undefined): string | null {
+  return content?.kind === 'Text' && content.lfs == null ? (content.text ?? null) : null;
+}
 
 let mergeCounter = 0;
 
@@ -123,6 +148,7 @@ export function ChangeDiff({
   entry,
   onNavigateFile,
   lineStaging,
+  resolving,
 }: {
   repoId: string;
   item: ChangeItem;
@@ -134,6 +160,8 @@ export function ChangeDiff({
     pending: boolean;
     onApply: (selection: LinesSelection, direction: 'stage' | 'unstage') => void;
   };
+  /** Marks a conflicted file as resolved; absent where the list cannot change the repository. */
+  resolving?: { pending: boolean; onResolve: (path: string) => void };
 }) {
   const { preferences } = usePreferences();
   const access = useRepositoryAccess();
@@ -146,10 +174,20 @@ export function ChangeDiff({
   const whitespace = preferences?.whitespace ?? 'None';
   const old = useSide(repoId, spec.old, full, encoding);
   const current = useSide(repoId, spec.new, full, encoding);
+  const versions = conflictSides(item);
+  const head = useSide(repoId, versions?.head ?? null, full, encoding);
+  const incoming = useSide(repoId, versions?.incoming ?? null, full, encoding);
+  const [conflictLayout, setConflictLayout] = useRepositoryState<'merge' | 'diff'>(
+    repoId,
+    'conflict-layout',
+    'merge',
+  );
+  const hunksKey = queryKeys.hunks(repoId, spec.from, spec.to, item.path, spec.old?.path ?? null, whitespace);
   const hunks = useQuery({
-    queryKey: queryKeys.hunks(repoId, spec.from, spec.to, item.path, spec.old?.path ?? null, whitespace),
+    queryKey: hunksKey,
     queryFn: () => fetchHunks(repoId, spec.from, spec.to, item.path, spec.old?.path ?? null, whitespace),
     enabled: spec.hunks === 'git' && preferences !== undefined,
+    placeholderData: keepSameContent(hunksKey, contentKeyLength.hunks),
   });
 
   const queryClient = useQueryClient();
@@ -218,7 +256,7 @@ export function ChangeDiff({
   const shownHunks = bufferActive ? (bufferHunks.data?.hunks ?? diskHunks) : diskHunks;
   const hunksCurrent = bufferActive
     ? settledVersion === editing.version && bufferHunks.data !== undefined && !bufferHunks.isPlaceholderData
-    : added || hunks.data !== undefined;
+    : added || (hunks.data !== undefined && !hunks.isPlaceholderData);
   const mergeOf = editing !== undefined && merging?.mine === editing.text ? merging : null;
   const collapseHunks = useCollapseHunks(
     diskHunks,
@@ -250,7 +288,7 @@ export function ChangeDiff({
     }
   };
 
-  const error = old.error ?? current.error ?? hunks.error;
+  const error = old.error ?? current.error ?? hunks.error ?? head.error ?? incoming.error;
   if (error !== null) {
     return (
       <div className="p-pad">
@@ -261,7 +299,8 @@ export function ChangeDiff({
   const loaded =
     (spec.old === null || old.data !== undefined) &&
     (spec.new === null || current.data !== undefined) &&
-    (spec.hunks === 'added' || hunks.data !== undefined);
+    (spec.hunks === 'added' || hunks.data !== undefined) &&
+    (versions === null || (head.data !== undefined && incoming.data !== undefined));
   if (!loaded) {
     return <div className="flex flex-1 items-center justify-center bg-bg text-muted">Loading…</div>;
   }
@@ -271,7 +310,7 @@ export function ChangeDiff({
   const staging = stagingOf(item, lineStaging, {
     whitespace,
     bufferActive,
-    hunks: hunks.data?.hunks,
+    hunks: hunks.isPlaceholderData ? undefined : hunks.data?.hunks,
   });
   const saveMergeOf = async (disk: DiskVersion, result: string) => {
     const outcome = await save(() => saveMerge(buffers, repoId, item.path, disk, result));
@@ -279,6 +318,22 @@ export function ChangeDiff({
       setMerging(null);
     }
   };
+  const headText = conflictText(head.data);
+  const incomingText = conflictText(incoming.data);
+  const conflictVersions =
+    editing !== undefined && resolving !== undefined && headText !== null && incomingText !== null
+      ? {
+          head: { text: headText, id: `${item.conflictObjects?.head ?? ''}:${encoding ?? ''}` },
+          incoming: { text: incomingText, id: `${item.conflictObjects?.incoming ?? ''}:${encoding ?? ''}` },
+        }
+      : null;
+  const openInEditor =
+    inWorkingTree && access.onThisComputer
+      ? (line: number) => {
+          editor.open(item.path, line);
+        }
+      : undefined;
+  const saveEdit = () => save(() => saveBuffer(buffers, repoId, item.path));
   const deletedOnDisk =
     isDirty(buffer) && item.group !== 'staged' && (spec.new === null || current.data?.kind === 'Missing');
 
@@ -306,6 +361,22 @@ export function ChangeDiff({
           setSaveError(null);
         }}
       />
+      {conflictVersions !== null && conflictLayout === 'diff' && mergeOf === null && (
+        <div className="flex items-center gap-2 border-b border-border bg-panel-2 px-pad py-1 text-small">
+          <span className="min-w-0 flex-1 truncate">
+            HEAD and the incoming version both changed this file.
+          </span>
+          <button
+            type="button"
+            className="shrink-0 rounded-ui border border-border bg-bg px-2 text-small hover:bg-hover"
+            onClick={() => {
+              setConflictLayout('merge');
+            }}
+          >
+            Merge view
+          </button>
+        </div>
+      )}
       {mergeOf !== null && editing !== undefined && preferences !== undefined ? (
         <Suspense
           fallback={<div className="flex flex-1 items-center justify-center bg-bg text-muted">Loading…</div>}
@@ -330,6 +401,45 @@ export function ChangeDiff({
             onCancel={() => {
               setMerging(null);
             }}
+          />
+        </Suspense>
+      ) : conflictVersions !== null &&
+        editing !== undefined &&
+        preferences !== undefined &&
+        conflictLayout === 'merge' ? (
+        <Suspense
+          fallback={<div className="flex flex-1 items-center justify-center bg-bg text-muted">Loading…</div>}
+        >
+          <ConflictView
+            repoId={repoId}
+            path={item.path}
+            head={conflictVersions.head}
+            incoming={conflictVersions.incoming}
+            text={editing.text}
+            version={editing.version}
+            dirty={isDirty(editing)}
+            saving={saving}
+            resolveBlocker={resolving?.pending === true ? 'Another change is running.' : null}
+            entry={entry}
+            preferences={preferences}
+            onChange={(text) => {
+              buffers.edit(repoId, item.path, text);
+            }}
+            onSave={() => {
+              void saveEdit();
+            }}
+            onResolve={() => {
+              void saveEdit().then((outcome) => {
+                if (outcome === 'saved' || outcome === 'unchanged') {
+                  resolving?.onResolve(item.path);
+                }
+              });
+            }}
+            onNavigateFile={onNavigateFile}
+            onShowDiff={() => {
+              setConflictLayout('diff');
+            }}
+            onOpenInEditor={openInEditor}
           />
         </Suspense>
       ) : (
@@ -363,19 +473,13 @@ export function ChangeDiff({
                     buffers.edit(repoId, item.path, text);
                   },
                   onSave: () => {
-                    void save(() => saveBuffer(buffers, repoId, item.path));
+                    void saveEdit();
                   },
                   collapseHunks,
                   hunksCurrent,
                 }
           }
-          onOpenInEditor={
-            inWorkingTree && access.onThisComputer
-              ? (line) => {
-                  editor.open(item.path, line);
-                }
-              : undefined
-          }
+          onOpenInEditor={openInEditor}
         />
       )}
     </div>

@@ -1,12 +1,8 @@
-import type { DiffLayout, IntralineHighlight, Preferences, WhitespaceMode } from '../api/settings';
+import type { DiffLayout, Preferences } from '../api/settings';
 import { ArrowDownIcon, ArrowUpIcon, ExternalIcon } from '../ui/icons';
-import { highlightLabels, whitespaceLabels } from './diffLabels';
+import { DiffOptions } from './DiffOptions';
+import { whitespaceLabels } from './diffLabels';
 import { useKeymap } from '../keyboard/useCommand';
-import { Toggle } from '../ui/Toggle';
-
-const contextChoices = [0, 2, 4, 8, 16];
-
-const controlClass = 'h-6 rounded-ui border border-border bg-bg px-1 text-small';
 
 function Segmented({ value, onChange }: { value: DiffLayout; onChange: (value: DiffLayout) => void }) {
   const options: [DiffLayout, string][] = [
@@ -60,7 +56,7 @@ export interface ToolbarEditing {
   onSave: () => void;
 }
 
-/** Path, change counter and navigation, and the view modes of the diff viewer (4.9). */
+/** Path, change counter and navigation, the layout, and the menu with the other view options of the diff viewer (4.9). */
 export function DiffToolbar({
   title,
   detail,
@@ -71,7 +67,8 @@ export function DiffToolbar({
   onOpenInEditor,
   editing,
   staging,
-  encoding,
+  encodingNote,
+  encodingPicker,
 }: {
   title: string;
   detail: string;
@@ -85,8 +82,10 @@ export function DiffToolbar({
   editing?: ToolbarEditing | undefined;
   /** Present when changes can be staged or unstaged line by line. */
   staging?: { label: string; disabledReason: string | null; onApply: () => void } | undefined;
-  /** The encoding indicator and picker. */
-  encoding: React.ReactNode;
+  /** Names an encoding other than plain UTF-8. */
+  encodingNote: React.ReactNode;
+  /** The encoding picker of the options menu. */
+  encodingPicker: React.ReactNode;
 }) {
   const keymap = useKeymap();
   const save = keymap.label('file.save');
@@ -172,89 +171,22 @@ export function DiffToolbar({
           <ExternalIcon />
         </button>
       )}
-      {encoding}
+      {encodingNote}
+      {preferences.whitespace !== 'None' && (
+        <span
+          className="rounded-full border border-border bg-panel px-1.5 text-small text-muted"
+          title={`${whitespaceLabels[preferences.whitespace]}. Changes in whitespace may be hidden.`}
+        >
+          Whitespace ignored
+        </span>
+      )}
       <Segmented
         value={preferences.diffLayout}
         onChange={(diffLayout) => {
           onPreferences({ diffLayout });
         }}
       />
-      <select
-        aria-label="Intra-line highlighting"
-        className={controlClass}
-        value={preferences.highlight}
-        onChange={(event) => {
-          onPreferences({ highlight: event.target.value as IntralineHighlight });
-        }}
-      >
-        {Object.entries(highlightLabels).map(([value, label]) => (
-          <option key={value} value={value}>
-            {label}
-          </option>
-        ))}
-      </select>
-      <select
-        aria-label="Whitespace"
-        className={controlClass}
-        value={preferences.whitespace}
-        onChange={(event) => {
-          onPreferences({ whitespace: event.target.value as WhitespaceMode });
-        }}
-      >
-        {Object.entries(whitespaceLabels).map(([value, label]) => (
-          <option key={value} value={value}>
-            {label}
-          </option>
-        ))}
-      </select>
-      <Toggle
-        label="Collapse unchanged"
-        pressed={preferences.collapseUnchanged}
-        onChange={(collapseUnchanged) => {
-          onPreferences({ collapseUnchanged });
-        }}
-      />
-      {preferences.collapseUnchanged && (
-        <select
-          aria-label="Context lines"
-          className={controlClass}
-          value={preferences.contextLines}
-          onChange={(event) => {
-            onPreferences({ contextLines: Number(event.target.value) });
-          }}
-        >
-          {[...new Set([...contextChoices, preferences.contextLines])]
-            .sort((a, b) => a - b)
-            .map((lines) => (
-              <option key={lines} value={lines}>
-                {lines} context {lines === 1 ? 'line' : 'lines'}
-              </option>
-            ))}
-        </select>
-      )}
-      {preferences.diffLayout === 'SideBySide' && (
-        <Toggle
-          label="Sync scroll"
-          pressed={preferences.syncScroll}
-          onChange={(syncScroll) => {
-            onPreferences({ syncScroll });
-          }}
-        />
-      )}
-      <Toggle
-        label="Wrap"
-        pressed={preferences.wordWrap}
-        onChange={(wordWrap) => {
-          onPreferences({ wordWrap });
-        }}
-      />
-      <Toggle
-        label="Syntax"
-        pressed={preferences.syntaxHighlighting}
-        onChange={(syntaxHighlighting) => {
-          onPreferences({ syntaxHighlighting });
-        }}
-      />
+      <DiffOptions preferences={preferences} onPreferences={onPreferences} encoding={encodingPicker} />
     </div>
   );
 }

@@ -1,0 +1,219 @@
+using Burl.Core.Committing;
+using Burl.Core.Operations;
+using Burl.Core.Repositories;
+using Burl.Core.Storage;
+using Burl.Core.Tests.Infrastructure;
+using Burl.Core.Trust;
+using Burl.Core.Writing;
+using Burl.Testing;
+using NSubstitute;
+
+namespace Burl.Core.Tests.Operations;
+
+public sealed class HistoryEditServiceTests : IDisposable
+{
+    private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(1);
+    private readonly SessionTempDirectory _temp = new();
+    private readonly TestRepository _repository = TestRepository.Create();
+    private readonly string _one;
+    private readonly string _two;
+    private readonly string _three;
+    private readonly string _four;
+
+    public HistoryEditServiceTests()
+    {
+        _repository.Git("config", "user.name", "Alice Example");
+        _repository.Git("config", "user.email", "alice@example.com");
+        _one = CommitFile("1.txt", "One");
+        _two = CommitFile("2.txt", "Two\n\nBody of two");
+        _three = CommitFile("3.txt", "Three");
+        _four = CommitFile("4.txt", "Four");
+    }
+
+    public void Dispose()
+    {
+        _temp.Dispose();
+        _repository.Dispose();
+    }
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private static RepositoryWriter Writer => new(new RepositoryTrust(Runners.Create(), Substitute.For<IRepositoryTrustStore>()));
+
+    private string CommitFile(string path, string message, string content = "x\n")
+    {
+        _repository.WriteFile(path, content);
+        return _repository.Commit(message);
+    }
+
+    private static HistoryEditStep Keep(string commit, string? message = null) => new(commit, HistoryEditAction.Keep, message);
+
+    private static HistoryEditStep Squash(string commit) => new(commit, HistoryEditAction.Squash, null);
+
+    private static HistoryEditStep Drop(string commit) => new(commit, HistoryEditAction.Drop, null);
+
+    private async Task<OperationOutcome> EditAsync(IReadOnlyList<HistoryEditStep> steps, bool evenIfPublished = false, string? head = null, bool trusted = false)
+    {
+        var store = Substitute.For<IRepositoryTrustStore>();
+        store.IsTrustedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(trusted);
+        var writer = new RepositoryWriter(new RepositoryTrust(Runners.Create(), store));
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        return await HistoryEditService.EditAsync(writer, _temp, context, new HistoryEdit(head ?? _four, steps, evenIfPublished), Timeout, Token);
+    }
+
+    private string[] Subjects() => _repository.Git("log", "--format=%s").Split('\n');
+
+    private string Head() => _repository.Git("rev-parse", "HEAD");
+
+    [Fact]
+    public async Task ReadAsync_ListsTheCommitsBackToTheOneAskedFor()
+    {
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var history = await HistoryEditService.ReadAsync(context, _two, Token);
+
+        history.Head.ShouldBe(_four);
+        history.Commits.Select(commit => commit.Id).ShouldBe([_four, _three, _two]);
+        history.Commits[2].Message.ShouldBe("Two\n\nBody of two");
+        history.Commits[2].AuthorName.ShouldBe(_repository.Git("log", "-1", "--format=%an", _two));
+        history.Commits[2].AuthorDate.ShouldBe(DateTimeOffset.Parse(_repository.Git("log", "-1", "--format=%aI", _two), System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
+    public async Task ReadAsync_StopsAtAMergeAndRefusesACommitOfAnotherBranch()
+    {
+        _repository.Git("switch", "--quiet", "--create", "topic", _three);
+        var topic = CommitFile("topic.txt", "Topic");
+        _repository.Git("switch", "--quiet", "main");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        await Should.ThrowAsync<HistoryNotEditableException>(() => HistoryEditService.ReadAsync(context, topic, Token));
+
+        _repository.Git("merge", "--quiet", "--no-edit", "topic");
+        var merge = Head();
+        var last = CommitFile("last.txt", "Last");
+
+        (await HistoryEditService.ReadAsync(context, last, Token)).Commits.Count.ShouldBe(1);
+        await Should.ThrowAsync<HistoryNotEditableException>(() => HistoryEditService.ReadAsync(context, merge, Token));
+        (await Should.ThrowAsync<HistoryNotEditableException>(() => HistoryEditService.ReadAsync(context, _four, Token))).Message.ShouldContain(merge[..7]);
+        await Should.ThrowAsync<ArgumentException>(() => HistoryEditService.ReadAsync(context, "HEAD", Token));
+    }
+
+    [Fact]
+    public async Task EditAsync_ReordersAndDropsAndKeepsTheUnchangedStart()
+    {
+        (await EditAsync([Keep(_one), Keep(_four), Drop(_two), Keep(_three)])).StoppedIn.ShouldBeNull();
+
+        Subjects().ShouldBe(["Three", "Four", "One"]);
+        _repository.Git("rev-parse", "HEAD~2").ShouldBe(_one);
+        _repository.Git("ls-files").Split('\n').ShouldBe(["1.txt", "3.txt", "4.txt"]);
+        _repository.Git("symbolic-ref", "HEAD").ShouldBe("refs/heads/main");
+    }
+
+    [Fact]
+    public async Task EditAsync_ChangesAMessageAndKeepsItVerbatim()
+    {
+        const string Message = "Změna\n\n# not a comment\n  indented";
+
+        await EditAsync([Keep(_two, Message.Replace("\n", "\r\n", StringComparison.Ordinal)), Keep(_three), Keep(_four)]);
+
+        _repository.Git("log", "-1", "--format=%B", "HEAD~2").TrimEnd().ShouldBe(Message);
+        _repository.Git("rev-parse", "HEAD^{tree}").ShouldBe(_repository.Git("rev-parse", _four + "^{tree}"));
+        _repository.Git("log", "-1", "--format=%an <%ae> %aI", "HEAD~2").ShouldBe(_repository.Git("log", "-1", "--format=%an <%ae> %aI", _two));
+    }
+
+    [Fact]
+    public async Task EditAsync_SquashesIntoTheCommitBeforeWithItsMessageOrANewOne()
+    {
+        await EditAsync([Keep(_one), Squash(_two), Keep(_three, "Three and four"), Squash(_four)]);
+
+        Subjects().ShouldBe(["Three and four", "One"]);
+        _repository.Git("show", "--format=", "--name-only", "HEAD").Split('\n').ShouldBe(["3.txt", "4.txt"]);
+        _repository.Git("log", "-1", "--format=%B", "HEAD~1").TrimEnd().ShouldBe("One");
+    }
+
+    [Fact]
+    public async Task EditAsync_StopsAtAConflictAndTheRebaseContinues()
+    {
+        var five = CommitFile("4.txt", "Five", "five\n");
+
+        (await EditAsync([Keep(five, "Five first"), Keep(_four)], head: five)).StoppedIn.ShouldBe(OperationInProgress.Rebase);
+
+        _repository.WriteFile("4.txt", "five\n");
+        _repository.Git("add", "4.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var outcome = await OperationService.ContinueRebaseAsync(Writer, context, Timeout, Token);
+        if (outcome.StoppedIn is not null)
+        {
+            _repository.WriteFile("4.txt", "x\n");
+            _repository.Git("add", "4.txt");
+            outcome = await OperationService.ContinueRebaseAsync(Writer, context, Timeout, Token);
+        }
+
+        outcome.StoppedIn.ShouldBeNull();
+        Subjects().ShouldBe(["Four", "Five first", "Three", "Two", "One"]);
+    }
+
+    [Fact]
+    public async Task EditAsync_IgnoresTheUsersEditorsAndRebaseSettings()
+    {
+        _repository.Git("config", "sequence.editor", "false");
+        _repository.Git("config", "core.editor", "false");
+        _repository.Git("config", "rebase.autoSquash", "true");
+        _repository.Git("config", "rebase.missingCommitsCheck", "error");
+        CommitFile("5.txt", "fixup! Three");
+
+        await EditAsync([Drop(_four), Keep(Head(), "Five")], head: Head(), trusted: true);
+
+        Subjects().ShouldBe(["Five", "Three", "Two", "One"]);
+    }
+
+    [Fact]
+    public async Task EditAsync_AsksOnlyWhenAChangedCommitIsPublished()
+    {
+        _repository.Git("update-ref", "refs/remotes/origin/main", _two);
+
+        await EditAsync([Keep(_one), Keep(_two), Keep(_four), Keep(_three)]);
+        var head = Head();
+        var order = _repository.Git("rev-list", "--reverse", "HEAD").Split('\n');
+        HistoryEditStep[] steps = [Keep(order[0], "First"), .. order[1..].Select(commit => Keep(commit))];
+
+        (await Should.ThrowAsync<CommitPublishedException>(() => EditAsync(steps, head: head))).RemoteBranch.ShouldBe("origin/main");
+        Head().ShouldBe(head);
+
+        await EditAsync(steps, evenIfPublished: true, head: head);
+        Subjects().ShouldBe(["Three", "Four", "Two", "First"]);
+    }
+
+    [Fact]
+    public async Task EditAsync_RefusesStepsThatAreNotTheEndOfTheBranch()
+    {
+        await Should.ThrowAsync<HeadMovedException>(() => EditAsync([Keep(_two), Drop(_three)], head: _three));
+        await Should.ThrowAsync<ArgumentException>(() => EditAsync([]));
+        await Should.ThrowAsync<ArgumentException>(() => EditAsync([Keep(_two), Drop(_three)]));
+        await Should.ThrowAsync<ArgumentException>(() => EditAsync([Keep(_four), Drop(_four)]));
+        await Should.ThrowAsync<ArgumentException>(() => EditAsync([Drop(_three), Drop(_four)]));
+        await Should.ThrowAsync<ArgumentException>(() => EditAsync([Drop(_three), Squash(_four)]));
+        await Should.ThrowAsync<ArgumentException>(() => EditAsync([Keep(_three), new(_four, HistoryEditAction.Squash, "Message")]));
+        await Should.ThrowAsync<ArgumentException>(() => EditAsync([Keep(_three), Keep(_four, " \n")]));
+        await Should.ThrowAsync<ArgumentException>(() => EditAsync([Keep(_three), Keep("--exec=evil")]));
+        await Should.ThrowAsync<ArgumentException>(() => EditAsync([Keep(_three), Keep(_four, "Four\n")]));
+        Head().ShouldBe(_four);
+    }
+
+    [Fact]
+    public async Task EditAsync_ReportsLocalChangesInTheWayAndAMissingIdentity()
+    {
+        _repository.WriteFile("4.txt", "edited\n");
+        await Should.ThrowAsync<GitRefusedException>(() => EditAsync([Keep(_four), Keep(_three)]));
+        Head().ShouldBe(_four);
+
+        _repository.Git("checkout", "--quiet", "--", "4.txt");
+        _repository.Git("config", "--unset", "user.name");
+        _repository.Git("config", "--unset", "user.email");
+        _repository.Git("config", "user.useConfigOnly", "true");
+        await Should.ThrowAsync<IdentityMissingException>(() => EditAsync([Keep(_three), Keep(_four, "New")]));
+        await Should.ThrowAsync<IdentityMissingException>(() => EditAsync([Keep(_four), Keep(_three)]));
+        _repository.Git("status", "--porcelain=v2").ShouldBeEmpty();
+        Head().ShouldBe(_four);
+    }
+}

@@ -11,7 +11,7 @@ namespace Burl.Core.Writing;
 /// </summary>
 public sealed class RepositoryWriter(RepositoryTrust trust)
 {
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> _locks = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, RepositoryGate> _gates = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Runs a local write. It is cancellable only until it starts: git stopped in the middle would leave its lock file
@@ -31,21 +31,71 @@ public sealed class RepositoryWriter(RepositoryTrust trust)
 
     /// <summary>Runs a write that waits for another machine (a fetch, pull or push) and stays cancellable all the time.</summary>
     /// <inheritdoc cref="RunAsync{T}"/>
-    public Task<T> RunNetworkAsync<T>(
+    public async Task<T> RunNetworkAsync<T>(
         RepositoryContext repository,
         Func<WriteSession, CancellationToken, Task<T>> write,
-        CancellationToken cancellationToken) =>
-        RunCoreAsync(repository, write, cancellationToken, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        var gate = GateOf(repository);
+        await gate.EnterNetworkAsync(cancellationToken);
+        try
+        {
+            return await RunCoreAsync(repository, write, cancellationToken, cancellationToken);
+        }
+        finally
+        {
+            gate.LeaveNetwork();
+        }
+    }
 
     /// <inheritdoc cref="RunNetworkAsync{T}"/>
     public Task RunNetworkAsync(RepositoryContext repository, Func<WriteSession, CancellationToken, Task> write, CancellationToken cancellationToken) =>
         RunNetworkAsync(repository, WithoutResult(write), cancellationToken);
 
     /// <summary>
+    /// Runs a fetch nobody waits for. It gives way to the user's own fetch, pull and push: it does not start while one
+    /// runs, and it is cancelled when one starts. Local writes run beside it, so a slow remote never holds up a commit;
+    /// <paramref name="write"/> must therefore change nothing but refs of remotes, which git locks itself.
+    /// </summary>
+    /// <returns>Whether it ran to its end.</returns>
+    /// <inheritdoc cref="RunAsync{T}"/>
+    public async Task<bool> RunInBackgroundAsync(
+        RepositoryContext repository,
+        Func<WriteSession, CancellationToken, Task> write,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        ArgumentNullException.ThrowIfNull(write);
+        RemoteRepositoryReadOnlyException.ThrowIfRemote(repository);
+
+        var gate = GateOf(repository);
+        if (gate.TryStartBackground(cancellationToken) is not { } run)
+        {
+            return false;
+        }
+
+        try
+        {
+            await EnsureWritesAllowedAsync(repository, run.Token);
+            await write(new WriteSession(repository, trust.BaseRunner), run.Token);
+            return true;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && run.Token.IsCancellationRequested)
+        {
+            return false;
+        }
+        finally
+        {
+            await gate.EndBackgroundAsync(run);
+        }
+    }
+
+    /// <summary>
     /// Waits for the running writes and lets no other start in their repositories. For the end of the application, once
     /// it takes no more requests.
     /// </summary>
-    public Task CompleteAsync() => Task.WhenAll(_locks.Values.Select(gate => gate.WaitAsync()));
+    public Task CompleteAsync() => Task.WhenAll(_gates.Values.Select(gate => gate.Writes.WaitAsync()));
 
     private async Task<T> RunCoreAsync<T>(
         RepositoryContext repository,
@@ -57,21 +107,27 @@ public sealed class RepositoryWriter(RepositoryTrust trust)
         ArgumentNullException.ThrowIfNull(write);
         RemoteRepositoryReadOnlyException.ThrowIfRemote(repository);
 
-        var gate = _locks.GetOrAdd(repository.CommonDirectory, _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(untilStarted);
+        var writes = GateOf(repository).Writes;
+        await writes.WaitAsync(untilStarted);
         try
         {
-            var assessment = await trust.AssessAsync(repository.CommandDirectory, repository.GitDirectory, repository.CommonDirectory, untilStarted);
-            if (!assessment.AllowsWrites)
-            {
-                throw new WritesNotAllowedException(assessment);
-            }
-
+            await EnsureWritesAllowedAsync(repository, untilStarted);
             return await write(new WriteSession(repository, trust.BaseRunner), whileRunning);
         }
         finally
         {
-            gate.Release();
+            writes.Release();
+        }
+    }
+
+    private RepositoryGate GateOf(RepositoryContext repository) => _gates.GetOrAdd(repository.CommonDirectory, _ => new RepositoryGate());
+
+    private async Task EnsureWritesAllowedAsync(RepositoryContext repository, CancellationToken cancellationToken)
+    {
+        var assessment = await trust.AssessAsync(repository.CommandDirectory, repository.GitDirectory, repository.CommonDirectory, cancellationToken);
+        if (!assessment.AllowsWrites)
+        {
+            throw new WritesNotAllowedException(assessment);
         }
     }
 

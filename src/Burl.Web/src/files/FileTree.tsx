@@ -1,4 +1,5 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
+import { useRemeasure, useRowHeight } from '../ui/rowHeight';
 import { useGitHub } from '../github/useGitHub';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { TreeEntry } from '../api/files';
@@ -10,7 +11,6 @@ import { DismissibleError } from '../ui/DismissibleError';
 import { listMoveTarget } from '../ui/listKeys';
 import { parentOf, type TreeRow } from './treeRows';
 
-const rowHeight = 22;
 const indent = 12;
 
 function kindLabel(entry: TreeEntry): string | null {
@@ -54,12 +54,14 @@ export function FileTree({
   const itemActions = useItemActions(repoId);
   const gitHub = useGitHub(repoId);
   const [menu, setMenu] = useState<{ entry: TreeEntry; x: number; y: number } | null>(null);
+  const rowHeight = useRowHeight();
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroller.current,
     estimateSize: () => rowHeight,
     overscan: 12,
   });
+  useRemeasure(virtualizer, rowHeight);
   const current = rows.findIndex((row) => row.entry.path === selectedPath);
 
   useEffect(() => {

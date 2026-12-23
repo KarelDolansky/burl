@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, test } from './burl';
+import { expect, openDiffOptions, test } from './burl';
 
 /** "Žluťoučký kůň" in windows-1250: not valid UTF-8, so Burl decodes it with the fallback encoding. */
 const windows1250Text = Buffer.from([
@@ -18,7 +18,8 @@ test('shows the detected encoding and decodes the file with a picked one', async
     .getByRole('listbox', { name: 'Changed files' })
     .getByRole('option', { name: /latin2\.txt/ })
     .click();
-  const encoding = page.getByRole('combobox', { name: 'Encoding' });
+  await expect(page.getByTestId('diff-new')).toBeVisible();
+  const encoding = (await openDiffOptions(page)).getByRole('combobox', { name: 'Encoding' });
   await expect(encoding).toHaveAttribute('title', /fallback encoding/);
   await expect(page.getByTestId('diff-new')).not.toContainText('Žluťoučký kůň');
 
@@ -52,7 +53,11 @@ test('a file with bytes that are not valid in its encoding is read-only until an
   await expect(page.getByTestId('diff-new')).not.toContainText('x');
   expect(readFileSync(file).equals(content)).toBe(true);
 
-  await page.getByRole('combobox', { name: 'Encoding' }).selectOption('windows-1250');
+  await (
+    await openDiffOptions(page)
+  )
+    .getByRole('combobox', { name: 'Encoding' })
+    .selectOption('windows-1250');
   await expect(notice).toBeHidden();
   await page.getByTestId('diff-new').getByText('two').click();
   await page.keyboard.press('Home');

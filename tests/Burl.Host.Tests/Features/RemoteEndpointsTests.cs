@@ -1,11 +1,14 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Burl.Core.Remotes;
 using Burl.Host.Features.Remotes;
 using Burl.Host.Features.Repositories;
+using Burl.Host.Features.Settings;
 using Burl.Host.Tests.Infrastructure;
 using Burl.Testing;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Burl.Host.Tests.Features;
 
@@ -44,6 +47,40 @@ public sealed class RemoteEndpointsTests : IAsyncLifetime
         _repository.Dispose();
         _other.Dispose();
         TestDirectory.Delete(_upstream);
+    }
+
+    [Fact]
+    public async Task Background_fetch_runs_once_it_is_turned_on()
+    {
+        await using var host = await StartBackgroundFetchHostAsync();
+        using var client = host.CreateAuthenticatedClient();
+        await OpenAsync(client, trust: true);
+        var pushed = _other.Git("rev-parse", "HEAD");
+        await Task.Delay(SeveralChecks, Ct);
+        FetchedMain().ShouldNotBe(pushed);
+
+        await TurnOnBackgroundFetchAsync(host);
+
+        var waiting = Stopwatch.StartNew();
+        while (FetchedMain() != pushed)
+        {
+            waiting.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(30), "The repository was not fetched.");
+            await Task.Delay(TimeSpan.FromMilliseconds(50), Ct);
+        }
+    }
+
+    [Fact]
+    public async Task Background_fetch_leaves_a_repository_alone_that_is_not_trusted()
+    {
+        await using var host = await StartBackgroundFetchHostAsync();
+        using var client = host.CreateAuthenticatedClient();
+        await OpenAsync(client, trust: false);
+        var before = FetchedMain();
+
+        await TurnOnBackgroundFetchAsync(host);
+        await Task.Delay(SeveralChecks, Ct);
+
+        FetchedMain().ShouldBe(before);
     }
 
     [Fact]
@@ -103,15 +140,30 @@ public sealed class RemoteEndpointsTests : IAsyncLifetime
         invalid.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
-    private async Task<string> OpenAsync()
+    private static TimeSpan SeveralChecks => TimeSpan.FromSeconds(2.5);
+
+    private static Task<TestBurlHost> StartBackgroundFetchHostAsync() =>
+        TestBurlHost.StartAsync(new Dictionary<string, string?> { [BackgroundFetchOptions.SectionName + ":CheckInterval"] = "00:00:01" });
+
+    private static async Task TurnOnBackgroundFetchAsync(TestBurlHost host) =>
+        await host.Services.GetRequiredService<SettingsStore>().SetPreferencesAsync(Preferences.Default with { FetchInBackground = true }, Ct);
+
+    private string FetchedMain() => _repository.Git("rev-parse", "refs/remotes/origin/main");
+
+    private Task<string> OpenAsync() => OpenAsync(_client, trust: true);
+
+    /// <summary>The upstream is a repository on this machine, whose hooks a push runs, so writes need trust.</summary>
+    private async Task<string> OpenAsync(HttpClient client, bool trust)
     {
-        using var response = await _client.PostAsJsonAsync("/api/repos/open", new OpenRepositoryRequest(_repository.Path), Ct);
+        using var response = await client.PostAsJsonAsync("/api/repos/open", new OpenRepositoryRequest(_repository.Path), Ct);
         response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
         var id = (await response.Content.ReadFromJsonAsync<RepositoryInfo>(Ct))!.Id;
+        if (trust)
+        {
+            using var trusted = await client.PutAsync($"/api/repos/{id}/trust", null, Ct);
+            trusted.StatusCode.ShouldBe(HttpStatusCode.OK, await trusted.Content.ReadAsStringAsync(Ct));
+        }
 
-        // The upstream is a repository on this machine, whose hooks a push runs.
-        using var trust = await _client.PutAsync($"/api/repos/{id}/trust", null, Ct);
-        trust.StatusCode.ShouldBe(HttpStatusCode.OK, await trust.Content.ReadAsStringAsync(Ct));
         return id;
     }
 }

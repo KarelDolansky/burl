@@ -10,7 +10,7 @@ export interface TextReplacement {
 const lineBreak = /\r\n|\r|\n/g;
 
 /** Offset where each line starts; line breaks as Monaco counts them (CRLF, CR, LF). */
-function lineStarts(text: string): number[] {
+export function lineStarts(text: string): number[] {
   const starts = [0];
   for (const match of text.matchAll(lineBreak)) {
     starts.push(match.index + match[0].length);
@@ -19,7 +19,7 @@ function lineStarts(text: string): number[] {
 }
 
 /** Start of a 1-based line; a line after the last one starts at the end of the text. */
-function lineOffset(starts: readonly number[], text: string, line: number): number {
+export function lineOffset(starts: readonly number[], text: string, line: number): number {
   return starts[line - 1] ?? text.length;
 }
 

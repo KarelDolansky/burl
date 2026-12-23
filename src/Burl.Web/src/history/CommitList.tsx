@@ -8,6 +8,7 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
+import { useRemeasure, useRowHeight } from '../ui/rowHeight';
 import type { CommitSummary } from '../api/history';
 import { chordOf } from '../keyboard/chords';
 import { useKeymap } from '../keyboard/useCommand';
@@ -15,6 +16,7 @@ import { ContextMenu, type MenuAction } from '../ui/ContextMenu';
 import { DismissibleError } from '../ui/DismissibleError';
 import { listMoveTarget } from '../ui/listKeys';
 import { useCopyText } from '../ui/useCopyText';
+import { AuthorBadge } from './AuthorBadge';
 import { CommitGraph } from './CommitGraph';
 import type { GraphRow } from './graphGeometry';
 import { RefLabelChip } from './RefLabelChip';
@@ -25,7 +27,6 @@ export interface CommitListHandle {
   focus: () => void;
 }
 
-const rowHeight = 22;
 /** Rows before the end of the loaded commits at which the next page is requested. */
 const loadAhead = 40;
 
@@ -80,12 +81,14 @@ export function CommitList({
       scroller.current?.focus({ preventScroll: true });
     },
   }));
+  const rowHeight = useRowHeight();
   const virtualizer = useVirtualizer({
     count: commits.length + (hasMore ? 1 : 0),
     getScrollElement: () => scroller.current,
     estimateSize: () => rowHeight,
     overscan: 16,
   });
+  useRemeasure(virtualizer, rowHeight);
   const virtualItems = virtualizer.getVirtualItems();
   const firstIndex = virtualItems[0]?.index ?? 0;
   const lastIndex = virtualItems.at(-1)?.index ?? -1;
@@ -142,7 +145,7 @@ export function CommitList({
         aria-label="Commits"
         aria-activedescendant={selectedId === null ? undefined : `commit-${selectedId}`}
         tabIndex={0}
-        className="min-h-0 flex-1 overflow-y-auto bg-panel outline-none focus-visible:outline-2"
+        className="@container min-h-0 flex-1 overflow-y-auto bg-panel outline-none focus-visible:outline-2"
         onKeyDown={onKeyDown}
       >
         <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
@@ -200,15 +203,19 @@ export function CommitList({
                   <span className="flex w-4 shrink-0 justify-center">{commitStatus(commit)}</span>
                 )}
                 <span
-                  className="w-32 shrink-0 truncate text-muted"
+                  className="flex w-[12em] shrink-0 items-center gap-[0.4em] @max-[44em]:w-auto"
                   title={`${commit.authorName} <${commit.authorEmail}>`}
                 >
-                  {commit.authorName}
+                  <AuthorBadge name={commit.authorName} email={commit.authorEmail} />
+                  <span className="truncate text-muted @max-[44em]:sr-only">{commit.authorName}</span>
                 </span>
-                <span className="w-16 shrink-0 truncate text-right text-muted" title={absoluteTime(date)}>
+                <span
+                  className="w-[5.6em] shrink-0 truncate text-right text-muted @max-[24em]:hidden"
+                  title={absoluteTime(date)}
+                >
                   {relativeTime(date, now)}
                 </span>
-                <span className="w-[7ch] shrink-0 font-mono text-small text-muted">
+                <span className="w-[7ch] shrink-0 font-mono text-small text-muted @max-[32em]:hidden">
                   {commit.id.slice(0, 7)}
                 </span>
               </div>

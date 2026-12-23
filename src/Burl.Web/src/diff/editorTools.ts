@@ -1,5 +1,5 @@
 import type { IntralineHighlight } from '../api/settings';
-import { hunkKind, hunkRanges, type DiffSide, type Hunk } from './hunks';
+import { hunkKind, hunkRanges, noConflicts, type ConflictHunks, type DiffSide, type Hunk } from './hunks';
 import type { HighlightMode, PairParts } from './intraline';
 import { monaco } from './monaco';
 import type { UnifiedDocument } from './unified';
@@ -47,7 +47,7 @@ export function baseOptions(wordWrap: boolean): monaco.editor.IStandaloneEditorC
     foldingHighlight: false,
     glyphMargin: false,
     renderLineHighlight: 'line',
-    overviewRulerLanes: 1,
+    overviewRulerLanes: 3,
     hideCursorInOverviewRuler: true,
     overviewRulerBorder: false,
     stickyScroll: { enabled: false },
@@ -97,11 +97,23 @@ export function isFolded(editor: Editor, line: number): boolean {
   return editor.getTopForLineNumber(line + 1) === editor.getTopForLineNumber(line);
 }
 
-const lineClass = { added: 'burl-line-added', deleted: 'burl-line-deleted', modified: 'burl-line-modified' };
+const lineClass = {
+  added: 'burl-line-added',
+  deleted: 'burl-line-deleted',
+  modified: 'burl-line-modified',
+  conflict: 'burl-line-conflict',
+};
+const markClass = {
+  added: 'burl-mark-added',
+  deleted: 'burl-mark-deleted',
+  modified: 'burl-mark-modified',
+  conflict: 'burl-mark-conflict',
+};
 const rulerColor = {
   added: { id: 'editorOverviewRuler.addedForeground' },
   deleted: { id: 'editorOverviewRuler.deletedForeground' },
   modified: { id: 'editorOverviewRuler.modifiedForeground' },
+  conflict: { id: 'editorOverviewRuler.deletedForeground' },
 };
 
 function wholeLines(
@@ -119,8 +131,9 @@ function wholeLines(
       range: new monaco.Range(start, 1, end - 1, 1),
       options: {
         isWholeLine: true,
+        linesDecorationsClassName: `burl-mark ${markClass[kind]}`,
         ...(mode === 'none' ? {} : { className: lineClass[kind] }),
-        overviewRuler: { color: rulerColor[rulerKind], position: monaco.editor.OverviewRulerLane.Full },
+        overviewRuler: { color: rulerColor[rulerKind], position: monaco.editor.OverviewRulerLane.Right },
       },
     },
   ];
@@ -136,11 +149,20 @@ export function sideDecorations(
   hunks: readonly Hunk[],
   parts: readonly PairParts[][],
   mode: HighlightMode,
+  conflicts: ConflictHunks = noConflicts,
 ): Decoration[] {
   const decorations: Decoration[] = [];
   for (const [index, hunk] of hunks.entries()) {
     const kind = hunkKind(hunk);
     const ranges = hunkRanges(hunk);
+    if (conflicts.has(index)) {
+      decorations.push(
+        ...(side === 'old'
+          ? wholeLines(ranges.oldStart, ranges.oldEnd, mode, 'conflict')
+          : wholeLines(ranges.newStart, ranges.newEnd, mode, 'conflict')),
+      );
+      continue;
+    }
     if (side === 'old') {
       decorations.push(
         ...wholeLines(ranges.oldStart, ranges.oldEnd, mode, kind === 'deleted' ? 'deleted' : 'modified'),

@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from './burl';
@@ -22,6 +23,18 @@ test('changes', async ({ openBurl, fixtureRepository }) => {
   await expect(page.getByTestId('diff-new')).not.toContainText('for (let attempt');
 
   await capture(page, 'changes');
+});
+
+test('overview', async ({ openBurl, fixtureRepository }) => {
+  execFileSync('git', ['stash', 'push', '--quiet', '--message', 'Try a cache', '--', 'README.md'], {
+    cwd: fixtureRepository,
+  });
+  const page = await openBurl([fixtureRepository]);
+  const overview = page.getByRole('region', { name: 'Overview' });
+  await expect(overview.getByRole('region', { name: 'Last commits' })).toBeVisible();
+  await expect(overview.getByRole('region', { name: 'Stashes' })).toBeVisible();
+
+  await capture(page, 'overview');
 });
 
 test('history', async ({ openBurl, fixtureRepository }) => {
@@ -74,6 +87,22 @@ test('compare', async ({ openBurl, fixtureRepository }) => {
 
 test.describe('dark', () => {
   test.use({ colorScheme: 'dark' });
+
+  test('high contrast', async ({ openBurl, fixtureRepository }) => {
+    const page = await openBurl([fixtureRepository]);
+    await page
+      .getByRole('listbox', { name: 'Changed files' })
+      .getByRole('option', { name: /app\.ts/ })
+      .last()
+      .click();
+    await page.keyboard.press('Control+Comma');
+    await page.getByLabel('Contrast', { exact: true }).selectOption('High');
+    await page.getByRole('button', { name: 'Close the settings' }).click();
+    await expect(page.getByTestId('diff-new')).toContainText('export const draft = true;');
+    await expect(page.getByTestId('diff-new')).not.toContainText('for (let attempt');
+
+    await capture(page, 'high-contrast');
+  });
 
   test('unified diff', async ({ openBurl, fixtureRepository }) => {
     const page = await openBurl([fixtureRepository]);

@@ -17,7 +17,7 @@ import { useTabPersistence } from '../tabs/useTabPersistence';
 import { DismissibleError } from '../ui/DismissibleError';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { preloadEditorViews, whenIdle } from './editorViews';
-import { applyTheme } from './theme';
+import { useApplyAppearance } from './useApplyAppearance';
 import { useLaunchRequests } from './useLaunchRequests';
 
 const editorPreloadTimeoutMs = 2000;
@@ -30,8 +30,7 @@ export function AppLayout() {
   const { overrides } = useShortcutOverrides();
   useTabPersistence();
   const loaded = info.isSuccess;
-  const theme = settings.data?.preferences.theme;
-  const darkTheme = settings.data?.preferences.darkTheme;
+  useApplyAppearance(settings.data?.preferences);
 
   useEffect(() => {
     if (loaded) {
@@ -40,12 +39,6 @@ export function AppLayout() {
   }, [loaded]);
 
   useEffect(() => (loaded ? whenIdle(preloadEditorViews, editorPreloadTimeoutMs) : undefined), [loaded]);
-
-  useEffect(() => {
-    if (theme !== undefined && darkTheme !== undefined) {
-      applyTheme(theme, darkTheme);
-    }
-  }, [theme, darkTheme]);
 
   if (info.isError) {
     return (

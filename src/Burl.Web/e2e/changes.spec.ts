@@ -46,7 +46,7 @@ test('groups the changes by directory and keeps the layout after a reload', asyn
   const list = page.getByRole('listbox', { name: 'Changed files' });
   await expect(list.getByRole('option', { name: /app\.ts/ })).toHaveCount(2);
 
-  const saved = preferencesSaved(page);
+  const saved = preferencesSaved(page, 'changeListLayout', 'Tree');
   await page.getByRole('button', { name: 'Tree' }).click();
   await saved;
   const sourceDirectories = list.getByRole('button', { name: /^src \d/ });
@@ -101,4 +101,23 @@ test('compares a file with a tag chosen from its context menu', async ({ openBur
   await expect(list.getByText(/^Since v0\.1\.0\s*1$/)).toBeVisible();
   await expect(list.getByRole('option', { selected: true })).toContainText('app.ts');
   await expect(list).toBeFocused();
+});
+
+test('shows an overview of the repository until a file is selected', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const page = await openBurl([fixtureRepository]);
+  const overview = page.getByRole('region', { name: 'Overview' });
+  await expect(overview.getByRole('heading', { name: 'main' })).toBeVisible();
+  await expect(overview.getByRole('region', { name: 'Last commits' }).getByRole('link')).toHaveCount(6);
+
+  await overview.getByRole('link', { name: 'topic/unmerged' }).click();
+  await expect(page.getByRole('button', { name: 'Remove Branch: topic/unmerged' })).toBeVisible();
+  await expect(overview.getByRole('region', { name: 'Last commits' })).toBeHidden();
+  await overview.getByRole('link', { name: /2 staged/ }).click();
+  await page.getByRole('listbox', { name: 'Changed files' }).getByRole('option').first().click();
+
+  await expect(page.getByTestId('diff-new')).toBeVisible();
+  await expect(overview).toBeHidden();
 });

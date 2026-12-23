@@ -51,12 +51,41 @@ export async function undoDiscard(repoId: string, backupId: string): Promise<voi
 }
 
 export type CommitResult = components['schemas']['CommitResult'];
+export type CommitMessageHelp = components['schemas']['CommitMessageHelp'];
+
+/** The commit template and the messages of the last commits. */
+export async function fetchCommitMessageHelp(repoId: string): Promise<CommitMessageHelp> {
+  return unwrap(
+    'GET /api/repos/{repoId}/commit-message',
+    await api.GET('/api/repos/{repoId}/commit-message', { params: { path: { repoId } } }),
+  );
+}
 
 /** Commits what is staged, or replaces the last commit (`amend`); 422 `commit-refused` with git's output. */
 export async function commitChanges(repoId: string, message: string, amend: boolean): Promise<CommitResult> {
   return unwrap(
     'POST /api/repos/{repoId}/commit',
     await api.POST('/api/repos/{repoId}/commit', { params: { path: { repoId } }, body: { message, amend } }),
+  );
+}
+
+export type UndoneCommit = components['schemas']['UndoneCommit'];
+
+/**
+ * Takes the last commit off the branch and keeps its changes staged. 409 `head-moved` when `commit` is not HEAD any
+ * more, 409 `commit-published` when a remote branch contains it, unless `evenIfPublished`.
+ */
+export async function undoCommit(
+  repoId: string,
+  commit: string,
+  evenIfPublished: boolean,
+): Promise<UndoneCommit> {
+  return unwrap(
+    'POST /api/repos/{repoId}/commit/undo',
+    await api.POST('/api/repos/{repoId}/commit/undo', {
+      params: { path: { repoId } },
+      body: { commit, evenIfPublished },
+    }),
   );
 }
 

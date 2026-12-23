@@ -23,6 +23,33 @@ public enum DarkTheme
     Slate,
 }
 
+/// <summary>Whether the UI uses the high-contrast colours.</summary>
+public enum ContrastPreference
+{
+    /// <summary>Follow the operating system.</summary>
+    System,
+    Standard,
+    High,
+}
+
+/// <summary>The colour of focus, selection and primary buttons in the standard-contrast themes.</summary>
+public enum AccentColor
+{
+    Blue,
+    Teal,
+    Green,
+    Violet,
+    Orange,
+    Pink,
+}
+
+/// <summary>Height and padding of rows and pane headers.</summary>
+public enum Density
+{
+    Compact,
+    Comfortable,
+}
+
 /// <summary>Layout of the diff viewer.</summary>
 public enum DiffLayout
 {
@@ -58,6 +85,8 @@ public sealed record Preferences
     public const double MinCodeFontSize = 8;
     public const double MaxCodeFontSize = 32;
     public const int MaxCodeFontLength = 200;
+    public const double MinUiFontSize = 11;
+    public const double MaxUiFontSize = 18;
 
     public static Preferences Default { get; } = new();
 
@@ -66,6 +95,19 @@ public sealed record Preferences
 
     /// <summary>Colours used whenever the scheme is dark.</summary>
     public DarkTheme DarkTheme { get; init; } = DarkTheme.Graphite;
+
+    /// <summary>High-contrast colours, which replace those of the scheme, the dark theme and the accent.</summary>
+    public ContrastPreference Contrast { get; init; } = ContrastPreference.System;
+
+    /// <summary>Accent of the standard-contrast themes.</summary>
+    public AccentColor AccentColor { get; init; } = AccentColor.Blue;
+
+    /// <summary>Compact or comfortable rows.</summary>
+    public Density Density { get; init; } = Density.Compact;
+
+    /// <summary>Font size of the UI in CSS pixels; rows grow with it.</summary>
+    [Range(MinUiFontSize, MaxUiFontSize)]
+    public double UiFontSize { get; init; } = 12.5;
 
     /// <summary>CSS font family of code (diffs, previews, annotate); empty for the built-in monospace fonts.</summary>
     [MaxLength(MaxCodeFontLength)]
@@ -109,6 +151,9 @@ public sealed record Preferences
 
     /// <summary>Annotate gutter: the short commit id of each group of lines.</summary>
     public bool AnnotateCommit { get; init; }
+
+    /// <summary>Fetch the open repositories every few minutes; off unless the user turns it on, because it contacts their remotes.</summary>
+    public bool FetchInBackground { get; init; }
 
     /// <summary>Look for a newer release at startup and every few hours (installed builds only).</summary>
     public bool CheckForUpdates { get; init; } = true;

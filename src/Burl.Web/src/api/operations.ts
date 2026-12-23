@@ -5,6 +5,10 @@ import type { components } from './schema';
 export type OperationDetails = components['schemas']['OperationDetails'];
 export type OperationOutcome = components['schemas']['OperationOutcome'];
 export type ConflictSide = components['schemas']['ConflictSide'];
+export type EditableCommit = components['schemas']['EditableCommit'];
+export type EditableHistory = components['schemas']['EditableHistory'];
+export type HistoryEditAction = components['schemas']['HistoryEditAction'];
+export type HistoryEditStep = components['schemas']['HistoryEditStep'];
 
 export async function fetchOperation(repoId: string): Promise<OperationDetails> {
   return unwrap(
@@ -26,6 +30,28 @@ export async function rebase(repoId: string, revision: string): Promise<Operatio
   return unwrap(
     'POST /api/repos/{repoId}/rebase',
     await api.POST('/api/repos/{repoId}/rebase', { params: { path: { repoId } }, body: { revision } }),
+  );
+}
+
+/** Applies `commit` on top of the current branch; 409 `nothing-to-apply` when the branch has its changes already. */
+export async function cherryPick(repoId: string, commit: string): Promise<OperationOutcome> {
+  return unwrap(
+    'POST /api/repos/{repoId}/cherry-pick',
+    await api.POST('/api/repos/{repoId}/cherry-pick', {
+      params: { path: { repoId } },
+      body: { revision: commit },
+    }),
+  );
+}
+
+/** Adds a commit that takes the changes of `commit` back; 409 `nothing-to-apply` when they are gone already. */
+export async function revertCommit(repoId: string, commit: string): Promise<OperationOutcome> {
+  return unwrap(
+    'POST /api/repos/{repoId}/revert',
+    await api.POST('/api/repos/{repoId}/revert', {
+      params: { path: { repoId } },
+      body: { revision: commit },
+    }),
   );
 }
 
@@ -75,4 +101,28 @@ export async function pathsWithConflictMarkers(repoId: string, paths: readonly s
     }),
   );
   return response.paths;
+}
+
+/** The commits from HEAD back to `from`, newest first with their messages; 422 `history-not-editable` with a merge on the way. */
+export async function fetchEditableHistory(repoId: string, from: string): Promise<EditableHistory> {
+  return unwrap(
+    'GET /api/repos/{repoId}/history-edit',
+    await api.GET('/api/repos/{repoId}/history-edit', { params: { path: { repoId }, query: { from } } }),
+  );
+}
+
+/** Rewrites the last commits of the current branch; `steps` are oldest first. 409 `commit-published` unless `evenIfPublished`. */
+export async function editHistory(
+  repoId: string,
+  head: string,
+  steps: HistoryEditStep[],
+  evenIfPublished: boolean,
+): Promise<OperationOutcome> {
+  return unwrap(
+    'POST /api/repos/{repoId}/history-edit',
+    await api.POST('/api/repos/{repoId}/history-edit', {
+      params: { path: { repoId } },
+      body: { head, steps, evenIfPublished },
+    }),
+  );
 }

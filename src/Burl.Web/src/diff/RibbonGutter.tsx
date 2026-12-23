@@ -1,7 +1,12 @@
 import { gutterWidth, type Ribbon } from './ribbons';
 
 const buttonSize = 16;
-const ribbonClass = { added: 'fill-add-strong', deleted: 'fill-del-strong', modified: 'fill-mod-strong' };
+const ribbonClass = {
+  added: 'fill-add-strong stroke-add-mark',
+  deleted: 'fill-del-strong stroke-del-mark',
+  modified: 'fill-mod-strong stroke-mod-mark',
+  conflict: 'fill-del-strong stroke-del-mark',
+};
 
 /** A button on each ribbon that acts on its hunk, such as copying its lines into the other editor or staging it. */
 export interface RibbonAction {
@@ -41,12 +46,7 @@ export function RibbonGutter({
         data-testid={testId}
       >
         {ribbons.map((ribbon) => (
-          <path
-            key={ribbon.key}
-            d={ribbon.d}
-            className={`${ribbonClass[ribbon.kind]} opacity-80`}
-            data-kind={ribbon.kind}
-          />
+          <path key={ribbon.key} d={ribbon.d} className={ribbonClass[ribbon.kind]} data-kind={ribbon.kind} />
         ))}
       </svg>
       {actions.map((action) =>

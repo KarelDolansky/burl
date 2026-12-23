@@ -1,11 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { useMonacoTheme } from '../diff/useMonacoTheme';
 import type { BlameCommit } from '../api/blame';
-import { useThemeName } from '../app/useThemeName';
 import { usePreferences } from '../app/usePreferences';
 import { lineHeightOf } from '../diff/editorTools';
 import { createDiffModel, forgetModel, monaco } from '../diff/monaco';
 import { useDiffEditor, type Editor } from '../diff/useDiffEditor';
-import { monacoThemeName } from '../theme/monacoTheme';
 import type { Annotations, LineAnnotation } from './annotations';
 import type { LineRange } from './selectionLines';
 import { useLineSelection } from './useLineSelection';
@@ -103,7 +102,7 @@ export function AnnotatedText({
   revealLine: number | null;
   actions: AnnotateActions;
 }) {
-  const theme = useThemeName();
+  useMonacoTheme();
   const { preferences } = usePreferences();
   const [editor, ref] = useDiffEditor();
   const highlight = preferences?.syntaxHighlighting ?? true;
@@ -117,10 +116,6 @@ export function AnnotatedText({
       actions.showSelectionHistory();
     },
   );
-
-  useEffect(() => {
-    monaco.editor.setTheme(monacoThemeName[theme]);
-  }, [theme]);
 
   useEffect(() => {
     if (editor === null) {

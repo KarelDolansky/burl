@@ -5,29 +5,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EditorInfo, EditorSettings } from '../api/editor';
 import type { Preferences, Settings } from '../api/settings';
 import { json, mockApi, problem } from '../test/mockApi';
+import { defaultPreferences } from '../test/preferences';
 import { EditorSettingsForm } from './EditorSettingsForm';
 import { PreferenceSettings } from './PreferenceSettings';
 import { RecentSettings } from './RecentSettings';
 
-const preferences: Preferences = {
-  theme: 'System',
-  darkTheme: 'Graphite',
-  codeFont: '',
-  codeFontSize: 12.5,
-  diffLayout: 'SideBySide',
-  highlight: 'Words',
-  whitespace: 'None',
-  collapseUnchanged: true,
-  contextLines: 4,
-  syncScroll: true,
-  wordWrap: false,
-  syntaxHighlighting: true,
-  changeListLayout: 'Flat',
-  annotateAuthor: true,
-  annotateDate: true,
-  annotateCommit: false,
-  checkForUpdates: true,
-};
+const preferences = defaultPreferences;
 
 const editorInfo: EditorInfo = {
   name: 'Visual Studio Code',

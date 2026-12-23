@@ -17,21 +17,30 @@ export interface WriteFailure<Kind extends string> {
   error: Error;
 }
 
+/** A write with what runs it again after a trust refusal. */
+interface Attempt<Kind extends string> {
+  kind: Kind;
+  write: () => Promise<void>;
+  retry: () => void;
+}
+
 interface WriterState<Kind extends string> {
   pending: boolean;
+  /** Writes started while another one runs, in order. */
+  waiting: readonly Attempt<Kind>[];
   failure: WriteFailure<Kind> | null;
   trustRequest: TrustRequest | null;
 }
 
-const idle: WriterState<never> = { pending: false, failure: null, trustRequest: null };
+const idle: WriterState<never> = { pending: false, waiting: [], failure: null, trustRequest: null };
 
 function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
 
 /**
- * Runs writes to a repository one at a time. Afterwards every query of the repository is refetched, because the
- * write may have changed anything. A write refused for trust becomes a {@link TrustRequest} that can run it again;
+ * Runs writes to a repository one at a time; one started meanwhile waits for its turn and is given up when a write
+ * before it fails. After each write every query of the repository is refetched, because it may have changed anything. A write refused for trust becomes a {@link TrustRequest} that can run it again;
  * other failures are kept until dismissed or the next write. All of it belongs to the repository and to `name`, so it
  * stays when the view or the tab is left; views shown at the same time use different names.
  */
@@ -48,14 +57,12 @@ export function useWriteRunner<Kind extends string>(repoId: string, name: string
     [repository, stateName],
   );
 
-  const run = useCallback(
-    async (kind: Kind, write: () => Promise<void>, retry: () => void): Promise<void> => {
-      if (repository.get<WriterState<Kind>>(stateName, idle).pending) {
-        return;
-      }
-      update({ pending: true, failure: null });
+  /** Runs one write and says whether it succeeded; a failure is kept in the state. */
+  const attempt = useCallback(
+    async ({ kind, write, retry }: Attempt<Kind>): Promise<boolean> => {
       try {
         await write();
+        return true;
       } catch (error) {
         if (error instanceof ApiError && error.kind === 'writes-not-allowed') {
           update({
@@ -70,27 +77,49 @@ export function useWriteRunner<Kind extends string>(repoId: string, name: string
         } else {
           update({ failure: { kind, error: asError(error) } });
         }
-      } finally {
-        update({ pending: false });
-        await refreshRepository(queryClient, repoId);
+        return false;
       }
     },
-    [queryClient, repoId, repository, stateName, update],
+    [update],
+  );
+
+  const run = useCallback(
+    async (first: Attempt<Kind>): Promise<void> => {
+      const { pending, waiting } = repository.get<WriterState<Kind>>(stateName, idle);
+      if (pending) {
+        update({ waiting: [...waiting, first] });
+        return;
+      }
+      update({ pending: true, failure: null });
+      let next: Attempt<Kind> | undefined = first;
+      while (next !== undefined) {
+        const succeeded = await attempt(next);
+        const left: readonly Attempt<Kind>[] = succeeded
+          ? repository.get<WriterState<Kind>>(stateName, idle).waiting
+          : [];
+        next = left[0];
+        update({ pending: next !== undefined, waiting: left.slice(1) });
+        void refreshRepository(queryClient, repoId);
+      }
+    },
+    [attempt, queryClient, repoId, repository, stateName, update],
   );
 
   /** Runs `write`; a trust refusal offers to run it again once the repository is trusted. */
   const perform = useCallback(
     (kind: Kind, write: () => Promise<void>) => {
-      const attempt = () => {
-        void run(kind, write, attempt);
+      const start = () => {
+        void run({ kind, write, retry: start });
       };
-      attempt();
+      start();
     },
     [run],
   );
 
   return {
-    ...state,
+    pending: state.pending,
+    failure: state.failure,
+    trustRequest: state.trustRequest,
     perform,
     dismissFailure: useCallback(() => {
       update({ failure: null });

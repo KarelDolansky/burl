@@ -98,7 +98,7 @@ describe('RemoteControls', () => {
     });
     renderControls();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Push ↑1' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Push 1' }));
     const stream = await progressStream();
     stream.emit('ready');
     stream.emit('progress', JSON.stringify({ text: 'Writing objects:  45% (9/20)', percent: 45 }));
@@ -188,7 +188,7 @@ describe('RemoteControls', () => {
     });
     renderControls();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Pull ↓2' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Pull 2' }));
     (await progressStream()).emit('ready');
     await screen.findByRole('alertdialog', { name: 'Branches have diverged' });
     fireEvent.click(screen.getByRole('button', { name: 'Rebase' }));

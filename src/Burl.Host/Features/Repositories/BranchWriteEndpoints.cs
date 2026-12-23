@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace Burl.Host.Features.Repositories;
 
-/// <summary>Write operations on local branches and HEAD.</summary>
+/// <summary>Write operations on local branches, tags and HEAD.</summary>
 internal static class BranchWriteEndpoints
 {
     public static IEndpointRouteBuilder MapBranchWriteEndpoints(this IEndpointRouteBuilder app)
@@ -31,6 +31,18 @@ internal static class BranchWriteEndpoints
         repo.MapPost("/branches/rename", RenameAsync)
             .WithName("RenameBranch")
             .WithDescription("Renames a local branch with its upstream and reflog. 422 git-refused when the new name exists.");
+
+        repo.MapPost("/reset", ResetAsync)
+            .WithName("ResetBranch")
+            .WithDescription("Moves the current branch to a commit. The changes of the commits that leave it stay staged, stay unstaged, or go away (git reset --soft, --mixed or --keep, never --hard). 409 head-moved when HEAD is not the given commit, 409 commit-published when a remote branch contains a commit that leaves unless evenIfPublished is set, 409 operation-in-progress, 422 git-refused when local changes would be lost.");
+
+        repo.MapPost("/tags", CreateTagAsync)
+            .WithName("CreateTag")
+            .WithDescription("Tags a commit; with a message as an annotated tag. 422 git-refused when the tag exists, 409 identity-missing.");
+
+        repo.MapPost("/tags/delete", DeleteTagAsync)
+            .WithName("DeleteTag")
+            .WithDescription("Deletes a tag of this repository; a pushed one stays on the remote.");
 
         return app;
     }
@@ -65,6 +77,39 @@ internal static class BranchWriteEndpoints
     private static async Task<NoContent> CreateAsync(string repoId, CreateBranchRequest request, RepositoryRegistry registry, RepositoryWriter writer, CancellationToken cancellationToken)
     {
         await BranchService.CreateAsync(writer, registry.Get(repoId), request.Name, request.StartPoint, request.SwitchTo ?? false, cancellationToken);
+        return TypedResults.NoContent();
+    }
+
+    /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
+    /// <param name="request">Where to move the branch.</param>
+    /// <param name="registry">Open repositories.</param>
+    /// <param name="writer">Runs write operations.</param>
+    /// <param name="cancellationToken">Request aborted.</param>
+    private static async Task<NoContent> ResetAsync(string repoId, ResetRequest request, RepositoryRegistry registry, RepositoryWriter writer, CancellationToken cancellationToken)
+    {
+        await ResetService.ResetAsync(writer, registry.Get(repoId), request.Head, request.Target, request.Mode, request.EvenIfPublished ?? false, cancellationToken);
+        return TypedResults.NoContent();
+    }
+
+    /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
+    /// <param name="request">The new tag.</param>
+    /// <param name="registry">Open repositories.</param>
+    /// <param name="writer">Runs write operations.</param>
+    /// <param name="cancellationToken">Request aborted.</param>
+    private static async Task<NoContent> CreateTagAsync(string repoId, CreateTagRequest request, RepositoryRegistry registry, RepositoryWriter writer, CancellationToken cancellationToken)
+    {
+        await TagService.CreateAsync(writer, registry.Get(repoId), request.Name, request.Commit, request.Message, cancellationToken);
+        return TypedResults.NoContent();
+    }
+
+    /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
+    /// <param name="request">The tag.</param>
+    /// <param name="registry">Open repositories.</param>
+    /// <param name="writer">Runs write operations.</param>
+    /// <param name="cancellationToken">Request aborted.</param>
+    private static async Task<NoContent> DeleteTagAsync(string repoId, DeleteTagRequest request, RepositoryRegistry registry, RepositoryWriter writer, CancellationToken cancellationToken)
+    {
+        await TagService.DeleteAsync(writer, registry.Get(repoId), request.Name, cancellationToken);
         return TypedResults.NoContent();
     }
 
@@ -109,3 +154,17 @@ public sealed record DeleteBranchRequest(string Branch, bool? Force);
 /// <param name="Branch">Local branch name without <c>refs/heads/</c>.</param>
 /// <param name="NewName">The new name.</param>
 public sealed record RenameBranchRequest(string Branch, string NewName);
+
+/// <param name="Head">Full id of the commit HEAD pointed to when the user asked.</param>
+/// <param name="Target">Id of the commit to move the branch to.</param>
+/// <param name="Mode">What happens to the changes of the commits that leave the branch.</param>
+/// <param name="EvenIfPublished">Move it although a remote branch contains commits that leave it.</param>
+public sealed record ResetRequest(string Head, string Target, ResetMode Mode, bool? EvenIfPublished);
+
+/// <param name="Name">Name of the new tag.</param>
+/// <param name="Commit">Id of the commit to tag.</param>
+/// <param name="Message">Message of an annotated tag; omit for a plain one.</param>
+public sealed record CreateTagRequest(string Name, string Commit, string? Message);
+
+/// <param name="Name">Name of the tag.</param>
+public sealed record DeleteTagRequest(string Name);

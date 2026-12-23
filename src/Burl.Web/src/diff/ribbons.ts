@@ -1,5 +1,12 @@
 import { topOfLine } from './editorTools';
-import { hunkKind, type Hunk, type HunkKind, type HunkRanges } from './hunks';
+import {
+  hunkKind,
+  noConflicts,
+  type ConflictHunks,
+  type Hunk,
+  type HunkKind,
+  type HunkRanges,
+} from './hunks';
 import type { Editor } from './useDiffEditor';
 
 export const gutterWidth = 56;
@@ -9,7 +16,7 @@ export interface Ribbon {
   /** Index of the hunk. */
   key: number;
   d: string;
-  kind: HunkKind;
+  kind: HunkKind | 'conflict';
   /** Middle of the hunk's lines on the left and on the right editor. */
   oldMiddle: number;
   newMiddle: number;
@@ -30,6 +37,7 @@ export function measureRibbons(
   newEditor: Editor,
   hunks: readonly Hunk[],
   ranges: readonly HunkRanges[],
+  conflicts: ConflictHunks = noConflicts,
 ): Ribbon[] {
   if (oldEditor.getModel() === null || newEditor.getModel() === null) {
     return [];
@@ -53,7 +61,7 @@ export function measureRibbons(
       {
         key: index,
         d: ribbonPath(oldTop, oldBottom, newTop, newBottom),
-        kind: hunkKind(hunk),
+        kind: conflicts.has(index) ? 'conflict' : hunkKind(hunk),
         oldMiddle: (oldTop + oldBottom) / 2,
         newMiddle: (newTop + newBottom) / 2,
       },

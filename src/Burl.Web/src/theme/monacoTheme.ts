@@ -1,4 +1,4 @@
-import { themeTokens, type ColorTokens, type ThemeName } from './tokens';
+import { schemeOf, tokensOf, type Accent, type ColorTokens, type ThemeName } from './tokens';
 
 /** The shape of Monaco's IStandaloneThemeData, so the theme is plain data until Monaco is loaded. */
 export interface MonacoThemeData {
@@ -7,12 +7,6 @@ export interface MonacoThemeData {
   rules: { token: string; foreground?: string; fontStyle?: string }[];
   colors: Record<string, string>;
 }
-
-export const monacoThemeName: Record<ThemeName, string> = {
-  light: 'burl-light',
-  dark: 'burl-dark',
-  slate: 'burl-slate',
-};
 
 function token(tokens: ColorTokens, name: string): string {
   const value = tokens[name];
@@ -23,15 +17,16 @@ function token(tokens: ColorTokens, name: string): string {
   return value;
 }
 
-/** Editor theme built from the design tokens of one theme. */
+/** Editor theme built from the design tokens of one theme and accent. */
 export function createMonacoTheme(
   theme: ThemeName,
-  tokens: ColorTokens = themeTokens[theme],
+  accent: Accent = 'blue',
+  tokens: ColorTokens = tokensOf(theme, accent),
 ): MonacoThemeData {
   const color = (name: string) => token(tokens, name);
   const rule = (name: string) => color(name).slice(1);
   return {
-    base: theme === 'light' ? 'vs' : 'vs-dark',
+    base: schemeOf(theme) === 'light' ? 'vs' : 'vs-dark',
     inherit: true,
     rules: [
       { token: 'keyword', foreground: rule('syn-keyword') },
@@ -57,9 +52,9 @@ export function createMonacoTheme(
       'diffEditor.insertedTextBackground': color('add-strong'),
       'diffEditor.removedLineBackground': color('del-bg'),
       'diffEditor.removedTextBackground': color('del-strong'),
-      'editorOverviewRuler.addedForeground': color('add-strong'),
-      'editorOverviewRuler.deletedForeground': color('del-strong'),
-      'editorOverviewRuler.modifiedForeground': color('mod-strong'),
+      'editorOverviewRuler.addedForeground': color('add-mark'),
+      'editorOverviewRuler.deletedForeground': color('del-mark'),
+      'editorOverviewRuler.modifiedForeground': color('mod-mark'),
       'editorOverviewRuler.border': color('border'),
     },
   };

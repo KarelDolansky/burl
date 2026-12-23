@@ -2149,6 +2149,78 @@
         }
       }
     },
+    "/api/repos/{repoId}/commit-message": {
+      "get": {
+        "tags": [
+          "Changes"
+        ],
+        "description": "The commit template without comment lines, and the messages of the last commits. A template set by the repository's own config is read only from the working tree.",
+        "operationId": "GetCommitMessageHelp",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommitMessageHelp"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/commit/undo": {
+      "post": {
+        "tags": [
+          "Changes"
+        ],
+        "description": "Takes the last commit off the current branch (git reset --soft to its parent); its changes stay staged, and its message is returned. The commit is the one the user saw: 409 head-moved when HEAD is another one, 409 commit-published when a remote branch contains it unless evenIfPublished is set, 409 operation-in-progress, 422 commit-not-undoable for the first commit or a merge.",
+        "operationId": "UndoCommit",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UndoCommitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndoneCommit"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/repos/{repoId}/branches/switch": {
       "post": {
         "tags": [
@@ -2307,6 +2379,108 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/RenameBranchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/reset": {
+      "post": {
+        "tags": [
+          "Branches"
+        ],
+        "description": "Moves the current branch to a commit. The changes of the commits that leave it stay staged, stay unstaged, or go away (git reset --soft, --mixed or --keep, never --hard). 409 head-moved when HEAD is not the given commit, 409 commit-published when a remote branch contains a commit that leaves unless evenIfPublished is set, 409 operation-in-progress, 422 git-refused when local changes would be lost.",
+        "operationId": "ResetBranch",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/tags": {
+      "post": {
+        "tags": [
+          "Branches"
+        ],
+        "description": "Tags a commit; with a message as an annotated tag. 422 git-refused when the tag exists, 409 identity-missing.",
+        "operationId": "CreateTag",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTagRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/tags/delete": {
+      "post": {
+        "tags": [
+          "Branches"
+        ],
+        "description": "Deletes a tag of this repository; a pushed one stays on the remote.",
+        "operationId": "DeleteTag",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteTagRequest"
               }
             }
           },
@@ -2508,12 +2682,105 @@
         }
       }
     },
+    "/api/repos/clone": {
+      "post": {
+        "tags": [
+          "Repositories"
+        ],
+        "description": "Clones a repository into a new or empty folder; submodules are not cloned. Aborting the request cancels the clone and removes what it wrote. 409 directory-not-usable when the folder is not empty, 422 with git's output when git fails.",
+        "operationId": "CloneRepository",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloneRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedRepository"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/clone/{operationId}/progress": {
+      "get": {
+        "tags": [
+          "Repositories"
+        ],
+        "summary": "Server-sent events: ready, then progress (git's latest progress line and percentage) until the clone with this id ends.",
+        "operationId": "GetCloneProgress",
+        "parameters": [
+          {
+            "name": "operationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/SseItemOfRemoteProgress"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/init": {
+      "post": {
+        "tags": [
+          "Repositories"
+        ],
+        "description": "Creates an empty repository in a folder (git init); files in it stay. 409 directory-not-usable when it already is a repository.",
+        "operationId": "InitializeRepository",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InitializeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedRepository"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/repos/{repoId}/stashes": {
       "post": {
         "tags": [
           "Stashes"
         ],
-        "description": "Saves the local changes as a stash and cleans the working tree. created is false when there was nothing to stash.",
+        "description": "Saves the local changes, or those of the given paths, as a stash and cleans the working tree. created is false when there was nothing to stash; 409 path-not-stashable when a path has a staged deletion or no longer exists.",
         "operationId": "PushStash",
         "parameters": [
           {
@@ -2661,7 +2928,7 @@
         "tags": [
           "Operations"
         ],
-        "description": "The merge or rebase in progress: the merged commit and prepared message, or the rebased branch, its target and the step.",
+        "description": "The operation in progress: the merged, cherry-picked or reverted commit and the prepared message, or the rebased branch, its target and the step.",
         "operationId": "GetOperation",
         "parameters": [
           {
@@ -2769,6 +3036,166 @@
         }
       }
     },
+    "/api/repos/{repoId}/history-edit": {
+      "get": {
+        "tags": [
+          "Operations"
+        ],
+        "description": "The commits from HEAD back to a commit, newest first with their messages, to edit. 422 history-not-editable when a merge is among them or the commit is not among the last commits of the current branch.",
+        "operationId": "GetEditableHistory",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditableHistory"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Operations"
+        ],
+        "description": "Rewords, squashes, reorders and drops the last commits of the current branch (git rebase --interactive with Burl's steps). stoppedIn is Rebase when a step conflicts. 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch has commits that change unless evenIfPublished is set.",
+        "operationId": "EditHistory",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditHistoryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationOutcome"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/cherry-pick": {
+      "post": {
+        "tags": [
+          "Operations"
+        ],
+        "description": "Applies one commit on top of the current branch. stoppedIn is CherryPick when conflicts are left to resolve and commit; 409 nothing-to-apply when the branch has the changes already, 422 git-refused for a merge commit.",
+        "operationId": "CherryPick",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartOperationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationOutcome"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/revert": {
+      "post": {
+        "tags": [
+          "Operations"
+        ],
+        "description": "Adds a commit that takes the changes of an earlier one back. Same answers as cherry-pick, with stoppedIn Revert.",
+        "operationId": "Revert",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartOperationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationOutcome"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/repos/{repoId}/rebase/continue": {
       "post": {
         "tags": [
@@ -2836,7 +3263,7 @@
         "tags": [
           "Operations"
         ],
-        "description": "Aborts the merge or rebase in progress. 409 no-operation when there is none.",
+        "description": "Aborts the merge, rebase, cherry-pick or revert in progress. 409 no-operation when there is none.",
         "operationId": "AbortOperation",
         "parameters": [
           {
@@ -3040,6 +3467,40 @@
         }
       }
     },
+    "/api/repos/{repoId}/lost-commits": {
+      "get": {
+        "tags": [
+          "Branches"
+        ],
+        "description": "Commits that only the reflogs still name, last lost first: the newest commit of each line, how many a branch at it brings back and what HEAD did when it left it.",
+        "operationId": "GetLostCommits",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LostCommit"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/repos/{repoId}/submodules": {
       "get": {
         "tags": [
@@ -3124,6 +3585,72 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/difftool": {
+      "get": {
+        "tags": [
+          "Difftool"
+        ],
+        "description": "Reads and compares the two files of burl difftool. 404 when Burl was not started by burl difftool.",
+        "operationId": "GetDifftoolFiles",
+        "parameters": [
+          {
+            "name": "whitespace",
+            "in": "query",
+            "schema": {
+              "default": "None",
+              "$ref": "#/components/schemas/WhitespaceMode"
+            }
+          },
+          {
+            "name": "full",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "encoding",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DifftoolResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/difftool/close": {
+      "post": {
+        "tags": [
+          "Difftool"
+        ],
+        "description": "Ends burl difftool, so git goes on with the next file.",
+        "operationId": "CloseDifftool",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found"
           }
         }
       }
@@ -3452,6 +3979,17 @@
   },
   "components": {
     "schemas": {
+      "AccentColor": {
+        "enum": [
+          "Blue",
+          "Teal",
+          "Green",
+          "Violet",
+          "Orange",
+          "Pink"
+        ],
+        "description": "The colour of focus, selection and primary buttons in the standard-contrast themes."
+      },
       "AppInfoResponse": {
         "required": [
           "version",
@@ -3881,6 +4419,36 @@
           "Pending"
         ]
       },
+      "CloneRequest": {
+        "required": [
+          "source",
+          "parentDirectory",
+          "name",
+          "operationId"
+        ],
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "URL (`https://`, `ssh://`, `host:path`) or absolute path of the repository to clone."
+          },
+          "parentDirectory": {
+            "type": "string",
+            "description": "Absolute path of the folder the clone is created in."
+          },
+          "name": {
+            "type": "string",
+            "description": "Name of the clone's own folder."
+          },
+          "operationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Id the client subscribed to for progress (letters, digits and '-', at most 64)."
+          }
+        }
+      },
       "CommandSetting": {
         "required": [
           "key",
@@ -4078,6 +4646,30 @@
           }
         },
         "description": "A file that changed between two commits (a commit and its first parent, or the two sides of a comparison)."
+      },
+      "CommitMessageHelp": {
+        "required": [
+          "template",
+          "recent"
+        ],
+        "type": "object",
+        "properties": {
+          "template": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The text of `commit.template` without comment lines; null when there is none."
+          },
+          "recent": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Messages of the last commits on the current branch without merges, newest first, each once."
+          }
+        },
+        "description": "What helps to write a commit message."
       },
       "CommitRequest": {
         "required": [
@@ -4314,6 +4906,14 @@
           "NotDownloaded"
         ]
       },
+      "ContrastPreference": {
+        "enum": [
+          "System",
+          "Standard",
+          "High"
+        ],
+        "description": "Whether the UI uses the high-contrast colours."
+      },
       "CreateBranchRequest": {
         "required": [
           "name",
@@ -4336,6 +4936,43 @@
               "boolean"
             ],
             "description": "Switch to the new branch."
+          }
+        }
+      },
+      "CreateTagRequest": {
+        "required": [
+          "name",
+          "commit",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Name of the new tag."
+          },
+          "commit": {
+            "type": "string",
+            "description": "Id of the commit to tag."
+          },
+          "message": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Message of an annotated tag; omit for a plain one."
+          }
+        }
+      },
+      "CreatedRepository": {
+        "required": [
+          "path"
+        ],
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Full path of the new repository, to open it."
           }
         }
       },
@@ -4392,6 +5029,25 @@
           }
         }
       },
+      "DeleteTagRequest": {
+        "required": [
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Name of the tag."
+          }
+        }
+      },
+      "Density": {
+        "enum": [
+          "Compact",
+          "Comfortable"
+        ],
+        "description": "Height and padding of rows and pane headers."
+      },
       "DetachRequest": {
         "required": [
           "commit"
@@ -4410,6 +5066,46 @@
           "Unified"
         ],
         "description": "Layout of the diff viewer."
+      },
+      "DifftoolResponse": {
+        "required": [
+          "title",
+          "oldLabel",
+          "newLabel",
+          "old",
+          "current",
+          "hunks"
+        ],
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "The name of the compared file."
+          },
+          "oldLabel": {
+            "type": "string",
+            "description": "Name of the old side."
+          },
+          "newLabel": {
+            "type": "string",
+            "description": "Name of the new side."
+          },
+          "old": {
+            "description": "Old side; missing for an added file.",
+            "$ref": "#/components/schemas/FileContent"
+          },
+          "current": {
+            "description": "New side; missing for a deleted file.",
+            "$ref": "#/components/schemas/FileContent"
+          },
+          "hunks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Hunk"
+            },
+            "description": "The changes; empty unless both sides are text or missing."
+          }
+        }
       },
       "DiscardRequest": {
         "required": [
@@ -4457,6 +5153,84 @@
           }
         },
         "description": "The outcome of a discard."
+      },
+      "EditHistoryRequest": {
+        "required": [
+          "head",
+          "steps",
+          "evenIfPublished"
+        ],
+        "type": "object",
+        "properties": {
+          "head": {
+            "type": "string",
+            "description": "Full id of the commit shown as HEAD."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoryEditStep"
+            },
+            "description": "Every commit from the oldest one to edit to HEAD, each once, in the new order, oldest first."
+          },
+          "evenIfPublished": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Edit commits although a remote branch contains them."
+          }
+        }
+      },
+      "EditableCommit": {
+        "required": [
+          "id",
+          "message",
+          "authorName",
+          "authorDate"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Full object id."
+          },
+          "message": {
+            "type": "string",
+            "description": "Its whole message."
+          },
+          "authorName": {
+            "type": "string",
+            "description": "Its author."
+          },
+          "authorDate": {
+            "type": "string",
+            "description": "When it was written.",
+            "format": "date-time"
+          }
+        },
+        "description": "A commit of the current branch that can be edited."
+      },
+      "EditableHistory": {
+        "required": [
+          "head",
+          "commits"
+        ],
+        "type": "object",
+        "properties": {
+          "head": {
+            "type": "string",
+            "description": "Full id of HEAD, to send back with the edit."
+          },
+          "commits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EditableCommit"
+            },
+            "description": "The commits, newest first."
+          }
+        },
+        "description": "The end of the current branch, from HEAD back to the commit asked for."
       },
       "EditorInfo": {
         "required": [
@@ -5226,6 +6000,39 @@
         },
         "description": "The graph of one history row: the commit's lane and the lines that cross the row."
       },
+      "HistoryEditAction": {
+        "enum": [
+          "Keep",
+          "Squash",
+          "Drop"
+        ],
+        "description": "What happens to a commit when the history is edited."
+      },
+      "HistoryEditStep": {
+        "required": [
+          "commit",
+          "action",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "commit": {
+            "type": "string",
+            "description": "Full id of the commit."
+          },
+          "action": {
+            "description": "What happens to it.",
+            "$ref": "#/components/schemas/HistoryEditAction"
+          },
+          "message": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "A new message for a kept commit; null to keep its own."
+          }
+        }
+      },
       "HistoryTarget": {
         "required": [
           "revisions",
@@ -5309,6 +6116,18 @@
           }
         },
         "description": "Who wrote or committed a commit, and when."
+      },
+      "InitializeRequest": {
+        "required": [
+          "directory"
+        ],
+        "type": "object",
+        "properties": {
+          "directory": {
+            "type": "string",
+            "description": "Absolute path of the folder to make a repository; it is created when it does not exist."
+          }
+        }
       },
       "IntralineHighlight": {
         "enum": [
@@ -5594,6 +6413,42 @@
         },
         "description": "Commits of a history page, newest first."
       },
+      "LostCommit": {
+        "required": [
+          "commit",
+          "commits",
+          "lostBy",
+          "lostAt"
+        ],
+        "type": "object",
+        "properties": {
+          "commit": {
+            "description": "The commit; a branch at it brings the whole line back.",
+            "$ref": "#/components/schemas/CommitSummary"
+          },
+          "commits": {
+            "type": "integer",
+            "description": "How many lost commits such a branch brings back, this one included.",
+            "format": "int32"
+          },
+          "lostBy": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "What HEAD did when it left the commit, as git recorded it (`reset: moving to HEAD~1`); `null`\nwhen the commit was not left by HEAD."
+          },
+          "lostAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When HEAD left the commit.",
+            "format": "date-time"
+          }
+        },
+        "description": "The newest commit of a line of commits that only the reflogs still name."
+      },
       "OpenFolderRequest": {
         "required": [
           "path"
@@ -5654,7 +6509,7 @@
       "OperationDetails": {
         "required": [
           "operation",
-          "mergeHead",
+          "incoming",
           "message",
           "branch",
           "onto",
@@ -5675,19 +6530,19 @@
               }
             ]
           },
-          "mergeHead": {
+          "incoming": {
             "type": [
               "null",
               "string"
             ],
-            "description": "Merge: the commit being merged."
+            "description": "The commit being merged, cherry-picked or reverted; null for a rebase."
           },
           "message": {
             "type": [
               "null",
               "string"
             ],
-            "description": "Merge: the message git prepared for the merge commit, without comment lines."
+            "description": "The message git prepared for the commit that concludes it, without comment lines; null for a rebase."
           },
           "branch": {
             "type": [
@@ -5727,7 +6582,7 @@
             "description": "Rebase: the commit the rebase stopped at, null when none."
           }
         },
-        "description": "What the merge or rebase in progress is doing, from the state files git keeps in the git directory."
+        "description": "What the merge, rebase, cherry-pick or revert in progress is doing, from the state files git keeps in the git directory."
       },
       "OperationInProgress": {
         "enum": [
@@ -5758,7 +6613,7 @@
             ]
           }
         },
-        "description": "A merge, rebase, continue or skip that finished or stopped."
+        "description": "A merge, rebase, cherry-pick, revert, continue or skip that finished or stopped."
       },
       "PatchHunk": {
         "required": [
@@ -5880,6 +6735,25 @@
             "description": "Colours used whenever the scheme is dark.",
             "$ref": "#/components/schemas/DarkTheme"
           },
+          "contrast": {
+            "description": "High-contrast colours, which replace those of the scheme, the dark theme and the accent.",
+            "$ref": "#/components/schemas/ContrastPreference"
+          },
+          "accentColor": {
+            "description": "Accent of the standard-contrast themes.",
+            "$ref": "#/components/schemas/AccentColor"
+          },
+          "density": {
+            "description": "Compact or comfortable rows.",
+            "$ref": "#/components/schemas/Density"
+          },
+          "uiFontSize": {
+            "maximum": 18,
+            "minimum": 11,
+            "type": "number",
+            "description": "Font size of the UI in CSS pixels; rows grow with it.",
+            "format": "double"
+          },
           "codeFont": {
             "maxLength": 200,
             "type": "string",
@@ -5940,6 +6814,10 @@
           "annotateCommit": {
             "type": "boolean",
             "description": "Annotate gutter: the short commit id of each group of lines."
+          },
+          "fetchInBackground": {
+            "type": "boolean",
+            "description": "Fetch the open repositories every few minutes; off unless the user turns it on, because it contacts their remotes."
           },
           "checkForUpdates": {
             "type": "boolean",
@@ -6477,6 +7355,44 @@
         },
         "description": "HEAD, branch, upstream, operation in progress and change counts of a repository."
       },
+      "ResetMode": {
+        "enum": [
+          "KeepStaged",
+          "KeepUnstaged",
+          "Drop"
+        ],
+        "description": "What happens to the changes of the commits a reset takes off the branch."
+      },
+      "ResetRequest": {
+        "required": [
+          "head",
+          "target",
+          "mode",
+          "evenIfPublished"
+        ],
+        "type": "object",
+        "properties": {
+          "head": {
+            "type": "string",
+            "description": "Full id of the commit HEAD pointed to when the user asked."
+          },
+          "target": {
+            "type": "string",
+            "description": "Id of the commit to move the branch to."
+          },
+          "mode": {
+            "description": "What happens to the changes of the commits that leave the branch.",
+            "$ref": "#/components/schemas/ResetMode"
+          },
+          "evenIfPublished": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Move it although a remote branch contains commits that leave it."
+          }
+        }
+      },
       "RestoredTab": {
         "required": [
           "repoId",
@@ -6885,7 +7801,17 @@
               "null",
               "boolean"
             ],
-            "description": "Also stash untracked files."
+            "description": "Also stash untracked files. Ignored with Paths, whose untracked files are always stashed."
+          },
+          "paths": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Stash only the changes of these files or directories; omit for all changes."
           }
         }
       },
@@ -7390,6 +8316,44 @@
         },
         "description": "Commands the repository's own config defines, and whether the user trusted it."
       },
+      "UndoCommitRequest": {
+        "required": [
+          "commit",
+          "evenIfPublished"
+        ],
+        "type": "object",
+        "properties": {
+          "commit": {
+            "type": "string",
+            "description": "Full id of the commit to undo: the one HEAD pointed to when the user asked."
+          },
+          "evenIfPublished": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Undo it although a remote branch contains it."
+          }
+        }
+      },
+      "UndoneCommit": {
+        "required": [
+          "id",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Its full object id; the reflog keeps it for a while."
+          },
+          "message": {
+            "type": "string",
+            "description": "Its whole message, to commit the changes again."
+          }
+        },
+        "description": "The commit that was undone."
+      },
       "UnsavedChangesReport": {
         "required": [
           "hasUnsavedChanges"
@@ -7690,6 +8654,9 @@
     },
     {
       "name": "Compare"
+    },
+    {
+      "name": "Difftool"
     },
     {
       "name": "GitHub"

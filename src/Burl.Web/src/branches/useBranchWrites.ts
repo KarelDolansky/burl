@@ -1,5 +1,15 @@
 import { useCallback } from 'react';
-import { createBranch, deleteBranch, detachHead, renameBranch, switchBranch } from '../api/branches';
+import {
+  createBranch,
+  createTag,
+  deleteBranch,
+  deleteTag,
+  detachHead,
+  renameBranch,
+  resetBranch,
+  switchBranch,
+  type ResetMode,
+} from '../api/branches';
 import { ApiError } from '../api/problem';
 import { useRepositoryState } from '../app/useRepositoryState';
 import { useWriteRunner } from '../app/useWriteRunner';
@@ -10,16 +20,30 @@ export interface UnmergedBranch {
   output: string;
 }
 
+/** A move of the current branch from one commit to another. */
+export interface BranchReset {
+  head: string;
+  target: string;
+  mode: ResetMode;
+}
+
+/** A reset not done because a remote branch has commits that would leave the branch; the user may do it anyway. */
+export interface PublishedReset extends BranchReset {
+  remoteBranch: string;
+}
+
 /**
- * Switches, creates, renames and deletes branches through {@link useWriteRunner}. Deleting an unmerged branch
- * becomes an {@link UnmergedBranch} for the user to confirm.
+ * Switches, creates, renames, resets and deletes branches and tags through {@link useWriteRunner}. Deleting an
+ * unmerged branch becomes an {@link UnmergedBranch}, and a reset that takes pushed commits off the branch a
+ * {@link PublishedReset}, for the user to confirm. `name` keeps places shown at the same time apart.
  */
-export function useBranchWrites(repoId: string) {
-  const runner = useWriteRunner<'branch'>(repoId, 'branches');
+export function useBranchWrites(repoId: string, name: string) {
+  const runner = useWriteRunner<'branch'>(repoId, name);
   const { perform } = runner;
-  const [unmerged, setUnmerged] = useRepositoryState<UnmergedBranch | null>(
+  const [unmerged, setUnmerged] = useRepositoryState<UnmergedBranch | null>(repoId, `${name}.unmerged`, null);
+  const [publishedReset, setPublishedReset] = useRepositoryState<PublishedReset | null>(
     repoId,
-    'branches.unmerged',
+    `${name}.published-reset`,
     null,
   );
 
@@ -35,6 +59,7 @@ export function useBranchWrites(repoId: string) {
     failure: runner.failure?.error ?? null,
     trustRequest: runner.trustRequest,
     unmerged,
+    publishedReset,
     switchTo: useCallback(
       (branch: string) => {
         run(() => switchBranch(repoId, branch));
@@ -76,8 +101,40 @@ export function useBranchWrites(repoId: string) {
       },
       [repoId, run, setUnmerged],
     ),
+    reset: useCallback(
+      (reset: BranchReset, evenIfPublished: boolean) => {
+        run(async () => {
+          setPublishedReset(null);
+          try {
+            await resetBranch(repoId, reset.head, reset.target, reset.mode, evenIfPublished);
+          } catch (error) {
+            if (error instanceof ApiError && error.kind === 'commit-published') {
+              setPublishedReset({ ...reset, remoteBranch: error.problem?.remoteBranch ?? 'a remote branch' });
+              return;
+            }
+            throw error;
+          }
+        });
+      },
+      [repoId, run, setPublishedReset],
+    ),
+    createTag: useCallback(
+      (tag: string, commit: string, message: string | null) => {
+        run(() => createTag(repoId, tag, commit, message));
+      },
+      [repoId, run],
+    ),
+    deleteTag: useCallback(
+      (tag: string) => {
+        run(() => deleteTag(repoId, tag));
+      },
+      [repoId, run],
+    ),
     dismissFailure: runner.dismissFailure,
     dismissTrustRequest: runner.dismissTrustRequest,
+    dismissPublishedReset: useCallback(() => {
+      setPublishedReset(null);
+    }, [setPublishedReset]),
     dismissUnmerged: useCallback(() => {
       setUnmerged(null);
     }, [setUnmerged]),
