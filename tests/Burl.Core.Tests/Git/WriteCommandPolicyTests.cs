@@ -40,6 +40,7 @@ public sealed class WriteCommandPolicyTests
     [InlineData("push --progress --porcelain --no-recurse-submodules --force-with-lease --force-if-includes origin refs/heads/a:refs/heads/a")]
     [InlineData("push --progress --porcelain --no-recurse-submodules --set-upstream --force-with-lease --force-if-includes origin refs/heads/a:refs/heads/a")]
     [InlineData("reset --quiet --soft 0123456789abcdef0123456789abcdef01234567")]
+    [InlineData("fetch --quiet --no-recurse-submodules --no-write-fetch-head --all")]
     public void Validate_AllowsTheWriteCommandShapes(string command) =>
         Should.NotThrow(() => WriteCommandPolicy.Validate(Write(command)));
 

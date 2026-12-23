@@ -40,6 +40,12 @@ public static partial class RemoteService
 {
     private static readonly IReadOnlySet<int> ConfigExitCodes = new HashSet<int> { 0, 1 };
 
+    /// <summary>Variables with an ssh program of the user's.</summary>
+    private static readonly IReadOnlyList<string> SshVariables = ["GIT_SSH_COMMAND", "GIT_SSH"];
+
+    /// <summary>git's default ssh, told not to ask for a passphrase or a host key on the terminal Burl was started from.</summary>
+    private static readonly IReadOnlyList<KeyValuePair<string, string>> BatchSsh = [new("core.sshCommand", "ssh -o BatchMode=yes")];
+
     /// <summary>The configured remotes in the order git lists them.</summary>
     public static async Task<IReadOnlyList<RemoteInfo>> ListAsync(IGitRunner runner, string repositoryPath, CancellationToken cancellationToken)
     {
@@ -76,6 +82,32 @@ public static partial class RemoteService
             }
 
             await NetworkAsync(session, command, new WriteInput(null, timeout, Progress: progress), token);
+        }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Fetches all remotes while nobody waits for it: it asks for no credentials and gives way to the user's own fetch,
+    /// pull and push (<see cref="RepositoryWriter.RunInBackgroundAsync"/>).
+    /// </summary>
+    /// <param name="writer">Runs the write.</param>
+    /// <param name="repository">The repository.</param>
+    /// <param name="timeout">Time limit of the transfer.</param>
+    /// <param name="cancellationToken">Cancels the fetch.</param>
+    /// <returns>Whether it ran to its end; false when it gave way.</returns>
+    /// <exception cref="RemoteAuthenticationFailedException">A remote refused or needed credentials.</exception>
+    /// <exception cref="GitRefusedException">git failed and said why (for example an unreachable host).</exception>
+    public static Task<bool> FetchInBackgroundAsync(RepositoryWriter writer, RepositoryContext repository, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        return writer.RunInBackgroundAsync(repository, async (session, token) =>
+        {
+            var configured = await session.ReadAsync(["config", "--get", "core.sshCommand"], ConfigExitCodes, token);
+            var hasSshCommand = configured.ExitCode == 0 || SshVariables.Any(name => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(name)));
+            await NetworkAsync(
+                session,
+                ["fetch", "--quiet", "--no-recurse-submodules", "--no-write-fetch-head", "--all"],
+                new WriteInput(null, timeout, ConfigOverrides: hasSshCommand ? null : BatchSsh, Unattended: true),
+                token);
         }, cancellationToken);
     }
 

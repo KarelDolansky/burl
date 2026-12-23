@@ -79,15 +79,17 @@ export function SelectField<T extends string>({
 export function CheckboxField({
   label,
   checked,
+  hint,
   onChange,
 }: {
   label: string;
   checked: boolean;
+  hint?: string;
   onChange: (checked: boolean) => void;
 }) {
   const id = useId();
   return (
-    <Field id={id} label={label}>
+    <Field id={id} label={label} {...(hint === undefined ? {} : { hint })}>
       <input
         id={id}
         type="checkbox"

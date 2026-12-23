@@ -91,6 +91,42 @@ public sealed class RepositoryWriterTests : IDisposable
     }
 
     [Fact]
+    public async Task RunInBackgroundAsync_LetsLocalWritesRunAndGivesWayToANetworkWrite()
+    {
+        var filter = new SlowFilter(_repository, "sleep 30");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var background = _writer.RunInBackgroundAsync(
+            context,
+            (session, token) => session.RunAsync(["switch", "--quiet", "--no-guess", "topic"], token),
+            Token);
+        await filter.StartedAsync(Token);
+        (await _writer.RunInBackgroundAsync(context, (_, _) => Task.CompletedTask, Token)).ShouldBeFalse();
+        await BranchService.CreateAsync(_writer, context, "local", "refs/heads/main", switchTo: false, Token);
+        background.IsCompleted.ShouldBeFalse();
+
+        var backgroundDuringNetwork = await _writer.RunNetworkAsync(
+            context,
+            (_, token) => _writer.RunInBackgroundAsync(context, (_, _) => Task.CompletedTask, token),
+            Token);
+
+        (await background).ShouldBeFalse();
+        backgroundDuringNetwork.ShouldBeFalse();
+        (await _writer.RunInBackgroundAsync(context, (_, _) => Task.CompletedTask, Token)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task RunInBackgroundAsync_IsRefusedInAnUntrustedRepository()
+    {
+        _ = new SlowFilter(_repository, "true");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var writer = new RepositoryWriter(new RepositoryTrust(Runners.Create(), Substitute.For<IRepositoryTrustStore>()));
+
+        await Should.ThrowAsync<WritesNotAllowedException>(() =>
+            writer.RunInBackgroundAsync(context, (_, _) => throw new InvalidOperationException("It must not start."), Token));
+    }
+
+    [Fact]
     public async Task CompleteAsync_WaitsForTheRunningWrite()
     {
         var filter = new SlowFilter(_repository, "sleep 1");

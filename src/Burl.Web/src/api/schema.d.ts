@@ -2544,6 +2544,8 @@ export interface components {
       annotateDate?: boolean;
       /** @description Annotate gutter: the short commit id of each group of lines. */
       annotateCommit?: boolean;
+      /** @description Fetch the open repositories every few minutes; off unless the user turns it on, because it contacts their remotes. */
+      fetchInBackground?: boolean;
       /** @description Look for a newer release at startup and every few hours (installed builds only). */
       checkForUpdates?: boolean;
     };

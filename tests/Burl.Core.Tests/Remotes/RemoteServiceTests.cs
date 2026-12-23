@@ -116,6 +116,37 @@ public sealed class RemoteServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task FetchInBackgroundAsync_FetchesAllRemotesAndLeavesFetchHeadAlone()
+    {
+        var pushed = PushFromOther("b.txt", "b\n");
+        _local.Git("remote", "add", "second", _upstream);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+
+        (await RemoteService.FetchInBackgroundAsync(Writer, context, Timeout, Token)).ShouldBeTrue();
+
+        _local.Git("rev-parse", "refs/remotes/origin/main").ShouldBe(pushed);
+        _local.Git("rev-parse", "refs/remotes/second/main").ShouldBe(pushed);
+        File.Exists(Path.Combine(_local.GitDirectory, "FETCH_HEAD")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task FetchInBackgroundAsync_NeverPrompts()
+    {
+        var environment = Path.Combine(_local.GitDirectory, "ssh-environment");
+        _local.Git("remote", "set-url", "origin", "ssh://git@example.invalid/repo.git");
+        _local.Git("config", "core.sshCommand", "env > .git/ssh-environment; false");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+
+        await Should.ThrowAsync<GitRefusedException>(() => RemoteService.FetchInBackgroundAsync(Writer, context, Timeout, Token));
+
+        var lines = await File.ReadAllLinesAsync(environment, Token);
+        lines.ShouldContain("SSH_ASKPASS_REQUIRE=never");
+        lines.ShouldContain("GCM_INTERACTIVE=never");
+        lines.ShouldContain("GIT_TERMINAL_PROMPT=0");
+        lines.ShouldNotContain(line => line.StartsWith("GIT_ASKPASS=", StringComparison.Ordinal) && line.Length > "GIT_ASKPASS=".Length);
+    }
+
+    [Fact]
     public async Task PullAsync_FastForwards()
     {
         var pushed = PushFromOther("b.txt", "b\n");
