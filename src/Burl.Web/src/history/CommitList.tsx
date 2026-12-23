@@ -16,6 +16,7 @@ import { ContextMenu, type MenuAction } from '../ui/ContextMenu';
 import { DismissibleError } from '../ui/DismissibleError';
 import { listMoveTarget } from '../ui/listKeys';
 import { useCopyText } from '../ui/useCopyText';
+import { AuthorBadge } from './AuthorBadge';
 import { CommitGraph } from './CommitGraph';
 import type { GraphRow } from './graphGeometry';
 import { RefLabelChip } from './RefLabelChip';
@@ -144,7 +145,7 @@ export function CommitList({
         aria-label="Commits"
         aria-activedescendant={selectedId === null ? undefined : `commit-${selectedId}`}
         tabIndex={0}
-        className="min-h-0 flex-1 overflow-y-auto bg-panel outline-none focus-visible:outline-2"
+        className="@container min-h-0 flex-1 overflow-y-auto bg-panel outline-none focus-visible:outline-2"
         onKeyDown={onKeyDown}
       >
         <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
@@ -202,18 +203,19 @@ export function CommitList({
                   <span className="flex w-4 shrink-0 justify-center">{commitStatus(commit)}</span>
                 )}
                 <span
-                  className="w-[10.2em] shrink-0 truncate text-muted"
+                  className="flex w-[12em] shrink-0 items-center gap-[0.4em] @max-[44em]:w-auto"
                   title={`${commit.authorName} <${commit.authorEmail}>`}
                 >
-                  {commit.authorName}
+                  <AuthorBadge name={commit.authorName} email={commit.authorEmail} />
+                  <span className="truncate text-muted @max-[44em]:sr-only">{commit.authorName}</span>
                 </span>
                 <span
-                  className="w-[5.6em] shrink-0 truncate text-right text-muted"
+                  className="w-[5.6em] shrink-0 truncate text-right text-muted @max-[24em]:hidden"
                   title={absoluteTime(date)}
                 >
                   {relativeTime(date, now)}
                 </span>
-                <span className="w-[7ch] shrink-0 font-mono text-small text-muted">
+                <span className="w-[7ch] shrink-0 font-mono text-small text-muted @max-[32em]:hidden">
                   {commit.id.slice(0, 7)}
                 </span>
               </div>

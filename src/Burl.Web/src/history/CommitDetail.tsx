@@ -7,6 +7,7 @@ import { queryKeys } from '../api/queryKeys';
 import { LayoutToggle } from '../changes/LayoutToggle';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { PaneHeader } from '../ui/PaneHeader';
+import { AuthorBadge } from './AuthorBadge';
 import { CommitFileList } from './CommitFileList';
 import { describeSignature, splitMessage } from './commitText';
 import { RefLabelChip } from './RefLabelChip';
@@ -52,6 +53,9 @@ function Person({ label, identity }: { label: string; identity: Detail['author']
     <>
       <dt className="text-muted">{label}</dt>
       <dd className="min-w-0">
+        <span className="-mt-0.5 mr-[0.4em] inline-block align-middle">
+          <AuthorBadge name={identity.name} email={identity.email} />
+        </span>
         <span className="font-semibold">{identity.name}</span>{' '}
         <span className="text-muted">&lt;{identity.email}&gt;</span>
         <br />

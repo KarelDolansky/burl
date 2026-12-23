@@ -163,3 +163,19 @@ test('shows the diffs of a commit file by file', async ({ openBurl, fixtureRepos
   await expect(page.getByRole('listbox', { name: 'Commits' })).toBeVisible();
   await expect(page).not.toHaveURL(/file=/);
 });
+
+test('a narrow list drops columns before the subject', async ({ openBurl, fixtureRepository }) => {
+  const page = await openBurl([fixtureRepository]);
+  await page.getByRole('link', { name: 'History' }).click();
+  const list = page.getByRole('listbox', { name: 'Commits' });
+  const row = list.getByRole('option', { name: /Back off exponentially/ });
+  const shortId = row.getByText(/^[0-9a-f]{7}$/);
+  await expect(shortId).toBeVisible();
+
+  await page.setViewportSize({ width: 960, height: 600 });
+
+  await expect(shortId).toBeHidden();
+  const subject = await row.getByText('Back off exponentially').boundingBox();
+  expect(subject?.width).toBeGreaterThan(80);
+  await expect(row).toHaveAccessibleName(/Alice Example/);
+});
