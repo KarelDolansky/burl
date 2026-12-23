@@ -10,7 +10,8 @@ internal static class GitCommandLine
 {
     /// <summary>
     /// Placed before every subcommand. <c>diff.autoRefreshIndex=false</c>: porcelain <c>git diff</c> rewrites the index
-    /// after finding stat-only changes and ignores <c>--no-optional-locks</c> while doing so; its output is the same without it.
+    /// after finding stat-only changes and ignores <c>--no-optional-locks</c> while doing so. Without it the content of a diff is
+    /// the same, but <c>--name-status</c> also lists the files with stat-only changes.
     /// </summary>
     private static readonly IReadOnlyList<string> GlobalArguments =
     [

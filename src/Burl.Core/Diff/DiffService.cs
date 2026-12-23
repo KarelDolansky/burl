@@ -1,6 +1,7 @@
 using System.Text;
 using Burl.Core.Content;
 using Burl.Core.Git;
+using Burl.Core.Models;
 using Burl.Core.Parsing;
 using Burl.Core.Repositories;
 
@@ -83,10 +84,60 @@ public static class DiffService
             var result = await repository.Runner.RunAsync(
                 repository.Request(["diff", "--name-status", "-z", "-M", .. SideArguments(from, to), "--", .. batch]),
                 cancellationToken);
-            files.AddRange(NameStatusParser.Parse(result.StandardOutput.Span));
+            var listed = NameStatusParser.Parse(result.StandardOutput.Span);
+            files.AddRange(
+                from.Kind == FileSideKind.WorkingTree || to.Kind == FileSideKind.WorkingTree
+                    ? await WithoutEqualContentAsync(repository, listed, from.Revision ?? to.Revision, batch, cancellationToken)
+                    : listed);
         }
 
         return [.. files.DistinctBy(file => file.Path, StringComparer.Ordinal)];
+    }
+
+    /// <summary>
+    /// Drops the working-tree files that did not change. Without <c>diff.autoRefreshIndex</c>, <c>git diff --name-status</c>
+    /// lists every file whose time, inode or owner differs from the index as modified and does not read it.
+    /// <c>git status</c> does: a file it finds equal to the index differs from a revision only when its index entry does.
+    /// </summary>
+    private static async Task<IReadOnlyList<ChangedFile>> WithoutEqualContentAsync(
+        RepositoryContext repository,
+        IReadOnlyList<ChangedFile> listed,
+        string? revision,
+        IReadOnlyList<string> paths,
+        CancellationToken cancellationToken)
+    {
+        if (!listed.Any(file => file.Type == ChangeType.Modified))
+        {
+            return listed;
+        }
+
+        var status = repository.Runner.RunAsync(
+            repository.Request(["status", "--porcelain=v2", "-z", "--untracked-files=no", "--no-renames", "--", .. paths]),
+            cancellationToken);
+        var staged = revision is null
+            ? Task.FromResult<IReadOnlyList<ChangedFile>>([])
+            : ListStagedAsync(repository, revision, paths, cancellationToken);
+        await Task.WhenAll(status, staged);
+
+        var changed = StatusParser.Parse(status.Result.StandardOutput.Span).Entries
+            .Where(entry => entry.Kind == StatusEntryKind.Unmerged || entry.Worktree != FileChange.Unmodified)
+            .Select(entry => entry.Path)
+            .Concat(staged.Result.Select(file => file.Path))
+            .ToHashSet(StringComparer.Ordinal);
+        return [.. listed.Where(file => file.Type != ChangeType.Modified || changed.Contains(file.Path))];
+    }
+
+    /// <summary>The files whose index entry differs from a revision.</summary>
+    private static async Task<IReadOnlyList<ChangedFile>> ListStagedAsync(
+        RepositoryContext repository,
+        string revision,
+        IReadOnlyList<string> paths,
+        CancellationToken cancellationToken)
+    {
+        var result = await repository.Runner.RunAsync(
+            repository.Request(["diff", "--cached", "--name-status", "-z", "--no-renames", revision, "--", .. paths]),
+            cancellationToken);
+        return NameStatusParser.Parse(result.StandardOutput.Span);
     }
 
     /// <summary>The user's <c>diff.algorithm</c>, histogram when unset or unknown.</summary>
