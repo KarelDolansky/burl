@@ -55,6 +55,7 @@ public sealed class WriteCommandPolicyTests
     [InlineData("tag --delete v1")]
     [InlineData("clone --progress --no-recurse-submodules https://example.com/repo.git /work/repo")]
     [InlineData("init --quiet /work/repo")]
+    [InlineData("config --local core.checkStat minimal")]
     public void Validate_AllowsTheWriteCommandShapes(string command) =>
         Should.NotThrow(() => WriteCommandPolicy.Validate(Write(command)));
 

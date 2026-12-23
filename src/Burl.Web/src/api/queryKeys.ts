@@ -24,6 +24,7 @@ export const queryKeys = {
   repository: (repoId: string) => ['repo', repoId] as const,
   operation: (repoId: string) => ['repo', repoId, 'operation'] as const,
   status: (repoId: string) => ['repo', repoId, 'status'] as const,
+  sharedIndex: (repoId: string) => ['repo', repoId, 'shared-index'] as const,
   commitMessage: (repoId: string) => ['repo', repoId, 'commit-message'] as const,
   remotes: (repoId: string) => ['repo', repoId, 'remotes'] as const,
   gitHub: (repoId: string) => ['repo', repoId, 'github'] as const,

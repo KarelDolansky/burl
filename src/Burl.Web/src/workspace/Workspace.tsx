@@ -15,6 +15,7 @@ import { OperationBanner } from '../operations/OperationBanner';
 import { LostCommitsCommand } from '../branches/LostCommitsCommand';
 import { StashChangesCommand } from '../stashes/StashChangesCommand';
 import { NavRail } from './NavRail';
+import { SharedIndexNotice } from './SharedIndexNotice';
 import { StatusStrip } from './StatusStrip';
 import { TrustNotice } from './TrustNotice';
 import { WatchNotice } from './WatchNotice';
@@ -93,6 +94,7 @@ function OpenWorkspace({ repository }: { repository: RepositoryInfo }) {
         {writable && <StashChangesCommand repoId={repoId} hasWorkingTree={hasWorkingTree} />}
         <LostCommitsCommand repoId={repoId} writable={writable} hasWorkingTree={hasWorkingTree} />
         <TrustNotice repoId={repoId} trust={repository.trust} />
+        {writable && hasWorkingTree && <SharedIndexNotice repoId={repoId} />}
         {watchFailure !== null && <WatchNotice failure={watchFailure} />}
         <div className="flex min-h-0 flex-1">
           <NavRail repoId={repoId} />

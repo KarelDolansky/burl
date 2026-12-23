@@ -11,6 +11,7 @@ export type RepositoryChangeEvent = (typeof repositoryChangeEvents)[number];
 const workingTreeKinds = new Set<unknown>([
   'operation',
   'status',
+  'shared-index',
   'untracked',
   'tracked-files',
   'file',

@@ -73,6 +73,7 @@ function baseHandlers(overrides: Record<string, Handler> = {}): Record<string, H
           { kind: 'Untracked', path: 'notes.txt' },
         ],
       }),
+    'GET /api/repos/00000000000000aa/shared-index': () => json({ offersMinimalCheck: false }),
     ...overrides,
   };
 }

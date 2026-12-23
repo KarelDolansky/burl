@@ -5,6 +5,7 @@ import { queryKeys } from './queryKeys';
 describe('isStaleAfter', () => {
   const keys = {
     status: queryKeys.status('r1'),
+    sharedIndex: queryKeys.sharedIndex('r1'),
     untracked: queryKeys.untracked('r1', 'scratch/'),
     trackedFiles: queryKeys.trackedFiles('r1'),
     file: queryKeys.file('r1', 'HEAD', 'a.txt', false, null),

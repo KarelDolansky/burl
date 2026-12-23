@@ -4,6 +4,7 @@ using Burl.Core.Git;
 using Burl.Core.History;
 using Burl.Core.Processes;
 using Burl.Core.Repositories;
+using Burl.Core.SharedIndexes;
 using Burl.Core.Ssh;
 using Burl.Core.Staging;
 using Burl.Core.Storage;
@@ -68,6 +69,7 @@ internal static class GitServiceRegistration
         services.AddSingleton<RepositoryWatchers>();
         services.AddSingleton<RepositoryWriter>();
         services.AddSingleton<RepositoryCreator>();
+        services.AddSingleton<SharedIndexService>();
         services.AddSingleton<OperationProgressHub>();
         services.AddHostedService<BackgroundFetchService>();
         services.AddSingleton<DiscardBackupStore>();

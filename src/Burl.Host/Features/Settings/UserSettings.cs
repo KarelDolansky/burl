@@ -178,6 +178,9 @@ internal sealed record UserSettings
     /// <summary>Favourite branches of each repository.</summary>
     public IReadOnlyList<RepositoryFavourites> Favourites { get; init; } = [];
 
+    /// <summary>Common git directories of repositories shared with another system in which the user keeps git's default file check.</summary>
+    public IReadOnlyList<string> KeptFileChecks { get; init; } = [];
+
     public GitHubSettings GitHub { get; init; } = GitHubSettings.Default;
 }
 

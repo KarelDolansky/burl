@@ -40,12 +40,13 @@ public sealed class NotOnThisComputerException()
     }
 }
 
-/// <summary>Another git process holds a lock file of the repository (for example <c>index.lock</c>).</summary>
+/// <summary>Another git process holds a lock file of the repository (for example <c>index.lock</c> or <c>config.lock</c>).</summary>
 public sealed class RepositoryLockedException(string message, GitCommandFailedException inner) : Exception(message, inner)
 {
-    /// <summary>git's message when it cannot create a lock file because one exists (stable in the C locale).</summary>
+    /// <summary>git's messages when it cannot create a lock file because one exists (stable in the C locale).</summary>
     internal static bool IsLockFailure(string standardError) =>
-        standardError.Contains(".lock': File exists", StringComparison.Ordinal);
+        standardError.Contains(".lock': File exists", StringComparison.Ordinal)
+        || (standardError.Contains("could not lock config file", StringComparison.Ordinal) && standardError.Contains("File exists", StringComparison.Ordinal));
 }
 
 /// <summary>git does not know who the author or committer is: <c>user.name</c> or <c>user.email</c> is not set.</summary>
