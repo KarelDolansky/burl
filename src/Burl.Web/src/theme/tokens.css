@@ -36,13 +36,16 @@
   --focus: light-dark(#2f6fde, #6aa6ff);
   --titlebar: light-dark(#e9ebef, #25282d);
 
-  /* Diff: added, deleted, modified (background and stronger ribbon/marker) */
-  --add-bg: light-dark(#9ee89e59, #0d5c1059);
-  --add-strong: light-dark(#8bda8d73, #0d5b1f73);
-  --del-bg: light-dark(#ffafa959, #8d231e59);
-  --del-strong: light-dark(#ffa09c73, #7f2a3073);
-  --mod-bg: light-dark(#a1d4ff59, #18458b59);
-  --mod-strong: light-dark(#90c4ff73, #1c4a8b73);
+  /* Diff: added, deleted, modified (background, stronger highlight and ribbon, solid mark that carries no text) */
+  --add-bg: light-dark(#9ee89e59, #03531380);
+  --add-strong: light-dark(#8bda8d73, #03571280);
+  --add-mark: light-dark(#3a9443, #3fb554);
+  --del-bg: light-dark(#ffafa959, #84181c80);
+  --del-strong: light-dark(#ffa09c73, #a01d2380);
+  --del-mark: light-dark(#cc3f48, #f0606a);
+  --mod-bg: light-dark(#a1d4ff59, #0d439080);
+  --mod-strong: light-dark(#90c4ff73, #0a499880);
+  --mod-mark: light-dark(#2f7fd6, #4d9bff);
 
   /* Check states (CI on GitHub): text with at least 4.5:1 on the background, panels and selection */
   --status-ok: light-dark(#256b29, #6fd07e);

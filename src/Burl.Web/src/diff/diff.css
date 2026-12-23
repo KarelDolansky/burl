@@ -11,6 +11,27 @@
   background: var(--mod-bg);
 }
 
+/* The bar between the line number and the code of a changed line. */
+.burl-mark::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  left: 2px;
+  width: 3px;
+}
+
+.burl-mark-added::before {
+  background: var(--add-mark);
+}
+
+.burl-mark-deleted::before {
+  background: var(--del-mark);
+}
+
+.burl-mark-modified::before {
+  background: var(--mod-mark);
+}
+
 .burl-inline-modified {
   background: var(--mod-strong);
   border-radius: 2px;
