@@ -53,7 +53,10 @@ function OpenWorkspace({ repository }: { repository: RepositoryInfo }) {
   const writable = repository.remote === null;
   const canSwitch = writable && hasWorkingTree;
   const [switching, setSwitching] = useState(false);
-  const summary = useQuery({ queryKey: queryKeys.summary(repoId), queryFn: () => fetchSummary(repoId) });
+  const summary = useQuery({
+    queryKey: queryKeys.summary(repoId),
+    queryFn: ({ signal }) => fetchSummary(repoId, signal),
+  });
   return (
     <RepositoryAccessProvider remote={repository.remote}>
       <div className="flex min-h-0 flex-1 flex-col">

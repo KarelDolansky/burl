@@ -1,4 +1,4 @@
-import type { InfiniteData, QueryClient, QueryKey } from '@tanstack/react-query';
+import type { InfiniteData, Query, QueryClient, QueryKey } from '@tanstack/react-query';
 import type { LogPage } from './history';
 import { queryKeys } from './queryKeys';
 
@@ -11,19 +11,65 @@ declare module '@tanstack/react-query' {
   }
 }
 
+/** Queries that are fetched again once their running fetch has ended. */
+const waiting = new WeakMap<Query, Promise<void>>();
+
 /**
  * Marks the queries of a repository stale (those `isStale` picks, or all), so the shown ones are fetched again. A
  * paged history is fetched page by page; pages past the commits on screen are dropped first and load on scrolling.
- * A query that loads for the first time is fetched again afterwards: it may have read the state before the change.
+ *
+ * A running fetch may have read the state before the change. `restart` cancels it, which ends its git process; a
+ * query that loads for the first time cannot be restarted and is fetched again afterwards. `finish` is for changes
+ * that come one after another: every running fetch ends first, and all changes meanwhile cause one more. Restarting
+ * would never show anything while the changes come faster than git answers.
  */
 export async function refreshRepository(
   queryClient: QueryClient,
   repoId: string,
   isStale: (queryKey: QueryKey) => boolean = () => true,
+  running: 'restart' | 'finish' = 'restart',
 ): Promise<void> {
-  for (const query of queryClient.getQueryCache().findAll({ queryKey: queryKeys.logs(repoId) })) {
+  const stale = queryClient.getQueryCache().findAll({
+    queryKey: queryKeys.repository(repoId),
+    predicate: (query) => isStale(query.queryKey),
+  });
+  const finishing = new Set(
+    stale.filter(
+      (query) =>
+        query.state.fetchStatus === 'fetching' && (running === 'finish' || query.state.data === undefined),
+    ),
+  );
+  const others = new Set(stale.filter((query) => !finishing.has(query)));
+  dropHiddenPages(queryClient, repoId, others);
+  await Promise.all([
+    queryClient.invalidateQueries({ predicate: (query) => others.has(query) }),
+    ...[...finishing].map((query) => fetchAgain(queryClient, repoId, query)),
+  ]);
+}
+
+/** Fetches a query once more after its running fetch, however often it is asked for meanwhile. */
+function fetchAgain(queryClient: QueryClient, repoId: string, query: Query): Promise<void> {
+  const only = { predicate: (candidate: Query) => candidate === query };
+  const again =
+    waiting.get(query) ??
+    queryClient.refetchQueries(only, { cancelRefetch: false }).then(() => {
+      waiting.delete(query);
+      dropHiddenPages(queryClient, repoId, new Set([query]));
+      return queryClient.invalidateQueries(only);
+    });
+  waiting.set(query, again);
+  return again;
+}
+
+/** Drops the pages past the commits on screen of the histories among `queries`. */
+function dropHiddenPages(queryClient: QueryClient, repoId: string, queries: ReadonlySet<Query>): void {
+  const histories = queryClient.getQueryCache().findAll({
+    queryKey: queryKeys.logs(repoId),
+    predicate: (query) => queries.has(query),
+  });
+  for (const query of histories) {
     const data = query.state.data as InfiniteData<LogPage, number> | LogPage | undefined;
-    if (data === undefined || !('pages' in data) || !isStale(query.queryKey)) {
+    if (data === undefined || !('pages' in data)) {
       continue;
     }
     const shown = query.isActive() ? (query.meta?.shownCommits?.() ?? 0) : 0;
@@ -35,16 +81,6 @@ export async function refreshRepository(
         { updatedAt: query.state.dataUpdatedAt },
       );
     }
-  }
-  const filters = { queryKey: queryKeys.repository(repoId) };
-  const loading = queryClient.getQueryCache().findAll({
-    ...filters,
-    fetchStatus: 'fetching',
-    predicate: (query) => query.state.data === undefined && isStale(query.queryKey),
-  });
-  await queryClient.invalidateQueries({ ...filters, predicate: (query) => isStale(query.queryKey) });
-  if (loading.length > 0) {
-    await queryClient.invalidateQueries({ ...filters, predicate: (query) => loading.includes(query) });
   }
 }
 

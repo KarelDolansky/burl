@@ -33,7 +33,7 @@ export function CompareView() {
   const { a, b, mode } = target;
   const comparison = useQuery({
     queryKey: queryKeys.comparison(repoId, a ?? '', b ?? '', mode),
-    queryFn: () => fetchComparison(repoId, a ?? '', b ?? '', mode),
+    queryFn: ({ signal }) => fetchComparison(repoId, a ?? '', b ?? '', mode, signal),
     enabled: a !== null && b !== null,
   });
   const refs = useQuery({ queryKey: queryKeys.refs(repoId), queryFn: () => fetchRefs(repoId) });

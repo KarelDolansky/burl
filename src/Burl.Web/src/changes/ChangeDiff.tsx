@@ -42,11 +42,14 @@ function useSide(repoId: string, side: DiffSideSpec | null, full: boolean, encod
   const queryKey = queryKeys.file(repoId, side?.rev ?? '', side?.path ?? '', full, encoding);
   return useQuery({
     queryKey,
-    queryFn: () =>
-      fetchFile(repoId, side?.rev ?? '', side?.path ?? '', {
-        full,
-        ...(encoding === null ? {} : { encoding }),
-      }),
+    queryFn: ({ signal }) =>
+      fetchFile(
+        repoId,
+        side?.rev ?? '',
+        side?.path ?? '',
+        { full, ...(encoding === null ? {} : { encoding }) },
+        signal,
+      ),
     enabled: side !== null,
     placeholderData: keepSameContent(queryKey, contentKeyLength.file),
   });
@@ -185,7 +188,8 @@ export function ChangeDiff({
   const hunksKey = queryKeys.hunks(repoId, spec.from, spec.to, item.path, spec.old?.path ?? null, whitespace);
   const hunks = useQuery({
     queryKey: hunksKey,
-    queryFn: () => fetchHunks(repoId, spec.from, spec.to, item.path, spec.old?.path ?? null, whitespace),
+    queryFn: ({ signal }) =>
+      fetchHunks(repoId, spec.from, spec.to, item.path, spec.old?.path ?? null, whitespace, signal),
     enabled: spec.hunks === 'git' && preferences !== undefined,
     placeholderData: keepSameContent(hunksKey, contentKeyLength.hunks),
   });
@@ -235,15 +239,19 @@ export function ChangeDiff({
       encoding,
       settledVersion,
     ),
-    queryFn: () =>
-      fetchBufferHunks(repoId, {
-        from: spec.from,
-        path: item.path,
-        oldPath,
-        content: buffers.get(repoId, item.path)?.text ?? '',
-        whitespace,
-        encoding,
-      }),
+    queryFn: ({ signal }) =>
+      fetchBufferHunks(
+        repoId,
+        {
+          from: spec.from,
+          path: item.path,
+          oldPath,
+          content: buffers.get(repoId, item.path)?.text ?? '',
+          whitespace,
+          encoding,
+        },
+        signal,
+      ),
     enabled: bufferActive && preferences !== undefined,
     placeholderData: keepPreviousData,
   });

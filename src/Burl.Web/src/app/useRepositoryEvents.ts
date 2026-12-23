@@ -20,7 +20,12 @@ export function useRepositoryEvents(repoId: string): WatchFailure | null {
     });
     for (const name of repositoryChangeEvents) {
       source.addEventListener(name, () => {
-        void refreshRepository(queryClient, repoId, (queryKey) => isStaleAfter(name, repoId, queryKey));
+        void refreshRepository(
+          queryClient,
+          repoId,
+          (queryKey) => isStaleAfter(name, repoId, queryKey),
+          'finish',
+        );
       });
     }
     source.addEventListener('watch-failed', (event) => {

@@ -16,7 +16,7 @@ export function useHistory(repoId: string, query: LogQuery) {
   }, []);
   const pages = useInfiniteQuery({
     queryKey: queryKeys.log(repoId, query),
-    queryFn: ({ pageParam }) => fetchLog(repoId, { ...query, skip: pageParam }),
+    queryFn: ({ pageParam, signal }) => fetchLog(repoId, { ...query, skip: pageParam }, signal),
     initialPageParam: 0,
     meta: { shownCommits },
     getNextPageParam: (last, all) =>

@@ -147,7 +147,7 @@ export function BranchesView() {
   });
   const submodules = useQuery({
     queryKey: queryKeys.submodules(repoId),
-    queryFn: () => fetchSubmodules(repoId),
+    queryFn: ({ signal }) => fetchSubmodules(repoId, signal),
   });
   const repositories = useQuery({ queryKey: queryKeys.repositories, queryFn: listRepositories });
   const workingTree = repositories.data?.find((repository) => repository.id === repoId)?.workingTree ?? null;
@@ -161,7 +161,10 @@ export function BranchesView() {
   const actions = useBranchActions(repoId, workingTree !== null, focusList);
   const { writes } = actions;
   const operations = useOperationActions(repoId, workingTree !== null, focusList);
-  const status = useQuery({ queryKey: queryKeys.status(repoId), queryFn: () => fetchStatus(repoId) });
+  const status = useQuery({
+    queryKey: queryKeys.status(repoId),
+    queryFn: ({ signal }) => fetchStatus(repoId, signal),
+  });
   const headCommit = status.data?.branch.commit ?? null;
   const scroller = useRef<HTMLDivElement>(null);
   const keymap = useKeymap();
@@ -202,7 +205,7 @@ export function BranchesView() {
   const trackedBranches = useDebouncedValue(visibleBranches, 150);
   const tracking = useQuery({
     queryKey: queryKeys.tracking(repoId, trackedBranches),
-    queryFn: () => fetchTracking(repoId, trackedBranches),
+    queryFn: ({ signal }) => fetchTracking(repoId, trackedBranches, signal),
     enabled: trackedBranches.length > 0,
     placeholderData: (previous) => previous,
   });

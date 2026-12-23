@@ -71,7 +71,8 @@ export function LineHistory({
   const { start, end } = range;
   const pages = useInfiniteQuery({
     queryKey: queryKeys.lineHistory(repoId, commit, path, start, end),
-    queryFn: ({ pageParam }) => fetchLineHistory(repoId, commit, path, start, end, pageParam, pageSize),
+    queryFn: ({ pageParam, signal }) =>
+      fetchLineHistory(repoId, commit, path, start, end, pageParam, pageSize, signal),
     initialPageParam: 0,
     getNextPageParam: (last, all) =>
       last.hasMore ? all.reduce((count, page) => count + page.commits.length, 0) : undefined,
@@ -79,7 +80,7 @@ export function LineHistory({
   });
   const diff = useQuery({
     queryKey: queryKeys.lineDiff(repoId, commit, path, start, end, selectedId ?? ''),
-    queryFn: () => fetchLineDiff(repoId, commit, path, start, end, selectedId ?? ''),
+    queryFn: ({ signal }) => fetchLineDiff(repoId, commit, path, start, end, selectedId ?? '', signal),
     enabled: selectedId !== null,
     staleTime: Number.POSITIVE_INFINITY,
   });

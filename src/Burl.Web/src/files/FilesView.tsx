@@ -80,7 +80,7 @@ export function FilesView() {
   const listings = useQueries({
     queries: dirs.map((dir) => ({
       queryKey: queryKeys.tree(repoId, location.rev, dir),
-      queryFn: () => fetchTree(repoId, location.rev, dir),
+      queryFn: ({ signal }) => fetchTree(repoId, location.rev, dir, signal),
     })),
     combine: (results) => results,
   });

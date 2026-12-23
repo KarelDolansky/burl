@@ -9,7 +9,12 @@ export type FileHistoryPage = components['schemas']['FileHistoryPage'];
 export type FileRevision = components['schemas']['FileRevision'];
 
 /** One directory at a revision (HEAD when `rev` is null); the top when `dir` is empty. */
-export async function fetchTree(repoId: string, rev: string | null, dir: string): Promise<TreeListing> {
+export async function fetchTree(
+  repoId: string,
+  rev: string | null,
+  dir: string,
+  signal: AbortSignal,
+): Promise<TreeListing> {
   return unwrap(
     'GET /api/repos/{repoId}/tree',
     await api.GET('/api/repos/{repoId}/tree', {
@@ -17,6 +22,7 @@ export async function fetchTree(repoId: string, rev: string | null, dir: string)
         path: { repoId },
         query: { ...(rev === null ? {} : { rev }), ...(dir === '' ? {} : { path: dir }) },
       },
+      signal,
     }),
   );
 }
@@ -27,11 +33,13 @@ export async function fetchFileHistory(
   path: string,
   skip: number,
   take: number,
+  signal: AbortSignal,
 ): Promise<FileHistoryPage> {
   return unwrap(
     'GET /api/repos/{repoId}/file-history',
     await api.GET('/api/repos/{repoId}/file-history', {
       params: { path: { repoId }, query: { rev, path, skip, take } },
+      signal,
     }),
   );
 }
@@ -50,11 +58,13 @@ export async function fetchLineHistory(
   end: number,
   skip: number,
   take: number,
+  signal: AbortSignal,
 ): Promise<LineHistoryPage> {
   return unwrap(
     'GET /api/repos/{repoId}/line-history',
     await api.GET('/api/repos/{repoId}/line-history', {
       params: { path: { repoId }, query: { rev, path, start, end, skip, take } },
+      signal,
     }),
   );
 }
@@ -67,11 +77,13 @@ export async function fetchLineDiff(
   start: number,
   end: number,
   commit: string,
+  signal: AbortSignal,
 ): Promise<LineRangeDiff> {
   return unwrap(
     'GET /api/repos/{repoId}/line-history/diff',
     await api.GET('/api/repos/{repoId}/line-history/diff', {
       params: { path: { repoId }, query: { rev, path, start, end, commit } },
+      signal,
     }),
   );
 }

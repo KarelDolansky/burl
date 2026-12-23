@@ -24,7 +24,7 @@ export function useMergeHunks(
   const settled = useDebouncedValue(version, hunksDelay);
   const query = useQuery({
     queryKey: queryKeys.mergeHunks(repoId, path, side.name, side.identity, whitespace, settled),
-    queryFn: () => fetchTextHunks(repoId, { ...texts(), whitespace }),
+    queryFn: ({ signal }) => fetchTextHunks(repoId, { ...texts(), whitespace }, signal),
     placeholderData: keepPreviousData,
   });
   return {

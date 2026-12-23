@@ -15,7 +15,7 @@ export type StashPart = 'changes' | 'untracked';
 function useCommitDetail(repoId: string, id: string | null) {
   return useQuery({
     queryKey: queryKeys.commit(repoId, id ?? ''),
-    queryFn: () => fetchCommit(repoId, id ?? ''),
+    queryFn: ({ signal }) => fetchCommit(repoId, id ?? '', signal),
     enabled: id !== null,
     staleTime: Number.POSITIVE_INFINITY,
   });

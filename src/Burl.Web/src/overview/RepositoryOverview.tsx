@@ -82,11 +82,14 @@ export function RepositoryOverview({
   /** What selecting something in the list does. */
   hint: string | null;
 }) {
-  const summary = useQuery({ queryKey: queryKeys.summary(repoId), queryFn: () => fetchSummary(repoId) });
+  const summary = useQuery({
+    queryKey: queryKeys.summary(repoId),
+    queryFn: ({ signal }) => fetchSummary(repoId, signal),
+  });
   const hasCommits = (summary.data?.branch.commit ?? null) !== null;
   const log = useQuery({
     queryKey: queryKeys.log(repoId, recentCommits),
-    queryFn: () => fetchLog(repoId, recentCommits),
+    queryFn: ({ signal }) => fetchLog(repoId, recentCommits, signal),
     enabled: showCommits && hasCommits,
   });
   const refs = useQuery({ queryKey: queryKeys.refs(repoId), queryFn: () => fetchRefs(repoId) });
@@ -98,7 +101,7 @@ export function RepositoryOverview({
   );
   const tracking = useQuery({
     queryKey: queryKeys.tracking(repoId, tracked),
-    queryFn: () => fetchTracking(repoId, tracked),
+    queryFn: ({ signal }) => fetchTracking(repoId, tracked, signal),
     enabled: tracked.length > 0,
   });
   const updatedAt = Math.max(

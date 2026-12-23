@@ -96,7 +96,7 @@ export function CommitDetail({
   const gitHub = useGitHub(repoId);
   const commit = useQuery({
     queryKey: queryKeys.commit(repoId, commitId),
-    queryFn: () => fetchCommit(repoId, commitId),
+    queryFn: ({ signal }) => fetchCommit(repoId, commitId, signal),
     staleTime: Number.POSITIVE_INFINITY,
   });
   if (commit.error !== null) {

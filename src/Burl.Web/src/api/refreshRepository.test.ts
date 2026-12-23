@@ -95,6 +95,94 @@ describe('refreshRepository', () => {
     unsubscribe();
   });
 
+  /** A shown status whose fetches are answered by hand; `signals` belong to the fetches started so far. */
+  function shownStatus() {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const answers: ((value: string) => void)[] = [];
+    const signals: AbortSignal[] = [];
+    client.setQueryData(queryKeys.status('r1'), 'at first');
+    const observer = new QueryObserver(client, {
+      queryKey: queryKeys.status('r1'),
+      queryFn: ({ signal }) =>
+        new Promise<string>((resolve, reject) => {
+          answers.push(resolve);
+          signals.push(signal);
+          signal.addEventListener('abort', () => {
+            reject(new Error('aborted'));
+          });
+        }),
+      staleTime: Infinity,
+    });
+    const unsubscribe = observer.subscribe(() => undefined);
+    const fetches = async (count: number) => {
+      await vi.waitFor(() => {
+        expect(answers).toHaveLength(count);
+      });
+    };
+    return { client, answers, signals, fetches, unsubscribe, data: () => observer.getCurrentResult().data };
+  }
+
+  it('cancels a running fetch and starts a new one', async () => {
+    const { client, answers, signals, unsubscribe, data } = shownStatus();
+    void refreshRepository(client, 'r1');
+
+    const refreshed = refreshRepository(client, 'r1');
+
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, false]);
+    answers[1]?.('after the change');
+    await refreshed;
+    expect(data()).toBe('after the change');
+    unsubscribe();
+  });
+
+  it('lets a running fetch finish and fetches once more for all changes meanwhile', async () => {
+    const { client, answers, signals, fetches, unsubscribe, data } = shownStatus();
+    const change = () => refreshRepository(client, 'r1', undefined, 'finish');
+    const changes = [change(), change(), change(), change()];
+    expect(answers).toHaveLength(1);
+
+    answers[0]?.('first');
+    await fetches(2);
+    expect(data()).toBe('first');
+    changes.push(change());
+    answers[1]?.('second');
+    await fetches(3);
+    expect(data()).toBe('second');
+    answers[2]?.('third');
+    await Promise.all(changes);
+
+    expect(data()).toBe('third');
+    expect(answers).toHaveLength(3);
+    expect(signals.some((signal) => signal.aborted)).toBe(false);
+    unsubscribe();
+  });
+
+  it('fetches again when the running fetch is cancelled', async () => {
+    const { client, answers, fetches, unsubscribe, data } = shownStatus();
+    const failing = refreshRepository(client, 'r1', undefined, 'finish');
+    const refreshed = refreshRepository(client, 'r1', undefined, 'finish');
+
+    void client.cancelQueries({ queryKey: queryKeys.status('r1') });
+    await fetches(2);
+    answers[1]?.('after the change');
+    await Promise.all([failing, refreshed]);
+
+    expect(data()).toBe('after the change');
+    unsubscribe();
+  });
+
+  it('drops the hidden pages of a history once its running fetch has ended', async () => {
+    const { client, requests, observer, pages } = setup(30);
+    const unsubscribe = observer.subscribe(() => undefined);
+    const next = observer.fetchNextPage();
+
+    await Promise.all([refreshRepository(client, 'r1', undefined, 'finish'), next]);
+
+    expect(requests.mock.calls.map(([skip]) => skip)).toEqual([500, 0]);
+    expect(pages()).toBe(1);
+    unsubscribe();
+  });
+
   it('leaves the history alone when it is not stale, and other repositories always', async () => {
     const { client, pages } = setup(30);
 

@@ -93,7 +93,7 @@ export function BranchTree({
   const trackedBranches = useDebouncedValue(visibleBranches, 150);
   const tracking = useQuery({
     queryKey: queryKeys.tracking(repoId, trackedBranches),
-    queryFn: () => fetchTracking(repoId, trackedBranches),
+    queryFn: ({ signal }) => fetchTracking(repoId, trackedBranches, signal),
     enabled: trackedBranches.length > 0,
     placeholderData: (previous) => previous,
   });
