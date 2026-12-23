@@ -16,6 +16,8 @@ import { DismissibleError } from '../ui/DismissibleError';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { PaneHeader } from '../ui/PaneHeader';
 import { SplitPane } from '../ui/SplitPane';
+import { StashNotices } from '../stashes/StashNotices';
+import { useStashActions } from '../stashes/useStashActions';
 import { ChangeDiff } from './ChangeDiff';
 import { ChangeList, type ChangeListHandle, type ListAction } from './ChangeList';
 import { CommitBox } from './CommitBox';
@@ -28,13 +30,21 @@ import {
   expandUntracked,
   groupChanges,
   limitToPaths,
-  pathsOf,
   revisionGroup,
   type ChangeGroup,
   type ChangeItem,
   type ConflictKind,
 } from './changeGroups';
 import { flatRows, treeRows, visibleItems } from './changeRows';
+import {
+  extendTo,
+  neighbourOf,
+  pathsOfAll,
+  selectedItems,
+  stashBlocker,
+  toggleItem,
+  type MultiSelection,
+} from './changeSelection';
 import { RevisionPicker } from './RevisionPicker';
 import { compareFileSearch, isScoped, readScope, type ChangesScope } from './scope';
 
@@ -89,18 +99,6 @@ function canDiscard(item: ChangeItem): boolean {
   return item.group === 'unstaged' || item.group === 'untracked';
 }
 
-/** The paths a group action changes: files listed under an expanded directory are covered by the directory. */
-function groupPaths(group: ChangeGroup): string[] {
-  return group.items.filter((item) => item.parent === undefined).flatMap(pathsOf);
-}
-
-/** The item to select after `item` leaves the list: the next one shown, else the previous one. */
-function neighbourOf(shown: readonly ChangeItem[], item: ChangeItem): ChangeItem | undefined {
-  const index = shown.findIndex((candidate) => candidate.key === item.key);
-  const others = (candidate: ChangeItem) => candidate.path !== item.path && candidate.parent !== item.path;
-  return shown.slice(index + 1).find(others) ?? shown.slice(0, index).reverse().find(others);
-}
-
 /** States what the list is limited to (set by `burl diff`), with a way back to all changes. */
 function ScopeBar({ repoId, scope }: { repoId: string; scope: ChangesScope }) {
   const parts = [
@@ -129,6 +127,8 @@ function ScopeBar({ repoId, scope }: { repoId: string; scope: ChangesScope }) {
  * staged change (`?staged=1`), as `burl diff` asks. A file's context menu compares it with a branch or revision,
  * copies its path, opens it in the external editor or opens its folder. Without a revision, Space stages or
  * unstages the selected file, Delete asks to discard its changes (with undo), and group labels stage or unstage all.
+ * With several files selected (Shift or Ctrl with a click, Shift with the arrows) these and the menu act on all of them;
+ * the diff shows the active one.
  * A conflicted file is resolved in its editor; Space marks it as resolved (asking when conflict markers are left), and
  * its menu can replace it with HEAD's or the incoming version.
  */
@@ -144,10 +144,12 @@ export function ChangesView() {
   const itemActions = useItemActions(repoId);
   const access = useRepositoryAccess();
   const [comparing, setComparing] = useState<ChangeItem | null>(null);
-  const [discarding, setDiscarding] = useState<ChangeItem | null>(null);
+  const [discarding, setDiscarding] = useState<ChangeItem[] | null>(null);
+  const [multi, setMulti] = useState<MultiSelection | null>(null);
   const [taking, setTaking] = useState<{ item: ChangeItem; side: ConflictSide } | null>(null);
   const { operation } = useOperation(repoId);
   const writes = useWorkingTreeWrites(repoId);
+  const stash = useStashActions(repoId, 'changes-stash', () => list.current?.focus());
   const list = useRef<ChangeListHandle>(null);
   const dirtyPaths = useDirtyPaths(repoId);
   /** The query string after which the list takes the focus once it is loaded. */
@@ -205,8 +207,15 @@ export function ChangesView() {
   );
   const hasCommits = status.data?.branch.commit !== null && status.data?.branch.commit !== undefined;
 
-  const select = (item: ChangeItem, at: 'first' | 'last' | null = null) => {
+  const selection = selectedItems(shown, selected?.key ?? null, multi);
+
+  const select = (
+    item: Pick<ChangeItem, 'key'>,
+    at: 'first' | 'last' | null = null,
+    several: MultiSelection | null = null,
+  ) => {
     setEntry(at === null ? null : { key: item.key, at });
+    setMulti(several);
     // Synchronous, so a key pressed right after a click moves on from the new selection.
     setSearch(
       (previous) => {
@@ -240,37 +249,54 @@ export function ChangesView() {
 
   const writable = access.writable && scope.rev === null;
 
-  /** Moves the selection off an item that is about to leave the list. */
-  const leave = (item: ChangeItem) => {
-    const next = item.key === selected?.key ? neighbourOf(shown, item) : undefined;
+  /** What an action on `item` changes: the whole selection when the item is part of it, else the item. */
+  const targetsOf = (item: ChangeItem) =>
+    selection.some((candidate) => candidate.key === item.key) ? selection : [item];
+
+  /** Moves the selection off items that are about to leave the list. */
+  const leave = (leaving: readonly ChangeItem[]) => {
+    const active = leaving.find((item) => item.key === selected?.key);
+    const next = active === undefined ? undefined : neighbourOf(shown, active, leaving);
     if (next !== undefined) {
       select(next);
     }
   };
 
-  const toggleStage = (item: ChangeItem) => {
+  /** Does to all `targets` that allow it what Space does to `item`: stage, unstage or mark as resolved. */
+  const toggleStage = (item: ChangeItem, targets: readonly ChangeItem[]) => {
+    if (writes.pending) {
+      return;
+    }
     if (item.group === 'conflicts') {
-      if (!writes.pending) {
-        writes.resolve([item.path]);
-      }
+      writes.resolve(pathsOfAll(targets.filter((target) => target.group === 'conflicts')));
       return;
     }
     const direction = stageDirection(item);
-    if (direction === null || writes.pending) {
+    if (direction === null) {
       return;
     }
-    leave(item);
+    const changed = targets.filter((target) => stageDirection(target) === direction);
+    leave(changed);
     if (direction === 'stage') {
-      writes.stage(pathsOf(item));
+      writes.stage(pathsOfAll(changed));
     } else {
-      writes.unstage(pathsOf(item));
+      writes.unstage(pathsOfAll(changed));
     }
   };
 
-  const requestDiscard = (item: ChangeItem) => {
-    if (canDiscard(item)) {
-      setDiscarding(item);
+  const requestDiscard = (targets: readonly ChangeItem[]) => {
+    const discarded = targets.filter(canDiscard);
+    if (discarded.length > 0) {
+      setDiscarding(discarded);
     }
+  };
+
+  const requestStash = (targets: readonly ChangeItem[]) => {
+    const chosen = new Set(targets.map((target) => target.path));
+    stash.stashPaths(
+      pathsOfAll(targets),
+      items.some((item) => item.group === 'staged' && !chosen.has(item.path)),
+    );
   };
 
   const rowAction = (item: ChangeItem): ListAction | null => {
@@ -279,7 +305,7 @@ export function ChangesView() {
         label: `Mark ${item.path} as resolved`,
         text: '✓',
         onSelect: () => {
-          toggleStage(item);
+          toggleStage(item, [item]);
         },
       };
     }
@@ -288,7 +314,7 @@ export function ChangesView() {
       return null;
     }
     const onSelect = () => {
-      toggleStage(item);
+      toggleStage(item, [item]);
     };
     return direction === 'stage'
       ? { label: `Stage ${item.path}`, text: '+', onSelect }
@@ -303,7 +329,7 @@ export function ChangesView() {
           label: `Stage all ${group.label.toLowerCase()}`,
           text: 'Stage all',
           onSelect: () => {
-            writes.stage(groupPaths(group));
+            writes.stage(pathsOfAll(group.items));
           },
         };
       case 'conflicts':
@@ -311,7 +337,7 @@ export function ChangesView() {
           label: 'Mark all conflicts as resolved',
           text: 'Mark all resolved',
           onSelect: () => {
-            writes.resolve(groupPaths(group));
+            writes.resolve(pathsOfAll(group.items));
           },
         };
       case 'staged':
@@ -319,7 +345,7 @@ export function ChangesView() {
           label: 'Unstage all',
           text: 'Unstage all',
           onSelect: () => {
-            writes.unstage(groupPaths(group));
+            writes.unstage(pathsOfAll(group.items));
           },
         };
       default:
@@ -327,8 +353,17 @@ export function ChangesView() {
     }
   };
 
+  const copyPaths = (targets: readonly ChangeItem[]) => {
+    itemActions.copy(targets.map((target) => target.path).join('\n'));
+  };
+
   const writeActions = (item: ChangeItem) => {
-    if (item.group === 'conflicts') {
+    const targets = targetsOf(item);
+    /** "Stage", or "Stage (3 selected)" when the action changes that many. */
+    const labelOf = (action: string, applies: (target: ChangeItem) => boolean) =>
+      targets.length === 1 ? action : `${action} (${String(targets.filter(applies).length)} selected)`;
+    const isConflict = (target: ChangeItem) => target.group === 'conflicts';
+    if (isConflict(item)) {
       const sideAction = (side: ConflictSide, label: string) => {
         const blocker = sideBlocker(item, side);
         return {
@@ -341,37 +376,78 @@ export function ChangesView() {
       };
       return [
         {
-          label: 'Mark as resolved',
+          label: labelOf('Mark as resolved', isConflict),
           onSelect: () => {
-            toggleStage(item);
+            toggleStage(item, targets);
           },
         },
-        sideAction('Head', "Use HEAD's version…"),
-        sideAction('Incoming', 'Use the incoming version…'),
+        ...(targets.length > 1
+          ? []
+          : [sideAction('Head', "Use HEAD's version…"), sideAction('Incoming', 'Use the incoming version…')]),
       ];
     }
     const direction = stageDirection(item);
+    const blocker = stashBlocker(targets, {
+      hasCommits,
+      hasConflicts: items.some(isConflict),
+    });
     return [
       ...(direction === null
         ? []
         : [
             {
-              label: direction === 'stage' ? 'Stage' : 'Unstage',
+              label: labelOf(
+                direction === 'stage' ? 'Stage' : 'Unstage',
+                (target) => stageDirection(target) === direction,
+              ),
               onSelect: () => {
-                toggleStage(item);
+                toggleStage(item, targets);
               },
             },
           ]),
-      ...(canDiscard(item)
+      ...(targets.some(canDiscard)
         ? [
             {
-              label: 'Discard changes…',
+              label: `${labelOf('Discard changes', canDiscard)}…`,
               onSelect: () => {
-                requestDiscard(item);
+                requestDiscard(targets);
               },
             },
           ]
         : []),
+      {
+        label: `${labelOf('Stash changes', () => true)}…`,
+        ...(blocker === null ? {} : { disabled: true, title: blocker }),
+        onSelect: () => {
+          requestStash(targets);
+        },
+      },
+    ];
+  };
+
+  const menuActions = (item: ChangeItem) => {
+    const targets = targetsOf(item);
+    return [
+      ...(writable ? writeActions(item) : []),
+      ...(targets.length > 1
+        ? [
+            {
+              label: `Copy paths (${String(targets.length)} selected)`,
+              onSelect: () => {
+                copyPaths(targets);
+              },
+            },
+          ]
+        : [
+            {
+              label: 'Compare with branch or revision…',
+              ...compareAvailability(item, hasCommits),
+              onSelect: () => {
+                setComparing(item);
+              },
+            },
+            ...itemActions.pathActions(item.path.replace(/\/$/, ''), item.isDirectory),
+          ]),
     ];
   };
 
@@ -392,13 +468,24 @@ export function ChangesView() {
       defaultWidth={300}
       left={
         <>
-          <PaneHeader title="Changes" detail={listQuery.data === undefined ? undefined : String(count)}>
+          <PaneHeader
+            title="Changes"
+            detail={
+              listQuery.data === undefined
+                ? undefined
+                : selection.length > 1
+                  ? `${String(count)} · ${String(selection.length)} selected`
+                  : String(count)
+            }
+          >
             <LayoutToggle />
           </PaneHeader>
           {isScoped(scope) && <ScopeBar repoId={repoId} scope={scope} />}
           {itemActions.failure !== null && (
             <DismissibleError error={itemActions.failure} onDismiss={itemActions.dismiss} />
           )}
+          <StashNotices actions={stash} />
+          {stash.dialogs}
           {writes.failure?.kind === 'change' && (
             <DismissibleError error={writes.failure.error} onDismiss={writes.dismissFailure} />
           )}
@@ -414,6 +501,7 @@ export function ChangesView() {
             <ChangeList
               rows={rows}
               selectedKey={selected?.key ?? null}
+              selectedKeys={new Set(selection.map((item) => item.key))}
               expanded={expanded}
               dirtyPaths={dirtyPaths}
               ref={list}
@@ -422,11 +510,27 @@ export function ChangesView() {
                 setMenu({ item, ...position });
               }}
               onCopy={(item) => {
-                itemActions.copy(item.path);
+                copyPaths(targetsOf(item));
               }}
               {...(writable
-                ? { onToggleStage: toggleStage, onDiscard: requestDiscard, rowAction, groupAction }
+                ? {
+                    onToggleStage: (item: ChangeItem) => {
+                      toggleStage(item, targetsOf(item));
+                    },
+                    onDiscard: (item: ChangeItem) => {
+                      requestDiscard(targetsOf(item));
+                    },
+                    rowAction,
+                    groupAction,
+                  }
                 : {})}
+              onExtendSelection={(item) => {
+                select(item, null, extendTo(shown, selected?.key ?? null, multi, item));
+              }}
+              onToggleSelection={(item) => {
+                const next = toggleItem(shown, selected?.key ?? null, multi, item);
+                select({ key: next.active }, null, next);
+              }}
               onSelect={(item) => {
                 if (item.isDirectory) {
                   toggleDirectory(item);
@@ -439,19 +543,13 @@ export function ChangesView() {
             <ContextMenu
               x={menu.x}
               y={menu.y}
-              label={menu.item.path}
+              label={
+                targetsOf(menu.item).length > 1
+                  ? `${String(targetsOf(menu.item).length)} selected files`
+                  : menu.item.path
+              }
               onClose={closeMenu}
-              actions={[
-                ...(writable ? writeActions(menu.item) : []),
-                {
-                  label: 'Compare with branch or revision…',
-                  ...compareAvailability(menu.item, hasCommits),
-                  onSelect: () => {
-                    setComparing(menu.item);
-                  },
-                },
-                ...itemActions.pathActions(menu.item.path.replace(/\/$/, ''), menu.item.isDirectory),
-              ]}
+              actions={menuActions(menu.item)}
             />
           )}
           {writable && status.data !== undefined && (
@@ -486,7 +584,7 @@ export function ChangesView() {
           )}
           {discarding !== null && (
             <DiscardDialog
-              paths={pathsOf(discarding)}
+              paths={pathsOfAll(discarding)}
               dirtyPaths={dirtyPaths}
               onCancel={() => {
                 setDiscarding(null);
@@ -494,7 +592,7 @@ export function ChangesView() {
               }}
               onConfirm={() => {
                 leave(discarding);
-                writes.discard(pathsOf(discarding));
+                writes.discard(pathsOfAll(discarding));
                 setDiscarding(null);
                 list.current?.focus();
               }}

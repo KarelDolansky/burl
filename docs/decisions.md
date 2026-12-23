@@ -172,8 +172,12 @@ for them (`SchemaReferenceIds`).
   gone). Saving is `stash push --quiet [--include-untracked] [--message <text>]`; the message follows `--message`,
   so the policy allows it to start with `-`. Applying and popping restore the staged part (`--index`) unless the user
   chose otherwise after 409 `stash-index-conflict`; conflicts leave unmerged files and keep a popped stash
-  (`conflicts: true`). `stash` runs without `--literal-pathspecs`: Burl passes it no paths, and it hands its own
-  `:/` pathspec to the commands it runs, which literal pathspecs would turn into a file name.
+  (`conflicts: true`). Without paths `stash` runs without `--literal-pathspecs`, because it hands its own `:/`
+  pathspec to the commands it runs, which literal pathspecs would turn into a file name.
+- **Stashing some files** passes their paths like staging does, always with `--include-untracked`. git then checks the
+  paths only after it created the stash, so Burl first refuses (409 `path-not-stashable`) a staged deletion, a staged
+  new file missing from the working tree and a path that is gone; git would leave a stash that may not apply. git
+  copies what is staged in other files into such a stash too, which the dialog says.
 - **Merge and rebase** start from a branch, tag or commit as `merge --no-edit <rev>` (git's message, the user's
   `merge.ff`) or `rebase <rev>`, after `rev-parse --verify`; another operation in progress is 409
   `operation-in-progress`. Exit code 1 with unmerged files is a stop, not a failure: the result's `stoppedIn` names

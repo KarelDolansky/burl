@@ -11,13 +11,13 @@ import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { StashDialog } from './StashDialog';
 
 type StashQuestion =
-  | { kind: 'push' }
+  | { kind: 'push'; paths: readonly string[] | null; otherStaged: boolean }
   | { kind: 'drop'; stash: StashEntry }
   | { kind: 'index-conflict'; stash: StashEntry; pop: boolean; output: string };
 
 /**
- * Stash actions with their dialogs, for any view: save the local changes (with a message, optionally with untracked
- * files), apply or pop a stash (restoring what was staged, or without it when that cannot be done), and drop one
+ * Stash actions with their dialogs, for any view: save the local changes or those of some paths (with a message,
+ * optionally with untracked files), apply or pop a stash (restoring what was staged, or without it when that cannot be done), and drop one
  * after asking. Changing the working tree first saves or drops unsaved edits. Render `dialogs` and `notice`;
  * `onDone` gets the focus back after a dialog closes. Views shown at the same time use different names.
  */
@@ -61,13 +61,16 @@ export function useStashActions(repoId: string, name: string, onDone: () => void
     <>
       {question?.kind === 'push' && (
         <StashDialog
+          paths={question.paths}
+          otherStaged={question.otherStaged}
           onCancel={closed}
           onSubmit={(message, includeUntracked) => {
+            const { paths } = question;
             closed();
             workingTree.guard('Stash the changes', () => {
               perform('stash', async () => {
                 setNotice(null);
-                if (!(await pushStash(repoId, message, includeUntracked))) {
+                if (!(await pushStash(repoId, message, includeUntracked, paths))) {
                   setNotice('There are no local changes to stash.');
                 }
               });
@@ -152,7 +155,11 @@ export function useStashActions(repoId: string, name: string, onDone: () => void
     },
     /** Asks for a message and stashes the local changes. */
     stashChanges: () => {
-      setQuestion({ kind: 'push' });
+      setQuestion({ kind: 'push', paths: null, otherStaged: false });
+    },
+    /** Asks for a message and stashes the changes of the paths; `otherStaged` tells that other files have staged changes. */
+    stashPaths: (paths: readonly string[], otherStaged: boolean) => {
+      setQuestion({ kind: 'push', paths, otherStaged });
     },
     apply: (stash: StashEntry) => {
       apply(stash, false, true);

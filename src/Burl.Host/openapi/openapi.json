@@ -2656,7 +2656,7 @@
         "tags": [
           "Stashes"
         ],
-        "description": "Saves the local changes as a stash and cleans the working tree. created is false when there was nothing to stash.",
+        "description": "Saves the local changes, or those of the given paths, as a stash and cleans the working tree. created is false when there was nothing to stash; 409 path-not-stashable when a path has a staged deletion or no longer exists.",
         "operationId": "PushStash",
         "parameters": [
           {
@@ -7189,7 +7189,17 @@
               "null",
               "boolean"
             ],
-            "description": "Also stash untracked files."
+            "description": "Also stash untracked files. Ignored with Paths, whose untracked files are always stashed."
+          },
+          "paths": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Stash only the changes of these files or directories; omit for all changes."
           }
         }
       },

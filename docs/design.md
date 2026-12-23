@@ -163,7 +163,8 @@ and the surface tokens; the diff editor uses the diff tokens. Every syntax colou
   operation as a pill (`--panel-2`, 1 px border, fully rounded). Fetch, Pull and Push on the right have 12 px icons;
   the commits they would move are a count on `--accent`. A repository on a server shows ahead/behind as a pill.
 - **List rows** (`--row-h`): icon, name, muted directory, right-aligned monospace counts (`+` in `--lane-2`,
-  `−` in `--lane-4`); selection `--select`, hover `--hover`. Group labels are small upper case `--muted`.
+  `−` in `--lane-4`); selection `--select`, hover `--hover`; with several files selected the active one, whose diff
+  is shown, has a 2 px `--accent` bar on its left. Group labels are small upper case `--muted`.
 - **Change badges** (18 px square, monospace 11 px bold, 1 px outline): `M` in the modified pair, `A` added, `D`
   deleted, `R` and `U` neutral (`--panel-2`, `--muted`, `--border`).
 - **Ref labels** (18 px, 11 px weight 600, 1 px border in the text colour): HEAD filled with `--accent`; local

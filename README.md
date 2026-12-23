@@ -12,7 +12,8 @@ working changes, diffs, history with a graph, branches, blame and file history.
 ## Features
 
 - **Changes view:** staged, unstaged, untracked and conflicted files as a flat list or a directory tree, refreshed
-  live when anything changes the repository. Stage and unstage files (`Space`), whole groups, single changes (the
+  live when anything changes the repository. Stage and unstage files (`Space`), several files
+  at once (`Shift` or `Ctrl` with a click, `Shift+↑` / `Shift+↓`), whole groups, single changes (the
   `+` / `−` beside a change in the side-by-side diff) or selected lines (`Alt+S` in the diff), discard changes (`Delete`) with undo, commit or amend (`Ctrl+Enter`) with
   the repository's hooks, and undo the last commit while its changes stay staged. Fetch, pull and push from the
   status strip with git's progress, your credential helpers and SSH agent; fetch the open repositories in the
@@ -33,7 +34,8 @@ working changes, diffs, history with a graph, branches, blame and file history.
   submodule opens in a new tab. Click the branch in the status strip (`Ctrl+B`) to switch to another one. Switch, create (from any branch, tag or commit in History), rename and delete
   branches, or check out a commit without a branch. Merge a branch or commit into the current branch or rebase onto
   it; a banner shows the merge or rebase in progress with Continue, Skip and Abort, and conflicts are resolved in the
-  editor, with one side's version, then marked as resolved. **Stashes** with their staged, unstaged and untracked changes; stash the changes, apply, pop or drop a stash.
+  editor, with one side's version, then marked as resolved. **Stashes** with their staged, unstaged and untracked changes; stash all changes or those of the
+  selected files, apply, pop or drop a stash.
 - **Compare:** any two branches, tags or revisions, from their merge base (`a...b`) or directly (`a..b`), with the
   files and commits of the range.
 - **Files:** go to any tracked file with `Ctrl+P`, the tree at any revision with a syntax-highlighted preview, the
@@ -208,7 +210,8 @@ The window talks to a local server that listens only on `127.0.0.1` and requires
 | `F4`                         | Open the file at the change in the external editor                 |
 | `Ctrl+S`                     | Save the edited file                                               |
 | `Ctrl+D`                     | Show the diff of the selected file                                 |
-| `Space`, `Delete`            | Stage or unstage, discard the changes of the selected file         |
+| `Space`, `Delete`            | Stage or unstage, discard the changes of the selected files        |
+| `Shift+↑`, `Shift+↓`         | Select several files in the Changes view                           |
 | `Ctrl+Enter`                 | Commit (in the commit message box)                                 |
 | `Alt+S`                      | Stage or unstage the selected lines or the current change          |
 | `Ctrl+C`                     | Copy the commit id, name or path of the selected item              |

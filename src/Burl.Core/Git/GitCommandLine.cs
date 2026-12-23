@@ -60,9 +60,9 @@ internal static class GitCommandLine
     /// <summary>
     /// <c>--literal-pathspecs</c> for every subcommand that takes pathspecs: paths come from the UI and name files, so
     /// <c>*</c>, <c>?</c>, <c>[</c> and <c>:(magic)</c> are characters of the name. <c>check-ignore</c> takes plain
-    /// path names, never pathspecs, and rejects the option. <c>stash</c> gets no paths from Burl and passes its own
-    /// <c>:/</c> pathspec to the commands it runs, which literal pathspecs would turn into a file name (untracked files
-    /// would be stashed but not removed).
+    /// path names, never pathspecs, and rejects the option. <c>stash</c> without paths passes its own <c>:/</c> pathspec
+    /// to the commands it runs, which literal pathspecs would turn into a file name (untracked files would be stashed
+    /// but not removed), so it gets the option only with paths.
     /// </summary>
     private const string LiteralPathspecs = "--literal-pathspecs";
 
@@ -156,7 +156,7 @@ internal static class GitCommandLine
             arguments.Add("apply.ignoreWhitespace=no");
         }
 
-        if (!WithoutLiteralPathspecs.Contains(request.Subcommand))
+        if (!WithoutLiteralPathspecs.Contains(request.Subcommand) || request is { Subcommand: "stash", StandardInputPaths: not null })
         {
             arguments.Add(LiteralPathspecs);
         }

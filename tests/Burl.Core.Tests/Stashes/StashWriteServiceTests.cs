@@ -58,6 +58,85 @@ public sealed class StashWriteServiceTests : IDisposable
         _repository.Git("stash", "list", "--format=%gs").Split('\n').Length.ShouldBe(1);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("-only these")]
+    public async Task PushPathsAsync_SavesAndCleansOnlyThePathsAndTakesThemLiterally(string? message)
+    {
+        _repository.WriteFile("staged.txt", "staged\n");
+        _repository.Git("add", "staged.txt");
+        _repository.WriteFile("a.txt", "changed\n");
+        _repository.WriteFile("b.txt", "changed\n");
+        _repository.WriteFile("[ab].txt", "untracked\n");
+        _repository.WriteFile("new/one.txt", "untracked\n");
+        _repository.WriteFile("other.txt", "untracked\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var created = await StashWriteService.PushPathsAsync(Writer, context, message, ["[ab].txt", "new/", "a.txt"], Token);
+
+        created.ShouldBeTrue();
+        _repository.Git("status", "--porcelain").ShouldBe(" M b.txt\nA  staged.txt\n?? other.txt");
+        _repository.Git("stash", "pop", "--quiet", "--index");
+        _repository.Git("status", "--porcelain").ShouldBe(" M a.txt\n M b.txt\nA  staged.txt\n?? [ab].txt\n?? new/\n?? other.txt");
+    }
+
+    [Fact]
+    public async Task PushPathsAsync_SavesADeletionInTheWorkingTreeAndReportsNothingToStash()
+    {
+        File.Delete(_repository.FullPath("b.txt"));
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await StashWriteService.PushPathsAsync(Writer, context, null, ["a.txt"], Token)).ShouldBeFalse();
+        (await StashWriteService.PushPathsAsync(Writer, context, null, ["b.txt"], Token)).ShouldBeTrue();
+
+        _repository.Git("status", "--porcelain").ShouldBeEmpty();
+        _repository.Git("stash", "pop", "--quiet");
+        _repository.Git("status", "--porcelain").ShouldBe(" D b.txt");
+        await Should.ThrowAsync<ArgumentException>(() => StashWriteService.PushPathsAsync(Writer, context, null, [], Token));
+    }
+
+    [Theory]
+    [InlineData("b.txt", "D  b.txt")]
+    [InlineData("kept.txt", "D  kept.txt\n?? kept.txt")]
+    [InlineData("dir/", "D  dir/file.txt\n?? dir/")]
+    [InlineData("added.txt", "AD added.txt")]
+    [InlineData("gone.txt", "")]
+    public async Task PushPathsAsync_RefusesAPathGitWouldStashOnlyHalfway(string path, string change)
+    {
+        _repository.WriteFile("kept.txt", "kept\n");
+        _repository.WriteFile("dir/file.txt", "file\n");
+        _repository.Commit("Second");
+        switch (path)
+        {
+            case "b.txt":
+                _repository.Git("rm", "--quiet", "b.txt");
+                break;
+            case "kept.txt":
+                _repository.Git("rm", "--quiet", "--cached", "kept.txt");
+                break;
+            case "dir/":
+                _repository.Git("rm", "--quiet", "dir/file.txt");
+                _repository.WriteFile("dir/new.txt", "new\n");
+                break;
+            case "added.txt":
+                _repository.WriteFile("added.txt", "added\n");
+                _repository.Git("add", "added.txt");
+                File.Delete(_repository.FullPath("added.txt"));
+                break;
+        }
+
+        _repository.WriteFile("a.txt", "changed\n");
+        var before = _repository.Git("status", "--porcelain");
+        before.ShouldContain(change);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await Should.ThrowAsync<PathNotStashableException>(() => StashWriteService.PushPathsAsync(Writer, context, null, ["a.txt", path], Token)))
+            .Message.ShouldContain(path);
+
+        _repository.Git("status", "--porcelain").ShouldBe(before);
+        _repository.Git("stash", "list").ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task ApplyAsync_RestoresTheIndexWhenAskedAndPopDropsTheStash()
     {

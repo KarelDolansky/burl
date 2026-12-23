@@ -29,6 +29,36 @@ public static class StashWriteService
         RepositoryContext repository,
         string? message,
         bool includeUntracked,
+        CancellationToken cancellationToken) =>
+        PushAsync(writer, repository, message, includeUntracked, paths: null, cancellationToken);
+
+    /// <summary>
+    /// Saves the staged, unstaged and untracked changes of the paths and cleans only those. git copies what is staged
+    /// in other files into the stash as well; it stays staged.
+    /// </summary>
+    /// <param name="writer">Runs the write.</param>
+    /// <param name="repository">A repository with a working tree.</param>
+    /// <param name="message">The stash message; null or blank for git's own.</param>
+    /// <param name="paths">Repository-relative files or directories (a trailing <c>/</c> names a directory).</param>
+    /// <param name="cancellationToken">Cancels the write until it starts.</param>
+    /// <returns>False when there was nothing to stash.</returns>
+    /// <exception cref="InvalidRepositoryPathException">A path is not allowed.</exception>
+    /// <exception cref="PathNotStashableException">A path has a staged deletion, or it does not exist any more.</exception>
+    /// <exception cref="GitRefusedException">git refused.</exception>
+    public static Task<bool> PushPathsAsync(
+        RepositoryWriter writer,
+        RepositoryContext repository,
+        string? message,
+        IReadOnlyList<string> paths,
+        CancellationToken cancellationToken) =>
+        PushAsync(writer, repository, message, includeUntracked: true, StagingService.ValidatePaths(paths), cancellationToken);
+
+    private static Task<bool> PushAsync(
+        RepositoryWriter writer,
+        RepositoryContext repository,
+        string? message,
+        bool includeUntracked,
+        IReadOnlyList<string>? paths,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(writer);
@@ -36,6 +66,11 @@ public static class StashWriteService
         var text = string.IsNullOrWhiteSpace(message) ? null : message.Trim();
         return writer.RunAsync(repository, async (session, token) =>
         {
+            if (paths is not null)
+            {
+                await EnsureStashableAsync(session, repository.WorkingTree!, paths, token);
+            }
+
             var before = await StashTipAsync(session, token);
             List<string> command = ["stash", "push", "--quiet"];
             if (includeUntracked)
@@ -48,7 +83,7 @@ public static class StashWriteService
                 command.AddRange(["--message", text]);
             }
 
-            await RefusableAsync(session, command, token);
+            await RefusableAsync(() => paths is null ? session.RunAsync(command, token) : session.RunOnPathsAsync(command, paths, token));
             return await StashTipAsync(session, token) != before;
         }, cancellationToken);
     }
@@ -124,7 +159,7 @@ public static class StashWriteService
         return writer.RunAsync(repository, async (session, token) =>
         {
             var name = await ResolveAsync(session, commit, token);
-            await RefusableAsync(session, ["stash", "drop", "--quiet", name], token);
+            await RefusableAsync(() => session.RunAsync(["stash", "drop", "--quiet", name], token));
         }, cancellationToken);
     }
 
@@ -143,17 +178,56 @@ public static class StashWriteService
         return result.ExitCode == 0 ? Encoding.ASCII.GetString(result.StandardOutput.Span).Trim() : null;
     }
 
+    /// <summary>
+    /// git checks the paths of a stash with untracked files only after it created the stash: a path missing from the
+    /// index or the working tree would leave a stash behind that may not apply.
+    /// </summary>
+    private static async Task EnsureStashableAsync(WriteSession session, string workingTree, IReadOnlyList<string> paths, CancellationToken cancellationToken)
+    {
+        bool IsMissing(string path)
+        {
+            var location = Path.Combine(workingTree, path.Replace('/', Path.DirectorySeparatorChar));
+            return !File.Exists(location) && !Directory.Exists(location);
+        }
+
+        bool IsSelected(string path) => paths.Any(selected => path == selected || path.StartsWith(selected + "/", StringComparison.Ordinal));
+
+        var removed = await ReadPathsAsync(session, ["diff", "--cached", "--name-only", "--no-renames", "--diff-filter=D", "-z"], cancellationToken);
+        var added = await ReadPathsAsync(session, ["diff", "--cached", "--name-only", "--no-renames", "--diff-filter=A", "-z"], cancellationToken);
+        if (removed.Concat(added.Where(IsMissing)).FirstOrDefault(IsSelected) is { } halfStaged)
+        {
+            throw new PathNotStashableException(halfStaged, "a staged deletion, or a staged new file that was deleted, cannot be stashed on its own. Unstage it first.");
+        }
+
+        var missing = paths.Where(IsMissing).ToList();
+        if (missing.Count > 0)
+        {
+            var deleted = await ReadPathsAsync(session, ["ls-files", "--deleted", "-z"], cancellationToken);
+            var gone = missing.Find(path => !deleted.Any(file => file == path || file.StartsWith(path + "/", StringComparison.Ordinal)));
+            if (gone is not null)
+            {
+                throw new PathNotStashableException(gone, "it does not exist any more.");
+            }
+        }
+    }
+
+    private static async Task<IReadOnlyList<string>> ReadPathsAsync(WriteSession session, IReadOnlyList<string> command, CancellationToken cancellationToken)
+    {
+        var result = await session.ReadAsync(command, cancellationToken);
+        return Encoding.UTF8.GetString(result.StandardOutput.Span).Split('\0', StringSplitOptions.RemoveEmptyEntries);
+    }
+
     private static async Task<bool> HasUnmergedFilesAsync(WriteSession session, CancellationToken cancellationToken)
     {
         var result = await session.ReadAsync(["ls-files", "--unmerged", "-z"], cancellationToken);
         return !result.StandardOutput.IsEmpty;
     }
 
-    private static async Task RefusableAsync(WriteSession session, IReadOnlyList<string> command, CancellationToken cancellationToken)
+    private static async Task RefusableAsync(Func<Task> write)
     {
         try
         {
-            await session.RunAsync(command, cancellationToken);
+            await write();
         }
         catch (GitCommandFailedException failed)
         {
@@ -172,6 +246,9 @@ public static class StashWriteService
 /// <summary>No stash has the given commit (it was dropped or popped in the meantime).</summary>
 public sealed class StashNotFoundException(string commit)
     : Exception($"There is no stash {commit[..Math.Min(commit.Length, 12)]}. It may have been dropped or applied in the meantime.");
+
+/// <summary>The changes of a path cannot be stashed on their own.</summary>
+public sealed class PathNotStashableException(string path, string reason) : Exception($"Cannot stash {path}: {reason}");
 
 /// <summary>The staged part of a stash cannot be restored on top of the current index.</summary>
 public sealed class StashIndexConflictException(string output, GitCommandFailedException inner)
