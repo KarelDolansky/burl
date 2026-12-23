@@ -7,7 +7,7 @@ namespace Burl.Core.Tests.Git;
 
 /// <summary>
 /// One working tree used by git on Windows and by git in WSL, which see different inodes, owners and change times of the
-/// same files. Runs real git with the arguments Burl passes on Windows.
+/// same files. With <c>core.checkStat=minimal</c> in the repository, neither reads all files after the other one.
 /// </summary>
 public sealed class SharedIndexTests : IDisposable
 {
@@ -27,6 +27,7 @@ public sealed class SharedIndexTests : IDisposable
 
         _repository.Commit("Initial");
         _repository.Git("branch", "other");
+        _repository.Git("config", "core.checkStat", "minimal");
     }
 
     private GitRequest Status => new(_repository.Path, "status", "--porcelain");
@@ -43,8 +44,9 @@ public sealed class SharedIndexTests : IDisposable
         File.SetLastWriteTimeUtc(_repository.FullPath("one.txt"), LongAgo);
         WriteIndexAsTheOtherGit();
 
-        Run(Status, windows: true).ShouldBeEmpty();
-        Run(Status, windows: false).ShouldBe(" M one.txt");
+        Run(Status).ShouldBeEmpty();
+        _repository.Git("config", "core.checkStat", "default");
+        Run(Status).ShouldBe(" M one.txt");
     }
 
     [Theory]
@@ -58,7 +60,7 @@ public sealed class SharedIndexTests : IDisposable
         WriteIndexAsTheOtherGit();
         var index = File.ReadAllBytes(IndexFile);
 
-        Run(new GitRequest(_repository.Path, command) { Writes = true }, windows: true);
+        Run(new GitRequest(_repository.Path, command) { Writes = true });
 
         Inodes()["one.txt"].ShouldBe(OtherInode);
         Inodes()["two.txt"].ShouldBe(OtherInode);
@@ -69,14 +71,18 @@ public sealed class SharedIndexTests : IDisposable
     [Fact]
     public void Read_OfAFileChangedInTheSecondTheIndexWasWritten_FindsTheChange()
     {
+        WriteIndexAsTheOtherGit();
         File.SetLastWriteTimeUtc(IndexFile, LongAgo.AddMilliseconds(500));
         _repository.WriteFile("one.txt", "ONE\n");
         File.SetLastWriteTimeUtc(_repository.FullPath("one.txt"), LongAgo.AddMilliseconds(800));
 
-        Run(Status, windows: true).ShouldBe(" M one.txt");
+        // Writes the index again, later than the change.
+        _repository.Git("add", "--refresh", ".");
+
+        Run(Status).ShouldBe(" M one.txt");
     }
 
-    private string Run(GitRequest request, bool windows) => _repository.Git(GitCommandLine.Arguments(request, windows));
+    private string Run(GitRequest request) => _repository.Git(GitCommandLine.Arguments(request, OperatingSystem.IsWindows()));
 
     private Dictionary<string, uint> Inodes()
     {

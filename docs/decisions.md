@@ -232,14 +232,15 @@ for them (`SchemaReferenceIds`).
   POST requests with a JSON body: a long list does not fit in a URL.
 - **Long paths on Windows.** `-c core.longpaths=true` is a global argument on Windows, so git reads working trees with
   paths over 260 characters; it changes how files are accessed, not what is written.
-- **One working tree for Windows and WSL.** `-c core.checkStat=minimal` is a global argument on Windows. The index
-  records each file's inode, owner and change time. Git on Windows has no inode and owner and takes the creation time
-  as the change time, so an index written by git in WSL matches no file: every read hashed the whole working tree
-  again (reads never write the index), and every commit, switch, stash or reset replaced all entries, after which git
-  in WSL had to read every file through the slow `/mnt` mount. With the setting git compares the size and the modification
-  time in seconds, and only the files an operation touches get new entries. A file changed in the second in which the
-  index was written is still read. Lost is the comparison of the creation time: a file replaced by another one with the
-  same size and modification time counts as unchanged.
+- **One working tree for Windows and WSL.** The index records each file's inode, owner and change time. Git on Windows
+  has no inode and owner and takes the creation time as the change time, so an index written by git in WSL matches no
+  file, and the other way round. Every read of Burl then hashes the whole working tree again (reads never write the
+  index), and a commit, switch, stash or reset replaces all entries, after which git in WSL reads every file through
+  the slow `/mnt` mount. `core.checkStat=minimal` in the repository's config ends that: both compare only the size and
+  the modification time. Burl does not pass it with `-c`, because it is safe only when every git of the repository uses
+  it. A file changed in the second the index was written, to the same size, is marked for a later comparison only by a
+  git that finds its other data equal; a git with the default rules leaves it unmarked, and one with `minimal` then
+  takes it for unchanged.
 - **Stopping git.** Cancellation, the timeout or a failing output reader end the process tree, which closes every
   pipe; the first failure is reported, not the follow-up errors of the other pipes. A read is killed at once. A write
   first gets SIGTERM, on which git removes its lock files, and whatever still runs after 5 s is killed; the processes

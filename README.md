@@ -193,13 +193,15 @@ When Burl is already running, a later `burl …` opens the target in the running
 
 ### One repository in Windows and in WSL
 
-Burl on Windows and git in WSL can use the same working tree. Other Windows programs that run git can still make the
-next git command in WSL slow, because git in WSL then reads every file again. One setting in the repository prevents
-that for all of them:
+Git on Windows and git in WSL see different inodes, owners and change times of the same files. After one of them has
+written the index, the other one reads every file again, which is slow in a large repository and slowest in WSL under
+`/mnt`. If you use a repository from both, set this once in it, on either side:
 
 ```sh
 git config core.checkStat minimal
 ```
+
+Set it in the repository, not only for one of the two: git can miss a change when they compare files by different rules.
 
 ### Shell completion
 
