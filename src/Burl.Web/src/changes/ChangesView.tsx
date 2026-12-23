@@ -271,9 +271,6 @@ export function ChangesView() {
 
   /** Does to all `targets` that allow it what Space does to `item`: stage, unstage or mark as resolved. */
   const toggleStage = (item: ChangeItem, targets: readonly ChangeItem[]) => {
-    if (writes.pending) {
-      return;
-    }
     if (item.group === 'conflicts') {
       writes.resolve(pathsOfAll(targets.filter((target) => target.group === 'conflicts')));
       return;

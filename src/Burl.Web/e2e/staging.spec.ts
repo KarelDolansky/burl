@@ -324,6 +324,26 @@ test('unstages both sides of a rename', async ({ openBurl, fixtureRepository }) 
   expect(status(fixtureRepository)).toEqual([' D README.md', '?? GUIDE.md']);
 });
 
+test('stages one file after another without waiting', async ({ openBurl, fixtureRepository }) => {
+  const names = ['q1.txt', 'q2.txt', 'q3.txt', 'q4.txt'];
+  for (const name of names) {
+    writeFileSync(join(fixtureRepository, name), `${name}\n`);
+  }
+  const page = await openBurl([fixtureRepository]);
+  const list = page.getByRole('listbox', { name: 'Changed files' });
+  await expect(list.getByRole('option', { name: 'q4.txt' })).toBeVisible();
+
+  await page.evaluate((files) => {
+    for (const file of files) {
+      document.querySelector<HTMLElement>(`button[aria-label="Stage ${file}"]`)?.click();
+    }
+  }, names);
+
+  await expect
+    .poll(() => status(fixtureRepository).filter((line) => /q\d\.txt/.test(line)))
+    .toEqual(names.map((name) => `A  ${name}`));
+});
+
 test('stages, discards and stashes several selected files', async ({ openBurl, fixtureRepository }) => {
   for (const name of ['m1.txt', 'm2.txt', 'm3.txt', 'm4.txt']) {
     writeFileSync(join(fixtureRepository, name), `${name}\n`);
