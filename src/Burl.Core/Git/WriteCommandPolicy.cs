@@ -86,8 +86,8 @@ public static class WriteCommandPolicy
             new(["--progress", "--porcelain", "--no-recurse-submodules", "--set-upstream", "--force-with-lease", "--force-if-includes"], TakesPaths: false, Values: 2),
         ],
 
-        // Stashes: save the local changes (with untracked files when asked) under an optional message, which follows
-        // --message and so may start with '-'; apply or pop one (restoring what was staged, or not), drop one. Stashes
+        // Stashes: save the local changes (with untracked files when asked), or those of the given paths, under an optional
+        // message, which follows --message and so may start with '-'; apply or pop one (restoring what was staged, or not), drop one. Stashes
         // are named stash@{n}, resolved from their commit id right before the write.
         ["stash"] =
         [
@@ -95,6 +95,8 @@ public static class WriteCommandPolicy
             new(["push", "--quiet", "--include-untracked"], TakesPaths: false),
             new(["push", "--quiet", "--message"], TakesPaths: false, Values: 1, FirstValueIsOptionArgument: true),
             new(["push", "--quiet", "--include-untracked", "--message"], TakesPaths: false, Values: 1, FirstValueIsOptionArgument: true),
+            new(["push", "--quiet", "--include-untracked"], TakesPaths: true),
+            new(["push", "--quiet", "--include-untracked", "--message"], TakesPaths: true, Values: 1, FirstValueIsOptionArgument: true),
             new(["apply", "--quiet", "--index"], TakesPaths: false, Values: 1),
             new(["apply", "--quiet"], TakesPaths: false, Values: 1),
             new(["pop", "--quiet", "--index"], TakesPaths: false, Values: 1),

@@ -323,3 +323,57 @@ test('unstages both sides of a rename', async ({ openBurl, fixtureRepository }) 
   await expect(list.getByText(/^Staged/)).toBeHidden();
   expect(status(fixtureRepository)).toEqual([' D README.md', '?? GUIDE.md']);
 });
+
+test('stages, discards and stashes several selected files', async ({ openBurl, fixtureRepository }) => {
+  for (const name of ['m1.txt', 'm2.txt', 'm3.txt', 'm4.txt']) {
+    writeFileSync(join(fixtureRepository, name), `${name}\n`);
+  }
+  const page = await openBurl([fixtureRepository]);
+  const list = page.getByRole('listbox', { name: 'Changed files' });
+  const option = (name: string) => list.getByRole('option', { name });
+
+  await option('m1.txt').click();
+  await option('m3.txt').click({ modifiers: ['Shift'] });
+  await expect(list.getByRole('option', { selected: true })).toHaveCount(3);
+  await option('m2.txt').click({ modifiers: ['ControlOrMeta'] });
+  await expect(list.getByRole('option', { selected: true })).toHaveCount(2);
+  await page.keyboard.press('Space');
+
+  await expect.poll(() => status(fixtureRepository)).toContain('A  m1.txt');
+  expect(status(fixtureRepository)).toEqual(expect.arrayContaining(['A  m3.txt', '?? m2.txt', '?? m4.txt']));
+
+  await option('m2.txt').click();
+  await page.keyboard.press('Shift+ArrowDown');
+  await expect(page.getByText(/2 selected/)).toBeVisible();
+  await option('m2.txt').click({ button: 'right' });
+  const menu = page.getByRole('menu', { name: '2 selected files' });
+  await expect(menu.getByRole('menuitem', { name: 'Stage (2 selected)' })).toBeVisible();
+  await menu.getByRole('menuitem', { name: 'Stash changes (2 selected)…' }).click();
+  const stash = page.getByRole('dialog', { name: 'Stash the selected changes' });
+  await expect(stash).toContainText('Git copies what is staged in other files');
+  await stash.getByRole('textbox').fill('Two files');
+  await stash.getByRole('button', { name: 'Stash', exact: true }).click();
+
+  await expect(option('m2.txt')).toBeHidden();
+  expect(status(fixtureRepository).filter((line) => /m\d\.txt/.test(line))).toEqual([
+    'A  m1.txt',
+    'A  m3.txt',
+  ]);
+  const saved = execFileSync('git', ['-C', fixtureRepository, 'stash', 'list', '--format=%gs'], {
+    encoding: 'utf8',
+  });
+  expect(saved.split('\n')[0]).toMatch(/: Two files$/);
+
+  await option('m1.txt').click();
+  await option('m3.txt').click({ modifiers: ['Shift'] });
+  await page.keyboard.press('Space');
+  await expect.poll(() => status(fixtureRepository)).toContain('?? m1.txt');
+  await option('m1.txt').click();
+  await option('m3.txt').click({ modifiers: ['ControlOrMeta'] });
+  await page.keyboard.press('Delete');
+  const discard = page.getByRole('alertdialog', { name: 'Discard changes?' });
+  await expect(discard.getByRole('listitem')).toHaveText(['m1.txt', 'm3.txt']);
+  await discard.getByRole('button', { name: 'Discard' }).click();
+  await expect(option('m1.txt')).toBeHidden();
+  expect(status(fixtureRepository).filter((line) => /m\d\.txt/.test(line))).toEqual([]);
+});

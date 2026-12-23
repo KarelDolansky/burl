@@ -4,17 +4,21 @@ import type { components } from './schema';
 
 export type StashApplyResult = components['schemas']['StashApplyResult'];
 
-/** Saves the local changes as a stash; false when there was nothing to stash. */
+/**
+ * Saves the local changes, or with `paths` only those of these files and directories (their untracked files always
+ * included), as a stash; false when there was nothing to stash.
+ */
 export async function pushStash(
   repoId: string,
   message: string,
   includeUntracked: boolean,
+  paths: readonly string[] | null = null,
 ): Promise<boolean> {
   const response = unwrap(
     'POST /api/repos/{repoId}/stashes',
     await api.POST('/api/repos/{repoId}/stashes', {
       params: { path: { repoId } },
-      body: { message, includeUntracked },
+      body: { message, includeUntracked, paths: paths === null ? null : [...paths] },
     }),
   );
   return response.created;

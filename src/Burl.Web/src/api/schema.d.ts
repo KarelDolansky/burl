@@ -1231,7 +1231,7 @@ export interface paths {
     /** @description Stashes, newest first, with the commit of each and of its untracked part; their changes come from `/commit/{revision}`. */
     get: operations['GetStashes'];
     put?: never;
-    /** @description Saves the local changes as a stash and cleans the working tree. created is false when there was nothing to stash. */
+    /** @description Saves the local changes, or those of the given paths, as a stash and cleans the working tree. created is false when there was nothing to stash; 409 path-not-stashable when a path has a staged deletion or no longer exists. */
     post: operations['PushStash'];
     delete?: never;
     options?: never;
@@ -2971,8 +2971,10 @@ export interface components {
     StashPushRequest: {
       /** @description The stash message; omit or leave blank for git's own. */
       message: null | string;
-      /** @description Also stash untracked files. */
+      /** @description Also stash untracked files. Ignored with Paths, whose untracked files are always stashed. */
       includeUntracked: null | boolean;
+      /** @description Stash only the changes of these files or directories; omit for all changes. */
+      paths?: null | string[];
     };
     StashPushResponse: {
       /** @description False when there was nothing to stash. */

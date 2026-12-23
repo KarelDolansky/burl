@@ -65,6 +65,29 @@ public sealed class StashWriteEndpointsTests : IAsyncLifetime
         (await missing.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("type").GetString().ShouldEndWith("/stash-not-found");
     }
 
+    [Fact]
+    public async Task Stash_of_paths_leaves_the_other_changes()
+    {
+        _repository.WriteFile("a.txt", "changed\n");
+        _repository.WriteFile("new.txt", "new\n");
+        var id = await OpenAsync();
+
+        using (var push = await _client.PostAsJsonAsync($"/api/repos/{id}/stashes", new StashPushRequest("One file", null, ["new.txt"]), Ct))
+        {
+            push.StatusCode.ShouldBe(HttpStatusCode.OK, await push.Content.ReadAsStringAsync(Ct));
+        }
+
+        _repository.Git("status", "--porcelain").ShouldBe(" M a.txt");
+
+        using var outside = await _client.PostAsJsonAsync($"/api/repos/{id}/stashes", new StashPushRequest(null, null, ["../outside.txt"]), Ct);
+        outside.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+        _repository.Git("rm", "--quiet", "--force", "a.txt");
+        using var removed = await _client.PostAsJsonAsync($"/api/repos/{id}/stashes", new StashPushRequest(null, null, ["a.txt"]), Ct);
+        removed.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await removed.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("type").GetString().ShouldEndWith("/path-not-stashable");
+    }
+
     private async Task<string> OpenAsync()
     {
         using var response = await _client.PostAsJsonAsync("/api/repos/open", new OpenRepositoryRequest(_repository.Path), Ct);

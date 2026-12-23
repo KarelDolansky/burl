@@ -147,6 +147,8 @@ public sealed class WriteCommandPolicyTests
     [InlineData("restore --worktree")]
     [InlineData("checkout --ours")]
     [InlineData("checkout --theirs")]
+    [InlineData("stash push --quiet --include-untracked")]
+    [InlineData("stash push --quiet --include-untracked --message -wip")]
     public void Validate_PathsComeFromStandardInput(string command)
     {
         string[] arguments = [.. command.Split(' '), .. WriteCommandPolicy.PathArguments];
