@@ -13,7 +13,7 @@ public static class StatusParser
     private const string BranchHeader = "# branch.";
 
     /// <exception cref="GitOutputException">The output contains a record the parser does not know.</exception>
-    public static RepositoryStatus Parse(ReadOnlySpan<byte> output)
+    public static WorkingTreeStatus Parse(ReadOnlySpan<byte> output)
     {
         var records = SplitRecords(output);
         var entries = new List<StatusEntry>();
@@ -83,7 +83,7 @@ public static class StatusParser
             }
         }
 
-        return new RepositoryStatus(new BranchStatus(commit, head, upstream, ahead, behind), entries);
+        return new WorkingTreeStatus(new BranchStatus(commit, head, upstream, ahead, behind), entries);
     }
 
     // 1 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <path>

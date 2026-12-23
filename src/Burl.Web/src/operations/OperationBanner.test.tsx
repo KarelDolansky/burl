@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OperationDetails } from '../api/operations';
-import type { RepositorySummary } from '../api/repositories';
+import type { RepositoryStatus } from '../api/repositories';
 import { RepositoryStatesProvider } from '../app/RepositoryStatesProvider';
 import { EditBuffersProvider } from '../edit/EditBuffersProvider';
 import { json, mockApi, problem } from '../test/mockApi';
@@ -12,7 +12,7 @@ import { OperationBanner } from './OperationBanner';
 const repoId = '00000000000000aa';
 const ontoId = 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2';
 
-function summary(operation: RepositorySummary['operation'], conflicted: number): RepositorySummary {
+function status(operation: RepositoryStatus['operation'], conflicted: number): RepositoryStatus {
   return {
     branch: {
       commit: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1',
@@ -24,6 +24,7 @@ function summary(operation: RepositorySummary['operation'], conflicted: number):
     },
     operation,
     changes: { staged: 0, unstaged: 0, untracked: 0, conflicted },
+    entries: [],
   };
 }
 
@@ -59,11 +60,11 @@ describe('OperationBanner', () => {
   });
 
   it('shows nothing without a merge or rebase', async () => {
-    const calls = mockApi({ [`GET /api/repos/${repoId}/summary`]: () => json(summary(null, 0)) });
+    const calls = mockApi({ [`GET /api/repos/${repoId}/status`]: () => json(status(null, 0)) });
     renderBanner();
 
     await waitFor(() => {
-      expect(calls).toContain(`GET /api/repos/${repoId}/summary`);
+      expect(calls).toContain(`GET /api/repos/${repoId}/status`);
     });
     expect(screen.queryByRole('status')).toBeNull();
   });
@@ -71,7 +72,7 @@ describe('OperationBanner', () => {
   it('shows the rebase step and continues once no conflicts are left', async () => {
     let conflicted = 1;
     const calls = mockApi({
-      [`GET /api/repos/${repoId}/summary`]: () => json(summary('Rebase', conflicted)),
+      [`GET /api/repos/${repoId}/status`]: () => json(status('Rebase', conflicted)),
       [`GET /api/repos/${repoId}/operation`]: () => json(rebase),
       [`POST /api/repos/${repoId}/rebase/continue`]: () => json({ stoppedIn: null }),
     });
@@ -100,7 +101,7 @@ describe('OperationBanner', () => {
 
   it("shows git's refusal to continue", async () => {
     mockApi({
-      [`GET /api/repos/${repoId}/summary`]: () => json(summary('Rebase', 0)),
+      [`GET /api/repos/${repoId}/status`]: () => json(status('Rebase', 0)),
       [`GET /api/repos/${repoId}/operation`]: () => json(rebase),
       [`POST /api/repos/${repoId}/rebase/continue`]: () =>
         problem(409, 'conflicts-unresolved', 'Conflicts are not resolved in: notes.txt', {
@@ -120,7 +121,7 @@ describe('OperationBanner', () => {
 
   it('asks before aborting a merge, and offers no Continue', async () => {
     const calls = mockApi({
-      [`GET /api/repos/${repoId}/summary`]: () => json(summary('Merge', 0)),
+      [`GET /api/repos/${repoId}/status`]: () => json(status('Merge', 0)),
       [`GET /api/repos/${repoId}/operation`]: () =>
         json({
           ...rebase,

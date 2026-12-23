@@ -40,17 +40,17 @@ function describe(operation: CurrentOperation): string {
  * stopped at, or aborts. Abort asks first.
  */
 export function OperationBanner({ repoId }: { repoId: string }) {
-  const { summary, operation, error } = useOperation(repoId);
+  const { status, operation, error } = useOperation(repoId);
   const runner = useWriteRunner<'operation'>(repoId, 'operation-banner');
   const workingTree = useWorkingTreeGuard(repoId);
   const [confirmAbort, setConfirmAbort] = useState(false);
   const { writable, server } = useRepositoryAccess();
 
-  if (operation === null || summary === undefined) {
+  if (operation === null || status === undefined) {
     return null;
   }
 
-  const conflicts = summary.changes.conflicted;
+  const conflicts = status.changes.conflicted;
   const name = operationNames[operation.kind];
   const run = (action: string, write: () => Promise<unknown>) => {
     workingTree.guard(action, () => {

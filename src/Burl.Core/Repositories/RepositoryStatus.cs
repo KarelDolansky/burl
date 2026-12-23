@@ -16,5 +16,11 @@ public enum OperationInProgress
 /// <summary>Numbers of changed paths, as the status list groups them.</summary>
 public sealed record ChangeCounts(int Staged, int Unstaged, int Untracked, int Conflicted);
 
-/// <summary>HEAD, branch, upstream, operation in progress and change counts of a repository.</summary>
-public sealed record RepositorySummary(BranchStatus Branch, OperationInProgress? Operation, ChangeCounts Changes);
+/// <summary>
+/// HEAD, branch, upstream, operation in progress and changes of a repository. A bare repository has no changes.
+/// </summary>
+public sealed record RepositoryStatus(
+    BranchStatus Branch,
+    OperationInProgress? Operation,
+    ChangeCounts Changes,
+    IReadOnlyList<StatusEntry> Entries);

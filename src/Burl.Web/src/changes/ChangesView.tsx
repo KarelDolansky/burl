@@ -2,13 +2,14 @@ import { useQueries, useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { queryKeys } from '../api/queryKeys';
-import { fetchChangedFiles, fetchStatus, fetchUntracked } from '../api/repositories';
+import { fetchChangedFiles, fetchUntracked, listRepositories } from '../api/repositories';
 import { useItemActions } from '../app/useItemActions';
 import { useRepositoryAccess } from '../app/repositoryAccess';
 import { usePreferences } from '../app/usePreferences';
 import type { Direction } from '../diff/navigation';
 import { fetchCommitMessageHelp } from '../api/changes';
 import type { ConflictSide } from '../api/operations';
+import { useRepositoryStatus } from '../app/useRepositoryStatus';
 import { useDirtyPaths } from '../edit/useEditBuffers';
 import { useOperation } from '../operations/useOperation';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -50,7 +51,10 @@ import {
 import { RevisionPicker } from './RevisionPicker';
 import { compareFileSearch, isScoped, readScope, type ChangesScope } from './scope';
 
-function emptyText(scope: ChangesScope): string {
+function emptyText(scope: ChangesScope, isBare: boolean): string {
+  if (isBare) {
+    return 'A bare repository has no working tree.';
+  }
   if (scope.rev !== null) {
     return `No differences. The working tree matches ${scope.label ?? scope.rev}.`;
   }
@@ -162,10 +166,9 @@ export function ChangesView() {
     list.current?.focus();
   }, []);
   const scope = useMemo(() => readScope(search), [search]);
-  const status = useQuery({
-    queryKey: queryKeys.status(repoId),
-    queryFn: ({ signal }) => fetchStatus(repoId, signal),
-  });
+  const status = useRepositoryStatus(repoId);
+  const repositories = useQuery({ queryKey: queryKeys.repositories, queryFn: listRepositories });
+  const isBare = repositories.data?.find((repository) => repository.id === repoId)?.isBare === true;
   const changed = useQuery({
     queryKey: queryKeys.changedFiles(repoId, scope.rev ?? '', 'worktree', scope.paths),
     queryFn: ({ signal }) => fetchChangedFiles(repoId, scope.rev ?? '', 'worktree', scope.paths, signal),
@@ -502,7 +505,7 @@ export function ChangesView() {
             </div>
           )}
           {listQuery.data !== undefined && count === 0 && (
-            <p className="p-pad text-muted">{emptyText(scope)}</p>
+            <p className="p-pad text-muted">{emptyText(scope, isBare)}</p>
           )}
           {count > 0 && (
             <ChangeList
@@ -559,7 +562,7 @@ export function ChangesView() {
               actions={menuActions(menu.item)}
             />
           )}
-          {writable && status.data !== undefined && (
+          {writable && !isBare && status.data !== undefined && (
             <CommitBox
               key={operation?.details?.incoming ?? undefined}
               repoId={repoId}

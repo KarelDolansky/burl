@@ -320,7 +320,7 @@ public sealed class StatusParserTests : IDisposable
         entry.Worktree.ShouldBe(worktree, entry.Path);
     }
 
-    private async Task<RepositoryStatus> StatusAsync(params string[] extraArguments)
+    private async Task<WorkingTreeStatus> StatusAsync(params string[] extraArguments)
     {
         var result = await Runners.Create().RunAsync(
             new GitRequest(_repository.Path, ["status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all", .. extraArguments]),

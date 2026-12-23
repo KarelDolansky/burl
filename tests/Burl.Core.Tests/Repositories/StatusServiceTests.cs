@@ -10,7 +10,7 @@ public sealed class StatusServiceTests : IDisposable
     public void Dispose() => _repository.Dispose();
 
     [Fact]
-    public async Task GetSummaryAsync_CountsChangesByGroup()
+    public async Task GetStatusAsync_CountsChangesByGroup()
     {
         _repository.WriteFile("staged.txt", "1\n").WriteFile("both.txt", "1\n").WriteFile("unstaged.txt", "1\n");
         _repository.Commit("Initial");
@@ -19,15 +19,15 @@ public sealed class StatusServiceTests : IDisposable
         _repository.WriteFile("both.txt", "3\n").WriteFile("unstaged.txt", "2\n").WriteFile("untracked.txt", "u\n");
 
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
-        var summary = await StatusService.GetSummaryAsync(context, TestContext.Current.CancellationToken);
+        var status = await StatusService.GetStatusAsync(context, TestContext.Current.CancellationToken);
 
-        summary.Changes.ShouldBe(new ChangeCounts(Staged: 3, Unstaged: 2, Untracked: 1, Conflicted: 0));
-        summary.Branch.Head.ShouldBe("main");
-        summary.Operation.ShouldBeNull();
+        status.Changes.ShouldBe(new ChangeCounts(Staged: 3, Unstaged: 2, Untracked: 1, Conflicted: 0));
+        status.Branch.Head.ShouldBe("main");
+        status.Operation.ShouldBeNull();
     }
 
     [Fact]
-    public async Task GetSummaryAsync_ReportsAConflictingMerge()
+    public async Task GetStatusAsync_ReportsAConflictingMerge()
     {
         _repository.WriteFile("a.txt", "base\n");
         _repository.Commit("Initial");
@@ -40,14 +40,14 @@ public sealed class StatusServiceTests : IDisposable
         _repository.TryGit("merge", "--quiet", "topic").ExitCode.ShouldNotBe(0);
 
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
-        var summary = await StatusService.GetSummaryAsync(context, TestContext.Current.CancellationToken);
+        var status = await StatusService.GetStatusAsync(context, TestContext.Current.CancellationToken);
 
-        summary.Operation.ShouldBe(OperationInProgress.Merge);
-        summary.Changes.Conflicted.ShouldBe(1);
+        status.Operation.ShouldBe(OperationInProgress.Merge);
+        status.Changes.Conflicted.ShouldBe(1);
     }
 
     [Fact]
-    public async Task GetSummaryAsync_ReportsAStoppedRebase()
+    public async Task GetStatusAsync_ReportsAStoppedRebase()
     {
         _repository.WriteFile("a.txt", "base\n");
         _repository.Commit("Initial");
@@ -61,13 +61,13 @@ public sealed class StatusServiceTests : IDisposable
         _repository.TryGit("rebase", "--quiet", "main").ExitCode.ShouldNotBe(0);
 
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
-        var summary = await StatusService.GetSummaryAsync(context, TestContext.Current.CancellationToken);
+        var status = await StatusService.GetStatusAsync(context, TestContext.Current.CancellationToken);
 
-        summary.Operation.ShouldBe(OperationInProgress.Rebase);
+        status.Operation.ShouldBe(OperationInProgress.Rebase);
     }
 
     [Fact]
-    public async Task GetSummaryAsync_BareRepositoryNamesTheBranch()
+    public async Task GetStatusAsync_BareRepositoryNamesTheBranch()
     {
         _repository.WriteFile("a.txt", "a\n");
         _repository.Commit("Initial");
@@ -77,12 +77,12 @@ public sealed class StatusServiceTests : IDisposable
             GitCli.Expect(bare.FullName, null, "clone", "--quiet", "--bare", _repository.Path, "repo.git");
             await using var context = await Infrastructure.Repositories.OpenAsync(Path.Combine(bare.FullName, "repo.git"));
 
-            var summary = await StatusService.GetSummaryAsync(context, TestContext.Current.CancellationToken);
+            var status = await StatusService.GetStatusAsync(context, TestContext.Current.CancellationToken);
 
-            summary.Branch.Head.ShouldBe("main");
-            summary.Branch.Commit.ShouldBe(_repository.Git("rev-parse", "HEAD").Trim());
-            summary.Changes.ShouldBe(new ChangeCounts(0, 0, 0, 0));
-            await Should.ThrowAsync<ArgumentException>(() => StatusService.GetStatusAsync(context, TestContext.Current.CancellationToken));
+            status.Branch.Head.ShouldBe("main");
+            status.Branch.Commit.ShouldBe(_repository.Git("rev-parse", "HEAD").Trim());
+            status.Changes.ShouldBe(new ChangeCounts(0, 0, 0, 0));
+            status.Entries.ShouldBeEmpty();
         }
         finally
         {

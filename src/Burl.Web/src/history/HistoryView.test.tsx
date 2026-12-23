@@ -115,11 +115,12 @@ function handlers(overrides: Record<string, Handler> = {}): Record<string, Handl
   return {
     'GET /api/settings': () => json({ preferences: defaultPreferences, recentRepositories: [] }),
     [`GET /api/repos/${repoId}/refs`]: () => json(refs),
-    [`GET /api/repos/${repoId}/summary`]: () =>
+    [`GET /api/repos/${repoId}/status`]: () =>
       json({
         branch: { commit: merge.id, head: 'main', upstream: null, ahead: null, behind: null },
         operation: null,
-        changes: { staged: 0, unstaged: 0, untracked: 0, conflicts: 0 },
+        changes: { staged: 0, unstaged: 0, untracked: 0, conflicted: 0 },
+        entries: [],
       }),
     [`GET /api/repos/${repoId}/log`]: () => json(firstPage),
     [`GET /api/repos/${repoId}/authors`]: () =>

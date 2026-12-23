@@ -22,11 +22,12 @@ const commit: CommitSummary = {
 
 function api(commitId: string | null) {
   return {
-    [`GET ${path}/summary`]: () =>
+    [`GET ${path}/status`]: () =>
       json({
         branch: { commit: commitId, head: 'main', upstream: 'origin/main', ahead: 2, behind: 0 },
         operation: null,
         changes: { staged: 1, unstaged: 2, untracked: 0, conflicted: 0 },
+        entries: [],
       }),
     [`GET ${path}/log`]: () =>
       json({ commits: [commit], hasMore: true, suggestCommitGraph: false, graph: null }),

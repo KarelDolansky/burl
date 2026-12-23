@@ -512,22 +512,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  '/api/repos/{repoId}/summary': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get: operations['GetRepositorySummary'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   '/api/repos/{repoId}/status': {
     parameters: {
       query?: never;
@@ -535,6 +519,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
+    /** @description Branch, operation in progress and changes. A bare repository has no changes. */
     get: operations['GetRepositoryStatus'];
     put?: never;
     post?: never;
@@ -3073,16 +3058,12 @@ export interface components {
       /** @description The server (`[user@]host[:port]`, an IPv6 address in brackets) of a repository opened over SSH, which Burl only reads; `ssh://`, the server and an absolute path on it form a location. Null for a local repository. */
       remote: null | string;
     };
-    /** @description Working-tree status: branch information and changed, untracked and ignored paths. */
+    /** @description HEAD, branch, upstream, operation in progress and changes of a repository. A bare repository has no changes. */
     RepositoryStatus: {
-      branch: components['schemas']['BranchStatus'];
-      entries: components['schemas']['StatusEntry'][];
-    };
-    /** @description HEAD, branch, upstream, operation in progress and change counts of a repository. */
-    RepositorySummary: {
       branch: components['schemas']['BranchStatus'];
       operation: null | components['schemas']['OperationInProgress'];
       changes: components['schemas']['ChangeCounts'];
+      entries: components['schemas']['StatusEntry'][];
     };
     /**
      * @description What happens to the changes of the commits a reset takes off the branch.
@@ -4206,28 +4187,6 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['RepositoryInfo'];
-        };
-      };
-    };
-  };
-  GetRepositorySummary: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        repoId: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['RepositorySummary'];
         };
       };
     };

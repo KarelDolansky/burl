@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import { fetchStashes } from '../api/branches';
 import { fetchLog, fetchRefs, fetchTracking } from '../api/history';
 import { queryKeys } from '../api/queryKeys';
-import { fetchSummary } from '../api/repositories';
+import { useRepositoryStatus } from '../app/useRepositoryStatus';
 import { absoluteTime, relativeTime } from '../history/relativeTime';
 import { TrackingBadge } from '../history/TrackingBadge';
 import { ErrorMessage } from '../ui/ErrorMessage';
@@ -82,11 +82,8 @@ export function RepositoryOverview({
   /** What selecting something in the list does. */
   hint: string | null;
 }) {
-  const summary = useQuery({
-    queryKey: queryKeys.summary(repoId),
-    queryFn: ({ signal }) => fetchSummary(repoId, signal),
-  });
-  const hasCommits = (summary.data?.branch.commit ?? null) !== null;
+  const status = useRepositoryStatus(repoId);
+  const hasCommits = (status.data?.branch.commit ?? null) !== null;
   const log = useQuery({
     queryKey: queryKeys.log(repoId, recentCommits),
     queryFn: ({ signal }) => fetchLog(repoId, recentCommits, signal),
@@ -105,15 +102,15 @@ export function RepositoryOverview({
     enabled: tracked.length > 0,
   });
   const updatedAt = Math.max(
-    summary.dataUpdatedAt,
+    status.dataUpdatedAt,
     log.dataUpdatedAt,
     refs.dataUpdatedAt,
     stashes.dataUpdatedAt,
   );
   const now = useMemo(() => new Date(updatedAt), [updatedAt]);
-  const error = summary.error ?? log.error ?? refs.error ?? stashes.error ?? tracking.error;
+  const error = status.error ?? log.error ?? refs.error ?? stashes.error ?? tracking.error;
 
-  const branch = summary.data?.branch;
+  const branch = status.data?.branch;
   const upstream = branch === undefined ? null : upstreamText(branch);
   const commits = log.data?.commits ?? [];
   const newestStashes = stashes.data?.slice(0, shownRows) ?? [];
@@ -131,10 +128,10 @@ export function RepositoryOverview({
           </div>
         )}
         {error !== null && <ErrorMessage error={error} />}
-        {showChanges && summary.data !== undefined && (
+        {showChanges && status.data !== undefined && (
           <Section title="Working tree">
             <Rows>
-              <Row to={`/repo/${repoId}/changes`}>{changesText(summary.data.changes)}</Row>
+              <Row to={`/repo/${repoId}/changes`}>{changesText(status.data.changes)}</Row>
             </Rows>
           </Section>
         )}

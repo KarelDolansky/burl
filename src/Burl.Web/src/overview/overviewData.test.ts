@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GitRef } from '../api/history';
-import type { RepositorySummary } from '../api/repositories';
+import type { RepositoryStatus } from '../api/repositories';
 import { changesText, recentBranches, upstreamText } from './overviewData';
 
 function ref(name: string, committedAt: string, kind: GitRef['kind'] = 'Branch'): GitRef {
@@ -14,7 +14,7 @@ function ref(name: string, committedAt: string, kind: GitRef['kind'] = 'Branch')
   };
 }
 
-const branch: RepositorySummary['branch'] = {
+const branch: RepositoryStatus['branch'] = {
   commit: 'a'.repeat(40),
   head: 'main',
   upstream: 'origin/main',
@@ -37,7 +37,7 @@ describe('recentBranches', () => {
 });
 
 describe('upstreamText', () => {
-  it.each<[Partial<RepositorySummary['branch']>, string | null]>([
+  it.each<[Partial<RepositoryStatus['branch']>, string | null]>([
     [{}, 'Up to date with origin/main.'],
     [{ ahead: 1 }, '1 commit to push (origin/main).'],
     [{ ahead: 2, behind: 1 }, '2 commits to push and 1 commit to pull (origin/main).'],

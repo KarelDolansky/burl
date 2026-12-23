@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { fetchOperation, type OperationDetails } from '../api/operations';
 import { queryKeys } from '../api/queryKeys';
-import { fetchSummary } from '../api/repositories';
+import { useRepositoryStatus } from '../app/useRepositoryStatus';
 
 /** The operations Burl starts, concludes and aborts. */
 export type OperationKind = 'Merge' | 'Rebase' | 'CherryPick' | 'Revert';
@@ -25,15 +25,12 @@ function isOperationKind(operation: string): operation is OperationKind {
 }
 
 /**
- * The repository's summary and the operation in progress (null for none, or for one Burl does not run, such as
+ * The repository's status and the operation in progress (null for none, or for one Burl does not run, such as
  * a bisect).
  */
 export function useOperation(repoId: string) {
-  const summary = useQuery({
-    queryKey: queryKeys.summary(repoId),
-    queryFn: ({ signal }) => fetchSummary(repoId, signal),
-  });
-  const running = summary.data?.operation ?? null;
+  const status = useRepositoryStatus(repoId);
+  const running = status.data?.operation ?? null;
   const kind = running !== null && isOperationKind(running) ? running : null;
   const details = useQuery({
     queryKey: queryKeys.operation(repoId),
@@ -41,5 +38,5 @@ export function useOperation(repoId: string) {
     enabled: kind !== null,
   });
   const operation: CurrentOperation | null = kind === null ? null : { kind, details: details.data };
-  return { summary: summary.data, operation, error: details.error };
+  return { status: status.data, operation, error: details.error };
 }

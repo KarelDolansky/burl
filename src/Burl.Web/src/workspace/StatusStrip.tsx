@@ -1,16 +1,15 @@
-import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
-import { queryKeys } from '../api/queryKeys';
-import { fetchSummary, type RepositorySummary } from '../api/repositories';
+import type { RepositoryStatus } from '../api/repositories';
 import { CheckMark } from '../github/CheckMark';
 import { gitHubBranchName, useBranchPullRequest } from '../github/useBranchPullRequest';
 import { useGitHub } from '../github/useGitHub';
 import { useRepositoryAccess } from '../app/repositoryAccess';
+import { useRepositoryStatus } from '../app/useRepositoryStatus';
 import { useKeymap } from '../keyboard/useCommand';
 import { pullRequestState } from '../pullRequests/labels';
 import { BranchIcon } from '../ui/icons';
 
-const operationLabels: Record<NonNullable<RepositorySummary['operation']>, string> = {
+const operationLabels: Record<NonNullable<RepositoryStatus['operation']>, string> = {
   Merge: 'merging',
   Rebase: 'rebasing',
   ApplyMailbox: 'applying patches',
@@ -27,8 +26,8 @@ function Pill({ children, title }: { children: React.ReactNode; title?: string }
   );
 }
 
-function headLabel(summary: RepositorySummary): string {
-  const { branch } = summary;
+function headLabel(status: RepositoryStatus): string {
+  const { branch } = status;
   if (branch.head !== null) {
     return branch.head;
   }
@@ -38,20 +37,20 @@ function headLabel(summary: RepositorySummary): string {
   return `detached at ${branch.commit.slice(0, 7)}`;
 }
 
-function changesLabel(summary: RepositorySummary): string {
-  const { staged, unstaged, untracked, conflicted } = summary.changes;
+function changesLabel(status: RepositoryStatus): string {
+  const { staged, unstaged, untracked, conflicted } = status.changes;
   const total = staged + unstaged + untracked + conflicted;
   return total === 0 ? 'clean' : `${String(total)} ${total === 1 ? 'change' : 'changes'}`;
 }
 
 /** The pull request of the current branch on GitHub, opening it in the Pull requests view. */
-function BranchPullRequest({ repoId, summary }: { repoId: string; summary: RepositorySummary }) {
+function BranchPullRequest({ repoId, status }: { repoId: string; status: RepositoryStatus }) {
   const navigate = useNavigate();
   const repository = useGitHub(repoId).repository;
   const branch =
     repository === null
       ? null
-      : gitHubBranchName(summary.branch.head, summary.branch.upstream, repository.remote);
+      : gitHubBranchName(status.branch.head, status.branch.upstream, repository.remote);
   const pullRequest = useBranchPullRequest(repoId, branch);
   if (pullRequest === null) {
     return null;
@@ -88,19 +87,16 @@ export function StatusStrip({
 }) {
   const keymap = useKeymap();
   const { writable } = useRepositoryAccess();
-  const summary = useQuery({
-    queryKey: queryKeys.summary(repoId),
-    queryFn: ({ signal }) => fetchSummary(repoId, signal),
-  });
+  const status = useRepositoryStatus(repoId);
 
   return (
     <div className="flex h-[26px] shrink-0 items-center gap-2 border-b border-border bg-panel px-pad text-small">
-      {summary.data === undefined ? (
-        <span className="text-muted">{summary.isError ? 'Status unavailable' : 'Loading…'}</span>
+      {status.data === undefined ? (
+        <span className="text-muted">{status.isError ? 'Status unavailable' : 'Loading…'}</span>
       ) : (
         <>
           {onSwitchBranch === undefined ? (
-            <span className="font-semibold">{headLabel(summary.data)}</span>
+            <span className="font-semibold">{headLabel(status.data)}</span>
           ) : (
             <button
               type="button"
@@ -110,28 +106,28 @@ export function StatusStrip({
               onClick={onSwitchBranch}
             >
               <BranchIcon size={12} />
-              <span className="truncate">{headLabel(summary.data)}</span>
+              <span className="truncate">{headLabel(status.data)}</span>
               <span aria-hidden="true" className="text-muted">
                 ▾
               </span>
             </button>
           )}
-          {summary.data.branch.upstream !== null && (
+          {status.data.branch.upstream !== null && (
             <>
-              {!writable && summary.data.branch.ahead !== null && summary.data.branch.behind !== null && (
+              {!writable && status.data.branch.ahead !== null && status.data.branch.behind !== null && (
                 <Pill title="Commits ahead / behind the upstream">
-                  ↑{summary.data.branch.ahead} ↓{summary.data.branch.behind}
+                  ↑{status.data.branch.ahead} ↓{status.data.branch.behind}
                 </Pill>
               )}
               <span className="text-muted">
-                · {summary.data.branch.upstream}
-                {summary.data.branch.isUpstreamGone === true ? ' (gone)' : ''}
+                · {status.data.branch.upstream}
+                {status.data.branch.isUpstreamGone === true ? ' (gone)' : ''}
               </span>
             </>
           )}
-          <BranchPullRequest repoId={repoId} summary={summary.data} />
-          {summary.data.operation !== null && <Pill>{operationLabels[summary.data.operation]}</Pill>}
-          <span className="text-muted">· {changesLabel(summary.data)}</span>
+          <BranchPullRequest repoId={repoId} status={status.data} />
+          {status.data.operation !== null && <Pill>{operationLabels[status.data.operation]}</Pill>}
+          <span className="text-muted">· {changesLabel(status.data)}</span>
         </>
       )}
       {actions}

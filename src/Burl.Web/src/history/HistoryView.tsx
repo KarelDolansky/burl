@@ -3,8 +3,9 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { fetchRefs, type CommitSummary } from '../api/history';
 import { queryKeys } from '../api/queryKeys';
-import { fetchSummary, listRepositories } from '../api/repositories';
+import { listRepositories } from '../api/repositories';
 import { useRepositoryAccess } from '../app/repositoryAccess';
+import { useRepositoryStatus } from '../app/useRepositoryStatus';
 import { useBranchActions } from '../branches/useBranchActions';
 import { CheckStatus } from '../github/CheckStatus';
 import { checksChunkSize, useCommitChecks } from '../github/useCommitChecks';
@@ -39,10 +40,7 @@ export function HistoryView() {
   const query = useMemo(() => logQuery(filters), [filters]);
   const history = useHistory(repoId, query);
   const refs = useQuery({ queryKey: queryKeys.refs(repoId), queryFn: () => fetchRefs(repoId) });
-  const summary = useQuery({
-    queryKey: queryKeys.summary(repoId),
-    queryFn: ({ signal }) => fetchSummary(repoId, signal),
-  });
+  const status = useRepositoryStatus(repoId);
   const [hintDismissed, setHintDismissed] = useState(false);
   const list = useRef<CommitListHandle>(null);
   const selectedId = search.get('commit');
@@ -73,14 +71,14 @@ export function HistoryView() {
     },
     [onShown],
   );
-  const detachedHead = summary.data?.branch.isDetached === true ? summary.data.branch.commit : null;
+  const detachedHead = status.data?.branch.isDetached === true ? status.data.branch.commit : null;
   const labels = useMemo(() => refLabelsByCommit(refs.data ?? [], detachedHead), [refs.data, detachedHead]);
   const resetAction = (commitId: string, short: string) => {
-    const branch = summary.data?.branch;
+    const branch = status.data?.branch;
     const head = branch?.commit ?? null;
     const reason = !hasWorkingTree
       ? 'The repository has no working tree.'
-      : summary.data?.operation !== null
+      : status.data?.operation !== null
         ? 'Another operation is in progress.'
         : head === commitId
           ? 'It already points here.'
@@ -96,7 +94,7 @@ export function HistoryView() {
     };
   };
   const editAction = (commit: CommitSummary) => {
-    const branch = summary.data?.branch.head ?? null;
+    const branch = status.data?.branch.head ?? null;
     const reason =
       operations.blocker() ??
       (commit.parents.length > 1 ? 'The history can be edited only after the last merge.' : null);
@@ -135,10 +133,10 @@ export function HistoryView() {
           branchActions.detach(commit.id, short);
         },
       },
-      ...operations.commitActions(commit, commit.id === summary.data?.branch.commit),
+      ...operations.commitActions(commit, commit.id === status.data?.branch.commit),
       resetAction(commit.id, short),
       editAction(commit),
-      ...operations.menuActions(commit.id, `commit ${short}`, commit.id === summary.data?.branch.commit),
+      ...operations.menuActions(commit.id, `commit ${short}`, commit.id === status.data?.branch.commit),
       ...(labels.get(commit.id) ?? [])
         .filter((label) => label.kind === 'tag')
         .map((label) => ({

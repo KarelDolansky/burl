@@ -70,10 +70,10 @@ public sealed class PartialCloneTests : IDisposable
         _source.Dispose();
         await using var context = await Infrastructure.Repositories.OpenAsync(_clone);
 
-        var summary = await StatusService.GetSummaryAsync(context, Token);
+        var status = await StatusService.GetStatusAsync(context, Token);
         var old = await CreateReader().ReadAsync(context, FileSide.Parse("HEAD~1"), "a.txt", full: false, encoding: null, Token);
 
-        summary.Changes.ShouldBe(new ChangeCounts(0, 0, 0, 0));
+        status.Changes.ShouldBe(new ChangeCounts(0, 0, 0, 0));
         old.Kind.ShouldBe(ContentKind.NotDownloaded);
     }
 

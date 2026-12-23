@@ -6,10 +6,11 @@ import { useRemeasure, useRowHeight } from '../ui/rowHeight';
 import { fetchSubmodules, fetchWorktrees, type Submodule, type Worktree } from '../api/branches';
 import { fetchRefs, fetchTracking, type GitRef } from '../api/history';
 import { queryKeys } from '../api/queryKeys';
-import { fetchStatus, listRepositories } from '../api/repositories';
+import { listRepositories } from '../api/repositories';
 import { ContextMenu, type MenuAction } from '../ui/ContextMenu';
 import { useOpenRepository } from '../app/useOpenRepository';
 import { useRepositoryAccess } from '../app/repositoryAccess';
+import { useRepositoryStatus } from '../app/useRepositoryStatus';
 import { absoluteTime, relativeTime } from '../history/relativeTime';
 import { TrackingBadge } from '../history/TrackingBadge';
 import { chordOf } from '../keyboard/chords';
@@ -161,10 +162,7 @@ export function BranchesView() {
   const actions = useBranchActions(repoId, workingTree !== null, focusList);
   const { writes } = actions;
   const operations = useOperationActions(repoId, workingTree !== null, focusList);
-  const status = useQuery({
-    queryKey: queryKeys.status(repoId),
-    queryFn: ({ signal }) => fetchStatus(repoId, signal),
-  });
+  const status = useRepositoryStatus(repoId);
   const headCommit = status.data?.branch.commit ?? null;
   const scroller = useRef<HTMLDivElement>(null);
   const keymap = useKeymap();

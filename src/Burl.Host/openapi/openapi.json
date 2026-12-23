@@ -772,41 +772,12 @@
         }
       }
     },
-    "/api/repos/{repoId}/summary": {
-      "get": {
-        "tags": [
-          "Repositories"
-        ],
-        "operationId": "GetRepositorySummary",
-        "parameters": [
-          {
-            "name": "repoId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RepositorySummary"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/repos/{repoId}/status": {
       "get": {
         "tags": [
           "Repositories"
         ],
+        "description": "Branch, operation in progress and changes. A bare repository has no changes.",
         "operationId": "GetRepositoryStatus",
         "parameters": [
           {
@@ -7312,27 +7283,9 @@
       "RepositoryStatus": {
         "required": [
           "branch",
-          "entries"
-        ],
-        "type": "object",
-        "properties": {
-          "branch": {
-            "$ref": "#/components/schemas/BranchStatus"
-          },
-          "entries": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/StatusEntry"
-            }
-          }
-        },
-        "description": "Working-tree status: branch information and changed, untracked and ignored paths."
-      },
-      "RepositorySummary": {
-        "required": [
-          "branch",
           "operation",
-          "changes"
+          "changes",
+          "entries"
         ],
         "type": "object",
         "properties": {
@@ -7351,9 +7304,15 @@
           },
           "changes": {
             "$ref": "#/components/schemas/ChangeCounts"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatusEntry"
+            }
           }
         },
-        "description": "HEAD, branch, upstream, operation in progress and change counts of a repository."
+        "description": "HEAD, branch, upstream, operation in progress and changes of a repository. A bare repository has no changes."
       },
       "ResetMode": {
         "enum": [

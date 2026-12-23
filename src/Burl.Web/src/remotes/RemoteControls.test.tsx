@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { RepositorySummary } from '../api/repositories';
+import type { RepositoryStatus } from '../api/repositories';
 import { RepositoryStatesProvider } from '../app/RepositoryStatesProvider';
 import { EditBuffersProvider } from '../edit/EditBuffersProvider';
 import { FakeEventSource } from '../test/fakeEventSource';
@@ -11,12 +11,12 @@ import { useRemoteOperations } from './useRemoteOperations';
 
 const repoId = '00000000000000aa';
 
-function summary(
+function status(
   head: string | null,
   upstream: string | null,
   ahead: number,
   behind: number,
-): RepositorySummary {
+): RepositoryStatus {
   return {
     branch: {
       commit: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1',
@@ -28,6 +28,7 @@ function summary(
     },
     operation: null,
     changes: { staged: 0, unstaged: 0, untracked: 0, conflicted: 0 },
+    entries: [],
   };
 }
 
@@ -86,7 +87,7 @@ describe('RemoteControls', () => {
   it('shows the progress of a push and forces it with lease after a rejection when chosen', async () => {
     const bodies: unknown[] = [];
     mockApi({
-      [`GET /api/repos/${repoId}/summary`]: () => json(summary('main', 'origin/main', 1, 0)),
+      [`GET /api/repos/${repoId}/status`]: () => json(status('main', 'origin/main', 1, 0)),
       [`POST /api/repos/${repoId}/push`]: sequence(bodies, [
         () =>
           problem(409, 'push-rejected', 'Rejected', {
@@ -121,7 +122,7 @@ describe('RemoteControls', () => {
   it('forces the push to the remote the rejected push went to', async () => {
     const bodies: unknown[] = [];
     mockApi({
-      [`GET /api/repos/${repoId}/summary`]: () => json(summary('topic', null, 0, 0)),
+      [`GET /api/repos/${repoId}/status`]: () => json(status('topic', null, 0, 0)),
       [`GET /api/repos/${repoId}/remotes`]: () => json([{ name: 'backup', url: '/srv/backup.git' }]),
       [`POST /api/repos/${repoId}/push`]: sequence(bodies, [
         () => problem(409, 'upstream-missing', 'No upstream', { branch: 'topic', upstream: null }),
@@ -151,7 +152,7 @@ describe('RemoteControls', () => {
   it('shows git progress while an operation runs and cancels it', async () => {
     let aborted = false;
     mockApi({
-      [`GET /api/repos/${repoId}/summary`]: () => json(summary('main', 'origin/main', 0, 0)),
+      [`GET /api/repos/${repoId}/status`]: () => json(status('main', 'origin/main', 0, 0)),
       [`POST /api/repos/${repoId}/fetch`]: (request) =>
         new Promise<Response>((_, reject) => {
           request.signal.addEventListener('abort', () => {
@@ -180,7 +181,7 @@ describe('RemoteControls', () => {
   it('asks whether to merge or rebase when the pull cannot fast-forward', async () => {
     const bodies: unknown[] = [];
     mockApi({
-      [`GET /api/repos/${repoId}/summary`]: () => json(summary('main', 'origin/main', 1, 2)),
+      [`GET /api/repos/${repoId}/status`]: () => json(status('main', 'origin/main', 1, 2)),
       [`POST /api/repos/${repoId}/pull`]: sequence(bodies, [
         () => problem(409, 'pull-not-fast-forward', 'Diverged', { output: 'Not possible to fast-forward' }),
         () => json({ stoppedIn: 'Merge' }),
@@ -206,7 +207,7 @@ describe('RemoteControls', () => {
   it('asks which remote a branch without an upstream goes to', async () => {
     const bodies: unknown[] = [];
     mockApi({
-      [`GET /api/repos/${repoId}/summary`]: () => json(summary('topic', null, 0, 0)),
+      [`GET /api/repos/${repoId}/status`]: () => json(status('topic', null, 0, 0)),
       [`GET /api/repos/${repoId}/remotes`]: () =>
         json([
           { name: 'backup', url: '/srv/backup.git' },

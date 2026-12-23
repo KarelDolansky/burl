@@ -31,13 +31,13 @@ public sealed class FixtureRepositoryScriptTests : IDisposable
         var second = Run("second");
         await using var context = await Infrastructure.Repositories.OpenAsync(first);
 
-        var summary = await StatusService.GetSummaryAsync(context, Token);
+        var status = await StatusService.GetStatusAsync(context, Token);
 
         GitCli.Expect(first, null, "rev-parse", "HEAD").ShouldBe(GitCli.Expect(second, null, "rev-parse", "HEAD"));
         GitCli.Expect(first, null, "tag", "--list").Split('\n', StringSplitOptions.RemoveEmptyEntries).ShouldBe(["v0.1.0", "v1.0.0"]);
-        summary.Branch.Head.ShouldBe("main");
-        summary.Operation.ShouldBeNull();
-        summary.Changes.ShouldBe(new ChangeCounts(Staged: 2, Unstaged: 2, Untracked: 1, Conflicted: 0));
+        status.Branch.Head.ShouldBe("main");
+        status.Operation.ShouldBeNull();
+        status.Changes.ShouldBe(new ChangeCounts(Staged: 2, Unstaged: 2, Untracked: 1, Conflicted: 0));
     }
 
     [Fact]
@@ -66,10 +66,10 @@ public sealed class FixtureRepositoryScriptTests : IDisposable
         var path = Run("conflict", "--conflict");
         await using var context = await Infrastructure.Repositories.OpenAsync(path);
 
-        var summary = await StatusService.GetSummaryAsync(context, Token);
+        var status = await StatusService.GetStatusAsync(context, Token);
 
-        summary.Operation.ShouldBe(OperationInProgress.Merge);
-        summary.Changes.Conflicted.ShouldBe(1);
+        status.Operation.ShouldBe(OperationInProgress.Merge);
+        status.Changes.Conflicted.ShouldBe(1);
     }
 
     [Fact]
