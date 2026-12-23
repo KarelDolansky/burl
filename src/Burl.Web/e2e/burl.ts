@@ -101,14 +101,16 @@ async function closeRepositories(page: Page): Promise<void> {
 }
 
 /**
- * Resolves with the next successful save of the preferences. A preference change shows at once and is saved in
- * the background, so a test that reloads the page must wait for the save first.
+ * Resolves with the next successful save of the preferences that has `value` for `name`. A preference change shows at
+ * once and is saved in the background after the changes before it, so a test that reloads the page must wait for its
+ * own save first.
  */
-export async function preferencesSaved(page: Page): Promise<void> {
+export async function preferencesSaved(page: Page, name: string, value: string): Promise<void> {
   const response = await page.waitForResponse(
     (candidate) =>
       candidate.request().method() === 'PUT' &&
-      new URL(candidate.url()).pathname === '/api/settings/preferences',
+      new URL(candidate.url()).pathname === '/api/settings/preferences' &&
+      (candidate.request().postDataJSON() as Record<string, unknown>)[name] === value,
   );
   if (!response.ok()) {
     throw new Error(`Saving the preferences failed with ${String(response.status())}.`);

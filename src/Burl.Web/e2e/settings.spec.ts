@@ -30,7 +30,7 @@ test('the Slate dark theme tints the panels and stays after a reload', async ({
   await page.keyboard.press('Control+Comma');
   await page.getByLabel('Theme', { exact: true }).selectOption('Dark');
   await expect.poll(panel).toBe('#25282d');
-  const saved = preferencesSaved(page);
+  const saved = preferencesSaved(page, 'darkTheme', 'Slate');
   await page.getByLabel('Dark theme', { exact: true }).selectOption('Slate');
   await saved;
   await expect(html).toHaveAttribute('data-dark-theme', 'slate');

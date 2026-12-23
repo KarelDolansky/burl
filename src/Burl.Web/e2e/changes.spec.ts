@@ -46,7 +46,7 @@ test('groups the changes by directory and keeps the layout after a reload', asyn
   const list = page.getByRole('listbox', { name: 'Changed files' });
   await expect(list.getByRole('option', { name: /app\.ts/ })).toHaveCount(2);
 
-  const saved = preferencesSaved(page);
+  const saved = preferencesSaved(page, 'changeListLayout', 'Tree');
   await page.getByRole('button', { name: 'Tree' }).click();
   await saved;
   const sourceDirectories = list.getByRole('button', { name: /^src \d/ });

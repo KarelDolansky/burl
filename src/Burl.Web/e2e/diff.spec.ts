@@ -62,7 +62,7 @@ test('switches to the unified layout and keeps it after a reload', async ({
     .click();
   await expect(page.getByTestId('side-by-side-diff')).toBeVisible();
 
-  const saved = preferencesSaved(page);
+  const saved = preferencesSaved(page, 'diffLayout', 'Unified');
   await page.getByRole('radiogroup', { name: 'Layout' }).getByRole('radio', { name: 'Unified' }).click();
   await saved;
 
