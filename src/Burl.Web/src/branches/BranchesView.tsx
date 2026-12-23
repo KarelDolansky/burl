@@ -19,7 +19,14 @@ import { listMoveTarget } from '../ui/listKeys';
 import { useCopyText } from '../ui/useCopyText';
 import { PaneHeader } from '../ui/PaneHeader';
 import { useDebouncedValue } from '../ui/useDebouncedValue';
-import { branchRows, copyTextOf, shortBranch, type BranchRow, type BranchSectionId } from './branchRows';
+import {
+  branchRows,
+  copyTextOf,
+  localNameOf,
+  shortBranch,
+  type BranchRow,
+  type BranchSectionId,
+} from './branchRows';
 import { useOperationActions } from '../operations/useOperationActions';
 import { useBranchActions } from './useBranchActions';
 
@@ -117,12 +124,6 @@ function SubmoduleCells({ submodule }: { submodule: Submodule }) {
       <span className="w-40 shrink-0 truncate text-muted">{submodule.description ?? ''}</span>
     </>
   );
-}
-
-/** The local name for a remote branch: its name without the remote (`origin/feature` → `feature`). */
-function localNameOf(remoteBranch: string): string {
-  const slash = remoteBranch.indexOf('/');
-  return slash < 0 ? remoteBranch : remoteBranch.slice(slash + 1);
 }
 
 /**

@@ -185,3 +185,47 @@ export function OptionsIcon() {
     </Icon>
   );
 }
+
+export function SettingsIcon() {
+  return (
+    <Icon strokeWidth="1.4">
+      <circle cx="8" cy="8" r="2" />
+      <path d="M6.9 1.8h2.2l.4 1.7 1.2.7 1.7-.5 1.1 1.9-1.3 1.2v1.4l1.3 1.2-1.1 1.9-1.7-.5-1.2.7-.4 1.7H6.9l-.4-1.7-1.2-.7-1.7.5-1.1-1.9 1.3-1.2V6.8l-1.3-1.2 1.1-1.9 1.7.5 1.2-.7z" />
+    </Icon>
+  );
+}
+
+export function BranchIcon({ size = 16 }: { size?: number }) {
+  return (
+    <Icon width={size} height={size}>
+      <circle cx="4.5" cy="3.5" r="1.5" />
+      <circle cx="4.5" cy="12.5" r="1.5" />
+      <circle cx="11.5" cy="5" r="1.5" />
+      <path d="M4.5 5v6M11.5 6.5c0 2.5-7 1.5-7 4" />
+    </Icon>
+  );
+}
+
+export function FetchIcon({ size = 16 }: { size?: number }) {
+  return (
+    <Icon width={size} height={size}>
+      <path d="M13 7A5 5 0 0 0 4 5L2.5 6.5M2.5 3v3.5H6M3 9a5 5 0 0 0 9 2l1.5-1.5M13.5 13V9.5H10" />
+    </Icon>
+  );
+}
+
+export function PullIcon({ size = 16 }: { size?: number }) {
+  return (
+    <Icon width={size} height={size}>
+      <path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13.5h10" />
+    </Icon>
+  );
+}
+
+export function PushIcon({ size = 16 }: { size?: number }) {
+  return (
+    <Icon width={size} height={size}>
+      <path d="M8 10V2M4.5 5.5 8 2l3.5 3.5M3 13.5h10" />
+    </Icon>
+  );
+}

@@ -24,7 +24,7 @@ import {
 import { useTabLayout, useTabSession, useTabViews } from '../tabs/useTabSession';
 import { ContextMenu, type MenuAction } from '../ui/ContextMenu';
 import { DismissibleError } from '../ui/DismissibleError';
-import { AppIcon, CloseIcon, MonitorIcon, MoonIcon, PlusIcon, SunIcon } from '../ui/icons';
+import { AppIcon, CloseIcon, MonitorIcon, MoonIcon, PlusIcon, SettingsIcon, SunIcon } from '../ui/icons';
 import { startState } from './startRequest';
 
 /** `tab.goTo1` … `tab.goTo8` go to that tab, `tab.goToLast` to the last one. */
@@ -167,7 +167,7 @@ function GroupLabel({
   );
 }
 
-/** Title bar: app icon, the repository tabs in their groups, a tab to open another, and the theme switch. */
+/** Title bar: app icon, the repository tabs in their groups, a tab to open another, the theme switch and the settings. */
 export function TitleBar() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -408,6 +408,18 @@ export function TitleBar() {
         </nav>
         <div className="flex h-full items-center">
           <ThemeButton />
+          <NavLink
+            to="/settings"
+            aria-label="Settings"
+            title={keymap.describe('Settings', 'app.settings')}
+            className={({ isActive }) =>
+              `flex size-7 items-center justify-center rounded-ui ${
+                isActive ? 'bg-panel text-text' : 'text-muted hover:bg-hover hover:text-text'
+              }`
+            }
+          >
+            <SettingsIcon />
+          </NavLink>
         </div>
         {menu !== null && (
           <ContextMenu

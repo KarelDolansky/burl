@@ -7,11 +7,26 @@ import { WriteTrustDialog } from '../changes/WriteTrustDialog';
 import { useCommand } from '../keyboard/useCommand';
 import { ChoiceDialog } from '../ui/ChoiceDialog';
 import { DismissibleError } from '../ui/DismissibleError';
+import { FetchIcon, PullIcon, PushIcon } from '../ui/icons';
 import type { RemoteOperation, useRemoteOperations } from './useRemoteOperations';
 
 type RemoteOperations = ReturnType<typeof useRemoteOperations>;
 
-const buttonClass = 'rounded-ui border border-border px-2 leading-4 hover:bg-hover disabled:text-muted';
+const buttonClass =
+  'flex h-5 items-center gap-1 rounded-ui border border-border px-2 hover:bg-hover disabled:text-muted disabled:hover:bg-transparent';
+
+/** The number of commits a button would move. */
+function CommitCount({ count }: { count: number }) {
+  return (
+    <span className="min-w-4 rounded-full bg-accent px-1 text-center leading-4 font-semibold text-accent-text">
+      {count}
+    </span>
+  );
+}
+
+function commits(count: number): string {
+  return `${String(count)} ${count === 1 ? 'commit' : 'commits'}`;
+}
 
 const runningLabels: Record<RemoteOperation, string> = {
   fetch: 'Fetching',
@@ -49,31 +64,43 @@ export function RemoteButtons({
   }
 
   const onBranch = branch?.head !== null && branch?.head !== undefined;
+  const ahead = branch?.ahead ?? 0;
+  const behind = branch?.behind ?? 0;
   return (
     <span className="ml-auto flex items-center gap-1">
       <button type="button" className={buttonClass} disabled={remote.pending} onClick={remote.fetch}>
+        <FetchIcon size={12} />
         Fetch
       </button>
       <button
         type="button"
         className={buttonClass}
         disabled={remote.pending || !hasWorkingTree || !onBranch || branch.upstream === null}
-        title={branch?.upstream === null ? 'The branch has no upstream' : undefined}
+        title={
+          branch?.upstream === null
+            ? 'The branch has no upstream'
+            : behind > 0
+              ? `${commits(behind)} to pull`
+              : undefined
+        }
         onClick={() => {
           remote.pull();
         }}
       >
-        Pull{branch?.behind ? ` ↓${String(branch.behind)}` : ''}
+        <PullIcon size={12} />
+        Pull {behind > 0 && <CommitCount count={behind} />}
       </button>
       <button
         type="button"
         className={buttonClass}
         disabled={remote.pending || !onBranch}
+        title={ahead > 0 ? `${commits(ahead)} to push` : undefined}
         onClick={() => {
           remote.push();
         }}
       >
-        Push{branch?.ahead ? ` ↑${String(branch.ahead)}` : ''}
+        <PushIcon size={12} />
+        Push {ahead > 0 && <CommitCount count={ahead} />}
       </button>
     </span>
   );

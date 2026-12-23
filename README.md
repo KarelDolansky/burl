@@ -27,7 +27,7 @@ working changes, diffs, history with a graph, branches, blame and file history.
 - **History:** the commits of all refs with a graph, commit detail with its files, a branch tree with favourites and
   ahead/behind, filters by branch, author, date, path and text.
 - **Branches:** local and remote branches and tags with their last commit, worktrees and submodules; a worktree or
-  submodule opens in a new tab. Switch, create (from any branch, tag or commit in History), rename and delete
+  submodule opens in a new tab. Click the branch in the status strip (`Ctrl+B`) to switch to another one. Switch, create (from any branch, tag or commit in History), rename and delete
   branches, or check out a commit without a branch. Merge a branch or commit into the current branch or rebase onto
   it; a banner shows the merge or rebase in progress with Continue, Skip and Abort, and conflicts are resolved in the
   editor, with one side's version, then marked as resolved. **Stashes** with their staged, unstaged and untracked changes; stash the changes, apply, pop or drop a stash.

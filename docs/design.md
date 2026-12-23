@@ -151,7 +151,7 @@ and the surface tokens; the diff editor uses the diff tokens. Every syntax colou
 ## Components
 
 - **Title bar** (34 px, `--titlebar`): app icon at 16 px, repository tabs (active tab: `--panel` background, weight 600,
-  top corners rounded), window buttons on the right.
+  top corners rounded), then the theme switch and the settings on the right.
 - **Tab group label** (20 px pill before the group's tabs, `--fs-small`, weight 600, `--text`): lane colour as a
   1 px border over a 22 % tint of it; the name, or the tab count when it has no name or is collapsed. Its tabs carry
   a 2 px bottom border in the lane colour. Clicking the label collapses or shows the tabs; a collapsed group that
@@ -159,16 +159,18 @@ and the surface tokens; the diff editor uses the diff tokens. Every syntax colou
 - **Navigation rail** (`--nav-w`, `--panel-2`): 16 px line icons (stroke 1.6, `currentColor`) in 32 px items;
   the active item uses `--select` and `--text`, others `--muted`. Their current shortcuts appear in the tooltip.
 - **Pane header** (`--pane-head-h`, `--panel-2`, bottom border): title in weight 600 and a muted count or path.
-- **Status strip** (`--panel`, `--fs-small`): branch in weight 600, ahead/behind and operation as pills
-  (`--panel-2`, 1 px border, fully rounded).
+- **Status strip** (`--panel`, `--fs-small`): the branch in weight 600 as a button that opens the branch switcher,
+  operation as a pill (`--panel-2`, 1 px border, fully rounded). Fetch, Pull and Push on the right have 12 px icons;
+  the commits they would move are a count on `--accent`. A repository on a server shows ahead/behind as a pill.
 - **List rows** (`--row-h`): icon, name, muted directory, right-aligned monospace counts (`+` in `--lane-2`,
   `−` in `--lane-4`); selection `--select`, hover `--hover`. Group labels are small upper case `--muted`.
 - **Change badges** (18 px square, monospace 11 px bold, 1 px outline): `M` in the modified pair, `A` added, `D`
   deleted, `R` and `U` neutral (`--panel-2`, `--muted`, `--border`).
 - **Ref labels** (18 px, 11 px weight 600, 1 px border in the text colour): HEAD filled with `--accent`; local
   branches `--lane-0`, remote branches `--lane-2`, tags `--lane-1`.
-- **Toolbar** (above a diff or detail): path in `--fs-ui` weight 600, then `--fs-small` controls; segmented controls
-  for side-by-side/unified and whitespace modes.
+- **Toolbar** (above a diff or detail): path in `--fs-ui` weight 600, then `--fs-small` controls: editing, staging,
+  navigation and the segmented side-by-side/unified layout. The other view options are in one menu at the right end
+  (a 288 px `--panel` panel); pills say when whitespace is ignored or the encoding is not plain UTF-8.
 - **Diff view**: both editors on `--bg`; changed lines in the `*-bg` colours with a 3 px `*-mark` bar before the
   code, intra-line changes and ribbons in the `*-strong` colours; ribbon outlines and the marker strip next to the
   scrollbar use the `*-mark` colours. When the working-tree side is
