@@ -2,6 +2,14 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [1.8.0] - 2026-12-23
+
+### Features
+
+- Clone and create repositories from the start page
+- **cli:** Add burl difftool as the tool of git difftool
+- **branches:** Recover lost commits from the reflog
+
 ## [1.7.0] - 2026-12-23
 
 ### Features
