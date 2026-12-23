@@ -2,6 +2,13 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [1.9.0] - 2026-12-23
+
+### Features
+
+- **changes:** Resolve conflicts in a three-way merge view
+- **history:** Squash, drop, reorder and rename the last commits
+
 ## [1.8.0] - 2026-12-23
 
 ### Features
