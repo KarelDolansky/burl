@@ -51,6 +51,15 @@ export async function undoDiscard(repoId: string, backupId: string): Promise<voi
 }
 
 export type CommitResult = components['schemas']['CommitResult'];
+export type CommitMessageHelp = components['schemas']['CommitMessageHelp'];
+
+/** The commit template and the messages of the last commits. */
+export async function fetchCommitMessageHelp(repoId: string): Promise<CommitMessageHelp> {
+  return unwrap(
+    'GET /api/repos/{repoId}/commit-message',
+    await api.GET('/api/repos/{repoId}/commit-message', { params: { path: { repoId } } }),
+  );
+}
 
 /** Commits what is staged, or replaces the last commit (`amend`); 422 `commit-refused` with git's output. */
 export async function commitChanges(repoId: string, message: string, amend: boolean): Promise<CommitResult> {

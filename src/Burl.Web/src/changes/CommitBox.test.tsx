@@ -6,7 +6,12 @@ import { CommitBox, type CommitOperation } from './CommitBox';
 
 const repoId = '00000000000000aa';
 
-function renderBox(operation: CommitOperation | null, onCommit = vi.fn(), onUndoCommit = vi.fn()) {
+function renderBox(
+  operation: CommitOperation | null,
+  onCommit = vi.fn(),
+  onUndoCommit = vi.fn(),
+  help: { template?: string; recentMessages?: string[]; stagedCount?: number } = {},
+) {
   render(
     <RepositoryStatesProvider>
       <CommitBox
@@ -19,6 +24,7 @@ function renderBox(operation: CommitOperation | null, onCommit = vi.fn(), onUndo
         onDismissFailure={() => undefined}
         onCommit={onCommit}
         onUndoCommit={onUndoCommit}
+        {...help}
       />
     </RepositoryStatesProvider>,
   );
@@ -43,6 +49,55 @@ describe('CommitBox', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Commit merge' }));
 
     expect(onCommit).toHaveBeenCalledWith("Merge branch 'feature'", false, expect.any(Function));
+  });
+
+  it('starts from the template, which has to be filled in, and again after the commit', () => {
+    const onCommit = vi.fn(
+      (_message: string, _amend: boolean, onCommitted: (result: CommitResult) => void) => {
+        onCommitted({ id: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', summary: 'Fix' });
+      },
+    );
+    renderBox(null, onCommit, vi.fn(), { template: 'Why:', stagedCount: 1 });
+
+    expect(message().value).toBe('Why:');
+    expect(screen.getByRole('button', { name: 'Commit 1' }).getAttribute('title')).toBe(
+      'Fill in the commit template.',
+    );
+
+    fireEvent.change(message(), { target: { value: 'Fix\n\nWhy: it broke' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Commit 1' }));
+
+    expect(onCommit).toHaveBeenCalledOnce();
+    expect(message().value).toBe('Why:');
+
+    fireEvent.change(message(), { target: { value: '' } });
+    expect(message().value).toBe('');
+  });
+
+  it('does not mix the template into a merge', () => {
+    renderBox({ kind: 'Merge', message: null, conflicts: 0 }, vi.fn(), vi.fn(), { template: 'Why:' });
+
+    expect(message().value).toBe('');
+  });
+
+  it('picks a recent message and gives the replaced draft back', () => {
+    renderBox(null, vi.fn(), vi.fn(), { recentMessages: ['Second\n\nBody', 'First'] });
+    fireEvent.change(message(), { target: { value: 'My own words' } });
+    const pick = (name: string) => {
+      fireEvent.click(screen.getByRole('button', { name: 'Recent messages' }));
+      fireEvent.click(screen.getByRole('menuitem', { name }));
+    };
+
+    pick('Second');
+    expect(message().value).toBe('Second\n\nBody');
+    pick('Your message: My own words');
+    expect(message().value).toBe('My own words');
+  });
+
+  it('counts the characters of the first line', () => {
+    renderBox(null);
+    fireEvent.change(message(), { target: { value: `Přidá 👨‍👩‍👧\n${'x'.repeat(100)}` } });
+    expect(screen.getByText('7/72')).toBeDefined();
   });
 
   it('keeps the draft over the merge message', () => {

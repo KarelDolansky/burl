@@ -24,6 +24,7 @@ public sealed class ReadOnlyCommandPolicyTests
     [InlineData("submodule status")]
     [InlineData("worktree list --porcelain")]
     [InlineData("config --get diff.algorithm")]
+    [InlineData("config --get --type=path -z commit.template")]
     [InlineData("config --list --show-origin -z")]
     [InlineData("version")]
     [InlineData("diff -- --output=file-named-like-an-option")]

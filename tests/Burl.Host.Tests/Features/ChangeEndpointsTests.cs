@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Burl.Core.Committing;
 using Burl.Core.Diff;
 using Burl.Host.Features.Repositories;
 using Burl.Host.Tests.Infrastructure;
@@ -29,6 +30,19 @@ public sealed class ChangeEndpointsTests : IAsyncLifetime
         _client.Dispose();
         await _host.DisposeAsync();
         _repository.Dispose();
+    }
+
+    [Fact]
+    public async Task Commit_message_help_has_the_template_and_recent_messages()
+    {
+        _repository.WriteFile("template.txt", "Why:\n# comment\n");
+        _repository.Git("config", "commit.template", "template.txt");
+        var id = await OpenAsync();
+
+        var help = await _client.GetFromJsonAsync<CommitMessageHelp>($"/api/repos/{id}/commit-message", Ct);
+
+        help!.Template.ShouldBe("Why:");
+        help.Recent.ShouldBe(["Initial"]);
     }
 
     [Fact]

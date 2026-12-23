@@ -114,6 +114,10 @@ for them (`SchemaReferenceIds`).
   (10 minutes). Exit code 1 is git refusing (nothing staged, a hook failed) and becomes 422 `commit-refused` with
   git's or the hook's output; a missing `user.name`/`user.email` is 409 `identity-missing`. Burl never sets the
   identity itself and never passes `--no-verify`.
+- **Commit template:** `GET …/commit-message` returns the text of `commit.template` without comment lines
+  (`core.commentChar`) and the last messages. git's own rule applies: the unchanged template is not a message. A
+  template named by the repository's own config is read only from its working tree, so a repository cannot make Burl
+  read other files or open a Windows network share; the user's own config may name any file.
 - **Undoing the last commit** is `reset --quiet --soft <parent>`: only the branch moves, and the commit's message goes
   back into the message box. The client sends the commit it showed (409 `head-moved` when HEAD is another one). The
   first commit and merges are refused (422 `commit-not-undoable`), and a commit that a remote-tracking branch contains

@@ -12,14 +12,14 @@ working changes, diffs, history with a graph, branches, blame and file history.
 ## Features
 
 - **Changes view:** staged, unstaged, untracked and conflicted files as a flat list or a directory tree, refreshed
-  live when anything changes the repository. Stage and unstage files (`Space`), several files
-  at once (`Shift` or `Ctrl` with a click, `Shift+↑` / `Shift+↓`), whole groups, single changes (the
-  `+` / `−` beside a change in the side-by-side diff) or selected lines (`Alt+S` in the diff), discard changes (`Delete`) with undo, commit or amend (`Ctrl+Enter`) with
-  the repository's hooks, and undo the last commit while its changes stay staged. Fetch, pull and push from the
-  status strip with git's progress, your credential helpers and SSH agent; fetch the open repositories in the
-  background if you turn it on in the settings; pull merges or rebases only when your config or your choice says so,
-  and a forced push only
-  replaces what the last fetch saw.
+  live when anything changes the repository. Stage and unstage files (`Space`), several files at once (`Shift` or
+  `Ctrl` with a click, `Shift+↑` / `Shift+↓`), whole groups, single changes (the `+` / `−` beside a change in the
+  side-by-side diff) or selected lines (`Alt+S` in the diff). Discard changes (`Delete`) with undo.
+- **Commit** or amend (`Ctrl+Enter`) with the repository's hooks. The message starts from `commit.template` or a recent
+  one. Undo the last commit while its changes stay staged.
+- **Fetch, pull and push** from the status strip with git's progress, your credential helpers and SSH agent. Burl fetches
+  the open repositories in the background if you turn it on in the settings. Pull merges or rebases only when your
+  config or your choice says so, and a forced push only replaces what the last fetch saw.
 - **Diff viewer:** side by side with connecting ribbons or unified, change navigation (`F7`), whitespace and highlight
   modes, collapsed unchanged lines, word wrap, syntax highlighting, encoding picker, comparison with any revision.
 - **Editing in the diff:** edit the working-tree side, revert a change with its arrow, save with `Ctrl+S`, merge

@@ -983,6 +983,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/{repoId}/commit-message': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description The commit template without comment lines, and the messages of the last commits. A template set by the repository's own config is read only from the working tree. */
+    get: operations['GetCommitMessageHelp'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos/{repoId}/commit/undo': {
     parameters: {
       query?: never;
@@ -1921,6 +1938,13 @@ export interface components {
        * @description Deleted lines; `null` for a binary file.
        */
       deletions: null | number;
+    };
+    /** @description What helps to write a commit message. */
+    CommitMessageHelp: {
+      /** @description The text of `commit.template` without comment lines; null when there is none. */
+      template: null | string;
+      /** @description Messages of the last commits on the current branch without merges, newest first, each once. */
+      recent: string[];
     };
     CommitRequest: {
       /** @description The commit message as written; surrounding whitespace is removed. */
@@ -4709,6 +4733,28 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['CommitResult'];
+        };
+      };
+    };
+  };
+  GetCommitMessageHelp: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CommitMessageHelp'];
         };
       };
     };

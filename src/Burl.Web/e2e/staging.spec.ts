@@ -377,3 +377,26 @@ test('stages, discards and stashes several selected files', async ({ openBurl, f
   await expect(option('m1.txt')).toBeHidden();
   expect(status(fixtureRepository).filter((line) => /m\d\.txt/.test(line))).toEqual([]);
 });
+
+test('helps with the commit message: template, recent messages and the length of the first line', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  writeFileSync(join(fixtureRepository, 'template.txt'), 'Why:\n# Explain the reason\n');
+  execFileSync('git', ['-C', fixtureRepository, 'config', 'commit.template', 'template.txt']);
+  const subjects = execFileSync('git', ['-C', fixtureRepository, 'log', '--no-merges', '-1', '--format=%s'], {
+    encoding: 'utf8',
+  }).trim();
+  const page = await openBurl([fixtureRepository]);
+  const message = page.getByRole('textbox', { name: 'Commit message' });
+  await expect(message).toHaveValue('Why:');
+  await expect(page.getByRole('button', { name: /^Commit \d/ })).toBeDisabled();
+
+  await message.fill('x'.repeat(80));
+  await expect(page.getByText('80/72')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Recent messages' }).click();
+  await page.getByRole('menuitem', { name: subjects, exact: true }).click();
+  await expect(message).toBeFocused();
+  await expect(message).toHaveValue(new RegExp(`^${subjects}`));
+});
