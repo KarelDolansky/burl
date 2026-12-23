@@ -873,13 +873,13 @@ for them (`SchemaReferenceIds`).
   NuGet is built against it, and Burl ships it unchanged rather than building its own. CI runs the AppImage's window
   smoke test in a clean `debian:13` container with only the documented runtime packages
   (`scripts/appimage-smoke-test.sh`).
-- **Releases** (`release.yml`, on a `vX.Y.Z` tag): the full CI workflow runs first; the tag's commit must already
-  list the version in `CHANGELOG.md` (`pnpm changelog vX.Y.Z`, merged before tagging, since `main` takes changes only
-  through pull requests). The command prepends only the unreleased section, so earlier sections stay as they were
-  merged. Each platform is published and packed on its own runner (`scripts/build.sh`,
-  `scripts/pack.sh`) against the previous release for delta packages; the GitHub release is then created as a draft
-  with the Linux packages and published once the Windows packages are added, so it never appears half-uploaded. Its
-  notes are the version's git-cliff section.
+- **Releases** (`release.yml`, on a `vX.Y.Z` tag): the tagged commit must have passed the CI of `main`, which always
+  runs every check, so the tests do not run a second time; it must also list the version in `CHANGELOG.md`
+  (`pnpm changelog vX.Y.Z`, merged before tagging, since `main` takes changes only through pull requests). The command
+  prepends only the unreleased section, so earlier sections stay as they were merged. Each platform is published and
+  packed on its own runner (`scripts/build.sh`, `scripts/pack.sh`) against the previous release for delta packages;
+  the GitHub release is then created as a draft with the Linux packages and published once the Windows packages are
+  added, so it never appears half-uploaded. Its notes are the version's git-cliff section.
 
 ## GitHub
 
@@ -925,6 +925,8 @@ fixture closes the open repositories through the API (ending their git processes
 its exit before deleting the temp directory: Windows keeps a directory in use while any process holds a handle in it.
 Tests that open files externally configure a stand-in editor (Node with a script that records its arguments) and
 check `GET /api/editor` first, so a test never starts an editor installed on the machine.
+The browser is Playwright's headless shell on both systems. On Windows it is installed without `--with-deps`, which
+would add Media Foundation to the runner: that takes minutes, and only audio and video need it.
 On CI an assertion waits up to 10 s instead of Playwright's 5 s: the shared runners (Windows above all) run two
 workers beside two Burl processes, and the first load of the editor chunk alone can take longer than 5 s there.
 A preference shows at once and saves in the background, so a test that reloads the page waits for the save
