@@ -1,6 +1,6 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { CommitResult } from '../api/changes';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RepositoryStatesProvider } from '../app/RepositoryStatesProvider';
 import { CommitBox, type CommitOperation } from './CommitBox';
 
@@ -36,9 +36,24 @@ function message(): HTMLTextAreaElement {
 }
 
 describe('CommitBox', () => {
+  let respond: (response: Response) => void;
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            respond = resolve;
+          }),
+      ),
+    );
+  });
+
   afterEach(() => {
     cleanup();
     sessionStorage.clear();
+    vi.unstubAllGlobals();
   });
 
   it("starts a merge from git's message and commits it without staged changes", () => {
@@ -72,6 +87,35 @@ describe('CommitBox', () => {
 
     fireEvent.change(message(), { target: { value: '' } });
     expect(message().value).toBe('');
+  });
+
+  it('fills in the message of the commit that is amended', async () => {
+    renderBox(null);
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Amend last commit' }));
+    await act(async () => {
+      respond(Response.json({ message: 'Add retry queue\n' }));
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(message().value).toBe('Add retry queue');
+    });
+  });
+
+  it('leaves the box empty when amending was switched off before the message arrived', async () => {
+    renderBox(null);
+    const amend = screen.getByRole('checkbox', { name: 'Amend last commit' });
+
+    fireEvent.click(amend);
+    fireEvent.click(amend);
+    await act(async () => {
+      respond(Response.json({ message: 'Add retry queue\n' }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(message().value).toBe('');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('does not mix the template into a merge', () => {

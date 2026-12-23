@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { CommitResult } from '../api/changes';
 import { fetchCommit } from '../api/history';
 import { chordOf } from '../keyboard/chords';
@@ -104,6 +104,15 @@ export function CommitBox({
   const summaryLength = [...characters.segment(firstLine(message))].length;
   const reason = blocker(message, template, stagedCount, amend, pending, operation);
 
+  const messageRequest = useRef<AbortController | null>(null);
+
+  useEffect(
+    () => () => {
+      messageRequest.current?.abort();
+    },
+    [],
+  );
+
   const change = (next: string) => {
     changeDraft(next);
     setCleared(next === '');
@@ -112,14 +121,21 @@ export function CommitBox({
   const toggleAmend = async (checked: boolean) => {
     setAmend(checked);
     setLoadFailure(null);
+    messageRequest.current?.abort();
     const unwritten = message.trim() === '' || (draft === null && message === initial);
     if (checked && unwritten && head !== null) {
+      const request = new AbortController();
+      messageRequest.current = request;
       try {
-        const previous = (await fetchCommit(repoId, head)).message.replace(/\n+$/, '');
-        setAmendedMessage(previous);
-        replaceDraft(draft, previous);
+        const previous = (await fetchCommit(repoId, head, request.signal)).message.replace(/\n+$/, '');
+        if (!request.signal.aborted) {
+          setAmendedMessage(previous);
+          replaceDraft(draft, previous);
+        }
       } catch (error) {
-        setLoadFailure(error instanceof Error ? error : new Error(String(error)));
+        if (!request.signal.aborted) {
+          setLoadFailure(error instanceof Error ? error : new Error(String(error)));
+        }
       }
     } else if (!checked && message === amendedMessage) {
       setAmendedMessage(null);
