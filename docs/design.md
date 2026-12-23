@@ -203,6 +203,9 @@ and the surface tokens; the diff editor uses the diff tokens. Every syntax colou
   editable, the other side is on `--panel`, each ribbon gets a 16 px "»" revert button (`--bg`, 1 px `--border`
   ring) at the left edge of the gutter, the toolbar shows an "Editable" pill and a Save button, and an unsaved
   file has a `--accent` dot before its path, its list row and its repository tab.
+- **Overview** (`--bg`, centred column up to 52 em), where nothing is selected in Changes or History: the branch at
+  1.3 em weight 600 with its state against the upstream in words, then lists of up to five links (`--panel`, 1 px
+  `--border`, rows `--row-h`): last commits or the working tree, recent branches and stashes.
 - **Commit graph**: 2 px lines, 8 px nodes with a 2 px `--panel` outline, merge nodes hollow; colours from the lanes.
   Lanes are 14 px apart; a line that changes lanes bends within its row and takes the colour of the lane it
   continues in.

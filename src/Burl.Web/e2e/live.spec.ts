@@ -47,5 +47,5 @@ test('follows a branch switch made on the command line', async ({ openBurl, fixt
 
   execFileSync('git', ['switch', '--quiet', '-c', 'topic/live'], { cwd: fixtureRepository });
 
-  await expect(page.getByText('topic/live', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'topic/live' })).toBeVisible();
 });

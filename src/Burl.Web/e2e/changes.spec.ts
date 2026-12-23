@@ -102,3 +102,22 @@ test('compares a file with a tag chosen from its context menu', async ({ openBur
   await expect(list.getByRole('option', { selected: true })).toContainText('app.ts');
   await expect(list).toBeFocused();
 });
+
+test('shows an overview of the repository until a file is selected', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const page = await openBurl([fixtureRepository]);
+  const overview = page.getByRole('region', { name: 'Overview' });
+  await expect(overview.getByRole('heading', { name: 'main' })).toBeVisible();
+  await expect(overview.getByRole('region', { name: 'Last commits' }).getByRole('link')).toHaveCount(6);
+
+  await overview.getByRole('link', { name: 'topic/unmerged' }).click();
+  await expect(page.getByRole('button', { name: 'Remove Branch: topic/unmerged' })).toBeVisible();
+  await expect(overview.getByRole('region', { name: 'Last commits' })).toBeHidden();
+  await overview.getByRole('link', { name: /2 staged/ }).click();
+  await page.getByRole('listbox', { name: 'Changed files' }).getByRole('option').first().click();
+
+  await expect(page.getByTestId('diff-new')).toBeVisible();
+  await expect(overview).toBeHidden();
+});

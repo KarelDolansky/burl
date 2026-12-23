@@ -14,6 +14,7 @@ import { DismissibleError } from '../ui/DismissibleError';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { PaneHeader } from '../ui/PaneHeader';
 import { SplitPane } from '../ui/SplitPane';
+import { RepositoryOverview } from '../overview/RepositoryOverview';
 import { CommitDetail } from './CommitDetail';
 import { CommitFileDiff } from './CommitFileDiff';
 import { CommitGraphNotice } from './CommitGraphNotice';
@@ -269,9 +270,11 @@ export function HistoryView() {
       }
       right={
         selectedId === null ? (
-          <div className="flex flex-1 items-center justify-center bg-bg text-muted">
-            Select a commit to see its details.
-          </div>
+          <RepositoryOverview
+            repoId={repoId}
+            showChanges={hasWorkingTree}
+            hint={history.commits.length > 0 ? 'Select a commit to see its details.' : null}
+          />
         ) : (
           <CommitDetail
             key={selectedId}
