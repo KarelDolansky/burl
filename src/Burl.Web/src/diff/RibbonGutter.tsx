@@ -5,6 +5,7 @@ const ribbonClass = {
   added: 'fill-add-strong stroke-add-mark',
   deleted: 'fill-del-strong stroke-del-mark',
   modified: 'fill-mod-strong stroke-mod-mark',
+  conflict: 'fill-del-strong stroke-del-mark',
 };
 
 /** A button on each ribbon that acts on its hunk, such as copying its lines into the other editor or staging it. */

@@ -216,6 +216,28 @@ public sealed class FileContentReaderTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task ReadAsync_BothVersionsOfAConflictedFile()
+    {
+        _repository.WriteFile("both.txt", "ancestor\n").WriteFile("deleted.txt", "ancestor\n");
+        _repository.Commit("Initial");
+        _repository.Git("switch", "--quiet", "--create", "topic");
+        _repository.WriteFile("both.txt", "topic ž\n").WriteFile("deleted.txt", "topic\n");
+        _repository.Commit("Topic");
+        _repository.Git("switch", "--quiet", "main");
+        _repository.WriteFile("both.txt", "main ž\n").DeleteFile("deleted.txt");
+        _repository.Commit("Main");
+        _repository.TryGit("merge", "--quiet", "topic").ExitCode.ShouldNotBe(0);
+
+        (await ReadAsync(FileSide.Parse("conflict:head"), "both.txt")).Text.ShouldBe("main ž\n");
+        (await ReadAsync(FileSide.Parse("conflict:incoming"), "both.txt")).Text.ShouldBe("topic ž\n");
+        (await ReadAsync(FileSide.ConflictHead, "deleted.txt")).Kind.ShouldBe(ContentKind.Missing);
+        (await ReadAsync(FileSide.ConflictIncoming, "deleted.txt")).Text.ShouldBe("topic\n");
+
+        _repository.Git("add", "both.txt");
+        (await ReadAsync(FileSide.ConflictHead, "both.txt")).Kind.ShouldBe(ContentKind.Missing);
+    }
+
+    [Fact]
     public async Task ReadAsync_WorkingTreeSymlinkShowsItsTarget()
     {
         _repository.WriteFile("target.txt", "content\n");
@@ -240,6 +262,7 @@ public sealed class FileContentReaderTests : IAsyncDisposable
     [Theory]
     [InlineData("--output=x")]
     [InlineData("HEAD:other")]
+    [InlineData("conflict:other")]
     [InlineData("HEAD other")]
     public void FileSide_RejectsRevisionsThatChangeTheCommand(string revision) =>
         Should.Throw<ArgumentException>(() => FileSide.Parse(revision));

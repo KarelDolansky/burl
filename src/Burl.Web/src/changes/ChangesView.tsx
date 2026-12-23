@@ -757,7 +757,17 @@ export function ChangesView() {
             hasCommits={hasCommits}
             entry={entry?.key === selected.key ? entry.at : null}
             onNavigateFile={navigateFile}
-            {...(writable ? { lineStaging: { pending: writes.pending, onApply: writes.stageLines } } : {})}
+            {...(writable
+              ? {
+                  lineStaging: { pending: writes.pending, onApply: writes.stageLines },
+                  resolving: {
+                    pending: writes.pending,
+                    onResolve: (path) => {
+                      writes.resolve([path]);
+                    },
+                  },
+                }
+              : {})}
           />
         )
       }

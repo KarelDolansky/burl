@@ -192,11 +192,19 @@ for them (`SchemaReferenceIds`).
   stopped commit (`rebase --skip`) or aborts; a merge aborts with `merge --abort`. Continuing passes
   `-c core.editor=true`, so each commit keeps its message and no editor starts, and the runner removes inherited
   `GIT_EDITOR`/`GIT_SEQUENCE_EDITOR`, which would override it.
-- **Conflicts are resolved in the editor** of the Changes view (HEAD → working tree). Marking a file as resolved stages
-  it; files that still have lines starting with `<<<<<<< ` or `>>>>>>> ` are listed first and need a second
-  confirmation. `checkout --ours`/`--theirs -- <paths>` replaces a conflicted file with one side (in a rebase, HEAD is
-  the commit being built on and the incoming side the commit being applied); the file stays conflicted until it is
-  marked as resolved. Interactive rebase, cherry-pick and revert are not offered.
+- **Conflicts are resolved in a merge view** in the Changes view: HEAD's version, the working-tree file and the
+  incoming version side by side. Both sides come from the index (`:2:` and `:3:`, read as `conflict:head` and
+  `conflict:incoming`), so they are the versions git merged. The middle is the working-tree file with git's conflict
+  markers, in the same edit buffer as any other edit: a merge started elsewhere, half resolved or edited in another
+  program opens as it is, and nothing is written until it is saved. The conflicts are found in the text again after
+  every edit; a block without all of its markers is text. The gutters compare a side with the text in which every
+  conflict has that side's lines, so git's hunks are only the other side's clean changes and the user's edits; the
+  conflicts are put between them afterwards. A file that one side deleted, that is not text, or that has undecodable
+  bytes is shown as HEAD → working tree, which is also there on request.
+- **Marking a conflicted file as resolved** stages it; files that still have lines starting with `<<<<<<< ` or
+  `>>>>>>> ` are listed first and need a second confirmation. `checkout --ours`/`--theirs -- <paths>` replaces a
+  conflicted file with one side (in a rebase, HEAD is the commit being built on and the incoming side the commit being
+  applied); the file stays conflicted until it is marked as resolved.
 - **Unsaved edits** are saved or dropped before any write that changes the working tree (switch, checkout, pull,
   stash, apply, pop, merge, rebase, continue, skip, abort), with the same prompt as closing a tab.
 - **`-c diff.autoRefreshIndex=false` is a global argument.** Porcelain `git diff` rewrites `.git/index` when it finds

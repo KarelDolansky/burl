@@ -203,6 +203,10 @@ and the surface tokens; the diff editor uses the diff tokens. Every syntax colou
   editable, the other side is on `--panel`, each ribbon gets a 16 px "»" revert button (`--bg`, 1 px `--border`
   ring) at the left edge of the gutter, the toolbar shows an "Editable" pill and a Save button, and an unsaved
   file has a `--accent` dot before its path, its list row and its repository tab.
+- **Conflicts** (three panes, 56 px gutters): the working-tree file in the middle on `--bg`, HEAD's version on the left
+  and the incoming one on the right on `--panel`. Conflicts use the red `--del-*` colours in all panes and ribbons,
+  clean changes the blue ones of modified lines. "»" and "«" buttons take a side's lines; the toolbar has the same for
+  the current conflict, the count of what is left, and "Mark as resolved" filled with `--accent`.
 - **Overview** (`--bg`, centred column up to 52 em), where nothing is selected in Changes or History: the branch at
   1.3 em weight 600 with its state against the upstream in words, then lists of up to five links (`--panel`, 1 px
   `--border`, rows `--row-h`): last commits or the working tree, recent branches and stashes.

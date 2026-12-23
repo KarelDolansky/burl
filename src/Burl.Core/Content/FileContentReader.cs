@@ -25,7 +25,7 @@ public sealed class FileContentReader(IOptions<ContentOptions> contentOptions, I
     };
 
     /// <param name="repository">The open repository.</param>
-    /// <param name="side">Working tree, index or revision.</param>
+    /// <param name="side">Working tree, index, side of a conflict or revision.</param>
     /// <param name="path">Repository-relative path.</param>
     /// <param name="full">Load content above <see cref="ContentOptions.MaxInlineBytes"/> (up to <see cref="GitOptions.MaxObjectBytes"/>).</param>
     /// <param name="encoding">Web name of an encoding the user picked, or <see langword="null"/> to detect it.</param>
