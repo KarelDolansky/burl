@@ -1,11 +1,12 @@
-import { useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { CommitResult } from '../api/changes';
 import { fetchCommit } from '../api/history';
 import { chordOf } from '../keyboard/chords';
 import { useCommand, useKeymap } from '../keyboard/useCommand';
 import { operationNames, type OperationKind } from '../operations/useOperation';
+import { ContextMenu } from '../ui/ContextMenu';
 import { ErrorMessage } from '../ui/ErrorMessage';
-import { UndoIcon } from '../ui/icons';
+import { ClockIcon, UndoIcon } from '../ui/icons';
 import { useCommitDraft } from './useCommitDraft';
 
 /** The operation in progress, as the commit box needs it. */
@@ -16,9 +17,18 @@ export interface CommitOperation {
   conflicts: number;
 }
 
+/** Longer first lines are cut off in git's own lists and on hosting sites. */
+const summaryLimit = 72;
+const characters = new Intl.Segmenter('en', { granularity: 'grapheme' });
+
+function firstLine(message: string): string {
+  return message.trimStart().split('\n', 1)[0]?.trimEnd() ?? '';
+}
+
 /** Why the commit button is disabled, or null when it can commit. */
 function blocker(
   message: string,
+  template: string | null,
   stagedCount: number,
   amend: boolean,
   pending: boolean,
@@ -36,6 +46,9 @@ function blocker(
   if (message.trim() === '') {
     return 'Write a commit message.';
   }
+  if (operation === null && message.trim() === template?.trim()) {
+    return 'Fill in the commit template.';
+  }
   return stagedCount === 0 && !amend && operation === null ? 'Stage the changes to commit first.' : null;
 }
 
@@ -44,12 +57,16 @@ function blocker(
  * fills in the last commit's message when the box is empty. `Ctrl+Enter` commits; a refusal (a hook failed,
  * nothing staged) shows git's output and keeps the message, and so does a message changed while the commit runs. During a merge, cherry-pick or revert it
  * commits that, starting from git's message when there is no draft; during a rebase it does not commit, because the rebase commits as it continues.
+ * Without a draft the box starts with the commit template; as in git, the template alone is not a message. A message of
+ * the last commits can be picked, and the one it replaces stays in that menu. The length of the first line is shown.
  * The last commit can be undone: its changes stay staged and its message comes back into the box.
  */
 export function CommitBox({
   repoId,
   head,
   operation,
+  template = null,
+  recentMessages = [],
   stagedCount,
   pending,
   failure,
@@ -61,6 +78,10 @@ export function CommitBox({
   /** The commit HEAD points to; null before the first commit. */
   head: string | null;
   operation: CommitOperation | null;
+  /** The text of the user's or repository's commit template. */
+  template?: string | null;
+  /** Messages of the last commits, newest first. */
+  recentMessages?: readonly string[];
   stagedCount: number;
   pending: boolean;
   failure: Error | null;
@@ -71,12 +92,26 @@ export function CommitBox({
   const keymap = useKeymap();
   const { draft, change: changeDraft, replace: replaceDraft } = useCommitDraft(repoId);
   const [cleared, setCleared] = useState(false);
-  const message = draft ?? (cleared ? '' : (operation?.message ?? ''));
+  const initial = (operation === null ? template : operation.message) ?? '';
+  const message = draft ?? (cleared ? '' : initial);
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [replaced, setReplaced] = useState<string | null>(null);
   const [amend, setAmend] = useState(false);
   const [amendedMessage, setAmendedMessage] = useState<string | null>(null);
   const [committed, setCommitted] = useState<{ result: CommitResult; onto: string | null } | null>(null);
   const [loadFailure, setLoadFailure] = useState<Error | null>(null);
-  const reason = blocker(message, stagedCount, amend, pending, operation);
+  const summaryLength = [...characters.segment(firstLine(message))].length;
+  const reason = blocker(message, template, stagedCount, amend, pending, operation);
+
+  const messageRequest = useRef<AbortController | null>(null);
+
+  useEffect(
+    () => () => {
+      messageRequest.current?.abort();
+    },
+    [],
+  );
 
   const change = (next: string) => {
     changeDraft(next);
@@ -86,18 +121,33 @@ export function CommitBox({
   const toggleAmend = async (checked: boolean) => {
     setAmend(checked);
     setLoadFailure(null);
-    if (checked && message.trim() === '' && head !== null) {
+    messageRequest.current?.abort();
+    const unwritten = message.trim() === '' || (draft === null && message === initial);
+    if (checked && unwritten && head !== null) {
+      const request = new AbortController();
+      messageRequest.current = request;
       try {
-        const previous = (await fetchCommit(repoId, head)).message.replace(/\n+$/, '');
-        setAmendedMessage(previous);
-        replaceDraft(draft, previous);
+        const previous = (await fetchCommit(repoId, head, request.signal)).message.replace(/\n+$/, '');
+        if (!request.signal.aborted) {
+          setAmendedMessage(previous);
+          replaceDraft(draft, previous);
+        }
       } catch (error) {
-        setLoadFailure(error instanceof Error ? error : new Error(String(error)));
+        if (!request.signal.aborted) {
+          setLoadFailure(error instanceof Error ? error : new Error(String(error)));
+        }
       }
     } else if (!checked && message === amendedMessage) {
       setAmendedMessage(null);
-      change('');
+      changeDraft('');
+      setCleared(false);
     }
+  };
+
+  const pickMessage = (picked: string) => {
+    const isOwn = draft !== null && draft.trim() !== '' && !recentMessages.includes(draft.trim());
+    setReplaced(isOwn && draft !== picked ? draft : null);
+    change(picked);
   };
 
   const commit = () => {
@@ -109,7 +159,8 @@ export function CommitBox({
       setCommitted({ result, onto: head });
       setAmend(false);
       setAmendedMessage(null);
-      setCleared(true);
+      setReplaced(null);
+      setCleared(operation !== null);
       replaceDraft(message, '');
     });
   };
@@ -150,7 +201,66 @@ export function CommitBox({
       aria-label="Commit"
       className="mt-auto flex shrink-0 flex-col gap-1 border-t border-border bg-panel p-pad"
     >
+      <div className="flex h-5 items-center gap-2 text-small text-muted">
+        <span>Message</span>
+        {summaryLength > 0 && (
+          <span
+            title={`The first line has ${String(summaryLength)} characters. Longer than ${String(summaryLimit)} is cut off in many lists.`}
+            className={`ml-auto font-mono ${summaryLength > summaryLimit ? 'font-semibold text-lane-4' : ''}`}
+          >
+            {summaryLength}/{summaryLimit}
+          </span>
+        )}
+        <button
+          type="button"
+          aria-label="Recent messages"
+          aria-haspopup="menu"
+          title="Recent messages"
+          disabled={recentMessages.length === 0 && replaced === null}
+          className={`flex size-5 shrink-0 items-center justify-center rounded-ui enabled:hover:bg-hover enabled:hover:text-text disabled:opacity-60 ${
+            summaryLength > 0 ? '' : 'ml-auto'
+          }`}
+          onClick={(event) => {
+            const bounds = event.currentTarget.getBoundingClientRect();
+            setMenu({ x: bounds.left, y: bounds.bottom });
+          }}
+        >
+          <ClockIcon />
+        </button>
+      </div>
+      {menu !== null && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          label="Recent messages"
+          onClose={() => {
+            setMenu(null);
+            textarea.current?.focus();
+          }}
+          actions={[
+            ...(replaced === null
+              ? []
+              : [
+                  {
+                    label: `Your message: ${firstLine(replaced)}`,
+                    title: replaced,
+                    onSelect: () => {
+                      pickMessage(replaced);
+                    },
+                  },
+                ]),
+            ...recentMessages.map((recent) => ({
+              label: firstLine(recent),
+              title: recent,
+              onSelect: () => {
+                pickMessage(recent);
+              },
+            })),
+          ]}
+        />
+      )}
       <textarea
+        ref={textarea}
         aria-label="Commit message"
         placeholder={shortcut === undefined ? 'Commit message' : `Commit message (${shortcut} to commit)`}
         rows={3}

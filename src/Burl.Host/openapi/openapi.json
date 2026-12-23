@@ -2149,6 +2149,37 @@
         }
       }
     },
+    "/api/repos/{repoId}/commit-message": {
+      "get": {
+        "tags": [
+          "Changes"
+        ],
+        "description": "The commit template without comment lines, and the messages of the last commits. A template set by the repository's own config is read only from the working tree.",
+        "operationId": "GetCommitMessageHelp",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommitMessageHelp"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/repos/{repoId}/commit/undo": {
       "post": {
         "tags": [
@@ -4303,6 +4334,30 @@
           }
         },
         "description": "A file that changed between two commits (a commit and its first parent, or the two sides of a comparison)."
+      },
+      "CommitMessageHelp": {
+        "required": [
+          "template",
+          "recent"
+        ],
+        "type": "object",
+        "properties": {
+          "template": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The text of `commit.template` without comment lines; null when there is none."
+          },
+          "recent": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Messages of the last commits on the current branch without merges, newest first, each once."
+          }
+        },
+        "description": "What helps to write a commit message."
       },
       "CommitRequest": {
         "required": [

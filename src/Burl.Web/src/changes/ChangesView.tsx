@@ -7,6 +7,7 @@ import { useItemActions } from '../app/useItemActions';
 import { useRepositoryAccess } from '../app/repositoryAccess';
 import { usePreferences } from '../app/usePreferences';
 import type { Direction } from '../diff/navigation';
+import { fetchCommitMessageHelp } from '../api/changes';
 import type { ConflictSide } from '../api/operations';
 import { useDirtyPaths } from '../edit/useEditBuffers';
 import { useOperation } from '../operations/useOperation';
@@ -248,6 +249,11 @@ export function ChangesView() {
   };
 
   const writable = access.writable && scope.rev === null;
+  const messageHelp = useQuery({
+    queryKey: queryKeys.commitMessage(repoId),
+    queryFn: () => fetchCommitMessageHelp(repoId),
+    enabled: writable,
+  });
 
   /** What an action on `item` changes: the whole selection when the item is part of it, else the item. */
   const targetsOf = (item: ChangeItem) =>
@@ -566,6 +572,8 @@ export function ChangesView() {
                       conflicts: groups.find((group) => group.id === 'conflicts')?.items.length ?? 0,
                     }
               }
+              template={messageHelp.data?.template ?? null}
+              recentMessages={messageHelp.data?.recent ?? []}
               stagedCount={groups.find((group) => group.id === 'staged')?.items.length ?? 0}
               pending={writes.pending}
               failure={writes.failure?.kind === 'commit' ? writes.failure.error : null}

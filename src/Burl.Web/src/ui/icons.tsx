@@ -65,6 +65,15 @@ export function CloseIcon() {
   );
 }
 
+export function ClockIcon() {
+  return (
+    <Icon>
+      <circle cx="8" cy="8" r="5.5" />
+      <path d="M8 4.5V8l2.5 1.5" />
+    </Icon>
+  );
+}
+
 export function UndoIcon() {
   return (
     <Icon>

@@ -85,7 +85,7 @@ export function ContextMenu({
       role="menu"
       aria-label={label}
       style={position}
-      className="fixed z-50 min-w-48 rounded-ui border border-border bg-panel py-1 shadow-lg"
+      className="fixed z-50 max-w-[min(30rem,calc(100vw-8px))] min-w-48 rounded-ui border border-border bg-panel py-1 shadow-lg"
       onKeyDown={onKeyDown}
       onContextMenu={(event) => {
         event.preventDefault();
@@ -107,7 +107,7 @@ export function ContextMenu({
             action.onSelect();
           }}
         >
-          {action.label}
+          <span className="truncate">{action.label}</span>
         </button>
       ))}
     </div>

@@ -46,6 +46,7 @@ public static class ReadOnlyCommandPolicy
         "--null",
         "-z",
         "--includes",
+        "--type=path",
         "--local",
         "--global",
         "--system",

@@ -44,6 +44,11 @@ internal static class ChangeEndpoints
             .WithName("Commit")
             .WithDescription("Commits what is staged, or replaces the last commit with it (amend). The repository's hooks run. 400 for an empty message, 409 identity-missing when user.name or user.email is not set, 422 commit-refused when git does not commit (nothing staged, a hook failed, unresolved conflicts) with git's or the hook's output.");
 
+        repo.MapGet("/commit-message", (string repoId, RepositoryRegistry registry, CancellationToken cancellationToken) =>
+                CommitMessageService.ReadAsync(registry.Get(repoId), cancellationToken))
+            .WithName("GetCommitMessageHelp")
+            .WithDescription("The commit template without comment lines, and the messages of the last commits. A template set by the repository's own config is read only from the working tree.");
+
         repo.MapPost("/commit/undo", UndoCommitAsync)
             .WithName("UndoCommit")
             .WithDescription("Takes the last commit off the current branch (git reset --soft to its parent); its changes stay staged, and its message is returned. The commit is the one the user saw: 409 head-moved when HEAD is another one, 409 commit-published when a remote branch contains it unless evenIfPublished is set, 409 operation-in-progress, 422 commit-not-undoable for the first commit or a merge.");
