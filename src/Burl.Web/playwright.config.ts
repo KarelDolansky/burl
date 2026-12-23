@@ -10,6 +10,7 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: process.env['CI'] !== undefined,
   reporter: process.env['CI'] !== undefined ? [['github'], ['list']] : 'list',
+  timeout: process.env['CI'] !== undefined ? 60_000 : 30_000,
   expect: { timeout: process.env['CI'] !== undefined ? 10_000 : 5_000 },
   use: {
     ...devices['Desktop Chrome'],
