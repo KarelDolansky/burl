@@ -3036,6 +3036,84 @@
         }
       }
     },
+    "/api/repos/{repoId}/history-edit": {
+      "get": {
+        "tags": [
+          "Operations"
+        ],
+        "description": "The commits from HEAD back to a commit, newest first with their messages, to edit. 422 history-not-editable when a merge is among them or the commit is not among the last commits of the current branch.",
+        "operationId": "GetEditableHistory",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditableHistory"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Operations"
+        ],
+        "description": "Rewords, squashes, reorders and drops the last commits of the current branch (git rebase --interactive with Burl's steps). stoppedIn is Rebase when a step conflicts. 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch has commits that change unless evenIfPublished is set.",
+        "operationId": "EditHistory",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditHistoryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationOutcome"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/repos/{repoId}/cherry-pick": {
       "post": {
         "tags": [
@@ -5076,6 +5154,84 @@
         },
         "description": "The outcome of a discard."
       },
+      "EditHistoryRequest": {
+        "required": [
+          "head",
+          "steps",
+          "evenIfPublished"
+        ],
+        "type": "object",
+        "properties": {
+          "head": {
+            "type": "string",
+            "description": "Full id of the commit shown as HEAD."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoryEditStep"
+            },
+            "description": "Every commit from the oldest one to edit to HEAD, each once, in the new order, oldest first."
+          },
+          "evenIfPublished": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Edit commits although a remote branch contains them."
+          }
+        }
+      },
+      "EditableCommit": {
+        "required": [
+          "id",
+          "message",
+          "authorName",
+          "authorDate"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Full object id."
+          },
+          "message": {
+            "type": "string",
+            "description": "Its whole message."
+          },
+          "authorName": {
+            "type": "string",
+            "description": "Its author."
+          },
+          "authorDate": {
+            "type": "string",
+            "description": "When it was written.",
+            "format": "date-time"
+          }
+        },
+        "description": "A commit of the current branch that can be edited."
+      },
+      "EditableHistory": {
+        "required": [
+          "head",
+          "commits"
+        ],
+        "type": "object",
+        "properties": {
+          "head": {
+            "type": "string",
+            "description": "Full id of HEAD, to send back with the edit."
+          },
+          "commits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EditableCommit"
+            },
+            "description": "The commits, newest first."
+          }
+        },
+        "description": "The end of the current branch, from HEAD back to the commit asked for."
+      },
       "EditorInfo": {
         "required": [
           "name",
@@ -5843,6 +5999,39 @@
           }
         },
         "description": "The graph of one history row: the commit's lane and the lines that cross the row."
+      },
+      "HistoryEditAction": {
+        "enum": [
+          "Keep",
+          "Squash",
+          "Drop"
+        ],
+        "description": "What happens to a commit when the history is edited."
+      },
+      "HistoryEditStep": {
+        "required": [
+          "commit",
+          "action",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "commit": {
+            "type": "string",
+            "description": "Full id of the commit."
+          },
+          "action": {
+            "description": "What happens to it.",
+            "$ref": "#/components/schemas/HistoryEditAction"
+          },
+          "message": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "A new message for a kept commit; null to keep its own."
+          }
+        }
       },
       "HistoryTarget": {
         "required": [

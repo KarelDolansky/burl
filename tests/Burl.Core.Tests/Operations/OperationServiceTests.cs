@@ -266,6 +266,21 @@ public sealed class OperationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task CherryPickAsync_AndRevertAsync_ChangeNothingWithoutAnIdentity()
+    {
+        Diverge("a.txt", "main\n", "b.txt", "topic\n");
+        _repository.Git("config", "--unset", "user.name");
+        _repository.Git("config", "--unset", "user.email");
+        _repository.Git("config", "user.useConfigOnly", "true");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await Should.ThrowAsync<IdentityMissingException>(() => OperationService.CherryPickAsync(Writer, context, _repository.Git("rev-parse", "topic"), Timeout, Token));
+        await Should.ThrowAsync<IdentityMissingException>(() => OperationService.RevertAsync(Writer, context, _repository.Git("rev-parse", "HEAD"), Timeout, Token));
+
+        _repository.Git("status", "--porcelain=v2").ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task StartingRefusesUnknownRevisionsAndAbortNeedsAnOperation()
     {
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);

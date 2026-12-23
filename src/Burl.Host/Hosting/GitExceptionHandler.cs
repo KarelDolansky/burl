@@ -66,6 +66,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 ("output", refused.Output)),
             HeadMovedException => Problem(StatusCodes.Status409Conflict, "head-moved", "The branch has moved", exception.Message),
             CommitNotUndoableException => Problem(StatusCodes.Status422UnprocessableEntity, "commit-not-undoable", "Commit cannot be undone", exception.Message),
+            HistoryNotEditableException => Problem(StatusCodes.Status422UnprocessableEntity, "history-not-editable", "Commits cannot be edited", exception.Message),
             CommitPublishedException published => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "commit-published", "Commit already pushed", published.Message),
                 ("remoteBranch", published.RemoteBranch)),

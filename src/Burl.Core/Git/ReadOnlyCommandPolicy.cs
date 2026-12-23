@@ -32,6 +32,7 @@ public static class ReadOnlyCommandPolicy
         ["stash"] = "list",
         ["submodule"] = "status",
         ["worktree"] = "list",
+        ["var"] = "GIT_COMMITTER_IDENT",
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
     /// <summary>Options that write files or run programs, rejected in any allowed command (before <c>--</c>).</summary>

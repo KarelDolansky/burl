@@ -50,7 +50,7 @@ public sealed class RepositoryLockedException(string message, GitCommandFailedEx
 
 /// <summary>git does not know who the author or committer is: <c>user.name</c> or <c>user.email</c> is not set.</summary>
 public sealed class IdentityMissingException(GitCommandFailedException inner)
-    : Exception("git does not know your name and e-mail. Set user.name and user.email in your git config, then commit again.", inner)
+    : Exception("git does not know your name and e-mail. Set user.name and user.email in your git config, then try again.", inner)
 {
     /// <summary>git's message when the identity is missing (stable in the C locale).</summary>
     internal static bool IsIdentityFailure(string standardError) =>

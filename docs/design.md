@@ -231,6 +231,10 @@ and the surface tokens; the diff editor uses the diff tokens. Every syntax colou
   1 px `--border`; `--accent` border and `--select` when their filter is set) opening a 288 px `--panel` panel with
   a search box and checkbox rows, then the text search with `.*` and `Aa` toggles. Active filters follow as
   removable chips (20 px, fully rounded, 1 px `--border`) and a "Clear all" link.
+- **Edit commits** (720 px dialog): buttons for the selected commit above a list of rows (`--row-h`, `--bg`, 1 px
+  `--border`, newest first), its message in a monospace field below. A row ends with what happens to it: "dropped"
+  (`--del-mark`, subject struck through and `--muted`), "squashed" (`--accent`, subject indented) or "new message"
+  (`--accent`); on the selected row (`--select`) the word has the text colour.
 - **Settings page** (`--bg`, centred column up to 768 px): title at 18 px weight 600, sections with a weight 600
   heading. Keyboard shortcuts are a table grouped by category (small upper case `--muted` headers): the command, its
   combinations as chips (20 px, monospace `--fs-small`, `--panel`, 1 px `--border`, a remove button), a dashed "+"

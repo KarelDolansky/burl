@@ -1,6 +1,7 @@
 using Burl.Core.Git;
 using Burl.Core.Operations;
 using Burl.Core.Repositories;
+using Burl.Core.Storage;
 using Burl.Core.Writing;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Options;
@@ -9,6 +10,11 @@ namespace Burl.Host.Features.Repositories;
 
 /// <param name="Revision">A commit id or a full ref name.</param>
 public sealed record StartOperationRequest(string Revision);
+
+/// <param name="Head">Full id of the commit shown as HEAD.</param>
+/// <param name="Steps">Every commit from the oldest one to edit to HEAD, each once, in the new order, oldest first.</param>
+/// <param name="EvenIfPublished">Edit commits although a remote branch contains them.</param>
+public sealed record EditHistoryRequest(string Head, IReadOnlyList<HistoryEditStep> Steps, bool? EvenIfPublished);
 
 /// <param name="Paths">Conflicted paths, relative to the top level.</param>
 /// <param name="Side">The version to keep.</param>
@@ -38,6 +44,14 @@ internal static class OperationEndpoints
         repo.MapPost("/rebase", RebaseAsync)
             .WithName("Rebase")
             .WithDescription("Rebases the current branch onto a commit. stoppedIn is Rebase when it stopped at a conflict.");
+
+        repo.MapGet("/history-edit", ReadHistoryAsync)
+            .WithName("GetEditableHistory")
+            .WithDescription("The commits from HEAD back to a commit, newest first with their messages, to edit. 422 history-not-editable when a merge is among them or the commit is not among the last commits of the current branch.");
+
+        repo.MapPost("/history-edit", EditHistoryAsync)
+            .WithName("EditHistory")
+            .WithDescription("Rewords, squashes, reorders and drops the last commits of the current branch (git rebase --interactive with Burl's steps). stoppedIn is Rebase when a step conflicts. 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch has commits that change unless evenIfPublished is set.");
 
         repo.MapPost("/cherry-pick", CherryPickAsync)
             .WithName("CherryPick")
@@ -87,6 +101,23 @@ internal static class OperationEndpoints
     /// <param name="cancellationToken">Request aborted.</param>
     private static Task<OperationOutcome> RebaseAsync(string repoId, StartOperationRequest request, RepositoryRegistry registry, RepositoryWriter writer, IOptions<GitOptions> options, CancellationToken cancellationToken) =>
         OperationService.RebaseAsync(writer, registry.Get(repoId), request.Revision, options.Value.HookTimeout, cancellationToken);
+
+    /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
+    /// <param name="from">Full id of the oldest commit to edit.</param>
+    /// <param name="registry">Open repositories.</param>
+    /// <param name="cancellationToken">Request aborted.</param>
+    private static Task<EditableHistory> ReadHistoryAsync(string repoId, string from, RepositoryRegistry registry, CancellationToken cancellationToken) =>
+        HistoryEditService.ReadAsync(registry.Get(repoId), from, cancellationToken);
+
+    /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
+    /// <param name="request">The new history.</param>
+    /// <param name="registry">Open repositories.</param>
+    /// <param name="writer">Runs write operations.</param>
+    /// <param name="temp">Holds the list of steps.</param>
+    /// <param name="options">The hook time limit.</param>
+    /// <param name="cancellationToken">Request aborted.</param>
+    private static Task<OperationOutcome> EditHistoryAsync(string repoId, EditHistoryRequest request, RepositoryRegistry registry, RepositoryWriter writer, SessionTempDirectory temp, IOptions<GitOptions> options, CancellationToken cancellationToken) =>
+        HistoryEditService.EditAsync(writer, temp, registry.Get(repoId), new HistoryEdit(request.Head, request.Steps, request.EvenIfPublished ?? false), options.Value.HookTimeout, cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
     /// <param name="request">The commit to apply.</param>

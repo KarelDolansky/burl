@@ -104,6 +104,37 @@ public sealed class OperationEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_history_is_read_and_edited_and_pushed_commits_need_a_confirmation()
+    {
+        var main = _repository.Git("rev-parse", "HEAD");
+        _repository.WriteFile("b.txt", "b\n");
+        var head = _repository.Commit("Second");
+        _repository.Git("update-ref", "refs/remotes/origin/main", main);
+        var id = await OpenAsync();
+
+        var history = await _client.GetFromJsonAsync<EditableHistory>($"/api/repos/{id}/history-edit?from={main}", Json, Ct);
+        history!.Head.ShouldBe(head);
+        history.Commits.Select(commit => commit.Message).ShouldBe(["Second", "Main"]);
+        using (var other = await _client.GetAsync($"/api/repos/{id}/history-edit?from={_repository.Git("rev-parse", "topic")}", Ct))
+        {
+            other.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+            (await other.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("type").GetString().ShouldEndWith("/history-not-editable");
+        }
+
+        var edit = new EditHistoryRequest(head, [new(main, HistoryEditAction.Keep, "Both"), new(head, HistoryEditAction.Squash, null)], null);
+        using (var published = await _client.PostAsJsonAsync($"/api/repos/{id}/history-edit", edit, Json, Ct))
+        {
+            published.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            (await published.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("remoteBranch").GetString().ShouldBe("origin/main");
+        }
+
+        (await PostAsync<OperationOutcome>($"/api/repos/{id}/history-edit", edit with { EvenIfPublished = true })).StoppedIn.ShouldBeNull();
+        _repository.Git("log", "--format=%s").Split('\n').ShouldBe(["Both", "Base"]);
+        using var moved = await _client.PostAsJsonAsync($"/api/repos/{id}/history-edit", edit, Json, Ct);
+        moved.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
     public async Task A_cherry_pick_stops_at_a_conflict_and_a_revert_with_nothing_to_do_is_a_conflict()
     {
         var topic = _repository.Git("rev-parse", "topic");

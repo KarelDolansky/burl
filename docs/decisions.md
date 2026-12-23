@@ -201,6 +201,17 @@ for them (`SchemaReferenceIds`).
   conflict has that side's lines, so git's hunks are only the other side's clean changes and the user's edits; the
   conflicts are put between them afterwards. A file that one side deleted, that is not text, or that has undecodable
   bytes is shown as HEAD → working tree, which is also there on request.
+- **Editing the history** is one interactive rebase whose steps the user prepares in Burl. The request names every
+  commit from the oldest edited one to HEAD, checked against `log --first-parent`: they must be the end of the branch
+  as it is now, without a merge and at most 200. The commits before the first change are left out of the rebase and keep
+  their ids; only those that change count for the question about pushed commits (409 `commit-published`). The command is
+  `rebase --interactive --no-autosquash --empty=drop <onto>` (or `--root`) with `sequence.editor` set to `cp '<file>'`,
+  so git gets Burl's list in place of its own, and `core.editor=true`. No message goes through an editor, which would
+  drop lines starting with `#`: a new message is a commit without changes from `commit-tree`, and `fixup -C` takes the
+  message over (git 2.32; with an older one messages cannot be changed, the rest works). A conflict stops the edit like
+  any other rebase.
+- **The committer is checked first** (`git var GIT_COMMITTER_IDENT`) by a history edit, a cherry-pick and a revert.
+  Without `user.name` or `user.email` git fails only at the first commit and leaves its changes staged.
 - **Marking a conflicted file as resolved** stages it; files that still have lines starting with `<<<<<<< ` or
   `>>>>>>> ` are listed first and need a second confirmation. `checkout --ours`/`--theirs -- <paths>` replaces a
   conflicted file with one side (in a rebase, HEAD is the commit being built on and the incoming side the commit being

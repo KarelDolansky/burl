@@ -105,7 +105,7 @@ public static class WriteCommandPolicy
         ],
 
         // Merge a commit into the current branch with git's own message (no editor), rebase the current branch onto a
-        // commit, and continue, skip or abort what stopped. A merge that stopped is concluded by a commit.
+        // commit, rewrite its last commits by a list of steps (Burl's sequence.editor puts it in place), and continue, skip or abort what stopped. A merge that stopped is concluded by a commit.
         ["merge"] =
         [
             new(["--no-edit"], TakesPaths: false, Values: 1),
@@ -114,10 +114,15 @@ public static class WriteCommandPolicy
         ["rebase"] =
         [
             new([], TakesPaths: false, Values: 1),
+            new(["--interactive", "--no-autosquash", "--empty=drop"], TakesPaths: false, Values: 1),
+            new(["--interactive", "--no-autosquash", "--empty=drop", "--root"], TakesPaths: false),
             new(["--continue"], TakesPaths: false),
             new(["--skip"], TakesPaths: false),
             new(["--abort"], TakesPaths: false),
         ],
+
+        // A commit object with the message from standard input on top of a commit and with a tree; no ref moves.
+        ["commit-tree"] = [new(["-F", "-", "-p"], TakesPaths: false, Values: 2)],
 
         // Apply one commit on top of HEAD, or its reverse, with a message git prepares (no editor). One that stopped with
         // conflicts is concluded by a commit or aborted.
