@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { hashKey, keepPreviousData, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { queryKeys } from '../api/queryKeys';
 import { refreshRepository } from '../api/refreshRepository';
@@ -23,15 +23,32 @@ import { useCollapseHunks } from './useCollapseHunks';
 import { diffSpec, type DiffSideSpec } from './diffSides';
 import { editorViews } from '../app/editorViews';
 
+/**
+ * The number of leading parts of a `file` and of a `hunks` query key that name the content; the parts after them
+ * only say how to read it (size limit and encoding, whitespace).
+ */
+const contentKeyLength = { file: 5, hunks: 7 };
+
+/** Placeholder data that keeps the same content on screen while it is read again in another way. */
+function keepSameContent(queryKey: QueryKey, length: number) {
+  return <T,>(previous: T | undefined, previousQuery: { queryKey: QueryKey } | undefined): T | undefined =>
+    previousQuery !== undefined &&
+    hashKey(previousQuery.queryKey.slice(0, length)) === hashKey(queryKey.slice(0, length))
+      ? previous
+      : undefined;
+}
+
 function useSide(repoId: string, side: DiffSideSpec | null, full: boolean, encoding: string | null) {
+  const queryKey = queryKeys.file(repoId, side?.rev ?? '', side?.path ?? '', full, encoding);
   return useQuery({
-    queryKey: queryKeys.file(repoId, side?.rev ?? '', side?.path ?? '', full, encoding),
+    queryKey,
     queryFn: () =>
       fetchFile(repoId, side?.rev ?? '', side?.path ?? '', {
         full,
         ...(encoding === null ? {} : { encoding }),
       }),
     enabled: side !== null,
+    placeholderData: keepSameContent(queryKey, contentKeyLength.file),
   });
 }
 
@@ -146,10 +163,12 @@ export function ChangeDiff({
   const whitespace = preferences?.whitespace ?? 'None';
   const old = useSide(repoId, spec.old, full, encoding);
   const current = useSide(repoId, spec.new, full, encoding);
+  const hunksKey = queryKeys.hunks(repoId, spec.from, spec.to, item.path, spec.old?.path ?? null, whitespace);
   const hunks = useQuery({
-    queryKey: queryKeys.hunks(repoId, spec.from, spec.to, item.path, spec.old?.path ?? null, whitespace),
+    queryKey: hunksKey,
     queryFn: () => fetchHunks(repoId, spec.from, spec.to, item.path, spec.old?.path ?? null, whitespace),
     enabled: spec.hunks === 'git' && preferences !== undefined,
+    placeholderData: keepSameContent(hunksKey, contentKeyLength.hunks),
   });
 
   const queryClient = useQueryClient();
@@ -218,7 +237,7 @@ export function ChangeDiff({
   const shownHunks = bufferActive ? (bufferHunks.data?.hunks ?? diskHunks) : diskHunks;
   const hunksCurrent = bufferActive
     ? settledVersion === editing.version && bufferHunks.data !== undefined && !bufferHunks.isPlaceholderData
-    : added || hunks.data !== undefined;
+    : added || (hunks.data !== undefined && !hunks.isPlaceholderData);
   const mergeOf = editing !== undefined && merging?.mine === editing.text ? merging : null;
   const collapseHunks = useCollapseHunks(
     diskHunks,
@@ -271,7 +290,7 @@ export function ChangeDiff({
   const staging = stagingOf(item, lineStaging, {
     whitespace,
     bufferActive,
-    hunks: hunks.data?.hunks,
+    hunks: hunks.isPlaceholderData ? undefined : hunks.data?.hunks,
   });
   const saveMergeOf = async (disk: DiskVersion, result: string) => {
     const outcome = await save(() => saveMerge(buffers, repoId, item.path, disk, result));

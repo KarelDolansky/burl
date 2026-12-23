@@ -5,7 +5,7 @@ import type { Keymap } from '../keyboard/keymap';
 import { useCommand, useKeymap } from '../keyboard/useCommand';
 import { ContentNotice, ImageCompare } from './ContentNotice';
 import { DiffToolbar } from './DiffToolbar';
-import { EncodingPicker } from './EncodingPicker';
+import { EncodingNote, EncodingPicker } from './EncodingPicker';
 import { isEmptySelection, stagingSymbol, wholeHunk, type LineSelection } from './lineSelection';
 import { editorLine, navigationStep, shownIndex, type Direction } from './navigation';
 import type { HunkStaging } from './SideBySideDiff';
@@ -265,7 +265,8 @@ export function DiffView({
                 onSave: editing.onSave,
               }
         }
-        encoding={
+        encodingNote={<EncodingNote old={old?.content ?? null} current={current?.content ?? null} />}
+        encodingPicker={
           <EncodingPicker
             old={old?.content ?? null}
             current={current?.content ?? null}

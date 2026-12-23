@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FileContent } from '../api/repositories';
 import { json, mockApi } from '../test/mockApi';
-import { EncodingPicker } from './EncodingPicker';
+import { EncodingNote, EncodingPicker } from './EncodingPicker';
 
 function text(encoding: string, extra: Partial<FileContent> = {}): FileContent {
   return {
@@ -71,16 +71,6 @@ describe('EncodingPicker', () => {
     ]);
   });
 
-  it('marks a byte order mark and a different encoding of the old side', () => {
-    renderPicker({
-      old: text('windows-1250', { encodingSource: 'Fallback' }),
-      current: text('utf-8', { hasByteOrderMark: true, encodingSource: 'ByteOrderMark' }),
-    });
-
-    expect(screen.getByText('BOM')).toBeDefined();
-    expect(screen.getByText('old: windows-1250')).toBeDefined();
-  });
-
   it('uses the old side when the file was deleted', () => {
     renderPicker({ old: text('windows-1250'), current: null });
 
@@ -111,5 +101,34 @@ describe('EncodingPicker', () => {
     expect(select.title).toBe('Encoding: windows-1250, picked for this file');
     fireEvent.change(select, { target: { value: '' } });
     expect(again).toHaveBeenLastCalledWith(null);
+  });
+});
+
+describe('EncodingNote', () => {
+  afterEach(cleanup);
+
+  it('marks a byte order mark and a different encoding of the old side', () => {
+    render(
+      <EncodingNote
+        old={text('windows-1250', { encodingSource: 'Fallback' })}
+        current={text('utf-8', { hasByteOrderMark: true, encodingSource: 'ByteOrderMark' })}
+      />,
+    );
+
+    expect(screen.getByText('windows-1250 → utf-8 BOM').title).toBe(
+      'Encoding: utf-8, detected from the byte order mark, with byte order mark. Old side: windows-1250',
+    );
+  });
+
+  it('names an encoding that was guessed', () => {
+    render(<EncodingNote old={null} current={text('windows-1252', { encodingSource: 'Fallback' })} />);
+
+    expect(screen.getByText('windows-1252').title).toContain('not valid UTF-8');
+  });
+
+  it('shows nothing for plain UTF-8', () => {
+    const { container } = render(<EncodingNote old={text('utf-8')} current={text('utf-8')} />);
+
+    expect(container.childElementCount).toBe(0);
   });
 });

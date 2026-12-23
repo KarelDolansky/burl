@@ -1,4 +1,4 @@
-import { test as base, type Page } from '@playwright/test';
+import { test as base, type Locator, type Page } from '@playwright/test';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -113,6 +113,12 @@ export async function preferencesSaved(page: Page): Promise<void> {
   if (!response.ok()) {
     throw new Error(`Saving the preferences failed with ${String(response.status())}.`);
   }
+}
+
+/** Opens the options menu of the diff viewer; a click outside or Escape closes it. */
+export async function openDiffOptions(page: Page): Promise<Locator> {
+  await page.getByRole('button', { name: 'Diff options' }).click();
+  return page.getByRole('dialog', { name: 'Diff options' });
 }
 
 /** Terminates Burl and waits until it has exited, so its log file is closed. */
