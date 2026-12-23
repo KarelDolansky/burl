@@ -114,6 +114,10 @@ for them (`SchemaReferenceIds`).
   (10 minutes). Exit code 1 is git refusing (nothing staged, a hook failed) and becomes 422 `commit-refused` with
   git's or the hook's output; a missing `user.name`/`user.email` is 409 `identity-missing`. Burl never sets the
   identity itself and never passes `--no-verify`.
+- **Undoing the last commit** is `reset --quiet --soft <parent>`: only the branch moves, and the commit's message goes
+  back into the message box. The client sends the commit it showed (409 `head-moved` when HEAD is another one). The
+  first commit and merges are refused (422 `commit-not-undoable`), and a commit that a remote-tracking branch contains
+  is 409 `commit-published` until the user confirms it.
 - **Branches.** Switching is `switch --quiet --no-guess` (never creates a branch from a remote one by guessing) and
   checking out a commit is `switch --quiet --detach`; a dirty working tree that would be overwritten is git's to
   refuse, and its message comes back as 422 `git-refused`. Creating is `branch --no-track <name> <start>` from a

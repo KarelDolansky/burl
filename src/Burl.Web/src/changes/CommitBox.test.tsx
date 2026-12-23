@@ -6,7 +6,7 @@ import { CommitBox, type CommitOperation } from './CommitBox';
 
 const repoId = '00000000000000aa';
 
-function renderBox(operation: CommitOperation | null, onCommit = vi.fn()) {
+function renderBox(operation: CommitOperation | null, onCommit = vi.fn(), onUndoCommit = vi.fn()) {
   render(
     <RepositoryStatesProvider>
       <CommitBox
@@ -18,6 +18,7 @@ function renderBox(operation: CommitOperation | null, onCommit = vi.fn()) {
         failure={null}
         onDismissFailure={() => undefined}
         onCommit={onCommit}
+        onUndoCommit={onUndoCommit}
       />
     </RepositoryStatesProvider>,
   );
@@ -63,6 +64,31 @@ describe('CommitBox', () => {
     expect(screen.getByRole('button', { name: 'Commit' }).getAttribute('title')).toBe(
       'A rebase is in progress: continue it instead.',
     );
+  });
+
+  it('undoes the commit just made, also before the new HEAD is read', () => {
+    const onUndoCommit = vi.fn();
+    const committed: CommitResult = { id: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', summary: 'First' };
+    renderBox(
+      null,
+      vi.fn((_message: string, _amend: boolean, onCommitted: (result: CommitResult) => void) => {
+        onCommitted(committed);
+      }),
+      onUndoCommit,
+    );
+    const undo = screen.getByRole('button', { name: 'Undo last commit' });
+
+    fireEvent.click(undo);
+    expect(onUndoCommit).toHaveBeenLastCalledWith('a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Amend last commit' }));
+    fireEvent.change(message(), { target: { value: 'First' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Amend' }));
+    expect(screen.getByRole('status').textContent).toContain('First');
+    fireEvent.click(undo);
+
+    expect(onUndoCommit).toHaveBeenLastCalledWith(committed.id);
+    expect(screen.queryByRole('status')).toBeNull();
   });
 
   it('clears the message after the commit, but not one written meanwhile', () => {

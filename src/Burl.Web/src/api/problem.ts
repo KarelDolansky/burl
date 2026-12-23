@@ -22,6 +22,8 @@ export interface Problem {
   branch?: string;
   /** `upstream-missing`: the upstream with another name (`remote/branch`), or null when there is none. */
   upstream?: string | null;
+  /** `commit-published`: a remote branch that contains the commit. */
+  remoteBranch?: string;
   /** `push-rejected`: `fetch-first`, `non-fast-forward`, `stale-info`, `remote-rejected` or `other`. */
   reason?: string;
   /** `discard-undo-conflict`: the files that changed since the discard. */

@@ -2,8 +2,9 @@ import { useState, type KeyboardEvent } from 'react';
 import type { CommitResult } from '../api/changes';
 import { fetchCommit } from '../api/history';
 import { chordOf } from '../keyboard/chords';
-import { useKeymap } from '../keyboard/useCommand';
+import { useCommand, useKeymap } from '../keyboard/useCommand';
 import { ErrorMessage } from '../ui/ErrorMessage';
+import { UndoIcon } from '../ui/icons';
 import { useCommitDraft } from './useCommitDraft';
 
 /** The merge or rebase in progress, as the commit box needs it. */
@@ -42,6 +43,7 @@ function blocker(
  * fills in the last commit's message when the box is empty. `Ctrl+Enter` commits; a refusal (a hook failed,
  * nothing staged) shows git's output and keeps the message, and so does a message changed while the commit runs. During a merge it commits the merge, starting from git's
  * message when there is no draft; during a rebase it does not commit, because the rebase commits as it continues.
+ * The last commit can be undone: its changes stay staged and its message comes back into the box.
  */
 export function CommitBox({
   repoId,
@@ -52,6 +54,7 @@ export function CommitBox({
   failure,
   onDismissFailure,
   onCommit,
+  onUndoCommit,
 }: {
   repoId: string;
   /** The commit HEAD points to; null before the first commit. */
@@ -62,6 +65,7 @@ export function CommitBox({
   failure: Error | null;
   onDismissFailure: () => void;
   onCommit: (message: string, amend: boolean, onCommitted: (result: CommitResult) => void) => void;
+  onUndoCommit: (commit: string) => void;
 }) {
   const keymap = useKeymap();
   const { draft, change: changeDraft, replace: replaceDraft } = useCommitDraft(repoId);
@@ -69,7 +73,7 @@ export function CommitBox({
   const message = draft ?? (cleared ? '' : (operation?.message ?? ''));
   const [amend, setAmend] = useState(false);
   const [amendedMessage, setAmendedMessage] = useState<string | null>(null);
-  const [committed, setCommitted] = useState<CommitResult | null>(null);
+  const [committed, setCommitted] = useState<{ result: CommitResult; onto: string | null } | null>(null);
   const [loadFailure, setLoadFailure] = useState<Error | null>(null);
   const reason = blocker(message, stagedCount, amend, pending, operation);
 
@@ -101,13 +105,35 @@ export function CommitBox({
     }
     setCommitted(null);
     onCommit(message, amend, (result) => {
-      setCommitted(result);
+      setCommitted({ result, onto: head });
       setAmend(false);
       setAmendedMessage(null);
       setCleared(true);
       replaceDraft(message, '');
     });
   };
+
+  const undoBlocker =
+    head === null
+      ? 'There is no commit yet.'
+      : operation !== null
+        ? 'Not during a merge or rebase.'
+        : pending
+          ? 'Another change is running.'
+          : null;
+
+  const undoCommit = () => {
+    if (head === null || undoBlocker !== null) {
+      return;
+    }
+    setCommitted(null);
+    setAmend(false);
+    setAmendedMessage(null);
+    // Until the status is read again, `head` is still the commit from before the one made here.
+    onUndoCommit(committed?.onto === head ? committed.result.id : head);
+  };
+
+  useCommand('changes.undoCommit', undoCommit, undoBlocker === null);
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (keymap.isPressed('changes.commit', chordOf(event.nativeEvent))) {
@@ -157,9 +183,19 @@ export function CommitBox({
         </label>
         <button
           type="button"
+          aria-label="Undo last commit"
+          title={undoBlocker ?? 'Undo the last commit: its changes stay staged'}
+          disabled={undoBlocker !== null}
+          className="ml-auto flex size-6 shrink-0 items-center justify-center rounded-ui border border-border text-muted enabled:hover:bg-hover enabled:hover:text-text disabled:opacity-60"
+          onClick={undoCommit}
+        >
+          <UndoIcon />
+        </button>
+        <button
+          type="button"
           disabled={reason !== null}
           title={reason ?? undefined}
-          className="ml-auto h-6 rounded-ui bg-accent px-3 text-accent-text disabled:opacity-60"
+          className="h-6 rounded-ui bg-accent px-3 text-accent-text disabled:opacity-60"
           onClick={commit}
         >
           {pending
@@ -187,8 +223,9 @@ export function CommitBox({
         </div>
       )}
       {committed !== null && failure === null && (
-        <p role="status" className="truncate text-small text-muted" title={committed.summary}>
-          Committed <span className="font-mono">{committed.id.slice(0, 7)}</span> {committed.summary}
+        <p role="status" className="truncate text-small text-muted" title={committed.result.summary}>
+          Committed <span className="font-mono">{committed.result.id.slice(0, 7)}</span>{' '}
+          {committed.result.summary}
         </p>
       )}
     </section>

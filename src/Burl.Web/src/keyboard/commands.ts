@@ -88,6 +88,7 @@ export const commands: readonly CommandDefinition[] = [
     keys: ['Ctrl+Enter'],
     scope: 'commitMessage',
   },
+  global('changes.undoCommit', 'Changes', 'Undo the last commit', []),
   {
     id: 'list.copy',
     category: 'Lists',

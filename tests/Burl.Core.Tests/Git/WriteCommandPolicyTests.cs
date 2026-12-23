@@ -39,6 +39,7 @@ public sealed class WriteCommandPolicyTests
     [InlineData("push --progress --porcelain --no-recurse-submodules --set-upstream origin refs/heads/a:refs/heads/a")]
     [InlineData("push --progress --porcelain --no-recurse-submodules --force-with-lease --force-if-includes origin refs/heads/a:refs/heads/a")]
     [InlineData("push --progress --porcelain --no-recurse-submodules --set-upstream --force-with-lease --force-if-includes origin refs/heads/a:refs/heads/a")]
+    [InlineData("reset --quiet --soft 0123456789abcdef0123456789abcdef01234567")]
     public void Validate_AllowsTheWriteCommandShapes(string command) =>
         Should.NotThrow(() => WriteCommandPolicy.Validate(Write(command)));
 
@@ -49,6 +50,10 @@ public sealed class WriteCommandPolicyTests
     [InlineData("add -A -- a.txt")]
     [InlineData("add --all --force -- a.txt")]
     [InlineData("reset --hard")]
+    [InlineData("reset --quiet --soft")]
+    [InlineData("reset --quiet --soft --hard")]
+    [InlineData("reset --quiet --soft HEAD~1 a.txt")]
+    [InlineData("reset --soft HEAD~1")]
     [InlineData("reset --quiet HEAD -- a.txt")]
     [InlineData("reset --quiet")]
     [InlineData("restore --staged -- a.txt")]

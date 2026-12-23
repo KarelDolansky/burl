@@ -473,6 +473,7 @@ export function ChangesView() {
               failure={writes.failure?.kind === 'commit' ? writes.failure.error : null}
               onDismissFailure={writes.dismissFailure}
               onCommit={writes.commit}
+              onUndoCommit={writes.undoCommit}
             />
           )}
           {writes.undoable !== null && (
@@ -515,6 +516,30 @@ export function ChangesView() {
                 list.current?.focus();
               }}
             />
+          )}
+          {writes.publishedCommit !== null && (
+            <ConfirmDialog
+              title="Undo a pushed commit?"
+              confirmLabel="Undo the commit"
+              destructive
+              onCancel={writes.dismissPublishedCommit}
+              onConfirm={() => {
+                const { commit } = writes.publishedCommit ?? { commit: null };
+                if (commit !== null) {
+                  writes.undoCommit(commit, true);
+                }
+              }}
+            >
+              <p>
+                The commit <span className="font-mono">{writes.publishedCommit.commit.slice(0, 7)}</span> is
+                already on <span className="font-mono">{writes.publishedCommit.remoteBranch}</span>, so others
+                may have it.
+              </p>
+              <p className="text-muted">
+                Your branch and the remote one diverge when you commit again, and only a forced push replaces
+                the commit there. Its changes stay staged here.
+              </p>
+            </ConfirmDialog>
           )}
           {writes.markedConflicts !== null && (
             <ConfirmDialog

@@ -2149,6 +2149,47 @@
         }
       }
     },
+    "/api/repos/{repoId}/commit/undo": {
+      "post": {
+        "tags": [
+          "Changes"
+        ],
+        "description": "Takes the last commit off the current branch (git reset --soft to its parent); its changes stay staged, and its message is returned. The commit is the one the user saw: 409 head-moved when HEAD is another one, 409 commit-published when a remote branch contains it unless evenIfPublished is set, 409 operation-in-progress, 422 commit-not-undoable for the first commit or a merge.",
+        "operationId": "UndoCommit",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UndoCommitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndoneCommit"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/repos/{repoId}/branches/switch": {
       "post": {
         "tags": [
@@ -7389,6 +7430,44 @@
           }
         },
         "description": "Commands the repository's own config defines, and whether the user trusted it."
+      },
+      "UndoCommitRequest": {
+        "required": [
+          "commit",
+          "evenIfPublished"
+        ],
+        "type": "object",
+        "properties": {
+          "commit": {
+            "type": "string",
+            "description": "Full id of the commit to undo: the one HEAD pointed to when the user asked."
+          },
+          "evenIfPublished": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Undo it although a remote branch contains it."
+          }
+        }
+      },
+      "UndoneCommit": {
+        "required": [
+          "id",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Its full object id; the reflog keeps it for a while."
+          },
+          "message": {
+            "type": "string",
+            "description": "Its whole message, to commit the changes again."
+          }
+        },
+        "description": "The commit that was undone."
       },
       "UnsavedChangesReport": {
         "required": [

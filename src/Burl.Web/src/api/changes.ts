@@ -60,6 +60,26 @@ export async function commitChanges(repoId: string, message: string, amend: bool
   );
 }
 
+export type UndoneCommit = components['schemas']['UndoneCommit'];
+
+/**
+ * Takes the last commit off the branch and keeps its changes staged. 409 `head-moved` when `commit` is not HEAD any
+ * more, 409 `commit-published` when a remote branch contains it, unless `evenIfPublished`.
+ */
+export async function undoCommit(
+  repoId: string,
+  commit: string,
+  evenIfPublished: boolean,
+): Promise<UndoneCommit> {
+  return unwrap(
+    'POST /api/repos/{repoId}/commit/undo',
+    await api.POST('/api/repos/{repoId}/commit/undo', {
+      params: { path: { repoId } },
+      body: { commit, evenIfPublished },
+    }),
+  );
+}
+
 type Hunk = components['schemas']['Hunk'];
 
 /** Lines of one file picked in the diff the user saw. */

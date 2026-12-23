@@ -4,6 +4,7 @@ import {
   discardPaths,
   stageLines as stageLinesOf,
   stagePaths,
+  undoCommit as undoCommitOf,
   undoDiscard,
   unstagePaths,
   type CommitResult,
@@ -14,6 +15,7 @@ import { ApiError } from '../api/problem';
 import { useRepositoryState } from '../app/useRepositoryState';
 import { useWriteRunner } from '../app/useWriteRunner';
 import { useEditBuffers } from '../edit/useEditBuffers';
+import { useCommitDraft } from './useCommitDraft';
 
 /** A discard that can be undone. */
 export interface UndoableDiscard {
@@ -28,6 +30,12 @@ export interface OversizedDiscard {
   maxBytes: number;
 }
 
+/** A commit to undo that a remote branch contains already; the user may undo it all the same. */
+export interface PublishedCommit {
+  commit: string;
+  remoteBranch: string;
+}
+
 /** Conflicted files about to be marked as resolved whose content still has conflict markers. */
 export interface MarkedConflicts {
   paths: string[];
@@ -38,7 +46,8 @@ export interface MarkedConflicts {
  * Stages, unstages, discards and commits changes of a repository through {@link useWriteRunner}. A discard too large
  * to copy becomes an {@link OversizedDiscard}; a commit's failure is kept apart from the others, to show it at the
  * message box. Marking conflicts as resolved stages them, after asking about files that still have conflict markers
- * ({@link MarkedConflicts}).
+ * ({@link MarkedConflicts}). Undoing the last commit puts its message back into the message box, after asking when the
+ * commit is pushed ({@link PublishedCommit}).
  */
 export function useWorkingTreeWrites(repoId: string) {
   const buffers = useEditBuffers();
@@ -59,6 +68,12 @@ export function useWorkingTreeWrites(repoId: string) {
     'changes.marked-conflicts',
     null,
   );
+  const [publishedCommit, setPublishedCommit] = useRepositoryState<PublishedCommit | null>(
+    repoId,
+    'changes.published-commit',
+    null,
+  );
+  const { restore: restoreMessage } = useCommitDraft(repoId);
   const perform = useCallback(
     (write: () => Promise<void>, kind: 'commit' | 'change' = 'change') => {
       performAs(kind, write);
@@ -165,6 +180,27 @@ export function useWorkingTreeWrites(repoId: string) {
     [perform, repoId],
   );
 
+  const undoCommit = useCallback(
+    (commitId: string, evenIfPublished = false) => {
+      perform(async () => {
+        setPublishedCommit(null);
+        try {
+          restoreMessage((await undoCommitOf(repoId, commitId, evenIfPublished)).message);
+        } catch (error) {
+          if (error instanceof ApiError && error.kind === 'commit-published') {
+            setPublishedCommit({
+              commit: commitId,
+              remoteBranch: error.problem?.remoteBranch ?? 'a remote branch',
+            });
+            return;
+          }
+          throw error;
+        }
+      }, 'commit');
+    },
+    [perform, repoId, restoreMessage, setPublishedCommit],
+  );
+
   return {
     pending: runner.pending,
     failure: runner.failure,
@@ -172,6 +208,7 @@ export function useWorkingTreeWrites(repoId: string) {
     oversized,
     undoable,
     markedConflicts,
+    publishedCommit,
     stage,
     unstage,
     discard,
@@ -180,6 +217,7 @@ export function useWorkingTreeWrites(repoId: string) {
     resolve,
     takeSide,
     commit,
+    undoCommit,
     dismissFailure: runner.dismissFailure,
     dismissTrustRequest: runner.dismissTrustRequest,
     dismissOversized: useCallback(() => {
@@ -188,6 +226,9 @@ export function useWorkingTreeWrites(repoId: string) {
     dismissMarkedConflicts: useCallback(() => {
       setMarkedConflicts(null);
     }, [setMarkedConflicts]),
+    dismissPublishedCommit: useCallback(() => {
+      setPublishedCommit(null);
+    }, [setPublishedCommit]),
     dismissUndo: useCallback(() => {
       setUndoable(null);
     }, [setUndoable]),

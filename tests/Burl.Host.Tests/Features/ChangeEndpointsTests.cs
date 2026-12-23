@@ -203,6 +203,42 @@ public sealed class ChangeEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Undo_commit_returns_the_message_and_asks_about_a_pushed_commit()
+    {
+        var parent = _repository.Git("rev-parse", "HEAD");
+        _repository.WriteFile("a.txt", "changed\n");
+        var commit = _repository.Commit("Change a");
+        _repository.Git("update-ref", "refs/remotes/origin/main", commit);
+        var id = await OpenAsync();
+
+        using (var moved = await _client.PostAsJsonAsync($"/api/repos/{id}/commit/undo", new UndoCommitRequest(parent, null), Ct))
+        {
+            moved.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            (await moved.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("type").GetString().ShouldEndWith("/head-moved");
+        }
+
+        using (var published = await _client.PostAsJsonAsync($"/api/repos/{id}/commit/undo", new UndoCommitRequest(commit, null), Ct))
+        {
+            published.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            var problem = await published.Content.ReadFromJsonAsync<JsonElement>(Ct);
+            problem.GetProperty("type").GetString().ShouldEndWith("/commit-published");
+            problem.GetProperty("remoteBranch").GetString().ShouldBe("origin/main");
+        }
+
+        using (var undone = await _client.PostAsJsonAsync($"/api/repos/{id}/commit/undo", new UndoCommitRequest(commit, true), Ct))
+        {
+            undone.StatusCode.ShouldBe(HttpStatusCode.OK, await undone.Content.ReadAsStringAsync(Ct));
+            (await undone.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("message").GetString().ShouldBe("Change a");
+        }
+
+        _repository.Git("rev-parse", "HEAD").ShouldBe(parent);
+
+        using var first = await _client.PostAsJsonAsync($"/api/repos/{id}/commit/undo", new UndoCommitRequest(parent, null), Ct);
+        first.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        (await first.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("type").GetString().ShouldEndWith("/commit-not-undoable");
+    }
+
+    [Fact]
     public async Task Stage_lines_stages_one_change_and_refuses_a_stale_selection()
     {
         _repository.WriteFile("b.txt", "1\n2\n3\n4\n5\n6\n7\n8\n");
