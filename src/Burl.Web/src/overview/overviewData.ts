@@ -1,5 +1,5 @@
 import type { GitRef } from '../api/history';
-import type { RepositorySummary } from '../api/repositories';
+import type { RepositoryStatus } from '../api/repositories';
 
 /** The local branches with the newest commits, newest first. */
 export function recentBranches(refs: readonly GitRef[], count: number): GitRef[] {
@@ -16,7 +16,7 @@ function commits(count: number): string {
 }
 
 /** Where the checked-out branch stands against its upstream, in words; null before the first commit. */
-export function upstreamText(branch: RepositorySummary['branch']): string | null {
+export function upstreamText(branch: RepositoryStatus['branch']): string | null {
   const { commit, head, upstream, ahead, behind } = branch;
   if (commit === null) {
     return null;
@@ -46,7 +46,7 @@ export function changesText({
   unstaged,
   untracked,
   conflicted,
-}: RepositorySummary['changes']): string {
+}: RepositoryStatus['changes']): string {
   const parts = [
     { count: conflicted, label: 'conflicted' },
     { count: staged, label: 'staged' },

@@ -22,7 +22,6 @@ export const queryKeys = {
     ['github', repoId, 'branch-pull-request', branch] as const,
   repositories: ['repos'] as const,
   repository: (repoId: string) => ['repo', repoId] as const,
-  summary: (repoId: string) => ['repo', repoId, 'summary'] as const,
   operation: (repoId: string) => ['repo', repoId, 'operation'] as const,
   status: (repoId: string) => ['repo', repoId, 'status'] as const,
   commitMessage: (repoId: string) => ['repo', repoId, 'commit-message'] as const,

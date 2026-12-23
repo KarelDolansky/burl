@@ -5,42 +5,30 @@ using Burl.Core.Parsing;
 
 namespace Burl.Core.Repositories;
 
-/// <summary>Working-tree status and the repository summary.</summary>
+/// <summary>What a repository is on and what changed in it.</summary>
 public static class StatusService
 {
     /// <summary>Status with untracked directories collapsed (their contents load on expand).</summary>
-    /// <exception cref="ArgumentException">The repository is bare.</exception>
     public static async Task<RepositoryStatus> GetStatusAsync(RepositoryContext repository, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repository);
         if (repository.IsBare)
         {
-            throw new ArgumentException("A bare repository has no working tree.");
+            return new RepositoryStatus(await GetBareBranchAsync(repository, cancellationToken), null, new ChangeCounts(0, 0, 0, 0), []);
         }
 
         var result = await repository.Runner.RunAsync(
             repository.Request("status", "--porcelain=v2", "-z", "--branch", "--untracked-files=normal"),
             cancellationToken);
-        return StatusParser.Parse(result.StandardOutput.Span);
+        var (branch, entries) = StatusParser.Parse(result.StandardOutput.Span);
+        return new RepositoryStatus(branch, await DetectOperationAsync(repository, cancellationToken), Count(entries), entries);
     }
 
-    public static async Task<RepositorySummary> GetSummaryAsync(RepositoryContext repository, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(repository);
-        if (repository.IsBare)
-        {
-            return new RepositorySummary(await GetBareBranchAsync(repository, cancellationToken), null, new ChangeCounts(0, 0, 0, 0));
-        }
-
-        var status = await GetStatusAsync(repository, cancellationToken);
-        var entries = status.Entries;
-        var counts = new ChangeCounts(
-            Staged: entries.Count(e => e.Kind is (StatusEntryKind.Changed or StatusEntryKind.RenamedOrCopied) && e.Index != FileChange.Unmodified),
-            Unstaged: entries.Count(e => e.Kind is (StatusEntryKind.Changed or StatusEntryKind.RenamedOrCopied) && e.Worktree != FileChange.Unmodified),
-            Untracked: entries.Count(e => e.Kind == StatusEntryKind.Untracked),
-            Conflicted: entries.Count(e => e.Kind == StatusEntryKind.Unmerged));
-        return new RepositorySummary(status.Branch, await DetectOperationAsync(repository, cancellationToken), counts);
-    }
+    private static ChangeCounts Count(IReadOnlyList<StatusEntry> entries) => new(
+        Staged: entries.Count(e => e.Kind is (StatusEntryKind.Changed or StatusEntryKind.RenamedOrCopied) && e.Index != FileChange.Unmodified),
+        Unstaged: entries.Count(e => e.Kind is (StatusEntryKind.Changed or StatusEntryKind.RenamedOrCopied) && e.Worktree != FileChange.Unmodified),
+        Untracked: entries.Count(e => e.Kind == StatusEntryKind.Untracked),
+        Conflicted: entries.Count(e => e.Kind == StatusEntryKind.Unmerged));
 
     /// <summary>HEAD of a repository without a working tree; an unborn HEAD reports neither commit nor branch.</summary>
     private static async Task<BranchStatus> GetBareBranchAsync(RepositoryContext repository, CancellationToken cancellationToken)

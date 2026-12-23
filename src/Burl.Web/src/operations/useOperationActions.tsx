@@ -54,10 +54,10 @@ function question({ kind, label, branch }: Start): { title: string; confirmLabel
  */
 export function useOperationActions(repoId: string, hasWorkingTree: boolean, onDone: () => void) {
   const runner = useWriteRunner<'operation'>(repoId, 'operations');
-  const { summary } = useOperation(repoId);
+  const { status } = useOperation(repoId);
   const workingTree = useWorkingTreeGuard(repoId, onDone);
   const [start, setStart] = useState<Start | null>(null);
-  const branch = summary?.branch.head ?? null;
+  const branch = status?.branch.head ?? null;
 
   const closed = () => {
     setStart(null);
@@ -80,10 +80,10 @@ export function useOperationActions(repoId: string, hasWorkingTree: boolean, onD
     if (!hasWorkingTree) {
       return 'The repository has no working tree.';
     }
-    if (summary === undefined) {
+    if (status === undefined) {
       return 'Loading…';
     }
-    if (summary.operation !== null) {
+    if (status.operation !== null) {
       return 'Another operation is in progress.';
     }
     return branch === null ? 'Check out a branch first.' : null;

@@ -3,7 +3,6 @@ import { ensureOk, unwrap } from './problem';
 import type { components } from './schema';
 
 export type RepositoryInfo = components['schemas']['RepositoryInfo'];
-export type RepositorySummary = components['schemas']['RepositorySummary'];
 export type RepositoryStatus = components['schemas']['RepositoryStatus'];
 export type StatusEntry = components['schemas']['StatusEntry'];
 export type FileChange = components['schemas']['FileChange'];
@@ -29,13 +28,6 @@ export async function trustRepository(repoId: string): Promise<TrustInfo> {
   return unwrap(
     'PUT /api/repos/{repoId}/trust',
     await api.PUT('/api/repos/{repoId}/trust', { params: { path: { repoId } } }),
-  );
-}
-
-export async function fetchSummary(repoId: string, signal: AbortSignal): Promise<RepositorySummary> {
-  return unwrap(
-    'GET /api/repos/{repoId}/summary',
-    await api.GET('/api/repos/{repoId}/summary', { params: { path: { repoId } }, signal }),
   );
 }
 

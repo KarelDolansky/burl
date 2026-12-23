@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { queryKeys } from '../api/queryKeys';
 import { listRemotes } from '../api/remotes';
-import { fetchSummary } from '../api/repositories';
+import { useRepositoryStatus } from '../app/useRepositoryStatus';
 import { WriteTrustDialog } from '../changes/WriteTrustDialog';
 import { useCommand } from '../keyboard/useCommand';
 import { ChoiceDialog } from '../ui/ChoiceDialog';
@@ -44,11 +44,8 @@ export function RemoteButtons({
   remote: RemoteOperations;
   hasWorkingTree: boolean;
 }) {
-  const summary = useQuery({
-    queryKey: queryKeys.summary(repoId),
-    queryFn: ({ signal }) => fetchSummary(repoId, signal),
-  });
-  const branch = summary.data?.branch;
+  const status = useRepositoryStatus(repoId);
+  const branch = status.data?.branch;
 
   if (remote.running !== null) {
     const { operation, progress, cancel } = remote.running;

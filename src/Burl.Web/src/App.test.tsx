@@ -62,15 +62,11 @@ function baseHandlers(overrides: Record<string, Handler> = {}): Record<string, H
       open = [repository];
       return json(repository);
     },
-    'GET /api/repos/00000000000000aa/summary': () =>
+    'GET /api/repos/00000000000000aa/status': () =>
       json({
         branch: { commit: 'c4653c6aa', head: 'main', upstream: 'origin/main', ahead: 2, behind: 0 },
         operation: null,
         changes: { staged: 1, unstaged: 1, untracked: 1, conflicted: 0 },
-      }),
-    'GET /api/repos/00000000000000aa/status': () =>
-      json({
-        branch: { commit: 'c4653c6aa', head: 'main', upstream: null, ahead: null, behind: null },
         entries: [
           { kind: 'Changed', path: 'src/app.ts', index: 'Modified', worktree: 'Unmodified' },
           { kind: 'Changed', path: 'README.md', index: 'Unmodified', worktree: 'Modified' },
@@ -131,7 +127,7 @@ describe('App', () => {
   });
 
   it('opens the repository of an explicit launch request in a tab with its changes', async () => {
-    mockApi(
+    const calls = mockApi(
       baseHandlers({
         'POST /api/app/launch-requests/take': () =>
           json([{ path: '/home/alice/projects/example/src', isExplicit: true }]),
@@ -151,6 +147,35 @@ describe('App', () => {
     expect(within(list).getByText('app.ts')).toBeDefined();
     expect(within(list).getByText('Untracked')).toBeDefined();
     expect(window.location.pathname).toBe('/repo/00000000000000aa/changes');
+    expect(calls.filter((call) => call === 'GET /api/repos/00000000000000aa/status')).toHaveLength(1);
+  });
+
+  it('says why a bare repository has no changes', async () => {
+    const bare: RepositoryInfo = {
+      ...repository,
+      workingTree: null,
+      gitDirectory: '/home/alice/projects/example.git',
+      location: '/home/alice/projects/example.git',
+      isBare: true,
+    };
+    mockApi(
+      baseHandlers({
+        'GET /api/repos': () => json([bare]),
+        'GET /api/repos/00000000000000aa/status': () =>
+          json({
+            branch: { commit: 'c4653c6aa', head: 'main', upstream: null, ahead: null, behind: null },
+            operation: null,
+            changes: { staged: 0, unstaged: 0, untracked: 0, conflicted: 0 },
+            entries: [],
+          }),
+      }),
+    );
+    window.history.replaceState(null, '', '/repo/00000000000000aa/changes');
+
+    renderApp();
+
+    expect(await screen.findByText('A bare repository has no working tree.')).toBeDefined();
+    expect(screen.queryByRole('textbox', { name: 'Commit message' })).toBeNull();
   });
 
   it('shows the working tree against the revision and paths of a burl diff launch', async () => {

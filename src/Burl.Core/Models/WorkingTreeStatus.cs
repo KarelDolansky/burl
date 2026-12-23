@@ -1,7 +1,7 @@
 namespace Burl.Core.Models;
 
-/// <summary>Working-tree status: branch information and changed, untracked and ignored paths.</summary>
-public sealed record RepositoryStatus(BranchStatus Branch, IReadOnlyList<StatusEntry> Entries);
+/// <summary>Output of <c>git status</c>: branch information and changed, untracked and ignored paths.</summary>
+public sealed record WorkingTreeStatus(BranchStatus Branch, IReadOnlyList<StatusEntry> Entries);
 
 /// <summary>The <c># branch.*</c> headers of <c>git status --porcelain=v2 --branch</c>.</summary>
 /// <param name="Commit">HEAD commit id; <see langword="null"/> before the first commit.</param>

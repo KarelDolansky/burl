@@ -4,7 +4,8 @@ import { Link, Outlet, useParams } from 'react-router';
 import { queryKeys } from '../api/queryKeys';
 import { RepositoryAccessProvider } from '../app/RepositoryAccessProvider';
 import { useRepositoryEvents } from '../app/useRepositoryEvents';
-import { fetchSummary, listRepositories, type RepositoryInfo } from '../api/repositories';
+import { listRepositories, type RepositoryInfo } from '../api/repositories';
+import { useRepositoryStatus } from '../app/useRepositoryStatus';
 import { BranchSwitcher } from '../branches/BranchSwitcher';
 import { GoToRevision } from '../history/GoToRevision';
 import { QuickOpen } from '../quickOpen/QuickOpen';
@@ -53,10 +54,7 @@ function OpenWorkspace({ repository }: { repository: RepositoryInfo }) {
   const writable = repository.remote === null;
   const canSwitch = writable && hasWorkingTree;
   const [switching, setSwitching] = useState(false);
-  const summary = useQuery({
-    queryKey: queryKeys.summary(repoId),
-    queryFn: ({ signal }) => fetchSummary(repoId, signal),
-  });
+  const status = useRepositoryStatus(repoId);
   return (
     <RepositoryAccessProvider remote={repository.remote}>
       <div className="flex min-h-0 flex-1 flex-col">
@@ -81,7 +79,7 @@ function OpenWorkspace({ repository }: { repository: RepositoryInfo }) {
         {canSwitch && (
           <BranchSwitcher
             repoId={repoId}
-            headCommit={summary.data?.branch.commit ?? null}
+            headCommit={status.data?.branch.commit ?? null}
             open={switching}
             onOpen={() => {
               setSwitching(true);

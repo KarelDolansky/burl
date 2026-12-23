@@ -4,7 +4,6 @@ import { queryKeys } from './queryKeys';
 
 describe('isStaleAfter', () => {
   const keys = {
-    summary: queryKeys.summary('r1'),
     status: queryKeys.status('r1'),
     untracked: queryKeys.untracked('r1', 'scratch/'),
     trackedFiles: queryKeys.trackedFiles('r1'),

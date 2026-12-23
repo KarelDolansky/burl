@@ -9,7 +9,6 @@ export type RepositoryChangeEvent = (typeof repositoryChangeEvents)[number];
 
 /** Query kinds (the key segment after the repository id) that depend on the working tree and the index. */
 const workingTreeKinds = new Set<unknown>([
-  'summary',
   'operation',
   'status',
   'untracked',

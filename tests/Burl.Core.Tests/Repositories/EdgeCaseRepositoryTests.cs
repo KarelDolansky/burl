@@ -37,11 +37,11 @@ public sealed class EdgeCaseRepositoryTests : IDisposable
         GitCli.Expect(_directory.FullName, null, "clone", "--quiet", "--depth", "1", new Uri(_repository.Path).AbsoluteUri, "shallow");
         await using var context = await Infrastructure.Repositories.OpenAsync(Path.Combine(_directory.FullName, "shallow"));
 
-        var summary = await StatusService.GetSummaryAsync(context, Token);
+        var status = await StatusService.GetStatusAsync(context, Token);
         var head = await ReadAsync(context, "HEAD", "a.txt");
         var beyond = await ReadAsync(context, "HEAD~1", "a.txt");
 
-        summary.Branch.Head.ShouldBe("main");
+        status.Branch.Head.ShouldBe("main");
         head.Text.ShouldBe("two\n");
         beyond.Kind.ShouldBe(ContentKind.Missing);
     }

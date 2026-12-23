@@ -63,20 +63,19 @@ public sealed class RepositoryEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Open_returns_an_id_that_serves_summary_status_file_and_hunks()
+    public async Task Open_returns_an_id_that_serves_status_file_and_hunks()
     {
         var repository = await OpenAsync(_repository.Path);
         _repository.WriteFile("src/a.txt", "one\n2\nthree\n");
 
-        var summary = await GetAsync<RepositorySummary>($"/api/repos/{repository.Id}/summary");
         var status = await GetAsync<RepositoryStatus>($"/api/repos/{repository.Id}/status");
         var file = await GetAsync<FileContent>($"/api/repos/{repository.Id}/file?rev=HEAD&path=src/a.txt");
         var hunks = await GetAsync<FileHunks>($"/api/repos/{repository.Id}/diff/hunks?from=index&to=worktree&path=src/a.txt&whitespace=IgnoreAll");
 
         repository.IsBare.ShouldBeFalse();
         repository.Trust.IsRestricted.ShouldBeFalse();
-        summary.Branch.Head.ShouldBe("main");
-        summary.Changes.Unstaged.ShouldBe(1);
+        status.Branch.Head.ShouldBe("main");
+        status.Changes.Unstaged.ShouldBe(1);
         status.Entries.ShouldHaveSingleItem().Path.ShouldBe("src/a.txt");
         file.Kind.ShouldBe(ContentKind.Text);
         file.Text.ShouldBe("one\ntwo\nthree\n");
@@ -292,7 +291,6 @@ public sealed class RepositoryEndpointsTests : IAsyncLifetime
         var repository = await OpenAsync(_repository.Path);
         string[] urls =
         [
-            $"/api/repos/{repository.Id}/summary",
             $"/api/repos/{repository.Id}/status",
             $"/api/repos/{repository.Id}/files",
             $"/api/repos/{repository.Id}/untracked?dir=new/",

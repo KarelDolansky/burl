@@ -24,13 +24,10 @@ internal static class RepositoryEndpoints
 
         var repo = repos.MapGroup("/{repoId}");
 
-        repo.MapGet("/summary", (string repoId, RepositoryRegistry registry, CancellationToken cancellationToken) =>
-                StatusService.GetSummaryAsync(registry.Get(repoId), cancellationToken))
-            .WithName("GetRepositorySummary");
-
         repo.MapGet("/status", (string repoId, RepositoryRegistry registry, CancellationToken cancellationToken) =>
                 StatusService.GetStatusAsync(registry.Get(repoId), cancellationToken))
-            .WithName("GetRepositoryStatus");
+            .WithName("GetRepositoryStatus")
+            .WithDescription("Branch, operation in progress and changes. A bare repository has no changes.");
 
         repo.MapGet("/untracked", (string repoId, string dir, RepositoryRegistry registry, CancellationToken cancellationToken) =>
                 FileListService.ListUntrackedAsync(registry.Get(repoId), dir, cancellationToken))

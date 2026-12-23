@@ -771,6 +771,9 @@ for them (`SchemaReferenceIds`).
   the last change. A refresh after an action of the user restarts the running fetches instead. Every query whose git
   can take long passes its `AbortSignal` to the request, so a fetch that is restarted, or whose view is gone, ends its
   git process.
+- **One status for all views.** The status strip, the list of changes, the history and the operation banner share one
+  answer with the branch, the operation in progress, the counts and the entries. Separate reads would run the same
+  `git status` more than once after every change, which is what takes longest in a large working tree.
 - **Watch limits.** On Linux the runtime reports an exhausted inotify limit as an `IOException` whose HResult is the
   errno (ENOSPC for watches, EMFILE for instances). The `watch-failed` event carries the setting, its current value
   and the `sysctl` commands; the UI shows them and refreshes the repository whenever the window regains focus.

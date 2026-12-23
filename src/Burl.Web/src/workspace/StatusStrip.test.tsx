@@ -2,13 +2,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider, useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { RepositorySummary } from '../api/repositories';
+import type { RepositoryStatus } from '../api/repositories';
 import { json, mockApi } from '../test/mockApi';
 import { StatusStrip } from './StatusStrip';
 
 const repoId = '00000000000000aa';
 
-const summary: RepositorySummary = {
+const status: RepositoryStatus = {
   branch: {
     commit: 'a'.repeat(40),
     head: 'local-search',
@@ -21,6 +21,7 @@ const summary: RepositorySummary = {
   },
   operation: null,
   changes: { staged: 0, unstaged: 0, untracked: 0, conflicted: 0 },
+  entries: [],
 };
 
 function LocationProbe() {
@@ -51,7 +52,7 @@ describe('StatusStrip', () => {
 
   it('shows the pull request of the branch on GitHub and opens it', async () => {
     const calls = mockApi({
-      [`GET /api/repos/${repoId}/summary`]: () => json(summary),
+      [`GET /api/repos/${repoId}/status`]: () => json(status),
       [`GET /api/repos/${repoId}/github`]: () =>
         json({
           repository: {
@@ -96,7 +97,7 @@ describe('StatusStrip', () => {
 
   it('asks nothing of GitHub for a repository that is not there', async () => {
     const calls = mockApi({
-      [`GET /api/repos/${repoId}/summary`]: () => json(summary),
+      [`GET /api/repos/${repoId}/status`]: () => json(status),
       [`GET /api/repos/${repoId}/github`]: () => json({ repository: null }),
     });
     renderStrip();
