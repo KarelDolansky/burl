@@ -65,14 +65,16 @@ container (Docker).
 ## Releasing
 
 1. On a branch, run `pnpm changelog vX.Y.Z`, review `CHANGELOG.md` and merge it through a pull request.
-2. Tag the merge commit on `main` and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
-3. `release.yml` runs the CI workflow, packs both platforms and publishes the GitHub release with the version's
-   notes. Installed copies offer the update from then on.
+2. Wait until CI of `main` has passed on the merge commit, then tag it and push the tag:
+   `git tag vX.Y.Z && git push origin vX.Y.Z`.
+3. `release.yml` checks that CI of `main` passed on the tagged commit, packs both platforms and publishes the GitHub
+   release with the version's notes. Installed copies offer the update from then on.
 
 ## Commits and pull requests
 
 - [Conventional Commits](https://www.conventionalcommits.org/): `<type>(<scope>)?: <summary>`, types
   `feat fix refactor perf test docs build ci chore revert`, summary in lowercase imperative.
 - Pull requests are squash-merged; the PR title becomes the commit message and must follow the same format.
-- Run the tests before opening a pull request. CI runs everything on Linux and Windows.
+- Run the tests before opening a pull request. CI runs everything on Linux and Windows;
+  when only documentation changed (`docs/` and the Markdown files of the root), it runs only the quick checks.
 - Test data is fictional (for example `Alice Example <alice@example.com>`).
