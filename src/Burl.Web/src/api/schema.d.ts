@@ -983,6 +983,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/{repoId}/commit/undo': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Takes the last commit off the current branch (git reset --soft to its parent); its changes stay staged, and its message is returned. The commit is the one the user saw: 409 head-moved when HEAD is another one, 409 commit-published when a remote branch contains it unless evenIfPublished is set, 409 operation-in-progress, 422 commit-not-undoable for the first commit or a merge. */
+    post: operations['UndoCommit'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos/{repoId}/branches/switch': {
     parameters: {
       query?: never;
@@ -3015,6 +3032,19 @@ export interface components {
       /** @description Programs only write operations run: hooks and merge drivers. */
       writeCommandSettings: components['schemas']['CommandSetting'][];
     };
+    UndoCommitRequest: {
+      /** @description Full id of the commit to undo: the one HEAD pointed to when the user asked. */
+      commit: string;
+      /** @description Undo it although a remote branch contains it. */
+      evenIfPublished: null | boolean;
+    };
+    /** @description The commit that was undone. */
+    UndoneCommit: {
+      /** @description Its full object id; the reflog keeps it for a while. */
+      id: string;
+      /** @description Its whole message, to commit the changes again. */
+      message: string;
+    };
     UnsavedChangesReport: {
       /** @description Some edit in the UI is not saved. */
       hasUnsavedChanges: boolean;
@@ -4563,6 +4593,32 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['CommitResult'];
+        };
+      };
+    };
+  };
+  UndoCommit: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['UndoCommitRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['UndoneCommit'];
         };
       };
     };

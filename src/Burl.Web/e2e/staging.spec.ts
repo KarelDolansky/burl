@@ -144,6 +144,40 @@ test('commits the staged changes and amends the commit', async ({ openBurl, fixt
   expect(git(fixtureRepository, 'rev-parse', 'HEAD~1')).toBe(parent);
 });
 
+test('undoes the last commit, and asks first when it is pushed', async ({ openBurl, fixtureRepository }) => {
+  git(fixtureRepository, 'config', 'user.name', 'Alice Example');
+  git(fixtureRepository, 'config', 'user.email', 'alice@example.com');
+  const parent = git(fixtureRepository, 'rev-parse', 'HEAD');
+  const page = await openBurl([fixtureRepository]);
+  const list = page.getByRole('listbox', { name: 'Changed files' });
+  const box = page.getByRole('region', { name: 'Commit' });
+  const message = box.getByRole('textbox', { name: 'Commit message' });
+  await message.fill('Add the version\n\nWith a body.');
+  await message.press('Control+Enter');
+  await expect(box.getByRole('status')).toContainText('Add the version');
+
+  await message.fill('Next idea');
+  await box.getByRole('button', { name: 'Undo last commit' }).click();
+
+  await expect(message).toHaveValue('Add the version\n\nWith a body.\n\nNext idea');
+  await expect(list.getByText(/^Staged/)).toBeVisible();
+  await expect(box.getByRole('status')).toBeHidden();
+  expect(git(fixtureRepository, 'rev-parse', 'HEAD')).toBe(parent);
+
+  await message.fill('Add the version');
+  await message.press('Control+Enter');
+  await expect(box.getByRole('status')).toContainText('Add the version');
+  git(fixtureRepository, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  await box.getByRole('button', { name: 'Undo last commit' }).click();
+  const dialog = page.getByRole('alertdialog', { name: 'Undo a pushed commit?' });
+  await expect(dialog).toContainText('origin/main');
+  expect(git(fixtureRepository, 'rev-parse', 'HEAD~1')).toBe(parent);
+  await dialog.getByRole('button', { name: 'Undo the commit' }).click();
+
+  await expect(message).toHaveValue('Add the version');
+  expect(git(fixtureRepository, 'rev-parse', 'HEAD')).toBe(parent);
+});
+
 test('shows the output of a hook that refuses the commit and keeps the message', async ({
   openBurl,
   fixtureRepository,

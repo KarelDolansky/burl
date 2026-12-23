@@ -64,6 +64,11 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             CommitRefusedException refused => WithExtensions(
                 Problem(StatusCodes.Status422UnprocessableEntity, "commit-refused", "Not committed", refused.Message),
                 ("output", refused.Output)),
+            HeadMovedException => Problem(StatusCodes.Status409Conflict, "head-moved", "The branch has moved", exception.Message),
+            CommitNotUndoableException => Problem(StatusCodes.Status422UnprocessableEntity, "commit-not-undoable", "Commit cannot be undone", exception.Message),
+            CommitPublishedException published => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "commit-published", "Commit already pushed", published.Message),
+                ("remoteBranch", published.RemoteBranch)),
             DiffChangedException => Problem(StatusCodes.Status409Conflict, "diff-changed", "The diff changed", exception.Message),
             LinesNotAppliedException notApplied => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "lines-not-applied", "Lines not staged", notApplied.Message),

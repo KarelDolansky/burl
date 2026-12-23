@@ -20,7 +20,12 @@ public static class WriteCommandPolicy
         ["add"] = [new(["--all"], TakesPaths: true)],
 
         // Unstage paths: the index entries go back to HEAD (removed before the first commit). HEAD does not move.
-        ["reset"] = [new(["--quiet"], TakesPaths: true)],
+        // Undo a commit: the branch goes back to its parent, the index and the working tree stay.
+        ["reset"] =
+        [
+            new(["--quiet"], TakesPaths: true),
+            new(["--quiet", "--soft"], TakesPaths: false, Values: 1),
+        ],
 
         // Discard unstaged changes: the working-tree files go back to the index.
         ["restore"] = [new(["--worktree"], TakesPaths: true)],

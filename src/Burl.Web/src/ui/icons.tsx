@@ -65,6 +65,14 @@ export function CloseIcon() {
   );
 }
 
+export function UndoIcon() {
+  return (
+    <Icon>
+      <path d="M5.5 3 2.5 6l3 3M2.5 6H10a3.5 3.5 0 0 1 0 7H6" />
+    </Icon>
+  );
+}
+
 export function FolderIcon() {
   return (
     <Icon>
