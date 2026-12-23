@@ -55,7 +55,7 @@ internal static partial class ProcessTree
             }
         }
 
-        await process.WaitForExitAsync(CancellationToken.None);
+        await WaitForExitAsync(process, CancellationToken.None);
     }
 
     public static async Task KillAsync(Process process)
@@ -63,7 +63,7 @@ internal static partial class ProcessTree
         if (!OperatingSystem.IsWindows())
         {
             Kill(process);
-            await process.WaitForExitAsync(CancellationToken.None);
+            await WaitForExitAsync(process, CancellationToken.None);
             return;
         }
 
@@ -74,7 +74,7 @@ internal static partial class ProcessTree
         try
         {
             Kill(process);
-            await process.WaitForExitAsync(CancellationToken.None);
+            await WaitForExitAsync(process, CancellationToken.None);
             while (OpenNewDescendants(known) is { Count: > 0 } found)
             {
                 opened.AddRange(found);
@@ -86,7 +86,7 @@ internal static partial class ProcessTree
 
                 foreach (var descendant in found)
                 {
-                    await WaitForExitAsync(descendant);
+                    await WaitForExitAsync(descendant, CancellationToken.None);
                 }
             }
         }
@@ -96,6 +96,20 @@ internal static partial class ProcessTree
             {
                 descendant.Dispose();
             }
+        }
+    }
+
+    /// <summary>
+    /// Waits until the process has exited and no longer uses its working directory. On Windows
+    /// <see cref="Process.WaitForExitAsync"/> returns as soon as there is an exit code, which is before the process has
+    /// closed its handles; the process handle is signalled after that.
+    /// </summary>
+    public static async Task WaitForExitAsync(Process process, CancellationToken cancellationToken)
+    {
+        await process.WaitForExitAsync(cancellationToken);
+        if (OperatingSystem.IsWindows())
+        {
+            await WaitForExitAsync(process.SafeHandle, cancellationToken);
         }
     }
 
@@ -260,7 +274,7 @@ internal static partial class ProcessTree
             : throw new Win32Exception(Marshal.GetLastPInvokeError());
 
     [SupportedOSPlatform("windows")]
-    private static async Task WaitForExitAsync(SafeProcessHandle process)
+    private static async Task WaitForExitAsync(SafeProcessHandle process, CancellationToken cancellationToken)
     {
         var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var wait = new ProcessWaitHandle(process);
@@ -272,7 +286,7 @@ internal static partial class ProcessTree
             executeOnlyOnce: true);
         try
         {
-            await exited.Task;
+            await exited.Task.WaitAsync(cancellationToken);
         }
         finally
         {
