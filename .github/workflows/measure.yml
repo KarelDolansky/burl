@@ -12,24 +12,21 @@ concurrency:
 
 jobs:
   repeat:
-    name: Repeat Core (${{ matrix.round }})
+    name: E2E 4 workers (${{ matrix.os }}, ${{ matrix.round }})
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest, windows-latest]
         round: [1, 2, 3]
-    runs-on: windows-latest
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup
-        with:
-          node: false
-      - run: dotnet build Burl.slnx -c Release
-      - shell: bash
-        run: |
-          failed=false
-          for round in 1 2 3 4; do
-            dotnet test --project tests/Burl.Core.Tests/Burl.Core.Tests.csproj --no-build -c Release || failed=true
-          done
-          [ "$failed" = false ]
+      - run: pnpm build
+      - run: dotnet build src/Burl.Host/Burl.Host.csproj -c Release
+      - run: pnpm --filter @burl/web exec playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium-headless-shell
+      - run: pnpm test:e2e --workers=4
+      - if: '!cancelled()'
+        run: pnpm test:e2e --workers=4
