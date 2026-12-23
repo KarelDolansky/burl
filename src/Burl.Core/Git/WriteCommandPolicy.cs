@@ -3,7 +3,7 @@ using System.Collections.Frozen;
 namespace Burl.Core.Git;
 
 /// <summary>
-/// The allowlist of commands that change the repository. Every write is one exact command shape: fixed options, then
+/// The allowlist of commands that change or create a repository. Every write is one exact command shape: fixed options, then
 /// a fixed number of values (branch names, commits) that never start with <c>-</c>, or
 /// <c>--pathspec-from-file=- --pathspec-file-nul</c> with at least one path on standard input where the operation takes
 /// paths (without any, git would change all files). Anything else throws before a process starts. Read requests
@@ -147,6 +147,11 @@ public static class WriteCommandPolicy
             new(["--ours"], TakesPaths: true),
             new(["--theirs"], TakesPaths: true),
         ],
+
+        // Create a repository: a clone of a URL or path in a directory (submodules are not cloned: each is a repository of
+        // its own to trust), or an empty one.
+        ["clone"] = [new(["--progress", "--no-recurse-submodules"], TakesPaths: false, Values: 2)],
+        ["init"] = [new(["--quiet"], TakesPaths: false, Values: 1)],
 
         // Commit the index, or replace the last commit with it, with the message from standard input. Comment lines
         // stay: only surrounding whitespace is removed, so a line starting with '#' is kept as written.

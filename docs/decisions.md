@@ -221,6 +221,15 @@ for them (`SchemaReferenceIds`).
 - **Tests isolate git from the machine.** An assembly fixture points `GIT_CONFIG_GLOBAL` at an empty file and sets
   `GIT_CONFIG_NOSYSTEM=1`, so the developer's or the CI image's config (identity, signing, `core.autocrlf`) does not
   change results. `tests/Burl.Testing` builds repositories with plain git and a fictional identity.
+- **New repositories are created outside every repository.** `clone` and `init` have no repository whose trust could be
+  asked, so they run through `RepositoryCreator` instead of `RepositoryWriter`, with the same command check. git runs in
+  the root directory of the target's drive, so the config of a repository around the target never applies. Only network
+  URLs and existing absolute paths are cloned: `ext::` and other helper transports would run a program. Submodules are not
+  cloned, because their URLs come from the cloned repository.
+- **A cancelled clone leaves nothing.** The target must be empty or not exist, so everything in it was written by the clone
+  and is removed when it is cancelled or takes too long. One repository is created in a folder at a time, and closing Burl
+  waits for that clean-up. Credentials in a URL are left out of the log.
+- **The start page opens what was created** like any other folder, with the usual question about trust.
 
 ## Remote repositories over SSH
 
@@ -421,7 +430,8 @@ for them (`SchemaReferenceIds`).
 - **Open and reopen go through the start page.** "Open a repository" (`Ctrl+O`) shows the start page and its folder
   dialog, or focuses the path field where there is no dialog. "Reopen closed tab" (the last 20 of the window) asks
   the start page to open the repository in the view it showed and replaces that history entry, so its errors appear
-  where opening errors always do.
+  where opening errors always do. The dialogs to clone and to create a repository are part of the start page as well; the
+  navigation state says which one is shown, so their commands work from every view.
 - **Command palette.** `Ctrl+K` lists every global command that has a handler where it is pressed, with its
   current combinations, and runs the chosen one through the same handler as its shortcut (`KeyboardContext.run`).
   Commands of focused lists are not listed: they act on the focused list. The search is the quick-open matcher over

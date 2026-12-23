@@ -17,7 +17,9 @@ import { useOpenRepository } from '../app/useOpenRepository';
 import { useApplyRestoredTabs } from '../tabs/useApplyRestoredTabs';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { CloseIcon, FolderIcon } from '../ui/icons';
-import { startRequestOf } from './startRequest';
+import { CloneDialog } from './CloneDialog';
+import { NewRepositoryDialog } from './NewRepositoryDialog';
+import { startRequestOf, startState } from './startRequest';
 
 const buttonClass =
   'flex h-7 items-center gap-2 rounded-ui border border-border bg-panel-2 px-3 hover:bg-hover disabled:opacity-50';
@@ -236,7 +238,7 @@ function LastSession({ disabled }: { disabled: boolean }) {
 
 /**
  * Shown when no repository tab is active: open by folder dialog, typed path or location on a server, saved and recent
- * lists, or drag and drop.
+ * lists, or drag and drop; or clone or create one. The navigation state says which of the two dialogs is shown.
  */
 export function StartPage() {
   const info = useQuery({ queryKey: queryKeys.appInfo, queryFn: fetchAppInfo });
@@ -260,9 +262,22 @@ export function StartPage() {
   const handledLocation = useRef<string | null>(null);
   const { mutate: openPath } = open;
   const { mutate: pickAndOpen } = pick;
+  const showDialog = (kind: 'clone' | 'create') => {
+    void navigate(location.pathname, { replace: true, state: startState({ kind }) });
+  };
+  const closeDialog = () => {
+    void navigate(location.pathname, { replace: true, state: null });
+  };
+  const openCreated = (created: string) => {
+    closeDialog();
+    open.mutate({ path: created });
+  };
 
   useEffect(() => {
-    if (request === null || canPickFolder === undefined || handledLocation.current === location.key) {
+    if (request === null || request.kind === 'clone' || request.kind === 'create') {
+      return;
+    }
+    if (canPickFolder === undefined || handledLocation.current === location.key) {
       return;
     }
     handledLocation.current = location.key;
@@ -312,19 +327,41 @@ export function StartPage() {
         </p>
 
         <div className="flex flex-col gap-2">
-          {info.data?.canPickFolder === true && (
+          <div className="flex flex-wrap gap-2">
+            {canPickFolder === true && (
+              <button
+                type="button"
+                className={buttonClass}
+                disabled={busy}
+                onClick={() => {
+                  pick.mutate();
+                }}
+              >
+                <FolderIcon />
+                Open folder…
+              </button>
+            )}
             <button
               type="button"
-              className={`${buttonClass} self-start`}
+              className={buttonClass}
               disabled={busy}
               onClick={() => {
-                pick.mutate();
+                showDialog('clone');
               }}
             >
-              <FolderIcon />
-              Open folder…
+              Clone…
             </button>
-          )}
+            <button
+              type="button"
+              className={buttonClass}
+              disabled={busy}
+              onClick={() => {
+                showDialog('create');
+              }}
+            >
+              New repository…
+            </button>
+          </div>
           <form className="flex gap-2" onSubmit={submit}>
             <label className="sr-only" htmlFor="repository-path">
               Repository path
@@ -364,6 +401,16 @@ export function StartPage() {
           }}
         />
       </div>
+      {request?.kind === 'clone' && (
+        <CloneDialog canPickFolder={canPickFolder === true} onCloned={openCreated} onCancel={closeDialog} />
+      )}
+      {request?.kind === 'create' && (
+        <NewRepositoryDialog
+          canPickFolder={canPickFolder === true}
+          onCreated={openCreated}
+          onCancel={closeDialog}
+        />
+      )}
     </main>
   );
 }

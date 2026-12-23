@@ -2682,6 +2682,99 @@
         }
       }
     },
+    "/api/repos/clone": {
+      "post": {
+        "tags": [
+          "Repositories"
+        ],
+        "description": "Clones a repository into a new or empty folder; submodules are not cloned. Aborting the request cancels the clone and removes what it wrote. 409 directory-not-usable when the folder is not empty, 422 with git's output when git fails.",
+        "operationId": "CloneRepository",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloneRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedRepository"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/clone/{operationId}/progress": {
+      "get": {
+        "tags": [
+          "Repositories"
+        ],
+        "summary": "Server-sent events: ready, then progress (git's latest progress line and percentage) until the clone with this id ends.",
+        "operationId": "GetCloneProgress",
+        "parameters": [
+          {
+            "name": "operationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/SseItemOfRemoteProgress"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/init": {
+      "post": {
+        "tags": [
+          "Repositories"
+        ],
+        "description": "Creates an empty repository in a folder (git init); files in it stay. 409 directory-not-usable when it already is a repository.",
+        "operationId": "InitializeRepository",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InitializeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedRepository"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/repos/{repoId}/stashes": {
       "post": {
         "tags": [
@@ -4148,6 +4241,36 @@
           "Pending"
         ]
       },
+      "CloneRequest": {
+        "required": [
+          "source",
+          "parentDirectory",
+          "name",
+          "operationId"
+        ],
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "URL (`https://`, `ssh://`, `host:path`) or absolute path of the repository to clone."
+          },
+          "parentDirectory": {
+            "type": "string",
+            "description": "Absolute path of the folder the clone is created in."
+          },
+          "name": {
+            "type": "string",
+            "description": "Name of the clone's own folder."
+          },
+          "operationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Id the client subscribed to for progress (letters, digits and '-', at most 64)."
+          }
+        }
+      },
       "CommandSetting": {
         "required": [
           "key",
@@ -4660,6 +4783,18 @@
               "string"
             ],
             "description": "Message of an annotated tag; omit for a plain one."
+          }
+        }
+      },
+      "CreatedRepository": {
+        "required": [
+          "path"
+        ],
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Full path of the new repository, to open it."
           }
         }
       },
@@ -5652,6 +5787,18 @@
           }
         },
         "description": "Who wrote or committed a commit, and when."
+      },
+      "InitializeRequest": {
+        "required": [
+          "directory"
+        ],
+        "type": "object",
+        "properties": {
+          "directory": {
+            "type": "string",
+            "description": "Absolute path of the folder to make a repository; it is created when it does not exist."
+          }
+        }
       },
       "IntralineHighlight": {
         "enum": [

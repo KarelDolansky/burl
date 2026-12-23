@@ -67,19 +67,21 @@ export async function push(
   );
 }
 
+/** The progress stream of a remote operation in a repository. */
+export function operationProgressUrl(repoId: string, operationId: string): string {
+  return `/api/repos/${encodeURIComponent(repoId)}/operations/${encodeURIComponent(operationId)}/progress`;
+}
+
 /**
- * Subscribes to the progress of an operation the caller is about to start. Resolves once the host has the
+ * Subscribes to the progress stream of an operation the caller is about to start. Resolves once the host has the
  * subscription (or after `readyTimeoutMs`, so a lost stream never blocks the operation); `close` ends it.
  */
 export function subscribeProgress(
-  repoId: string,
-  operationId: string,
+  url: string,
   onProgress: (progress: RemoteProgress) => void,
   readyTimeoutMs = 2000,
 ): { ready: Promise<void>; close: () => void } {
-  const source = new EventSource(
-    `/api/repos/${encodeURIComponent(repoId)}/operations/${encodeURIComponent(operationId)}/progress`,
-  );
+  const source = new EventSource(url);
   source.addEventListener('progress', (event) => {
     onProgress(JSON.parse((event as MessageEvent<string>).data) as RemoteProgress);
   });

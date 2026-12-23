@@ -67,6 +67,7 @@ internal static class GitServiceRegistration
         services.AddSingleton<RepositoryRegistry>();
         services.AddSingleton<RepositoryWatchers>();
         services.AddSingleton<RepositoryWriter>();
+        services.AddSingleton<RepositoryCreator>();
         services.AddSingleton<OperationProgressHub>();
         services.AddHostedService<BackgroundFetchService>();
         services.AddSingleton<DiscardBackupStore>();

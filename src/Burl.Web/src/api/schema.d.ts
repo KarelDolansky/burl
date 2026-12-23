@@ -1238,6 +1238,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/clone': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Clones a repository into a new or empty folder; submodules are not cloned. Aborting the request cancels the clone and removes what it wrote. 409 directory-not-usable when the folder is not empty, 422 with git's output when git fails. */
+    post: operations['CloneRepository'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/clone/{operationId}/progress': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Server-sent events: ready, then progress (git's latest progress line and percentage) until the clone with this id ends. */
+    get: operations['GetCloneProgress'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/init': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Creates an empty repository in a folder (git init); files in it stay. 409 directory-not-usable when it already is a repository. */
+    post: operations['InitializeRepository'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos/{repoId}/stashes': {
     parameters: {
       query?: never;
@@ -1858,6 +1909,16 @@ export interface components {
     };
     /** @enum {unknown} */
     CheckState: 'Success' | 'Failure' | 'Pending';
+    CloneRequest: {
+      /** @description URL (`https://`, `ssh://`, `host:path`) or absolute path of the repository to clone. */
+      source: string;
+      /** @description Absolute path of the folder the clone is created in. */
+      parentDirectory: string;
+      /** @description Name of the clone's own folder. */
+      name: string;
+      /** @description Id the client subscribed to for progress (letters, digits and '-', at most 64). */
+      operationId: null | string;
+    };
     /** @description A repository-local config variable that makes git run a program. */
     CommandSetting: {
       /** @description Canonical config key. */
@@ -2063,6 +2124,10 @@ export interface components {
       commit: string;
       /** @description Message of an annotated tag; omit for a plain one. */
       message: null | string;
+    };
+    CreatedRepository: {
+      /** @description Full path of the new repository, to open it. */
+      path: string;
     };
     /** @description A document of the user's configuration that could not be read. */
     DamagedFile: {
@@ -2443,6 +2508,10 @@ export interface components {
        * @description Date with the person's offset.
        */
       date: string;
+    };
+    InitializeRequest: {
+      /** @description Absolute path of the folder to make a repository; it is created when it does not exist. */
+      directory: string;
     };
     /**
      * @description Which parts of a changed line pair the diff viewer highlights.
@@ -5120,6 +5189,76 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['PushResult'];
+        };
+      };
+    };
+  };
+  CloneRepository: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CloneRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CreatedRepository'];
+        };
+      };
+    };
+  };
+  GetCloneProgress: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        operationId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/event-stream': components['schemas']['SseItemOfRemoteProgress'];
+        };
+      };
+    };
+  };
+  InitializeRepository: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['InitializeRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CreatedRepository'];
         };
       };
     };
