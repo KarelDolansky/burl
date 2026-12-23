@@ -1,4 +1,5 @@
 using Burl.Core.Storage;
+using Burl.Host.Cli;
 using Burl.Host.Editor;
 using Burl.Host.Hosting;
 
@@ -7,9 +8,9 @@ namespace Burl.Host.Features.Settings;
 /// <summary>
 /// The user's settings file (<see cref="AppPaths.SettingsFile"/>), loaded once and written after every change.
 /// Local repository paths are compared case-insensitively on Windows, where the file system is; locations on servers
-/// always case-sensitively.
+/// always case-sensitively. In <c>burl difftool</c>, which runs beside another Burl, changes hold only until it ends.
 /// </summary>
-internal sealed class SettingsStore(AppPaths paths, IDamagedFiles damagedFiles) : IDisposable
+internal sealed class SettingsStore(AppPaths paths, IDamagedFiles damagedFiles, LaunchOptions options) : IDisposable
 {
     public const int MaxRecentRepositories = 10;
 
@@ -122,7 +123,7 @@ internal sealed class SettingsStore(AppPaths paths, IDamagedFiles damagedFiles) 
         {
             var current = _settings ?? await JsonFile.ReadOrSetAsideAsync<UserSettings>(paths.SettingsFile, damagedFiles, cancellationToken) ?? new UserSettings();
             var updated = change(current);
-            if (save)
+            if (save && options.Difftool is null)
             {
                 await JsonFile.WriteAsync(paths.SettingsFile, updated, cancellationToken);
             }

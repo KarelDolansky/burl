@@ -11,7 +11,8 @@ namespace Burl.Host.Hosting;
 /// <summary>
 /// Runs one launch: forwards it when Burl is already running, otherwise starts the local server, shows the UI and
 /// waits until it closes. On Windows, <c>burl.exe</c> in a terminal hands a window launch to <c>burlw.exe</c> and
-/// returns, so the window owns no console.
+/// returns, so the window owns no console. <c>burl difftool</c> opens its own window beside a running Burl and returns
+/// when it is closed.
 /// </summary>
 internal static class BurlLauncher
 {
@@ -30,10 +31,10 @@ internal static class BurlLauncher
             return 0;
         }
 
-        LaunchRequest request;
+        LaunchRequest? request;
         try
         {
-            request = app.Services.GetRequiredService<LaunchRequestResolver>()
+            request = options.Difftool is not null ? null : app.Services.GetRequiredService<LaunchRequestResolver>()
                 .ResolveAsync(options, Environment.CurrentDirectory, CancellationToken.None)
                 .GetAwaiter()
                 .GetResult();
@@ -44,7 +45,7 @@ internal static class BurlLauncher
             return 1;
         }
 
-        if (app.Services.GetRequiredService<SingleInstance>().Claim() == InstanceRole.Secondary)
+        if (app.Services.GetRequiredService<SingleInstance>().Claim() == InstanceRole.Secondary && request is not null)
         {
             return Forward(app.Services.GetRequiredService<InstanceEndpoint>(), request);
         }
@@ -52,10 +53,13 @@ internal static class BurlLauncher
         if (OperatingSystem.IsWindows() && !WindowExecutable.IsCurrentProcess && options is { Browser: false, SmokeTest: false })
         {
             ((IDisposable)app).Dispose();
-            return HandOverToWindowExecutable(arguments);
+            return HandOverToWindowExecutable(arguments, wait: options.Difftool is not null);
         }
 
-        app.Services.GetRequiredService<LaunchRequests>().Add(request);
+        if (request is not null)
+        {
+            app.Services.GetRequiredService<LaunchRequests>().Add(request);
+        }
 
         try
         {
@@ -108,8 +112,11 @@ internal static class BurlLauncher
         }
     }
 
-    /// <summary>Starts <c>burlw.exe</c> with the same command line and working directory; the instance lock is free again.</summary>
-    private static int HandOverToWindowExecutable(IReadOnlyList<string> arguments)
+    /// <summary>
+    /// Starts <c>burlw.exe</c> with the same command line and working directory; the instance lock is free again.
+    /// With <paramref name="wait"/>, returns its exit code once it has ended.
+    /// </summary>
+    private static int HandOverToWindowExecutable(IReadOnlyList<string> arguments, bool wait)
     {
         var startInfo = new ProcessStartInfo(WindowExecutable.PathNextToApp)
         {
@@ -123,10 +130,14 @@ internal static class BurlLauncher
 
         try
         {
-            using (Process.Start(startInfo))
+            using var window = Process.Start(startInfo);
+            if (!wait || window is null)
             {
                 return 0;
             }
+
+            window.WaitForExit();
+            return window.ExitCode;
         }
         catch (Win32Exception ex)
         {

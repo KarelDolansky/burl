@@ -1,3 +1,5 @@
+using Burl.Host.Cli;
+
 namespace Burl.Host.Security;
 
 internal static class SessionEndpoints
@@ -11,7 +13,7 @@ internal static class SessionEndpoints
     /// </summary>
     public static IEndpointRouteBuilder MapSessionEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet(AuthPath, (HttpContext context, SessionToken token, SessionCookie cookie) =>
+        app.MapGet(AuthPath, (HttpContext context, SessionToken token, SessionCookie cookie, LaunchOptions options) =>
             {
                 var presented = context.Request.Query[TokenQueryKey].FirstOrDefault();
                 if (!token.Matches(presented))
@@ -20,7 +22,7 @@ internal static class SessionEndpoints
                 }
 
                 context.Response.Cookies.Append(cookie.Name, token.Value, cookie.Options);
-                return Results.Redirect("/");
+                return Results.Redirect(options.Difftool is null ? "/" : "/difftool");
             })
             .AllowAnonymous()
             .ExcludeFromDescription();

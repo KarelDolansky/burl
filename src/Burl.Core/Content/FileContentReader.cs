@@ -72,35 +72,65 @@ public sealed class FileContentReader(IOptions<ContentOptions> contentOptions, I
             bytes = stored.Content;
         }
 
-        if (ImageTypes.TryGetValue(Path.GetExtension(path), out var mediaType))
-        {
-            return new FileContent(ContentKind.Image, bytes.Length, ImageBase64: Convert.ToBase64String(bytes), MediaType: mediaType, Lfs: lfs);
-        }
-
         // working-tree-encoding describes the file on disk only: git stores such files as UTF-8 in the repository.
-        var attribute = side.Kind == FileSideKind.WorkingTree && requested is null && lfs is null
+        var attribute = side.Kind == FileSideKind.WorkingTree && requested is null && lfs is null && ImageType(path) is null
             ? await GetWorkingTreeEncodingAsync(repository, path, cancellationToken)
             : null;
+        var content = Describe(bytes, path, requested, attribute) with { Lfs = lfs };
+        return content.Kind == ContentKind.Text && side.Kind == FileSideKind.WorkingTree && lfs is null && !raw.IsSymbolicLink
+            ? content with
+            {
+                ContentHash = Content.ContentHash.Of(bytes),
+                IsLossy = !TextDecoding.RoundTrips(bytes, TextDecoding.GetEncoding(content.Encoding!)),
+            }
+            : content;
+    }
+
+    /// <summary>Reads a file on this computer that belongs to no repository, or is taken out of one.</summary>
+    /// <param name="file">Absolute path.</param>
+    /// <param name="full">Load content above <see cref="ContentOptions.MaxInlineBytes"/> (up to <see cref="GitOptions.MaxObjectBytes"/>).</param>
+    /// <param name="encoding">Web name of an encoding the user picked, or <see langword="null"/> to detect it.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <exception cref="ArgumentException">The encoding is unknown.</exception>
+    public async Task<FileContent> ReadFileAsync(string file, bool full, string? encoding, CancellationToken cancellationToken)
+    {
+        var requested = encoding is null ? null : TextDecoding.GetEncoding(encoding);
+        await using var stream = SharedFileReader.TryOpen(file);
+        if (stream is null)
+        {
+            return new FileContent(ContentKind.Missing, 0);
+        }
+
+        var limit = full ? gitOptions.Value.MaxObjectBytes : contentOptions.Value.MaxInlineBytes;
+        return await SharedFileReader.ReadToEndAsync(stream, limit, cancellationToken) is { } bytes
+            ? Describe(bytes, file, requested, attribute: null)
+            : new FileContent(ContentKind.TooLarge, stream.Length);
+    }
+
+    private static string? ImageType(string path) => ImageTypes.GetValueOrDefault(Path.GetExtension(path));
+
+    /// <summary>An image by its name, else binary or decoded text.</summary>
+    private FileContent Describe(byte[] bytes, string path, Encoding? requested, Encoding? attribute)
+    {
+        if (ImageType(path) is { } mediaType)
+        {
+            return new FileContent(ContentKind.Image, bytes.Length, ImageBase64: Convert.ToBase64String(bytes), MediaType: mediaType);
+        }
 
         // A chosen or declared encoding explains NUL bytes (UTF-16 without a byte order mark).
         if (requested is null && attribute is null && TextDecoding.IsBinary(bytes))
         {
-            return new FileContent(ContentKind.Binary, bytes.Length, Lfs: lfs);
+            return new FileContent(ContentKind.Binary, bytes.Length);
         }
 
-        var fallback = TextDecoding.ResolveFallback(contentOptions.Value.FallbackEncoding);
-        var decoded = TextDecoding.Decode(bytes, requested, attribute, fallback);
-        var canBeSaved = side.Kind == FileSideKind.WorkingTree && lfs is null && !raw.IsSymbolicLink;
+        var decoded = TextDecoding.Decode(bytes, requested, attribute, TextDecoding.ResolveFallback(contentOptions.Value.FallbackEncoding));
         return new FileContent(
             ContentKind.Text,
             bytes.Length,
             Text: decoded.Text,
             Encoding: decoded.Encoding.WebName,
             HasByteOrderMark: decoded.HasByteOrderMark,
-            EncodingSource: decoded.Source,
-            Lfs: lfs,
-            ContentHash: canBeSaved ? Content.ContentHash.Of(bytes) : null,
-            IsLossy: canBeSaved && !TextDecoding.RoundTrips(bytes, decoded.Encoding));
+            EncodingSource: decoded.Source);
     }
 
     private static async Task<RawContent> ReadWorkingTreeAsync(RepositoryContext repository, string path, int limit, CancellationToken cancellationToken)

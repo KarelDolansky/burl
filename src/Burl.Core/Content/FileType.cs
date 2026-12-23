@@ -17,7 +17,7 @@ public enum FileKind
 /// The type of a file without following a final symbolic link and without opening it (opening a FIFO blocks).
 /// .NET reports FIFOs and devices as normal files on Linux, so there the type comes from <c>statx</c>.
 /// </summary>
-internal static partial class FileType
+public static partial class FileType
 {
     private const int CurrentDirectory = -100;
     private const int NoFollow = 0x100;

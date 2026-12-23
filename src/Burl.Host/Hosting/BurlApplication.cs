@@ -5,6 +5,7 @@ using Burl.Host.Cli;
 using Burl.Host.Editor;
 using Burl.Host.Features.App;
 using Burl.Host.Features.AppState;
+using Burl.Host.Features.Difftool;
 using Burl.Host.Features.Editor;
 using Burl.Host.Features.Events;
 using Burl.Host.Features.GitHub;
@@ -92,7 +93,10 @@ internal static partial class BurlApplication
         builder.Services.AddSingleton<IValidateOptions<UpdateOptions>, UpdateOptionsValidator>();
         builder.Services.AddSingleton<IAppUpdater, VelopackUpdater>();
         builder.Services.AddSingleton<UpdateService>();
-        builder.Services.AddHostedService(provider => provider.GetRequiredService<UpdateService>());
+        if (options.Difftool is null)
+        {
+            builder.Services.AddHostedService(provider => provider.GetRequiredService<UpdateService>());
+        }
 
         builder.Services.AddSingleton<SessionToken>();
         builder.Services.AddSingleton<ILocalEndpoint, KestrelLocalEndpoint>();
@@ -167,6 +171,7 @@ internal static partial class BurlApplication
         app.MapFavouriteEndpoints();
         app.MapBranchEndpoints();
         app.MapCompareEndpoints();
+        app.MapDifftoolEndpoints();
         app.MapGitHubEndpoints();
         app.MapOpenApi();
         if (app.Environment.IsDevelopment())

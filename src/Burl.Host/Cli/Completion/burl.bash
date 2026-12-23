@@ -119,7 +119,7 @@ _burl() {
       if [[ $cur == -* ]]; then
         _burl_add_words "$common_options --version" "$cur"
       else
-        _burl_add_words 'diff log show blame completion' "$cur"
+        _burl_add_words 'diff log show blame difftool completion' "$cur"
         _burl_add_files "$cur"
       fi
       ;;
@@ -149,6 +149,13 @@ _burl() {
       if (( ! separator )) && [[ $cur == -* ]]; then
         _burl_add_words "$common_options" "$cur"
       elif (( positional == 0 )); then
+        _burl_add_files "$cur"
+      fi
+      ;;
+    difftool)
+      if (( ! separator )) && [[ $cur == -* ]]; then
+        _burl_add_words "$common_options" "$cur"
+      elif (( positional < 2 )); then
         _burl_add_files "$cur"
       fi
       ;;

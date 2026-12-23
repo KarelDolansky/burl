@@ -1580,6 +1580,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/difftool': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Reads and compares the two files of burl difftool. 404 when Burl was not started by burl difftool. */
+    get: operations['GetDifftoolFiles'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/difftool/close': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Ends burl difftool, so git goes on with the next file. */
+    post: operations['CloseDifftool'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos/{repoId}/github': {
     parameters: {
       query?: never;
@@ -2167,6 +2201,20 @@ export interface components {
      * @enum {unknown}
      */
     DiffLayout: 'SideBySide' | 'Unified';
+    DifftoolResponse: {
+      /** @description The name of the compared file. */
+      title: string;
+      /** @description Name of the old side. */
+      oldLabel: string;
+      /** @description Name of the new side. */
+      newLabel: string;
+      /** @description Old side; missing for an added file. */
+      old: components['schemas']['FileContent'];
+      /** @description New side; missing for a deleted file. */
+      current: components['schemas']['FileContent'];
+      /** @description The changes; empty unless both sides are text or missing. */
+      hunks: components['schemas']['Hunk'][];
+    };
     DiscardRequest: {
       /** @description Repository-relative files or directories; a directory may end with `/`. */
       paths: string[];
@@ -5716,6 +5764,62 @@ export interface operations {
         content: {
           'application/json': components['schemas']['Comparison'];
         };
+      };
+    };
+  };
+  GetDifftoolFiles: {
+    parameters: {
+      query?: {
+        whitespace?: components['schemas']['WhitespaceMode'];
+        full?: boolean;
+        encoding?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['DifftoolResponse'];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  CloseDifftool: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };

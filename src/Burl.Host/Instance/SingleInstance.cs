@@ -5,7 +5,7 @@ namespace Burl.Host.Instance;
 
 internal enum InstanceRole
 {
-    /// <summary>Takes no part: the smoke test, an inaccessible lock, or before <see cref="SingleInstance.Claim"/>.</summary>
+    /// <summary>Takes no part: the smoke test, <c>burl difftool</c>, an inaccessible lock, or before <see cref="SingleInstance.Claim"/>.</summary>
     Standalone,
 
     /// <summary>Holds the lock and serves the instance socket.</summary>
@@ -27,7 +27,7 @@ internal sealed partial class SingleInstance(AppPaths paths, LaunchOptions optio
 
     public InstanceRole Claim()
     {
-        if (Role != InstanceRole.Standalone || options.SmokeTest)
+        if (Role != InstanceRole.Standalone || options.IsStandalone)
         {
             return Role;
         }

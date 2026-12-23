@@ -751,6 +751,13 @@ for them (`SchemaReferenceIds`).
   file at that commit; the start must be within it and the end is clamped to it, as git does.
   `burl blame <file>[:<line>]` annotates a file of HEAD; a trailing `:<digits>` is the line unless the whole
   argument is a file of HEAD, so a file named `notes:2` still opens.
+- **`burl difftool <old> <new> [<name>]`** is a tool for `git difftool`, which writes temporary files, waits for its tool
+  and then deletes them. So it takes no part in the single instance: each call is its own process with its own window
+  until that window is closed, or **Done** or `Ctrl+W` is pressed; on Windows `burl.exe` waits for the `burlw.exe` it
+  starts. The files are read only from the command line of that launch (`/api/difftool`), shown read-only and compared by
+  the same `git diff --no-index` as an edited buffer, in the root directory, where no repository's config applies. It
+  runs beside a Burl that may be open, so it writes neither the settings nor the app state: a changed layout or
+  whitespace mode holds until the window closes. It does not check for updates. Directories (`--dir-diff`) are refused.
 - **Validation in the launching process.** The repository of the current directory is opened under its trust
   decision; revisions resolve with `git rev-parse --verify <rev>^{commit}` and paths, relative to the current
   directory (`git rev-parse --show-prefix`), must exist in the working tree, the index or the compared commit.

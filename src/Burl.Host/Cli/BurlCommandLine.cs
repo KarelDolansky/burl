@@ -264,10 +264,39 @@ public static class BurlCommandLine
             return launch(Subcommand(parseResult) with { Blame = new BlameCommand(before.Concat(after).Single()) });
         });
 
+        var difftoolArguments = new Argument<string[]>("old new [name]")
+        {
+            Description = "The two files to compare and the name to show; /dev/null stands for a missing file",
+            Arity = ArgumentArity.ZeroOrMore,
+        };
+
+        var difftool = new Command("difftool", "Compare two files in a window of their own and wait until it is closed, as the tool of git difftool")
+        {
+            difftoolArguments,
+        };
+
+        difftool.SetAction(parseResult =>
+        {
+            var (before, after) = SplitAtDoubleDash(parseResult, difftoolArguments);
+            if (RefuseGitOption(parseResult, "difftool", before) is { } refused)
+            {
+                return refused;
+            }
+
+            if (DifftoolCommand.Parse([.. before, .. after], out var error) is not { } command)
+            {
+                parseResult.InvocationConfiguration.Error.WriteLine($"burl: {error}");
+                return 1;
+            }
+
+            return launch(Subcommand(parseResult) with { Difftool = command });
+        });
+
         root.Subcommands.Add(diff);
         root.Subcommands.Add(log);
         root.Subcommands.Add(show);
         root.Subcommands.Add(blame);
+        root.Subcommands.Add(difftool);
         root.Subcommands.Add(CreateCompletionCommand());
         return root;
     }

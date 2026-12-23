@@ -1,3 +1,4 @@
+using Burl.Host.Cli;
 using Burl.Host.Features.App;
 using Burl.Host.Features.Settings;
 using Burl.Host.Features.Updates;
@@ -36,7 +37,7 @@ public sealed class UpdateServiceTests : IAsyncDisposable
                 [AppPaths.ConfigDirectoryKey] = _configDirectory,
             })
             .Build();
-        _settings = new SettingsStore(AppPaths.FromConfiguration(configuration), new RecordedDamagedFiles());
+        _settings = new SettingsStore(AppPaths.FromConfiguration(configuration), new RecordedDamagedFiles(), new LaunchOptions(Browser: true, Port: null, SmokeTest: false));
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

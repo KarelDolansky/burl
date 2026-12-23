@@ -29,6 +29,7 @@ _burl_commands() {
     'log:show the History view of the repository in the current directory'
     'show:show a commit in the History view of the repository in the current directory'
     'blame:show a file of the repository in the current directory with the commit of each line'
+    'difftool:compare two files in a window of their own and wait until it is closed'
     'completion:print the shell completion script'
   )
   _describe -t commands 'burl command' commands
@@ -84,6 +85,20 @@ _burl_blame() {
     '1:file:_files'
 }
 
+_burl_difftool() {
+  local separator=${words[(i)--]}
+  if (( separator < CURRENT )); then
+    (( CURRENT - separator <= 2 )) && _files
+    return
+  fi
+
+  _arguments -S \
+    $burl_common_options \
+    '1:old file:_files' \
+    '2:new file:_files' \
+    '3:name: '
+}
+
 _burl_log_argument() {
   _alternative \
     'revisions:revision:_burl_revision_expressions' \
@@ -124,6 +139,9 @@ _burl() {
           ;;
         blame)
           _burl_blame && ret=0
+          ;;
+        difftool)
+          _burl_difftool && ret=0
           ;;
         show)
           _arguments -S \

@@ -2,6 +2,7 @@ import { Navigate, type RouteObject } from 'react-router';
 import { BranchesView } from '../branches/BranchesView';
 import { ChangesView } from '../changes/ChangesView';
 import { CompareView } from '../compare/CompareView';
+import { DifftoolPage } from '../difftool/DifftoolPage';
 import { FilesView } from '../files/FilesView';
 import { HistoryView } from '../history/HistoryView';
 import { PullRequestsView } from '../pullRequests/PullRequestsView';
@@ -13,6 +14,7 @@ import { AppLayout } from './AppLayout';
 
 /** URL routes (plan 4.7): every view of a repository has a URL, so forwarding a command is a navigation. */
 export const routes: RouteObject[] = [
+  { path: 'difftool', element: <DifftoolPage /> },
   {
     element: <AppLayout />,
     children: [

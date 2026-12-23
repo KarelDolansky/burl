@@ -3477,6 +3477,72 @@
         }
       }
     },
+    "/api/difftool": {
+      "get": {
+        "tags": [
+          "Difftool"
+        ],
+        "description": "Reads and compares the two files of burl difftool. 404 when Burl was not started by burl difftool.",
+        "operationId": "GetDifftoolFiles",
+        "parameters": [
+          {
+            "name": "whitespace",
+            "in": "query",
+            "schema": {
+              "default": "None",
+              "$ref": "#/components/schemas/WhitespaceMode"
+            }
+          },
+          {
+            "name": "full",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "encoding",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DifftoolResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
+    "/api/difftool/close": {
+      "post": {
+        "tags": [
+          "Difftool"
+        ],
+        "description": "Ends burl difftool, so git goes on with the next file.",
+        "operationId": "CloseDifftool",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found"
+          }
+        }
+      }
+    },
     "/api/repos/{repoId}/github": {
       "get": {
         "tags": [
@@ -4888,6 +4954,46 @@
           "Unified"
         ],
         "description": "Layout of the diff viewer."
+      },
+      "DifftoolResponse": {
+        "required": [
+          "title",
+          "oldLabel",
+          "newLabel",
+          "old",
+          "current",
+          "hunks"
+        ],
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "The name of the compared file."
+          },
+          "oldLabel": {
+            "type": "string",
+            "description": "Name of the old side."
+          },
+          "newLabel": {
+            "type": "string",
+            "description": "Name of the new side."
+          },
+          "old": {
+            "description": "Old side; missing for an added file.",
+            "$ref": "#/components/schemas/FileContent"
+          },
+          "current": {
+            "description": "New side; missing for a deleted file.",
+            "$ref": "#/components/schemas/FileContent"
+          },
+          "hunks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Hunk"
+            },
+            "description": "The changes; empty unless both sides are text or missing."
+          }
+        }
       },
       "DiscardRequest": {
         "required": [
@@ -8289,6 +8395,9 @@
     },
     {
       "name": "Compare"
+    },
+    {
+      "name": "Difftool"
     },
     {
       "name": "GitHub"

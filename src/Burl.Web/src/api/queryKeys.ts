@@ -1,5 +1,6 @@
 import type { CompareMode } from './branches';
 import type { LogQuery } from './history';
+import type { WhitespaceMode } from './repositories';
 
 /** TanStack Query keys. Repository data is keyed under `['repo', repoId]` so one invalidation refreshes it all. */
 export const queryKeys = {
@@ -70,6 +71,8 @@ export const queryKeys = {
   stashes: (repoId: string) => ['repo', repoId, 'stashes'] as const,
   worktrees: (repoId: string) => ['repo', repoId, 'worktrees'] as const,
   submodules: (repoId: string) => ['repo', repoId, 'submodules'] as const,
+  difftool: (whitespace: WhitespaceMode, full: boolean, encoding: string | null) =>
+    ['difftool', whitespace, full, encoding] as const,
   comparison: (repoId: string, a: string, b: string, mode: CompareMode) =>
     ['repo', repoId, 'comparison', a, b, mode] as const,
   tree: (repoId: string, rev: string | null, dir: string) => ['repo', repoId, 'tree', rev, dir] as const,
