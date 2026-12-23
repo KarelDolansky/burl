@@ -121,12 +121,17 @@ test('a start without a repository reports tabs whose folder is gone', async ({
   await expect(notice).toHaveCount(0);
 });
 
+/** The saved tab groups with the number of their tabs, for example `Work: 2, collapsed`. */
 function savedGroups(workDirectory: string): string[] {
   try {
     const state = JSON.parse(readFileSync(join(workDirectory, 'state', 'app-state.json'), 'utf8')) as {
-      Groups: { Name: string }[];
+      Tabs: { GroupId: string | null }[];
+      Groups: { Id: string; Name: string; Collapsed: boolean }[];
     };
-    return state.Groups.map((group) => group.Name);
+    return state.Groups.map((group) => {
+      const tabs = state.Tabs.filter((tab) => tab.GroupId === group.Id).length;
+      return `${group.Name}: ${String(tabs)}, ${group.Collapsed ? 'collapsed' : 'expanded'}`;
+    });
   } catch {
     return [];
   }
@@ -163,7 +168,7 @@ test('tabs can be grouped, and a group keeps its name, colour and state across a
   await group.click();
   await expect(group).toHaveAttribute('aria-expanded', 'false');
   await expect(tabLinks).toHaveCount(0);
-  await expect.poll(() => savedGroups(workDirectory)).toEqual(['Work']);
+  await expect.poll(() => savedGroups(workDirectory)).toEqual(['Work: 2, collapsed']);
 
   page = await restartBurl([], workDirectory);
 

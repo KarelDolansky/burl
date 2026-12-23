@@ -5,27 +5,11 @@ using Burl.Testing;
 namespace Burl.Core.Tests.History;
 
 /// <summary>Every filter, alone and combined, selects the same commits as the equivalent <c>git log</c> command line.</summary>
-public sealed class HistoryFilterTests : IDisposable
+public sealed class HistoryFilterTests(HistoryFilterTests.Original original) : IClassFixture<HistoryFilterTests.Original>, IDisposable
 {
     private static readonly HistoryOptions Options = new();
 
-    private readonly TestRepository _repository = TestRepository.Create();
-
-    public HistoryFilterTests()
-    {
-        CommitAs("Alice Example", "alice@example.com", "2024-01-01T10:00:00+00:00", "Add parser", ("src/a.txt", "1\n"));
-        CommitAs("Bob Example", "bob@example.com", "2024-02-01T10:00:00+01:00", "Write the readme", ("docs/readme.md", "1\n"));
-        _repository.Git("tag", "v1");
-        _repository.Git("switch", "--quiet", "--create", "topic");
-        CommitAs("Alice Example", "alice@example.com", "2024-03-01T10:00:00+00:00", "Fix parser for renamed files", ("src/b.txt", "1\n"));
-        CommitAs("Carol Example", "Carol@Example.com", "2024-04-01T10:00:00-05:00", "Document the parser", ("docs/parser.md", "1\n"));
-        _repository.Git("switch", "--quiet", "main");
-        CommitAs("Bob Example", "bob@example.com", "2024-05-01T10:00:00+00:00", "fix typo in parser", ("src/a.txt", "2\n"));
-        GitCli.Expect(_repository.Path, Dates("2024-06-01T10:00:00+00:00"), "merge", "--quiet", "--no-edit", "topic");
-        _repository.Git("switch", "--quiet", "--create", "side", "v1");
-        CommitAs("Alice Example", "alice@example.com", "2024-07-01T10:00:00+00:00", "Side work", ("side.txt", "1\n"));
-        _repository.Git("switch", "--quiet", "main");
-    }
+    private readonly TestRepository _repository = original.Repository.Copy();
 
     public void Dispose() => _repository.Dispose();
 
@@ -98,7 +82,7 @@ public sealed class HistoryFilterTests : IDisposable
     [Fact]
     public async Task TextSearchFindsACommitByItsIdAndTheBody()
     {
-        var withBody = CommitAs("Alice Example", "alice@example.com", "2024-08-01T10:00:00+00:00", "Subject\n\nThe body mentions zebras.", ("z.txt", "1\n"));
+        var withBody = CommitAs(_repository, "Alice Example", "alice@example.com", "2024-08-01T10:00:00+00:00", "Subject\n\nThe body mentions zebras.", ("z.txt", "1\n"));
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         var byId = await HistoryService.GetLogAsync(context, new LogQuery { Text = new TextFilter(withBody[..10].ToUpperInvariant()) }, Options, new HistoryCache(), Token);
@@ -163,8 +147,8 @@ public sealed class HistoryFilterTests : IDisposable
     [Fact]
     public async Task AuthorIsMatchedLiterally()
     {
-        CommitAs("Dot Example", "a.b@example.com", "2024-08-01T10:00:00+00:00", "Dot", ("d.txt", "1\n"));
-        CommitAs("Other Example", "axb@example.com", "2024-08-02T10:00:00+00:00", "Other", ("e.txt", "1\n"));
+        CommitAs(_repository, "Dot Example", "a.b@example.com", "2024-08-01T10:00:00+00:00", "Dot", ("d.txt", "1\n"));
+        CommitAs(_repository, "Other Example", "axb@example.com", "2024-08-02T10:00:00+00:00", "Other", ("e.txt", "1\n"));
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         var page = await HistoryService.GetLogAsync(context, new LogQuery { Authors = ["a.b@example.com"] }, Options, new HistoryCache(), Token);
@@ -243,7 +227,7 @@ public sealed class HistoryFilterTests : IDisposable
         var query = new LogQuery { AllRefs = true, Take = 2 };
         await HistoryService.GetLogAsync(context, query, Options, cache, Token);
         _repository.Git("switch", "--quiet", "side");
-        CommitAs("Alice Example", "alice@example.com", "2024-09-01T10:00:00+00:00", "More side work", ("side.txt", "2\n"));
+        CommitAs(_repository, "Alice Example", "alice@example.com", "2024-09-01T10:00:00+00:00", "More side work", ("side.txt", "2\n"));
         _repository.Git("switch", "--quiet", "main");
 
         var whole = await HistoryService.GetLogAsync(context, query with { Take = LogQuery.MaxTake }, Options, new HistoryCache(), Token);
@@ -294,18 +278,42 @@ public sealed class HistoryFilterTests : IDisposable
         return output.Length == 0 ? [] : output.Split('\n');
     }
 
-    private string CommitAs(string name, string email, string date, string message, params (string Path, string Content)[] files)
+    private static string CommitAs(TestRepository repository, string name, string email, string date, string message, params (string Path, string Content)[] files)
     {
         foreach (var (path, content) in files)
         {
-            _repository.WriteFile(path, content);
+            repository.WriteFile(path, content);
         }
 
         var environment = Dates(date);
         environment["GIT_AUTHOR_NAME"] = name;
         environment["GIT_AUTHOR_EMAIL"] = email;
-        GitCli.Expect(_repository.Path, null, "add", "--all");
-        GitCli.Expect(_repository.Path, environment, "commit", "--quiet", "--message", message);
-        return _repository.Git("rev-parse", "HEAD");
+        GitCli.Expect(repository.Path, null, "add", "--all");
+        GitCli.Expect(repository.Path, environment, "commit", "--quiet", "--message", message);
+        return repository.Git("rev-parse", "HEAD");
+    }
+
+    /// <summary>The repository the tests start from; each test works on its own copy.</summary>
+    public sealed class Original : IDisposable
+    {
+        public Original()
+        {
+            CommitAs(Repository, "Alice Example", "alice@example.com", "2024-01-01T10:00:00+00:00", "Add parser", ("src/a.txt", "1\n"));
+            CommitAs(Repository, "Bob Example", "bob@example.com", "2024-02-01T10:00:00+01:00", "Write the readme", ("docs/readme.md", "1\n"));
+            Repository.Git("tag", "v1");
+            Repository.Git("switch", "--quiet", "--create", "topic");
+            CommitAs(Repository, "Alice Example", "alice@example.com", "2024-03-01T10:00:00+00:00", "Fix parser for renamed files", ("src/b.txt", "1\n"));
+            CommitAs(Repository, "Carol Example", "Carol@Example.com", "2024-04-01T10:00:00-05:00", "Document the parser", ("docs/parser.md", "1\n"));
+            Repository.Git("switch", "--quiet", "main");
+            CommitAs(Repository, "Bob Example", "bob@example.com", "2024-05-01T10:00:00+00:00", "fix typo in parser", ("src/a.txt", "2\n"));
+            GitCli.Expect(Repository.Path, Dates("2024-06-01T10:00:00+00:00"), "merge", "--quiet", "--no-edit", "topic");
+            Repository.Git("switch", "--quiet", "--create", "side", "v1");
+            CommitAs(Repository, "Alice Example", "alice@example.com", "2024-07-01T10:00:00+00:00", "Side work", ("side.txt", "1\n"));
+            Repository.Git("switch", "--quiet", "main");
+        }
+
+        public TestRepository Repository { get; } = TestRepository.Create();
+
+        public void Dispose() => Repository.Dispose();
     }
 }

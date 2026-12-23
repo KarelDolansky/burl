@@ -1,10 +1,11 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Burl.Testing;
 
 /// <summary>A real git repository in a temp directory, built with plain git. Deleted on dispose.</summary>
-public sealed class TestRepository : IDisposable
+public sealed partial class TestRepository : IDisposable
 {
     private static readonly DateTimeOffset FirstCommitDate = new(2024, 1, 15, 9, 0, 0, TimeSpan.Zero);
 
@@ -22,10 +23,23 @@ public sealed class TestRepository : IDisposable
 
     public static TestRepository Create(string initialBranch = "main")
     {
-        var directory = Directory.CreateTempSubdirectory("burl-repo-");
-        var repository = new TestRepository(directory.FullName);
-        repository.Git("init", "--quiet", "--initial-branch", initialBranch);
-        return repository;
+        var directory = Directory.CreateTempSubdirectory("burl-repo-").FullName;
+        EmptyRepositories.CopyTo(directory, initialBranch);
+        return new TestRepository(directory);
+    }
+
+    /// <summary>
+    /// A copy in its own temp directory. A test class with an expensive repository builds it once, in a class fixture,
+    /// and gives every test a copy.
+    /// </summary>
+    public TestRepository Copy()
+    {
+        var copy = new TestRepository(Directory.CreateTempSubdirectory("burl-repo-").FullName) { _commitCount = _commitCount };
+        TestDirectory.Copy(Path, copy.Path);
+
+        // The index knows the original files (inode, change time); this makes it match the copied ones.
+        copy.Git("status", "--porcelain");
+        return copy;
     }
 
     public string FullPath(string relativePath) =>
@@ -54,9 +68,15 @@ public sealed class TestRepository : IDisposable
         };
 
         GitCli.Expect(Path, null, "add", "--all");
-        GitCli.Expect(Path, environment, "commit", "--quiet", "--allow-empty", "--message", message);
-        return Git("rev-parse", "HEAD");
+        var summary = GitCli.Expect(Path, environment, "-c", "core.abbrev=no", "commit", "--allow-empty", "--message", message);
+        return CommitSummary.Match(summary) is { Success: true } match
+            ? match.Groups["id"].Value
+            : throw new InvalidOperationException($"git commit printed no commit id: {summary}");
     }
+
+    /// <summary>The first line of <c>git commit</c>, for example <c>[main (root-commit) 1f3c…] Initial</c>.</summary>
+    [GeneratedRegex(@"^\[.*? (?<id>[0-9a-f]{40,64})\] ")]
+    private static partial Regex CommitSummary { get; }
 
     /// <summary>Runs plain git in the working tree (any command, for test setup) and returns its trimmed output.</summary>
     public string Git(params IReadOnlyList<string> arguments) => GitCli.Expect(Path, null, arguments);
