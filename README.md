@@ -191,6 +191,16 @@ Revisions and paths are validated with git before anything opens; invalid input 
 In PowerShell, keep a space after `-L`: `-L3,5:file` without it is a PowerShell syntax error.
 When Burl is already running, a later `burl …` opens the target in the running window and returns at once.
 
+### One repository in Windows and in WSL
+
+Burl on Windows and git in WSL can use the same working tree. Other Windows programs that run git can still make the
+next git command in WSL slow, because git in WSL then reads every file again. One setting in the repository prevents
+that for all of them:
+
+```sh
+git config core.checkStat minimal
+```
+
 ### Shell completion
 
 Completion covers commands, options, branches, tags and remote branches for revisions (also after `^` and in

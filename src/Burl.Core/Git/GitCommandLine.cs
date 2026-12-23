@@ -24,6 +24,17 @@ internal static class GitCommandLine
         "-c", "i18n.logOutputEncoding=UTF-8",
     ];
 
+    /// <summary>
+    /// For git on Windows. <c>core.longpaths=true</c>: paths over 260 characters are read instead of failing.
+    /// <c>core.checkStat=minimal</c>: git in WSL records an inode, an owner and a change time that git on Windows never
+    /// sees, so each of the two would read the content of every file after the other one has written the index.
+    /// </summary>
+    private static readonly IReadOnlyList<string> WindowsArguments =
+    [
+        "-c", "core.longpaths=true",
+        "-c", "core.checkStat=minimal",
+    ];
+
     /// <summary>Cancels the user's <c>diff.orderFile</c>: a missing one is a fatal error, and git reads it for <c>status</c> too.</summary>
     private static readonly IReadOnlyList<string> NoOrderFile = ["-c", "diff.orderFile=/dev/null"];
 
@@ -130,9 +141,7 @@ internal static class GitCommandLine
         List<string> arguments = [.. GlobalArguments];
         if (windows)
         {
-            // Paths over 260 characters are read instead of failing.
-            arguments.Add("-c");
-            arguments.Add("core.longpaths=true");
+            arguments.AddRange(WindowsArguments);
         }
 
         if (!request.Writes && ReadOnlyCommandPolicy.NeedsNoExternalDiff(request.Subcommand))
