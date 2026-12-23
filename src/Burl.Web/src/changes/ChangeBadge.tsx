@@ -1,12 +1,12 @@
 import { badgeLetter, type ChangeType } from './changeGroups';
 
 const colours: Partial<Record<ChangeType, string>> = {
-  Modified: 'border-mod-strong bg-mod-bg',
-  TypeChanged: 'border-mod-strong bg-mod-bg',
-  Added: 'border-add-strong bg-add-bg',
-  Untracked: 'border-add-strong bg-add-bg',
-  Copied: 'border-add-strong bg-add-bg',
-  Deleted: 'border-del-strong bg-del-bg',
+  Modified: 'border-mod-mark/60 bg-mod-bg',
+  TypeChanged: 'border-mod-mark/60 bg-mod-bg',
+  Added: 'border-add-mark/60 bg-add-bg',
+  Untracked: 'border-add-mark/60 bg-add-bg',
+  Copied: 'border-add-mark/60 bg-add-bg',
+  Deleted: 'border-del-mark/60 bg-del-bg',
 };
 
 const titles: Record<ChangeType, string> = {

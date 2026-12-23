@@ -47,7 +47,7 @@ export function baseOptions(wordWrap: boolean): monaco.editor.IStandaloneEditorC
     foldingHighlight: false,
     glyphMargin: false,
     renderLineHighlight: 'line',
-    overviewRulerLanes: 1,
+    overviewRulerLanes: 3,
     hideCursorInOverviewRuler: true,
     overviewRulerBorder: false,
     stickyScroll: { enabled: false },
@@ -98,6 +98,7 @@ export function isFolded(editor: Editor, line: number): boolean {
 }
 
 const lineClass = { added: 'burl-line-added', deleted: 'burl-line-deleted', modified: 'burl-line-modified' };
+const markClass = { added: 'burl-mark-added', deleted: 'burl-mark-deleted', modified: 'burl-mark-modified' };
 const rulerColor = {
   added: { id: 'editorOverviewRuler.addedForeground' },
   deleted: { id: 'editorOverviewRuler.deletedForeground' },
@@ -119,8 +120,9 @@ function wholeLines(
       range: new monaco.Range(start, 1, end - 1, 1),
       options: {
         isWholeLine: true,
+        linesDecorationsClassName: `burl-mark ${markClass[kind]}`,
         ...(mode === 'none' ? {} : { className: lineClass[kind] }),
-        overviewRuler: { color: rulerColor[rulerKind], position: monaco.editor.OverviewRulerLane.Full },
+        overviewRuler: { color: rulerColor[rulerKind], position: monaco.editor.OverviewRulerLane.Right },
       },
     },
   ];

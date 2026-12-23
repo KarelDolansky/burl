@@ -71,6 +71,18 @@ describe('design tokens', () => {
     }
   });
 
+  it('keeps the marks of changed lines visible on the editor surfaces', () => {
+    for (const theme of themes) {
+      const tokens = themeTokens[theme];
+      for (const kind of ['add', 'del', 'mod']) {
+        for (const surface of ['bg', 'panel']) {
+          const ratio = contrast(rgba(tokens[`${kind}-mark`] ?? '').rgb, rgba(tokens[surface] ?? '').rgb);
+          expect(ratio, `${theme} ${kind}-mark on ${surface}`).toBeGreaterThanOrEqual(3);
+        }
+      }
+    }
+  });
+
   it('changes only dark colours of existing tokens in the Slate theme', () => {
     expect(Object.keys(slateTokens.dark).length).toBeGreaterThan(0);
     for (const [name, value] of Object.entries(slateTokens.light)) {

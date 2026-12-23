@@ -79,23 +79,27 @@ tests check every theme for the contrast rules of this section.
 
 ### Diff
 
-| Token          | Light       | Dark        | Use                                                                |
-| -------------- | ----------- | ----------- | ------------------------------------------------------------------ |
-| `--add-bg`     | `#9ee89e59` | `#0d5c1059` | Added lines                                                        |
-| `--add-strong` | `#8bda8d73` | `#0d5b1f73` | Added ribbon, marker strip, intra-line change, `A` badge           |
-| `--del-bg`     | `#ffafa959` | `#8d231e59` | Deleted lines                                                      |
-| `--del-strong` | `#ffa09c73` | `#7f2a3073` | Deleted ribbon, marker, intra-line change, `D` badge, minus counts |
-| `--mod-bg`     | `#a1d4ff59` | `#18458b59` | Modified lines                                                     |
-| `--mod-strong` | `#90c4ff73` | `#1c4a8b73` | Modified ribbon, marker, `M` badge                                 |
+| Token          | Light       | Dark        | Use                                                                    |
+| -------------- | ----------- | ----------- | ---------------------------------------------------------------------- |
+| `--add-bg`     | `#9ee89e59` | `#03531380` | Added lines                                                            |
+| `--add-strong` | `#8bda8d73` | `#03571280` | Added ribbon, intra-line change                                        |
+| `--add-mark`   | `#3a9443`   | `#3fb554`   | Added line bar, ribbon outline, marker strip, outline of the `A` badge |
+| `--del-bg`     | `#ffafa959` | `#84181c80` | Deleted lines                                                          |
+| `--del-strong` | `#ffa09c73` | `#a01d2380` | Deleted ribbon, intra-line change, minus counts                        |
+| `--del-mark`   | `#cc3f48`   | `#f0606a`   | The same marks of deleted lines and the `D` badge                      |
+| `--mod-bg`     | `#a1d4ff59` | `#0d439080` | Modified lines                                                         |
+| `--mod-strong` | `#90c4ff73` | `#0a499880` | Modified ribbon, intra-line change                                     |
+| `--mod-mark`   | `#2f7fd6`   | `#4d9bff`   | The same marks of modified lines and the `M` badge                     |
 
-The diff colours are translucent: the editor draws line and intra-line backgrounds over the text selection, so an
+The `*-bg` and `*-strong` colours are translucent: the editor draws line and intra-line backgrounds over the text selection, so an
 opaque colour would hide the selection on changed lines.
 
 Code must stay readable on them, on `--bg` and on `--panel` (the read-only side), with the intra-line highlight
 painted over the line background. Every syntax colour keeps 4.5:1 on a changed line and 3.5:1 under the highlight;
 plain text keeps 7:1 on both. The colours therefore keep the background's lightness and show the change through
-their hue: light tints in the light theme, dark saturated ones in the dark theme. `tokens.test.ts` checks these
-ratios.
+their hue: light tints in the light theme, dark saturated ones in the dark theme. The `*-mark` colours never lie under text, so they are
+solid and bright: a 3 px bar before the code of a changed line shows the change at a glance. They keep 3:1 on `--bg`
+and `--panel`. `tokens.test.ts` checks these ratios.
 
 ### Check states
 
@@ -165,8 +169,9 @@ and the surface tokens; the diff editor uses the diff tokens. Every syntax colou
   branches `--lane-0`, remote branches `--lane-2`, tags `--lane-1`.
 - **Toolbar** (above a diff or detail): path in `--fs-ui` weight 600, then `--fs-small` controls; segmented controls
   for side-by-side/unified and whitespace modes.
-- **Diff view**: both editors on `--bg`; changed lines in the `*-bg` colours, intra-line changes and ribbons in the
-  `*-strong` colours; the marker strip next to the scrollbar uses the strong colours. When the working-tree side is
+- **Diff view**: both editors on `--bg`; changed lines in the `*-bg` colours with a 3 px `*-mark` bar before the
+  code, intra-line changes and ribbons in the `*-strong` colours; ribbon outlines and the marker strip next to the
+  scrollbar use the `*-mark` colours. When the working-tree side is
   editable, the other side is on `--panel`, each ribbon gets a 16 px "»" revert button (`--bg`, 1 px `--border`
   ring) at the left edge of the gutter, the toolbar shows an "Editable" pill and a Save button, and an unsaved
   file has a `--accent` dot before its path, its list row and its repository tab.
