@@ -88,6 +88,7 @@ internal static class BurlLauncher
     {
         await app.StopAsync();
         await app.Services.GetRequiredService<RepositoryWriter>().CompleteAsync();
+        await app.Services.GetRequiredService<RepositoryCreator>().CompleteAsync();
     }
 
     /// <summary>Hands the launch to the running instance and returns at once, so the shell is free again.</summary>

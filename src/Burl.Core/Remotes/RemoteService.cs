@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.RegularExpressions;
 using Burl.Core.Branches;
 using Burl.Core.Git;
 using Burl.Core.Parsing;
@@ -36,7 +35,7 @@ public sealed record PullResult(OperationInProgress? StoppedIn);
 public sealed record PushResult(string Remote, string Branch, bool UpToDate);
 
 /// <summary>Fetches from remotes, pulls into and pushes the current branch, with git's progress reported line by line.</summary>
-public static partial class RemoteService
+public static class RemoteService
 {
     private static readonly IReadOnlySet<int> ConfigExitCodes = new HashSet<int> { 0, 1 };
 
@@ -254,14 +253,12 @@ public static partial class RemoteService
                 && entry.Key.Length > "remote..url".Length
                 && entry.Value is { Length: > 0 } url)
             {
-                remotes[entry.Key["remote.".Length..^".url".Length]] = WithoutCredentials(url);
+                remotes[entry.Key["remote.".Length..^".url".Length]] = RemoteUrl.WithoutCredentials(url);
             }
         }
 
         return [.. remotes.Select(remote => new RemoteInfo(remote.Key, remote.Value))];
     }
-
-    private static string WithoutCredentials(string url) => UserInfo().Replace(url, "$1");
 
     private static async Task EnsureRemoteAsync(WriteSession session, string remote, CancellationToken cancellationToken)
     {
@@ -334,9 +331,6 @@ public static partial class RemoteService
         var output = Encoding.UTF8.GetString(result.StandardOutput.Span).Trim();
         return string.Join('\n', new[] { output, error }.Where(part => part.Length > 0));
     }
-
-    [GeneratedRegex("^(https?://)[^/@]*@", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
-    private static partial Regex UserInfo();
 
     private sealed record HeadBranch(string Branch, string? UpstreamRemote, string? UpstreamRef, string? UpstreamDisplay);
 }

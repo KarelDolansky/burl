@@ -19,6 +19,12 @@ export function GlobalCommands() {
   useCommand('repository.open', () => {
     void navigate('/', { state: startState({ kind: 'pick-folder' }) });
   });
+  useCommand('repository.clone', () => {
+    void navigate('/', { state: startState({ kind: 'clone' }) });
+  });
+  useCommand('repository.create', () => {
+    void navigate('/', { state: startState({ kind: 'create' }) });
+  });
   useCommand('app.settings', () => {
     void navigate('/settings');
   });

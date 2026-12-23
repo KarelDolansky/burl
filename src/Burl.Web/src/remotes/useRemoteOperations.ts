@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { ApiError } from '../api/problem';
 import {
   fetchRemote,
+  operationProgressUrl,
   pull,
   push,
   subscribeProgress,
@@ -60,7 +61,7 @@ export function useRemoteOperations(repoId: string) {
         };
         setQuestion(null);
         setRunning({ operation, progress: null, cancel });
-        const subscription = subscribeProgress(repoId, operationId, (progress) => {
+        const subscription = subscribeProgress(operationProgressUrl(repoId, operationId), (progress) => {
           setRunning({ operation, progress, cancel });
         });
         try {

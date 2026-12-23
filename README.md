@@ -17,6 +17,8 @@ working changes, diffs, history with a graph, branches, blame and file history.
   side-by-side diff) or selected lines (`Alt+S` in the diff). Discard changes (`Delete`) with undo.
 - **Commit** or amend (`Ctrl+Enter`) with the repository's hooks. The message starts from `commit.template` or a recent
   one. Undo the last commit while its changes stay staged.
+- **Clone or create** a repository on the start page: from a URL or a folder, with git's progress and Cancel, or make a
+  folder an empty repository.
 - **Fetch, pull and push** from the status strip with git's progress, your credential helpers and SSH agent. Burl fetches
   the open repositories in the background if you turn it on in the settings. Pull merges or rebases only when your
   config or your choice says so, and a forced push only replaces what the last fetch saw.

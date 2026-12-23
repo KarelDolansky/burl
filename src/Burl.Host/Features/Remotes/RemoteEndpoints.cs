@@ -1,11 +1,7 @@
-using System.Net.ServerSentEvents;
-using System.Runtime.CompilerServices;
-using System.Text.RegularExpressions;
 using Burl.Core.Git;
 using Burl.Core.Remotes;
 using Burl.Core.Repositories;
 using Burl.Core.Writing;
-using Burl.Host.Hosting;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Options;
 
@@ -28,12 +24,8 @@ public sealed record PushRequest(string? Remote, bool? ForceWithLease, string? O
 public sealed record PullResponse(OperationInProgress? StoppedIn);
 
 /// <summary>Fetch, pull and push with progress as server-sent events.</summary>
-internal static partial class RemoteEndpoints
+internal static class RemoteEndpoints
 {
-    /// <summary>First event of a progress stream: the subscription exists, so the client can start the operation.</summary>
-    public const string ReadyEvent = "ready";
-    public const string ProgressEvent = "progress";
-
     public static IEndpointRouteBuilder MapRemoteEndpoints(this IEndpointRouteBuilder app)
     {
         var repo = app.MapGroup("/api/repos/{repoId}").WithTags("Remotes");
@@ -85,8 +77,7 @@ internal static partial class RemoteEndpoints
         CancellationToken cancellationToken)
     {
         registry.Get(repoId);
-        ValidateOperationId(operationId);
-        return TypedResults.ServerSentEvents(StreamAsync(hub.Subscribe(repoId, operationId), cancellationToken).EndWhenStopping(lifetime));
+        return OperationProgressStream.Subscribe(hub, repoId, operationId, lifetime, cancellationToken);
     }
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
@@ -106,7 +97,7 @@ internal static partial class RemoteEndpoints
         CancellationToken cancellationToken)
     {
         var repository = registry.Get(repoId);
-        using var progress = Publisher(hub, repoId, request.OperationId);
+        using var progress = OperationProgressStream.Publish(hub, repoId, request.OperationId);
         await RemoteService.FetchAsync(writer, repository, request.Remote, progress, options.Value.NetworkTimeout, cancellationToken);
         return TypedResults.NoContent();
     }
@@ -128,7 +119,7 @@ internal static partial class RemoteEndpoints
         CancellationToken cancellationToken)
     {
         var repository = registry.Get(repoId);
-        using var progress = Publisher(hub, repoId, request.OperationId);
+        using var progress = OperationProgressStream.Publish(hub, repoId, request.OperationId);
         var result = await RemoteService.PullAsync(writer, repository, request.Mode ?? PullMode.Default, progress, options.Value.NetworkTimeout, cancellationToken);
         return new PullResponse(result.StoppedIn);
     }
@@ -150,44 +141,8 @@ internal static partial class RemoteEndpoints
         CancellationToken cancellationToken)
     {
         var repository = registry.Get(repoId);
-        using var progress = Publisher(hub, repoId, request.OperationId);
+        using var progress = OperationProgressStream.Publish(hub, repoId, request.OperationId);
         return await RemoteService.PushAsync(
             writer, repository, request.Remote, request.ForceWithLease ?? false, progress, options.Value.NetworkTimeout, cancellationToken);
     }
-
-    private static OperationProgressHub.Publisher? Publisher(OperationProgressHub hub, string repoId, string? operationId)
-    {
-        if (operationId is null)
-        {
-            return null;
-        }
-
-        ValidateOperationId(operationId);
-        return hub.Publish(repoId, operationId);
-    }
-
-    private static void ValidateOperationId(string operationId)
-    {
-        if (!OperationId().IsMatch(operationId))
-        {
-            throw new ArgumentException("An operation id has 1 to 64 letters, digits or '-'.", nameof(operationId));
-        }
-    }
-
-    private static async IAsyncEnumerable<SseItem<RemoteProgress?>> StreamAsync(
-        OperationProgressHub.Subscription subscription,
-        [EnumeratorCancellation] CancellationToken cancellationToken)
-    {
-        using (subscription)
-        {
-            yield return new SseItem<RemoteProgress?>(null, ReadyEvent);
-            await foreach (var progress in subscription.Progress.ReadAllAsync(cancellationToken))
-            {
-                yield return new SseItem<RemoteProgress?>(progress, ProgressEvent);
-            }
-        }
-    }
-
-    [GeneratedRegex("^[A-Za-z0-9-]{1,64}$", RegexOptions.CultureInvariant)]
-    private static partial Regex OperationId();
 }

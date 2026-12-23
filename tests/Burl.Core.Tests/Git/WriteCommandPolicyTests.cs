@@ -50,6 +50,8 @@ public sealed class WriteCommandPolicyTests
     [InlineData("tag --no-sign v1 0123456789abcdef0123456789abcdef01234567")]
     [InlineData("tag --annotate --cleanup=whitespace --file=- v1 0123456789abcdef0123456789abcdef01234567")]
     [InlineData("tag --delete v1")]
+    [InlineData("clone --progress --no-recurse-submodules https://example.com/repo.git /work/repo")]
+    [InlineData("init --quiet /work/repo")]
     public void Validate_AllowsTheWriteCommandShapes(string command) =>
         Should.NotThrow(() => WriteCommandPolicy.Validate(Write(command)));
 
@@ -72,6 +74,13 @@ public sealed class WriteCommandPolicyTests
     [InlineData("tag --force v1 HEAD")]
     [InlineData("tag --no-sign --force HEAD")]
     [InlineData("tag --delete v1 v2")]
+    [InlineData("clone https://example.com/repo.git /work/repo")]
+    [InlineData("clone --progress --no-recurse-submodules --upload-pack=evil /work/repo")]
+    [InlineData("clone --progress --no-recurse-submodules https://example.com/repo.git /work/repo --config=core.fsmonitor=evil")]
+    [InlineData("clone --progress --no-recurse-submodules https://example.com/repo.git")]
+    [InlineData("init --quiet")]
+    [InlineData("init --quiet --template=/evil")]
+    [InlineData("init --quiet --separate-git-dir=/x /work/repo")]
     [InlineData("reset --quiet --soft")]
     [InlineData("reset --quiet --soft --hard")]
     [InlineData("reset --quiet --soft HEAD~1 a.txt")]

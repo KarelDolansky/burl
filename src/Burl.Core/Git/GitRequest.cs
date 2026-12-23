@@ -1,3 +1,5 @@
+using Burl.Core.Remotes;
+
 namespace Burl.Core.Git;
 
 /// <summary>One git invocation. <see cref="Arguments"/> start with the subcommand; global options are added by the runner.</summary>
@@ -22,7 +24,8 @@ public sealed record GitRequest
 
     /// <summary>
     /// The request changes the repository: it is checked against <see cref="WriteCommandPolicy"/> instead of
-    /// <see cref="ReadOnlyCommandPolicy"/>. Only <see cref="Writing.WriteSession"/> sets it.
+    /// <see cref="ReadOnlyCommandPolicy"/>. Only <see cref="Writing.WriteSession"/> and
+    /// <see cref="Writing.RepositoryCreator"/> set it.
     /// </summary>
     public bool Writes { get; init; }
 
@@ -61,8 +64,8 @@ public sealed record GitRequest
 
     public string Subcommand => Arguments[0];
 
-    /// <summary>The command line as shown to the user in error messages.</summary>
-    public override string ToString() => "git " + string.Join(' ', Arguments.Select(Quote));
+    /// <summary>The command line as shown to the user in error messages and the log, without the credentials a URL may contain.</summary>
+    public override string ToString() => "git " + string.Join(' ', Arguments.Select(argument => Quote(RemoteUrl.WithoutCredentials(argument))));
 
     private static string Quote(string argument) =>
         argument.Length > 0 && !argument.Any(c => char.IsWhiteSpace(c) || c is '"' or '\'') ? argument : $"\"{argument.Replace("\"", "\\\"", StringComparison.Ordinal)}\"";
