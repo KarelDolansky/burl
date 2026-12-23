@@ -55,7 +55,7 @@ internal static partial class ProcessTree
             }
         }
 
-        await process.WaitForExitAsync(CancellationToken.None);
+        await WaitForExitAsync(process, CancellationToken.None);
     }
 
     public static async Task KillAsync(Process process)
@@ -63,7 +63,7 @@ internal static partial class ProcessTree
         if (!OperatingSystem.IsWindows())
         {
             Kill(process);
-            await process.WaitForExitAsync(CancellationToken.None);
+            await WaitForExitAsync(process, CancellationToken.None);
             return;
         }
 
@@ -74,7 +74,7 @@ internal static partial class ProcessTree
         try
         {
             Kill(process);
-            await process.WaitForExitAsync(CancellationToken.None);
+            await WaitForExitAsync(process, CancellationToken.None);
             while (OpenNewDescendants(known) is { Count: > 0 } found)
             {
                 opened.AddRange(found);
@@ -98,6 +98,10 @@ internal static partial class ProcessTree
             }
         }
     }
+
+    /// <summary>Waits until the process has exited and no longer uses its working directory.</summary>
+    public static async Task WaitForExitAsync(Process process, CancellationToken cancellationToken) =>
+        await process.WaitForExitAsync(cancellationToken);
 
     public static void Kill(Process process)
     {
