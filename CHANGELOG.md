@@ -2,6 +2,19 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [1.6.0] - 2026-12-23
+
+### Features
+
+- Cherry-pick, revert, reset and tag from the history
+- Select several files to stage, discard or stash
+- Start commit messages from the template or a recent message
+
+### Bug fixes
+
+- **git:** Show what is staged now on the index side of a diff
+- **web:** Keep F7 on the changes when the cursor is on a repeated word
+
 ## [1.5.0] - 2026-12-23
 
 ### Features
