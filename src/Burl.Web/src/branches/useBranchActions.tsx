@@ -14,10 +14,15 @@ type BranchDialog =
  * Branch actions with their dialogs, for any view: create (with "switch to it"), switch, check out a commit without a
  * branch, rename and delete (asking again for an unmerged branch). Changing the working tree first saves or drops
  * unsaved edits; a refusal for trust asks to trust the repository. Render `dialogs` in the view; `onDone` gets the
- * focus back after a dialog closes.
+ * focus back after a dialog closes. A place shown beside a view has its own `name`, so each shows its own failures.
  */
-export function useBranchActions(repoId: string, hasWorkingTree: boolean, onDone: () => void) {
-  const writes = useBranchWrites(repoId);
+export function useBranchActions(
+  repoId: string,
+  hasWorkingTree: boolean,
+  onDone: () => void,
+  name = 'branches',
+) {
+  const writes = useBranchWrites(repoId, name);
   const [dialog, setDialog] = useState<BranchDialog | null>(null);
   const workingTree = useWorkingTreeGuard(repoId, onDone);
   const changeWorkingTree = workingTree.guard;
@@ -136,6 +141,12 @@ export function useBranchActions(repoId: string, hasWorkingTree: boolean, onDone
     switchTo: (branch: string) => {
       changeWorkingTree(`Switch to ${branch}`, () => {
         writes.switchTo(branch);
+      });
+    },
+    /** Creates the local branch `name` tracking a remote branch (a full ref name) and switches to it. */
+    checkOutRemote: (remoteBranch: string, name: string) => {
+      changeWorkingTree(`Switch to ${name}`, () => {
+        writes.create(name, remoteBranch, true);
       });
     },
     /** Checks out a commit without a branch; `label` names it (a tag or a short id). */

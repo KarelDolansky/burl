@@ -12,16 +12,12 @@ export interface UnmergedBranch {
 
 /**
  * Switches, creates, renames and deletes branches through {@link useWriteRunner}. Deleting an unmerged branch
- * becomes an {@link UnmergedBranch} for the user to confirm.
+ * becomes an {@link UnmergedBranch} for the user to confirm. `name` keeps places shown at the same time apart.
  */
-export function useBranchWrites(repoId: string) {
-  const runner = useWriteRunner<'branch'>(repoId, 'branches');
+export function useBranchWrites(repoId: string, name: string) {
+  const runner = useWriteRunner<'branch'>(repoId, name);
   const { perform } = runner;
-  const [unmerged, setUnmerged] = useRepositoryState<UnmergedBranch | null>(
-    repoId,
-    'branches.unmerged',
-    null,
-  );
+  const [unmerged, setUnmerged] = useRepositoryState<UnmergedBranch | null>(repoId, `${name}.unmerged`, null);
 
   const run = useCallback(
     (write: () => Promise<void>) => {

@@ -1,9 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
 import { Link, Outlet, useParams } from 'react-router';
 import { queryKeys } from '../api/queryKeys';
 import { RepositoryAccessProvider } from '../app/RepositoryAccessProvider';
 import { useRepositoryEvents } from '../app/useRepositoryEvents';
-import { listRepositories, type RepositoryInfo } from '../api/repositories';
+import { fetchSummary, listRepositories, type RepositoryInfo } from '../api/repositories';
+import { BranchSwitcher } from '../branches/BranchSwitcher';
 import { GoToRevision } from '../history/GoToRevision';
 import { QuickOpen } from '../quickOpen/QuickOpen';
 import { RemoteButtons, RemotePanel } from '../remotes/RemoteControls';
@@ -48,11 +50,21 @@ function OpenWorkspace({ repository }: { repository: RepositoryInfo }) {
   const remote = useRemoteOperations(repoId);
   const hasWorkingTree = repository.workingTree !== null;
   const writable = repository.remote === null;
+  const canSwitch = writable && hasWorkingTree;
+  const [switching, setSwitching] = useState(false);
+  const summary = useQuery({ queryKey: queryKeys.summary(repoId), queryFn: () => fetchSummary(repoId) });
   return (
     <RepositoryAccessProvider remote={repository.remote}>
       <div className="flex min-h-0 flex-1 flex-col">
         <StatusStrip
           repoId={repoId}
+          onSwitchBranch={
+            canSwitch
+              ? () => {
+                  setSwitching(true);
+                }
+              : undefined
+          }
           actions={
             writable ? (
               <RemoteButtons repoId={repoId} remote={remote} hasWorkingTree={hasWorkingTree} />
@@ -62,6 +74,19 @@ function OpenWorkspace({ repository }: { repository: RepositoryInfo }) {
           }
         />
         {writable && <RemotePanel repoId={repoId} remote={remote} hasWorkingTree={hasWorkingTree} />}
+        {canSwitch && (
+          <BranchSwitcher
+            repoId={repoId}
+            headCommit={summary.data?.branch.commit ?? null}
+            open={switching}
+            onOpen={() => {
+              setSwitching(true);
+            }}
+            onClose={() => {
+              setSwitching(false);
+            }}
+          />
+        )}
         <OperationBanner repoId={repoId} />
         {writable && <StashChangesCommand repoId={repoId} hasWorkingTree={hasWorkingTree} />}
         <TrustNotice repoId={repoId} trust={repository.trust} />

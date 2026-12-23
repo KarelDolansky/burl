@@ -142,7 +142,8 @@ describe('App', () => {
     const tabs = await screen.findByRole('navigation', { name: 'Repositories' });
     expect(await within(tabs).findByRole('link', { name: 'example' })).toBeDefined();
     expect(await screen.findByText('main')).toBeDefined();
-    expect(screen.getByText('↑2 ↓0')).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Push 2' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Pull' })).toBeDefined();
     expect(screen.getByText('· 3 changes')).toBeDefined();
     const list = await screen.findByRole('listbox', { name: 'Changed files' });
     expect(within(list).getByText('Staged')).toBeDefined();
