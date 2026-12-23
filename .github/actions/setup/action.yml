@@ -1,0 +1,34 @@
+name: Set up the toolchain
+description: Installs .NET (global.json) and Node.js with pnpm and the locked packages
+
+inputs:
+  dotnet:
+    description: Install .NET
+    default: 'true'
+  node:
+    description: Install Node.js, pnpm and the packages of the workspace
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    # Restoring to the drive of the workspace takes 6 s instead of 33 s on the system drive.
+    - name: Keep the NuGet packages on the fast drive
+      if: runner.os == 'Windows' && inputs.dotnet == 'true'
+      shell: bash
+      run: echo "NUGET_PACKAGES=$RUNNER_TEMP\\nuget-packages" >> "$GITHUB_ENV"
+    - uses: actions/setup-dotnet@v6
+      if: inputs.dotnet == 'true'
+      with:
+        global-json-file: global.json
+    - uses: pnpm/action-setup@v6
+      if: inputs.node == 'true'
+    - uses: actions/setup-node@v7
+      if: inputs.node == 'true'
+      with:
+        node-version: 26
+        cache: pnpm
+    - name: Install the packages
+      if: inputs.node == 'true'
+      shell: bash
+      run: pnpm install --frozen-lockfile
