@@ -29,7 +29,7 @@ working changes, diffs, history with a graph, branches, blame and file history.
   shell completion, a single running instance.
 - **Overview:** until you select a file or commit, Burl shows where the branch stands against its upstream, the last
   commits, the branches with the newest commits and the stashes.
-- **History:** the commits of all refs with a graph, commit detail with its files, a branch tree with favourites and
+- **History:** the commits of all refs with a graph and coloured initials of their authors, commit detail with its files, a branch tree with favourites and
   ahead/behind, filters by branch, author, date, path and text. From a commit: cherry-pick or revert it, reset the branch to it
   (Burl asks first when that takes pushed commits off the branch), tag it, or start a branch there.
 - **Branches:** local and remote branches and tags with their last commit, worktrees and submodules; a worktree or

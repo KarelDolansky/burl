@@ -209,8 +209,12 @@ and the surface tokens; the diff editor uses the diff tokens. Every syntax colou
 - **Commit graph**: 2 px lines, 8 px nodes with a 2 px `--panel` outline, merge nodes hollow; colours from the lanes.
   Lanes are 14 px apart; a line that changes lanes bends within its row and takes the colour of the lane it
   continues in.
-- **Commit rows** (`--row-h`): graph, ref labels and the subject, then author (`--muted`), relative date (`--muted`,
+- **Commit rows** (`--row-h`): graph, ref labels and the subject, then the author badge and name (`--muted`), relative date (`--muted`,
   absolute in the tooltip) and the short id in monospace `--fs-small`.
+- **Author badge** (1.45 em circle, 0.7 em weight 600, `--text`): the author's initials on a 22 % tint of a lane colour
+  (0 to 5) with a 1 px border of it. The colour comes from the e-mail address, so an author keeps it in every repository. Nothing
+  is loaded from the network. A narrow list keeps the subject readable: it drops the author's name first, then the id
+  and the date.
 - **Commit detail**: subject in weight 600, ref labels, the body in monospace, then a label/value grid (`--muted`
   labels) of author, committer when different, id, parents and children as `--accent` links and the signature
   (`--lane-2` when good, `--lane-4` otherwise); the changed files below a pane header.
