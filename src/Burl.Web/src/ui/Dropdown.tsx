@@ -8,12 +8,18 @@ export function Dropdown({
   label,
   active,
   title,
+  icon,
+  align = 'left',
   children,
 }: {
   label: string;
-  /** The filter behind the button is set. */
+  /** What the button opens differs from its default, for example a filter that is set. */
   active: boolean;
   title?: string;
+  /** Shown instead of the label, which stays the accessible name. */
+  icon?: ReactNode;
+  /** The edge of the button the panel lines up with. */
+  align?: 'left' | 'right';
   children: (close: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -47,12 +53,23 @@ export function Dropdown({
   };
 
   return (
-    <div ref={root} className="relative">
+    <div
+      ref={root}
+      className="relative"
+      onKeyDown={(event) => {
+        if (open && event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          close();
+        }
+      }}
+    >
       <button
         id={buttonId}
         type="button"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
+        aria-label={icon === undefined ? undefined : label}
         title={title}
         className={`flex h-6 items-center gap-1 rounded-ui border px-2 ${
           active ? 'border-accent bg-select text-text' : 'border-border hover:bg-hover'
@@ -61,7 +78,7 @@ export function Dropdown({
           setOpen((current) => !current);
         }}
       >
-        {label}
+        {icon ?? label}
         <span aria-hidden="true" className="text-muted">
           ▾
         </span>
@@ -71,14 +88,9 @@ export function Dropdown({
           id={id}
           role="dialog"
           aria-label={label}
-          className="absolute top-7 left-0 z-40 w-72 rounded-ui border border-border bg-panel p-2 shadow-lg"
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') {
-              event.preventDefault();
-              event.stopPropagation();
-              close();
-            }
-          }}
+          className={`absolute top-7 z-40 w-72 rounded-ui border border-border bg-panel p-2 shadow-lg ${
+            align === 'left' ? 'left-0' : 'right-0'
+          }`}
         >
           {children(close)}
         </div>
