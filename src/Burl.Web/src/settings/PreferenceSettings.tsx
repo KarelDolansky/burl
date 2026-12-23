@@ -21,7 +21,7 @@ const highlights = options<IntralineHighlight>(highlightLabels);
 const whitespaces = options<WhitespaceMode>(whitespaceLabels);
 const listLayouts = options<ChangeListLayout>({ Flat: 'Flat list', Tree: 'Directory tree' });
 
-/** Appearance, diff viewer, changes, annotate and update preferences; each change applies and saves at once. */
+/** Appearance, diff viewer, changes, annotate, remote and update preferences; each change applies and saves at once. */
 export function PreferenceSettings() {
   const { preferences, update } = usePreferences();
   if (preferences === undefined) {
@@ -159,6 +159,16 @@ export function PreferenceSettings() {
           checked={preferences.annotateCommit}
           onChange={(annotateCommit) => {
             update({ annotateCommit });
+          }}
+        />
+      </SettingsSection>
+      <SettingsSection title="Remotes">
+        <CheckboxField
+          label="Fetch in the background"
+          checked={preferences.fetchInBackground}
+          hint="Fetches the open repositories every 10 minutes and shows the commits you can pull. It never asks for a password, and it skips repositories on servers and those you have not trusted."
+          onChange={(fetchInBackground) => {
+            update({ fetchInBackground });
           }}
         />
       </SettingsSection>

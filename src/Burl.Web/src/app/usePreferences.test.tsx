@@ -24,6 +24,7 @@ const defaults: Preferences = {
   annotateAuthor: true,
   annotateDate: true,
   annotateCommit: false,
+  fetchInBackground: false,
   checkForUpdates: true,
 };
 

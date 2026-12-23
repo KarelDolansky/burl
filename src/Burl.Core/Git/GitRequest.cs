@@ -29,6 +29,12 @@ public sealed record GitRequest
     /// <summary><c>-c key=value</c> pairs placed before the subcommand (for example the untrusted-repository overrides).</summary>
     public IReadOnlyList<KeyValuePair<string, string>> ConfigOverrides { get; init; } = [];
 
+    /// <summary>
+    /// Nobody is there to answer: credential helpers, git and ssh must fail instead of asking, also in a window of
+    /// their own (<see cref="GitCommandLine.UnattendedVariables"/>).
+    /// </summary>
+    public bool Unattended { get; init; }
+
     /// <summary>Data written to standard input; the stream is read to its end, then stdin is closed.</summary>
     public Stream? StandardInput { get; init; }
 

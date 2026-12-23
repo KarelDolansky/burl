@@ -113,6 +113,17 @@ internal static class GitCommandLine
         new("GIT_NO_LAZY_FETCH", "1"),
     ];
 
+    /// <summary>
+    /// Added for a request that is <see cref="GitRequest.Unattended"/>: no askpass program for git (an empty one counts
+    /// as set and is never run) or ssh, and no window of the Git Credential Manager.
+    /// </summary>
+    public static IReadOnlyList<KeyValuePair<string, string>> UnattendedVariables { get; } =
+    [
+        new("GIT_ASKPASS", string.Empty),
+        new("SSH_ASKPASS_REQUIRE", "never"),
+        new("GCM_INTERACTIVE", "never"),
+    ];
+
     /// <summary>The arguments after the git executable. <paramref name="windows"/>: git runs on Windows.</summary>
     public static IReadOnlyList<string> Arguments(GitRequest request, bool windows)
     {

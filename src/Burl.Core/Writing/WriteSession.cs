@@ -34,6 +34,7 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
             SuccessExitCodes = input.SuccessExitCodes ?? GitRequest.DefaultSuccessExitCodes,
             StandardErrorProgress = input.Progress,
             ConfigOverrides = input.ConfigOverrides ?? [],
+            Unattended = input.Unattended,
         };
         try
         {
@@ -61,13 +62,15 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
 /// <param name="Progress">Receives git's standard error line by line while it runs (<see cref="GitRequest.StandardErrorProgress"/>).</param>
 /// <param name="ConfigOverrides"><c>-c</c> settings of Burl's own for this command (for example an editor that keeps the message).</param>
 /// <param name="Paths">Paths written to git's standard input (<see cref="GitRequest.StandardInputPaths"/>).</param>
+/// <param name="Unattended">Nobody is there to answer a prompt (<see cref="GitRequest.Unattended"/>).</param>
 public sealed record WriteInput(
     Stream? StandardInput,
     TimeSpan? Timeout,
     IReadOnlySet<int>? SuccessExitCodes = null,
     IProgress<string>? Progress = null,
     IReadOnlyList<KeyValuePair<string, string>>? ConfigOverrides = null,
-    IReadOnlyList<string>? Paths = null)
+    IReadOnlyList<string>? Paths = null,
+    bool Unattended = false)
 {
     public static WriteInput None { get; } = new(null, null);
 }

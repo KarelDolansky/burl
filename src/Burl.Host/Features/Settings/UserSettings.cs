@@ -110,6 +110,9 @@ public sealed record Preferences
     /// <summary>Annotate gutter: the short commit id of each group of lines.</summary>
     public bool AnnotateCommit { get; init; }
 
+    /// <summary>Fetch the open repositories every few minutes; off unless the user turns it on, because it contacts their remotes.</summary>
+    public bool FetchInBackground { get; init; }
+
     /// <summary>Look for a newer release at startup and every few hours (installed builds only).</summary>
     public bool CheckForUpdates { get; init; } = true;
 }

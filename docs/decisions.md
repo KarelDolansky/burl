@@ -140,6 +140,13 @@ for them (`SchemaReferenceIds`).
   that run programs or redirect the connection (`remote.<name>.uploadpack`, `core.askPass`, `http.proxy`,
   `url.<base>.insteadOf`) and remotes on this machine, whose hooks a push runs here, need trust.
   Submodules are never fetched or pushed (`--no-recurse-submodules`): their config is outside the trust check.
+- **Background fetch** is off until the user turns it on (`fetchInBackground`), because it contacts the remotes of every
+  open repository. `BackgroundFetchService` fetches each one every `Burl:BackgroundFetch:Interval` (10 minutes) with
+  `fetch --quiet --no-recurse-submodules --no-write-fetch-head --all`; repositories on servers and those that do not
+  allow writes are skipped. It does not hold the repository's write lock, so a slow remote never delays a commit, and
+  the user's own fetch, pull or push cancels it (`RepositoryWriter.RunInBackgroundAsync`). Nobody is there to answer,
+  so askpass programs, ssh prompts (`BatchMode`, unless the user has an ssh command of their own) and the windows of
+  the Git Credential Manager are off. Failures are only logged.
 - **Fetch** takes a configured remote name or all remotes and otherwise follows the user's config (refspecs,
   `fetch.prune`). **Pull** follows `pull.rebase`, `pull.ff` or `branch.<name>.rebase` when one is set; without them it
   only fast-forwards and a diverged branch is 409 `pull-not-fast-forward`, after which the user chooses `--no-rebase`
