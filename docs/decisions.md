@@ -220,7 +220,9 @@ for them (`SchemaReferenceIds`).
   stash, apply, pop, merge, rebase, continue, skip, abort), with the same prompt as closing a tab.
 - **`-c diff.autoRefreshIndex=false` is a global argument.** Porcelain `git diff` rewrites `.git/index` when it finds
   files whose stat data is stale but whose content is unchanged, and it does so even with `--no-optional-locks`.
-  With the option off, the output is the same (git drops those files from the diff) and the index is never written.
+  With the option off, the index is never written and the content of a diff is the same, but `--name-status` lists
+  those files as modified. Burl drops them from the list of changed files: `git status` reads the files, and one it
+  finds equal to the index differs from a revision only when its index entry does.
   Tests prove for every read command that a stale index stays byte-identical, with a control showing plain git writes it.
 - **Paths are literal.** `--literal-pathspecs` is passed to every subcommand that takes pathspecs and inherited
   `GIT_*_PATHSPECS` variables are removed: every path Burl passes names a file or directory, so a name with `*`, `[`

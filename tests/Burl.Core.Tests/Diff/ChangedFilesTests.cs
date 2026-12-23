@@ -57,6 +57,43 @@ public sealed class ChangedFilesTests : IAsyncDisposable
             ignoreOrder: true);
     }
 
+    [Theory]
+    [InlineData("HEAD", "worktree")]
+    [InlineData("index", "worktree")]
+    [InlineData("worktree", "HEAD")]
+    [InlineData("worktree", "index")]
+    public async Task WorkingTree_FilesWithOnlyAnotherTimeAreNotListed(string from, string to)
+    {
+        File.WriteAllBytes(_repository.FullPath("data.bin"), [0, 1, 2, 3]);
+        _repository.Git("add", "data.bin");
+        _repository.Commit("Binary");
+        _repository.WriteFile("edit.txt", "two\n");
+        foreach (var name in new[] { "data.bin", "keep.txt", "docs/old name.md" })
+        {
+            File.SetLastWriteTimeUtc(_repository.FullPath(name), new DateTime(2024, 1, 15, 9, 0, 0, DateTimeKind.Utc));
+        }
+
+        var files = await ChangedAsync(FileSide.Parse(from), FileSide.Parse(to));
+
+        files.ShouldBe([new ChangedFile(ChangeType.Modified, "edit.txt")]);
+    }
+
+    [Fact]
+    public async Task WorkingTreeAgainstARevision_ListsCommittedAndStagedChangesOfFilesWithAnotherTime()
+    {
+        _repository.WriteFile("edit.txt", "two\n");
+        _repository.Commit("Edit");
+        _repository.WriteFile("keep.txt", "staged\n").Git("add", "keep.txt");
+        foreach (var name in new[] { "edit.txt", "keep.txt", "gone.txt" })
+        {
+            File.SetLastWriteTimeUtc(_repository.FullPath(name), new DateTime(2024, 1, 15, 9, 0, 0, DateTimeKind.Utc));
+        }
+
+        var files = await ChangedAsync(new FileSide(FileSideKind.Revision, _base), FileSide.WorkingTree);
+
+        files.ShouldBe([new ChangedFile(ChangeType.Modified, "edit.txt"), new ChangedFile(ChangeType.Modified, "keep.txt")], ignoreOrder: true);
+    }
+
     [Fact]
     public async Task Paths_LimitTheListToFilesAndDirectories()
     {
