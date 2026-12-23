@@ -65,6 +65,24 @@ public sealed class GitObjectReaderTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task NamesInTheIndexFollowWhatIsStaged()
+    {
+        _repository.WriteFile("a.txt", "committed\n");
+        _repository.Commit("Initial");
+        var reader = CreateReader();
+        (await reader.GetInfoAsync(":a.txt", Token)).ShouldNotBeNull().ObjectId.ShouldBe(_repository.Git("rev-parse", "HEAD:a.txt"));
+        (await reader.ReadAsync(":a.txt", Token)).ShouldNotBeNull();
+
+        _repository.WriteFile("a.txt", "staged\n").WriteFile("new.txt", "new\n");
+        _repository.Git("add", "a.txt", "new.txt");
+
+        (await reader.GetInfoAsync(":a.txt", Token)).ShouldNotBeNull().ObjectId.ShouldBe(_repository.Git("rev-parse", ":a.txt"));
+        Encoding.UTF8.GetString((await reader.ReadAsync(":a.txt", Token)).ShouldNotBeNull().Content.Span).ShouldBe("staged\n");
+        (await reader.GetInfoAsync(":new.txt", Token)).ShouldNotBeNull();
+        (await reader.GetInfoAsync("HEAD:new.txt", Token)).ShouldBeNull();
+    }
+
+    [Fact]
     public async Task GitlinkIsReportedAsSubmoduleAndTheReaderKeepsWorking()
     {
         // The submodule's commit lives in its own repository, not in this one.
