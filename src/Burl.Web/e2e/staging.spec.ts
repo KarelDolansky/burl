@@ -342,6 +342,7 @@ test('stages, discards and stashes several selected files', async ({ openBurl, f
   await expect.poll(() => status(fixtureRepository)).toContain('A  m1.txt');
   expect(status(fixtureRepository)).toEqual(expect.arrayContaining(['A  m3.txt', '?? m2.txt', '?? m4.txt']));
 
+  await expect(option('m3.txt').getByTitle('Added')).toBeVisible();
   await option('m2.txt').click();
   await page.keyboard.press('Shift+ArrowDown');
   await expect(page.getByText(/2 selected/)).toBeVisible();
@@ -368,6 +369,7 @@ test('stages, discards and stashes several selected files', async ({ openBurl, f
   await option('m3.txt').click({ modifiers: ['Shift'] });
   await page.keyboard.press('Space');
   await expect.poll(() => status(fixtureRepository)).toContain('?? m1.txt');
+  await expect(option('m1.txt').getByTitle('Untracked')).toBeVisible();
   await option('m1.txt').click();
   await option('m3.txt').click({ modifiers: ['ControlOrMeta'] });
   await page.keyboard.press('Delete');
