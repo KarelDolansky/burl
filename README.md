@@ -80,6 +80,14 @@ working changes, diffs, history with a graph, branches, blame and file history.
     <td align="center">Annotate</td>
     <td align="center">Unified diff, dark theme</td>
   </tr>
+  <tr>
+    <td><img src="docs/images/overview.png" alt="Overview with the last commits, the recent branches and a stash"></td>
+    <td><img src="docs/images/high-contrast.png" alt="Diff in the dark high-contrast theme"></td>
+  </tr>
+  <tr>
+    <td align="center">Overview of the repository</td>
+    <td align="center">High contrast</td>
+  </tr>
 </table>
 
 Burl changes a repository only when you ask it to: staging, committing, branches, merging and rebasing, stashes,
