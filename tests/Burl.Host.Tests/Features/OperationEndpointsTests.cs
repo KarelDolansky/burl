@@ -103,6 +103,25 @@ public sealed class OperationEndpointsTests : IAsyncLifetime
         none.StatusCode.ShouldBe(HttpStatusCode.Conflict);
     }
 
+    [Fact]
+    public async Task A_cherry_pick_stops_at_a_conflict_and_a_revert_with_nothing_to_do_is_a_conflict()
+    {
+        var topic = _repository.Git("rev-parse", "topic");
+        var id = await OpenAsync();
+
+        (await PostAsync<OperationOutcome>($"/api/repos/{id}/cherry-pick", new StartOperationRequest(topic))).StoppedIn.ShouldBe(OperationInProgress.CherryPick);
+        (await _client.GetFromJsonAsync<OperationDetails>($"/api/repos/{id}/operation", Json, Ct))!.Incoming.ShouldBe(topic);
+        using (var abort = await _client.PostAsync($"/api/repos/{id}/operation/abort", null, Ct))
+        {
+            abort.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        }
+
+        (await PostAsync<OperationOutcome>($"/api/repos/{id}/revert", new StartOperationRequest(_repository.Git("rev-parse", "HEAD")))).StoppedIn.ShouldBeNull();
+        using var nothing = await _client.PostAsJsonAsync($"/api/repos/{id}/revert", new StartOperationRequest(_repository.Git("rev-parse", "HEAD~1")), Ct);
+        nothing.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await nothing.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("type").GetString().ShouldEndWith("/nothing-to-apply");
+    }
+
     private async Task<T> PostAsync<T>(string url, object body)
     {
         using var response = await _client.PostAsJsonAsync(url, body, Ct);

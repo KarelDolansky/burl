@@ -456,7 +456,7 @@ export function ChangesView() {
           )}
           {writable && status.data !== undefined && (
             <CommitBox
-              key={operation?.kind === 'Merge' ? operation.details?.mergeHead : undefined}
+              key={operation?.details?.incoming ?? undefined}
               repoId={repoId}
               head={status.data.branch.commit ?? null}
               operation={
@@ -592,7 +592,9 @@ export function ChangesView() {
                   ? taking.side === 'Head'
                     ? 'HEAD is the commit the rebase builds on; the incoming version is the commit being applied.'
                     : 'The incoming version is the commit being applied; HEAD is the commit the rebase builds on.'
-                  : 'HEAD is the current branch; the incoming version is what is being merged in.'}{' '}
+                  : operation?.kind === 'Revert'
+                    ? 'HEAD is the current branch; the incoming version is the file without the reverted changes.'
+                    : 'HEAD is the current branch; the incoming version is what is being merged in.'}{' '}
                 The file is replaced, unsaved edits and changes made to it so far are lost, and it stays a
                 conflict until you mark it as resolved.
               </p>

@@ -302,6 +302,12 @@ export function BranchesView() {
           },
           newBranch,
           ...operations.menuActions(gitRef.fullName, gitRef.name),
+          {
+            label: 'Delete…',
+            onSelect: () => {
+              actions.deleteTag(gitRef.name);
+            },
+          },
           history,
         ];
     }

@@ -3,7 +3,7 @@ using Burl.Testing;
 
 namespace Burl.Core.Tests.Branches;
 
-public sealed class BranchNameTests
+public sealed class RefNameTests
 {
     [Theory]
     [InlineData("topic")]
@@ -39,15 +39,15 @@ public sealed class BranchNameTests
 
         if (gitAccepts)
         {
-            BranchName.Validate(name).ShouldBe(name);
+            RefName.ValidateBranch(name).ShouldBe(name);
         }
         else
         {
-            Should.Throw<ArgumentException>(() => BranchName.Validate(name));
+            Should.Throw<ArgumentException>(() => RefName.ValidateBranch(name));
         }
     }
 
     [Fact]
     public void Validate_RejectsTheShorthandForHead() =>
-        Should.Throw<ArgumentException>(() => BranchName.Validate("@"));
+        Should.Throw<ArgumentException>(() => RefName.ValidateBranch("@"));
 }

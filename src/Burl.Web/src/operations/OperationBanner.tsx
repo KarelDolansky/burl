@@ -7,7 +7,7 @@ import { WriteTrustDialog } from '../changes/WriteTrustDialog';
 import { useWorkingTreeGuard } from '../edit/useWorkingTreeGuard';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { ErrorMessage } from '../ui/ErrorMessage';
-import { useOperation, type CurrentOperation } from './useOperation';
+import { operationNames, useOperation, type CurrentOperation } from './useOperation';
 
 const buttonClass = 'rounded-ui border border-border px-2 text-small hover:bg-hover disabled:text-muted';
 
@@ -17,8 +17,15 @@ function short(commit: string | null | undefined): string {
 
 function describe(operation: CurrentOperation): string {
   const details = operation.details;
-  if (operation.kind === 'Merge') {
-    return `Merging ${short(details?.mergeHead)}.`;
+  switch (operation.kind) {
+    case 'Merge':
+      return `Merging ${short(details?.incoming)}.`;
+    case 'CherryPick':
+      return `Cherry-picking ${short(details?.incoming)}.`;
+    case 'Revert':
+      return `Reverting ${short(details?.incoming)}.`;
+    case 'Rebase':
+      break;
   }
   const step =
     details?.step !== null && details?.step !== undefined && details.total !== null
@@ -28,8 +35,8 @@ function describe(operation: CurrentOperation): string {
 }
 
 /**
- * Shown while a merge or rebase is in progress: what it does, how many conflicts are left, and its actions. A merge
- * ends with a commit in Changes or with Abort; a rebase continues once the conflicts are staged, skips the commit it
+ * Shown while an operation is in progress: what it does, how many conflicts are left, and its actions. A merge,
+ * cherry-pick or revert ends with a commit in Changes or with Abort; a rebase continues once the conflicts are staged, skips the commit it
  * stopped at, or aborts. Abort asks first.
  */
 export function OperationBanner({ repoId }: { repoId: string }) {
@@ -44,6 +51,7 @@ export function OperationBanner({ repoId }: { repoId: string }) {
   }
 
   const conflicts = summary.changes.conflicted;
+  const name = operationNames[operation.kind];
   const run = (action: string, write: () => Promise<unknown>) => {
     workingTree.guard(action, () => {
       runner.perform('operation', async () => {
@@ -54,9 +62,9 @@ export function OperationBanner({ repoId }: { repoId: string }) {
   const conflictText = !writable
     ? `${String(conflicts)} ${conflicts === 1 ? 'file has' : 'files have'} conflicts. Burl only reads repositories on ${server ?? 'a server'}.`
     : conflicts === 0
-      ? operation.kind === 'Merge'
-        ? 'All conflicts are resolved: commit the merge in Changes.'
-        : 'All conflicts are resolved.'
+      ? operation.kind === 'Rebase'
+        ? 'All conflicts are resolved.'
+        : `All conflicts are resolved: commit the ${name} in Changes.`
       : `${String(conflicts)} ${conflicts === 1 ? 'file has' : 'files have'} conflicts: resolve them in Changes, then mark them as resolved.`;
 
   return (
@@ -104,7 +112,7 @@ export function OperationBanner({ repoId }: { repoId: string }) {
               setConfirmAbort(true);
             }}
           >
-            Abort {operation.kind === 'Merge' ? 'merge' : 'rebase'}
+            Abort {name}
           </button>
         )}
       </div>
@@ -126,7 +134,7 @@ export function OperationBanner({ repoId }: { repoId: string }) {
       )}
       {confirmAbort && (
         <ConfirmDialog
-          title={`Abort the ${operation.kind === 'Merge' ? 'merge' : 'rebase'}?`}
+          title={`Abort the ${name}?`}
           confirmLabel="Abort"
           destructive
           onCancel={() => {

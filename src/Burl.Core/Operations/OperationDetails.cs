@@ -4,10 +4,10 @@ using Burl.Core.Repositories;
 
 namespace Burl.Core.Operations;
 
-/// <summary>What the merge or rebase in progress is doing, from the state files git keeps in the git directory.</summary>
+/// <summary>What the merge, rebase, cherry-pick or revert in progress is doing, from the state files git keeps in the git directory.</summary>
 /// <param name="Operation">The operation in progress, or null.</param>
-/// <param name="MergeHead">Merge: the commit being merged.</param>
-/// <param name="Message">Merge: the message git prepared for the merge commit, without comment lines.</param>
+/// <param name="Incoming">The commit being merged, cherry-picked or reverted; null for a rebase.</param>
+/// <param name="Message">The message git prepared for the commit that concludes it, without comment lines; null for a rebase.</param>
 /// <param name="Branch">Rebase: the branch being rebased (without <c>refs/heads/</c>), null for a detached HEAD.</param>
 /// <param name="Onto">Rebase: the commit the branch is rebased onto.</param>
 /// <param name="Step">Rebase: the number of the commit being applied, from 1.</param>
@@ -15,7 +15,7 @@ namespace Burl.Core.Operations;
 /// <param name="StoppedAt">Rebase: the commit the rebase stopped at, null when none.</param>
 public sealed record OperationDetails(
     OperationInProgress? Operation,
-    string? MergeHead,
+    string? Incoming,
     string? Message,
     string? Branch,
     string? Onto,
@@ -42,11 +42,16 @@ public sealed record OperationDetails(
 
         switch (operation)
         {
-            case OperationInProgress.Merge:
+            case OperationInProgress.Merge or OperationInProgress.CherryPick or OperationInProgress.Revert:
                 var message = await files.ReadAsync(files.Combine(gitDirectory, "MERGE_MSG"), MaxStateFileBytes, cancellationToken);
                 return new OperationDetails(
                     operation,
-                    await FirstLine("MERGE_HEAD"),
+                    await FirstLine(operation switch
+                    {
+                        OperationInProgress.CherryPick => "CHERRY_PICK_HEAD",
+                        OperationInProgress.Revert => "REVERT_HEAD",
+                        _ => "MERGE_HEAD",
+                    }),
                     message.Content is null ? null : MergeMessage(Encoding.UTF8.GetString(message.Content)),
                     null,
                     null,
