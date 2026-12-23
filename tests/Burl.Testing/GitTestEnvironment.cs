@@ -19,5 +19,9 @@ public sealed class GitTestEnvironment : IDisposable
         Environment.SetEnvironmentVariable("GIT_CONFIG_NOSYSTEM", "1");
     }
 
-    public void Dispose() => _directory.Delete(recursive: true);
+    public void Dispose()
+    {
+        EmptyRepositories.Delete();
+        _directory.Delete(recursive: true);
+    }
 }

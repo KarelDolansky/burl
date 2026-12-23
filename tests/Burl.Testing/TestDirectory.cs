@@ -18,4 +18,25 @@ public static class TestDirectory
 
         Directory.Delete(path, recursive: true);
     }
+    /// <summary>Copies the content of a directory with its links, permissions and modification times.</summary>
+    public static void Copy(string source, string target)
+    {
+        Directory.CreateDirectory(target);
+        foreach (var entry in new DirectoryInfo(source).EnumerateFileSystemInfos())
+        {
+            var path = Path.Combine(target, entry.Name);
+            if (entry.LinkTarget is { } link)
+            {
+                File.CreateSymbolicLink(path, link);
+            }
+            else if (entry is DirectoryInfo)
+            {
+                Copy(entry.FullName, path);
+            }
+            else
+            {
+                File.Copy(entry.FullName, path);
+            }
+        }
+    }
 }

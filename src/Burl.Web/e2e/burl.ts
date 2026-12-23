@@ -1,6 +1,6 @@
 import { test as base, type Locator, type Page } from '@playwright/test';
 import { execFileSync, spawn, type ChildProcess, type ChildProcessByStdio } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -16,13 +16,22 @@ const executable =
     process.platform === 'win32' ? 'burl.exe' : 'burl',
   );
 
-/** Builds the fixture repository (scripts/make-fixture-repo.sh) in a new temp directory. */
-function makeFixtureRepository(directory: string): string {
+/** Copies the fixture repository into the directory of a test. */
+function copyFixtureRepository(original: string, directory: string): string {
   const repository = join(directory, 'fixture');
-  execFileSync('bash', [join(repositoryRoot, 'scripts/make-fixture-repo.sh'), repository], {
+  cpSync(original, repository, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true });
+  // The index knows the original files (inode, change time); this makes it match the copied ones.
+  execFileSync('git', ['status', '--porcelain'], {
+    cwd: repository,
+    env: { ...process.env, GIT_OPTIONAL_LOCKS: '1' },
     stdio: 'ignore',
   });
   return repository;
+}
+
+/** Deletes a temp directory; Windows can keep it in use for a moment after a process has ended. */
+function removeDirectory(directory: string): void {
+  rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }
 
 /**
@@ -158,14 +167,34 @@ interface BurlFixtures {
   gitDifftool: (repository: string, path: string) => Promise<{ page: Page; exited: Promise<number | null> }>;
 }
 
-export const test = base.extend<BurlFixtures & { workDirectory: string; burlProcesses: ChildProcess[] }>({
+interface WorkerFixtures {
+  /** The fixture repository (scripts/make-fixture-repo.sh), built once per worker: the script starts git many times. */
+  originalFixtureRepository: string;
+}
+
+export const test = base.extend<
+  BurlFixtures & { workDirectory: string; burlProcesses: ChildProcess[] },
+  WorkerFixtures
+>({
+  originalFixtureRepository: [
+    async ({}, use) => {
+      const directory = mkdtempSync(join(tmpdir(), 'burl-e2e-fixture-'));
+      const repository = join(directory, 'fixture');
+      execFileSync('bash', [join(repositoryRoot, 'scripts/make-fixture-repo.sh'), repository], {
+        stdio: 'ignore',
+      });
+      await use(repository);
+      removeDirectory(directory);
+    },
+    { scope: 'worker' },
+  ],
   workDirectory: async ({}, use) => {
     const directory = mkdtempSync(join(tmpdir(), 'burl-e2e-'));
     await use(directory);
-    rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    removeDirectory(directory);
   },
-  fixtureRepository: async ({ workDirectory }, use) => {
-    await use(makeFixtureRepository(workDirectory));
+  fixtureRepository: async ({ workDirectory, originalFixtureRepository }, use) => {
+    await use(copyFixtureRepository(originalFixtureRepository, workDirectory));
   },
   burlProcesses: async ({}, use) => {
     await use([]);

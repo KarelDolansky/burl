@@ -240,6 +240,10 @@ for them (`SchemaReferenceIds`).
 - **Tests isolate git from the machine.** An assembly fixture points `GIT_CONFIG_GLOBAL` at an empty file and sets
   `GIT_CONFIG_NOSYSTEM=1`, so the developer's or the CI image's config (identity, signing, `core.autocrlf`) does not
   change results. `tests/Burl.Testing` builds repositories with plain git and a fictional identity.
+- **Tests start git as rarely as they can.** Starting git takes about 1 ms on Linux and 40 ms on Windows, so its starts
+  decide how long the tests take there. `git init` runs once per initial branch and its result is copied. A class whose
+  tests need the same larger repository builds it once in a class fixture and gives every test a copy
+  (`TestRepository.Copy`), so tests still cannot affect each other. The browser tests do the same per worker.
 - **New repositories are created outside every repository.** `clone` and `init` have no repository whose trust could be
   asked, so they run through `RepositoryCreator` instead of `RepositoryWriter`, with the same command check. git runs in
   the root directory of the target's drive, so the config of a repository around the target never applies. Only network
@@ -917,7 +921,7 @@ for them (`SchemaReferenceIds`).
 ## End-to-end tests
 
 Playwright drives the release build in browser mode. The hidden `--print-start-url` option serves without opening
-a browser and prints the start URL with the session token, which the test opens. Each test builds the fixture
+a browser and prints the start URL with the session token, which the test opens. Each test gets a copy of the fixture
 repository (`scripts/make-fixture-repo.sh`) and points `Burl__Paths__ConfigDirectory` and
 `Burl__Paths__StateDirectory` at a temp directory, so it never touches the user's settings, and sets
 `Burl__GitHub__Enabled=false`, so it never reads the GitHub CLI's or the keyring's sign-in. After a test the

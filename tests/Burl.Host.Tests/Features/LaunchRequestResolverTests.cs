@@ -8,36 +8,19 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Burl.Host.Tests.Features;
 
 /// <summary><c>burl diff</c>, <c>log</c>, <c>show</c> and <c>blame</c> validated with git against a real repository, like the launching process does.</summary>
-public sealed class LaunchRequestResolverTests : IAsyncLifetime
+public sealed class LaunchRequestResolverTests(LaunchRequestResolverTests.Original original) : IClassFixture<LaunchRequestResolverTests.Original>, IDisposable
 {
-    private readonly TestRepository _repository = TestRepository.Create();
-    private TestBurlHost _host = null!;
-    private string _first = null!;
-    private string _second = null!;
+    private readonly TestRepository _repository = original.Repository.Copy();
+    private readonly string _first = original.First;
+    private readonly string _second = original.Second;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private LaunchRequestResolver Resolver => _host.Services.GetRequiredService<LaunchRequestResolver>();
+    private LaunchRequestResolver Resolver => original.Resolver;
 
     private string WorkingTree => Path.GetFullPath(_repository.Path);
 
-    public async ValueTask InitializeAsync()
-    {
-        _repository.WriteFile("src/app.ts", "one\n");
-        _repository.WriteFile("src/gone.ts", "gone\n");
-        _repository.WriteFile("README.md", "readme\n");
-        _first = _repository.Commit("First");
-        _repository.WriteFile("src/app.ts", "two\n");
-        _second = _repository.Commit("Second");
-        _repository.DeleteFile("src/gone.ts");
-        _host = await TestBurlHost.StartAsync();
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        await _host.DisposeAsync();
-        _repository.Dispose();
-    }
+    public void Dispose() => _repository.Dispose();
 
     [Fact]
     public async Task A_launch_without_diff_opens_its_path()
@@ -414,4 +397,36 @@ public sealed class LaunchRequestResolverTests : IAsyncLifetime
     }
 
     private static LaunchOptions Options(DiffCommand diff) => new(false, null, false, Diff: diff);
+
+    /// <summary>One host for all tests, and the repository they start from; each test works on its own copy.</summary>
+    public sealed class Original : IAsyncLifetime
+    {
+        private TestBurlHost _host = null!;
+
+        public TestRepository Repository { get; } = TestRepository.Create();
+
+        public string First { get; private set; } = null!;
+
+        public string Second { get; private set; } = null!;
+
+        internal LaunchRequestResolver Resolver => _host.Services.GetRequiredService<LaunchRequestResolver>();
+
+        public async ValueTask InitializeAsync()
+        {
+            Repository.WriteFile("src/app.ts", "one\n");
+            Repository.WriteFile("src/gone.ts", "gone\n");
+            Repository.WriteFile("README.md", "readme\n");
+            First = Repository.Commit("First");
+            Repository.WriteFile("src/app.ts", "two\n");
+            Second = Repository.Commit("Second");
+            Repository.DeleteFile("src/gone.ts");
+            _host = await TestBurlHost.StartAsync();
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await _host.DisposeAsync();
+            Repository.Dispose();
+        }
+    }
 }
