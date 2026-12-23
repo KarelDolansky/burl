@@ -195,5 +195,5 @@ public sealed class UserConfigurationTests : IDisposable
     }
 
     private static Task<LogPage> LogAsync(RepositoryContext context, LogQuery query) =>
-        HistoryService.GetLogAsync(context, query, new HistoryOptions(), new HistoryCache(), Token);
+        HistoryService.GetLogAsync(context, query, new HistoryOptions { SlowFirstPage = TimeSpan.FromMinutes(10) }, new HistoryCache(), Token);
 }
