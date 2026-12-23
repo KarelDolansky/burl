@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging;
 namespace Burl.Core.Watching;
 
 /// <summary>
-/// Watches a repository that has no local file system (a repository on a server) by asking git at a fixed interval:
+/// Watches a repository that has no local file system (a repository on a server) by asking git again and again:
 /// <c>git status</c> for the working tree, index and HEAD, <c>git for-each-ref</c> for the refs. A change between two
 /// polls is published. A failed poll never ends the watching: the first one of an outage is logged, and the next
 /// successful one reports everything as changed.
@@ -25,7 +25,7 @@ public sealed partial class PollingRepositoryWatcher : IRepositoryWatcher
 
     /// <param name="repository">The repository's current context; it changes when the repository is reopened.</param>
     /// <param name="publish">Receives the notifications, on a thread-pool thread.</param>
-    /// <param name="options">The poll interval.</param>
+    /// <param name="options">The shortest pause between two polls.</param>
     /// <param name="timeProvider">Clock of the polls.</param>
     /// <param name="logger">Logs failed polls.</param>
     public PollingRepositoryWatcher(
@@ -63,13 +63,15 @@ public sealed partial class PollingRepositoryWatcher : IRepositoryWatcher
         _stopping.Dispose();
     }
 
+    /// <summary>A pause is never shorter than the poll before it, so a slow server works for Burl at most half of the time.</summary>
     private async Task RunAsync(CancellationToken cancellationToken)
     {
-        using var timer = new PeriodicTimer(_interval, _timeProvider);
-        await PollAsync(cancellationToken);
-        while (await timer.WaitForNextTickAsync(cancellationToken))
+        while (true)
         {
+            var started = _timeProvider.GetTimestamp();
             await PollAsync(cancellationToken);
+            var took = _timeProvider.GetElapsedTime(started);
+            await Task.Delay(took > _interval ? took : _interval, _timeProvider, cancellationToken);
         }
     }
 
