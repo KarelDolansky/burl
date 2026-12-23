@@ -1,5 +1,6 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useImperativeHandle, useMemo, useRef, type KeyboardEvent, type Ref } from 'react';
+import { useRemeasure, useRowHeight } from '../ui/rowHeight';
 import { chordOf } from '../keyboard/chords';
 import { useKeymap } from '../keyboard/useCommand';
 import { listMoveTarget } from '../ui/listKeys';
@@ -11,7 +12,6 @@ export interface ChangeListHandle {
   focus: () => void;
 }
 
-const rowHeight = 22;
 const indent = 12;
 const noPaths: ReadonlySet<string> = new Set();
 
@@ -99,12 +99,14 @@ export function ChangeList({
     },
   }));
   const keymap = useKeymap();
+  const rowHeight = useRowHeight();
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroller.current,
     estimateSize: () => rowHeight,
     overscan: 12,
   });
+  useRemeasure(virtualizer, rowHeight);
 
   const pageSize = () => Math.max(1, Math.floor((scroller.current?.clientHeight ?? 0) / rowHeight) - 1);
 

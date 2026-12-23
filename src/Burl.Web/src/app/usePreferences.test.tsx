@@ -5,28 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { queryKeys } from '../api/queryKeys';
 import type { Preferences, Settings } from '../api/settings';
 import { json, mockApi, problem, type Handler } from '../test/mockApi';
+import { defaultPreferences } from '../test/preferences';
 import { usePreferences } from './usePreferences';
 
-const defaults: Preferences = {
-  theme: 'System',
-  darkTheme: 'Graphite',
-  codeFont: '',
-  codeFontSize: 12.5,
-  diffLayout: 'SideBySide',
-  highlight: 'Words',
-  whitespace: 'None',
-  collapseUnchanged: false,
-  contextLines: 3,
-  syncScroll: true,
-  wordWrap: false,
-  syntaxHighlighting: true,
-  changeListLayout: 'Flat',
-  annotateAuthor: true,
-  annotateDate: true,
-  annotateCommit: false,
-  fetchInBackground: false,
-  checkForUpdates: true,
-};
+const defaults = defaultPreferences;
 
 function renderPreferences(handlers: Record<string, Handler>) {
   const calls = mockApi(handlers);

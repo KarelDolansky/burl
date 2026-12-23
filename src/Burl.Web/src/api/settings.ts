@@ -12,6 +12,9 @@ export type Settings = Omit<components['schemas']['SettingsResponse'], 'preferen
 };
 export type ThemePreference = components['schemas']['ThemePreference'];
 export type DarkTheme = components['schemas']['DarkTheme'];
+export type ContrastPreference = components['schemas']['ContrastPreference'];
+export type AccentColor = components['schemas']['AccentColor'];
+export type Density = components['schemas']['Density'];
 export type DiffLayout = components['schemas']['DiffLayout'];
 export type IntralineHighlight = components['schemas']['IntralineHighlight'];
 export type WhitespaceMode = components['schemas']['WhitespaceMode'];

@@ -1,6 +1,9 @@
 import type {
+  AccentColor,
   ChangeListLayout,
+  ContrastPreference,
   DarkTheme,
+  Density,
   DiffLayout,
   IntralineHighlight,
   ThemePreference,
@@ -16,6 +19,20 @@ function options<T extends string>(labels: Record<T, string>): { value: T; label
 
 const themes = options<ThemePreference>({ System: 'Follow the system', Light: 'Light', Dark: 'Dark' });
 const darkThemes = options<DarkTheme>({ Graphite: 'Graphite', Slate: 'Slate' });
+const contrasts = options<ContrastPreference>({
+  System: 'Follow the system',
+  Standard: 'Standard',
+  High: 'High',
+});
+const accentColors = options<AccentColor>({
+  Blue: 'Blue',
+  Teal: 'Teal',
+  Green: 'Green',
+  Violet: 'Violet',
+  Orange: 'Orange',
+  Pink: 'Pink',
+});
+const densities = options<Density>({ Compact: 'Compact', Comfortable: 'Comfortable' });
 const layouts = options<DiffLayout>({ SideBySide: 'Side by side', Unified: 'Unified' });
 const highlights = options<IntralineHighlight>(highlightLabels);
 const whitespaces = options<WhitespaceMode>(whitespaceLabels);
@@ -45,6 +62,42 @@ export function PreferenceSettings() {
           hint="Graphite keeps every surface neutral grey; Slate tints the panels and bars blue-grey around the code."
           onChange={(darkTheme) => {
             update({ darkTheme });
+          }}
+        />
+        <SelectField
+          label="Contrast"
+          value={preferences.contrast}
+          options={contrasts}
+          hint="High contrast has its own light and dark colours and accent."
+          onChange={(contrast) => {
+            update({ contrast });
+          }}
+        />
+        <SelectField
+          label="Accent colour"
+          value={preferences.accentColor}
+          options={accentColors}
+          onChange={(accentColor) => {
+            update({ accentColor });
+          }}
+        />
+        <SelectField
+          label="Density"
+          value={preferences.density}
+          options={densities}
+          onChange={(density) => {
+            update({ density });
+          }}
+        />
+        <NumberField
+          label="Font size"
+          value={preferences.uiFontSize}
+          min={11}
+          max={18}
+          step={0.5}
+          unit="px"
+          onChange={(uiFontSize) => {
+            update({ uiFontSize });
           }}
         />
         <TextField

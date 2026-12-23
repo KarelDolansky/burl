@@ -21,7 +21,6 @@ import 'monaco-editor/features/wordOperations/register';
 import 'monaco-editor/features/wordPartOperations/register';
 import 'monaco-editor/languages/definitions/register.all';
 import EditorWorker from 'monaco-editor/editor/editor.worker?worker';
-import { createMonacoTheme, monacoThemeName } from '../theme/monacoTheme';
 import { languageForPath } from './languages';
 
 /**
@@ -31,10 +30,6 @@ import { languageForPath } from './languages';
 self.MonacoEnvironment = {
   getWorker: () => new EditorWorker(),
 };
-
-for (const theme of ['light', 'dark', 'slate'] as const) {
-  monaco.editor.defineTheme(monacoThemeName[theme], createMonacoTheme(theme));
-}
 
 /** URI scheme of the diff viewer's models; the collapse provider below serves only these. */
 export const diffScheme = 'burl-diff';

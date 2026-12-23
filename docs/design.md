@@ -37,6 +37,10 @@ upper case with 0.04 em letter spacing.
 | `--radius`      | 3 px   | Rows, badges, buttons, inputs; tabs round the top corners only |
 | `--border-w`    | 1 px   | Every divider                                                  |
 
+Settings → Appearance changes the sizes (`app/uiMetrics.ts` sets the properties on `<html>`). `--row-h`,
+`--pane-head-h` and `--fs-small` grow with the UI font size (11 to 18 px); the comfortable density adds 6 px to the rows
+and pane headers and 4 px to `--pad`. Columns of text are sized in `em`, so they grow with the font too.
+
 ## Colours
 
 ### Surfaces and text
@@ -76,6 +80,27 @@ same in both and the panes stand apart from it:
 
 A theme overrides only dark values (its light halves repeat `tokens.css`) and gets its own Monaco theme. The token
 tests check every theme for the contrast rules of this section.
+
+### Accent colours
+
+Settings → Appearance → Accent colour replaces the blue accent (`theme/accents.css`, `data-accent` on `<html>`): `--accent`,
+`--accent-text`, `--select`, `--focus` and `--age-new`. The colours of added, deleted and modified lines and of the
+graph lanes stay, because they carry a meaning of their own.
+
+| Accent | Light     | Dark      |
+| ------ | --------- | --------- |
+| Blue   | `#2f6fde` | `#3d8bfd` |
+| Teal   | `#0f7a85` | `#3fb3bd` |
+| Green  | `#2b7a38` | `#55b368` |
+| Violet | `#7a4fc4` | `#a98bf0` |
+| Orange | `#a84f00` | `#f0953f` |
+| Pink   | `#b83a78` | `#ec7fb0` |
+
+### High contrast
+
+`data-contrast="high"` on `<html>` (`theme/contrast.css`) has its own light and dark colours: black on white or white on
+black, borders of at least 3:1, and one blue accent. It replaces the dark theme and the accent colour. Settings →
+Appearance → Contrast turns it on; "Follow the system" uses `prefers-contrast: more`.
 
 ### Diff
 

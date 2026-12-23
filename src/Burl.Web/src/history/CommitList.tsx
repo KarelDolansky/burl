@@ -8,6 +8,7 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
+import { useRemeasure, useRowHeight } from '../ui/rowHeight';
 import type { CommitSummary } from '../api/history';
 import { chordOf } from '../keyboard/chords';
 import { useKeymap } from '../keyboard/useCommand';
@@ -25,7 +26,6 @@ export interface CommitListHandle {
   focus: () => void;
 }
 
-const rowHeight = 22;
 /** Rows before the end of the loaded commits at which the next page is requested. */
 const loadAhead = 40;
 
@@ -80,12 +80,14 @@ export function CommitList({
       scroller.current?.focus({ preventScroll: true });
     },
   }));
+  const rowHeight = useRowHeight();
   const virtualizer = useVirtualizer({
     count: commits.length + (hasMore ? 1 : 0),
     getScrollElement: () => scroller.current,
     estimateSize: () => rowHeight,
     overscan: 16,
   });
+  useRemeasure(virtualizer, rowHeight);
   const virtualItems = virtualizer.getVirtualItems();
   const firstIndex = virtualItems[0]?.index ?? 0;
   const lastIndex = virtualItems.at(-1)?.index ?? -1;
@@ -200,12 +202,15 @@ export function CommitList({
                   <span className="flex w-4 shrink-0 justify-center">{commitStatus(commit)}</span>
                 )}
                 <span
-                  className="w-32 shrink-0 truncate text-muted"
+                  className="w-[10.2em] shrink-0 truncate text-muted"
                   title={`${commit.authorName} <${commit.authorEmail}>`}
                 >
                   {commit.authorName}
                 </span>
-                <span className="w-16 shrink-0 truncate text-right text-muted" title={absoluteTime(date)}>
+                <span
+                  className="w-[5.6em] shrink-0 truncate text-right text-muted"
+                  title={absoluteTime(date)}
+                >
                   {relativeTime(date, now)}
                 </span>
                 <span className="w-[7ch] shrink-0 font-mono text-small text-muted">

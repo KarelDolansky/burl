@@ -88,7 +88,7 @@ export function Dropdown({
           id={id}
           role="dialog"
           aria-label={label}
-          className={`absolute top-7 z-40 w-72 rounded-ui border border-border bg-panel p-2 shadow-lg ${
+          className={`absolute top-7 z-40 w-[23em] rounded-ui border border-border bg-panel p-2 shadow-lg ${
             align === 'left' ? 'left-0' : 'right-0'
           }`}
         >

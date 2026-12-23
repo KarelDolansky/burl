@@ -1,0 +1,43 @@
+/*
+ * Accents (docs/design.md): data-accent on <html> replaces the blue of focus, selection and primary buttons. The
+ * colours of added, deleted and modified lines and of the graph stay.
+ */
+:root[data-accent='teal'] {
+  --accent: light-dark(#0f7a85, #3fb3bd);
+  --accent-text: light-dark(#ffffff, #0a1b1d);
+  --select: light-dark(#c9e9ec, #17474d);
+  --focus: light-dark(#0f7a85, #6fd0d8);
+  --age-new: light-dark(#0f7a85, #3fb3bd);
+}
+
+:root[data-accent='green'] {
+  --accent: light-dark(#2b7a38, #55b368);
+  --accent-text: light-dark(#ffffff, #0b1a0f);
+  --select: light-dark(#d0ebd3, #22482b);
+  --focus: light-dark(#2b7a38, #84d094);
+  --age-new: light-dark(#2b7a38, #55b368);
+}
+
+:root[data-accent='violet'] {
+  --accent: light-dark(#7a4fc4, #a98bf0);
+  --accent-text: light-dark(#ffffff, #150f24);
+  --select: light-dark(#e3d9f7, #3d3266);
+  --focus: light-dark(#7a4fc4, #c3adf7);
+  --age-new: light-dark(#7a4fc4, #a98bf0);
+}
+
+:root[data-accent='orange'] {
+  --accent: light-dark(#a84f00, #f0953f);
+  --accent-text: light-dark(#ffffff, #211202);
+  --select: light-dark(#fbe0c8, #573517);
+  --focus: light-dark(#a84f00, #ffb470);
+  --age-new: light-dark(#a84f00, #f0953f);
+}
+
+:root[data-accent='pink'] {
+  --accent: light-dark(#b83a78, #ec7fb0);
+  --accent-text: light-dark(#ffffff, #240c18);
+  --select: light-dark(#f8d9e7, #57293f);
+  --focus: light-dark(#b83a78, #f7a6c9);
+  --age-new: light-dark(#b83a78, #ec7fb0);
+}

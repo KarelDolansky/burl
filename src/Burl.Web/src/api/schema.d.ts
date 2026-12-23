@@ -1689,6 +1689,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /**
+     * @description The colour of focus, selection and primary buttons in the standard-contrast themes.
+     * @enum {unknown}
+     */
+    AccentColor: 'Blue' | 'Teal' | 'Green' | 'Violet' | 'Orange' | 'Pink';
     /** @description Basic information about the running application. */
     AppInfoResponse: {
       /** @description Semantic version of the build. */
@@ -2038,6 +2043,11 @@ export interface components {
     ConflictSide: 'Head' | 'Incoming';
     /** @enum {unknown} */
     ContentKind: 'Text' | 'Binary' | 'Image' | 'TooLarge' | 'LfsObjectMissing' | 'Missing' | 'NotDownloaded';
+    /**
+     * @description Whether the UI uses the high-contrast colours.
+     * @enum {unknown}
+     */
+    ContrastPreference: 'System' | 'Standard' | 'High';
     CreateBranchRequest: {
       /** @description The new branch's name. */
       name: string;
@@ -2078,6 +2088,11 @@ export interface components {
       /** @description Name of the tag. */
       name: string;
     };
+    /**
+     * @description Height and padding of rows and pane headers.
+     * @enum {unknown}
+     */
+    Density: 'Compact' | 'Comfortable';
     DetachRequest: {
       /** @description Full or abbreviated commit id. */
       commit: string;
@@ -2633,6 +2648,17 @@ export interface components {
       theme?: components['schemas']['ThemePreference'];
       /** @description Colours used whenever the scheme is dark. */
       darkTheme?: components['schemas']['DarkTheme'];
+      /** @description High-contrast colours, which replace those of the scheme, the dark theme and the accent. */
+      contrast?: components['schemas']['ContrastPreference'];
+      /** @description Accent of the standard-contrast themes. */
+      accentColor?: components['schemas']['AccentColor'];
+      /** @description Compact or comfortable rows. */
+      density?: components['schemas']['Density'];
+      /**
+       * Format: double
+       * @description Font size of the UI in CSS pixels; rows grow with it.
+       */
+      uiFontSize?: number;
       /** @description CSS font family of code (diffs, previews, annotate); empty for the built-in monospace fonts. */
       codeFont?: string;
       /**

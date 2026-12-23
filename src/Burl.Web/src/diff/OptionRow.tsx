@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 export function OptionRow({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex items-center gap-2 text-small">
-      <span className="w-20 shrink-0 text-muted">{label}</span>
+      <span className="w-[6.4em] shrink-0 text-muted">{label}</span>
       {children}
     </div>
   );
