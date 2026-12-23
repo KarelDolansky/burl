@@ -12,16 +12,11 @@ inputs:
 runs:
   using: composite
   steps:
-    # The system drive of the Windows runners is several times slower than the drive of the workspace.
-    - name: Keep packages and temporary files on the fast drive
-      if: runner.os == 'Windows'
+    # Restoring to the drive of the workspace takes 6 s instead of 33 s on the system drive.
+    - name: Keep the NuGet packages on the fast drive
+      if: runner.os == 'Windows' && inputs.dotnet == 'true'
       shell: bash
-      run: |
-        {
-          echo "NUGET_PACKAGES=$RUNNER_TEMP\\nuget-packages"
-          echo "TEMP=$RUNNER_TEMP"
-          echo "TMP=$RUNNER_TEMP"
-        } >> "$GITHUB_ENV"
+      run: echo "NUGET_PACKAGES=$RUNNER_TEMP\\nuget-packages" >> "$GITHUB_ENV"
     - uses: actions/setup-dotnet@v6
       if: inputs.dotnet == 'true'
       with:

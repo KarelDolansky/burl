@@ -878,8 +878,9 @@ for them (`SchemaReferenceIds`).
   smoke test in a clean `debian:13` container with only the documented runtime packages
   (`scripts/appimage-smoke-test.sh`).
 - **CI on Windows** (`ci.yml`) is what a pull request waits for, because processes and the system drive are slow there.
-  The .NET tests and the browser tests therefore run on two Windows runners each, and packages and temporary files are
-  kept on the drive of the workspace (`.github/actions/setup`). Checks whose result does not depend on the system
+  The .NET tests and the browser tests therefore run on two Windows runners each, and NuGet packages are kept on the
+  drive of the workspace (`.github/actions/setup`). Temporary files stay on the system drive: on the other one git was
+  sometimes denied access to a file that the tests only read. Checks whose result does not depend on the system
   (`dotnet format`, vulnerable packages) run only on Linux.
 - **Releases** (`release.yml`, on a `vX.Y.Z` tag): the tagged commit must have passed the CI of `main`, which always
   runs every check, so the tests do not run a second time; it must also list the version in `CHANGELOG.md`
