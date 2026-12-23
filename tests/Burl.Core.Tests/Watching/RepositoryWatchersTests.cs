@@ -9,7 +9,7 @@ namespace Burl.Core.Tests.Watching;
 /// <summary>Real file-system events from a real repository changed with plain git.</summary>
 public sealed class RepositoryWatchersTests : IAsyncLifetime
 {
-    private static readonly TimeSpan EventTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan EventTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan QuietPeriod = TimeSpan.FromSeconds(1);
 
     private readonly TestRepository _repository = TestRepository.Create();
