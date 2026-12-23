@@ -2,6 +2,17 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [1.9.1] - 2026-12-23
+
+### Bug fixes
+
+- **git:** Wait until a finished git has released its directory
+
+### Dependencies
+
+- **deps:** Bump the npm group with 14 updates (#133)
+- **deps:** Bump Scalar.AspNetCore from 3.5.2 to 3.6.0
+
 ## [1.9.0] - 2026-12-23
 
 ### Features
