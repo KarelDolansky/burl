@@ -23,6 +23,9 @@ test('shows a change made by another program in the list and in the open diff', 
 
 test('shows a change made before the live updates started', async ({ openBurl, fixtureRepository }) => {
   const page = await openBurl([fixtureRepository]);
+  const list = page.getByRole('listbox', { name: 'Changed files' });
+  await expect(list).toBeVisible();
+
   let start: () => void = () => undefined;
   const started = new Promise<void>((resolve) => {
     start = resolve;
@@ -32,7 +35,6 @@ test('shows a change made before the live updates started', async ({ openBurl, f
     await route.continue();
   });
   await page.reload();
-  const list = page.getByRole('listbox', { name: 'Changed files' });
   await expect(list.getByText(/^Untracked\s*1$/)).toBeVisible();
 
   writeFileSync(join(fixtureRepository, 'scratch.md'), 'A new note.\n');
