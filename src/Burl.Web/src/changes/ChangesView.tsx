@@ -17,6 +17,7 @@ import { DismissibleError } from '../ui/DismissibleError';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { PaneHeader } from '../ui/PaneHeader';
 import { SplitPane } from '../ui/SplitPane';
+import { RepositoryOverview } from '../overview/RepositoryOverview';
 import { StashNotices } from '../stashes/StashNotices';
 import { useStashActions } from '../stashes/useStashActions';
 import { ChangeDiff } from './ChangeDiff';
@@ -742,9 +743,11 @@ export function ChangesView() {
       }
       right={
         selected === null ? (
-          <div className="flex flex-1 items-center justify-center bg-bg text-muted">
-            Select a file to see its changes.
-          </div>
+          <RepositoryOverview
+            repoId={repoId}
+            showCommits
+            hint={shown.length > 0 ? 'Select a file to see its changes.' : null}
+          />
         ) : selected.isDirectory ? (
           <div className="flex flex-1 items-center justify-center bg-bg text-muted">
             Untracked directory {selected.path}. Its files are listed under it.
