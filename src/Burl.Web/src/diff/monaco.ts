@@ -53,6 +53,12 @@ const collapseProvider: monaco.languages.FoldingRangeProvider = {
 };
 monaco.languages.registerFoldingRangeProvider({ scheme: diffScheme }, collapseProvider);
 
+// F7 goes through the changes of a file, not through the occurrences of the word at the cursor.
+monaco.editor.addKeybindingRules([
+  { keybinding: monaco.KeyCode.F7, command: '-editor.action.wordHighlight.next' },
+  { keybinding: monaco.KeyMod.Shift | monaco.KeyCode.F7, command: '-editor.action.wordHighlight.prev' },
+]);
+
 /**
  * Sets the foldable ranges of a diff model: the unchanged regions. Set them before the model is attached to an
  * editor, so the editor's first folding computation includes them.
