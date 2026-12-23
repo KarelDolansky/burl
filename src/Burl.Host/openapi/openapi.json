@@ -3389,6 +3389,40 @@
         }
       }
     },
+    "/api/repos/{repoId}/lost-commits": {
+      "get": {
+        "tags": [
+          "Branches"
+        ],
+        "description": "Commits that only the reflogs still name, last lost first: the newest commit of each line, how many a branch at it brings back and what HEAD did when it left it.",
+        "operationId": "GetLostCommits",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LostCommit"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/repos/{repoId}/submodules": {
       "get": {
         "tags": [
@@ -6189,6 +6223,42 @@
           }
         },
         "description": "Commits of a history page, newest first."
+      },
+      "LostCommit": {
+        "required": [
+          "commit",
+          "commits",
+          "lostBy",
+          "lostAt"
+        ],
+        "type": "object",
+        "properties": {
+          "commit": {
+            "description": "The commit; a branch at it brings the whole line back.",
+            "$ref": "#/components/schemas/CommitSummary"
+          },
+          "commits": {
+            "type": "integer",
+            "description": "How many lost commits such a branch brings back, this one included.",
+            "format": "int32"
+          },
+          "lostBy": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "What HEAD did when it left the commit, as git recorded it (`reset: moving to HEAD~1`); `null`\nwhen the commit was not left by HEAD."
+          },
+          "lostAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When HEAD left the commit.",
+            "format": "date-time"
+          }
+        },
+        "description": "The newest commit of a line of commits that only the reflogs still name."
       },
       "OpenFolderRequest": {
         "required": [

@@ -3,6 +3,7 @@ import { ensureOk, unwrap } from './problem';
 import type { components } from './schema';
 
 export type StashEntry = components['schemas']['StashEntry'];
+export type LostCommit = components['schemas']['LostCommit'];
 export type Worktree = components['schemas']['Worktree'];
 export type Submodule = components['schemas']['Submodule'];
 export type Comparison = components['schemas']['Comparison'];
@@ -12,6 +13,14 @@ export async function fetchStashes(repoId: string): Promise<StashEntry[]> {
   return unwrap(
     'GET /api/repos/{repoId}/stashes',
     await api.GET('/api/repos/{repoId}/stashes', { params: { path: { repoId } } }),
+  );
+}
+
+/** Commits that only the reflogs still name, last lost first. */
+export async function fetchLostCommits(repoId: string): Promise<LostCommit[]> {
+  return unwrap(
+    'GET /api/repos/{repoId}/lost-commits',
+    await api.GET('/api/repos/{repoId}/lost-commits', { params: { path: { repoId } } }),
   );
 }
 

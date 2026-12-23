@@ -1546,6 +1546,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/{repoId}/lost-commits': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Commits that only the reflogs still name, last lost first: the newest commit of each line, how many a branch at it brings back and what HEAD did when it left it. */
+    get: operations['GetLostCommits'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos/{repoId}/submodules': {
     parameters: {
       query?: never;
@@ -2665,6 +2682,26 @@ export interface components {
        *     filters leave gaps in the parent chain.
        */
       graph?: null | components['schemas']['GraphRow'][];
+    };
+    /** @description The newest commit of a line of commits that only the reflogs still name. */
+    LostCommit: {
+      /** @description The commit; a branch at it brings the whole line back. */
+      commit: components['schemas']['CommitSummary'];
+      /**
+       * Format: int32
+       * @description How many lost commits such a branch brings back, this one included.
+       */
+      commits: number;
+      /**
+       * @description What HEAD did when it left the commit, as git recorded it (`reset: moving to HEAD~1`); `null`
+       *     when the commit was not left by HEAD.
+       */
+      lostBy: null | string;
+      /**
+       * Format: date-time
+       * @description When HEAD left the commit.
+       */
+      lostAt: null | string;
     };
     OpenFolderRequest: {
       /** @description Repository-relative path of a working-tree file or directory; the folder that contains it opens. */
@@ -5715,6 +5752,28 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['Worktree'][];
+        };
+      };
+    };
+  };
+  GetLostCommits: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['LostCommit'][];
         };
       };
     };
