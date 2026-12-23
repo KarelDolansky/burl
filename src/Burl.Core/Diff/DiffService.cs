@@ -90,11 +90,17 @@ public static class DiffService
     }
 
     /// <summary>The user's <c>diff.algorithm</c>, histogram when unset or unknown.</summary>
-    public static async Task<string> GetAlgorithmAsync(RepositoryContext repository, CancellationToken cancellationToken)
+    public static Task<string> GetAlgorithmAsync(RepositoryContext repository, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repository);
-        var result = await repository.Runner.RunAsync(
-            repository.Request("config", "--get", "diff.algorithm") with { SuccessExitCodes = new HashSet<int> { 0, 1 } },
+        return GetAlgorithmAsync(repository.Runner, repository.CommandDirectory, cancellationToken);
+    }
+
+    /// <summary>The <c>diff.algorithm</c> that applies in a directory, histogram when unset or unknown.</summary>
+    internal static async Task<string> GetAlgorithmAsync(IGitRunner runner, string directory, CancellationToken cancellationToken)
+    {
+        var result = await runner.RunAsync(
+            new GitRequest(directory, "config", "--get", "diff.algorithm") { SuccessExitCodes = new HashSet<int> { 0, 1 } },
             cancellationToken);
         var configured = Encoding.UTF8.GetString(result.StandardOutput.Span).Trim().ToLowerInvariant();
         return configured == "default" ? "myers" : Algorithms.Contains(configured) ? configured : "histogram";

@@ -28,7 +28,7 @@ working changes, diffs, history with a graph, branches, blame and file history.
   your edit with a newer version on disk; Burl asks before unsaved edits would be lost.
 - **Command line:** `burl .`, `burl diff` with staged, revision and path targets, `burl diff a..b` and `a...b` for
   the Compare view, `burl log` and `burl show` for the history, `burl blame` and `burl log -L` for a file's lines,
-  shell completion, a single running instance.
+  shell completion, a single running instance. `burl difftool` shows the files of `git difftool` (see below).
 - **Overview:** until you select a file or commit, Burl shows where the branch stands against its upstream, the last
   commits, the branches with the newest commits and the stashes.
 - **History:** the commits of all refs with a graph and coloured initials of their authors, commit detail with its files, a branch tree with favourites and
@@ -123,6 +123,15 @@ and Ubuntu 22.04 are not supported.
 3. Integrate it with the desktop: `~/Applications/Burl.AppImage --integrate`. This creates the `~/.local/bin/burl`
    link (`~/.local/bin` must be on `PATH`), a menu entry with the icon and "Open in Burl" for folders in Nautilus
    (Scripts menu) and Dolphin. `burl --unintegrate` removes all of it; then delete the AppImage.
+
+### Burl as `git difftool`
+
+```sh
+git config --global diff.tool burl
+git config --global difftool.burl.cmd 'burl difftool "$LOCAL" "$REMOTE" "$MERGED"'
+```
+
+`git difftool` then opens each changed file in its own Burl window and goes on when you close it.
 
 ### Updates
 

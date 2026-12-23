@@ -1,3 +1,4 @@
+using Burl.Host.Cli;
 using Burl.Host.Features.AppState;
 using Burl.Host.Hosting;
 using Burl.Host.Tests.Infrastructure;
@@ -9,6 +10,8 @@ public sealed class AppStateStoreTests : IDisposable
 {
     private readonly string _stateDirectory = Directory.CreateTempSubdirectory("burl-state-").FullName;
     private readonly RecordedDamagedFiles _damaged = new();
+
+    private static LaunchOptions Launch => new(Browser: true, Port: null, SmokeTest: false);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -41,7 +44,7 @@ public sealed class AppStateStoreTests : IDisposable
     {
         var paths = Paths();
         await File.WriteAllTextAsync(paths.AppStateFile, "{ not json", Ct);
-        using var store = new AppStateStore(paths, _damaged);
+        using var store = new AppStateStore(paths, _damaged, Launch);
 
         (await store.GetWindowAsync(Ct)).ShouldBeNull();
         var damaged = _damaged.Files.ShouldHaveSingleItem();
@@ -53,7 +56,7 @@ public sealed class AppStateStoreTests : IDisposable
         (await restarted.GetWindowAsync(Ct)).ShouldBe(placement);
     }
 
-    private AppStateStore CreateStore() => new(Paths(), _damaged);
+    private AppStateStore CreateStore() => new(Paths(), _damaged, Launch);
 
     private AppPaths Paths() => AppPaths.FromConfiguration(
         new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { [AppPaths.StateDirectoryKey] = _stateDirectory }).Build());

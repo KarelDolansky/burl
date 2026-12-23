@@ -1,4 +1,3 @@
-using System.Text;
 using Burl.Core.Content;
 using Burl.Core.Repositories;
 using Burl.Core.Storage;
@@ -28,8 +27,7 @@ public sealed record TextDiffRequest(string OldContent, string NewContent, White
 
 /// <summary>
 /// Hunks of an unsaved buffer against the old side (plan 4.9 Editing), so ribbons follow typing with git's own diff
-/// algorithm. Both texts go to a private scratch directory and <c>git diff --no-index</c> compares them. The texts
-/// are compared as shown, with line breaks normalised to LF: the buffer's line breaks are rewritten on save anyway.
+/// algorithm (<see cref="TextComparer"/>).
 /// </summary>
 public sealed class BufferDiffService(FileContentReader reader, SessionTempDirectory temp)
 {
@@ -58,7 +56,7 @@ public sealed class BufferDiffService(FileContentReader reader, SessionTempDirec
             _ => throw new ArgumentException($"The old side of '{request.Path}' is not text ({old.Kind})."),
         };
 
-        return await CompareAsync(repository, oldText, request.Content, request.Whitespace, cancellationToken);
+        return await TextComparer.CompareAsync(temp, repository.Runner, repository.CommandDirectory, oldText, request.Content, request.Whitespace, cancellationToken);
     }
 
     /// <summary>Hunks between two texts, with the repository's diff algorithm.</summary>
@@ -66,30 +64,6 @@ public sealed class BufferDiffService(FileContentReader reader, SessionTempDirec
     {
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(request);
-        return CompareAsync(repository, request.OldContent, request.NewContent, request.Whitespace, cancellationToken);
-    }
-
-    private async Task<FileHunks> CompareAsync(
-        RepositoryContext repository,
-        string oldText,
-        string newText,
-        WhitespaceMode whitespace,
-        CancellationToken cancellationToken)
-    {
-        using var scratch = temp.CreateScratch();
-        var oldFile = Path.Combine(scratch.Path, "old");
-        var newFile = Path.Combine(scratch.Path, "new");
-        var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
-        await File.WriteAllTextAsync(oldFile, LineEndings.Normalize(oldText, LineEnding.Lf), utf8, cancellationToken);
-        await File.WriteAllTextAsync(newFile, LineEndings.Normalize(newText, LineEnding.Lf), utf8, cancellationToken);
-
-        var algorithm = await DiffService.GetAlgorithmAsync(repository, cancellationToken);
-        List<string> arguments = ["diff", "--no-index", "-U0", "--no-color", "--diff-algorithm=" + algorithm];
-        arguments.AddRange(DiffService.WhitespaceArguments(whitespace));
-        arguments.AddRange(["--", oldFile, newFile]);
-        var result = await repository.Runner.RunAsync(
-            repository.Request(arguments) with { SuccessExitCodes = new HashSet<int> { 0, 1 } },
-            cancellationToken);
-        return HunkParser.Parse(result.StandardOutput.Span);
+        return TextComparer.CompareAsync(temp, repository.Runner, repository.CommandDirectory, request.OldContent, request.NewContent, request.Whitespace, cancellationToken);
     }
 }

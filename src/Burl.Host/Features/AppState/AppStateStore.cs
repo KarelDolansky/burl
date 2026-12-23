@@ -1,4 +1,5 @@
 using Burl.Core.Storage;
+using Burl.Host.Cli;
 using Burl.Host.Hosting;
 
 namespace Burl.Host.Features.AppState;
@@ -37,8 +38,8 @@ public sealed record PreviousTabs(IReadOnlyList<SavedTab> Tabs, string? ActiveTa
     public static readonly PreviousTabs None = new([], null, []);
 }
 
-/// <summary>The app state file, loaded once and written after every change.</summary>
-internal sealed class AppStateStore(AppPaths paths, IDamagedFiles damagedFiles) : IDisposable
+/// <summary>The app state file, loaded once and written after every change, except in <c>burl difftool</c>.</summary>
+internal sealed class AppStateStore(AppPaths paths, IDamagedFiles damagedFiles, LaunchOptions options) : IDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private SavedAppState? _state;
@@ -168,7 +169,7 @@ internal sealed class AppStateStore(AppPaths paths, IDamagedFiles damagedFiles) 
 
             var current = _state;
             var updated = change(current);
-            if (save)
+            if (save && options.Difftool is null)
             {
                 await JsonFile.WriteAsync(paths.AppStateFile, updated, cancellationToken);
             }

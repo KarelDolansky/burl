@@ -56,7 +56,7 @@ expect() {
   done
 }
 
-expect 'burl ' contains diff log show blame completion README.md src
+expect 'burl ' contains diff log show blame difftool completion README.md src
 expect 'burl -' contains --browser --port --version --help
 expect 'burl diff ' contains HEAD main feature/login v1.0.0 origin/main README.md
 expect 'burl diff f' contains feature/login
@@ -94,6 +94,10 @@ expect 'burl blame README.md ' excludes README.md src
 expect 'burl blame -' contains --browser
 expect 'burl blame -- ' contains README.md src
 expect 'burl blame -- README.md ' excludes README.md src
+expect 'burl difftool ' contains README.md src
+expect 'burl difftool ' excludes main
+expect 'burl difftool README.md ' contains README.md src
+expect 'burl difftool README.md README.md ' excludes README.md src
 expect 'burl show ' contains HEAD main feature/login v1.0.0 origin/main
 expect 'burl show ' excludes README.md
 expect 'burl show main ' excludes feature/login

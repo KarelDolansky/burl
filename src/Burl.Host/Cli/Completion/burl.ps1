@@ -126,6 +126,7 @@ Register-ArgumentCompleter -Native -CommandName 'burl', 'burl.exe' -ScriptBlock 
                 Get-Values @('log') 'Show the History view of the repository in the current directory'
                 Get-Values @('show') 'Show a commit in the History view of the repository in the current directory'
                 Get-Values @('blame') 'Show a file of the repository in the current directory with the commit of each line'
+                Get-Values @('difftool') 'Compare two files in a window of their own and wait until it is closed'
                 Get-Values @('completion') 'Print the shell completion script'
                 Get-Files
             }
@@ -165,6 +166,14 @@ Register-ArgumentCompleter -Native -CommandName 'burl', 'burl.exe' -ScriptBlock 
                 Get-Options $commonOptions
             }
             elseif ($positional -eq 0) {
+                Get-Files
+            }
+        }
+        'difftool' {
+            if (-not $separator -and $wordToComplete.StartsWith('-')) {
+                Get-Options $commonOptions
+            }
+            elseif ($positional -lt 2) {
                 Get-Files
             }
         }

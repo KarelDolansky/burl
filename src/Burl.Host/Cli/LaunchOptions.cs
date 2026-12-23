@@ -10,6 +10,7 @@ namespace Burl.Host.Cli;
 /// <param name="Log"><c>burl log</c>: the History view of the repository in the current directory.</param>
 /// <param name="Show"><c>burl show</c>: one commit in the History view of the repository in the current directory.</param>
 /// <param name="Blame"><c>burl blame</c>: a file of the repository in the current directory, annotated.</param>
+/// <param name="Difftool"><c>burl difftool</c>: two files in a window of their own, until it is closed.</param>
 public sealed record LaunchOptions(
     bool Browser,
     int? Port,
@@ -19,4 +20,9 @@ public sealed record LaunchOptions(
     DiffCommand? Diff = null,
     LogCommand? Log = null,
     ShowCommand? Show = null,
-    BlameCommand? Blame = null);
+    BlameCommand? Blame = null,
+    DifftoolCommand? Difftool = null)
+{
+    /// <summary>The launch works on its own beside a running instance: it neither forwards to it nor changes the user's files.</summary>
+    public bool IsStandalone => SmokeTest || Difftool is not null;
+}

@@ -295,6 +295,64 @@ public sealed class BurlCommandLineTests
         error.ShouldContain("burl blame takes one file");
     }
 
+    [Fact]
+    public void Difftool_takes_two_files_and_the_name_from_git()
+    {
+        using var directory = new TestDirectoryScope();
+        var old = directory.Write("old/app.txt");
+        var current = directory.Write("new/app.txt");
+
+        Invoke("difftool", old, current).ShouldBe(0);
+        _launched!.Difftool.ShouldBe(new DifftoolCommand(old, current, "app.txt", old, current));
+        _launched.IsStandalone.ShouldBeTrue();
+
+        Invoke("difftool", old, current, "src/app.txt").ShouldBe(0);
+        _launched!.Difftool.ShouldBe(new DifftoolCommand(old, current, "src/app.txt", "Old", "New"));
+    }
+
+    [Fact]
+    public void Difftool_takes_the_null_device_for_an_added_or_deleted_file()
+    {
+        using var directory = new TestDirectoryScope();
+        var file = directory.Write("app.txt");
+
+        Invoke("difftool", "/dev/null", file, "app.txt").ShouldBe(0);
+        _launched!.Difftool.ShouldBe(new DifftoolCommand(null, file, "app.txt", "Old", "New"));
+
+        Invoke("difftool", file, "/dev/null", "app.txt").ShouldBe(0);
+        _launched!.Difftool.ShouldBe(new DifftoolCommand(file, null, "app.txt", "Old", "New"));
+    }
+
+    [Fact]
+    public void Difftool_refuses_what_it_cannot_compare()
+    {
+        using var directory = new TestDirectoryScope();
+        var file = directory.Write("app.txt");
+
+        void Refuses(string reason, params string[] args)
+        {
+            var (code, error) = InvokeWithError(["difftool", .. args]);
+            code.ShouldBe(1);
+            _launched.ShouldBeNull();
+            error.ShouldContain(reason);
+        }
+
+        if (!OperatingSystem.IsWindows())
+        {
+            var broken = file + ".link";
+            File.CreateSymbolicLink(broken, "nowhere");
+            Refuses("does not exist", broken, file);
+        }
+
+        Refuses("takes two files");
+        Refuses("takes two files", file);
+        Refuses("takes two files", file, file, "name", "more");
+        Refuses("does not exist", file, file + ".missing");
+        Refuses("--dir-diff", directory.Path, file);
+        Refuses("at least one file", "/dev/null", "/dev/null");
+        Refuses("does not support the git option '-y'", "-y", file, file);
+    }
+
     private (int Code, string Error) InvokeWithError(params string[] args)
     {
         var error = new StringWriter();
@@ -313,5 +371,20 @@ public sealed class BurlCommandLineTests
             x is not null && y is not null && x.Staged == y.Staged && x.Arguments.SequenceEqual(y.Arguments) && x.Paths.SequenceEqual(y.Paths);
 
         public int GetHashCode(DiffCommand? obj) => obj?.Staged.GetHashCode() ?? 0;
+    }
+
+    private sealed class TestDirectoryScope : IDisposable
+    {
+        public string Path { get; } = Directory.CreateTempSubdirectory("burl-cli-").FullName;
+
+        public string Write(string name)
+        {
+            var file = System.IO.Path.GetFullPath(System.IO.Path.Combine(Path, name));
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, "text\n");
+            return file;
+        }
+
+        public void Dispose() => Directory.Delete(Path, recursive: true);
     }
 }

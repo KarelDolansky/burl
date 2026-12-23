@@ -35,17 +35,19 @@ internal sealed class TestBurlHost : IAsyncDisposable
     /// <param name="configuration">Extra configuration; a state directory given here is used instead of a new temp one.</param>
     /// <param name="deleteStateDirectory">Delete the temp state directory on dispose.</param>
     /// <param name="claimInstance">Claim the single-instance lock before starting, as a real launch does.</param>
+    /// <param name="difftool">Starts the host as <c>burl difftool</c> does.</param>
     /// <param name="services">Replaces services after the real registrations.</param>
     public static async Task<TestBurlHost> StartAsync(
         IDictionary<string, string?>? configuration = null,
         bool deleteStateDirectory = true,
         bool claimInstance = false,
-        Action<IServiceCollection>? services = null)
+        Action<IServiceCollection>? services = null,
+        DifftoolCommand? difftool = null)
     {
         var stateDirectory = configuration?.TryGetValue(AppPaths.StateDirectoryKey, out var given) == true && given is not null
             ? given
             : Directory.CreateTempSubdirectory("burl-host-tests-").FullName;
-        var options = new LaunchOptions(Browser: true, Port: null, SmokeTest: false);
+        var options = new LaunchOptions(Browser: true, Port: null, SmokeTest: false, Difftool: difftool);
         var app = BurlApplication.Build(options, builder =>
         {
             builder.WebHost.UseTestServer();
