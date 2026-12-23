@@ -68,6 +68,15 @@ test('the density, the font size, the accent and the contrast change the look at
   await page.getByRole('button', { name: 'Close the settings' }).click();
 
   await expect.poll(height).toBe(32);
-  const second = page.getByRole('listbox', { name: 'Changed files' }).getByRole('option').nth(1);
-  expect((await second.boundingBox())?.y).toBe(((await row.boundingBox())?.y ?? 0) + 32);
+  const tops = () =>
+    page
+      .getByRole('listbox', { name: 'Changed files' })
+      .getByRole('option')
+      .evaluateAll((options) => options.map((option) => option.getBoundingClientRect().top));
+  await expect
+    .poll(async () => {
+      const [first = 0, second = 0] = await tops();
+      return second - first;
+    })
+    .toBe(32);
 });
