@@ -1,6 +1,6 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useContext, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { useRemeasure, useRowHeight } from '../ui/rowHeight';
 import { fetchSubmodules, fetchWorktrees, type Submodule, type Worktree } from '../api/branches';
@@ -13,6 +13,7 @@ import { useRepositoryAccess } from '../app/repositoryAccess';
 import { absoluteTime, relativeTime } from '../history/relativeTime';
 import { TrackingBadge } from '../history/TrackingBadge';
 import { chordOf } from '../keyboard/chords';
+import { KeyboardContext } from '../keyboard/keyboardContext';
 import { useKeymap } from '../keyboard/useCommand';
 import { DismissibleError } from '../ui/DismissibleError';
 import { ErrorMessage } from '../ui/ErrorMessage';
@@ -164,6 +165,7 @@ export function BranchesView() {
   const headCommit = status.data?.branch.commit ?? null;
   const scroller = useRef<HTMLDivElement>(null);
   const keymap = useKeymap();
+  const { run: runCommand } = useContext(KeyboardContext);
   const clipboard = useCopyText();
   const rows = useMemo(
     () => branchRows(refs.data ?? [], worktrees.data ?? [], submodules.data ?? [], filter, collapsed),
@@ -365,6 +367,16 @@ export function BranchesView() {
             setFilter(event.target.value);
           }}
         />
+        <button
+          type="button"
+          title={keymap.describe('Commits that no branch, tag or stash reaches any more', 'branch.recover')}
+          className="h-5 rounded-ui border border-border px-2 text-small hover:bg-hover"
+          onClick={() => {
+            runCommand('branch.recover');
+          }}
+        >
+          Lost commits…
+        </button>
         {access.writable && (
           <button
             type="button"

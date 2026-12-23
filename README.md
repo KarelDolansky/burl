@@ -39,7 +39,8 @@ working changes, diffs, history with a graph, branches, blame and file history.
   branches, or check out a commit without a branch. Merge a branch or commit into the current branch or rebase onto
   it; a banner shows the merge or rebase in progress with Continue, Skip and Abort, and conflicts are resolved in the
   editor, with one side's version, then marked as resolved. **Stashes** with their staged, unstaged and untracked changes; stash all changes or those of the
-  selected files, apply, pop or drop a stash.
+  selected files, apply, pop or drop a stash. **Lost commits** after a reset, an amended commit, a rebase or a deleted
+  branch are listed from git's reflog and brought back with a new branch.
 - **Compare:** any two branches, tags or revisions, from their merge base (`a...b`) or directly (`a..b`), with the
   files and commits of the range.
 - **Files:** go to any tracked file with `Ctrl+P`, the tree at any revision with a syntax-highlighted preview, the

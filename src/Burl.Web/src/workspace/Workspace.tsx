@@ -11,6 +11,7 @@ import { QuickOpen } from '../quickOpen/QuickOpen';
 import { RemoteButtons, RemotePanel } from '../remotes/RemoteControls';
 import { useRemoteOperations } from '../remotes/useRemoteOperations';
 import { OperationBanner } from '../operations/OperationBanner';
+import { LostCommitsCommand } from '../branches/LostCommitsCommand';
 import { StashChangesCommand } from '../stashes/StashChangesCommand';
 import { NavRail } from './NavRail';
 import { StatusStrip } from './StatusStrip';
@@ -89,6 +90,7 @@ function OpenWorkspace({ repository }: { repository: RepositoryInfo }) {
         )}
         <OperationBanner repoId={repoId} />
         {writable && <StashChangesCommand repoId={repoId} hasWorkingTree={hasWorkingTree} />}
+        <LostCommitsCommand repoId={repoId} writable={writable} hasWorkingTree={hasWorkingTree} />
         <TrustNotice repoId={repoId} trust={repository.trust} />
         {watchFailure !== null && <WatchNotice failure={watchFailure} />}
         <div className="flex min-h-0 flex-1">

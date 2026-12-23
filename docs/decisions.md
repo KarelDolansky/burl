@@ -650,6 +650,12 @@ for them (`SchemaReferenceIds`).
   expression), so a comparison follows its branches. The commits listed are those whose changes make up the files:
   `a..b` for three-dot, `a...b` (both sides of the fork) for two-dot.
 
+- **Lost commits come from the reflogs.** `git log --reflog --not --all` lists what only reflogs still name. Stashes below
+  the newest one and the HEADs of other worktrees are excluded as well (`--stdin`), because `--all` does not reach them.
+  Each line of commits is shown once, by its newest commit, since a branch there brings all of them back. The reflog of
+  HEAD says when and by what the commit was left. A dropped stash is not found: its reflog entry goes with it, and only
+  a scan of all objects (`git fsck`) would show it. The list only reads; a commit is brought back by creating a branch.
+
 ## Files and blame
 
 - **Tree one directory at a time.** `GET /tree?rev=&path=` runs `git ls-tree -z -l <commit> -- <dir>/` for one

@@ -52,6 +52,7 @@ export const commands: readonly CommandDefinition[] = [
   global('remote.pull', 'Remote', 'Pull into the current branch', []),
   global('remote.push', 'Remote', 'Push the current branch', []),
   global('branch.switch', 'Branches', 'Switch to a branch…', ['Ctrl+B']),
+  global('branch.recover', 'Branches', 'Recover lost commits…', []),
   global('stash.push', 'Stashes', 'Stash the changes…', []),
   global('file.quickOpen', 'Files', 'Go to file…', ['Ctrl+P']),
   global('history.goTo', 'History', 'Go to a branch, tag or commit…', []),

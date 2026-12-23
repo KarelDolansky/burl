@@ -69,6 +69,7 @@ export const queryKeys = {
   tracking: (repoId: string, branches: readonly string[]) => ['repo', repoId, 'tracking', branches] as const,
   favourites: (repoId: string) => ['repo', repoId, 'favourites'] as const,
   stashes: (repoId: string) => ['repo', repoId, 'stashes'] as const,
+  lostCommits: (repoId: string) => ['repo', repoId, 'lost-commits'] as const,
   worktrees: (repoId: string) => ['repo', repoId, 'worktrees'] as const,
   submodules: (repoId: string) => ['repo', repoId, 'submodules'] as const,
   difftool: (whitespace: WhitespaceMode, full: boolean, encoding: string | null) =>
