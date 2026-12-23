@@ -4,5 +4,5 @@
     "types": ["node"],
     "lib": ["ES2023", "DOM", "DOM.Iterable"]
   },
-  "include": ["e2e"]
+  "include": ["e2e", "src/**/*.git.test.ts"]
 }

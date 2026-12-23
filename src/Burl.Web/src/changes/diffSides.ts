@@ -98,3 +98,13 @@ export function diffSpec(item: ChangeItem, hasCommits: boolean): DiffSpec {
       };
   }
 }
+
+/** Both versions of a conflicted file for the merge view, or null when only one side has the file. */
+export function conflictSides(item: ChangeItem): { head: DiffSideSpec; incoming: DiffSideSpec } | null {
+  return item.conflict === 'BothModified' || item.conflict === 'BothAdded'
+    ? {
+        head: { rev: 'conflict:head', path: item.path, label: 'HEAD' },
+        incoming: { rev: 'conflict:incoming', path: item.path, label: 'Incoming' },
+      }
+    : null;
+}

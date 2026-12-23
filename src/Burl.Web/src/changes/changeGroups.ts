@@ -27,6 +27,8 @@ export interface ChangeItem {
   commit?: { id: string; parent: string | null };
   /** Which sides changed or deleted the path (group `conflicts`). */
   conflict?: ConflictKind;
+  /** The object ids of HEAD's and the incoming version, where the side has the file (group `conflicts`). */
+  conflictObjects?: { head: string | null; incoming: string | null };
 }
 
 export interface ChangeGroup {
@@ -64,7 +66,12 @@ function item(
     originalPath,
     type,
     isDirectory: entry.isDirectory === true,
-    ...(entry.conflict !== null && entry.conflict !== undefined ? { conflict: entry.conflict } : {}),
+    ...(entry.conflict !== null && entry.conflict !== undefined
+      ? {
+          conflict: entry.conflict,
+          conflictObjects: { head: entry.indexObject ?? null, incoming: entry.theirsObject ?? null },
+        }
+      : {}),
   };
 }
 

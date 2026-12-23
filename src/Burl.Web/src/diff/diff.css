@@ -11,6 +11,10 @@
   background: var(--mod-bg);
 }
 
+.burl-line-conflict {
+  background: var(--del-bg);
+}
+
 /* The bar between the line number and the code of a changed line. */
 .burl-mark::before {
   content: '';
@@ -30,6 +34,10 @@
 
 .burl-mark-modified::before {
   background: var(--mod-mark);
+}
+
+.burl-mark-conflict::before {
+  background: var(--del-mark);
 }
 
 .burl-inline-modified {

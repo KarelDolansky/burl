@@ -6,6 +6,7 @@ export const editorViews = {
   sideBySideDiff: () => import('../diff/SideBySideDiff'),
   unifiedDiff: () => import('../diff/UnifiedDiff'),
   mergeView: () => import('../edit/MergeView'),
+  conflictView: () => import('../edit/ConflictView'),
   annotatedText: () => import('../files/AnnotatedText'),
   textPreview: () => import('../files/TextPreview'),
 };

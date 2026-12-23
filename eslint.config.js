@@ -39,7 +39,8 @@ export default tseslint.config(
   },
   {
     // E2E tests run in Node and pass callbacks to the browser (evaluate), so their tsconfig adds the DOM library.
-    files: ['src/Burl.Web/e2e/**/*.ts'],
+    // Unit tests that run git are in the same project for its Node types.
+    files: ['src/Burl.Web/e2e/**/*.ts', 'src/Burl.Web/src/**/*.git.test.ts'],
     languageOptions: {
       parserOptions: { projectService: false, project: './src/Burl.Web/tsconfig.e2e.json' },
     },

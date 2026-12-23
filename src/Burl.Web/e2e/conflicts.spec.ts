@@ -1,0 +1,105 @@
+import type { Page } from '@playwright/test';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, test } from './burl';
+
+function git(repository: string, ...args: string[]): string {
+  return execFileSync('git', ['-C', repository, ...args], { encoding: 'utf8' }).trim();
+}
+
+function lines(changes: Record<number, string>): string {
+  return Array.from({ length: 60 }, (_, index) => changes[index + 1] ?? `line ${String(index + 1)}\n`).join(
+    '',
+  );
+}
+
+/** A repository stopped in a merge with two conflicts and a clean change of each side in notes.txt. */
+function stoppedMerge(directory: string): string {
+  const repository = join(directory, 'conflicts');
+  mkdirSync(repository);
+  git(repository, 'init', '--quiet', '--initial-branch', 'main');
+  git(repository, 'config', 'user.name', 'Alice Example');
+  git(repository, 'config', 'user.email', 'alice@example.com');
+  git(repository, 'config', 'core.autocrlf', 'false');
+  const commit = (content: string, message: string) => {
+    writeFileSync(join(repository, 'notes.txt'), content);
+    git(repository, 'add', 'notes.txt');
+    git(repository, 'commit', '--quiet', '-m', message);
+  };
+  commit(lines({}), 'Add notes');
+  git(repository, 'switch', '--quiet', '--create', 'topic');
+  commit(lines({ 5: 'five of topic\n', 10: 'ten of topic\n', 50: 'fifty of topic\n' }), 'Change on topic');
+  git(repository, 'switch', '--quiet', 'main');
+  commit(lines({ 10: 'ten of main\n', 30: 'thirty of main\n', 50: 'fifty of main\n' }), 'Change on main');
+  const merge = spawnSync('git', ['-C', repository, 'merge', '--quiet', 'topic']);
+  expect(merge.status).toBe(1);
+  return repository;
+}
+
+async function openConflict(page: Page) {
+  const list = page.getByRole('listbox', { name: 'Changed files' });
+  await list.getByRole('option', { name: /notes\.txt/ }).click();
+  const view = page.getByRole('region', { name: 'Conflicts of notes.txt' });
+  await expect(view.getByText('Conflict 1 of 2')).toBeVisible();
+  return view;
+}
+
+test('resolves conflicts with the sides in the merge view and marks the file as resolved', async ({
+  openBurl,
+  workDirectory,
+}) => {
+  const repository = stoppedMerge(workDirectory);
+  const page = await openBurl([repository]);
+  const view = await openConflict(page);
+  await expect(view.getByTestId('merge-head')).toContainText('ten of main');
+  await expect(view.getByTestId('merge-incoming')).toContainText('ten of topic');
+  await expect(view.getByText('Incoming: topic')).toBeVisible();
+  await expect(view.getByRole('button', { name: 'Mark as resolved' })).toBeDisabled();
+
+  await view.getByRole('button', { name: 'Resolve conflict 1 with HEAD' }).click();
+  await expect(view.getByText('Conflict 1 of 1')).toBeVisible();
+  await expect(view.getByTestId('merge-result')).not.toContainText('ten of topic');
+
+  await page.keyboard.press('F7');
+  await expect(view.getByTestId('merge-result')).toContainText('fifty of topic');
+  await view.getByRole('button', { name: 'Take both' }).click();
+  await expect(view.getByText('No conflicts left')).toBeVisible();
+
+  await view.getByRole('button', { name: 'Save and mark as resolved' }).click();
+  await expect.poll(() => git(repository, 'ls-files', '--unmerged')).toBe('');
+  const resolved = lines({
+    5: 'five of topic\n',
+    10: 'ten of main\n',
+    30: 'thirty of main\n',
+    50: 'fifty of main\nfifty of topic\n',
+  });
+  expect(readFileSync(join(repository, 'notes.txt'), 'utf8')).toBe(resolved);
+  expect(`${git(repository, 'show', ':notes.txt')}\n`).toBe(resolved);
+});
+
+test('takes a clean change back, undoes a resolution and shows the file against HEAD', async ({
+  openBurl,
+  workDirectory,
+}) => {
+  const repository = stoppedMerge(workDirectory);
+  const page = await openBurl([repository]);
+  const view = await openConflict(page);
+
+  await view.getByRole('button', { name: 'Take change 1 from HEAD' }).click();
+  await expect(view.getByTestId('merge-result')).not.toContainText('five of topic');
+  await view.getByRole('button', { name: 'Take incoming' }).click();
+  await expect(view.getByText('Conflict 1 of 1')).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(view.getByText('Conflict 1 of 2')).toBeVisible();
+
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect
+    .poll(() => readFileSync(join(repository, 'notes.txt'), 'utf8'))
+    .toMatch(/^line 5\n[^]*<<<<<<< HEAD\nten of main\n=======\nten of topic\n>>>>>>> topic\n/m);
+
+  await view.getByRole('button', { name: 'Diff with HEAD' }).click();
+  await expect(page.getByTestId('diff-new')).toContainText('<<<<<<< HEAD');
+  await page.getByRole('button', { name: 'Merge view' }).click();
+  await expect(view.getByText('Conflict 1 of 2')).toBeVisible();
+});
