@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using Burl.Core.Committing;
 using Burl.Core.Git;
 using Burl.Core.Repositories;
 using Burl.Core.Staging;
@@ -24,7 +25,7 @@ public enum ConflictSide
 /// <summary>Starts merges, rebases, cherry-picks and reverts, continues, skips or aborts them, and resolves conflicted files with one side.</summary>
 public static partial class OperationService
 {
-    private static readonly IReadOnlySet<int> StopExitCodes = new HashSet<int> { 0, 1, 2 };
+    internal static readonly IReadOnlySet<int> StopExitCodes = new HashSet<int> { 0, 1, 2 };
     private static readonly IReadOnlySet<int> DifferenceExitCodes = new HashSet<int> { 0, 1 };
 
     /// <summary>What git says when a revert changes nothing (stable in the C locale); unlike a cherry-pick, it leaves nothing in progress.</summary>
@@ -33,7 +34,7 @@ public static partial class OperationService
     private static readonly IReadOnlySet<int> VerifyExitCodes = new HashSet<int> { 0, 1, 128 };
 
     /// <summary>Burl's editor for commands that would open one: <c>true</c> exits at once and keeps git's message.</summary>
-    private static readonly IReadOnlyList<KeyValuePair<string, string>> KeepMessage = [new("core.editor", "true")];
+    internal static readonly IReadOnlyList<KeyValuePair<string, string>> KeepMessage = [new("core.editor", "true")];
 
     /// <summary>Merges a commit into the current branch with git's message, as the user's <c>merge.ff</c> says.</summary>
     /// <param name="writer">Runs the write.</param>
@@ -67,6 +68,7 @@ public static partial class OperationService
     /// </summary>
     /// <inheritdoc cref="MergeAsync"/>
     /// <exception cref="NothingToApplyException">The current branch has the commit's changes already.</exception>
+    /// <exception cref="IdentityMissingException"><c>user.name</c> or <c>user.email</c> is not set.</exception>
     public static Task<OperationOutcome> CherryPickAsync(
         RepositoryWriter writer,
         RepositoryContext repository,
@@ -78,6 +80,7 @@ public static partial class OperationService
     /// <summary>Adds a commit that takes the changes of an earlier commit back, with git's message.</summary>
     /// <inheritdoc cref="CherryPickAsync"/>
     /// <exception cref="NothingToApplyException">The current branch does not have the commit's changes any more.</exception>
+    /// <exception cref="IdentityMissingException"><c>user.name</c> or <c>user.email</c> is not set.</exception>
     public static Task<OperationOutcome> RevertAsync(
         RepositoryWriter writer,
         RepositoryContext repository,
@@ -217,6 +220,11 @@ public static partial class OperationService
                 throw new OperationInProgressException(running, name);
             }
 
+            if (command[0] is "cherry-pick" or "revert")
+            {
+                await CommitterIdentity.EnsureKnownAsync(session, token);
+            }
+
             var target = FullRef().IsMatch(revision) ? await ShortNameAsync(session, revision, token) : revision;
             OperationOutcome outcome;
             try
@@ -267,7 +275,8 @@ public static partial class OperationService
         }, cancellationToken);
     }
 
-    private static async Task<OperationOutcome> RunStoppableAsync(
+    /// <summary>Runs a command that may stop for the user; an exit code of a stop without an operation in progress is a refusal.</summary>
+    internal static async Task<OperationOutcome> RunStoppableAsync(
         WriteSession session,
         RepositoryContext repository,
         IReadOnlyList<string> command,

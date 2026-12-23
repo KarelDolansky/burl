@@ -5,6 +5,10 @@ import type { components } from './schema';
 export type OperationDetails = components['schemas']['OperationDetails'];
 export type OperationOutcome = components['schemas']['OperationOutcome'];
 export type ConflictSide = components['schemas']['ConflictSide'];
+export type EditableCommit = components['schemas']['EditableCommit'];
+export type EditableHistory = components['schemas']['EditableHistory'];
+export type HistoryEditAction = components['schemas']['HistoryEditAction'];
+export type HistoryEditStep = components['schemas']['HistoryEditStep'];
 
 export async function fetchOperation(repoId: string): Promise<OperationDetails> {
   return unwrap(
@@ -97,4 +101,28 @@ export async function pathsWithConflictMarkers(repoId: string, paths: readonly s
     }),
   );
   return response.paths;
+}
+
+/** The commits from HEAD back to `from`, newest first with their messages; 422 `history-not-editable` with a merge on the way. */
+export async function fetchEditableHistory(repoId: string, from: string): Promise<EditableHistory> {
+  return unwrap(
+    'GET /api/repos/{repoId}/history-edit',
+    await api.GET('/api/repos/{repoId}/history-edit', { params: { path: { repoId }, query: { from } } }),
+  );
+}
+
+/** Rewrites the last commits of the current branch; `steps` are oldest first. 409 `commit-published` unless `evenIfPublished`. */
+export async function editHistory(
+  repoId: string,
+  head: string,
+  steps: HistoryEditStep[],
+  evenIfPublished: boolean,
+): Promise<OperationOutcome> {
+  return unwrap(
+    'POST /api/repos/{repoId}/history-edit',
+    await api.POST('/api/repos/{repoId}/history-edit', {
+      params: { path: { repoId } },
+      body: { head, steps, evenIfPublished },
+    }),
+  );
 }

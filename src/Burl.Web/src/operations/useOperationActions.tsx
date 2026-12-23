@@ -146,6 +146,7 @@ export function useOperationActions(repoId: string, hasWorkingTree: boolean, onD
     pending: runner.pending,
     failure: runner.failure?.error ?? null,
     dismissFailure: runner.dismissFailure,
+    blocker,
     /**
      * Menu actions that merge `revision` (a commit id or full ref name, described as `label`) into the current
      * branch, or rebase the current branch onto it. `isCurrent` marks the current branch or its commit.

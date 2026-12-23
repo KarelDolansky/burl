@@ -33,7 +33,8 @@ working changes, diffs, history with a graph, branches, blame and file history.
   commits, the branches with the newest commits and the stashes.
 - **History:** the commits of all refs with a graph and coloured initials of their authors, commit detail with its files, a branch tree with favourites and
   ahead/behind, filters by branch, author, date, path and text. From a commit: cherry-pick or revert it, reset the branch to it
-  (Burl asks first when that takes pushed commits off the branch), tag it, or start a branch there.
+  (Burl asks first when that takes pushed commits off the branch), tag it, or start a branch there. **Edit commits from
+  here…** squashes, drops, reorders and renames the last commits of the branch in one step.
 - **Branches:** local and remote branches and tags with their last commit, worktrees and submodules; a worktree or
   submodule opens in a new tab. Click the branch in the status strip (`Ctrl+B`) to switch to another one. Switch, create (from any branch, tag or commit in History), rename and delete
   branches, or check out a commit without a branch. Merge a branch or commit into the current branch or rebase onto

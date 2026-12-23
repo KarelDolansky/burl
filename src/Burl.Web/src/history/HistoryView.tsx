@@ -25,6 +25,7 @@ import { FilterBar } from './FilterBar';
 import { logQuery, readFilters, writeFilters, type HistoryFilters } from './historyUrl';
 import { refLabelsByCommit } from './refLabels';
 import { useHistory } from './useHistory';
+import { useHistoryEdit } from './useHistoryEdit';
 
 /**
  * History view (section 5, the Log layout): the branch tree, the filter bar over the commit list with its graph, and
@@ -50,6 +51,7 @@ export function HistoryView() {
   }, []);
   const branchActions = useBranchActions(repoId, hasWorkingTree, focusList);
   const operations = useOperationActions(repoId, hasWorkingTree, focusList);
+  const historyEdit = useHistoryEdit(repoId, focusList);
   const { writable } = useRepositoryAccess();
   const gitHub = useGitHub(repoId);
   const [checkedRows, setCheckedRows] = useState({ first: 0, last: checksChunkSize - 1 });
@@ -90,6 +92,21 @@ export function HistoryView() {
       },
     };
   };
+  const editAction = (commit: CommitSummary) => {
+    const branch = summary.data?.branch.head ?? null;
+    const reason =
+      operations.blocker() ??
+      (commit.parents.length > 1 ? 'The history can be edited only after the last merge.' : null);
+    return {
+      label: 'Edit commits from here…',
+      ...(reason === null ? {} : { disabled: true, title: reason }),
+      onSelect: () => {
+        if (branch !== null) {
+          historyEdit.open(branch, commit.id);
+        }
+      },
+    };
+  };
   const commitActions = (commit: CommitSummary) => {
     if (!writable) {
       return [];
@@ -117,6 +134,7 @@ export function HistoryView() {
       },
       ...operations.commitActions(commit, commit.id === summary.data?.branch.commit),
       resetAction(commit.id, short),
+      editAction(commit),
       ...operations.menuActions(commit.id, `commit ${short}`, commit.id === summary.data?.branch.commit),
       ...(labels.get(commit.id) ?? [])
         .filter((label) => label.kind === 'tag')
@@ -231,11 +249,15 @@ export function HistoryView() {
             {operations.failure !== null && (
               <DismissibleError error={operations.failure} onDismiss={operations.dismissFailure} />
             )}
+            {historyEdit.failure !== null && (
+              <DismissibleError error={historyEdit.failure} onDismiss={historyEdit.dismissFailure} />
+            )}
             {gitHub.failure !== null && (
               <DismissibleError error={gitHub.failure} onDismiss={gitHub.dismiss} />
             )}
             {branchActions.dialogs}
             {operations.dialogs}
+            {historyEdit.dialogs}
             {history.commits.length > 0 && (
               <CommitList
                 commitActions={commitActions}

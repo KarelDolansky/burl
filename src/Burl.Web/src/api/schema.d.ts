@@ -1392,6 +1392,24 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/{repoId}/history-edit': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description The commits from HEAD back to a commit, newest first with their messages, to edit. 422 history-not-editable when a merge is among them or the commit is not among the last commits of the current branch. */
+    get: operations['GetEditableHistory'];
+    put?: never;
+    /** @description Rewords, squashes, reorders and drops the last commits of the current branch (git rebase --interactive with Burl's steps). stoppedIn is Rebase when a step conflicts. 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch has commits that change unless evenIfPublished is set. */
+    post: operations['EditHistory'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos/{repoId}/cherry-pick': {
     parameters: {
       query?: never;
@@ -2245,6 +2263,35 @@ export interface components {
       /** @description The files that were set back or deleted. */
       paths: string[];
     };
+    EditHistoryRequest: {
+      /** @description Full id of the commit shown as HEAD. */
+      head: string;
+      /** @description Every commit from the oldest one to edit to HEAD, each once, in the new order, oldest first. */
+      steps: components['schemas']['HistoryEditStep'][];
+      /** @description Edit commits although a remote branch contains them. */
+      evenIfPublished: null | boolean;
+    };
+    /** @description A commit of the current branch that can be edited. */
+    EditableCommit: {
+      /** @description Full object id. */
+      id: string;
+      /** @description Its whole message. */
+      message: string;
+      /** @description Its author. */
+      authorName: string;
+      /**
+       * Format: date-time
+       * @description When it was written.
+       */
+      authorDate: string;
+    };
+    /** @description The end of the current branch, from HEAD back to the commit asked for. */
+    EditableHistory: {
+      /** @description Full id of HEAD, to send back with the edit. */
+      head: string;
+      /** @description The commits, newest first. */
+      commits: components['schemas']['EditableCommit'][];
+    };
     /** @description The editor files open in. */
     EditorInfo: {
       /** @description Editor name. */
@@ -2538,6 +2585,19 @@ export interface components {
       lane: number;
       /** @description Line segments: those from the row above in lane order, then those to the parents. */
       lines: components['schemas']['GraphLine'][];
+    };
+    /**
+     * @description What happens to a commit when the history is edited.
+     * @enum {unknown}
+     */
+    HistoryEditAction: 'Keep' | 'Squash' | 'Drop';
+    HistoryEditStep: {
+      /** @description Full id of the commit. */
+      commit: string;
+      /** @description What happens to it. */
+      action: components['schemas']['HistoryEditAction'];
+      /** @description A new message for a kept commit; null to keep its own. */
+      message: null | string;
     };
     /** @description Where `burl log` or `burl show` points the History view; validated by git in the launching process. */
     HistoryTarget: {
@@ -5506,6 +5566,56 @@ export interface operations {
     requestBody: {
       content: {
         'application/json': components['schemas']['StartOperationRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OperationOutcome'];
+        };
+      };
+    };
+  };
+  GetEditableHistory: {
+    parameters: {
+      query: {
+        from: string;
+      };
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EditableHistory'];
+        };
+      };
+    };
+  };
+  EditHistory: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['EditHistoryRequest'];
       };
     };
     responses: {
