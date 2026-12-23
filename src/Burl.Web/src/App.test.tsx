@@ -6,6 +6,7 @@ import { appEventsUrl } from './api/appInfo';
 import type { RepositoryInfo } from './api/repositories';
 import { FakeEventSource } from './test/fakeEventSource';
 import { json, mockApi, problem, type Handler } from './test/mockApi';
+import { defaultPreferences } from './test/preferences';
 
 const repository: RepositoryInfo = {
   id: '00000000000000aa',
@@ -25,7 +26,7 @@ const repository: RepositoryInfo = {
 };
 
 const settings = {
-  preferences: { theme: 'System' },
+  preferences: defaultPreferences,
   recentRepositories: [{ path: '/home/alice/projects/example', name: 'example', exists: true }],
   keyboardShortcuts: { overrides: {} },
 };
@@ -336,7 +337,7 @@ describe('App', () => {
     fireEvent.click(button);
 
     await vi.waitFor(() => {
-      expect(saved).toEqual([{ theme: 'Light' }]);
+      expect(saved).toEqual([{ ...defaultPreferences, theme: 'Light' }]);
     });
   });
 

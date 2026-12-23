@@ -1,0 +1,42 @@
+/*
+ * High contrast (docs/design.md): data-contrast="high" on <html>. Imported last, so it replaces the dark theme and the
+ * accent too.
+ */
+:root[data-contrast='high'] {
+  --bg: light-dark(#ffffff, #000000);
+  --panel: light-dark(#f7f8fa, #0c0e11);
+  --panel-2: light-dark(#eef0f3, #14171c);
+  --border: light-dark(#6b727c, #8e959f);
+  --text: light-dark(#000000, #ffffff);
+  --muted: light-dark(#3b4048, #c9ced6);
+  --accent: light-dark(#0b4fc4, #7db4ff);
+  --accent-text: light-dark(#ffffff, #000000);
+  --select: light-dark(#bcd4ff, #123f8a);
+  --text-select: light-dark(#8fbaff, #1f5bc0);
+  --hover: light-dark(#dfe3e9, #262b33);
+  --focus: light-dark(#0b4fc4, #9cc7ff);
+  --titlebar: light-dark(#e4e7ec, #14171c);
+  --add-mark: light-dark(#1f6b29, #5fdb75);
+  --del-mark: light-dark(#a8262d, #ff8a92);
+  --mod-mark: light-dark(#0b4fc4, #7db4ff);
+  --status-ok: light-dark(#0f4d15, #8bea9b);
+  --status-fail: light-dark(#7d0f18, #ffb9bd);
+  --status-pending: light-dark(#5a3800, #ffcf73);
+  --lane-0: light-dark(#0b4fc4, #7db4ff);
+  --lane-1: light-dark(#8a5600, #ffc65c);
+  --lane-2: light-dark(#256b29, #7ddb8c);
+  --lane-3: light-dark(#7e35a0, #e0a3f0);
+  --lane-4: light-dark(#a8262d, #ff9aa1);
+  --lane-5: light-dark(#0f6b76, #7bdbe6);
+  --lane-6: light-dark(#6f5126, #e3c491);
+  --lane-7: light-dark(#4c535e, #bcc3cd);
+  --syn-keyword: light-dark(#7a1f63, #f0b3dc);
+  --syn-string: light-dark(#1f5212, #b1e39b);
+  --syn-comment: light-dark(#474c55, #bcc3cd);
+  --syn-number: light-dark(#6b3f00, #ffd27f);
+  --syn-type: light-dark(#00505a, #93e3ea);
+  --syn-function: light-dark(#17459b, #b3d0ff);
+  --syn-tag: light-dark(#8a1a24, #ffb0b5);
+  --age-new: light-dark(#0b4fc4, #7db4ff);
+  --age-old: light-dark(#f7f8fa, #0c0e11);
+}

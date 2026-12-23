@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { removeClipboard, stubClipboard } from '../test/clipboard';
 import type { FileHistoryPage, TreeEntry, TreeListing } from '../api/files';
 import { json, mockApi, problem, type Handler } from '../test/mockApi';
+import { defaultPreferences } from '../test/preferences';
 import { FilesView } from './FilesView';
 
 const repoId = '00000000000000aa';
@@ -49,8 +50,7 @@ const history: FileHistoryPage = {
 
 function handlers(overrides: Record<string, Handler> = {}): Record<string, Handler> {
   return {
-    'GET /api/settings': () =>
-      json({ preferences: { theme: 'System', changeListLayout: 'Flat' }, recentRepositories: [] }),
+    'GET /api/settings': () => json({ preferences: defaultPreferences, recentRepositories: [] }),
     [`GET /api/repos/${repoId}/refs`]: () => json([]),
     [`GET /api/repos/${repoId}/tree`]: (_, url) => {
       const listing = listings[url.searchParams.get('path') ?? ''];

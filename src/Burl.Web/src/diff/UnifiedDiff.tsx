@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { useThemeName } from '../app/useThemeName';
-import { monacoThemeName } from '../theme/monacoTheme';
+import { useMonacoTheme } from './useMonacoTheme';
 import { applyCollapsedRegions } from './collapsedRegions';
 import { highlightMode, unifiedDecorations } from './editorTools';
 import { hunkParts } from './intraline';
@@ -22,7 +21,7 @@ export function UnifiedDiff({
   reveal,
   onSelectLines,
 }: DiffEditorsProps) {
-  const theme = useThemeName();
+  useMonacoTheme();
   const [editor, ref] = useDiffEditor();
   const model = useRef<monaco.editor.ITextModel | null>(null);
   const keptView = useRef<KeptView | null>(null);
@@ -52,10 +51,6 @@ export function UnifiedDiff({
       subscription?.dispose();
     };
   }, [editor]);
-
-  useEffect(() => {
-    monaco.editor.setTheme(monacoThemeName[theme]);
-  }, [theme]);
 
   useEffect(() => {
     if (editor === null) {

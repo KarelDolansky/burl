@@ -1,9 +1,9 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMonacoTheme } from '../diff/useMonacoTheme';
 import { queryKeys } from '../api/queryKeys';
 import { fetchTextHunks, type Hunk } from '../api/repositories';
 import type { Preferences } from '../api/settings';
-import { useThemeName } from '../app/useThemeName';
 import {
   highlightMode,
   positionAtScrollTop,
@@ -19,7 +19,6 @@ import { measureRibbons, type Ribbon } from '../diff/ribbons';
 import { splitLines } from '../diff/unified';
 import { useDiffEditor, type Editor } from '../diff/useDiffEditor';
 import { useCommand } from '../keyboard/useCommand';
-import { monacoThemeName } from '../theme/monacoTheme';
 import { useDebouncedValue } from '../ui/useDebouncedValue';
 import { sameContent } from './editBuffers';
 
@@ -93,7 +92,7 @@ export function MergeView({
   onSave: () => void;
   onCancel: () => void;
 }) {
-  const theme = useThemeName();
+  useMonacoTheme();
   const [diskEditor, diskRef] = useDiffEditor();
   const [resultEditor, resultRef] = useDiffEditor();
   const [mineEditor, mineRef] = useDiffEditor();
@@ -139,10 +138,6 @@ export function MergeView({
   useEffect(() => {
     resultEditor?.updateOptions({ readOnly: saving });
   }, [resultEditor, saving]);
-
-  useEffect(() => {
-    monaco.editor.setTheme(monacoThemeName[theme]);
-  }, [theme]);
 
   const externalResult = useRef<(() => void) | null>(null);
 

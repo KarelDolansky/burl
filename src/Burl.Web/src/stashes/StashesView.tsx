@@ -111,7 +111,7 @@ function StashList({
                 setMenu({ stash, x: event.clientX, y: event.clientY });
               }}
             >
-              <span className="w-20 shrink-0 font-mono text-small text-muted">{stash.name}</span>
+              <span className="w-[7.3em] shrink-0 font-mono text-small text-muted">{stash.name}</span>
               <span className="min-w-0 flex-1 truncate">{stash.message}</span>
               {stash.untrackedCommit !== null && (
                 <span
@@ -121,7 +121,7 @@ function StashList({
                   untracked
                 </span>
               )}
-              <span className="w-24 shrink-0 text-right text-muted" title={absoluteTime(date)}>
+              <span className="w-[7.7em] shrink-0 text-right text-muted" title={absoluteTime(date)}>
                 {relativeTime(date, now)}
               </span>
             </div>

@@ -3708,6 +3708,17 @@
   },
   "components": {
     "schemas": {
+      "AccentColor": {
+        "enum": [
+          "Blue",
+          "Teal",
+          "Green",
+          "Violet",
+          "Orange",
+          "Pink"
+        ],
+        "description": "The colour of focus, selection and primary buttons in the standard-contrast themes."
+      },
       "AppInfoResponse": {
         "required": [
           "version",
@@ -4594,6 +4605,14 @@
           "NotDownloaded"
         ]
       },
+      "ContrastPreference": {
+        "enum": [
+          "System",
+          "Standard",
+          "High"
+        ],
+        "description": "Whether the UI uses the high-contrast colours."
+      },
       "CreateBranchRequest": {
         "required": [
           "name",
@@ -4708,6 +4727,13 @@
             "description": "Name of the tag."
           }
         }
+      },
+      "Density": {
+        "enum": [
+          "Compact",
+          "Comfortable"
+        ],
+        "description": "Height and padding of rows and pane headers."
       },
       "DetachRequest": {
         "required": [
@@ -6196,6 +6222,25 @@
           "darkTheme": {
             "description": "Colours used whenever the scheme is dark.",
             "$ref": "#/components/schemas/DarkTheme"
+          },
+          "contrast": {
+            "description": "High-contrast colours, which replace those of the scheme, the dark theme and the accent.",
+            "$ref": "#/components/schemas/ContrastPreference"
+          },
+          "accentColor": {
+            "description": "Accent of the standard-contrast themes.",
+            "$ref": "#/components/schemas/AccentColor"
+          },
+          "density": {
+            "description": "Compact or comfortable rows.",
+            "$ref": "#/components/schemas/Density"
+          },
+          "uiFontSize": {
+            "maximum": 18,
+            "minimum": 11,
+            "type": "number",
+            "description": "Font size of the UI in CSS pixels; rows grow with it.",
+            "format": "double"
           },
           "codeFont": {
             "maxLength": 200,

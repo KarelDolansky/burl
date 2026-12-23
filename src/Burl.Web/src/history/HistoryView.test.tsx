@@ -4,6 +4,7 @@ import { createMemoryRouter, RouterProvider, useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CommitDetail, CommitSummary, GitRef, LogPage } from '../api/history';
 import { json, mockApi, type Handler } from '../test/mockApi';
+import { defaultPreferences } from '../test/preferences';
 import { RepositoryStatesProvider } from '../app/RepositoryStatesProvider';
 import { EditBuffersProvider } from '../edit/EditBuffersProvider';
 import { HistoryView } from './HistoryView';
@@ -112,8 +113,7 @@ function detail(n: number): CommitDetail {
 
 function handlers(overrides: Record<string, Handler> = {}): Record<string, Handler> {
   return {
-    'GET /api/settings': () =>
-      json({ preferences: { theme: 'System', changeListLayout: 'Flat' }, recentRepositories: [] }),
+    'GET /api/settings': () => json({ preferences: defaultPreferences, recentRepositories: [] }),
     [`GET /api/repos/${repoId}/refs`]: () => json(refs),
     [`GET /api/repos/${repoId}/summary`]: () =>
       json({

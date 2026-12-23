@@ -40,3 +40,34 @@ test('the Slate dark theme tints the panels and stays after a reload', async ({
   await expect(html).toHaveAttribute('data-dark-theme', 'slate');
   await expect.poll(panel).toBe('#1d2433');
 });
+
+test('the density, the font size, the accent and the contrast change the look at once', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const page = await openBurl([fixtureRepository]);
+  const row = page.getByRole('listbox', { name: 'Changed files' }).getByRole('option').first();
+  const height = async () => (await row.boundingBox())?.height;
+  const html = page.locator('html');
+  const token = (name: string) =>
+    html.evaluate((root, property) => getComputedStyle(root).getPropertyValue(property).trim(), name);
+  await expect(row).toBeVisible();
+  expect(await height()).toBe(22);
+
+  await page.keyboard.press('Control+Comma');
+  await page.getByLabel('Theme', { exact: true }).selectOption('Light');
+  await page.getByLabel('Accent colour', { exact: true }).selectOption('Teal');
+  await expect.poll(() => token('--accent')).toBe('#0f7a85');
+  await page.getByLabel('Contrast', { exact: true }).selectOption('High');
+  await expect(html).toHaveAttribute('data-contrast', 'high');
+  await expect.poll(() => token('--accent')).toBe('#0b4fc4');
+  await page.getByLabel('Density', { exact: true }).selectOption('Comfortable');
+  const size = page.getByLabel('Font size', { exact: true });
+  await size.fill('15');
+  await size.press('Enter');
+  await page.getByRole('button', { name: 'Close the settings' }).click();
+
+  await expect.poll(height).toBe(32);
+  const second = page.getByRole('listbox', { name: 'Changed files' }).getByRole('option').nth(1);
+  expect((await second.boundingBox())?.y).toBe(((await row.boundingBox())?.y ?? 0) + 32);
+});

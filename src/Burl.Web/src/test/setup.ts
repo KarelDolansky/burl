@@ -21,3 +21,13 @@ HTMLElement.prototype.getBoundingClientRect = () => DOMRect.fromRect(box);
 HTMLElement.prototype.scrollIntoView = () => undefined;
 
 globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;
+
+// jsdom has no media queries; without one the operating system asks for nothing.
+window.matchMedia = (media) =>
+  Object.assign(new EventTarget(), {
+    media,
+    matches: false,
+    onchange: null,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+  });

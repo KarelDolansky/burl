@@ -1,7 +1,8 @@
-import { useQuery } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
+import { useQuery } from '@tanstack/react-query';
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useNavigate, useParams } from 'react-router';
+import { useRemeasure, useRowHeight } from '../ui/rowHeight';
 import { fetchSubmodules, fetchWorktrees, type Submodule, type Worktree } from '../api/branches';
 import { fetchRefs, fetchTracking, type GitRef } from '../api/history';
 import { queryKeys } from '../api/queryKeys';
@@ -29,8 +30,6 @@ import {
 } from './branchRows';
 import { useOperationActions } from '../operations/useOperationActions';
 import { useBranchActions } from './useBranchActions';
-
-const rowHeight = 22;
 
 const submoduleStates: Record<Submodule['state'], string> = {
   UpToDate: 'Up to date',
@@ -82,13 +81,16 @@ function RefCells({ gitRef, now }: { gitRef: GitRef; now: Date }) {
   return (
     <>
       {gitRef.upstream !== null && gitRef.upstream !== undefined && (
-        <span className="w-40 shrink-0 truncate text-small text-muted" title={`Upstream: ${gitRef.upstream}`}>
+        <span
+          className="w-[14.5em] shrink-0 truncate text-small text-muted"
+          title={`Upstream: ${gitRef.upstream}`}
+        >
           {gitRef.upstream}
         </span>
       )}
       <span className="min-w-0 flex-1 truncate">{gitRef.tip.subject}</span>
-      <span className="w-32 shrink-0 truncate text-muted">{gitRef.tip.authorName}</span>
-      <span className="w-24 shrink-0 truncate text-right text-muted" title={absoluteTime(date)}>
+      <span className="w-[10.2em] shrink-0 truncate text-muted">{gitRef.tip.authorName}</span>
+      <span className="w-[7.7em] shrink-0 truncate text-right text-muted" title={absoluteTime(date)}>
         {relativeTime(date, now)}
       </span>
     </>
@@ -104,7 +106,7 @@ function WorktreeCells({ worktree }: { worktree: Worktree }) {
         : null;
   return (
     <>
-      {checkout !== null && <span className="w-48 shrink-0 truncate text-muted">{checkout}</span>}
+      {checkout !== null && <span className="w-[15.4em] shrink-0 truncate text-muted">{checkout}</span>}
       {worktree.isMain && <Flag>main</Flag>}
       {worktree.isCurrent && <Flag>open here</Flag>}
       {worktree.isBare && <Flag>bare</Flag>}
@@ -117,11 +119,11 @@ function WorktreeCells({ worktree }: { worktree: Worktree }) {
 function SubmoduleCells({ submodule }: { submodule: Submodule }) {
   return (
     <>
-      <span className="w-48 shrink-0 truncate text-muted">{submoduleStates[submodule.state]}</span>
-      <span className="w-20 shrink-0 font-mono text-small text-muted" title={submodule.commit}>
+      <span className="w-[15.4em] shrink-0 truncate text-muted">{submoduleStates[submodule.state]}</span>
+      <span className="w-[7.3em] shrink-0 font-mono text-small text-muted" title={submodule.commit}>
         {submodule.commit.slice(0, 7)}
       </span>
-      <span className="w-40 shrink-0 truncate text-muted">{submodule.description ?? ''}</span>
+      <span className="w-[12.8em] shrink-0 truncate text-muted">{submodule.description ?? ''}</span>
     </>
   );
 }
@@ -168,12 +170,14 @@ export function BranchesView() {
     [refs.data, worktrees.data, submodules.data, filter, collapsed],
   );
   const now = useMemo(() => new Date(refs.dataUpdatedAt), [refs.dataUpdatedAt]);
+  const rowHeight = useRowHeight();
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroller.current,
     estimateSize: () => rowHeight,
     overscan: 10,
   });
+  useRemeasure(virtualizer, rowHeight);
   const virtualItems = virtualizer.getVirtualItems();
 
   const visibleBranches = useMemo(
@@ -480,7 +484,7 @@ export function BranchesView() {
                 }
               >
                 <span
-                  className={`w-64 shrink-0 truncate pl-3 ${row.kind === 'ref' && row.ref.isHead ? 'font-semibold' : ''}`}
+                  className={`w-[20.5em] shrink-0 truncate pl-3 ${row.kind === 'ref' && row.ref.isHead ? 'font-semibold' : ''}`}
                 >
                   {name}
                 </span>

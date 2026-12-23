@@ -48,14 +48,14 @@
 }
 
 .burl-collapsed-bar {
-  display: flex;
-  align-items: center;
+  align-content: center;
   padding-left: 8px;
   background: var(--panel-2);
   border-block: 1px solid var(--border);
   color: var(--muted);
   font-family: var(--font-ui);
   font-size: var(--fs-small);
+  line-height: 1;
   box-sizing: border-box;
 }
 
