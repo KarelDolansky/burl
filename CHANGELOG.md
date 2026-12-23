@@ -2,6 +2,17 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [1.9.2] - 2026-12-23
+
+### Bug fixes
+
+- **web:** Stop reads that a newer change replaced
+- **ssh:** Pause between polls of a slow server
+
+### Documentation
+
+- Explain how to share a repository between Windows and WSL
+
 ## [1.9.1] - 2026-12-23
 
 ### Bug fixes
