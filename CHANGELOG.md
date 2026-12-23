@@ -2,6 +2,16 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [1.5.0] - 2026-12-23
+
+### Features
+
+- **web:** Move the less used diff options into one menu
+- **web:** Mark changed lines with a solid bar and stronger dark colours
+- Undo the last commit and keep its changes staged
+- **web:** Switch branches from the status strip and open the settings from the title bar
+- Fetch the open repositories in the background when it is turned on
+
 ## [1.4.2] - 2026-12-23
 
 ### Bug fixes
