@@ -29,12 +29,15 @@ function isOperationKind(operation: string): operation is OperationKind {
  * a bisect).
  */
 export function useOperation(repoId: string) {
-  const summary = useQuery({ queryKey: queryKeys.summary(repoId), queryFn: () => fetchSummary(repoId) });
+  const summary = useQuery({
+    queryKey: queryKeys.summary(repoId),
+    queryFn: ({ signal }) => fetchSummary(repoId, signal),
+  });
   const running = summary.data?.operation ?? null;
   const kind = running !== null && isOperationKind(running) ? running : null;
   const details = useQuery({
     queryKey: queryKeys.operation(repoId),
-    queryFn: () => fetchOperation(repoId),
+    queryFn: ({ signal }) => fetchOperation(repoId, signal),
     enabled: kind !== null,
   });
   const operation: CurrentOperation | null = kind === null ? null : { kind, details: details.data };

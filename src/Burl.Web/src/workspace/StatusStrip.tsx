@@ -88,7 +88,10 @@ export function StatusStrip({
 }) {
   const keymap = useKeymap();
   const { writable } = useRepositoryAccess();
-  const summary = useQuery({ queryKey: queryKeys.summary(repoId), queryFn: () => fetchSummary(repoId) });
+  const summary = useQuery({
+    queryKey: queryKeys.summary(repoId),
+    queryFn: ({ signal }) => fetchSummary(repoId, signal),
+  });
 
   return (
     <div className="flex h-[26px] shrink-0 items-center gap-2 border-b border-border bg-panel px-pad text-small">

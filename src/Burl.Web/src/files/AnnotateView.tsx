@@ -70,7 +70,7 @@ export function AnnotateView({
   const gitHub = useGitHub(repoId);
   const content = useQuery({
     queryKey: queryKeys.file(repoId, commit, path, false, null),
-    queryFn: () => fetchFile(repoId, commit, path),
+    queryFn: ({ signal }) => fetchFile(repoId, commit, path, {}, signal),
     staleTime: Number.POSITIVE_INFINITY,
   });
   const blame = useBlame(repoId, commit, path);

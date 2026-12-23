@@ -85,7 +85,7 @@ export function LostCommitsDialog({
   const closeButton = useRef<HTMLButtonElement>(null);
   const lost = useQuery({
     queryKey: queryKeys.lostCommits(repoId),
-    queryFn: () => fetchLostCommits(repoId),
+    queryFn: ({ signal }) => fetchLostCommits(repoId, signal),
     staleTime: 0,
   });
   const now = new Date(lost.dataUpdatedAt);

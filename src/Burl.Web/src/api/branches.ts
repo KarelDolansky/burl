@@ -17,10 +17,10 @@ export async function fetchStashes(repoId: string): Promise<StashEntry[]> {
 }
 
 /** Commits that only the reflogs still name, last lost first. */
-export async function fetchLostCommits(repoId: string): Promise<LostCommit[]> {
+export async function fetchLostCommits(repoId: string, signal: AbortSignal): Promise<LostCommit[]> {
   return unwrap(
     'GET /api/repos/{repoId}/lost-commits',
-    await api.GET('/api/repos/{repoId}/lost-commits', { params: { path: { repoId } } }),
+    await api.GET('/api/repos/{repoId}/lost-commits', { params: { path: { repoId } }, signal }),
   );
 }
 
@@ -31,10 +31,10 @@ export async function fetchWorktrees(repoId: string): Promise<Worktree[]> {
   );
 }
 
-export async function fetchSubmodules(repoId: string): Promise<Submodule[]> {
+export async function fetchSubmodules(repoId: string, signal: AbortSignal): Promise<Submodule[]> {
   return unwrap(
     'GET /api/repos/{repoId}/submodules',
-    await api.GET('/api/repos/{repoId}/submodules', { params: { path: { repoId } } }),
+    await api.GET('/api/repos/{repoId}/submodules', { params: { path: { repoId } }, signal }),
   );
 }
 
@@ -43,10 +43,14 @@ export async function fetchComparison(
   a: string,
   b: string,
   mode: CompareMode,
+  signal: AbortSignal,
 ): Promise<Comparison> {
   return unwrap(
     'GET /api/repos/{repoId}/compare',
-    await api.GET('/api/repos/{repoId}/compare', { params: { path: { repoId }, query: { a, b, mode } } }),
+    await api.GET('/api/repos/{repoId}/compare', {
+      params: { path: { repoId }, query: { a, b, mode } },
+      signal,
+    }),
   );
 }
 

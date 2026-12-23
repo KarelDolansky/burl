@@ -39,7 +39,10 @@ export function HistoryView() {
   const query = useMemo(() => logQuery(filters), [filters]);
   const history = useHistory(repoId, query);
   const refs = useQuery({ queryKey: queryKeys.refs(repoId), queryFn: () => fetchRefs(repoId) });
-  const summary = useQuery({ queryKey: queryKeys.summary(repoId), queryFn: () => fetchSummary(repoId) });
+  const summary = useQuery({
+    queryKey: queryKeys.summary(repoId),
+    queryFn: ({ signal }) => fetchSummary(repoId, signal),
+  });
   const [hintDismissed, setHintDismissed] = useState(false);
   const list = useRef<CommitListHandle>(null);
   const selectedId = search.get('commit');

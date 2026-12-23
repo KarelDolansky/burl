@@ -24,17 +24,21 @@ export async function fetchRefs(repoId: string): Promise<GitRef[]> {
   );
 }
 
-export async function fetchLog(repoId: string, query: LogQuery): Promise<LogPage> {
+export async function fetchLog(
+  repoId: string,
+  query: LogQuery,
+  signal: AbortSignal | null = null,
+): Promise<LogPage> {
   return unwrap(
     'GET /api/repos/{repoId}/log',
-    await api.GET('/api/repos/{repoId}/log', { params: { path: { repoId }, query } }),
+    await api.GET('/api/repos/{repoId}/log', { params: { path: { repoId }, query }, signal }),
   );
 }
 
 export async function fetchCommit(
   repoId: string,
   revision: string,
-  signal: AbortSignal | null = null,
+  signal: AbortSignal,
 ): Promise<CommitDetail> {
   return unwrap(
     'GET /api/repos/{repoId}/commit/{revision}',
@@ -56,12 +60,14 @@ export async function fetchAuthors(repoId: string): Promise<Authors> {
 export async function fetchTracking(
   repoId: string,
   branches: readonly string[],
+  signal: AbortSignal,
 ): Promise<UpstreamTracking[]> {
   return unwrap(
     'POST /api/repos/{repoId}/refs/tracking',
     await api.POST('/api/repos/{repoId}/refs/tracking', {
       params: { path: { repoId } },
       body: { refs: [...branches] },
+      signal,
     }),
   );
 }

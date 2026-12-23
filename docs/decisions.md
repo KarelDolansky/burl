@@ -764,6 +764,12 @@ for them (`SchemaReferenceIds`).
   working-tree queries; `refs-changed` and `head-changed` invalidate every query of the repository. A paged history
   first drops the pages past the commits on screen, because every page left is one more `git log`. Event streams
   end when the application stops, because the graceful shutdown of Kestrel waits for open responses.
+- **Reads do not queue up.** When changes come faster than git answers (a rebase in a terminal, a large working tree),
+  a running fetch of an event ends first, and all changes meanwhile cause one more. Cancelling it for every event would
+  show nothing until the changes stop, and starting one per event leaves a queue of `git status` that runs long after
+  the last change. A refresh after an action of the user restarts the running fetches instead. Every query whose git
+  can take long passes its `AbortSignal` to the request, so a fetch that is restarted, or whose view is gone, ends its
+  git process.
 - **Watch limits.** On Linux the runtime reports an exhausted inotify limit as an `IOException` whose HResult is the
   errno (ENOSPC for watches, EMFILE for instances). The `watch-failed` event carries the setting, its current value
   and the `sysctl` commands; the UI shows them and refreshes the repository whenever the window regains focus.

@@ -26,7 +26,7 @@ export function FilePreview({
   const [full, setFull] = useState(false);
   const content = useQuery({
     queryKey: queryKeys.file(repoId, commit, path, full, null),
-    queryFn: () => fetchFile(repoId, commit, path, full ? { full: true } : {}),
+    queryFn: ({ signal }) => fetchFile(repoId, commit, path, full ? { full: true } : {}, signal),
     staleTime: Number.POSITIVE_INFINITY,
   });
 

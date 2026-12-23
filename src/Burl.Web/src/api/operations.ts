@@ -10,10 +10,10 @@ export type EditableHistory = components['schemas']['EditableHistory'];
 export type HistoryEditAction = components['schemas']['HistoryEditAction'];
 export type HistoryEditStep = components['schemas']['HistoryEditStep'];
 
-export async function fetchOperation(repoId: string): Promise<OperationDetails> {
+export async function fetchOperation(repoId: string, signal: AbortSignal): Promise<OperationDetails> {
   return unwrap(
     'GET /api/repos/{repoId}/operation',
-    await api.GET('/api/repos/{repoId}/operation', { params: { path: { repoId } } }),
+    await api.GET('/api/repos/{repoId}/operation', { params: { path: { repoId } }, signal }),
   );
 }
 

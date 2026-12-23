@@ -21,7 +21,7 @@ export function CommitFileDiff({
 }) {
   const commit = useQuery({
     queryKey: queryKeys.commit(repoId, commitId),
-    queryFn: () => fetchCommit(repoId, commitId),
+    queryFn: ({ signal }) => fetchCommit(repoId, commitId, signal),
     staleTime: Number.POSITIVE_INFINITY,
   });
   return (

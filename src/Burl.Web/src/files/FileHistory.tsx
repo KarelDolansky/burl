@@ -64,7 +64,7 @@ export function FileHistory({
 }) {
   const pages = useInfiniteQuery({
     queryKey: queryKeys.fileHistory(repoId, commit, path),
-    queryFn: ({ pageParam }) => fetchFileHistory(repoId, commit, path, pageParam, pageSize),
+    queryFn: ({ pageParam, signal }) => fetchFileHistory(repoId, commit, path, pageParam, pageSize, signal),
     initialPageParam: 0,
     getNextPageParam: (last, all) =>
       last.hasMore ? all.reduce((count, page) => count + page.revisions.length, 0) : undefined,

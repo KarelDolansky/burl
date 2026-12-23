@@ -44,7 +44,10 @@ export function RemoteButtons({
   remote: RemoteOperations;
   hasWorkingTree: boolean;
 }) {
-  const summary = useQuery({ queryKey: queryKeys.summary(repoId), queryFn: () => fetchSummary(repoId) });
+  const summary = useQuery({
+    queryKey: queryKeys.summary(repoId),
+    queryFn: ({ signal }) => fetchSummary(repoId, signal),
+  });
   const branch = summary.data?.branch;
 
   if (remote.running !== null) {

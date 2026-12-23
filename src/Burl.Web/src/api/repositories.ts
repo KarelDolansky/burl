@@ -32,17 +32,17 @@ export async function trustRepository(repoId: string): Promise<TrustInfo> {
   );
 }
 
-export async function fetchSummary(repoId: string): Promise<RepositorySummary> {
+export async function fetchSummary(repoId: string, signal: AbortSignal): Promise<RepositorySummary> {
   return unwrap(
     'GET /api/repos/{repoId}/summary',
-    await api.GET('/api/repos/{repoId}/summary', { params: { path: { repoId } } }),
+    await api.GET('/api/repos/{repoId}/summary', { params: { path: { repoId } }, signal }),
   );
 }
 
-export async function fetchStatus(repoId: string): Promise<RepositoryStatus> {
+export async function fetchStatus(repoId: string, signal: AbortSignal): Promise<RepositoryStatus> {
   return unwrap(
     'GET /api/repos/{repoId}/status',
-    await api.GET('/api/repos/{repoId}/status', { params: { path: { repoId } } }),
+    await api.GET('/api/repos/{repoId}/status', { params: { path: { repoId } }, signal }),
   );
 }
 
@@ -58,12 +58,14 @@ export async function fetchFile(
   repoId: string,
   rev: Revision,
   path: string,
-  options: { full?: boolean; encoding?: string } = {},
+  options: { full?: boolean; encoding?: string },
+  signal: AbortSignal,
 ): Promise<FileContent> {
   return unwrap(
     'GET /api/repos/{repoId}/file',
     await api.GET('/api/repos/{repoId}/file', {
       params: { path: { repoId }, query: { rev, path, ...options } },
+      signal,
     }),
   );
 }
@@ -75,6 +77,7 @@ export async function fetchHunks(
   path: string,
   oldPath: string | null,
   whitespace: WhitespaceMode,
+  signal: AbortSignal,
 ): Promise<FileHunks> {
   return unwrap(
     'GET /api/repos/{repoId}/diff/hunks',
@@ -83,14 +86,15 @@ export async function fetchHunks(
         path: { repoId },
         query: { from, to, path, whitespace, ...(oldPath === null ? {} : { oldPath }) },
       },
+      signal,
     }),
   );
 }
 
-export async function fetchUntracked(repoId: string, dir: string): Promise<string[]> {
+export async function fetchUntracked(repoId: string, dir: string, signal: AbortSignal): Promise<string[]> {
   return unwrap(
     'GET /api/repos/{repoId}/untracked',
-    await api.GET('/api/repos/{repoId}/untracked', { params: { path: { repoId }, query: { dir } } }),
+    await api.GET('/api/repos/{repoId}/untracked', { params: { path: { repoId }, query: { dir } }, signal }),
   );
 }
 
@@ -102,12 +106,14 @@ export async function fetchChangedFiles(
   from: Revision,
   to: Revision,
   paths: readonly string[],
+  signal: AbortSignal,
 ): Promise<ChangedFile[]> {
   return unwrap(
     'POST /api/repos/{repoId}/diff/files',
     await api.POST('/api/repos/{repoId}/diff/files', {
       params: { path: { repoId } },
       body: { from, to, paths: [...paths] },
+      signal,
     }),
   );
 }
@@ -134,23 +140,33 @@ export type BufferHunksRequest = components['schemas']['BufferHunksRequest'];
 export type TextHunksRequest = components['schemas']['TextHunksRequest'];
 
 /** Hunks of an unsaved buffer against the index or a revision. */
-export async function fetchBufferHunks(repoId: string, request: BufferHunksRequest): Promise<FileHunks> {
+export async function fetchBufferHunks(
+  repoId: string,
+  request: BufferHunksRequest,
+  signal: AbortSignal,
+): Promise<FileHunks> {
   return unwrap(
     'POST /api/repos/{repoId}/diff/hunks-for-buffer',
     await api.POST('/api/repos/{repoId}/diff/hunks-for-buffer', {
       params: { path: { repoId } },
       body: request,
+      signal,
     }),
   );
 }
 
 /** Hunks between two unsaved texts (merging an edit with the file on disk). */
-export async function fetchTextHunks(repoId: string, request: TextHunksRequest): Promise<FileHunks> {
+export async function fetchTextHunks(
+  repoId: string,
+  request: TextHunksRequest,
+  signal: AbortSignal,
+): Promise<FileHunks> {
   return unwrap(
     'POST /api/repos/{repoId}/diff/hunks-for-texts',
     await api.POST('/api/repos/{repoId}/diff/hunks-for-texts', {
       params: { path: { repoId } },
       body: request,
+      signal,
     }),
   );
 }

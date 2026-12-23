@@ -78,7 +78,7 @@ export function RevisionPicker({
   const logQuery = path === null ? { take: recentCommits } : { path: [path], take: recentCommits };
   const log = useQuery({
     queryKey: queryKeys.log(repoId, logQuery),
-    queryFn: () => fetchLog(repoId, logQuery),
+    queryFn: ({ signal }) => fetchLog(repoId, logQuery, signal),
   });
   const commitsTitle = path === null ? 'Recent commits' : 'Recent commits of this file';
   const sections = useMemo(

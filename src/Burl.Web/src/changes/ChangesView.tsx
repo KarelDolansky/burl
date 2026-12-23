@@ -162,16 +162,19 @@ export function ChangesView() {
     list.current?.focus();
   }, []);
   const scope = useMemo(() => readScope(search), [search]);
-  const status = useQuery({ queryKey: queryKeys.status(repoId), queryFn: () => fetchStatus(repoId) });
+  const status = useQuery({
+    queryKey: queryKeys.status(repoId),
+    queryFn: ({ signal }) => fetchStatus(repoId, signal),
+  });
   const changed = useQuery({
     queryKey: queryKeys.changedFiles(repoId, scope.rev ?? '', 'worktree', scope.paths),
-    queryFn: () => fetchChangedFiles(repoId, scope.rev ?? '', 'worktree', scope.paths),
+    queryFn: ({ signal }) => fetchChangedFiles(repoId, scope.rev ?? '', 'worktree', scope.paths, signal),
     enabled: scope.rev !== null,
   });
   const untracked = useQueries({
     queries: [...expanded].map((dir) => ({
       queryKey: queryKeys.untracked(repoId, dir),
-      queryFn: () => fetchUntracked(repoId, dir),
+      queryFn: ({ signal }) => fetchUntracked(repoId, dir, signal),
     })),
   });
   const untrackedFiles = useMemo(
