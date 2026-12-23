@@ -1,27 +1,44 @@
+using System.Text;
 using Burl.Core.Writing;
 
 namespace Burl.Core.Committing;
 
-/// <summary>Tells whether others may already have a commit: a remote-tracking branch contains it.</summary>
+/// <summary>Tells whether others may already have commits: a remote-tracking branch contains them.</summary>
 internal static class PublishedCommits
 {
-    /// <param name="session">The write that would take the commit off its branch.</param>
-    /// <param name="commit">Full object id.</param>
+    /// <summary>Looks for published commits among those the branch loses when it moves from HEAD to <paramref name="target"/>.</summary>
+    /// <param name="session">The write that would move the branch.</param>
+    /// <param name="target">Full object id of the commit it moves to.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
-    /// <returns>Short name of a remote branch that contains the commit; null when none does.</returns>
-    public static async Task<string?> RemoteBranchWithAsync(WriteSession session, string commit, CancellationToken cancellationToken)
+    /// <returns>Short name of a remote branch that contains one of them; null when none does.</returns>
+    public static async Task<string?> RemoteBranchWithLostCommitAsync(WriteSession session, string target, CancellationToken cancellationToken)
     {
-        var result = await session.ReadAsync(
-            ["for-each-ref", "--count=1", "--format=%(refname:lstrip=2)", "--contains", commit, "refs/remotes"],
-            cancellationToken);
-        var name = System.Text.Encoding.UTF8.GetString(result.StandardOutput.Span).Trim();
-        return name.Length == 0 ? null : name;
+        var lost = await ListAsync(session, ["rev-list", "HEAD", "^" + target], cancellationToken);
+        if (lost.Count == 0)
+        {
+            return null;
+        }
+
+        var unpublished = await ListAsync(session, ["rev-list", "HEAD", "^" + target, "--not", "--remotes"], cancellationToken);
+        if (lost.Except(unpublished).FirstOrDefault() is not { } published)
+        {
+            return null;
+        }
+
+        var branches = await ListAsync(session, ["for-each-ref", "--count=1", "--format=%(refname:lstrip=2)", "--contains", published, "refs/remotes"], cancellationToken);
+        return branches.Count > 0 ? branches[0] : null;
+    }
+
+    private static async Task<IReadOnlyList<string>> ListAsync(WriteSession session, IReadOnlyList<string> command, CancellationToken cancellationToken)
+    {
+        var result = await session.ReadAsync(command, cancellationToken);
+        return Encoding.UTF8.GetString(result.StandardOutput.Span).Split('\n', StringSplitOptions.RemoveEmptyEntries);
     }
 }
 
-/// <summary>The commit is on a remote branch already; taking it off the local branch makes the two diverge.</summary>
+/// <summary>Commits that would leave the local branch are on a remote branch already.</summary>
 public sealed class CommitPublishedException(string remoteBranch)
-    : Exception($"The commit is already on '{remoteBranch}'. Without it the branches diverge, and only a forced push can remove it there.")
+    : Exception($"'{remoteBranch}' already has commits that would leave the branch. The two diverge then, and only a forced push can remove the commits there.")
 {
     public string RemoteBranch => remoteBranch;
 }

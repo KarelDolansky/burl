@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import { Modal } from '../ui/Modal';
 
-const buttonClass = 'h-7 rounded-ui border border-border px-3 hover:bg-hover disabled:text-muted';
+const buttonClass = 'h-7 rounded-ui border border-border px-3 hover:bg-hover';
 
 /** Asks for a branch name: for a new branch (with "switch to it") or to rename one. */
 export function BranchNameDialog({
@@ -76,7 +76,7 @@ export function BranchNameDialog({
           <button
             type="submit"
             disabled={trimmed === ''}
-            className={`${buttonClass} border-accent bg-accent text-accent-text hover:bg-accent`}
+            className={`${buttonClass} border-accent bg-accent text-accent-text hover:bg-accent disabled:opacity-60`}
           >
             {submitLabel}
           </button>

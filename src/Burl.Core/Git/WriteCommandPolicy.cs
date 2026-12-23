@@ -20,11 +20,14 @@ public static class WriteCommandPolicy
         ["add"] = [new(["--all"], TakesPaths: true)],
 
         // Unstage paths: the index entries go back to HEAD (removed before the first commit). HEAD does not move.
-        // Undo a commit: the branch goes back to its parent, the index and the working tree stay.
+        // Move the branch to a commit: the index and the working tree stay (--soft), or only the working tree (--mixed),
+        // or the files the commits changed go back too (--keep: git refuses when that would lose local changes, unlike --hard).
         ["reset"] =
         [
             new(["--quiet"], TakesPaths: true),
             new(["--quiet", "--soft"], TakesPaths: false, Values: 1),
+            new(["--quiet", "--mixed"], TakesPaths: false, Values: 1),
+            new(["--quiet", "--keep"], TakesPaths: false, Values: 1),
         ],
 
         // Discard unstaged changes: the working-tree files go back to the index.
@@ -112,6 +115,28 @@ public static class WriteCommandPolicy
             new(["--continue"], TakesPaths: false),
             new(["--skip"], TakesPaths: false),
             new(["--abort"], TakesPaths: false),
+        ],
+
+        // Apply one commit on top of HEAD, or its reverse, with a message git prepares (no editor). One that stopped with
+        // conflicts is concluded by a commit or aborted.
+        ["cherry-pick"] =
+        [
+            new([], TakesPaths: false, Values: 1),
+            new(["--abort"], TakesPaths: false),
+        ],
+        ["revert"] =
+        [
+            new(["--no-edit"], TakesPaths: false, Values: 1),
+            new(["--abort"], TakesPaths: false),
+        ],
+
+        // Tag a commit: a plain tag (never signed, which would need a message), or an annotated one with the message
+        // from standard input. Delete one tag.
+        ["tag"] =
+        [
+            new(["--no-sign"], TakesPaths: false, Values: 2),
+            new(["--annotate", "--cleanup=whitespace", "--file=-"], TakesPaths: false, Values: 2),
+            new(["--delete"], TakesPaths: false, Values: 1),
         ],
 
         // Resolve conflicted paths with one side: HEAD's version or the incoming one.

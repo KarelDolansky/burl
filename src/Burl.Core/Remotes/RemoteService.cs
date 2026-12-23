@@ -196,7 +196,7 @@ public static partial class RemoteService
         return writer.RunNetworkAsync(repository, async (session, token) =>
         {
             var head = await ReadHeadAsync(session, token) ?? throw new NoCurrentBranchException();
-            BranchName.Validate(head.Branch);
+            RefName.ValidateBranch(head.Branch);
             var source = "refs/heads/" + head.Branch;
             var refspec = source + ":" + source;
             List<string> command = ["push", "--progress", "--porcelain", "--no-recurse-submodules"];

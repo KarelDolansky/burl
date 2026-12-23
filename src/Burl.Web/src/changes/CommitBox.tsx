@@ -3,14 +3,15 @@ import type { CommitResult } from '../api/changes';
 import { fetchCommit } from '../api/history';
 import { chordOf } from '../keyboard/chords';
 import { useCommand, useKeymap } from '../keyboard/useCommand';
+import { operationNames, type OperationKind } from '../operations/useOperation';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { UndoIcon } from '../ui/icons';
 import { useCommitDraft } from './useCommitDraft';
 
-/** The merge or rebase in progress, as the commit box needs it. */
+/** The operation in progress, as the commit box needs it. */
 export interface CommitOperation {
-  kind: 'Merge' | 'Rebase';
-  /** Merge: the message git prepared. */
+  kind: OperationKind;
+  /** The message git prepared for the commit that concludes it; null for a rebase. */
   message: string | null;
   conflicts: number;
 }
@@ -41,8 +42,8 @@ function blocker(
 /**
  * The commit message box under the change list. The draft is kept per repository for the window session. Amend
  * fills in the last commit's message when the box is empty. `Ctrl+Enter` commits; a refusal (a hook failed,
- * nothing staged) shows git's output and keeps the message, and so does a message changed while the commit runs. During a merge it commits the merge, starting from git's
- * message when there is no draft; during a rebase it does not commit, because the rebase commits as it continues.
+ * nothing staged) shows git's output and keeps the message, and so does a message changed while the commit runs. During a merge, cherry-pick or revert it
+ * commits that, starting from git's message when there is no draft; during a rebase it does not commit, because the rebase commits as it continues.
  * The last commit can be undone: its changes stay staged and its message comes back into the box.
  */
 export function CommitBox({
@@ -117,7 +118,7 @@ export function CommitBox({
     head === null
       ? 'There is no commit yet.'
       : operation !== null
-        ? 'Not during a merge or rebase.'
+        ? 'Finish the operation in progress first.'
         : pending
           ? 'Another change is running.'
           : null;
@@ -167,7 +168,7 @@ export function CommitBox({
             head === null
               ? 'There is no commit yet.'
               : operation !== null
-                ? 'Not during a merge or rebase.'
+                ? 'Finish the operation in progress first.'
                 : undefined
           }
         >
@@ -202,8 +203,8 @@ export function CommitBox({
             ? 'Working…'
             : amend
               ? 'Amend'
-              : operation?.kind === 'Merge'
-                ? 'Commit merge'
+              : operation !== null && operation.kind !== 'Rebase'
+                ? `Commit ${operationNames[operation.kind]}`
                 : stagedCount > 0
                   ? `Commit ${String(stagedCount)}`
                   : 'Commit'}

@@ -29,6 +29,28 @@ export async function rebase(repoId: string, revision: string): Promise<Operatio
   );
 }
 
+/** Applies `commit` on top of the current branch; 409 `nothing-to-apply` when the branch has its changes already. */
+export async function cherryPick(repoId: string, commit: string): Promise<OperationOutcome> {
+  return unwrap(
+    'POST /api/repos/{repoId}/cherry-pick',
+    await api.POST('/api/repos/{repoId}/cherry-pick', {
+      params: { path: { repoId } },
+      body: { revision: commit },
+    }),
+  );
+}
+
+/** Adds a commit that takes the changes of `commit` back; 409 `nothing-to-apply` when they are gone already. */
+export async function revertCommit(repoId: string, commit: string): Promise<OperationOutcome> {
+  return unwrap(
+    'POST /api/repos/{repoId}/revert',
+    await api.POST('/api/repos/{repoId}/revert', {
+      params: { path: { repoId } },
+      body: { revision: commit },
+    }),
+  );
+}
+
 export async function continueRebase(repoId: string): Promise<OperationOutcome> {
   return unwrap(
     'POST /api/repos/{repoId}/rebase/continue',

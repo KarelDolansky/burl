@@ -118,6 +118,14 @@ for them (`SchemaReferenceIds`).
   back into the message box. The client sends the commit it showed (409 `head-moved` when HEAD is another one). The
   first commit and merges are refused (422 `commit-not-undoable`), and a commit that a remote-tracking branch contains
   is 409 `commit-published` until the user confirms it.
+- **Resetting the branch** to a commit is `reset --quiet` with `--soft`, `--mixed` or `--keep`, as the user chooses what
+  happens to the changes of the commits that leave it. `--hard` is not in the allowlist: `--keep` drops the same
+  changes but refuses when that would lose an uncommitted one. HEAD and pushed commits are checked as for undo.
+- **Cherry-pick and revert** apply one commit (`cherry-pick <id>`, `revert --no-edit <id>`). One that stops at conflicts
+  is concluded with a commit from the message box, like a merge (git keeps the original author of a cherry-pick), or
+  aborted. One that would make an empty commit is taken back and reported as 409 `nothing-to-apply`.
+- **Tags** are plain (`tag --no-sign`, so `tag.gpgSign` does not ask for a message) or, with a message from standard
+  input, annotated. Deleting one never touches the remote.
 - **Branches.** Switching is `switch --quiet --no-guess` (never creates a branch from a remote one by guessing) and
   checking out a commit is `switch --quiet --detach`; a dirty working tree that would be overwritten is git's to
   refuse, and its message comes back as 422 `git-refused`. Creating is `branch --no-track <name> <start>` from a

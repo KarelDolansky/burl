@@ -1,5 +1,7 @@
+using Burl.Core.Committing;
 using Burl.Core.Operations;
 using Burl.Core.Repositories;
+using Burl.Core.Staging;
 using Burl.Core.Tests.Infrastructure;
 using Burl.Core.Trust;
 using Burl.Core.Writing;
@@ -66,7 +68,7 @@ public sealed class OperationServiceTests : IDisposable
         outcome.StoppedIn.ShouldBe(OperationInProgress.Merge);
         var details = await OperationDetails.ReadAsync(context, Token);
         details.Operation.ShouldBe(OperationInProgress.Merge);
-        details.MergeHead.ShouldBe(topic);
+        details.Incoming.ShouldBe(topic);
         details.Message.ShouldNotBeNull().ShouldStartWith("Merge branch 'topic'");
         (await OperationService.PathsWithConflictMarkersAsync(context, ["a.txt", "b.txt"], Token)).ShouldBe(["a.txt"]);
 
@@ -78,6 +80,124 @@ public sealed class OperationServiceTests : IDisposable
         _repository.Git("rev-parse", "HEAD").ShouldBe(head);
         _repository.Git("status", "--porcelain").ShouldBeEmpty();
         (await OperationDetails.ReadAsync(context, Token)).Operation.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task CherryPickAsync_AppliesTheCommitWithItsMessageAndAuthor()
+    {
+        Diverge("a.txt", "main\n", "b.txt", "topic\n");
+        var main = _repository.Git("rev-parse", "HEAD");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var outcome = await OperationService.CherryPickAsync(Writer, context, _repository.Git("rev-parse", "topic"), Timeout, Token);
+
+        outcome.StoppedIn.ShouldBeNull();
+        _repository.Git("rev-parse", "HEAD~1").ShouldBe(main);
+        _repository.Git("log", "-1", "--format=%s %an").ShouldBe(_repository.Git("log", "-1", "--format=%s %an", "topic"));
+        File.ReadAllText(_repository.FullPath("b.txt")).ShouldBe("topic\n");
+    }
+
+    [Fact]
+    public async Task CherryPickAsync_ThatStoppedIsConcludedByACommitWithTheOriginalAuthor()
+    {
+        _repository.Git("switch", "--quiet", "--create", "topic");
+        _repository.WriteFile("a.txt", "topic\n");
+        _repository.Git("commit", "--quiet", "--all", "--author", "Bob Example <bob@example.com>", "--message", "Topic by Bob");
+        _repository.Git("switch", "--quiet", "main");
+        _repository.WriteFile("a.txt", "main\n");
+        _repository.Commit("Main");
+        var topic = _repository.Git("rev-parse", "topic");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var outcome = await OperationService.CherryPickAsync(Writer, context, topic, Timeout, Token);
+
+        outcome.StoppedIn.ShouldBe(OperationInProgress.CherryPick);
+        var details = await OperationDetails.ReadAsync(context, Token);
+        details.Incoming.ShouldBe(topic);
+        details.Message.ShouldBe("Topic by Bob");
+
+        await OperationService.TakeSideAsync(Writer, context, ["a.txt"], ConflictSide.Incoming, Token);
+        await StagingService.StageAsync(Writer, context, ["a.txt"], Token);
+        await CommitService.CommitAsync(Writer, context, details.Message!, amend: false, Timeout, Token);
+
+        _repository.Git("log", "-1", "--format=%s|%an|%cn").ShouldBe("Topic by Bob|Bob Example|Alice Example");
+        (await OperationDetails.ReadAsync(context, Token)).Operation.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task CherryPickAsync_OfChangesTheBranchHasIsTakenBack()
+    {
+        Diverge("a.txt", "same\n", "a.txt", "same\n");
+        var head = _repository.Git("rev-parse", "HEAD");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await Should.ThrowAsync<NothingToApplyException>(() =>
+            OperationService.CherryPickAsync(Writer, context, "refs/heads/topic", Timeout, Token))).Message.ShouldContain("cherry-pick");
+
+        _repository.Git("rev-parse", "HEAD").ShouldBe(head);
+        (await OperationDetails.ReadAsync(context, Token)).Operation.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("b.txt")]
+    [InlineData("new.txt")]
+    public async Task RevertAsync_OfChangesTheBranchDoesNotHaveMakesNoCommit(string? locallyChanged)
+    {
+        _repository.WriteFile("a.txt", "second\n");
+        var second = _repository.Commit("Second");
+        _repository.WriteFile("a.txt", "a\n");
+        var head = _repository.Commit("Back");
+        if (locallyChanged is not null)
+        {
+            _repository.WriteFile(locallyChanged, "local\n");
+        }
+
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await Should.ThrowAsync<NothingToApplyException>(() =>
+            OperationService.RevertAsync(Writer, context, second, Timeout, Token))).Message.ShouldContain("revert");
+
+        _repository.Git("rev-parse", "HEAD").ShouldBe(head);
+        (await OperationDetails.ReadAsync(context, Token)).Operation.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task CherryPickAsync_RefusesAMergeCommit()
+    {
+        Diverge("a.txt", "main\n", "b.txt", "topic\n");
+        _repository.Git("merge", "--quiet", "--no-edit", "topic");
+        var merge = _repository.Git("rev-parse", "HEAD");
+        _repository.Git("switch", "--quiet", "--detach", _base);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await Should.ThrowAsync<GitRefusedException>(() =>
+            OperationService.CherryPickAsync(Writer, context, merge, Timeout, Token))).Output.ShouldContain("is a merge");
+        (await OperationDetails.ReadAsync(context, Token)).Operation.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task RevertAsync_AddsTheReverse_AndAbortTakesAStoppedOneBack()
+    {
+        _repository.WriteFile("a.txt", "second\n");
+        var second = _repository.Commit("Second");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await OperationService.RevertAsync(Writer, context, second, Timeout, Token)).StoppedIn.ShouldBeNull();
+        _repository.Git("log", "-1", "--format=%s").ShouldBe("Revert \"Second\"");
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("a\n");
+
+        _repository.WriteFile("a.txt", "third\n");
+        var third = _repository.Commit("Third");
+        (await OperationService.RevertAsync(Writer, context, second, Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.Revert);
+        var details = await OperationDetails.ReadAsync(context, Token);
+        details.Incoming.ShouldBe(second);
+        details.Message.ShouldNotBeNull().ShouldStartWith("Revert \"Second\"");
+
+        await OperationService.AbortAsync(Writer, context, Token);
+
+        _repository.Git("rev-parse", "HEAD").ShouldBe(third);
+        _repository.Git("status", "--porcelain").ShouldBeEmpty();
     }
 
     [Fact]

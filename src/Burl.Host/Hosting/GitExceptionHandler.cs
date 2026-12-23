@@ -84,7 +84,8 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             OperationInProgressException inProgress => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "operation-in-progress", "Another operation in progress", inProgress.Message),
                 ("operation", inProgress.Running.ToString())),
-            NoOperationInProgressException => Problem(StatusCodes.Status409Conflict, "no-operation", "No merge or rebase in progress", exception.Message),
+            NoOperationInProgressException => Problem(StatusCodes.Status409Conflict, "no-operation", "No such operation in progress", exception.Message),
+            NothingToApplyException => Problem(StatusCodes.Status409Conflict, "nothing-to-apply", "Nothing to apply", exception.Message),
             ConflictsUnresolvedException unresolved => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "conflicts-unresolved", "Conflicts not resolved", unresolved.Message),
                 ("paths", unresolved.Paths)),

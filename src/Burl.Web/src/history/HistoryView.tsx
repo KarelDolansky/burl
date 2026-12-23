@@ -67,6 +67,28 @@ export function HistoryView() {
     },
     [onShown],
   );
+  const detachedHead = summary.data?.branch.isDetached === true ? summary.data.branch.commit : null;
+  const labels = useMemo(() => refLabelsByCommit(refs.data ?? [], detachedHead), [refs.data, detachedHead]);
+  const resetAction = (commitId: string, short: string) => {
+    const branch = summary.data?.branch;
+    const head = branch?.commit ?? null;
+    const reason = !hasWorkingTree
+      ? 'The repository has no working tree.'
+      : summary.data?.operation !== null
+        ? 'Another operation is in progress.'
+        : head === commitId
+          ? 'It already points here.'
+          : null;
+    return {
+      label: `Reset ${branch?.head ?? 'HEAD'} to this commit…`,
+      ...(reason === null ? {} : { disabled: true, title: reason }),
+      onSelect: () => {
+        if (head !== null) {
+          branchActions.reset(branch?.head ?? null, head, commitId, `commit ${short}`);
+        }
+      },
+    };
+  };
   const commitActions = (commit: CommitSummary) => {
     if (!writable) {
       return [];
@@ -80,18 +102,32 @@ export function HistoryView() {
         },
       },
       {
+        label: 'New tag here…',
+        onSelect: () => {
+          branchActions.createTag(commit.id, `commit ${short}`);
+        },
+      },
+      {
         label: 'Check out this commit (no branch)',
         disabled: !hasWorkingTree,
         onSelect: () => {
           branchActions.detach(commit.id, short);
         },
       },
+      ...operations.commitActions(commit, commit.id === summary.data?.branch.commit),
+      resetAction(commit.id, short),
       ...operations.menuActions(commit.id, `commit ${short}`, commit.id === summary.data?.branch.commit),
+      ...(labels.get(commit.id) ?? [])
+        .filter((label) => label.kind === 'tag')
+        .map((label) => ({
+          label: `Delete the tag ${label.text}…`,
+          onSelect: () => {
+            branchActions.deleteTag(label.text);
+          },
+        })),
     ];
   };
 
-  const detachedHead = summary.data?.branch.isDetached === true ? summary.data.branch.commit : null;
-  const labels = useMemo(() => refLabelsByCommit(refs.data ?? [], detachedHead), [refs.data, detachedHead]);
   const children = useMemo(() => {
     const byParent = new Map<string, string[]>();
     for (const commit of history.commits) {

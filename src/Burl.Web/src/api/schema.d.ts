@@ -1085,6 +1085,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/{repoId}/reset': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Moves the current branch to a commit. The changes of the commits that leave it stay staged, stay unstaged, or go away (git reset --soft, --mixed or --keep, never --hard). 409 head-moved when HEAD is not the given commit, 409 commit-published when a remote branch contains a commit that leaves unless evenIfPublished is set, 409 operation-in-progress, 422 git-refused when local changes would be lost. */
+    post: operations['ResetBranch'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/tags': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Tags a commit; with a message as an annotated tag. 422 git-refused when the tag exists, 409 identity-missing. */
+    post: operations['CreateTag'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/tags/delete': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Deletes a tag of this repository; a pushed one stays on the remote. */
+    post: operations['DeleteTag'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos/{repoId}/remotes': {
     parameters: {
       query?: never;
@@ -1229,7 +1280,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description The merge or rebase in progress: the merged commit and prepared message, or the rebased branch, its target and the step. */
+    /** @description The operation in progress: the merged, cherry-picked or reverted commit and the prepared message, or the rebased branch, its target and the step. */
     get: operations['GetOperation'];
     put?: never;
     post?: never;
@@ -1267,6 +1318,40 @@ export interface paths {
     put?: never;
     /** @description Rebases the current branch onto a commit. stoppedIn is Rebase when it stopped at a conflict. */
     post: operations['Rebase'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/cherry-pick': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Applies one commit on top of the current branch. stoppedIn is CherryPick when conflicts are left to resolve and commit; 409 nothing-to-apply when the branch has the changes already, 422 git-refused for a merge commit. */
+    post: operations['CherryPick'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/revert': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Adds a commit that takes the changes of an earlier one back. Same answers as cherry-pick, with stoppedIn Revert. */
+    post: operations['Revert'];
     delete?: never;
     options?: never;
     head?: never;
@@ -1316,7 +1401,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Aborts the merge or rebase in progress. 409 no-operation when there is none. */
+    /** @description Aborts the merge, rebase, cherry-pick or revert in progress. 409 no-operation when there is none. */
     post: operations['AbortOperation'];
     delete?: never;
     options?: never;
@@ -1937,6 +2022,14 @@ export interface components {
       /** @description Switch to the new branch. */
       switchTo: null | boolean;
     };
+    CreateTagRequest: {
+      /** @description Name of the new tag. */
+      name: string;
+      /** @description Id of the commit to tag. */
+      commit: string;
+      /** @description Message of an annotated tag; omit for a plain one. */
+      message: null | string;
+    };
     /** @description A document of the user's configuration that could not be read. */
     DamagedFile: {
       /** @description The file; its content is replaced by the defaults. */
@@ -1956,6 +2049,10 @@ export interface components {
       branch: string;
       /** @description Delete it even when its commits are not merged. */
       force: null | boolean;
+    };
+    DeleteTagRequest: {
+      /** @description Name of the tag. */
+      name: string;
     };
     DetachRequest: {
       /** @description Full or abbreviated commit id. */
@@ -2434,12 +2531,12 @@ export interface components {
       /** @description An https page on github.com. */
       url: string;
     };
-    /** @description What the merge or rebase in progress is doing, from the state files git keeps in the git directory. */
+    /** @description What the merge, rebase, cherry-pick or revert in progress is doing, from the state files git keeps in the git directory. */
     OperationDetails: {
       operation: null | components['schemas']['OperationInProgress'];
-      /** @description Merge: the commit being merged. */
-      mergeHead: null | string;
-      /** @description Merge: the message git prepared for the merge commit, without comment lines. */
+      /** @description The commit being merged, cherry-picked or reverted; null for a rebase. */
+      incoming: null | string;
+      /** @description The message git prepared for the commit that concludes it, without comment lines; null for a rebase. */
       message: null | string;
       /** @description Rebase: the branch being rebased (without `refs/heads/`), null for a detached HEAD. */
       branch: null | string;
@@ -2460,7 +2557,7 @@ export interface components {
     };
     /** @enum {unknown} */
     OperationInProgress: 'Merge' | 'Rebase' | 'ApplyMailbox' | 'CherryPick' | 'Revert' | 'Bisect' | null;
-    /** @description A merge, rebase, continue or skip that finished or stopped. */
+    /** @description A merge, rebase, cherry-pick, revert, continue or skip that finished or stopped. */
     OperationOutcome: {
       stoppedIn: null | components['schemas']['OperationInProgress'];
     };
@@ -2722,6 +2819,21 @@ export interface components {
       branch: components['schemas']['BranchStatus'];
       operation: null | components['schemas']['OperationInProgress'];
       changes: components['schemas']['ChangeCounts'];
+    };
+    /**
+     * @description What happens to the changes of the commits a reset takes off the branch.
+     * @enum {unknown}
+     */
+    ResetMode: 'KeepStaged' | 'KeepUnstaged' | 'Drop';
+    ResetRequest: {
+      /** @description Full id of the commit HEAD pointed to when the user asked. */
+      head: string;
+      /** @description Id of the commit to move the branch to. */
+      target: string;
+      /** @description What happens to the changes of the commits that leave the branch. */
+      mode: components['schemas']['ResetMode'];
+      /** @description Move it although a remote branch contains commits that leave it. */
+      evenIfPublished: null | boolean;
     };
     /** @description A tab opened again from the last session. */
     RestoredTab: {
@@ -4745,6 +4857,78 @@ export interface operations {
       };
     };
   };
+  ResetBranch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ResetRequest'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  CreateTag: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CreateTagRequest'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  DeleteTag: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DeleteTagRequest'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   ListRemotes: {
     parameters: {
       query?: never;
@@ -5013,6 +5197,58 @@ export interface operations {
     };
   };
   Rebase: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['StartOperationRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OperationOutcome'];
+        };
+      };
+    };
+  };
+  CherryPick: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['StartOperationRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OperationOutcome'];
+        };
+      };
+    };
+  };
+  Revert: {
     parameters: {
       query?: never;
       header?: never;
