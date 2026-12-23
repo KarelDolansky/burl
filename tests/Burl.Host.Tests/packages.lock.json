@@ -391,7 +391,7 @@
           "Microsoft.AspNetCore.OpenApi": "[10.0.16, )",
           "Microsoft.Extensions.FileProviders.Embedded": "[10.0.16, )",
           "Photino.NET": "[4.0.16, )",
-          "Scalar.AspNetCore": "[3.5.2, )",
+          "Scalar.AspNetCore": "[3.6.0, )",
           "Serilog.AspNetCore": "[11.0.1, )",
           "Serilog.Sinks.File": "[8.0.0, )",
           "System.CommandLine": "[3.0.1, )",
@@ -463,9 +463,9 @@
       },
       "Scalar.AspNetCore": {
         "type": "CentralTransitive",
-        "requested": "[3.5.2, )",
-        "resolved": "3.5.2",
-        "contentHash": "EPK5a4I4qgITd/G1SOYFIXywVzad7ghnniWKzGwfDNWKHLD8uURYnFW2drl+3Fbi182OTSGAHtaMhQPqpdu27g=="
+        "requested": "[3.6.0, )",
+        "resolved": "3.6.0",
+        "contentHash": "pgxaNOG0zXCKE7JpyiIAHUkfn/azr1X8WR3dDYMacfEmQvBLoj/+TZAtp2ShiyMMXzGtpuPaRqKVvpl7wc+t5A=="
       },
       "Serilog.AspNetCore": {
         "type": "CentralTransitive",
