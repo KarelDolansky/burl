@@ -294,9 +294,10 @@ for them (`SchemaReferenceIds`).
   `readlink`) over ssh for a server, with every path quoted. A working-tree path must resolve (`cd -P`, `pwd -P`)
   inside the working tree, as locally.
 - **Live updates by polling.** A server sends no file-system events, so `PollingRepositoryWatcher` runs `git status`
-  and `git for-each-ref` every `Burl:Watcher:PollInterval` (3 s) while a view of the repository is subscribed, and
-  reports the parts whose output changed. A failed poll never ends the watching: the first of an outage is logged,
-  and the next successful one reports everything.
+  and `git for-each-ref` while a view of the repository is subscribed, and reports the parts whose output changed. The
+  pause between two polls is `Burl:Watcher:PollInterval` (3 s), or as long as the last poll took when that is more: a
+  server whose `git status` is slow would otherwise run it without a break. A failed poll never ends the watching: the
+  first of an outage is logged, and the next successful one reports everything.
 - **Tests** run ssh's stand-in `tests/Burl.FakeSsh`, which records the arguments and runs the remote command with a
   local POSIX sh (Git for Windows' sh on Windows), so quoting is tested through a real shell. The tests that open a
   repository on the stand-in server skip on Windows, where git reports Windows paths that a POSIX server never has.
