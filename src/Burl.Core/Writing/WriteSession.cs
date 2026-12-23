@@ -53,6 +53,13 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
     /// <summary>Runs a read command that reports some answers with exit codes (for example <c>rev-parse --verify --quiet</c>).</summary>
     public Task<GitResult> ReadAsync(IReadOnlyList<string> arguments, IReadOnlySet<int> successExitCodes, CancellationToken cancellationToken) =>
         runner.RunAsync(new GitRequest(repository.CommandDirectory, arguments) { SuccessExitCodes = successExitCodes }, cancellationToken);
+
+    /// <summary>Runs a read command with <c>-c</c> settings of Burl's own.</summary>
+    public Task<GitResult> ReadAsync(
+        IReadOnlyList<string> arguments,
+        IReadOnlyList<KeyValuePair<string, string>> configOverrides,
+        CancellationToken cancellationToken) =>
+        runner.RunAsync(new GitRequest(repository.CommandDirectory, arguments) { ConfigOverrides = configOverrides }, cancellationToken);
 }
 
 /// <summary>Extra input of a write command.</summary>

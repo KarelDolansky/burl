@@ -3404,6 +3404,85 @@
         }
       }
     },
+    "/api/repos/{repoId}/shared-index": {
+      "get": {
+        "tags": [
+          "Repositories"
+        ],
+        "description": "Whether to offer core.checkStat=minimal: git of another system has written the index, the repository's own config does not set core.checkStat, and the user has not declined.",
+        "operationId": "GetSharedIndex",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedIndexInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/shared-index/minimal-check": {
+      "post": {
+        "tags": [
+          "Repositories"
+        ],
+        "description": "Sets core.checkStat=minimal in the repository's config. 409 writes-not-allowed when the repository defines programs and is not trusted, 409 repository-locked.",
+        "operationId": "SetMinimalCheck",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/shared-index/declined": {
+      "post": {
+        "tags": [
+          "Repositories"
+        ],
+        "description": "Does not offer it for this repository and its worktrees again.",
+        "operationId": "DeclineMinimalCheck",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
     "/api/repos/{repoId}/worktrees": {
       "get": {
         "tags": [
@@ -7517,6 +7596,19 @@
           }
         },
         "description": "The user's settings."
+      },
+      "SharedIndexInfo": {
+        "required": [
+          "offersMinimalCheck"
+        ],
+        "type": "object",
+        "properties": {
+          "offersMinimalCheck": {
+            "type": "boolean",
+            "description": "Whether to offer `core.checkStat=minimal`."
+          }
+        },
+        "description": "State of a repository that git of two systems may use."
       },
       "SignatureStatus": {
         "enum": [

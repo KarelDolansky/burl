@@ -1,5 +1,3 @@
-using System.Buffers.Binary;
-using System.Text;
 using Burl.Core.Git;
 using Burl.Testing;
 
@@ -11,8 +9,6 @@ namespace Burl.Core.Tests.Git;
 /// </summary>
 public sealed class SharedIndexTests : IDisposable
 {
-    private const uint OtherInode = 987_654;
-
     private static readonly DateTime LongAgo = new(2024, 1, 15, 9, 0, 0, DateTimeKind.Utc);
 
     private readonly TestRepository _repository = TestRepository.Create();
@@ -32,7 +28,7 @@ public sealed class SharedIndexTests : IDisposable
 
     private GitRequest Status => new(_repository.Path, "status", "--porcelain");
 
-    private string IndexFile => Path.Combine(_repository.GitDirectory, "index");
+    private string IndexFile => ForeignIndex.PathOf(_repository);
 
     public void Dispose() => _repository.Dispose();
 
@@ -42,7 +38,7 @@ public sealed class SharedIndexTests : IDisposable
         // Only reading the content can tell this file from the committed one.
         _repository.WriteFile("one.txt", "ONE\n");
         File.SetLastWriteTimeUtc(_repository.FullPath("one.txt"), LongAgo);
-        WriteIndexAsTheOtherGit();
+        ForeignIndex.Write(_repository);
 
         Run(Status).ShouldBeEmpty();
         _repository.Git("config", "core.checkStat", "default");
@@ -57,13 +53,14 @@ public sealed class SharedIndexTests : IDisposable
     public void Write_KeepsWhatTheOtherGitRecordedOfUnchangedFiles(params string[] command)
     {
         _repository.WriteFile("changed.txt", "second\n").Git("add", "changed.txt");
-        WriteIndexAsTheOtherGit();
+        ForeignIndex.Write(_repository);
         var index = File.ReadAllBytes(IndexFile);
 
         Run(new GitRequest(_repository.Path, command) { Writes = true });
 
-        Inodes()["one.txt"].ShouldBe(OtherInode);
-        Inodes()["two.txt"].ShouldBe(OtherInode);
+        var inodes = ForeignIndex.Inodes(_repository);
+        inodes["one.txt"].ShouldBe(ForeignIndex.Inode);
+        inodes["two.txt"].ShouldBe(ForeignIndex.Inode);
         _repository.Git("status", "--porcelain", "one.txt", "two.txt").ShouldBeEmpty();
         File.ReadAllBytes(IndexFile).ShouldNotBe(index);
     }
@@ -71,7 +68,7 @@ public sealed class SharedIndexTests : IDisposable
     [Fact]
     public void Read_OfAFileChangedInTheSecondTheIndexWasWritten_FindsTheChange()
     {
-        WriteIndexAsTheOtherGit();
+        ForeignIndex.Write(_repository);
         File.SetLastWriteTimeUtc(IndexFile, LongAgo.AddMilliseconds(500));
         _repository.WriteFile("one.txt", "ONE\n");
         File.SetLastWriteTimeUtc(_repository.FullPath("one.txt"), LongAgo.AddMilliseconds(800));
@@ -83,41 +80,4 @@ public sealed class SharedIndexTests : IDisposable
     }
 
     private string Run(GitRequest request) => _repository.Git(GitCommandLine.Arguments(request, OperatingSystem.IsWindows()));
-
-    private Dictionary<string, uint> Inodes()
-    {
-        var index = File.ReadAllBytes(IndexFile);
-        return Entries(index).ToDictionary(entry => entry.Name, entry => BinaryPrimitives.ReadUInt32BigEndian(index.AsSpan(entry.Offset + 20)));
-    }
-
-    /// <summary>
-    /// Gives every entry of the index another change time, inode and owner. The checksum at the end stays: git compares
-    /// it only in <c>git fsck</c>.
-    /// </summary>
-    private void WriteIndexAsTheOtherGit()
-    {
-        var index = File.ReadAllBytes(IndexFile);
-        foreach (var (offset, _) in Entries(index))
-        {
-            BinaryPrimitives.WriteUInt32BigEndian(index.AsSpan(offset), 1_600_000_000);
-            BinaryPrimitives.WriteUInt32BigEndian(index.AsSpan(offset + 20), OtherInode);
-            BinaryPrimitives.WriteUInt32BigEndian(index.AsSpan(offset + 28), 1234);
-        }
-
-        File.WriteAllBytes(IndexFile, index);
-    }
-
-    /// <summary>The entries of an index of version 2: 62 bytes, the name, and 1 to 8 zero bytes up to a multiple of 8.</summary>
-    private static IEnumerable<(int Offset, string Name)> Entries(byte[] index)
-    {
-        BinaryPrimitives.ReadUInt32BigEndian(index.AsSpan(4)).ShouldBe(2u);
-        var count = BinaryPrimitives.ReadUInt32BigEndian(index.AsSpan(8));
-        var offset = 12;
-        for (var i = 0; i < count; i++)
-        {
-            var length = Array.IndexOf(index, (byte)0, offset + 62) - offset;
-            yield return (offset, Encoding.UTF8.GetString(index, offset + 62, length - 62));
-            offset += (length + 8) & ~7;
-        }
-    }
 }

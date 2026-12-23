@@ -1532,6 +1532,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/{repoId}/shared-index': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Whether to offer core.checkStat=minimal: git of another system has written the index, the repository's own config does not set core.checkStat, and the user has not declined. */
+    get: operations['GetSharedIndex'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/shared-index/minimal-check': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Sets core.checkStat=minimal in the repository's config. 409 writes-not-allowed when the repository defines programs and is not trusted, 409 repository-locked. */
+    post: operations['SetMinimalCheck'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/shared-index/declined': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Does not offer it for this repository and its worktrees again. */
+    post: operations['DeclineMinimalCheck'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos/{repoId}/worktrees': {
     parameters: {
       query?: never;
@@ -3135,6 +3186,11 @@ export interface components {
       keyboardShortcuts: components['schemas']['KeyboardShortcuts'];
       /** @description Repositories the user saved, in the order saved. */
       savedRepositories: components['schemas']['RecentRepository'][];
+    };
+    /** @description State of a repository that git of two systems may use. */
+    SharedIndexInfo: {
+      /** @description Whether to offer `core.checkStat=minimal`. */
+      offersMinimalCheck: boolean;
     };
     /**
      * @description The result of verifying a commit signature (`%G?`).
@@ -5800,6 +5856,68 @@ export interface operations {
         content: {
           'application/json': string[];
         };
+      };
+    };
+  };
+  GetSharedIndex: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SharedIndexInfo'];
+        };
+      };
+    };
+  };
+  SetMinimalCheck: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  DeclineMinimalCheck: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };

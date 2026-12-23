@@ -195,7 +195,8 @@ When Burl is already running, a later `burl …` opens the target in the running
 
 Git on Windows and git in WSL see different inodes, owners and change times of the same files. After one of them has
 written the index, the other one reads every file again, which is slow in a large repository and slowest in WSL under
-`/mnt`. If you use a repository from both, set this once in it, on either side:
+`/mnt`. Burl notices such a repository and offers the setting that ends it. You can also set it yourself, once in the
+repository, on either side:
 
 ```sh
 git config core.checkStat minimal

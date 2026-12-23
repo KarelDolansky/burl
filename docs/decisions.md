@@ -243,6 +243,11 @@ for them (`SchemaReferenceIds`).
   it. A file changed in the second the index was written, to the same size, is marked for a later comparison only by a
   git that finds its other data equal; a git with the default rules leaves it unmarked, and one with `minimal` then
   takes it for unchanged.
+- **Offering `core.checkStat=minimal`.** The first entry of the index tells which system's git wrote it: git on Windows
+  records no device and no inode, git elsewhere both. An index of the other system marks the repository as shared until
+  Burl ends, because the next write of this system's git replaces the traces. Burl then offers the setting while the
+  repository's own config leaves it unset, and not again once the user declined. Before it is set, a changed file that
+  only the default rules find gets the current modification time, so no change made earlier is hidden.
 - **Stopping git.** Cancellation, the timeout or a failing output reader end the process tree, which closes every
   pipe; the first failure is reported, not the follow-up errors of the other pipes. A read is killed at once. A write
   first gets SIGTERM, on which git removes its lock files, and whatever still runs after 5 s is killed; the processes

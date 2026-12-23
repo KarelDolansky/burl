@@ -158,6 +158,10 @@ public static class WriteCommandPolicy
         ["clone"] = [new(["--progress", "--no-recurse-submodules"], TakesPaths: false, Values: 2)],
         ["init"] = [new(["--quiet"], TakesPaths: false, Values: 1)],
 
+        // Compare files only by size and modification time, in a repository that git of another system uses too. No other
+        // setting is written.
+        ["config"] = [new(["--local", "core.checkStat", "minimal"], TakesPaths: false)],
+
         // Commit the index, or replace the last commit with it, with the message from standard input. Comment lines
         // stay: only surrounding whitespace is removed, so a line starting with '#' is kept as written.
         ["commit"] =

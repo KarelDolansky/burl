@@ -114,6 +114,24 @@ internal sealed class SettingsStore(AppPaths paths, IDamagedFiles damagedFiles, 
         return refs;
     }
 
+    /// <summary>Whether the user keeps git's default file check in the repository with this common git directory.</summary>
+    public async Task<bool> KeepsFileCheckAsync(string commonDirectory, CancellationToken cancellationToken)
+    {
+        var key = Normalise(commonDirectory);
+        var settings = await GetAsync(cancellationToken);
+        return settings.KeptFileChecks.Any(entry => Same(entry, key));
+    }
+
+    /// <summary>Remembers that the user keeps git's default file check in the repository with this common git directory.</summary>
+    public Task KeepFileCheckAsync(string commonDirectory, CancellationToken cancellationToken)
+    {
+        var key = Normalise(commonDirectory);
+        return UpdateAsync(
+            settings => settings with { KeptFileChecks = [.. settings.KeptFileChecks.Where(entry => !Same(entry, key)), key] },
+            save: true,
+            cancellationToken);
+    }
+
     public void Dispose() => _gate.Dispose();
 
     private async Task<UserSettings> UpdateAsync(Func<UserSettings, UserSettings> change, bool save, CancellationToken cancellationToken)
