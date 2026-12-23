@@ -86,7 +86,7 @@ internal static partial class ProcessTree
 
                 foreach (var descendant in found)
                 {
-                    await WaitForExitAsync(descendant);
+                    await WaitForExitAsync(descendant, CancellationToken.None);
                 }
             }
         }
@@ -99,9 +99,19 @@ internal static partial class ProcessTree
         }
     }
 
-    /// <summary>Waits until the process has exited and no longer uses its working directory.</summary>
-    public static async Task WaitForExitAsync(Process process, CancellationToken cancellationToken) =>
+    /// <summary>
+    /// Waits until the process has exited and no longer uses its working directory. On Windows
+    /// <see cref="Process.WaitForExitAsync"/> returns as soon as there is an exit code, which is before the process has
+    /// closed its handles; the process handle is signalled after that.
+    /// </summary>
+    public static async Task WaitForExitAsync(Process process, CancellationToken cancellationToken)
+    {
         await process.WaitForExitAsync(cancellationToken);
+        if (OperatingSystem.IsWindows())
+        {
+            await WaitForExitAsync(process.SafeHandle, cancellationToken);
+        }
+    }
 
     public static void Kill(Process process)
     {
@@ -264,7 +274,7 @@ internal static partial class ProcessTree
             : throw new Win32Exception(Marshal.GetLastPInvokeError());
 
     [SupportedOSPlatform("windows")]
-    private static async Task WaitForExitAsync(SafeProcessHandle process)
+    private static async Task WaitForExitAsync(SafeProcessHandle process, CancellationToken cancellationToken)
     {
         var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var wait = new ProcessWaitHandle(process);
@@ -276,7 +286,7 @@ internal static partial class ProcessTree
             executeOnlyOnce: true);
         try
         {
-            await exited.Task;
+            await exited.Task.WaitAsync(cancellationToken);
         }
         finally
         {
