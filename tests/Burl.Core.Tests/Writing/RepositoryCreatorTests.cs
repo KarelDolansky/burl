@@ -83,7 +83,8 @@ public sealed class RepositoryCreatorTests : IDisposable
 
         var failure = await Should.ThrowAsync<RepositoryNotCreatedException>(() => Creator().CloneAsync(empty, Target, progress: null, Token));
 
-        failure.Output.ShouldContain("fatal: repository");
+        failure.Output.ShouldContain("fatal: ");
+        failure.Output.ShouldContain("empty");
         Directory.Exists(Target).ShouldBeFalse();
     }
 
