@@ -248,6 +248,25 @@ public sealed class GitObjectReaderTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task APackThatWasReadCanBeReplacedByAnotherGit()
+    {
+        _repository.WriteFile("a.txt", "a\n");
+        _repository.Commit("Initial");
+        _repository.Git("repack", "-a", "-d", "--quiet");
+        var reader = CreateReader();
+        await reader.ReadAsync("HEAD:a.txt", Token);
+        await reader.GetInfoAsync("HEAD^{tree}", Token);
+        var packs = Path.Combine(_repository.GitDirectory, "objects", "pack");
+        var read = Directory.GetFiles(packs, "*.pack").ShouldHaveSingleItem();
+
+        _repository.Commit("Second");
+        _repository.Git("repack", "-a", "-d", "--quiet");
+
+        File.Exists(read).ShouldBeFalse();
+        Directory.GetFiles(packs, "*.pack").ShouldHaveSingleItem();
+    }
+
+    [Fact]
     public async Task DisposeAsync_EndsTheGitProcesses()
     {
         _repository.WriteFile("a.txt", "a\n");
