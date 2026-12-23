@@ -2,6 +2,22 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [1.7.0] - 2026-12-23
+
+### Features
+
+- **settings:** Add high contrast, accent colours, density and the UI font size
+- **web:** Show an overview of the repository until something is selected
+- **history:** Mark commits with the coloured initials of their author
+
+### Bug fixes
+
+- **web:** Run a change made during another one instead of losing it
+
+### Documentation
+
+- Refresh the screenshots
+
 ## [1.6.0] - 2026-12-23
 
 ### Features
