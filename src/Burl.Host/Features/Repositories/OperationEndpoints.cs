@@ -39,11 +39,11 @@ internal static class OperationEndpoints
 
         repo.MapPost("/merge", MergeAsync)
             .WithName("Merge")
-            .WithDescription("Merges a commit into the current branch with git's message. stoppedIn is Merge when conflicts are left to resolve; 409 operation-in-progress.");
+            .WithDescription("Merges a commit into the current branch with git's message. stoppedIn is Merge when conflicts are left to resolve; 409 operation-in-progress, 409 operation-stopped with git's output when it stopped for another reason and is still in progress.");
 
         repo.MapPost("/rebase", RebaseAsync)
             .WithName("Rebase")
-            .WithDescription("Rebases the current branch onto a commit. stoppedIn is Rebase when it stopped at a conflict.");
+            .WithDescription("Rebases the current branch onto a commit. stoppedIn is Rebase when it stopped at a conflict; 409 operation-stopped like merge.");
 
         repo.MapGet("/history-edit", ReadHistoryAsync)
             .WithName("GetEditableHistory")
@@ -51,11 +51,11 @@ internal static class OperationEndpoints
 
         repo.MapPost("/history-edit", EditHistoryAsync)
             .WithName("EditHistory")
-            .WithDescription("Rewords, squashes, reorders and drops the last commits of the current branch (git rebase --interactive with Burl's steps). stoppedIn is Rebase when a step conflicts. 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch has commits that change unless evenIfPublished is set.");
+            .WithDescription("Rewords, squashes, reorders and drops the last commits of the current branch (git rebase --interactive with Burl's steps). stoppedIn is Rebase when a step conflicts; 409 operation-stopped like merge. 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch has commits that change unless evenIfPublished is set.");
 
         repo.MapPost("/cherry-pick", CherryPickAsync)
             .WithName("CherryPick")
-            .WithDescription("Applies one commit on top of the current branch. stoppedIn is CherryPick when conflicts are left to resolve and commit; 409 nothing-to-apply when the branch has the changes already, 422 git-refused for a merge commit.");
+            .WithDescription("Applies one commit on top of the current branch. stoppedIn is CherryPick when conflicts are left to resolve and commit; 409 operation-stopped like merge, 409 nothing-to-apply when the branch has the changes already, 422 git-refused for a merge commit.");
 
         repo.MapPost("/revert", RevertAsync)
             .WithName("Revert")
@@ -63,11 +63,11 @@ internal static class OperationEndpoints
 
         repo.MapPost("/rebase/continue", ContinueAsync)
             .WithName("ContinueRebase")
-            .WithDescription("Continues the rebase with each commit's message. 409 conflicts-unresolved with the paths still conflicted.");
+            .WithDescription("Continues the rebase with each commit's message. 409 conflicts-unresolved with the paths still conflicted, 409 operation-stopped like merge.");
 
         repo.MapPost("/rebase/skip", SkipAsync)
             .WithName("SkipRebaseCommit")
-            .WithDescription("Leaves out the commit the rebase stopped at and continues.");
+            .WithDescription("Leaves out the commit the rebase stopped at and continues. 409 operation-stopped like merge.");
 
         repo.MapPost("/operation/abort", AbortAsync)
             .WithName("AbortOperation")

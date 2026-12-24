@@ -2576,7 +2576,7 @@
         "tags": [
           "Remotes"
         ],
-        "description": "Pulls the upstream into the current branch. 409 no-current-branch, upstream-missing, or pull-not-fast-forward (choose merge or rebase); conflicts return stoppedIn.",
+        "description": "Pulls the upstream into the current branch. 409 no-current-branch, upstream-missing, or pull-not-fast-forward (choose merge or rebase); conflicts return stoppedIn, another stop is 409 operation-stopped with git's output.",
         "operationId": "Pull",
         "parameters": [
           {
@@ -2930,7 +2930,7 @@
         "tags": [
           "Operations"
         ],
-        "description": "Merges a commit into the current branch with git's message. stoppedIn is Merge when conflicts are left to resolve; 409 operation-in-progress.",
+        "description": "Merges a commit into the current branch with git's message. stoppedIn is Merge when conflicts are left to resolve; 409 operation-in-progress, 409 operation-stopped with git's output when it stopped for another reason and is still in progress.",
         "operationId": "Merge",
         "parameters": [
           {
@@ -2971,7 +2971,7 @@
         "tags": [
           "Operations"
         ],
-        "description": "Rebases the current branch onto a commit. stoppedIn is Rebase when it stopped at a conflict.",
+        "description": "Rebases the current branch onto a commit. stoppedIn is Rebase when it stopped at a conflict; 409 operation-stopped like merge.",
         "operationId": "Rebase",
         "parameters": [
           {
@@ -3049,7 +3049,7 @@
         "tags": [
           "Operations"
         ],
-        "description": "Rewords, squashes, reorders and drops the last commits of the current branch (git rebase --interactive with Burl's steps). stoppedIn is Rebase when a step conflicts. 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch has commits that change unless evenIfPublished is set.",
+        "description": "Rewords, squashes, reorders and drops the last commits of the current branch (git rebase --interactive with Burl's steps). stoppedIn is Rebase when a step conflicts; 409 operation-stopped like merge. 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch has commits that change unless evenIfPublished is set.",
         "operationId": "EditHistory",
         "parameters": [
           {
@@ -3090,7 +3090,7 @@
         "tags": [
           "Operations"
         ],
-        "description": "Applies one commit on top of the current branch. stoppedIn is CherryPick when conflicts are left to resolve and commit; 409 nothing-to-apply when the branch has the changes already, 422 git-refused for a merge commit.",
+        "description": "Applies one commit on top of the current branch. stoppedIn is CherryPick when conflicts are left to resolve and commit; 409 operation-stopped like merge, 409 nothing-to-apply when the branch has the changes already, 422 git-refused for a merge commit.",
         "operationId": "CherryPick",
         "parameters": [
           {
@@ -3172,7 +3172,7 @@
         "tags": [
           "Operations"
         ],
-        "description": "Continues the rebase with each commit's message. 409 conflicts-unresolved with the paths still conflicted.",
+        "description": "Continues the rebase with each commit's message. 409 conflicts-unresolved with the paths still conflicted, 409 operation-stopped like merge.",
         "operationId": "ContinueRebase",
         "parameters": [
           {
@@ -3203,7 +3203,7 @@
         "tags": [
           "Operations"
         ],
-        "description": "Leaves out the commit the rebase stopped at and continues.",
+        "description": "Leaves out the commit the rebase stopped at and continues. 409 operation-stopped like merge.",
         "operationId": "SkipRebaseCommit",
         "parameters": [
           {
@@ -6657,7 +6657,7 @@
                 "type": "null"
               },
               {
-                "description": "The operation that stopped with conflicts (or at a commit to resolve); null when it finished.",
+                "description": "The operation that stopped with conflicts, or that git was told not to commit; null when it finished.",
                 "$ref": "#/components/schemas/OperationInProgress"
               }
             ]

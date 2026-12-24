@@ -79,7 +79,7 @@ public sealed class CommitServiceTests : IDisposable
     public async Task CommitAsync_RunsTheHooksOfATrustedRepositoryAndReportsTheirOutput()
     {
         var marker = Path.Combine(_repository.Path, "..", Path.GetFileName(_repository.Path) + "-hook-ran");
-        WriteHook("pre-commit", $"#!/bin/sh\ntouch '{marker.Replace('\\', '/')}'\necho 'tests failed' >&2\nexit 1\n");
+        _repository.WriteHook("pre-commit", $"#!/bin/sh\ntouch '{marker.Replace('\\', '/')}'\necho 'tests failed' >&2\nexit 1\n");
         _store.IsTrustedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);
         _repository.WriteFile("a.txt", "staged\n");
         _repository.Git("add", "a.txt");
@@ -97,7 +97,7 @@ public sealed class CommitServiceTests : IDisposable
     [Fact]
     public async Task CommitAsync_IsRefusedInAnUntrustedRepositoryWithAHook()
     {
-        WriteHook("commit-msg", "#!/bin/sh\nexit 0\n");
+        _repository.WriteHook("commit-msg", "#!/bin/sh\nexit 0\n");
         _repository.WriteFile("a.txt", "staged\n");
         _repository.Git("add", "a.txt");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
@@ -131,16 +131,5 @@ public sealed class CommitServiceTests : IDisposable
 
         await Should.ThrowAsync<ArgumentException>(() =>
             CommitService.CommitAsync(Writer, context, message, amend: false, HookTimeout, Token));
-    }
-
-    private void WriteHook(string name, string script)
-    {
-        var hook = Path.Combine(_repository.GitDirectory, "hooks", name);
-        Directory.CreateDirectory(Path.GetDirectoryName(hook)!);
-        File.WriteAllText(hook, script.ReplaceLineEndings("\n"));
-        if (!OperatingSystem.IsWindows())
-        {
-            File.SetUnixFileMode(hook, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        }
     }
 }

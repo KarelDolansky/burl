@@ -16,9 +16,9 @@ interface Edit {
 }
 
 /**
- * Edits the last commits of the current branch. The dialog stays until git made the edit or stopped at a conflict, so a
- * refusal, a question about pushed commits, unsaved edits or trust does not lose what the user prepared. Render
- * `dialogs`; `onDone` gets the focus back.
+ * Edits the last commits of the current branch. The dialog stays until git made the edit or stopped, so a refusal, a
+ * question about pushed commits, unsaved edits or trust does not lose what the user prepared. Render `dialogs`; `onDone`
+ * gets the focus back.
  */
 export function useHistoryEdit(repoId: string, onDone: () => void) {
   const runner = useWriteRunner<'history-edit'>(repoId, 'history-edit');
@@ -47,6 +47,9 @@ export function useHistoryEdit(repoId: string, onDone: () => void) {
         if (error instanceof ApiError && error.kind === 'commit-published') {
           setPublishedOn(error.problem?.remoteBranch ?? 'a remote branch');
           return;
+        }
+        if (error instanceof ApiError && error.kind === 'operation-stopped') {
+          setEdit(null);
         }
         throw error;
       }
@@ -114,9 +117,12 @@ export function useHistoryEdit(repoId: string, onDone: () => void) {
 
   return {
     dialogs,
-    /** Why the commits could not be read. */
-    failure: load.error,
-    dismissFailure: load.reset,
+    /** Why the commits could not be read, or why the edit stopped halfway. */
+    failure: load.error ?? (edit === null ? (runner.failure?.error ?? null) : null),
+    dismissFailure: () => {
+      load.reset();
+      runner.dismissFailure();
+    },
     /** Opens the dialog for the commits of `branch`, the current one, back to `from`. */
     open: (branch: string, from: string) => {
       load.mutate({ branch, from });

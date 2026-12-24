@@ -118,3 +118,26 @@ test('keeps the edit when git refuses, asks about pushed commits and stops at a 
   await page.getByRole('alertdialog').getByRole('button', { name: 'Abort' }).click();
   await expect.poll(() => git(repository, 'rev-parse', 'HEAD')).toBe(head);
 });
+
+test('says why the edit stopped without a conflict and continues it', async ({ openBurl, workDirectory }) => {
+  const repository = repositoryWithCommits(workDirectory);
+  git(repository, 'revert', '--no-edit', 'HEAD');
+  const page = await openBurl([repository]);
+  const dialog = await editFrom(page, /^Change notes/);
+
+  await dialog.getByRole('option', { name: /Revert/ }).click();
+  await dialog.getByRole('button', { name: 'Squash into the one below' }).click();
+  await dialog.getByRole('button', { name: 'Rewrite commits' }).click();
+
+  await expect(dialog).toBeHidden();
+  const stopped = page.getByRole('alert');
+  await expect(stopped).toContainText('Stopped without a conflict');
+  await expect(stopped).toContainText('would make');
+  const banner = page.getByRole('status', { name: 'Operation in progress' });
+  await expect(banner).toContainText('No conflicts are left.');
+  await banner.getByRole('button', { name: 'Continue' }).click();
+
+  await expect(banner).toBeHidden();
+  expect(git(repository, 'rev-list', '--count', 'main')).toBe('5');
+  expect(git(repository, 'rev-parse', 'main^{tree}')).toBe(git(repository, 'rev-parse', 'main~1^{tree}'));
+});

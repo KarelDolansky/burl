@@ -1198,7 +1198,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Pulls the upstream into the current branch. 409 no-current-branch, upstream-missing, or pull-not-fast-forward (choose merge or rebase); conflicts return stoppedIn. */
+    /** @description Pulls the upstream into the current branch. 409 no-current-branch, upstream-missing, or pull-not-fast-forward (choose merge or rebase); conflicts return stoppedIn, another stop is 409 operation-stopped with git's output. */
     post: operations['Pull'];
     delete?: never;
     options?: never;
@@ -1352,7 +1352,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Merges a commit into the current branch with git's message. stoppedIn is Merge when conflicts are left to resolve; 409 operation-in-progress. */
+    /** @description Merges a commit into the current branch with git's message. stoppedIn is Merge when conflicts are left to resolve; 409 operation-in-progress, 409 operation-stopped with git's output when it stopped for another reason and is still in progress. */
     post: operations['Merge'];
     delete?: never;
     options?: never;
@@ -1369,7 +1369,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Rebases the current branch onto a commit. stoppedIn is Rebase when it stopped at a conflict. */
+    /** @description Rebases the current branch onto a commit. stoppedIn is Rebase when it stopped at a conflict; 409 operation-stopped like merge. */
     post: operations['Rebase'];
     delete?: never;
     options?: never;
@@ -1387,7 +1387,7 @@ export interface paths {
     /** @description The commits from HEAD back to a commit, newest first with their messages, to edit. 422 history-not-editable when a merge is among them or the commit is not among the last commits of the current branch. */
     get: operations['GetEditableHistory'];
     put?: never;
-    /** @description Rewords, squashes, reorders and drops the last commits of the current branch (git rebase --interactive with Burl's steps). stoppedIn is Rebase when a step conflicts. 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch has commits that change unless evenIfPublished is set. */
+    /** @description Rewords, squashes, reorders and drops the last commits of the current branch (git rebase --interactive with Burl's steps). stoppedIn is Rebase when a step conflicts; 409 operation-stopped like merge. 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch has commits that change unless evenIfPublished is set. */
     post: operations['EditHistory'];
     delete?: never;
     options?: never;
@@ -1404,7 +1404,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Applies one commit on top of the current branch. stoppedIn is CherryPick when conflicts are left to resolve and commit; 409 nothing-to-apply when the branch has the changes already, 422 git-refused for a merge commit. */
+    /** @description Applies one commit on top of the current branch. stoppedIn is CherryPick when conflicts are left to resolve and commit; 409 operation-stopped like merge, 409 nothing-to-apply when the branch has the changes already, 422 git-refused for a merge commit. */
     post: operations['CherryPick'];
     delete?: never;
     options?: never;
@@ -1438,7 +1438,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Continues the rebase with each commit's message. 409 conflicts-unresolved with the paths still conflicted. */
+    /** @description Continues the rebase with each commit's message. 409 conflicts-unresolved with the paths still conflicted, 409 operation-stopped like merge. */
     post: operations['ContinueRebase'];
     delete?: never;
     options?: never;
@@ -1455,7 +1455,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Leaves out the commit the rebase stopped at and continues. */
+    /** @description Leaves out the commit the rebase stopped at and continues. 409 operation-stopped like merge. */
     post: operations['SkipRebaseCommit'];
     delete?: never;
     options?: never;

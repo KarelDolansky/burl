@@ -9,7 +9,7 @@ using Burl.Core.Writing;
 namespace Burl.Core.Operations;
 
 /// <summary>A merge, rebase, cherry-pick, revert, continue or skip that finished or stopped.</summary>
-/// <param name="StoppedIn">The operation that stopped with conflicts (or at a commit to resolve); null when it finished.</param>
+/// <param name="StoppedIn">The operation that stopped with conflicts, or that git was told not to commit; null when it finished.</param>
 public sealed record OperationOutcome(OperationInProgress? StoppedIn);
 
 /// <summary>Which version of a conflicted file to keep.</summary>
@@ -50,6 +50,7 @@ public static partial class OperationService
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="ArgumentException">The revision is not a commit of the repository.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because local changes would be overwritten.</exception>
+    /// <exception cref="OperationStoppedException">It stopped, but not at a conflict.</exception>
     public static Task<OperationOutcome> MergeAsync(
         RepositoryWriter writer,
         RepositoryContext repository,
@@ -102,6 +103,7 @@ public static partial class OperationService
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="GitRefusedException">git refused, for example because conflicts are not resolved yet.</exception>
     /// <exception cref="ConflictsUnresolvedException">Conflicted files are not resolved and staged yet.</exception>
+    /// <exception cref="OperationStoppedException">It stopped again, but not at a conflict.</exception>
     public static Task<OperationOutcome> ContinueRebaseAsync(RepositoryWriter writer, RepositoryContext repository, TimeSpan timeout, CancellationToken cancellationToken) =>
         StepAsync(writer, repository, ["rebase", "--continue"], timeout, cancellationToken);
 
@@ -232,24 +234,25 @@ public static partial class OperationService
             }
 
             var target = FullRef().IsMatch(revision) ? await ShortNameAsync(session, revision, token) : revision;
-            OperationOutcome outcome;
             try
             {
                 var overrides = command[0] == "rebase" ? KeepCommentLines : null;
-                outcome = await RunStoppableAsync(session, repository, [.. command, target], new WriteInput(null, timeout, StopExitCodes, ConfigOverrides: overrides), token);
+                return await RunStoppableAsync(session, repository, [.. command, target], new WriteInput(null, timeout, StopExitCodes, ConfigOverrides: overrides), token);
             }
             catch (GitRefusedException refused) when (command[0] == "revert" && NothingToCommit.Any(text => refused.Output.Contains(text, StringComparison.Ordinal)))
             {
                 throw new NothingToApplyException(OperationInProgress.Revert);
             }
-
-            if (outcome.StoppedIn is OperationInProgress.CherryPick && await IndexIsHeadAsync(session, token))
+            catch (OperationStoppedException stopped) when (stopped.Operation == OperationInProgress.CherryPick)
             {
+                if (!await IndexIsHeadAsync(session, token))
+                {
+                    throw;
+                }
+
                 await RefusableAsync(session, ["cherry-pick", "--abort"], WriteInput.None, token);
                 throw new NothingToApplyException(OperationInProgress.CherryPick);
             }
-
-            return outcome;
         }, cancellationToken);
     }
 
@@ -286,6 +289,7 @@ public static partial class OperationService
     }
 
     /// <summary>Runs a command that may stop for the user; an exit code of a stop without an operation in progress is a refusal.</summary>
+    /// <exception cref="OperationStoppedException">It stopped, but not at a conflict.</exception>
     internal static async Task<OperationOutcome> RunStoppableAsync(
         WriteSession session,
         RepositoryContext repository,
@@ -294,14 +298,32 @@ public static partial class OperationService
         CancellationToken cancellationToken)
     {
         var result = await RefusableAsync(session, command, input, cancellationToken);
-        var stopped = await StatusService.DetectOperationAsync(repository, cancellationToken);
-        if (result.ExitCode == 0 || stopped is not null)
+        if (result.ExitCode == 0)
         {
-            return new OperationOutcome(stopped);
+            return new OperationOutcome(await StatusService.DetectOperationAsync(repository, cancellationToken));
         }
 
-        var output = string.Join('\n', new[] { Encoding.UTF8.GetString(result.StandardOutput.Span).Trim(), result.StandardError.Trim() }.Where(part => part.Length > 0));
-        throw new GitRefusedException(output, new GitCommandFailedException(string.Join(' ', command), result.ExitCode, result.StandardError));
+        return await StoppedAtConflictAsync(session, repository, result, cancellationToken) is { } stopped
+            ? new OperationOutcome(stopped)
+            : throw new GitRefusedException(result.Messages(), new GitCommandFailedException(string.Join(' ', command), result.ExitCode, result.StandardError));
+    }
+
+    /// <summary>The operation that a failed command left in progress because of conflicts; null when it left none in progress.</summary>
+    /// <exception cref="OperationStoppedException">One is in progress, but there is no conflict.</exception>
+    internal static async Task<OperationInProgress?> StoppedAtConflictAsync(
+        WriteSession session,
+        RepositoryContext repository,
+        GitResult result,
+        CancellationToken cancellationToken)
+    {
+        if (await StatusService.DetectOperationAsync(repository, cancellationToken) is not { } operation)
+        {
+            return null;
+        }
+
+        return await ConflictedPathsAsync(session, cancellationToken) is { Count: > 0 }
+            ? operation
+            : throw new OperationStoppedException(operation, result.Messages());
     }
 
     private static async Task<GitResult> RefusableAsync(WriteSession session, IReadOnlyList<string> command, WriteInput input, CancellationToken cancellationToken)
@@ -372,6 +394,18 @@ public sealed class OperationInProgressException(OperationInProgress running, st
     : Exception($"Finish or abort the {OperationNames.Of(running)} in progress before starting a {requested}.")
 {
     public OperationInProgress Running => running;
+}
+
+/// <summary>
+/// An operation stopped for something other than a conflict, such as a hook that failed or an untracked file in the way.
+/// It is still in progress; <see cref="Output"/> says why (git's or a hook's output).
+/// </summary>
+public sealed class OperationStoppedException(OperationInProgress operation, string output)
+    : Exception($"The {OperationNames.Of(operation)} stopped, but not at a conflict. Solve what git says, then finish or abort it.")
+{
+    public OperationInProgress Operation => operation;
+
+    public string Output => output;
 }
 
 /// <summary>Conflicted files must be resolved and staged before the operation can continue.</summary>

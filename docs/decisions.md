@@ -198,13 +198,15 @@ for them (`SchemaReferenceIds`).
 - **Merge and rebase** start from a branch, tag or commit as `merge --no-edit <rev>` (git's message, the user's
   `merge.ff`) or `rebase <rev>`, after `rev-parse --verify`; another operation in progress is 409
   `operation-in-progress`. Exit code 1 with unmerged files is a stop, not a failure: the result's `stoppedIn` names
-  the operation, and `GET …/operation` reads its state from git's own files (`MERGE_HEAD`, `MERGE_MSG` without
-  comment lines, `rebase-merge/` or `rebase-apply/` with the branch, onto, step and `REBASE_HEAD`). A merge ends with
-  a normal commit, which git makes a merge commit; the message box starts from `MERGE_MSG`. A rebase continues
-  (`rebase --continue`, refused with 409 `conflicts-unresolved` while `ls-files --unmerged` lists paths), skips the
-  stopped commit (`rebase --skip`) or aborts; a merge aborts with `merge --abort`. Continuing passes
-  `-c core.editor=true`, so each commit keeps its message and no editor starts, and the runner removes inherited
-  `GIT_EDITOR`/`GIT_SEQUENCE_EDITOR`, which would override it.
+  the operation. A stop without unmerged files (a hook failed, an untracked file is in the way, a squash leaves no
+  changes) is 409 `operation-stopped` with git's output, because nothing in the working tree would say why. In both
+  cases `GET …/operation` reads the state from git's own files (`MERGE_HEAD`, `MERGE_MSG` without comment lines,
+  `rebase-merge/` or `rebase-apply/` with the branch, onto, step and `REBASE_HEAD`). A merge ends with a normal commit,
+  which git makes a merge commit; the message box starts from `MERGE_MSG`. A rebase continues (`rebase --continue`,
+  refused with 409 `conflicts-unresolved` while `ls-files --unmerged` lists paths), skips the stopped commit
+  (`rebase --skip`) or aborts; a merge aborts with `merge --abort`. Continuing passes `-c core.editor=true`, so each
+  commit keeps its message and no editor starts, and the runner removes inherited `GIT_EDITOR`/`GIT_SEQUENCE_EDITOR`,
+  which would override it.
 - **Conflicts are resolved in a merge view** in the Changes view: HEAD's version, the working-tree file and the
   incoming version side by side. Both sides come from the index (`:2:` and `:3:`, read as `conflict:head` and
   `conflict:incoming`), so they are the versions git merged. The middle is the working-tree file with git's conflict

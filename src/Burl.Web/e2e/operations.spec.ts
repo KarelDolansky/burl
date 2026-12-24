@@ -61,7 +61,7 @@ test('merges a branch, resolves the conflict with the incoming version and commi
     .toBe('feature line\n');
 
   await list.getByRole('button', { name: 'Mark all conflicts as resolved' }).click();
-  await expect(banner).toContainText('All conflicts are resolved');
+  await expect(banner).toContainText('No conflicts are left');
   await expect(page.getByRole('textbox', { name: 'Commit message' })).toHaveValue("Merge branch 'feature'");
   await page.getByRole('button', { name: 'Commit merge' }).click();
 
