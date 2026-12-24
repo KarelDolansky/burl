@@ -22,9 +22,11 @@ The UI is a web app in a native window (Photino: WebView2 / WebKitGTK) talking t
   `127.0.0.1` is _same-site_ for cookies, so `SameSite` alone would not stop it.
 - **Generated request handlers.** `EnableRequestDelegateGenerator` writes the code that binds parameters and results
   of the endpoints at build time. Without it ASP.NET Core compiles that code for every endpoint on every start, which
-  took 0.7 s of 2 s until the first answer. The generator has two traps: it ignores the pattern of `MapFallback`
-  unless the handler is a `RequestDelegate` (it would answer every page with 404), and it needs `[FromQuery]` and a
-  default value on a list in the query, or the API document calls the list required.
+  took more than a third of the time until the first answer. The generator has two traps: it ignores the pattern of
+  `MapFallback` unless the handler is a `RequestDelegate` (it would answer every page with 404), and it needs
+  `[FromQuery]` and a default value on a list in the query, or the API document calls the list required.
+- **Compiled ahead of time.** `PublishReadyToRun` puts native code next to the IL of the published app, so a start
+  compiles less: the first answer comes about a quarter sooner, for 10 MB more on disk.
 - **Workstation garbage collector.** The web SDK turns on the server collector, which trades memory for throughput
   with up to one heap per core. For one user it keeps 15 to 25 % more memory after some work, at the same speed.
 
