@@ -21,7 +21,8 @@ export function SharedIndexNotice({ repoId }: { repoId: string }) {
   const runner = useWriteRunner<'minimal-check'>(repoId, 'shared-index');
   const decline = useMutation({
     mutationFn: () => declineMinimalCheck(repoId),
-    onSuccess: () => {
+    onSuccess: async () => {
+      await queryClient.cancelQueries({ queryKey });
       queryClient.setQueryData<SharedIndexInfo>(queryKey, { offersMinimalCheck: false });
     },
   });
