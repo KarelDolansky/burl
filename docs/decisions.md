@@ -25,6 +25,8 @@ The UI is a web app in a native window (Photino: WebView2 / WebKitGTK) talking t
   took 0.7 s of 2 s until the first answer. The generator has two traps: it ignores the pattern of `MapFallback`
   unless the handler is a `RequestDelegate` (it would answer every page with 404), and it needs `[FromQuery]` and a
   default value on a list in the query, or the API document calls the list required.
+- **Workstation garbage collector.** The web SDK turns on the server collector, which trades memory for throughput
+  with up to one heap per core. For one user it keeps 15 to 25 % more memory after some work, at the same speed.
 
 ## Stack standard
 

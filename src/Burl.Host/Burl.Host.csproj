@@ -13,6 +13,7 @@
     <!-- No ICU dependency on Linux; all text handling is ordinal or uses explicit encodings. -->
     <InvariantGlobalization>true</InvariantGlobalization>
     <EnableRequestDelegateGenerator>true</EnableRequestDelegateGenerator>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
     <WebDistDir>$(MSBuildThisFileDirectory)../Burl.Web/dist/</WebDistDir>
     <GenerateEmbeddedFilesManifest Condition="Exists('$(WebDistDir)index.html')">true</GenerateEmbeddedFilesManifest>
     <!-- The document is written by the portable build; RID-specific (publish) builds cannot run on the build machine. -->
