@@ -50,7 +50,7 @@ public sealed class WindowsIntegrationTests : IDisposable
             using var menu = root.OpenSubKey($@"{parent}\{WindowsIntegration.MenuKeyName}")!;
             menu.GetValue(string.Empty).ShouldBe(WindowsIntegration.MenuText);
             using var command = menu.OpenSubKey("command")!;
-            command.GetValue(string.Empty).ShouldBe($"\"{Executable}\" \"%V\"");
+            command.GetValue(string.Empty).ShouldBe($"\"{Executable}\" \"%V.\"");
         }
 
         integration.Uninstall(Executable);

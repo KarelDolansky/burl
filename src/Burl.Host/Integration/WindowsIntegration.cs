@@ -20,6 +20,12 @@ internal sealed partial class WindowsIntegration(RegistryKey currentUser, Action
         @"Software\Classes\Directory\Background\shell",
     ];
 
+    /// <summary>
+    /// The folder and a dot, which Windows drops from a path: the backslash at the end of a drive (<c>D:\</c>) would
+    /// otherwise escape the quote after it.
+    /// </summary>
+    internal const string MenuFolder = "%V.";
+
     private const string EnvironmentKey = "Environment";
     private const string PathValue = "Path";
 
@@ -36,7 +42,7 @@ internal sealed partial class WindowsIntegration(RegistryKey currentUser, Action
             menu.SetValue(string.Empty, MenuText);
             menu.SetValue("Icon", $"\"{executable}\"");
             using var command = menu.CreateSubKey("command");
-            command.SetValue(string.Empty, $"\"{executable}\" \"%V\"");
+            command.SetValue(string.Empty, $"\"{executable}\" \"{MenuFolder}\"");
         }
     }
 
