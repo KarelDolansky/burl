@@ -53,11 +53,22 @@ public static class HistoryService
         LogPage page;
         if (matcher is null)
         {
-            var key = await HistoryKeyAsync(repository, query, filters, revisions, paths, cancellationToken);
-            page = await ReadPageAsync(repository, query, filters, revisions, paths, key, cache, cancellationToken);
+            var key = HistoryKeyAsync(repository, query, filters, revisions, paths, cancellationToken);
+            if (query.Skip == 0)
+            {
+                // Only the pages after the first look into the cache, so git can answer both questions at once.
+                var first = ReadPageAsync(repository, query, filters, revisions, paths, key, cache, cancellationToken);
+                await Task.WhenAll(key, first);
+                page = first.Result;
+            }
+            else
+            {
+                page = await ReadPageAsync(repository, query, filters, revisions, paths, key, cache, cancellationToken);
+            }
+
             if (!query.HasCommitFilters)
             {
-                page = page with { Graph = await LayOutAsync(repository, query, revisions, paths, page.Commits, key, cache, cancellationToken) };
+                page = page with { Graph = await LayOutAsync(repository, query, revisions, paths, page.Commits, await key, cache, cancellationToken) };
             }
         }
         else
@@ -65,7 +76,8 @@ public static class HistoryService
             page = await SearchPageAsync(repository, Arguments(filters, revisions, paths, LogParser.MessageFormat), query, matcher, cancellationToken);
         }
 
-        var slow = query.Skip == 0 && Stopwatch.GetElapsedTime(started) > options.SlowFirstPage;
+        // On a server the time is mostly the line's.
+        var slow = query.Skip == 0 && !repository.IsRemote && Stopwatch.GetElapsedTime(started) > options.SlowFirstPage;
         return slow && !await HasCommitGraphAsync(repository, cancellationToken) ? page with { SuggestCommitGraph = true } : page;
     }
 
@@ -112,7 +124,7 @@ public static class HistoryService
     /// <summary>
     /// The page at the query's position: from the commits an earlier page read ahead when they cover it, otherwise
     /// from <c>git log</c>, reading <see cref="ReadAheadPages"/> pages. The commits after the page are kept for the
-    /// next one.
+    /// next one. The first page is never read ahead, so it does not wait for its <paramref name="key"/>.
     /// </summary>
     private static async Task<LogPage> ReadPageAsync(
         RepositoryContext repository,
@@ -120,12 +132,12 @@ public static class HistoryService
         IReadOnlyList<string> filters,
         IReadOnlyList<string> revisions,
         IReadOnlyList<string> paths,
-        string key,
+        Task<string> key,
         HistoryCache cache,
         CancellationToken cancellationToken)
     {
         var take = query.Take;
-        var ahead = cache.GetCommits(PositionKey(key, query.Skip));
+        var ahead = query.Skip == 0 ? null : cache.GetCommits(PositionKey(await key, query.Skip));
         if (ahead is null || (!ahead.ReachesEnd && ahead.Commits.Count <= take))
         {
             var count = take * ReadAheadPages + 1;
@@ -144,7 +156,7 @@ public static class HistoryService
         var rest = ahead.Commits.Skip(take).ToList();
         if (rest.Count > take || (ahead.ReachesEnd && rest.Count > 0))
         {
-            cache.SetCommits(PositionKey(key, query.Skip + take), ahead with { Commits = rest });
+            cache.SetCommits(PositionKey(await key, query.Skip + take), ahead with { Commits = rest });
         }
 
         return rest.Count > 0

@@ -57,7 +57,6 @@ public sealed class ProgramsInTheRepositoryTests : IDisposable
         var program = new SshProgram(options, new ExecutableLocator(new ProcessSystemEnvironment()));
         var runners = new SshGitRunners(
             program,
-            options,
             Options.Create(new GitOptions()),
             new SshConnections(program, options, NullLogger<SshConnections>.Instance),
             NullLoggerFactory.Instance);

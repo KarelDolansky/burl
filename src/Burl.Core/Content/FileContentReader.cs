@@ -46,9 +46,18 @@ public sealed class FileContentReader(IOptions<ContentOptions> contentOptions, I
         var requested = encoding is null ? null : TextDecoding.GetEncoding(encoding);
         var limit = full ? gitOptions.Value.MaxObjectBytes : contentOptions.Value.MaxInlineBytes;
 
-        var raw = side.Kind == FileSideKind.WorkingTree
-            ? await ReadWorkingTreeAsync(repository, path, limit, cancellationToken)
-            : await ReadObjectAsync(repository, side.ObjectName(path), limit, cancellationToken);
+        // working-tree-encoding describes the file on disk only: git stores such files as UTF-8 in the repository.
+        Task<Encoding?> ReadDeclaredEncodingAsync() => side.Kind == FileSideKind.WorkingTree && requested is null && ImageType(path) is null
+            ? GetWorkingTreeEncodingAsync(repository, path, cancellationToken)
+            : Task.FromResult<Encoding?>(null);
+
+        // A server is asked for the file and its attribute at once, which saves a round trip.
+        var declared = repository.IsRemote ? ReadDeclaredEncodingAsync() : null;
+        var read = side.Kind == FileSideKind.WorkingTree
+            ? ReadWorkingTreeAsync(repository, path, limit, cancellationToken)
+            : ReadObjectAsync(repository, side.ObjectName(path), limit, cancellationToken);
+        await Task.WhenAll(read, declared ?? Task.CompletedTask);
+        var raw = read.Result;
         if (raw.Content is not { } bytes)
         {
             return raw.Result!;
@@ -72,10 +81,7 @@ public sealed class FileContentReader(IOptions<ContentOptions> contentOptions, I
             bytes = stored.Content;
         }
 
-        // working-tree-encoding describes the file on disk only: git stores such files as UTF-8 in the repository.
-        var attribute = side.Kind == FileSideKind.WorkingTree && requested is null && lfs is null && ImageType(path) is null
-            ? await GetWorkingTreeEncodingAsync(repository, path, cancellationToken)
-            : null;
+        var attribute = lfs is null ? await (declared ?? ReadDeclaredEncodingAsync()) : null;
         var content = Describe(bytes, path, requested, attribute) with { Lfs = lfs };
         return content.Kind == ContentKind.Text && side.Kind == FileSideKind.WorkingTree && lfs is null && !raw.IsSymbolicLink
             ? content with

@@ -152,15 +152,16 @@ public sealed partial class PollingRepositoryWatcher : IRepositoryWatcher
 
         public static async Task<Snapshot> TakeAsync(RepositoryContext repository, CancellationToken cancellationToken)
         {
-            var status = await repository.Runner.RunAsync(
+            var status = repository.Runner.RunAsync(
                 repository.Request("status", "--porcelain=v2", "-z", "--branch", "--untracked-files=normal"),
                 cancellationToken);
-            var refs = await repository.Runner.RunAsync(
+            var refs = repository.Runner.RunAsync(
                 repository.Request("for-each-ref", "--format=%(refname)%00%(objectname)%00%(upstream)%00%(worktreepath)"),
                 cancellationToken);
+            await Task.WhenAll(status, refs);
             using var head = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             using var rest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            var output = status.StandardOutput.Span;
+            var output = status.Result.StandardOutput.Span;
             while (!output.IsEmpty)
             {
                 var end = output.IndexOf((byte)0);
@@ -172,7 +173,7 @@ public sealed partial class PollingRepositoryWatcher : IRepositoryWatcher
             return new Snapshot(
                 Convert.ToHexString(head.GetHashAndReset()),
                 Convert.ToHexString(rest.GetHashAndReset()),
-                Convert.ToHexString(SHA256.HashData(refs.StandardOutput.Span)));
+                Convert.ToHexString(SHA256.HashData(refs.Result.StandardOutput.Span)));
         }
 
         public RepositoryChanges ChangesSince(Snapshot previous) =>

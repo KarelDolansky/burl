@@ -77,20 +77,29 @@ public sealed class RepositoryOpener(
     /// <summary>
     /// Opens a repository on a server through its own runner and file reader. Locations are absolute paths on the
     /// server; the trust decision is kept under the repository's ssh:// URL, and programs of writes are not listed
-    /// because Burl only reads remote repositories.
+    /// because Burl only reads remote repositories. Every command costs at least a round trip to the server, so what
+    /// does not depend on another answer is asked at once.
     /// </summary>
     private async Task<RepositoryContext> OpenRemoteAsync(SshLocation location, CancellationToken cancellationToken)
     {
         var destination = location.Destination;
         var remoteRunner = sshRunners.Create(destination);
         var capabilities = await _remoteEnvironments.GetOrAdd(destination, _ => new GitEnvironment(remoteRunner, "/")).GetCapabilitiesAsync(cancellationToken);
-        var (workingTree, locations) = await LocateAsync(remoteRunner, location.Path, ["--absolute-git-dir"], cancellationToken);
-        var gitDirectory = locations[0];
+        var located = LocateAsync(remoteRunner, location.Path, ["--absolute-git-dir", "--show-prefix", "--git-common-dir"], cancellationToken);
+        var read = RepositoryConfig.ReadAsync(remoteRunner, location.Path, cancellationToken);
+        await Task.WhenAll(located, read);
+        var (workingTree, locations) = located.Result;
+        var config = read.Result;
+        var (gitDirectory, prefix, common) = (locations[0], locations[1], locations[2]);
         var commandDirectory = workingTree ?? gitDirectory;
-        var common = (await RevParseAsync(remoteRunner, commandDirectory, ["--git-common-dir"], cancellationToken))[0];
-        var commonDirectory = PosixPath.Resolve(commandDirectory, common);
+        if (workingTree is null && common != ".")
+        {
+            // Opened by a directory inside a bare repository, where git names its files differently.
+            common = (await RevParseAsync(remoteRunner, gitDirectory, ["--git-common-dir"], cancellationToken))[0];
+            config = await RepositoryConfig.ReadAsync(remoteRunner, gitDirectory, cancellationToken);
+        }
 
-        var config = await RepositoryConfig.ReadAsync(remoteRunner, commandDirectory, cancellationToken);
+        var commonDirectory = PosixPath.Resolve(PosixPath.Resolve(commandDirectory, workingTree is null ? "." : prefix), common);
         var isPartialClone = RepositoryConfig.IsPartialClone(config);
         EnsureReadable(isPartialClone, capabilities);
         var url = new SshLocation(destination, commandDirectory).ToString();

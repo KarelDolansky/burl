@@ -11,7 +11,7 @@ namespace Burl.Core.Ssh;
 /// Reads the files of a repository on a server with fixed POSIX commands over ssh (<c>test</c>, <c>wc -c</c>,
 /// <c>cat</c>, <c>readlink</c>, <c>cd -P</c>/<c>pwd -P</c>); every path is quoted. Nothing is written.
 /// </summary>
-public sealed class SshRepositoryFiles(SshDestination destination, SshProgram program, SshOptions options, SshConnections connections, TimeSpan timeout) : IRepositoryFiles
+public sealed class SshRepositoryFiles(SshDestination destination, SshProgram program, SshConnections connections, TimeSpan timeout) : IRepositoryFiles
 {
     public string Combine(string directory, params string[] relativePaths) =>
         string.Join('/', [directory.Length > 1 ? directory.TrimEnd('/') : directory, .. relativePaths.Select(p => p.Trim('/'))]);
@@ -95,17 +95,7 @@ public sealed class SshRepositoryFiles(SshDestination destination, SshProgram pr
             RedirectStandardError = true,
             WorkingDirectory = Path.GetTempPath(),
         };
-        string[] arguments =
-        [
-            "-T",
-            "-o", "BatchMode=yes",
-            "-o", string.Create(CultureInfo.InvariantCulture, $"ConnectTimeout={(int)options.ConnectTimeout.TotalSeconds}"),
-            .. connections.CommandOptions(destination),
-            .. SshConnections.PortArguments(destination),
-            "--", destination.Target,
-            "LC_ALL=C; export LC_ALL; " + script,
-        ];
-        foreach (var argument in arguments)
+        foreach (var argument in connections.CommandArguments(destination, "LC_ALL=C; export LC_ALL; " + script))
         {
             info.ArgumentList.Add(argument);
         }

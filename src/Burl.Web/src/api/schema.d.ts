@@ -2773,7 +2773,8 @@ export interface components {
       /** @description More commits follow the page. */
       hasMore: boolean;
       /**
-       * @description The first page was slow and the repository has no commit-graph file: `git commit-graph write` would help.
+       * @description The first page of a repository on this computer was slow and there is no commit-graph file: `git commit-graph
+       *     write` would help.
        * @default false
        */
       suggestCommitGraph: boolean;

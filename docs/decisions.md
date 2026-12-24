@@ -319,7 +319,7 @@ for them (`SchemaReferenceIds`).
 ## Remote repositories over SSH
 
 - **The system `ssh`, not a library.** `SshGitRunner` runs every git command as
-  `ssh -T -o BatchMode=yes -o ConnectTimeout=15 [-p <port>] -- [user@]host '<command>'`, so the user's
+  `ssh -T -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=5 [-p <port>] -- [user@]host '<command>'`, so the user's
   `~/.ssh/config`, keys, agent (also the Windows OpenSSH agent) and known hosts apply, and ssh never prompts:
   `BatchMode` turns a password or host-key question into a failure. `--` ends ssh's options before the destination,
   and user and host names are checked so that none starts with `-`.
@@ -336,7 +336,16 @@ for them (`SchemaReferenceIds`).
   `ControlMaster=no` and connect on their own while it is not there. Commands never become the master themselves: a
   persisting master keeps the standard error of the process that started it, so reading that command's errors to the
   end would wait for the master. Burl closes the masters it started (`-O exit`) when it exits. The Windows OpenSSH
-  client cannot share connections, so there each command connects.
+  client cannot share connections, so there each command connects. ssh fails with a `ControlPath` that is too long for
+  a Unix socket, so with such a directory the connections are not shared either.
+- **Lost connections.** A computer that slept or changed its network keeps a connection that never answers and never
+  fails, and a shared one would block every later command. ssh asks a silent server for a sign of life every
+  `Burl:Ssh:KeepAliveInterval` (5 s) and gives up after three questions; the next command connects again, and the next
+  successful poll refreshes the views.
+- **Few round trips.** On a server a command costs at least a round trip, so questions that do not depend on each other
+  are asked at once: the location and the config at opening, the status and the operation in progress, both parts of a
+  poll, the refs and the first page of the history, a working-tree file and its encoding attribute. The polls compare
+  the whole config that applies on the server, so `diff.algorithm` is not asked for again with every diff.
 - **Repositories on servers are read-only.** Opening `[user@]host:path` or `ssh://[user@]host[:port]/path` runs
   `rev-parse` on the server; the repository is identified by its canonical `ssh://` URL in tabs, the recent and
   saved lists, favourites and the trust store. `RepositoryWriter` refuses every write (409 `remote-read-only`), and

@@ -54,18 +54,17 @@ public static class DiffService
 
         arguments.Add(path);
 
-        return await WithAlgorithmAsync(
-            repository.Runner,
-            repository.CommandDirectory,
-            repository.DiffAlgorithm,
-            async algorithm =>
-            {
-                var result = await repository.Runner.RunAsync(
-                    repository.Request(["diff", "-U0", "--no-color", "--diff-algorithm=" + algorithm, .. arguments]),
-                    cancellationToken);
-                return HunkParser.Parse(result.StandardOutput.Span);
-            },
-            cancellationToken);
+        async Task<FileHunks> CompareAsync(string algorithm)
+        {
+            var result = await repository.Runner.RunAsync(
+                repository.Request(["diff", "-U0", "--no-color", "--diff-algorithm=" + algorithm, .. arguments]),
+                cancellationToken);
+            return HunkParser.Parse(result.StandardOutput.Span);
+        }
+
+        return repository.IsRemote
+            ? await CompareAsync(repository.DiffAlgorithm)
+            : await WithAlgorithmAsync(repository.Runner, repository.CommandDirectory, repository.DiffAlgorithm, CompareAsync, cancellationToken);
     }
 
     /// <summary>

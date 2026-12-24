@@ -12,12 +12,22 @@ public sealed class RepositoryStamp
     private readonly IReadOnlyList<string> _paths;
     private readonly IReadOnlyList<FileState> _states;
     private readonly IReadOnlyList<ConfigEntry>? _config;
+    private readonly Func<IReadOnlyList<ConfigEntry>, List<ConfigEntry>> _compared;
 
-    private RepositoryStamp(IReadOnlyList<string> paths, IReadOnlyList<FileState> states, IReadOnlyList<ConfigEntry>? config)
+    /// <param name="paths">The files that are looked at.</param>
+    /// <param name="states">What they were.</param>
+    /// <param name="config">The part of the config that is compared; null when the files say enough.</param>
+    /// <param name="compared">Picks that part.</param>
+    private RepositoryStamp(
+        IReadOnlyList<string> paths,
+        IReadOnlyList<FileState> states,
+        IReadOnlyList<ConfigEntry>? config,
+        Func<IReadOnlyList<ConfigEntry>, List<ConfigEntry>> compared)
     {
         _paths = paths;
         _states = states;
         _config = config;
+        _compared = compared;
     }
 
     /// <summary>
@@ -39,11 +49,14 @@ public sealed class RepositoryStamp
             paths.Add(Path.Combine(workingTree, ".git"));
         }
 
-        return new RepositoryStamp(paths, [.. paths.Select(FileState.Of)], null);
+        return new RepositoryStamp(paths, [.. paths.Select(FileState.Of)], null, Local);
     }
 
-    /// <summary>A repository on a server, by the content of its config; its files cannot be looked at as cheaply.</summary>
-    public static RepositoryStamp OfRemote(IReadOnlyList<ConfigEntry> config) => new([], [], Local(config));
+    /// <summary>
+    /// A repository on a server, by the whole config that applies there; its files cannot be looked at as cheaply. What
+    /// was read from the config at opening then also stays right, without asking the server for it again.
+    /// </summary>
+    public static RepositoryStamp OfRemote(IReadOnlyList<ConfigEntry> config) => new([], [], Stored(config), Stored);
 
     /// <summary>
     /// Adds the content of the config when it includes other files: which ones count can depend on the branch, so only
@@ -52,7 +65,7 @@ public sealed class RepositoryStamp
     public RepositoryStamp WithIncludes(IReadOnlyList<ConfigEntry> config)
     {
         var local = Local(config);
-        return local.Any(IsInclude) ? new RepositoryStamp(_paths, _states, local) : this;
+        return local.Any(IsInclude) ? new RepositoryStamp(_paths, _states, local, Local) : this;
     }
 
     /// <summary>Whether the repository is still the one that was opened, with the same config.</summary>
@@ -73,7 +86,7 @@ public sealed class RepositoryStamp
 
         try
         {
-            return Local(await RepositoryConfig.ReadAsync(runner, repositoryPath, cancellationToken)).SequenceEqual(_config);
+            return _compared(await RepositoryConfig.ReadAsync(runner, repositoryPath, cancellationToken)).SequenceEqual(_config);
         }
         catch (GitCommandFailedException)
         {
@@ -82,6 +95,9 @@ public sealed class RepositoryStamp
     }
 
     private static List<ConfigEntry> Local(IReadOnlyList<ConfigEntry> config) => [.. config.Where(entry => entry.IsRepositoryLocal)];
+
+    /// <summary>Everything but what Burl itself passes on the command line.</summary>
+    private static List<ConfigEntry> Stored(IReadOnlyList<ConfigEntry> config) => [.. config.Where(entry => entry.Scope != "command")];
 
     private static bool IsInclude(ConfigEntry entry) =>
         entry.Key == "include.path" || entry.Key.StartsWith("includeif.", StringComparison.Ordinal);

@@ -17,11 +17,13 @@ public static class StatusService
             return new RepositoryStatus(await GetBareBranchAsync(repository, cancellationToken), null, new ChangeCounts(0, 0, 0, 0), []);
         }
 
-        var result = await repository.Runner.RunAsync(
+        var status = repository.Runner.RunAsync(
             repository.Request("status", "--porcelain=v2", "-z", "--branch", "--untracked-files=normal"),
             cancellationToken);
-        var (branch, entries) = StatusParser.Parse(result.StandardOutput.Span);
-        return new RepositoryStatus(branch, await DetectOperationAsync(repository, cancellationToken), Count(entries), entries);
+        var operation = DetectOperationAsync(repository, cancellationToken);
+        await Task.WhenAll(status, operation);
+        var (branch, entries) = StatusParser.Parse(status.Result.StandardOutput.Span);
+        return new RepositoryStatus(branch, operation.Result, Count(entries), entries);
     }
 
     private static ChangeCounts Count(IReadOnlyList<StatusEntry> entries) => new(

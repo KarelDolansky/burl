@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 using System.Text;
 using Burl.Core.Git;
 using Microsoft.Extensions.Logging;
@@ -12,7 +11,7 @@ namespace Burl.Core.Ssh;
 /// variables as a local run, exports the same ones, changes to the request's directory and runs git with the arguments
 /// of <see cref="GitCommandLine"/>. ssh uses the user's <c>~/.ssh/config</c>, keys and agent and never prompts.
 /// </summary>
-public sealed class SshGitRunner(SshDestination destination, SshProgram program, SshOptions sshOptions, SshConnections connections, GitOptions gitOptions, ILogger logger)
+public sealed class SshGitRunner(SshDestination destination, SshProgram program, SshConnections connections, GitOptions gitOptions, ILogger logger)
     : GitProcessRunner(gitOptions, logger)
 {
     private const string NoDirectoryMessage = "burl: the directory does not exist or cannot be entered";
@@ -38,17 +37,7 @@ public sealed class SshGitRunner(SshDestination destination, SshProgram program,
     protected override ProcessStartInfo CreateStartInfo(GitRequest request)
     {
         var info = RedirectedStartInfo(program.Locate(), Path.GetTempPath());
-        string[] arguments =
-        [
-            "-T",
-            "-o", "BatchMode=yes",
-            "-o", string.Create(CultureInfo.InvariantCulture, $"ConnectTimeout={(int)sshOptions.ConnectTimeout.TotalSeconds}"),
-            .. connections.CommandOptions(Destination),
-            .. SshConnections.PortArguments(Destination),
-            "--", Destination.Target,
-            RemoteCommand(request),
-        ];
-        foreach (var argument in arguments)
+        foreach (var argument in connections.CommandArguments(Destination, RemoteCommand(request)))
         {
             info.ArgumentList.Add(argument);
         }

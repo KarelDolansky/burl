@@ -33,7 +33,7 @@ public sealed record RepositoryContext(
 {
     /// <summary>
     /// The <c>diff.algorithm</c> when the repository was opened. The user's own config is not watched, so it can have
-    /// changed since.
+    /// changed since; on a server it is, and the repository is opened again.
     /// </summary>
     public string DiffAlgorithm { get; init; } = DiffService.DefaultAlgorithm;
 

@@ -20,7 +20,6 @@ internal static class FakeSsh
         var program = new SshProgram(options, new ExecutableLocator(new ProcessSystemEnvironment()));
         return new SshGitRunners(
             program,
-            options,
             Microsoft.Extensions.Options.Options.Create(git ?? new GitOptions()),
             new SshConnections(program, options, NullLogger<SshConnections>.Instance),
             NullLoggerFactory.Instance);

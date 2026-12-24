@@ -11,6 +11,9 @@ namespace Burl.Core.Git;
 /// </summary>
 internal sealed class CatFileProcess : IAsyncDisposable
 {
+    /// <summary>How long git may take to exit once its input is closed.</summary>
+    private static readonly TimeSpan ExitGrace = TimeSpan.FromSeconds(5);
+
     private readonly TaskCompletionSource<(Stream Input, Stream Output)> _streams = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly CancellationTokenSource _stop = new();
@@ -80,17 +83,9 @@ internal sealed class CatFileProcess : IAsyncDisposable
     {
         // Ending the session closes stdin, which ends git normally; stopping kills it if it does not exit by itself.
         _closed.TrySetResult();
-        try
-        {
-            await _run.WaitAsync(TimeSpan.FromSeconds(5));
-        }
-        catch (TimeoutException)
+        if (await Task.WhenAny(_run, Task.Delay(ExitGrace)) != _run)
         {
             await _stop.CancelAsync();
-        }
-        catch (Exception ex) when (ex is GitException or OperationCanceledException or IOException)
-        {
-            // The process already failed; the request that saw the failure reported it.
         }
 
         await EndAsync();
@@ -103,17 +98,13 @@ internal sealed class CatFileProcess : IAsyncDisposable
         await EndAsync();
     }
 
+    /// <summary>
+    /// Waits for the process to end, however it ended (over ssh also with a lost connection): a request that saw the
+    /// failure reported it.
+    /// </summary>
     private async Task EndAsync()
     {
-        try
-        {
-            await _run;
-        }
-        catch (Exception ex) when (ex is GitException or OperationCanceledException or IOException)
-        {
-            // The request that saw the failure reported it; this only waits for the process to end.
-        }
-
+        await ((Task)_run).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         _stop.Dispose();
     }
 
@@ -123,7 +114,7 @@ internal sealed class CatFileProcess : IAsyncDisposable
         _closed.TrySetResult();
         try
         {
-            await _run.WaitAsync(TimeSpan.FromSeconds(5));
+            await _run.WaitAsync(ExitGrace);
         }
         catch (GitException ex)
         {

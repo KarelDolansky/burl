@@ -3,6 +3,7 @@ using System.Threading.Channels;
 using Burl.Core.Content;
 using Burl.Core.Files;
 using Burl.Core.Git;
+using Burl.Core.History;
 using Burl.Core.Repositories;
 using Burl.Core.Ssh;
 using Burl.Core.Tests.Infrastructure;
@@ -62,6 +63,71 @@ public sealed class RemoteRepositoryTests : IAsyncDisposable
         repository.WorkingTree.ShouldBe(_repository.Path);
         repository.Location.ShouldBe(Url);
         repository.Files.ShouldBeOfType<SshRepositoryFiles>();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("/src")]
+    public async Task OpenAsync_FindsALinkedWorktreeAndItsConfig(string directory)
+    {
+        var worktree = Path.Combine(_scratch.FullName, "linked");
+        _repository.Git("worktree", "add", "--quiet", "-b", "linked", worktree);
+
+        var repository = await OpenAsync("server.test:" + worktree + directory);
+
+        repository.WorkingTree.ShouldBe(worktree);
+        repository.GitDirectory.ShouldBe(_repository.Path + "/.git/worktrees/linked");
+        repository.CommonDirectory.ShouldBe(_repository.Path + "/.git");
+        (await repository.IsCurrentAsync(Token)).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("/refs/heads")]
+    public async Task OpenAsync_OpensABareRepository(string directory)
+    {
+        var bare = Path.Combine(_scratch.FullName, "bare.git");
+        _repository.Git("clone", "--quiet", "--bare", ".", bare);
+
+        var repository = await OpenAsync("server.test:" + bare + directory);
+
+        repository.WorkingTree.ShouldBeNull();
+        repository.GitDirectory.ShouldBe(bare);
+        repository.CommonDirectory.ShouldBe(bare);
+        (await repository.IsCurrentAsync(Token)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task OpenAsync_InADirectoryOfTheWorkingTreeFindsTheSameRepository()
+    {
+        var repository = await OpenAsync(Url + "/src");
+
+        repository.WorkingTree.ShouldBe(_repository.Path);
+        repository.CommonDirectory.ShouldBe(_repository.Path + "/.git");
+        (await repository.IsCurrentAsync(Token)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task DiffAlgorithm_FollowsTheConfigOnTheServer()
+    {
+        await using var registry = new RepositoryRegistry(Infrastructure.Repositories.CreateOpener(_store));
+        var opened = await registry.OpenAsync(Url, Token);
+        opened.Context.DiffAlgorithm.ShouldBe("histogram");
+
+        _repository.Git("config", "diff.algorithm", "patience");
+
+        (await registry.GetCurrentAsync(opened.Id, Token)).DiffAlgorithm.ShouldBe("patience");
+    }
+
+    [Fact]
+    public async Task Log_DoesNotTakeASlowLineForAMissingCommitGraph()
+    {
+        var repository = await OpenAsync(Url);
+
+        var page = await HistoryService.GetLogAsync(repository, new LogQuery { AllRefs = true }, new HistoryOptions { SlowFirstPage = TimeSpan.Zero }, new HistoryCache(), Token);
+
+        page.Commits.Select(commit => commit.Subject).ShouldBe(["Initial"]);
+        page.SuggestCommitGraph.ShouldBeFalse();
     }
 
     [Fact]

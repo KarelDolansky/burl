@@ -15,6 +15,14 @@ public sealed class SshOptions
     public TimeSpan ConnectTimeout { get; set; } = TimeSpan.FromSeconds(15);
 
     /// <summary>
+    /// How often ssh asks a silent server for a sign of life (<c>ServerAliveInterval</c>). After
+    /// <see cref="SshConnections.KeepAliveAttempts"/> questions without an answer the connection counts as lost, so that
+    /// a computer that slept or changed its network does not wait for a dead connection.
+    /// </summary>
+    [Range(typeof(TimeSpan), "00:00:01", "00:10:00")]
+    public TimeSpan KeepAliveInterval { get; set; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>
     /// Share one connection per server between git commands (<c>ControlMaster</c>), on Linux only: the Windows OpenSSH
     /// client has no connection sharing.
     /// </summary>

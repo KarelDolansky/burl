@@ -17,23 +17,58 @@ namespace Burl.Core.Ssh;
 /// </summary>
 public sealed partial class SshConnections(SshProgram program, IOptions<SshOptions> options, ILogger<SshConnections> logger) : IAsyncDisposable
 {
+    /// <summary>Unanswered questions for a sign of life after which a connection is lost (<c>ServerAliveCountMax</c>).</summary>
+    public const int KeepAliveAttempts = 3;
+
+    /// <summary>
+    /// The longest socket path ssh can use, in bytes: a Unix socket address holds 107, and ssh adds 17 while it creates
+    /// the socket. With a longer <c>ControlPath</c> ssh runs no command at all.
+    /// </summary>
+    private const int MaxSocketPath = 90;
+
     private static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(30);
     private readonly SshOptions _options = options.Value;
     private readonly Lock _lock = new();
     private readonly Dictionary<string, (SshDestination Destination, DateTimeOffset Started)> _masters = new(StringComparer.Ordinal);
     private string? _directory;
     private bool _ownsDirectory;
+    private bool _reportedLongPath;
 
-    /// <summary>The ssh options of a command to <paramref name="destination"/>; starts the shared connection if needed.</summary>
-    public IReadOnlyList<string> CommandOptions(SshDestination destination)
+    /// <summary>
+    /// The arguments with which ssh runs <paramref name="command"/> on a server, through the shared connection when it is
+    /// there; starts that if needed.
+    /// </summary>
+    public IReadOnlyList<string> CommandArguments(SshDestination destination, string command)
     {
         ArgumentNullException.ThrowIfNull(destination);
+        return ["-T", .. ConnectionOptions(), .. SharingOptions(destination), .. PortArguments(destination), "--", destination.Target, command];
+    }
+
+    /// <summary>The options of every connection: ssh never asks the user and notices a server that is gone.</summary>
+    private string[] ConnectionOptions() =>
+    [
+        "-o", "BatchMode=yes",
+        "-o", $"ConnectTimeout={Seconds(_options.ConnectTimeout)}",
+        "-o", $"ServerAliveInterval={Seconds(_options.KeepAliveInterval)}",
+        "-o", string.Create(CultureInfo.InvariantCulture, $"ServerAliveCountMax={KeepAliveAttempts}"),
+    ];
+
+    private static string Seconds(TimeSpan time) => ((int)time.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+
+    private string[] SharingOptions(SshDestination destination)
+    {
         if (!_options.ShareConnections)
         {
             return [];
         }
 
         var socket = SocketPath(destination);
+        if (!OperatingSystem.IsWindows() && Encoding.UTF8.GetByteCount(socket) > MaxSocketPath)
+        {
+            ReportLongPath(socket);
+            return [];
+        }
+
         if (!File.Exists(socket))
         {
             StartMaster(destination, socket);
@@ -99,15 +134,12 @@ public sealed partial class SshConnections(SshProgram program, IOptions<SshOptio
             _masters[socket] = (destination, DateTimeOffset.UtcNow);
         }
 
-        var persist = string.Create(CultureInfo.InvariantCulture, $"{(int)_options.ConnectionPersist.TotalSeconds}s");
-        var timeout = string.Create(CultureInfo.InvariantCulture, $"{(int)_options.ConnectTimeout.TotalSeconds}");
         string[] arguments =
         [
-            "-o", "BatchMode=yes",
-            "-o", $"ConnectTimeout={timeout}",
+            .. ConnectionOptions(),
             "-o", "ControlMaster=yes",
             "-o", $"ControlPath={socket}",
-            "-o", $"ControlPersist={persist}",
+            "-o", $"ControlPersist={Seconds(_options.ConnectionPersist)}s",
             "-N", "-f",
             .. PortArguments(destination),
             "--", destination.Target,
@@ -158,7 +190,7 @@ public sealed partial class SshConnections(SshProgram program, IOptions<SshOptio
         return info;
     }
 
-    internal static IReadOnlyList<string> PortArguments(SshDestination destination) =>
+    private static IReadOnlyList<string> PortArguments(SshDestination destination) =>
         destination.Port is { } port ? ["-p", port.ToString(CultureInfo.InvariantCulture)] : [];
 
     private string SocketPath(SshDestination destination)
@@ -207,6 +239,24 @@ public sealed partial class SshConnections(SshProgram program, IOptions<SshOptio
 
         return directory;
     }
+
+    private void ReportLongPath(string socket)
+    {
+        lock (_lock)
+        {
+            if (_reportedLongPath)
+            {
+                return;
+            }
+
+            _reportedLongPath = true;
+        }
+
+        LogPathTooLong(logger, socket);
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "SSH connections are not shared: the socket path {Socket} is too long")]
+    private static partial void LogPathTooLong(ILogger logger, string socket);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Shared SSH connection to {Destination}: ssh exited with {ExitCode}")]
     private static partial void LogMasterStarted(ILogger logger, SshDestination destination, int exitCode);

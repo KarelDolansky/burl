@@ -1,5 +1,6 @@
 using System.Text;
 using Burl.Core.Git;
+using Burl.Core.Ssh;
 using Burl.Core.Tests.Infrastructure;
 using Burl.Testing;
 using Microsoft.Extensions.Options;
@@ -271,6 +272,27 @@ public sealed class GitObjectReaderTests : IAsyncDisposable
 
         GitProcesses.RunningIn(_repository.Path).ShouldBeEmpty();
         await Should.ThrowAsync<ObjectDisposedException>(() => reader.ReadAsync("HEAD:a.txt", Token));
+    }
+
+    [Fact]
+    public async Task DisposeAsync_DoesNotFailWhenTheConnectionToTheServerWasLost()
+    {
+        _repository.WriteFile("a.txt", "a\n");
+        _repository.Commit("Initial");
+        var server = Substitute.For<IGitRunner>();
+        async Task<GitResult> LoseConnectionAfterwardsAsync(GitRequest request, Func<Stream, Stream, CancellationToken, Task> session, CancellationToken cancellationToken)
+        {
+            await _runner.RunInteractiveAsync(request, session, cancellationToken);
+            throw new SshConnectionException(new SshDestination(null, "server.test", null), SshFailure.Connection, "Connection closed");
+        }
+
+        server.RunInteractiveAsync(default!, default!, Token).ReturnsForAnyArgs(call =>
+            LoseConnectionAfterwardsAsync(call.ArgAt<GitRequest>(0), call.ArgAt<Func<Stream, Stream, CancellationToken, Task>>(1), call.ArgAt<CancellationToken>(2)));
+        var options = Options.Create(new GitOptions());
+        var reader = new GitObjectReader(server, _repository.Path, new GitObjectCache(options), options);
+        await reader.ReadAsync("HEAD:a.txt", Token);
+
+        await Should.NotThrowAsync(() => reader.DisposeAsync().AsTask());
     }
 
     private GitObjectReader CreateReader(GitOptions? options = null)

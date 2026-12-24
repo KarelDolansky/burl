@@ -57,7 +57,7 @@ public sealed class SshGitRunnerTests : IDisposable
         Encoding.UTF8.GetString(remote.StandardOutput.Span).ShouldBe(Encoding.UTF8.GetString(local.StandardOutput.Span));
         var invocation = Invocations().Single();
         invocation.Destination.ShouldBe("server.test");
-        invocation.Options.ShouldBe(["-T", "-o BatchMode=yes", "-o ConnectTimeout=15"]);
+        invocation.Options.ShouldBe(["-T", "-o BatchMode=yes", "-o ConnectTimeout=15", "-o ServerAliveInterval=5", "-o ServerAliveCountMax=3"]);
     }
 
     [Fact]
@@ -170,9 +170,22 @@ public sealed class SshGitRunnerTests : IDisposable
         master.Options.ShouldContain("-o ControlMaster=yes");
         master.Options.ShouldContain("-o ControlPersist=600s");
         master.Options.ShouldContain("-f");
+        invocations.Where(i => !i.Options.Contains("-O exit")).ShouldAllBe(i => i.Options.Contains("-o ServerAliveInterval=5") && i.Options.Contains("-o ServerAliveCountMax=3"));
         invocations.Where(i => i.Command.Length > 0).ShouldAllBe(i => i.Options.Contains("-o ControlMaster=no"));
         invocations.ShouldContain(i => i.Options.Contains("-O exit"));
         Directory.GetFiles(SocketDirectory).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task SharedConnection_IsLeftOutWhenSshCouldNotUseItsSocketPath()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "ssh shares no connections on Windows.");
+        var options = Options.Create(FakeSsh.Options(share: true, Path.Combine(SocketDirectory, new string('d', 100))));
+        await using var connections = new SshConnections(Program(share: true), options, NullLogger<SshConnections>.Instance);
+
+        await Runner(new SshDestination(null, "server.test", null), connections).RunAsync(new GitRequest(_repository.Path, "rev-parse", "HEAD"), Token);
+
+        Invocations().ShouldHaveSingleItem().Options.ShouldNotContain(option => option.Contains("Control", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -195,7 +208,7 @@ public sealed class SshGitRunnerTests : IDisposable
     private SshOptions Ssh(bool share) => FakeSsh.Options(share, SocketDirectory);
 
     private SshGitRunner Runner(SshDestination destination, SshConnections connections) =>
-        new(destination, Program(share: false), Ssh(share: false), connections, new GitOptions(), NullLogger.Instance);
+        new(destination, Program(share: false), connections, new GitOptions(), NullLogger.Instance);
 
     private List<Invocation> Invocations() =>
         File.Exists(LogPath)
