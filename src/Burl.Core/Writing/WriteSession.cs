@@ -36,14 +36,22 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
             ConfigOverrides = input.ConfigOverrides ?? [],
             Unattended = input.Unattended,
         };
+        GitResult result;
         try
         {
-            return await runner.RunAsync(request, cancellationToken);
+            result = await runner.RunAsync(request, cancellationToken);
         }
         catch (GitCommandFailedException failed) when (RepositoryLockedException.IsLockFailure(failed.StandardError))
         {
             throw new RepositoryLockedException(failed.StandardError.Trim(), failed);
         }
+
+        // A fast-forward and a rebase end with 1 at a held lock, the exit code of a stop with conflicts.
+        return result.ExitCode != 0 && RepositoryLockedException.IsLockFailure(result.StandardError)
+            ? throw new RepositoryLockedException(
+                result.StandardError.Trim(),
+                new GitCommandFailedException(request.ToString(), result.ExitCode, result.StandardError))
+            : result;
     }
 
     /// <summary>Runs a read command (checked by <see cref="ReadOnlyCommandPolicy"/>) as part of the write, for example to report its result.</summary>
