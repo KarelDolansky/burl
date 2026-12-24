@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState, type DragEvent, type SyntheticEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { fetchAppInfo, pickFolder } from '../api/appInfo';
 import { fetchPreviousTabs, restorePreviousTabs } from '../api/appState';
@@ -12,7 +12,7 @@ import {
   type RecentRepository,
   type Settings,
 } from '../api/settings';
-import { droppedPaths, serverOf } from '../app/paths';
+import { serverOf } from '../app/paths';
 import { useOpenRepository } from '../app/useOpenRepository';
 import { useApplyRestoredTabs } from '../tabs/useApplyRestoredTabs';
 import { ErrorMessage } from '../ui/ErrorMessage';
@@ -244,7 +244,6 @@ export function StartPage() {
   const info = useQuery({ queryKey: queryKeys.appInfo, queryFn: fetchAppInfo });
   const open = useOpenRepository();
   const [path, setPath] = useState('');
-  const [dropHint, setDropHint] = useState<string | null>(null);
   const pick = useMutation({
     mutationFn: pickFolder,
     onSuccess: (chosen) => {
@@ -299,31 +298,13 @@ export function StartPage() {
     }
   };
 
-  const drop = (event: DragEvent) => {
-    event.preventDefault();
-    const [first] = droppedPaths(event.dataTransfer.getData('text/uri-list'));
-    if (first === undefined) {
-      setDropHint('The dropped item carries no folder path here. Use “Open folder…” or type the path.');
-      return;
-    }
-    setDropHint(null);
-    open.mutate({ path: first });
-  };
-
   return (
-    <main
-      className="flex flex-1 justify-center overflow-y-auto bg-bg"
-      onDragOver={(event) => {
-        event.preventDefault();
-      }}
-      onDrop={drop}
-    >
+    <main className="flex flex-1 justify-center overflow-y-auto bg-bg">
       <div className="flex w-full max-w-xl flex-col gap-4 px-6 py-12">
         <h1 className="text-lg font-semibold">Open a repository</h1>
         <p className="text-muted">
-          Choose a folder inside a Git repository, or drop one here. A repository on a server opens read-only
-          over SSH: type <code className="font-mono">host:/path</code> or{' '}
-          <code className="font-mono">ssh://host/path</code>.
+          Choose a folder inside a Git repository. A repository on a server opens read-only over SSH: type{' '}
+          <code className="font-mono">host:/path</code> or <code className="font-mono">ssh://host/path</code>.
         </p>
 
         <div className="flex flex-col gap-2">
@@ -384,7 +365,6 @@ export function StartPage() {
           </form>
         </div>
 
-        {dropHint !== null && <p className="text-muted">{dropHint}</p>}
         {open.error !== null && <ErrorMessage error={open.error} />}
         {pick.error !== null && <ErrorMessage error={pick.error} />}
 
