@@ -2,6 +2,17 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [1.10.1] - 2026-12-24
+
+### Bug fixes
+
+- **history:** Name authors as the mailmap does, also in the author filter
+- **repositories:** Open a repository again when its config changes or another one takes its place
+- **editing:** Save files with names close to the length limit
+- **writing:** Leave nothing half done when a checkout fails partway
+- **submodules:** List the others when git cannot read one
+- **conflicts:** Recognise markers made longer by conflict-marker-size
+
 ## [1.10.0] - 2026-12-24
 
 ### Features
