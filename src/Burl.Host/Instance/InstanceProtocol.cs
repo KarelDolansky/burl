@@ -6,7 +6,10 @@ using Burl.Host.Features.App;
 namespace Burl.Host.Instance;
 
 /// <summary>A launch forwarded by a second process.</summary>
-internal sealed record ForwardRequest(int Version, LaunchRequest Launch);
+/// <param name="Version">The oldest protocol that carries the launch.</param>
+/// <param name="Launch">The launch.</param>
+/// <param name="Id">The same whenever this launch is sent again; <see langword="null"/> from versions that send none.</param>
+internal sealed record ForwardRequest(int Version, LaunchRequest Launch, Guid? Id = null);
 
 /// <summary>The running instance's answer.</summary>
 internal sealed record ForwardResponse(bool Accepted, string? Error);

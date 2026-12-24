@@ -22,11 +22,12 @@ internal sealed class LaunchForwarder(SingleInstance instance, InstanceEndpoint 
         ArgumentNullException.ThrowIfNull(launch);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(timeout);
+        var request = new ForwardRequest(InstanceProtocol.VersionOf(launch), launch, Guid.NewGuid());
         try
         {
             while (instance.Claim() == InstanceRole.Secondary)
             {
-                if (await SendAsync(launch, deadline.Token) is { } response)
+                if (await SendAsync(request, deadline.Token) is { } response)
                 {
                     return response.Accepted
                         ? true
@@ -49,12 +50,12 @@ internal sealed class LaunchForwarder(SingleInstance instance, InstanceEndpoint 
     }
 
     /// <returns>The answer; <see langword="null"/> when nobody listens or the instance ended before it answered.</returns>
-    private async Task<ForwardResponse?> SendAsync(LaunchRequest launch, CancellationToken cancellationToken)
+    private async Task<ForwardResponse?> SendAsync(ForwardRequest request, CancellationToken cancellationToken)
     {
         try
         {
             await using var stream = await endpoint.ConnectAsync(cancellationToken);
-            await InstanceProtocol.WriteAsync(stream, new ForwardRequest(InstanceProtocol.VersionOf(launch), launch), cancellationToken);
+            await InstanceProtocol.WriteAsync(stream, request, cancellationToken);
             return await InstanceProtocol.ReadAsync<ForwardResponse>(stream, cancellationToken);
         }
         catch (Exception e) when (e is IOException or SocketException or TimeoutException)

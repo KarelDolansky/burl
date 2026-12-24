@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net.Sockets;
 using Burl.Core.Ssh;
 using Burl.Host.Features.App;
@@ -21,6 +22,8 @@ internal sealed partial class InstanceServer(
     private static readonly TimeSpan ClientTimeout = TimeSpan.FromSeconds(5);
 
     private static readonly TimeSpan AcceptRetryDelay = TimeSpan.FromSeconds(1);
+
+    private readonly ConcurrentDictionary<Guid, bool> _accepted = new();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -125,6 +128,11 @@ internal sealed partial class InstanceServer(
         if (request.Launch is not { Path: { } path } || !(Path.IsPathFullyQualified(path) || SshLocation.LooksRemote(path)))
         {
             return new ForwardResponse(false, "The forwarded path is not absolute.");
+        }
+
+        if (request.Id is { } id && !_accepted.TryAdd(id, true))
+        {
+            return new ForwardResponse(true, null);
         }
 
         requests.Add(request.Launch);

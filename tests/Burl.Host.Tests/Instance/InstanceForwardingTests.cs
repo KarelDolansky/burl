@@ -181,6 +181,52 @@ public sealed class InstanceForwardingTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_launch_whose_answer_was_lost_is_sent_again_with_the_same_id()
+    {
+        var directory = Directory.CreateTempSubdirectory("burl-instance-");
+        var endpoint = InstanceEndpoint.For(directory.FullName);
+        using var later = LaterLaunch();
+        ForwardRequest first;
+        ForwardRequest second;
+        bool taken;
+        using (var listener = endpoint.Listen())
+        {
+            var forwarding = new LaunchForwarder(later, endpoint).TryForwardAsync(new LaunchRequest(Path.GetTempPath(), IsExplicit: true), Timeout, Ct);
+            await using (var lost = await listener.AcceptAsync(Ct))
+            {
+                first = await InstanceProtocol.ReadAsync<ForwardRequest>(lost, Ct);
+            }
+
+            await using var client = await listener.AcceptAsync(Ct);
+            second = await InstanceProtocol.ReadAsync<ForwardRequest>(client, Ct);
+            await InstanceProtocol.WriteAsync(client, new ForwardResponse(true, null), Ct);
+            taken = await forwarding;
+        }
+
+        directory.Delete(recursive: true);
+        taken.ShouldBeTrue();
+        first.Id.ShouldNotBeNull();
+        second.Id.ShouldBe(first.Id);
+    }
+
+    [Fact]
+    public async Task A_launch_that_is_sent_again_is_opened_once()
+    {
+        var path = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "some-repository"));
+        var request = new ForwardRequest(InstanceProtocol.MinVersion, new LaunchRequest(path, IsExplicit: true), Guid.NewGuid());
+        await TakeAsync();
+
+        for (var sending = 0; sending < 2; sending++)
+        {
+            await using var stream = await Endpoint.ConnectAsync(Ct);
+            await InstanceProtocol.WriteAsync(stream, request, Ct);
+            (await InstanceProtocol.ReadAsync<ForwardResponse>(stream, Ct)).Accepted.ShouldBeTrue();
+        }
+
+        (await TakeAsync()).ShouldHaveSingleItem().Path.ShouldBe(path);
+    }
+
+    [Fact]
     public async Task A_launch_takes_the_place_of_an_instance_that_ends_without_an_answer()
     {
         var missing = InstanceEndpoint.For(Path.Combine(Path.GetTempPath(), $"burl-missing-{Guid.NewGuid():N}"));
