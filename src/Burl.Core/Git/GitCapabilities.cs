@@ -9,6 +9,9 @@ public sealed record GitCapabilities(GitVersion Version)
     /// <summary><c>for-each-ref --format=%(ahead-behind:&lt;ref&gt;)</c>: ahead/behind of all branches in one call (2.41).</summary>
     public bool AheadBehindFormat => Version >= new GitVersion(2, 41, 0);
 
+    /// <summary><c>fetch --all --no-write-fetch-head</c> leaves <c>FETCH_HEAD</c> alone; older git drops the option for each remote (2.41).</summary>
+    public bool FetchAllKeepsFetchHead => Version >= new GitVersion(2, 41, 0);
+
     /// <summary><c>worktree list --porcelain -z</c>: paths and lock reasons may contain line breaks (2.36).</summary>
     public bool WorktreeListNul => Version >= new GitVersion(2, 36, 0);
 

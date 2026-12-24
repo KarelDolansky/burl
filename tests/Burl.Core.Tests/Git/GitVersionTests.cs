@@ -36,6 +36,8 @@ public sealed class GitVersionTests
     {
         new GitCapabilities(new GitVersion(2, 40, 1)).AheadBehindFormat.ShouldBeFalse();
         new GitCapabilities(new GitVersion(2, 41, 0)).AheadBehindFormat.ShouldBeTrue();
+        new GitCapabilities(new GitVersion(2, 40, 1)).FetchAllKeepsFetchHead.ShouldBeFalse();
+        new GitCapabilities(new GitVersion(2, 41, 0)).FetchAllKeepsFetchHead.ShouldBeTrue();
         new GitCapabilities(new GitVersion(2, 43, 0)).NoLazyFetch.ShouldBeFalse();
         new GitCapabilities(new GitVersion(2, 44, 0)).NoLazyFetch.ShouldBeTrue();
     }

@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using System.Text;
 using Burl.Core.Branches;
 using Burl.Core.Git;
@@ -103,13 +104,46 @@ public static class RemoteService
         {
             var configured = await session.ReadAsync(["config", "--get", "core.sshCommand"], ConfigExitCodes, token);
             var hasSshCommand = configured.ExitCode == 0 || SshVariables.Any(name => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(name)));
-            await NetworkAsync(
-                session,
-                ["fetch", "--quiet", "--no-recurse-submodules", "--no-write-fetch-head", "--all"],
-                new WriteInput(null, timeout, ConfigOverrides: hasSshCommand ? null : BatchSsh, Unattended: true),
-                token);
+            var input = new WriteInput(null, timeout, ConfigOverrides: hasSshCommand ? null : BatchSsh, Unattended: true);
+            string[] command = ["fetch", "--quiet", "--no-recurse-submodules", "--no-write-fetch-head"];
+            if (repository.Capabilities.FetchAllKeepsFetchHead)
+            {
+                await NetworkAsync(session, [.. command, "--all"], input, token);
+            }
+            else
+            {
+                await FetchEachAsync(session, command, input, token);
+            }
         }, cancellationToken);
     }
+
+    /// <summary>What <c>fetch --all</c> does: every remote it does not skip, also after one that failed.</summary>
+    private static async Task FetchEachAsync(WriteSession session, string[] command, WriteInput input, CancellationToken cancellationToken)
+    {
+        var entries = await ReadConfigAsync(session, cancellationToken);
+        Exception? failure = null;
+        foreach (var remote in Remotes(entries).Where(remote => !IsSkippedByFetchAll(entries, remote.Name)))
+        {
+            try
+            {
+                await NetworkAsync(session, [.. command, remote.Name], input, cancellationToken);
+            }
+            catch (Exception exception) when (exception is GitRefusedException or RemoteAuthenticationFailedException)
+            {
+                failure ??= exception;
+            }
+        }
+
+        if (failure is not null)
+        {
+            ExceptionDispatchInfo.Throw(failure);
+        }
+    }
+
+    /// <summary>The last of <c>remote.&lt;name&gt;.skipFetchAll</c> and its older name <c>skipDefaultUpdate</c> wins.</summary>
+    private static bool IsSkippedByFetchAll(IReadOnlyList<ConfigEntry> entries, string remote) =>
+        entries.LastOrDefault(entry => entry.Key == $"remote.{remote}.skipfetchall" || entry.Key == $"remote.{remote}.skipdefaultupdate") is { } skip
+        && RepositoryConfig.IsTrue(skip.Value);
 
     /// <summary>Pulls the upstream of the current branch into it.</summary>
     /// <param name="writer">Runs the write.</param>
@@ -270,11 +304,16 @@ public static class RemoteService
     private static async Task EnsureRemoteAsync(WriteSession session, string remote, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(remote);
-        var result = await session.ReadAsync(["config", "--list", "--show-scope", "--show-origin", "-z"], cancellationToken);
-        if (!Remotes(ConfigListParser.Parse(result.StandardOutput.Span)).Any(candidate => candidate.Name == remote))
+        if (!Remotes(await ReadConfigAsync(session, cancellationToken)).Any(candidate => candidate.Name == remote))
         {
             throw new ArgumentException($"There is no remote '{remote}'.", nameof(remote));
         }
+    }
+
+    private static async Task<IReadOnlyList<ConfigEntry>> ReadConfigAsync(WriteSession session, CancellationToken cancellationToken)
+    {
+        var result = await session.ReadAsync(["config", "--list", "--show-scope", "--show-origin", "-z"], cancellationToken);
+        return ConfigListParser.Parse(result.StandardOutput.Span);
     }
 
     private static async Task<bool> HasPullConfigAsync(WriteSession session, string branch, CancellationToken cancellationToken)
