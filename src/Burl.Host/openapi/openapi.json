@@ -6592,7 +6592,7 @@
               "null",
               "string"
             ],
-            "description": "The message git prepared for the commit that concludes it, without comment lines; null for a rebase."
+            "description": "The message git prepared for the commit that concludes it, without git's comments; null for a rebase."
           },
           "branch": {
             "type": [
