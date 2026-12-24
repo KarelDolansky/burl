@@ -7,7 +7,13 @@ import { WriteTrustDialog } from '../changes/WriteTrustDialog';
 import { useWorkingTreeGuard } from '../edit/useWorkingTreeGuard';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { ErrorMessage } from '../ui/ErrorMessage';
-import { operationNames, useOperation, waitsToContinue, type CurrentOperation } from './useOperation';
+import {
+  abortKeepsCommits,
+  operationNames,
+  useOperation,
+  waitsToContinue,
+  type CurrentOperation,
+} from './useOperation';
 
 const buttonClass = 'rounded-ui border border-border px-2 text-small hover:bg-hover disabled:text-muted';
 
@@ -110,6 +116,7 @@ export function OperationBanner({ repoId }: { repoId: string }) {
 
   const name = operationNames[operation.kind];
   const waiting = waitsToContinue(operation);
+  const keepsCommits = abortKeepsCommits(operation, status.branch.commit);
   const canContinue = operation.kind === 'Rebase' || waiting;
   const canSkip = operation.kind === 'Rebase' || (!waiting && (operation.details?.remaining ?? 0) > 0);
   const run = (action: string, write: () => Promise<unknown>) => {
@@ -126,7 +133,7 @@ export function OperationBanner({ repoId }: { repoId: string }) {
         ? operation.kind === 'Rebase'
           ? 'No conflicts are left.'
           : waiting
-            ? 'The last one is committed: continue with the next one.'
+            ? `The last one is ${keepsCommits ? 'committed' : 'left out'}: continue with the next one.`
             : operation.kind !== 'Merge' && status.changes.staged === 0
               ? `No conflicts are left and nothing is staged: stage changes${canSkip ? ', skip the commit' : ''} or abort the ${name}.`
               : `No conflicts are left: commit the ${name} in Changes.`
@@ -208,7 +215,7 @@ export function OperationBanner({ repoId }: { repoId: string }) {
           }}
         >
           <p className="text-muted">
-            {waiting
+            {keepsCommits
               ? 'The commits made so far stay on the branch; the remaining ones are not applied.'
               : 'The branch, the index and the working tree go back to how they were before it started; conflicts resolved so far are lost.'}
           </p>

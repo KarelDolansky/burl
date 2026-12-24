@@ -14,6 +14,7 @@ namespace Burl.Core.Operations;
 /// <param name="Total">Rebase: the number of commits to apply.</param>
 /// <param name="StoppedAt">Rebase: the commit the rebase stopped at, null when none.</param>
 /// <param name="Remaining">Cherry-pick and revert: the number of commits to apply after the current one.</param>
+/// <param name="HeadWhenStopped">Cherry-pick and revert of several commits: HEAD when git stopped. Aborting takes the commits made so far back only while HEAD is still there.</param>
 public sealed record OperationDetails(
     OperationInProgress? Operation,
     string? Incoming,
@@ -23,7 +24,8 @@ public sealed record OperationDetails(
     int? Step,
     int? Total,
     string? StoppedAt,
-    int? Remaining)
+    int? Remaining,
+    string? HeadWhenStopped)
 {
     /// <summary>Reads the state files; reading starts no git process.</summary>
     public static async Task<OperationDetails> ReadAsync(RepositoryContext repository, CancellationToken cancellationToken)
@@ -60,7 +62,8 @@ public sealed record OperationDetails(
                     null,
                     null,
                     null,
-                    operation == OperationInProgress.Merge ? null : Math.Max(0, (await SequencerTodo.ReadAsync(files, gitDirectory, cancellationToken)).Count - 1));
+                    operation == OperationInProgress.Merge ? null : Math.Max(0, (await SequencerTodo.ReadAsync(files, gitDirectory, cancellationToken)).Count - 1),
+                    operation == OperationInProgress.Merge ? null : await FirstLine("sequencer", "abort-safety"));
             case OperationInProgress.Rebase:
                 var isMerge = (await files.ExistingAsync([files.Combine(gitDirectory, "rebase-merge")], cancellationToken)).Count == 1;
                 var state = isMerge ? "rebase-merge" : "rebase-apply";
@@ -74,9 +77,10 @@ public sealed record OperationDetails(
                     await Number(state, isMerge ? "msgnum" : "next"),
                     await Number(state, isMerge ? "end" : "last"),
                     await FirstLine("REBASE_HEAD"),
+                    null,
                     null);
             default:
-                return new OperationDetails(operation, null, null, null, null, null, null, null, null);
+                return new OperationDetails(operation, null, null, null, null, null, null, null, null, null);
         }
     }
 

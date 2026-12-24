@@ -2868,6 +2868,8 @@ export interface components {
        * @description Cherry-pick and revert: the number of commits to apply after the current one.
        */
       remaining: null | number;
+      /** @description Cherry-pick and revert of several commits: HEAD when git stopped. Aborting takes the commits made so far back only while HEAD is still there. */
+      headWhenStopped: null | string;
     };
     /** @enum {unknown} */
     OperationInProgress: 'Merge' | 'Rebase' | 'ApplyMailbox' | 'CherryPick' | 'Revert' | 'Bisect' | null;

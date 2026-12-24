@@ -179,7 +179,8 @@ for them (`SchemaReferenceIds`).
   aborted. One that would make an empty commit is taken back and reported as 409 `nothing-to-apply`. One of several
   commits, started outside Burl, is in progress until the list in `sequencer/todo` is done, also between two of them when
   no `CHERRY_PICK_HEAD` or `REVERT_HEAD` exists: once the current commit is made, Burl continues with the rest
-  (`--continue`), and it can skip the current one (`--skip`). Continuing before that is 409 `commit-pending`, because git
+  (`--continue`), and it can skip the current one (`--skip`). Aborting takes the commits made so far back unless one
+  was made since git stopped (HEAD is not in `sequencer/abort-safety` any more), so the question says which. Continuing before that is 409 `commit-pending`, because git
   would make the commit itself and drop the lines of its message that start with `#`.
 - **Tags** are plain (`tag --no-sign`, so `tag.gpgSign` does not ask for a message) or, with a message from standard
   input, annotated. Deleting one never touches the remote.

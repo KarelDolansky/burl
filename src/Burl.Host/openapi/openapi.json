@@ -6670,7 +6670,8 @@
           "step",
           "total",
           "stoppedAt",
-          "remaining"
+          "remaining",
+          "headWhenStopped"
         ],
         "type": "object",
         "properties": {
@@ -6743,6 +6744,13 @@
             ],
             "description": "Cherry-pick and revert: the number of commits to apply after the current one.",
             "format": "int32"
+          },
+          "headWhenStopped": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Cherry-pick and revert of several commits: HEAD when git stopped. Aborting takes the commits made so far back only while HEAD is still there."
           }
         },
         "description": "What the merge, rebase, cherry-pick or revert in progress is doing, from the state files git keeps in the git directory."

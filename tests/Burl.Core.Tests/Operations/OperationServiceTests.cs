@@ -585,12 +585,12 @@ public sealed class OperationServiceTests : IDisposable
         _repository.Git("rev-parse", "topic").ShouldBe(_repository.Git("rev-parse", "main"));
     }
 
-    /// <summary>Three commits of topic that change a.txt, b.txt and a.txt, picked together on main, where the first one conflicts.</summary>
-    private void StopASequence(string command)
+    /// <summary>Three commits of topic that change a.txt, b.txt and a.txt, and any more, picked together on main, where the first one conflicts.</summary>
+    private void StopASequence(string command, params (string File, string Message)[] more)
     {
         _repository.Git("switch", "--quiet", "--create", "topic");
         List<string> commits = [];
-        foreach (var (file, message) in new[] { ("a.txt", "One\n\n#1 explains it"), ("b.txt", "Two"), ("a.txt", "Three") })
+        foreach (var (file, message) in new[] { ("a.txt", "One\n\n#1 explains it"), ("b.txt", "Two"), ("a.txt", "Three") }.Concat(more))
         {
             _repository.WriteFile(file, message + "\n");
             commits.Add(_repository.Commit(message));
@@ -616,13 +616,15 @@ public sealed class OperationServiceTests : IDisposable
         var details = await DetailsAsync();
         details.Incoming.ShouldBe(_repository.Git("rev-parse", "topic~2"));
         details.Remaining.ShouldBe(2);
+        var head = _repository.Git("rev-parse", "HEAD");
+        details.HeadWhenStopped.ShouldBe(head);
         await Should.ThrowAsync<ConflictsUnresolvedException>(() => OperationService.ContinueAsync(Writer, context, Timeout, Token));
 
         Resolve("both\n");
         await Should.ThrowAsync<CommitPendingException>(() => OperationService.ContinueAsync(Writer, context, Timeout, Token));
 
         await CommitService.CommitAsync(Writer, context, details.Message!, amend: false, Timeout, Token);
-        (await DetailsAsync()).ShouldBe(new OperationDetails(OperationInProgress.CherryPick, null, null, null, null, null, null, null, 2));
+        (await DetailsAsync()).ShouldBe(new OperationDetails(OperationInProgress.CherryPick, null, null, null, null, null, null, null, 2, head));
 
         (await OperationService.ContinueAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.CherryPick);
 
@@ -651,6 +653,31 @@ public sealed class OperationServiceTests : IDisposable
 
         _repository.Git("log", "-2", "--format=%s").ShouldBe(command == "revert" ? "Revert \"Two\"\nMain" : "Two\nMain");
         (await OperationDetails.ReadAsync(context, Token)).Remaining.ShouldBe(0);
+
+        await OperationService.AbortAsync(Writer, context, Token);
+
+        _repository.Git("rev-parse", "HEAD").ShouldBe(main);
+        (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("cherry-pick", OperationInProgress.CherryPick)]
+    [InlineData("revert", OperationInProgress.Revert)]
+    public async Task AbortAsync_TakesTheOthersBackWhenTheCommitWasLeftOutElsewhere(string command, OperationInProgress operation)
+    {
+        StopASequence(command, ("c.txt", "Four"));
+        var main = _repository.Git("rev-parse", "HEAD");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        await OperationService.SkipAsync(Writer, context, Timeout, Token);
+        var stopped = _repository.Git("rev-parse", "HEAD");
+        _repository.Git("reset", "--quiet", "--hard");
+
+        var details = await OperationDetails.ReadAsync(context, Token);
+
+        details.Operation.ShouldBe(operation);
+        details.Incoming.ShouldBeNull();
+        details.HeadWhenStopped.ShouldBe(stopped);
+        stopped.ShouldNotBe(main);
 
         await OperationService.AbortAsync(Writer, context, Token);
 

@@ -10,12 +10,13 @@ import { json, mockApi, problem } from '../test/mockApi';
 import { OperationBanner } from './OperationBanner';
 
 const repoId = '00000000000000aa';
+const headId = 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1';
 const ontoId = 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2';
 
 function status(operation: RepositoryStatus['operation'], conflicted: number): RepositoryStatus {
   return {
     branch: {
-      commit: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1',
+      commit: headId,
       head: operation === 'Rebase' ? null : 'main',
       upstream: null,
       ahead: null,
@@ -38,6 +39,7 @@ const rebase: OperationDetails = {
   total: 3,
   stoppedAt: 'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3',
   remaining: null,
+  headWhenStopped: null,
 };
 
 function renderBanner(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
@@ -173,6 +175,26 @@ describe('OperationBanner', () => {
     await waitFor(() => {
       expect(calls).toContain(`POST /api/repos/${repoId}/operation/continue`);
     });
+  });
+
+  it.each([
+    ['committed', ontoId, 'The commits made so far stay on the branch'],
+    ['left out', headId, 'go back to how they were before it started'],
+  ])('says what aborting does when the last commit is %s', async (last, headWhenStopped, consequence) => {
+    mockApi({
+      [`GET /api/repos/${repoId}/status`]: () => json(status('CherryPick', 0)),
+      [`GET /api/repos/${repoId}/operation`]: () =>
+        json({ ...rebase, operation: 'CherryPick', remaining: 1, headWhenStopped }),
+    });
+    renderBanner();
+
+    const banner = await screen.findByRole('status', { name: 'Operation in progress' });
+    await waitFor(() => {
+      expect(banner.textContent).toContain(`The last one is ${last}: continue with the next one.`);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Abort cherry-pick' }));
+
+    expect(screen.getByRole('alertdialog').textContent).toContain(consequence);
   });
 
   it('asks before aborting a merge, and offers no Continue', async () => {
