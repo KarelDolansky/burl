@@ -12,11 +12,11 @@ namespace Burl.Core.Trust;
 internal static class HarmlessSettings
 {
     /// <summary>Sections that only change how git prints, that only other tools read, or whose unknown keys git itself refuses.</summary>
-    private static readonly FrozenSet<string> Sections = Set("advice", "blame", "color", "column", "extensions", "gitflow", "grep", "gui", "log", "status");
+    private static readonly FrozenSet<string> Sections = Set("advice", "blame", "color", "column", "difftool", "extensions", "gitflow", "grep", "gui", "log", "mergetool", "status");
 
     /// <summary>Variables whose value does not matter, as <c>section.variable</c> or, with a subsection, <c>section.*.variable</c>.</summary>
     private static readonly FrozenSet<string> Variables = Set(
-        "apply.ignorewhitespace", "apply.whitespace",
+        "am.threeway", "apply.ignorewhitespace", "apply.whitespace",
         "author.email", "author.name",
         "branch.autosetupmerge", "branch.autosetuprebase", "branch.sort", "branch.*.description", "branch.*.merge",
         "checkout.defaultremote", "checkout.guess", "checkout.thresholdforparallelism", "checkout.workers",
@@ -35,9 +35,9 @@ internal static class HarmlessSettings
         "core.whitespace", "core.worktree",
         "credential.interactive", "credential.usehttppath", "credential.username", "credential.*.usehttppath", "credential.*.username",
         "diff.algorithm", "diff.autorefreshindex", "diff.colormoved", "diff.colormovedws", "diff.context", "diff.dirstat",
-        "diff.ignoresubmodules", "diff.indentheuristic", "diff.interhunkcontext", "diff.mnemonicprefix", "diff.noprefix",
+        "diff.guitool", "diff.ignoresubmodules", "diff.indentheuristic", "diff.interhunkcontext", "diff.mnemonicprefix", "diff.noprefix",
         "diff.orderfile", "diff.relative", "diff.renamelimit", "diff.renames", "diff.statgraphwidth", "diff.submodule",
-        "diff.suppressblankempty", "diff.wordregex", "diff.wserrorhighlight",
+        "diff.suppressblankempty", "diff.tool", "diff.wordregex", "diff.wserrorhighlight",
         "diff.*.algorithm", "diff.*.binary", "diff.*.cachetextconv", "diff.*.funcname", "diff.*.wordregex", "diff.*.xfuncname",
         "feature.experimental", "feature.manyfiles",
         "fetch.all", "fetch.fsckobjects", "fetch.negotiationalgorithm", "fetch.output", "fetch.parallel", "fetch.prune",
@@ -54,8 +54,8 @@ internal static class HarmlessSettings
         "init.defaultbranch",
         "lfs.repositoryformatversion", "lfs.*.access", "lfs.*.locksverify",
         "maintenance.auto", "maintenance.autodetach", "maintenance.strategy", "maintenance.*.auto", "maintenance.*.enabled", "maintenance.*.schedule",
-        "merge.autostash", "merge.branchdesc", "merge.conflictstyle", "merge.directoryrenames", "merge.ff", "merge.log",
-        "merge.renamelimit", "merge.renames", "merge.renormalize", "merge.stat", "merge.suppressdest", "merge.verbosity",
+        "merge.autostash", "merge.branchdesc", "merge.conflictstyle", "merge.directoryrenames", "merge.ff", "merge.guitool", "merge.log",
+        "merge.renamelimit", "merge.renames", "merge.renormalize", "merge.stat", "merge.suppressdest", "merge.tool", "merge.verbosity",
         "merge.verifysignatures", "merge.*.name", "merge.*.recursive",
         "notes.displayref", "notes.mergestrategy", "notes.rewritemode", "notes.rewriteref", "notes.*.mergestrategy",
         "pack.allowpackreuse", "pack.compression", "pack.deltacachelimit", "pack.deltacachesize", "pack.depth", "pack.indexversion",
@@ -74,6 +74,7 @@ internal static class HarmlessSettings
         "remote.*.skipfetchall", "remote.*.tagopt",
         "repack.updateserverinfo", "repack.usedeltabaseoffset", "repack.usedeltaislands", "repack.writebitmaps",
         "rerere.autoupdate", "rerere.enabled",
+        "revert.reference",
         "stash.showincludeuntracked", "stash.showpatch", "stash.showstat",
         "submodule.active", "submodule.alternateerrorstrategy", "submodule.alternatelocation", "submodule.fetchjobs",
         "submodule.propagatebranches", "submodule.recurse",
@@ -81,7 +82,9 @@ internal static class HarmlessSettings
         "submodule.*.shallow", "submodule.*.url",
         "tag.forcesignannotated", "tag.gpgsign", "tag.sort",
         "transfer.advertisesid", "transfer.credentialsinurl", "transfer.fsckobjects", "transfer.hiderefs", "transfer.unpacklimit",
-        "user.email", "user.name", "user.signingkey", "user.useconfigonly");
+        "user.email", "user.name", "user.signingkey", "user.useconfigonly",
+        "versionsort.suffix",
+        "worktree.guessremote", "worktree.userelativepaths");
 
     /// <summary>Steps of a rebase that git does itself, with their short forms (every one but <c>exec</c>).</summary>
     private static readonly FrozenSet<string> TodoCommands = Set(
