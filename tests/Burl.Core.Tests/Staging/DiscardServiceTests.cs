@@ -30,8 +30,8 @@ public sealed class DiscardServiceTests : IDisposable
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private DiscardBackupStore Backups(long maxBytes = 1024 * 1024) =>
-        new(Options.Create(new DiscardBackupOptions { Directory = _state.FullName, MaxBytes = maxBytes }), _time);
+    private DiscardBackupStore Backups(long maxBytes = 1024 * 1024, long maxTotalBytes = 1024 * 1024) =>
+        new(Options.Create(new DiscardBackupOptions { Directory = _state.FullName, MaxBytes = maxBytes, MaxTotalBytes = maxTotalBytes }), _time);
 
     [Fact]
     public async Task DiscardAsync_SetsTrackedFilesBackToTheIndexAndDeletesUntrackedOnes()
@@ -363,6 +363,66 @@ public sealed class DiscardServiceTests : IDisposable
 
         await Should.ThrowAsync<DiscardBackupNotFoundException>(() => DiscardService.UndoAsync(_writer, backups, context, first.BackupId!, Token));
         _state.GetDirectories().ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task Backups_TheOldestAreRemovedWhenAllTakeTooMuchSpace()
+    {
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var backups = Backups(maxTotalBytes: 25_000);
+        var discards = new List<string>();
+        for (var i = 0; i < 3; i++)
+        {
+            _repository.WriteFile("a.txt", new string('x', 10_000));
+            discards.Insert(0, (await DiscardService.DiscardAsync(_writer, backups, context, ["a.txt"], withoutBackup: false, Token)).BackupId!);
+            _time.Advance(TimeSpan.FromMinutes(1));
+        }
+
+        (await DiscardService.ListAsync(backups, context, Token)).Select(discard => discard.BackupId).ShouldBe(discards[..2]);
+    }
+
+    [Fact]
+    public async Task Prune_RemovesBackupsAfterTheRetention()
+    {
+        _repository.WriteFile("a.txt", "mine\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var backups = Backups();
+        await DiscardService.DiscardAsync(_writer, backups, context, ["a.txt"], withoutBackup: false, Token);
+
+        backups.Prune();
+        _state.GetDirectories().ShouldHaveSingleItem();
+        _time.Advance(TimeSpan.FromDays(8));
+        (await DiscardService.ListAsync(backups, context, Token)).ShouldBeEmpty();
+        backups.Prune();
+
+        _state.GetDirectories().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ListAsync_HasTheDiscardsOfTheWorkingTreeThatCanBeUndone()
+    {
+        using var other = TestRepository.Create();
+        other.WriteFile("other.txt", "new\n");
+        _repository.WriteFile("a.txt", "mine\n").WriteFile("new.txt", "new\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        await using var otherContext = await Infrastructure.Repositories.OpenAsync(other.Path);
+        var backups = Backups();
+        var first = await DiscardService.DiscardAsync(_writer, backups, context, ["a.txt"], withoutBackup: false, Token);
+        var firstAt = _time.GetUtcNow();
+        _time.Advance(TimeSpan.FromHours(1));
+        var second = await DiscardService.DiscardAsync(_writer, backups, context, ["new.txt"], withoutBackup: false, Token);
+        await DiscardService.DiscardAsync(_writer, backups, otherContext, ["other.txt"], withoutBackup: false, Token);
+        _state.CreateSubdirectory("20260101T000000000-00000000");
+        File.WriteAllText(Path.Combine(_state.CreateSubdirectory("20260101T000000000-00000001").FullName, "manifest.json"), "{");
+
+        var list = await DiscardService.ListAsync(backups, context, Token);
+
+        list.Select(discard => discard.BackupId).ShouldBe([second.BackupId!, first.BackupId!]);
+        list[1].Paths.ShouldBe(["a.txt"]);
+        list[1].Created.ShouldBe(firstAt);
+
+        await DiscardService.UndoAsync(_writer, backups, context, second.BackupId!, Token);
+        (await DiscardService.ListAsync(backups, context, Token)).ShouldHaveSingleItem().BackupId.ShouldBe(first.BackupId!);
     }
 
     [Theory]

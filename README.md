@@ -14,7 +14,7 @@ working changes, diffs, history with a graph, branches, blame and file history.
 - **Changes view:** staged, unstaged, untracked and conflicted files as a flat list or a directory tree, refreshed
   live when anything changes the repository. Stage and unstage files (`Space`), several files at once (`Shift` or
   `Ctrl` with a click, `Shift+↑` / `Shift+↓`), whole groups, single changes (the `+` / `−` beside a change in the
-  side-by-side diff) or selected lines (`Alt+S` in the diff). Discard changes (`Delete`) with undo.
+  side-by-side diff) or selected lines (`Alt+S` in the diff). Discard changes (`Delete`) with undo; **Discarded…** restores those of the last 7 days.
 - **Commit** or amend (`Ctrl+Enter`) with the repository's hooks. The message starts from `commit.template` or a recent
   one. Undo the last commit while its changes stay staged.
 - **Clone or create** a repository on the start page: from a URL or a folder, with git's progress and Cancel, or make a

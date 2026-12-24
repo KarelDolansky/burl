@@ -42,6 +42,16 @@ export async function discardPaths(
   );
 }
 
+export type UndoableDiscard = components['schemas']['UndoableDiscard'];
+
+/** The discards that can still be undone, newest first. */
+export async function fetchDiscards(repoId: string, signal: AbortSignal): Promise<UndoableDiscard[]> {
+  return unwrap(
+    'GET /api/repos/{repoId}/discard',
+    await api.GET('/api/repos/{repoId}/discard', { params: { path: { repoId } }, signal }),
+  );
+}
+
 /** Puts the files of a discard back; 409 when one of them changed since. */
 export async function undoDiscard(repoId: string, backupId: string): Promise<void> {
   ensureOk(

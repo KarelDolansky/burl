@@ -104,9 +104,10 @@ for them (`SchemaReferenceIds`).
 - **Discarding keeps a copy.** Before `restore --worktree` or deleting untracked files, Burl copies every file it
   will change (content, Unix mode, symlink target) to `discarded/<id>` in its state directory, with a manifest of the
   state each file has afterwards. Undo puts the files back only when all of them still have that state (409
-  `discard-undo-conflict` otherwise) and then deletes the copy. Copies expire after 7 days and one discard may copy
-  at most 512 MB (`Burl:DiscardBackups`); above that the user is asked to discard without undo (413
-  `discard-too-large`). Ignored files, staged changes, submodules and nested repositories are never touched; a
+  `discard-undo-conflict` otherwise) and then deletes the copy. **Restore discarded changes…** lists the discards of the
+  working tree that still have a copy. Copies expire after 7 days, or sooner when all of them take more than 2 GB: the
+  oldest go first, at the next discard, at the start of Burl and once a day. One discard may copy at most 512 MB
+  (`Burl:DiscardBackups`); above that the user is asked to discard without undo (413 `discard-too-large`). Ignored files, staged changes, submodules and nested repositories are never touched; a
   conflicted path is refused. So is a path whose old version would replace a file that is not part of the discard, for
   example an ignored file in a directory that took the file's name: `restore` removes such files without a word.
 - **Staging lines.** The client sends the hunks it showed and the selected line numbers; the host diffs the file

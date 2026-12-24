@@ -93,6 +93,7 @@ export const commands: readonly CommandDefinition[] = [
     scope: 'commitMessage',
   },
   global('changes.undoCommit', 'Changes', 'Undo the last commit', []),
+  global('changes.restoreDiscarded', 'Changes', 'Restore discarded changes…', []),
   {
     id: 'list.copy',
     category: 'Lists',
