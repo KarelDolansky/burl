@@ -27,6 +27,16 @@ public sealed class BranchServiceTests : IDisposable
 
     private static RepositoryWriter Writer => new(new RepositoryTrust(Runners.Create(), Substitute.For<IRepositoryTrustStore>()));
 
+    private static RepositoryWriter TrustingWriter
+    {
+        get
+        {
+            var store = Substitute.For<IRepositoryTrustStore>();
+            store.IsTrustedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);
+            return new RepositoryWriter(new RepositoryTrust(Runners.Create(), store));
+        }
+    }
+
     [Fact]
     public async Task CreateAsync_CreatesABranchAtACommitAndSwitchesToIt()
     {
@@ -51,6 +61,77 @@ public sealed class BranchServiceTests : IDisposable
 
         refused.Output.ShouldContain("a.txt");
         _repository.Git("branch", "--format=%(refname:short)").ShouldBe("main");
+        _repository.Git("symbolic-ref", "--short", "HEAD").ShouldBe("main");
+    }
+
+    [Fact]
+    public async Task CreateAsync_ANameInTheWayOfAnotherBranchChangesNothing()
+    {
+        _repository.Git("branch", "feat");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var refused = await Should.ThrowAsync<GitRefusedException>(() =>
+            BranchService.CreateAsync(Writer, context, "feat/x", _first, switchTo: true, Token));
+
+        refused.Output.ShouldContain("refs/heads/feat");
+        _repository.Git("symbolic-ref", "--short", "HEAD").ShouldBe("main");
+        _repository.Git("status", "--porcelain").ShouldBeEmpty();
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("b\n");
+    }
+
+    [Theory]
+    [InlineData("main")]
+    [InlineData("other")]
+    public async Task CreateAsync_ChecksARemoteBranchOutBeforeTheFirstCommit(string name)
+    {
+        using var empty = TestRepository.Create();
+        empty.Git("fetch", "--quiet", _repository.Path, "main:refs/remotes/origin/main");
+        empty.Git("config", "remote.origin.url", "https://example.com/repo.git");
+        empty.Git("config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*");
+        await using var context = await Infrastructure.Repositories.OpenAsync(empty.Path);
+
+        await BranchService.CreateAsync(Writer, context, name, "refs/remotes/origin/main", switchTo: true, Token);
+
+        empty.Git("symbolic-ref", "--short", "HEAD").ShouldBe(name);
+        empty.Git("status", "--porcelain").ShouldBeEmpty();
+        File.ReadAllText(empty.FullPath("a.txt")).ShouldBe("b\n");
+        empty.Git("config", $"branch.{name}.merge").ShouldBe("refs/heads/main");
+    }
+
+    [Theory]
+    [InlineData("switch", "older")]
+    [InlineData("detach", null)]
+    [InlineData("create", "topic")]
+    public async Task AFailedPostCheckoutHookIsNotARefusal(string operation, string? branch)
+    {
+        _repository.Git("branch", "older", _first);
+        _repository.WriteHook("post-checkout", "#!/bin/sh\necho 'tool not found' >&2\nexit 2\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var failed = await Should.ThrowAsync<CheckoutHookFailedException>(() => operation switch
+        {
+            "switch" => BranchService.SwitchAsync(TrustingWriter, context, "older", Token),
+            "detach" => BranchService.DetachAsync(TrustingWriter, context, _first, Token),
+            _ => BranchService.CreateAsync(TrustingWriter, context, "topic", _first, switchTo: true, Token),
+        });
+
+        failed.Output.ShouldBe("tool not found");
+        _repository.Git("rev-parse", "HEAD").ShouldBe(_first);
+        _repository.Git("branch", "--show-current").ShouldBe(branch ?? string.Empty);
+        _repository.Git("status", "--porcelain").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task SwitchAsync_ARefusalIsNotAFailedHook()
+    {
+        _repository.Git("branch", "older", _first);
+        _repository.WriteHook("post-checkout", "#!/bin/sh\nexit 2\n");
+        _repository.WriteFile("a.txt", "edited\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var refused = await Should.ThrowAsync<GitRefusedException>(() => BranchService.SwitchAsync(TrustingWriter, context, "older", Token));
+
+        refused.Output.ShouldContain("a.txt");
         _repository.Git("symbolic-ref", "--short", "HEAD").ShouldBe("main");
     }
 
