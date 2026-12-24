@@ -188,8 +188,7 @@ public static class DiscardService
 
             foreach (var file in files.Where(f => f.Kind == DiscardKind.Deleted && !IsBelow(f.Path, restored) && FileType.Of(f.Location) != FileKind.Directory))
             {
-                File.Delete(file.Location);
-                RemoveEmptyDirectories(workingTree, Path.GetDirectoryName(file.Location)!);
+                WorkingTreeFile.Delete(workingTree, file.Location);
             }
         }
         catch
@@ -299,20 +298,6 @@ public static class DiscardService
         if (file.UnixMode is { } mode && !OperatingSystem.IsWindows())
         {
             File.SetUnixFileMode(location, (UnixFileMode)mode);
-        }
-    }
-
-    /// <summary>Removes the directory and its parents while they are empty, up to (not including) the working tree.</summary>
-    private static void RemoveEmptyDirectories(string workingTree, string directory)
-    {
-        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workingTree));
-        var current = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
-        while (current.Length > root.Length
-            && current.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal)
-            && !Directory.EnumerateFileSystemEntries(current).Any())
-        {
-            Directory.Delete(current);
-            current = Path.GetDirectoryName(current)!;
         }
     }
 }

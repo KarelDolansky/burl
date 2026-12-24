@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using Burl.Core.Committing;
+using Burl.Core.Content;
 using Burl.Core.Git;
 using Burl.Core.Repositories;
 using Burl.Core.Staging;
@@ -136,14 +137,17 @@ public static partial class OperationService
         }, cancellationToken);
     }
 
-    /// <summary>Replaces conflicted files with one side's version; they stay conflicted until staged.</summary>
+    /// <summary>
+    /// Replaces conflicted files with one side's version, or deletes them when that side has none; they stay conflicted
+    /// until staged, so the other version can still be taken.
+    /// </summary>
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">A repository with a working tree.</param>
     /// <param name="paths">Conflicted paths, relative to the top level.</param>
     /// <param name="side">The version to keep.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
-    /// <exception cref="ArgumentException">A path is not conflicted.</exception>
-    /// <exception cref="GitRefusedException">git refused, for example because that side deleted the file.</exception>
+    /// <exception cref="ArgumentException">A path is not conflicted, or is a submodule: git does not check out its commit.</exception>
+    /// <exception cref="GitRefusedException">git refused.</exception>
     /// <exception cref="CheckoutHookFailedException">The files were replaced, but the repository's hook failed.</exception>
     public static Task TakeSideAsync(
         RepositoryWriter writer,
@@ -157,28 +161,57 @@ public static partial class OperationService
         var checkedPaths = StagingService.ValidatePaths(paths);
         return writer.RunAsync(repository, async (session, token) =>
         {
-            var conflicted = await ConflictedPathsAsync(session, token);
-            var notConflicted = checkedPaths.FirstOrDefault(path => !conflicted.Contains(path));
+            var conflicted = await ConflictedPath.ReadAllAsync(session, token);
+            var notConflicted = checkedPaths.FirstOrDefault(path => !conflicted.ContainsKey(path));
             if (notConflicted is not null)
             {
                 throw new ArgumentException($"'{notConflicted}' is not conflicted.", nameof(paths));
             }
 
-            var stamps = Stamps(repository, checkedPaths);
-            try
+            if (checkedPaths.FirstOrDefault(path => conflicted[path].IsSubmodule) is { } submodule)
             {
-                await RefusableAsync(
-                    session,
-                    ["checkout", side == ConflictSide.Head ? "--ours" : "--theirs", .. WriteCommandPolicy.PathArguments],
-                    WriteInput.None with { Paths = checkedPaths },
-                    token);
+                throw new ArgumentException($"'{submodule}' is a submodule: check out the commit to keep in it, then mark it as resolved.", nameof(paths));
             }
-            catch (GitRefusedException refused) when (!Stamps(repository, checkedPaths).Intersect(stamps).Any())
+
+            var kept = checkedPaths.Where(path => side == ConflictSide.Head ? conflicted[path].InHead : conflicted[path].InIncoming).ToList();
+            var hookFailure = kept.Count == 0 ? null : await CheckOutSideAsync(session, kept, side, token);
+            foreach (var path in checkedPaths.Except(kept, StringComparer.Ordinal))
             {
-                // git ends with the exit code of the post-checkout hook, which runs after all files are written.
-                throw new CheckoutHookFailedException(refused.Output, refused);
+                var location = RepositoryPath.ResolveInWorkingTree(repository.WorkingTree!, path);
+                if (FileType.Of(location) is not (FileKind.Missing or FileKind.Directory))
+                {
+                    WorkingTreeFile.Delete(repository.WorkingTree!, location);
+                }
+            }
+
+            if (hookFailure is not null)
+            {
+                throw hookFailure;
             }
         }, cancellationToken);
+    }
+
+    /// <returns>The failure of the post-checkout hook, which runs after all files are written; git ends with its exit code.</returns>
+    private static async Task<CheckoutHookFailedException?> CheckOutSideAsync(
+        WriteSession session,
+        IReadOnlyList<string> paths,
+        ConflictSide side,
+        CancellationToken cancellationToken)
+    {
+        var stamps = Stamps(session.Repository, paths);
+        try
+        {
+            await RefusableAsync(
+                session,
+                ["checkout", side == ConflictSide.Head ? "--ours" : "--theirs", .. WriteCommandPolicy.PathArguments],
+                WriteInput.None with { Paths = paths },
+                cancellationToken);
+            return null;
+        }
+        catch (GitRefusedException refused) when (!Stamps(session.Repository, paths).Intersect(stamps).Any())
+        {
+            return new CheckoutHookFailedException(refused.Output, refused);
+        }
     }
 
     private static List<(string Path, FileStamp Stamp)> Stamps(RepositoryContext repository, IReadOnlyList<string> paths) =>
@@ -197,12 +230,12 @@ public static partial class OperationService
         StagingService.EnsureWorkingTree(repository);
         var checkedPaths = StagingService.ValidatePaths(paths);
         var result = await repository.Runner.RunAsync(repository.Request("ls-files", "--unmerged", "-z"), cancellationToken);
-        var conflicted = UnmergedPaths(result.StandardOutput.Span);
+        var conflicted = ConflictedPath.ParseAll(result.StandardOutput.Span);
         var marked = new List<string>();
-        foreach (var path in checkedPaths.Where(conflicted.Contains))
+        foreach (var path in checkedPaths.Where(conflicted.ContainsKey))
         {
-            var file = Path.Combine(repository.WorkingTree!, path.Replace('/', Path.DirectorySeparatorChar));
-            if (File.Exists(file) && await HasConflictMarkersAsync(file, cancellationToken))
+            var file = RepositoryPath.ResolveInWorkingTree(repository.WorkingTree!, path);
+            if (FileType.Of(file) == FileKind.Regular && await HasConflictMarkersAsync(file, cancellationToken))
             {
                 marked.Add(path);
             }
@@ -289,9 +322,9 @@ public static partial class OperationService
                 throw new NoOperationInProgressException();
             }
 
-            if (command[1] == "--continue" && await ConflictedPathsAsync(session, token) is { Count: > 0 } conflicted)
+            if (command[1] == "--continue" && await ConflictedPath.ReadAllAsync(session, token) is { Count: > 0 } conflicted)
             {
-                throw new ConflictsUnresolvedException([.. conflicted.Order(StringComparer.Ordinal)]);
+                throw new ConflictsUnresolvedException(conflicted.Keys);
             }
 
             // A rebase started elsewhere has no scissors line: the names of the files would stay in the message.
@@ -334,7 +367,7 @@ public static partial class OperationService
             return null;
         }
 
-        return await ConflictedPathsAsync(session, cancellationToken) is { Count: > 0 }
+        return await ConflictedPath.ReadAllAsync(session, cancellationToken) is { Count: > 0 }
             ? operation
             : throw new OperationStoppedException(operation, result.Messages());
     }
@@ -357,28 +390,6 @@ public static partial class OperationService
         var result = await session.ReadAsync(["for-each-ref", "--format=%(refname:short)", fullRef], cancellationToken);
         var name = Encoding.UTF8.GetString(result.StandardOutput.Span).Trim();
         return name.Length == 0 || name.Contains('\n', StringComparison.Ordinal) || name.StartsWith('-') ? fullRef : name;
-    }
-
-    private static async Task<HashSet<string>> ConflictedPathsAsync(WriteSession session, CancellationToken cancellationToken)
-    {
-        var result = await session.ReadAsync(["ls-files", "--unmerged", "-z"], cancellationToken);
-        return UnmergedPaths(result.StandardOutput.Span);
-    }
-
-    /// <summary>Paths of <c>ls-files --unmerged -z</c> entries: <c>&lt;mode&gt; &lt;object&gt; &lt;stage&gt;\t&lt;path&gt;</c>.</summary>
-    private static HashSet<string> UnmergedPaths(ReadOnlySpan<byte> output)
-    {
-        var paths = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var entry in Encoding.UTF8.GetString(output).Split('\0', StringSplitOptions.RemoveEmptyEntries))
-        {
-            var tab = entry.IndexOf('\t', StringComparison.Ordinal);
-            if (tab >= 0)
-            {
-                paths.Add(entry[(tab + 1)..]);
-            }
-        }
-
-        return paths;
     }
 
     private static async Task<bool> HasConflictMarkersAsync(string file, CancellationToken cancellationToken)
@@ -425,10 +436,10 @@ public sealed class OperationStoppedException(OperationInProgress operation, str
 }
 
 /// <summary>Conflicted files must be resolved and staged before the operation can continue.</summary>
-public sealed class ConflictsUnresolvedException(IReadOnlyList<string> paths)
+public sealed class ConflictsUnresolvedException(IEnumerable<string> paths)
     : Exception("Resolve the conflicts and stage the files first.")
 {
-    public IReadOnlyList<string> Paths => paths;
+    public IReadOnlyList<string> Paths { get; } = [.. paths.Order(StringComparer.Ordinal)];
 }
 
 /// <summary>The cherry-pick or revert would make an empty commit; it was taken back.</summary>

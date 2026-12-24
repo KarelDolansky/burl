@@ -8,6 +8,7 @@ import { useRepositoryAccess } from '../app/repositoryAccess';
 import { usePreferences } from '../app/usePreferences';
 import { useRepositoryState } from '../app/useRepositoryState';
 import type { LinesSelection } from '../api/changes';
+import type { ConflictSide } from '../api/operations';
 import { DiffView, type DiffStaging } from '../diff/DiffView';
 import { isDirty, sameContent, type DiskVersion } from '../edit/editBuffers';
 import { EditNotice } from '../edit/EditNotice';
@@ -19,6 +20,7 @@ import { DismissibleError } from '../ui/DismissibleError';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { useDebouncedValue } from '../ui/useDebouncedValue';
 import type { ChangeItem } from './changeGroups';
+import { ConflictBar } from './ConflictBar';
 import { useCollapseHunks } from './useCollapseHunks';
 import { conflictSides, diffSpec, type DiffSideSpec } from './diffSides';
 import { editorViews } from '../app/editorViews';
@@ -161,8 +163,12 @@ export function ChangeDiff({
     pending: boolean;
     onApply: (selection: LinesSelection, direction: 'stage' | 'unstage') => void;
   };
-  /** Marks a conflicted file as resolved; absent where the list cannot change the repository. */
-  resolving?: { pending: boolean; onResolve: (path: string) => void };
+  /** Resolves a conflicted file; absent where the list cannot change the repository. */
+  resolving?: {
+    pending: boolean;
+    onResolve: (path: string) => void;
+    onTake: (side: ConflictSide) => void;
+  };
 }) {
   const { preferences } = usePreferences();
   const access = useRepositoryAccess();
@@ -340,6 +346,17 @@ export function ChangeDiff({
         }
       : undefined;
   const saveEdit = () => save(() => saveBuffer(buffers, repoId, item.path));
+  const saveAndResolve = () => {
+    if (!isDirty(editing)) {
+      resolving?.onResolve(item.path);
+      return;
+    }
+    void saveEdit().then((outcome) => {
+      if (outcome === 'saved' || outcome === 'unchanged') {
+        resolving?.onResolve(item.path);
+      }
+    });
+  };
   const deletedOnDisk =
     isDirty(buffer) && item.group !== 'staged' && (spec.new === null || current.data?.kind === 'Missing');
 
@@ -367,22 +384,24 @@ export function ChangeDiff({
           setSaveError(null);
         }}
       />
-      {conflictVersions !== null && conflictLayout === 'diff' && mergeOf === null && (
-        <div className="flex items-center gap-2 border-b border-border bg-panel-2 px-pad py-1 text-small">
-          <span className="min-w-0 flex-1 truncate">
-            HEAD and the incoming version both changed this file.
-          </span>
-          <button
-            type="button"
-            className="shrink-0 rounded-ui border border-border bg-bg px-2 text-small hover:bg-hover"
-            onClick={() => {
-              setConflictLayout('merge');
-            }}
-          >
-            Merge view
-          </button>
-        </div>
-      )}
+      {item.group === 'conflicts' &&
+        mergeOf === null &&
+        (conflictVersions === null || conflictLayout === 'diff') && (
+          <ConflictBar
+            item={item}
+            missing={current.data?.kind === 'Missing'}
+            pending={saving || resolving?.pending === true}
+            onMergeView={
+              conflictVersions === null
+                ? undefined
+                : () => {
+                    setConflictLayout('merge');
+                  }
+            }
+            onTake={resolving?.onTake}
+            onResolve={resolving === undefined ? undefined : saveAndResolve}
+          />
+        )}
       {mergeOf !== null && editing !== undefined && preferences !== undefined ? (
         <MergeView
           repoId={repoId}
@@ -427,13 +446,7 @@ export function ChangeDiff({
           onSave={() => {
             void saveEdit();
           }}
-          onResolve={() => {
-            void saveEdit().then((outcome) => {
-              if (outcome === 'saved' || outcome === 'unchanged') {
-                resolving?.onResolve(item.path);
-              }
-            });
-          }}
+          onResolve={saveAndResolve}
           onNavigateFile={onNavigateFile}
           onShowDiff={() => {
             setConflictLayout('diff');

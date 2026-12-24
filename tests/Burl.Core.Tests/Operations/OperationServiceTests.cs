@@ -292,21 +292,88 @@ public sealed class OperationServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task TakeSideAsync_IsRefusedForASideThatDeletedTheFile()
+    public async Task TakeSideAsync_DeletesAFileThatTheSideDoesNotHave()
     {
+        _repository.WriteFile("docs/guide/old.txt", "old\n");
+        _repository.Commit("Add a guide");
         _repository.Git("switch", "--quiet", "--create", "topic");
-        _repository.DeleteFile("a.txt");
+        _repository.DeleteFile("docs/guide/old.txt");
+        _repository.WriteFile("a.txt", "topic\n");
         _repository.Commit("Topic");
         _repository.Git("switch", "--quiet", "main");
-        _repository.WriteFile("a.txt", "main\n");
+        _repository.WriteFile("docs/guide/old.txt", "main\n").WriteFile("a.txt", "main\n");
         _repository.Commit("Main");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        await OperationService.MergeAsync(Writer, context, "refs/heads/topic", Timeout, Token);
+
+        await OperationService.TakeSideAsync(Writer, context, ["docs/guide/old.txt", "a.txt"], ConflictSide.Incoming, Token);
+
+        Directory.Exists(_repository.FullPath("docs")).ShouldBeFalse();
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("topic\n");
+        _repository.Git("status", "--porcelain").ShouldBe("UU a.txt\nUD docs/guide/old.txt");
+
+        await OperationService.TakeSideAsync(Writer, context, ["docs/guide/old.txt"], ConflictSide.Head, Token);
+
+        File.ReadAllText(_repository.FullPath("docs/guide/old.txt")).ShouldBe("main\n");
+
+        await OperationService.TakeSideAsync(Writer, context, ["docs/guide/old.txt"], ConflictSide.Incoming, Token);
+        await StagingService.StageAsync(Writer, context, ["docs/guide/old.txt", "a.txt"], Token);
+
+        _repository.Git("status", "--porcelain").ShouldBe("M  a.txt\nD  docs/guide/old.txt");
+    }
+
+    [Fact]
+    public async Task TakeSideAsync_LeavesTheCommitOfASubmoduleToTheUser()
+    {
+        string CommitOfSubmodule(string message)
+        {
+            var commit = _repository.Git("commit-tree", "-m", message, "HEAD^{tree}");
+            _repository.Git("update-index", "--add", "--cacheinfo", $"160000,{commit},lib");
+            _repository.Git("commit", "--quiet", "-m", message);
+            return commit;
+        }
+
+        CommitOfSubmodule("Add lib");
+        _repository.Git("switch", "--quiet", "--create", "topic");
+        CommitOfSubmodule("Topic");
+        _repository.Git("switch", "--quiet", "main");
+        CommitOfSubmodule("Main");
         _repository.TryGit("merge", "topic").ExitCode.ShouldBe(1);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await Should.ThrowAsync<GitRefusedException>(() =>
-            OperationService.TakeSideAsync(Writer, context, ["a.txt"], ConflictSide.Incoming, Token));
+        var refused = await Should.ThrowAsync<ArgumentException>(() =>
+            OperationService.TakeSideAsync(Writer, context, ["lib"], ConflictSide.Incoming, Token));
 
-        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("main\n");
+        refused.Message.ShouldStartWith("'lib' is a submodule");
+    }
+
+    [Fact]
+    public async Task PathsWithConflictMarkersAsync_DoesNotReadTheTargetOfALink()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Creating a link needs a privilege there.");
+        var marked = _repository.FullPath("marked");
+        void Link(string target, string message)
+        {
+            File.Delete(_repository.FullPath("link"));
+            File.CreateSymbolicLink(_repository.FullPath("link"), target);
+            _repository.Commit(message);
+        }
+
+        _repository.WriteFile("marked", "<<<<<<< HEAD\n");
+        Link("a.txt", "Add a link");
+        _repository.Git("switch", "--quiet", "--create", "topic");
+        Link("nowhere", "Topic");
+        _repository.Git("switch", "--quiet", "main");
+        Link(marked, "Main");
+        _repository.TryGit("merge", "topic").ExitCode.ShouldBe(1);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await OperationService.PathsWithConflictMarkersAsync(context, ["link"], Token)).ShouldBeEmpty();
+
+        await OperationService.TakeSideAsync(Writer, context, ["link"], ConflictSide.Incoming, Token);
+
+        new FileInfo(_repository.FullPath("link")).LinkTarget.ShouldBe("nowhere");
+        (await OperationService.PathsWithConflictMarkersAsync(context, ["link"], Token)).ShouldBeEmpty();
     }
 
     [Fact]

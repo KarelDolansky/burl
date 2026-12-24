@@ -206,7 +206,8 @@ public static class DiffService
 
     /// <summary>
     /// git compares index→working tree, revision→index, revision→working tree and revision→revision; the other
-    /// directions are the same comparisons reversed (<c>-R</c>).
+    /// directions are the same comparisons reversed (<c>-R</c>). The common ancestor of a conflict is compared with the
+    /// working tree only.
     /// </summary>
     public static IReadOnlyList<string> SideArguments(FileSide from, FileSide to)
     {
@@ -215,6 +216,7 @@ public static class DiffService
         return (from.Kind, to.Kind) switch
         {
             (FileSideKind.Index, FileSideKind.WorkingTree) => [],
+            (FileSideKind.ConflictBase, FileSideKind.WorkingTree) => ["--base"],
             (FileSideKind.Revision, FileSideKind.Index) => ["--cached", from.Revision!],
             (FileSideKind.Revision, FileSideKind.WorkingTree) => [from.Revision!],
             (FileSideKind.Revision, FileSideKind.Revision) => [from.Revision!, to.Revision!],

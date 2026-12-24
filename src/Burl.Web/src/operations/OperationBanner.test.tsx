@@ -119,6 +119,17 @@ describe('OperationBanner', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('notes.txt');
   });
 
+  it('says how to end a cherry-pick that has nothing to commit', async () => {
+    mockApi({
+      [`GET /api/repos/${repoId}/status`]: () => json(status('CherryPick', 0)),
+      [`GET /api/repos/${repoId}/operation`]: () => json({ ...rebase, operation: 'CherryPick' }),
+    });
+    renderBanner();
+
+    const banner = await screen.findByRole('status', { name: 'Operation in progress' });
+    expect(banner.textContent).toContain('nothing is staged: stage changes or abort the cherry-pick.');
+  });
+
   it('asks before aborting a merge, and offers no Continue', async () => {
     const calls = mockApi({
       [`GET /api/repos/${repoId}/status`]: () => json(status('Merge', 0)),

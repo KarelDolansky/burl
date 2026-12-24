@@ -232,6 +232,7 @@ public sealed class FileContentReaderTests : IAsyncDisposable
 
         (await ReadAsync(FileSide.Parse("conflict:head"), "both.txt")).Text.ShouldBe("main ž\n");
         (await ReadAsync(FileSide.Parse("conflict:incoming"), "both.txt")).Text.ShouldBe("topic ž\n");
+        (await ReadAsync(FileSide.Parse("conflict:base"), "deleted.txt")).Text.ShouldBe("ancestor\n");
         (await ReadAsync(FileSide.ConflictHead, "deleted.txt")).Kind.ShouldBe(ContentKind.Missing);
         (await ReadAsync(FileSide.ConflictIncoming, "deleted.txt")).Text.ShouldBe("topic\n");
 

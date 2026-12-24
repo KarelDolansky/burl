@@ -13,6 +13,7 @@ import {
   parseConflicts,
   resolveConflict,
   withSideTaken,
+  type ConflictChoice,
   type ConflictSideName,
 } from './conflicts';
 
@@ -62,7 +63,11 @@ function diff(old: string, current: string): Hunk[] {
 /** The hunks between a side and the file, after checking that the lines outside them are the same on both sides. */
 function checkedHunks(sideText: string, file: string, side: ConflictSideName) {
   const conflicts = parseConflicts(file);
-  const merged = mergeHunks(diff(sideText, withSideTaken(file, conflicts, side)), conflicts, side);
+  const merged = mergeHunks(
+    diff(sideText, withSideTaken(file, conflicts, side, { head: sideText, incoming: sideText })),
+    conflicts,
+    side,
+  );
   const oldLines = splitLines(sideText);
   const newLines = splitLines(file);
   let oldNext = 1;
@@ -107,8 +112,9 @@ describe('parseConflicts', () => {
     expect(conflicts.map(({ headLabel, incomingLabel }) => [headLabel, incomingLabel])).toEqual(
       conflicts.map(() => ['HEAD', 'topic']),
     );
-    expect(withSideTaken(file, conflicts, 'head')).toBe('Title of head\n=======\nhead\n');
-    expect(withSideTaken(file, conflicts, 'incoming')).toBe('Title of topic\n=======\ntopic\n');
+    const versions = { head: 'Title of head\n=======\nhead\n', incoming: 'Title of topic\n=======\ntopic\n' };
+    expect(withSideTaken(file, conflicts, 'head', versions)).toBe(versions.head);
+    expect(withSideTaken(file, conflicts, 'incoming', versions)).toBe(versions.incoming);
   });
 
   it('does not take the longer markers of a nested conflict in the ancestor for a conflict', () => {
@@ -118,8 +124,9 @@ describe('parseConflicts', () => {
     const conflicts = parseConflicts(file);
 
     expect(conflicts).toHaveLength(1);
-    expect(withSideTaken(file, conflicts, 'head')).toBe('head\n');
-    expect(withSideTaken(file, conflicts, 'incoming')).toBe('topic\n');
+    const versions = { head: 'head\n', incoming: 'topic\n' };
+    expect(withSideTaken(file, conflicts, 'head', versions)).toBe('head\n');
+    expect(withSideTaken(file, conflicts, 'incoming', versions)).toBe('topic\n');
   });
 
   it('finds the blocks and the lines of each side', () => {
@@ -148,8 +155,11 @@ describe('parseConflicts', () => {
 
     const conflicts = parseConflicts(file);
     expect(conflicts).toHaveLength(2);
-    expect(withSideTaken(file, conflicts, 'head')).toBe(merge(head, ancestor, incoming, '--ours'));
-    expect(withSideTaken(file, conflicts, 'incoming')).toBe(merge(head, ancestor, incoming, '--theirs'));
+    const versions = { head, incoming };
+    expect(withSideTaken(file, conflicts, 'head', versions)).toBe(merge(head, ancestor, incoming, '--ours'));
+    expect(withSideTaken(file, conflicts, 'incoming', versions)).toBe(
+      merge(head, ancestor, incoming, '--theirs'),
+    );
   });
 
   it('reads files with CRLF line breaks', () => {
@@ -157,7 +167,7 @@ describe('parseConflicts', () => {
     const file = merge(crlf(head), crlf(ancestor), crlf(incoming));
     const conflicts = parseConflicts(file);
     expect(conflicts).toHaveLength(2);
-    expect(withSideTaken(file, conflicts, 'head')).toBe(
+    expect(withSideTaken(file, conflicts, 'head', { head: crlf(head), incoming: crlf(incoming) })).toBe(
       merge(crlf(head), crlf(ancestor), crlf(incoming), '--ours'),
     );
   });
@@ -190,18 +200,37 @@ describe('resolveConflict', () => {
   it('resolves one conflict after another as git does with both sides', () => {
     let file = merge(head, ancestor, incoming);
     for (let [conflict] = parseConflicts(file); conflict !== undefined; [conflict] = parseConflicts(file)) {
-      file = applyReplacement(file, resolveConflict(file, conflict, 'both'));
+      file = applyReplacement(file, resolveConflict(file, conflict, 'both', { head, incoming }));
     }
     expect(file).toBe(merge(head, ancestor, incoming, '--union'));
   });
 
-  it('resolves a conflict at the end of the file', () => {
-    const file = merge('a\nhead', 'a\n', 'a\ntopic');
-    const [conflict] = parseConflicts(file);
+  it.each([
+    ['a\nhead', 'a\n', 'a\ntopic'],
+    ['a\nhead\n', 'a\nb', 'a\ntopic'],
+    ['a\nhead', 'a\nb\n', 'a\ntopic\n'],
+    ['a\n', 'a\nb', 'a\ntopic'],
+    ['a\r\nhead', 'a\r\nb', 'a\r\ntopic\r\nmore'],
+  ])('leaves the end of the file as the versions %j, %j and %j have it', (ours, old, theirs) => {
+    const versions = { head: ours, incoming: theirs };
+    const file = merge(ours, old, theirs);
+    const [conflict, ...others] = parseConflicts(file);
     if (conflict === undefined) {
       throw new Error('git left no conflict.');
     }
-    expect(applyReplacement(file, resolveConflict(file, conflict, 'incoming')).trimEnd()).toBe('a\ntopic');
+    expect(others).toEqual([]);
+    const taken = (choice: ConflictChoice) =>
+      applyReplacement(file, resolveConflict(file, conflict, choice, versions));
+
+    expect(taken('head')).toBe(merge(ours, old, theirs, '--ours'));
+    expect(taken('incoming')).toBe(merge(ours, old, theirs, '--theirs'));
+    expect(taken('both')).toBe(merge(ours, old, theirs, '--union'));
+  });
+
+  it('keeps the line break of a conflict that is not the end of the file', () => {
+    const file = '<<<<<<< HEAD\na\n=======\nb\n>>>>>>> topic\nend';
+    const conflicts = parseConflicts(file);
+    expect(withSideTaken(file, conflicts, 'head', { head: 'a\nend', incoming: 'b\nend' })).toBe('a\nend');
   });
 });
 

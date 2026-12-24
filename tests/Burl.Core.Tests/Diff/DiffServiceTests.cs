@@ -86,6 +86,30 @@ public sealed partial class DiffServiceTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task GetHunksAsync_ComparesAConflictWithTheCommonAncestor()
+    {
+        using var repository = TestRepository.Create();
+        repository.WriteFile("a.txt", "one\ntwo\nthree\n");
+        repository.Commit("Initial");
+        repository.Git("switch", "--quiet", "--create", "topic");
+        repository.DeleteFile("a.txt");
+        repository.Commit("Topic");
+        repository.Git("switch", "--quiet", "main");
+        repository.WriteFile("a.txt", "one\nchanged\nthree\n");
+        repository.Commit("Main");
+        repository.TryGit("merge", "topic").ExitCode.ShouldBe(1);
+        await using var context = await Infrastructure.Repositories.OpenAsync(repository.Path);
+        Task<FileHunks> CompareAsync() =>
+            DiffService.GetHunksAsync(context, FileSide.ConflictBase, FileSide.WorkingTree, "a.txt", null, WhitespaceMode.None, TestContext.Current.CancellationToken);
+
+        (await CompareAsync()).Hunks.ShouldBe([new Hunk(2, 1, 2, 1)]);
+
+        repository.DeleteFile("a.txt");
+
+        (await CompareAsync()).Hunks.ShouldBe([new Hunk(1, 3, 0, 0)]);
+    }
+
+    [Fact]
     public async Task GetHunksAsync_FollowsARename()
     {
         _repository.Git("reset", "--quiet", "--hard");

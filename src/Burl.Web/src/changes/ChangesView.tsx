@@ -26,6 +26,7 @@ import { useStashActions } from '../stashes/useStashActions';
 import { ChangeDiff } from './ChangeDiff';
 import { ChangeList, type ChangeListHandle, type ListAction } from './ChangeList';
 import { CommitBox } from './CommitBox';
+import { sideAction } from './conflictActions';
 import { DiscardDialog } from './DiscardDialog';
 import { LayoutToggle } from './LayoutToggle';
 import { UndoDiscardBar } from './UndoDiscardBar';
@@ -38,7 +39,6 @@ import {
   revisionGroup,
   type ChangeGroup,
   type ChangeItem,
-  type ConflictKind,
 } from './changeGroups';
 import { flatRows, treeRows, visibleItems } from './changeRows';
 import {
@@ -82,24 +82,6 @@ function stageDirection(item: ChangeItem): 'stage' | 'unstage' | null {
     default:
       return null;
   }
-}
-
-const missingSide: Partial<Record<ConflictKind, ConflictSide>> = {
-  DeletedByUs: 'Head',
-  AddedByThem: 'Head',
-  DeletedByThem: 'Incoming',
-  AddedByUs: 'Incoming',
-};
-
-/** Why a conflicted file cannot take `side`'s version (that side deleted it or never had it), or null. */
-function sideBlocker(item: ChangeItem, side: ConflictSide): string | null {
-  if (item.conflict === 'BothDeleted') {
-    return 'Both sides deleted the file.';
-  }
-  if (item.conflict !== undefined && missingSide[item.conflict] === side) {
-    return side === 'Head' ? 'HEAD does not have this file.' : 'The incoming side does not have this file.';
-  }
-  return null;
 }
 
 /** Unstaged and untracked changes can be discarded. */
@@ -157,6 +139,7 @@ export function ChangesView() {
   const [discarding, setDiscarding] = useState<ChangeItem[] | null>(null);
   const [multi, setMulti] = useState<MultiSelection | null>(null);
   const [taking, setTaking] = useState<{ item: ChangeItem; side: ConflictSide } | null>(null);
+  const takingDeletes = taking !== null && sideAction(taking.item, taking.side).deletes;
   const { operation } = useOperation(repoId);
   const writes = useWorkingTreeWrites(repoId);
   const stash = useStashActions(repoId, 'changes-stash', () => list.current?.focus());
@@ -378,10 +361,10 @@ export function ChangesView() {
       targets.length === 1 ? action : `${action} (${String(targets.filter(applies).length)} selected)`;
     const isConflict = (target: ChangeItem) => target.group === 'conflicts';
     if (isConflict(item)) {
-      const sideAction = (side: ConflictSide, label: string) => {
-        const blocker = sideBlocker(item, side);
+      const takeAction = (side: ConflictSide) => {
+        const { label, blocker } = sideAction(item, side);
         return {
-          label,
+          label: `${label}…`,
           ...(blocker === null ? {} : { disabled: true, title: blocker }),
           onSelect: () => {
             setTaking({ item, side });
@@ -395,9 +378,7 @@ export function ChangesView() {
             toggleStage(item, targets);
           },
         },
-        ...(targets.length > 1
-          ? []
-          : [sideAction('Head', "Use HEAD's version…"), sideAction('Incoming', 'Use the incoming version…')]),
+        ...(targets.length > 1 ? [] : [takeAction('Head'), takeAction('Incoming')]),
       ];
     }
     const direction = stageDirection(item);
@@ -593,9 +574,9 @@ export function ChangesView() {
                   : {
                       kind: operation.kind,
                       message: operation.details?.message ?? null,
-                      conflicts: groups.find((group) => group.id === 'conflicts')?.items.length ?? 0,
                     }
               }
+              conflicts={groups.find((group) => group.id === 'conflicts')?.items.length ?? 0}
               template={messageHelp.data?.template ?? null}
               recentMessages={messageHelp.data?.recent ?? []}
               stagedCount={groups.find((group) => group.id === 'staged')?.items.length ?? 0}
@@ -700,11 +681,13 @@ export function ChangesView() {
           {taking !== null && (
             <ConfirmDialog
               title={
-                taking.side === 'Head'
-                  ? `Use HEAD's version of ${taking.item.path}?`
-                  : `Use the incoming version of ${taking.item.path}?`
+                takingDeletes
+                  ? `Delete ${taking.item.path}?`
+                  : taking.side === 'Head'
+                    ? `Use HEAD's version of ${taking.item.path}?`
+                    : `Use the incoming version of ${taking.item.path}?`
               }
-              confirmLabel="Replace"
+              confirmLabel={takingDeletes ? 'Delete' : 'Replace'}
               destructive
               onCancel={() => {
                 setTaking(null);
@@ -725,8 +708,11 @@ export function ChangesView() {
                   : operation?.kind === 'Revert'
                     ? 'HEAD is the current branch; the incoming version is the file without the reverted changes.'
                     : 'HEAD is the current branch; the incoming version is what is being merged in.'}{' '}
-                The file is replaced, unsaved edits and changes made to it so far are lost, and it stays a
-                conflict until you mark it as resolved.
+                {takingDeletes
+                  ? `${taking.side === 'Head' ? 'HEAD' : 'The incoming version'} does not have the file, so it is deleted from the working tree`
+                  : 'The file is replaced'}
+                , unsaved edits and changes made to it so far are lost, and it stays a conflict until you mark
+                it as resolved.
               </p>
             </ConfirmDialog>
           )}
@@ -790,6 +776,9 @@ export function ChangesView() {
                     pending: writes.pending,
                     onResolve: (path) => {
                       writes.resolve([path]);
+                    },
+                    onTake: (side) => {
+                      setTaking({ item: selected, side });
                     },
                   },
                 }

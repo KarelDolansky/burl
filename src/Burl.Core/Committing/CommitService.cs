@@ -1,5 +1,6 @@
 using System.Text;
 using Burl.Core.Git;
+using Burl.Core.Operations;
 using Burl.Core.Repositories;
 using Burl.Core.Staging;
 using Burl.Core.Writing;
@@ -32,7 +33,8 @@ public static class CommitService
     /// <exception cref="ArgumentException">The message is empty.</exception>
     /// <exception cref="UnsupportedRepositoryException">The repository is bare.</exception>
     /// <exception cref="IdentityMissingException"><c>user.name</c> or <c>user.email</c> is not set.</exception>
-    /// <exception cref="CommitRefusedException">git did not commit: nothing staged, a hook failed, unresolved conflicts.</exception>
+    /// <exception cref="CommitRefusedException">git did not commit: nothing staged, a hook failed.</exception>
+    /// <exception cref="ConflictsUnresolvedException">Conflicted files are not resolved and staged yet.</exception>
     /// <exception cref="GitCommandFailedException">git failed in another way.</exception>
     public static Task<CommitResult> CommitAsync(
         RepositoryWriter writer,
@@ -67,6 +69,15 @@ public static class CommitService
                 catch (GitCommandFailedException failed) when (IdentityMissingException.IsIdentityFailure(failed.StandardError))
                 {
                     throw new IdentityMissingException(failed);
+                }
+                catch (GitCommandFailedException)
+                {
+                    if (await ConflictedPath.ReadAllAsync(session, token) is { Count: > 0 } conflicted)
+                    {
+                        throw new ConflictsUnresolvedException(conflicted.Keys);
+                    }
+
+                    throw;
                 }
 
                 if (result.ExitCode != 0)

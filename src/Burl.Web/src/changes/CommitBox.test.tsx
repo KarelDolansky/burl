@@ -10,7 +10,7 @@ function renderBox(
   operation: CommitOperation | null,
   onCommit = vi.fn(),
   onUndoCommit = vi.fn(),
-  help: { template?: string; recentMessages?: string[]; stagedCount?: number } = {},
+  help: { template?: string; recentMessages?: string[]; stagedCount?: number; conflicts?: number } = {},
 ) {
   render(
     <RepositoryStatesProvider>
@@ -19,6 +19,7 @@ function renderBox(
         head="a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
         operation={operation}
         stagedCount={0}
+        conflicts={0}
         pending={false}
         failure={null}
         onDismissFailure={() => undefined}
@@ -57,7 +58,7 @@ describe('CommitBox', () => {
   });
 
   it("starts a merge from git's message and commits it without staged changes", () => {
-    const onCommit = renderBox({ kind: 'Merge', message: "Merge branch 'feature'", conflicts: 0 });
+    const onCommit = renderBox({ kind: 'Merge', message: "Merge branch 'feature'" });
 
     expect(message().value).toBe("Merge branch 'feature'");
     expect(screen.getByRole('checkbox').hasAttribute('disabled')).toBe(true);
@@ -119,7 +120,7 @@ describe('CommitBox', () => {
   });
 
   it('does not mix the template into a merge', () => {
-    renderBox({ kind: 'Merge', message: null, conflicts: 0 }, vi.fn(), vi.fn(), { template: 'Why:' });
+    renderBox({ kind: 'Merge', message: null }, vi.fn(), vi.fn(), { template: 'Why:' });
 
     expect(message().value).toBe('');
   });
@@ -146,22 +147,37 @@ describe('CommitBox', () => {
 
   it('keeps the draft over the merge message', () => {
     sessionStorage.setItem(`burl.commit-draft.${repoId}`, 'My own words');
-    renderBox({ kind: 'Merge', message: "Merge branch 'feature'", conflicts: 0 });
+    renderBox({ kind: 'Merge', message: "Merge branch 'feature'" });
 
     expect(message().value).toBe('My own words');
   });
 
   it('does not commit while conflicts are left or during a rebase', () => {
-    renderBox({ kind: 'Merge', message: "Merge branch 'feature'", conflicts: 2 });
+    renderBox({ kind: 'Merge', message: "Merge branch 'feature'" }, vi.fn(), vi.fn(), { conflicts: 2 });
     expect(screen.getByRole('button', { name: 'Commit merge' }).getAttribute('title')).toBe(
       'Mark the conflicts as resolved first.',
     );
     cleanup();
 
-    renderBox({ kind: 'Rebase', message: null, conflicts: 0 });
+    renderBox({ kind: 'Rebase', message: null });
     fireEvent.change(message(), { target: { value: 'Fix' } });
     expect(screen.getByRole('button', { name: 'Commit' }).getAttribute('title')).toBe(
       'A rebase is in progress: continue it instead.',
+    );
+  });
+
+  it('does not commit conflicts of a stash, which is no operation in progress', () => {
+    renderBox(null, vi.fn(), vi.fn(), { conflicts: 1, stagedCount: 1 });
+    fireEvent.change(message(), { target: { value: 'Fix' } });
+    expect(screen.getByRole('button', { name: 'Commit 1' }).getAttribute('title')).toBe(
+      'Mark the conflicts as resolved first.',
+    );
+  });
+
+  it('says how to end a cherry-pick that has nothing to commit', () => {
+    renderBox({ kind: 'CherryPick', message: 'Fix' });
+    expect(screen.getByRole('button', { name: 'Commit cherry-pick' }).getAttribute('title')).toBe(
+      'Nothing is staged: stage changes or abort the cherry-pick.',
     );
   });
 
@@ -193,7 +209,7 @@ describe('CommitBox', () => {
   it('clears the message after the commit, but not one written meanwhile', () => {
     const results: ((result: CommitResult) => void)[] = [];
     renderBox(
-      { kind: 'Merge', message: null, conflicts: 0 },
+      { kind: 'Merge', message: null },
       vi.fn((_message: string, _amend: boolean, onCommitted: (result: CommitResult) => void) => {
         results.push(onCommitted);
       }),
@@ -218,7 +234,7 @@ describe('CommitBox', () => {
   });
 
   it('stays empty when the merge message is deleted', () => {
-    renderBox({ kind: 'Merge', message: "Merge branch 'feature'", conflicts: 0 });
+    renderBox({ kind: 'Merge', message: "Merge branch 'feature'" });
 
     fireEvent.change(message(), { target: { value: '' } });
 

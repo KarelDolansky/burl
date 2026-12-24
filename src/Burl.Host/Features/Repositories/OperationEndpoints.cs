@@ -75,7 +75,7 @@ internal static class OperationEndpoints
 
         repo.MapPost("/conflicts/take", TakeSideAsync)
             .WithName("TakeConflictSide")
-            .WithDescription("Replaces conflicted files with HEAD's or the incoming version; they stay conflicted until staged.");
+            .WithDescription("Replaces conflicted files with HEAD's or the incoming version, or deletes them when that side has none; they stay conflicted until staged. 400 for a path that is not conflicted or is a submodule.");
 
         repo.MapPost("/conflicts/markers", MarkersAsync)
             .WithName("GetConflictMarkers")

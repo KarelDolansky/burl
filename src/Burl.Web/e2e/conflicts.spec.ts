@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from './burl';
 
@@ -102,4 +102,34 @@ test('takes a clean change back, undoes a resolution and shows the file against 
   await expect(page.getByTestId('diff-new')).toContainText('<<<<<<< HEAD');
   await page.getByRole('button', { name: 'Merge view' }).click();
   await expect(view.getByText('Conflict 1 of 2')).toBeVisible();
+});
+
+test('says that a side deleted the file, deletes it on request and shows what the other side changed', async ({
+  openBurl,
+  workDirectory,
+}) => {
+  const repository = stoppedMerge(workDirectory);
+  git(repository, 'merge', '--abort');
+  git(repository, 'switch', '--quiet', 'topic');
+  git(repository, 'rm', '--quiet', 'notes.txt');
+  git(repository, 'commit', '--quiet', '-m', 'Delete the notes');
+  git(repository, 'switch', '--quiet', 'main');
+  expect(spawnSync('git', ['-C', repository, 'merge', '--quiet', 'topic']).status).toBe(1);
+
+  const page = await openBurl([repository]);
+  const list = page.getByRole('listbox', { name: 'Changed files' });
+  await list.getByRole('option', { name: /notes\.txt/ }).click();
+  const conflict = page.getByRole('note', { name: 'Conflict' });
+  await expect(conflict).toContainText('The incoming version deleted this file, HEAD changed it.');
+  await expect(page.getByTestId('diff-old')).toContainText('line 10');
+  await expect(page.getByTestId('diff-new')).toContainText('ten of main');
+
+  await conflict.getByRole('button', { name: 'Delete the file as in the incoming version…' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(conflict).toContainText('The working tree does not have it.');
+  expect(existsSync(join(repository, 'notes.txt'))).toBe(false);
+  expect(git(repository, 'status', '--porcelain')).toBe('UD notes.txt');
+
+  await conflict.getByRole('button', { name: 'Mark as resolved' }).click();
+  await expect.poll(() => git(repository, 'status', '--porcelain')).toBe('D  notes.txt');
 });

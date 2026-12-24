@@ -64,7 +64,9 @@ export function OperationBanner({ repoId }: { repoId: string }) {
     : conflicts === 0
       ? operation.kind === 'Rebase'
         ? 'No conflicts are left.'
-        : `No conflicts are left: commit the ${name} in Changes.`
+        : operation.kind !== 'Merge' && status.changes.staged === 0
+          ? `No conflicts are left and nothing is staged: stage changes or abort the ${name}.`
+          : `No conflicts are left: commit the ${name} in Changes.`
       : `${String(conflicts)} ${conflicts === 1 ? 'file has' : 'files have'} conflicts: resolve them in Changes, then mark them as resolved.`;
 
   return (

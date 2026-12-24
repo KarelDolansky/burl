@@ -1,4 +1,5 @@
 using Burl.Core.Committing;
+using Burl.Core.Operations;
 using Burl.Core.Tests.Infrastructure;
 using Burl.Core.Trust;
 using Burl.Core.Writing;
@@ -44,6 +45,23 @@ public sealed class CommitServiceTests : IDisposable
         _repository.Git("log", "-1", "--format=%B").ShouldBe("  Fix the parser – naïve\n\n#42 stays, it is not a comment");
         _repository.Git("rev-parse", "HEAD~1").ShouldBe(_initial);
         _repository.Git("status", "--porcelain").ShouldBe(" M a.txt");
+    }
+
+    [Fact]
+    public async Task CommitAsync_NamesTheFilesStillInConflict()
+    {
+        _repository.WriteFile("a.txt", "stashed\n");
+        _repository.Git("stash", "push", "--quiet");
+        _repository.WriteFile("a.txt", "main\n");
+        var head = _repository.Commit("Main");
+        _repository.TryGit("stash", "pop").ExitCode.ShouldBe(1);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var unresolved = await Should.ThrowAsync<ConflictsUnresolvedException>(() =>
+            CommitService.CommitAsync(Writer, context, "Fix", amend: false, HookTimeout, Token));
+
+        unresolved.Paths.ShouldBe(["a.txt"]);
+        _repository.Git("rev-parse", "HEAD").ShouldBe(head);
     }
 
     [Fact]
