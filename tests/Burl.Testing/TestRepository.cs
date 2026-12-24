@@ -80,7 +80,7 @@ public sealed partial class TestRepository : IDisposable
         };
 
         GitCli.Expect(Path, null, "add", "--all");
-        var summary = GitCli.Expect(Path, environment, "-c", "core.abbrev=no", "commit", "--allow-empty", "--message", message);
+        var summary = GitCli.Expect(Path, environment, "-c", "core.abbrev=40", "commit", "--allow-empty", "--message", message);
         return CommitSummary.Match(summary) is { Success: true } match
             ? match.Groups["id"].Value
             : throw new InvalidOperationException($"git commit printed no commit id: {summary}");

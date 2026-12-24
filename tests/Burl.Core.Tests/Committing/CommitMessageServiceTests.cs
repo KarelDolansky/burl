@@ -93,7 +93,8 @@ public sealed class CommitMessageServiceTests : IDisposable
     {
         var template = Path.Combine(_outside.FullName, "template.txt");
         await File.WriteAllTextAsync(template, "Why:\n", Token);
-        _repository.Git("config", "--global", "commit.template", template.Replace('\\', '/'));
+        var userConfig = Environment.GetEnvironmentVariable("GIT_CONFIG_GLOBAL")!;
+        _repository.Git("config", "--file", userConfig, "commit.template", template.Replace('\\', '/'));
         try
         {
             (await ReadAsync()).Template.ShouldBe("Why:");
@@ -103,7 +104,7 @@ public sealed class CommitMessageServiceTests : IDisposable
         }
         finally
         {
-            _repository.Git("config", "--global", "--unset", "commit.template");
+            _repository.Git("config", "--file", userConfig, "--unset", "commit.template");
         }
     }
 }

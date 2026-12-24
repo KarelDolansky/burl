@@ -99,13 +99,35 @@ public sealed class DiscardServiceTests : IDisposable
 
         var result = await DiscardService.DiscardAsync(_writer, backups, context, ["dir/renamed.txt", "dir/c.txt"], withoutBackup: false, Token);
 
-        result.Paths.ShouldBe(["dir/renamed.txt", "dir/c.txt"]);
+        before.ShouldBe([" R dir/c.txt -> dir/renamed.txt"]);
+        result.Paths.ShouldBe(["dir/c.txt", "dir/renamed.txt"]);
+        Status().ShouldBeEmpty();
         File.ReadAllText(_repository.FullPath("dir/c.txt")).ShouldBe("c\n");
 
         await DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token);
 
-        Status().ShouldBe(before);
+        Status().ShouldBe([" D dir/c.txt", "?? dir/renamed.txt"]);
         File.ReadAllText(_repository.FullPath("dir/renamed.txt")).ShouldBe("c\n");
+    }
+
+    [Fact]
+    public async Task DiscardAsync_DeletesAFileThatIsOnlyMarkedForAdding()
+    {
+        _repository.WriteFile("new.txt", "new\n");
+        _repository.Git("add", "--intent-to-add", "new.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        Status().ShouldBe([" A new.txt"]);
+        var backups = Backups();
+
+        var result = await DiscardService.DiscardAsync(_writer, backups, context, ["new.txt"], withoutBackup: false, Token);
+
+        Status().ShouldBeEmpty();
+        File.Exists(_repository.FullPath("new.txt")).ShouldBeFalse();
+
+        await DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token);
+
+        File.ReadAllText(_repository.FullPath("new.txt")).ShouldBe("new\n");
+        Status().ShouldBe(["?? new.txt"]);
     }
 
     [Fact]

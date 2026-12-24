@@ -32,7 +32,7 @@ public enum DiscardKind
     /// <summary>A tracked file is set back to its index version (or recreated, when it was deleted).</summary>
     Restored,
 
-    /// <summary>An untracked file is deleted.</summary>
+    /// <summary>An untracked file, or one only marked for adding, is deleted.</summary>
     Deleted,
 }
 

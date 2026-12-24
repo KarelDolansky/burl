@@ -135,12 +135,14 @@ for them (`SchemaReferenceIds`).
   it, so an undo that failed at a file another program holds can be repeated. On Windows a read-only file is
   discarded like any other, as git does it. A copy that cannot be removed loses its manifest, goes when it expires, and
   stops neither the discard nor the undo. A discard that fails halfway keeps the copies of the files it discarded until
-  then. **Restore discarded changes…** lists the discards of the
-  working tree that still have a copy. Copies expire after 7 days, or sooner when all of them take more than 2 GB: the
-  oldest go first, at the next discard, at the start of Burl and once a day. One discard may copy at most 512 MB
-  (`Burl:DiscardBackups`); above that the user is asked to discard without undo (413 `discard-too-large`). Ignored files, staged changes, submodules and nested repositories are never touched; a
-  conflicted path is refused. So is a path whose old version would replace a file that is not part of the discard, for
-  example an ignored file in a directory that took the file's name: `restore` removes such files without a word.
+  then. **Restore discarded changes…** lists the discards of the working tree that still have a copy. Copies expire
+  after 7 days, or sooner when all of them take more than 2 GB: the oldest go first, at the next discard, at the start
+  of Burl and once a day. One discard may copy at most 512 MB (`Burl:DiscardBackups`); above that the user is asked to
+  discard without undo (413 `discard-too-large`). Ignored files, staged changes, submodules and nested repositories are
+  never touched; a conflicted path is refused. So is a path whose old version would replace a file that is not part of
+  the discard, for example an ignored file in a directory that took the file's name: `restore` removes such files
+  without a word. A file that is only marked for adding (`git add --intent-to-add`) loses the mark and is deleted like
+  an untracked one, because `restore` would leave it behind empty; undo brings it back untracked.
 - **Staging lines.** The client sends the hunks it showed and the selected line numbers; the host diffs the file
   again (`diff -U0`, the user's algorithm, no whitespace ignored) and refuses with 409 `diff-changed` when the hunks
   differ. It copies the selected lines from git's own output into a patch (bytes as git printed them, never decoded)

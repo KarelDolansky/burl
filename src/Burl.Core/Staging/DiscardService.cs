@@ -26,8 +26,9 @@ public sealed class DiscardHookFailedException(DiscardResult result, CheckoutHoo
 public sealed record UndoableDiscard(string BackupId, DateTimeOffset Created, IReadOnlyList<string> Paths);
 
 /// <summary>
-/// Discards unstaged changes: tracked files go back to their index version, untracked files are deleted. Ignored
-/// files, staged changes and submodules stay. The files are copied to a backup first, so the discard can be undone.
+/// Discards unstaged changes: tracked files go back to their index version, untracked files and those only marked for
+/// adding are deleted. Ignored files, staged changes and submodules stay. The files are copied to a backup first, so
+/// the discard can be undone.
 /// </summary>
 public static class DiscardService
 {
@@ -151,11 +152,13 @@ public static class DiscardService
             throw new ArgumentException($"'{nested.Path}' holds another git repository; Burl does not delete it.", nameof(paths));
         }
 
+        // Files marked with `git add --intent-to-add`: `restore` would leave them behind empty.
+        var marked = entries.Where(e => e.Worktree is FileChange.Added or FileChange.Renamed or FileChange.Copied).Select(e => e.Path).ToList();
         var restore = entries.Where(e => e.Kind is StatusEntryKind.Changed or StatusEntryKind.RenamedOrCopied && e.Worktree != FileChange.Unmodified)
-            .SelectMany(e => e.Worktree == FileChange.Renamed && e.OriginalPath is { } original ? [e.Path, original] : (string[])[e.Path])
-            .Distinct(StringComparer.Ordinal)
+            .Select(e => e.Worktree == FileChange.Renamed ? e.OriginalPath! : e.Path)
+            .Except(marked)
             .ToList();
-        var delete = entries.Where(e => e.Kind == StatusEntryKind.Untracked).Select(e => e.Path).ToList();
+        var delete = entries.Where(e => e.Kind == StatusEntryKind.Untracked).Select(e => e.Path).Concat(marked).Distinct(StringComparer.Ordinal).ToList();
         var restored = restore.ToHashSet(StringComparer.Ordinal);
         var deleted = delete.ToHashSet(StringComparer.Ordinal);
         foreach (var path in entries.Where(e => e.Worktree is FileChange.Deleted or FileChange.Renamed).Select(e => e.Worktree == FileChange.Renamed ? e.OriginalPath! : e.Path))
@@ -181,6 +184,11 @@ public static class DiscardService
         CheckoutHookFailedException? hookFailure = null;
         try
         {
+            if (marked.Count > 0)
+            {
+                await session.RunOnPathsAsync(["reset", "--quiet"], marked, CancellationToken.None);
+            }
+
             if (restore.Count > 0)
             {
                 hookFailure = await RestoreAsync(session, restore, stamps);
