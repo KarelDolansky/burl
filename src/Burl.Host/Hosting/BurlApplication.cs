@@ -171,6 +171,11 @@ internal static partial class BurlApplication
 
         var app = builder.Build();
         Configure(app);
+        foreach (var file in launch?.DamagedFiles ?? [])
+        {
+            app.Services.GetRequiredService<DamagedFiles>().Report(file);
+        }
+
         return app;
     }
 

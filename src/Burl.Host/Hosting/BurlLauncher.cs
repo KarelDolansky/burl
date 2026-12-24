@@ -49,11 +49,13 @@ internal static class BurlLauncher
                 request = launch.ResolveAsync(CancellationToken.None).GetAwaiter().GetResult();
                 if (launch.TryForwardAsync(request, ForwardTimeout, CancellationToken.None).GetAwaiter().GetResult())
                 {
+                    ReportDamagedFiles(launch);
                     return 0;
                 }
             }
             catch (Exception ex) when (ex is LaunchValidationException or InstanceUnavailableException)
             {
+                ReportDamagedFiles(launch);
                 LaunchErrors.Report(ex.Message);
                 return 1;
             }
@@ -61,11 +63,22 @@ internal static class BurlLauncher
 
         if (handsOver)
         {
+            ReportDamagedFiles(launch);
             launch.Instance.Release();
             return HandOverToWindowExecutable(arguments, wait: false);
         }
 
         return Show(options, launch, request);
+    }
+
+    /// <summary>Names the damaged files this launch set aside, when no window of its own can show them.</summary>
+    private static void ReportDamagedFiles(LaunchServices launch)
+    {
+        foreach (var file in launch.DamagedFiles)
+        {
+            var kept = file.KeptAs is null ? string.Empty : $" It was kept as {file.KeptAs}.";
+            LaunchErrors.Report($"the file {file.Path} is damaged; going on with the defaults.{kept} {file.Reason}");
+        }
     }
 
     /// <summary>Starts the local server, shows the UI and waits until it closes.</summary>

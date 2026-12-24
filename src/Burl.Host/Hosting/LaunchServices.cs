@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Burl.Core.Storage;
 using Burl.Host.Cli;
 using Burl.Host.Features.App;
@@ -12,12 +13,15 @@ namespace Burl.Host.Hosting;
 internal sealed class LaunchServices : IDisposable
 {
     private readonly LaunchOptions _options;
+    private readonly FoundDamagedFiles _damagedFiles = new();
 
-    public LaunchServices(LaunchOptions options)
+    /// <param name="options">The parsed launch.</param>
+    /// <param name="configuration">Used instead of the installation's configuration.</param>
+    public LaunchServices(LaunchOptions options, IConfiguration? configuration = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         _options = options;
-        Configuration = BurlConfiguration.Read();
+        Configuration = configuration ?? BurlConfiguration.Read();
         Paths = AppPaths.FromConfiguration(Configuration);
         Instance = new SingleInstance(Paths, options);
     }
@@ -28,6 +32,9 @@ internal sealed class LaunchServices : IDisposable
 
     /// <summary>Holds the instance lock, if this process has it, until this object is disposed.</summary>
     public SingleInstance Instance { get; }
+
+    /// <summary>The damaged files found so far. They are set aside when they are found, so nobody after this launch finds them again.</summary>
+    public IReadOnlyCollection<DamagedFile> DamagedFiles => _damagedFiles.Files;
 
     /// <summary>The launch request; git checks it when the command line names revisions or files.</summary>
     /// <exception cref="LaunchValidationException">The command line names something git does not know, or the current directory is gone.</exception>
@@ -44,8 +51,7 @@ internal sealed class LaunchServices : IDisposable
             .AddSingleton(Configuration)
             .AddSingleton(Paths)
             .AddSingleton(TimeProvider.System)
-            .AddSingleton<AppNotifications>()
-            .AddSingleton<IDamagedFiles, DamagedFiles>()
+            .AddSingleton<IDamagedFiles>(_damagedFiles)
             .AddSingleton<LaunchRequestResolver>()
             .AddGit()
             .BuildServiceProvider();
@@ -61,4 +67,11 @@ internal sealed class LaunchServices : IDisposable
         new LaunchForwarder(Instance, InstanceEndpoint.For(Paths.InstanceDirectory)).TryForwardAsync(request, timeout, cancellationToken);
 
     public void Dispose() => Instance.Dispose();
+
+    private sealed class FoundDamagedFiles : IDamagedFiles
+    {
+        public ConcurrentQueue<DamagedFile> Files { get; } = new();
+
+        public void Report(DamagedFile file) => Files.Enqueue(file);
+    }
 }
