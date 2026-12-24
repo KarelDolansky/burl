@@ -210,7 +210,7 @@ describe('HistoryView', () => {
       '1',
       '0',
     ]);
-    expect(calls).toContain(`GET /api/repos/${repoId}/log?all=true&skip=0`);
+    expect(calls).toContain(`GET /api/repos/${repoId}/log?all=true&lanes=24&skip=0`);
   });
 
   it('shows the selected commit with its parents and children, and follows them', async () => {
@@ -372,7 +372,7 @@ describe('HistoryView', () => {
     renderHistory();
 
     await screen.findByRole('option', { name: /Commit 0/ });
-    expect(calls).toContain(`GET /api/repos/${repoId}/log?all=true&skip=2`);
+    expect(calls).toContain(`GET /api/repos/${repoId}/log?all=true&lanes=24&skip=2`);
     expect(within(screen.getByRole('listbox', { name: 'Commits' })).getAllByRole('option')).toHaveLength(4);
   });
 
@@ -387,7 +387,7 @@ describe('HistoryView', () => {
     const list = await screen.findByRole('listbox', { name: 'Commits' });
     expect(list.querySelector('svg')).toBeNull();
     expect(calls).toContain(
-      `GET /api/repos/${repoId}/log?ref=main&author=alice%40example.com&text=fix&regex=false&matchCase=false&skip=0`,
+      `GET /api/repos/${repoId}/log?ref=main&author=alice%40example.com&text=fix&regex=false&matchCase=false&lanes=24&skip=0`,
     );
   });
 
@@ -416,7 +416,7 @@ describe('HistoryView', () => {
 
     await waitFor(() => {
       expect(calls).toContain(
-        `GET /api/repos/${repoId}/log?ref=refs%2Fheads%2Ftopic&ref=refs%2Fheads%2Fmain&skip=0`,
+        `GET /api/repos/${repoId}/log?ref=refs%2Fheads%2Ftopic&ref=refs%2Fheads%2Fmain&lanes=24&skip=0`,
       );
     });
     const chips = screen.getByRole('list', { name: 'Active filters' });

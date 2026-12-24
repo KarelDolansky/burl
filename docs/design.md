@@ -212,7 +212,8 @@ and the surface tokens; the diff editor uses the diff tokens. Every syntax colou
   `--border`, rows `--row-h`): last commits or the working tree, recent branches and stashes.
 - **Commit graph**: 2 px lines, 8 px nodes with a 2 px `--panel` outline, merge nodes hollow; colours from the lanes.
   Lanes are 14 px apart; a line that changes lanes bends within its row and takes the colour of the lane it
-  continues in.
+  continues in. The graph takes at most 24 lanes and 30 % of the list, so many parallel branches leave room for the
+  subject; lines further right are cut off.
 - **Commit rows** (`--row-h`): graph, ref labels and the subject, then the author badge and name (`--muted`), relative date (`--muted`,
   absolute in the tooltip) and the short id in monospace `--fs-small`.
 - **Author badge** (1.45 em circle, 0.7 em weight 600, `--text`): the author's initials on a 22 % tint of a lane colour

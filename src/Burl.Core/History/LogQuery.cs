@@ -37,6 +37,9 @@ public sealed record LogQuery
     /// <summary>Most commits to return.</summary>
     public int Take { get; init; } = DefaultTake;
 
+    /// <summary>Lanes the graph is drawn with, whose lines alone are returned; every lane when <see langword="null"/>.</summary>
+    public int? Lanes { get; init; }
+
     /// <summary>Filters that leave gaps in the parent chain, so the list cannot be drawn as a graph.</summary>
     public bool HasCommitFilters => Authors.Count > 0 || Since is not null || Until is not null || Text is not null;
 }

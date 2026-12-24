@@ -1444,6 +1444,14 @@
             }
           },
           {
+            "name": "lanes",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
             "name": "ref",
             "in": "query",
             "schema": {

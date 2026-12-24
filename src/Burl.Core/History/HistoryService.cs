@@ -20,7 +20,7 @@ public static class HistoryService
     /// commits the paths leave out (<c>--parents</c>), so a path-limited list still forms a graph.
     /// </summary>
     /// <returns>An empty page when nothing is asked for and HEAD is unborn.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">Skip is negative or take is outside 1 to <see cref="LogQuery.MaxTake"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Skip is negative, take is outside 1 to <see cref="LogQuery.MaxTake"/> or lanes is below 1.</exception>
     /// <exception cref="ArgumentException">The text filter is empty or not a valid regular expression.</exception>
     /// <exception cref="RevisionNotFoundException">A revision does not name a commit.</exception>
     /// <exception cref="InvalidRepositoryPathException">A path is not allowed.</exception>
@@ -38,6 +38,7 @@ public static class HistoryService
         ArgumentOutOfRangeException.ThrowIfNegative(query.Skip);
         ArgumentOutOfRangeException.ThrowIfLessThan(query.Take, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(query.Take, LogQuery.MaxTake);
+        ArgumentOutOfRangeException.ThrowIfLessThan(query.Lanes ?? 1, 1);
         var paths = query.Paths.Select(RepositoryPath.Validate).ToList();
         var matcher = query.Text is null ? null : CommitTextMatcher.Create(query.Text);
         var filters = FilterArguments(query);
@@ -226,7 +227,7 @@ public static class HistoryService
 
         var (rows, end) = GraphLayout.Continue(start, commits);
         cache.SetGraph(PositionKey(key, query.Skip + commits.Count), end);
-        return rows;
+        return query.Lanes is { } lanes ? [.. rows.Select(row => row.Within(lanes))] : rows;
     }
 
     /// <summary>

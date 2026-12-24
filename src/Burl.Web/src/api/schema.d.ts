@@ -4651,6 +4651,7 @@ export interface operations {
         matchCase?: boolean;
         skip?: number;
         take?: number;
+        lanes?: number;
         ref?: string[];
         path?: string[];
         author?: string[];

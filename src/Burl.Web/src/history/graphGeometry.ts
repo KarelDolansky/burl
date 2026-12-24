@@ -8,11 +8,11 @@ export const laneWidth = 14;
 /** Lanes drawn at most; lines further right are clipped. */
 export const maxDrawnLanes = 24;
 
-export interface GraphSegment {
+/** The lines of one row that share a colour. */
+export interface GraphPath {
+  colour: string;
   /** SVG path data within one row. */
   d: string;
-  /** Lane whose colour the segment takes. */
-  lane: number;
 }
 
 export function laneX(lane: number): number {
@@ -25,43 +25,40 @@ export function laneColour(lane: number): string {
 }
 
 /**
- * The line segments of one row of `height` pixels: lines that pass by run from the top to the bottom, lines into
- * the commit end at its node in the middle, lines to its parents start there. A segment that changes lanes bends
- * with a curve; it takes the colour of the lane it continues in.
+ * The lines of one row of `height` pixels in a column of `lanes` lanes, one path per colour: a repository with
+ * hundreds of parallel branches has as many lines in every row. Lines that pass by run from the top to the bottom,
+ * lines into the commit end at its node in the middle, lines to its parents start there. A line that changes lanes
+ * bends with a curve; it takes the colour of the lane it continues in. Lines beyond the column are left out.
  */
-export function rowSegments(row: GraphRow, height: number): GraphSegment[] {
-  const middle = height / 2;
-  const node = laneX(row.lane);
-  return row.lines.map((line) => {
-    const from = laneX(line.from);
-    const to = laneX(line.to);
-    switch (line.kind) {
-      case 'IntoCommit':
-        return {
-          d:
-            from === node
-              ? `M${fmt(from)} 0V${fmt(middle)}`
-              : `M${fmt(from)} 0Q${fmt(from)} ${fmt(middle)} ${fmt(node)} ${fmt(middle)}`,
-          lane: line.from,
-        };
-      case 'FromCommit':
-        return {
-          d:
-            to === node
-              ? `M${fmt(node)} ${fmt(middle)}V${fmt(height)}`
-              : `M${fmt(node)} ${fmt(middle)}Q${fmt(to)} ${fmt(middle)} ${fmt(to)} ${fmt(height)}`,
-          lane: line.to,
-        };
-      default:
-        return {
-          d:
-            from === to
-              ? `M${fmt(from)} 0V${fmt(height)}`
-              : `M${fmt(from)} 0C${fmt(from)} ${fmt(middle)} ${fmt(to)} ${fmt(middle)} ${fmt(to)} ${fmt(height)}`,
-          lane: line.to,
-        };
+export function rowPaths(row: GraphRow, height: number, lanes: number): GraphPath[] {
+  const paths = new Map<string, string>();
+  for (const line of row.lines) {
+    if (line.from < lanes || line.to < lanes) {
+      const colour = laneColour(line.kind === 'IntoCommit' ? line.from : line.to);
+      paths.set(colour, (paths.get(colour) ?? '') + linePath(line, laneX(row.lane), height));
     }
-  });
+  }
+  return Array.from(paths, ([colour, d]) => ({ colour, d }));
+}
+
+function linePath(line: GraphRow['lines'][number], node: number, height: number): string {
+  const middle = height / 2;
+  const from = laneX(line.from);
+  const to = laneX(line.to);
+  switch (line.kind) {
+    case 'IntoCommit':
+      return from === node
+        ? `M${fmt(from)} 0V${fmt(middle)}`
+        : `M${fmt(from)} 0Q${fmt(from)} ${fmt(middle)} ${fmt(node)} ${fmt(middle)}`;
+    case 'FromCommit':
+      return to === node
+        ? `M${fmt(node)} ${fmt(middle)}V${fmt(height)}`
+        : `M${fmt(node)} ${fmt(middle)}Q${fmt(to)} ${fmt(middle)} ${fmt(to)} ${fmt(height)}`;
+    default:
+      return from === to
+        ? `M${fmt(from)} 0V${fmt(height)}`
+        : `M${fmt(from)} 0C${fmt(from)} ${fmt(middle)} ${fmt(to)} ${fmt(middle)} ${fmt(to)} ${fmt(height)}`;
+  }
 }
 
 /** Lanes the rows use, which sets the width of the graph column. */

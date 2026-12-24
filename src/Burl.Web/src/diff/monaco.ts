@@ -89,6 +89,9 @@ export function forgetModel(model: monaco.editor.ITextModel): void {
 
 let modelCounter = 0;
 
+/** Length from which brackets are not coloured by pairs: Monaco parses the whole text for it before the first frame. */
+const maxBracketPairsLength = 500_000;
+
 /** A model for one side of a diff, highlighted by the language of `path` unless highlighting is off. */
 export function createDiffModel(
   text: string,
@@ -99,7 +102,13 @@ export function createDiffModel(
   modelCounter += 1;
   const language = highlight ? languageForPath(path, monaco.languages.getLanguages()) : 'plaintext';
   const uri = monaco.Uri.from({ scheme: diffScheme, path: `/${String(modelCounter)}/${side}/${path}` });
-  return monaco.editor.createModel(text, language, uri);
+  const model = monaco.editor.createModel(text, language, uri);
+  if (text.length > maxBracketPairsLength) {
+    model.updateOptions({
+      bracketColorizationOptions: { enabled: false, independentColorPoolPerBracketType: false },
+    });
+  }
+  return model;
 }
 
 export { monaco };

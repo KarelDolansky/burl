@@ -1,6 +1,6 @@
-import { laneColour, laneWidth, laneX, rowSegments, type GraphRow } from './graphGeometry';
+import { laneColour, laneWidth, laneX, rowPaths, type GraphRow } from './graphGeometry';
 
-/** The graph cell of one commit row (docs/design.md, "Commit graph"): 2 px lines, an 8 px node, merges hollow. */
+/** The graph cell of one commit row (docs/design.md, "Commit graph"): 2 px lines, an 8 px node, merges hollow. It takes at most 30 % of the list. */
 export function CommitGraph({
   row,
   lanes,
@@ -19,11 +19,11 @@ export function CommitGraph({
       aria-hidden="true"
       width={lanes * laneWidth}
       height={height}
-      className="shrink-0 overflow-hidden"
+      className="max-w-[30cqw] shrink-0 overflow-hidden"
       data-lane={row.lane}
     >
-      {rowSegments(row, height).map((segment, index) => (
-        <path key={index} d={segment.d} fill="none" stroke={laneColour(segment.lane)} strokeWidth={2} />
+      {rowPaths(row, height, lanes).map((path) => (
+        <path key={path.colour} d={path.d} fill="none" stroke={path.colour} strokeWidth={2} />
       ))}
       <circle
         cx={laneX(row.lane)}
