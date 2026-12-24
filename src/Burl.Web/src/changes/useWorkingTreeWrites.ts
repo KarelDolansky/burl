@@ -8,6 +8,7 @@ import {
   undoDiscard,
   unstagePaths,
   type CommitResult,
+  type DiscardResult,
   type LinesSelection,
 } from '../api/changes';
 import { pathsWithConflictMarkers, takeConflictSide, type ConflictSide } from '../api/operations';
@@ -95,14 +96,19 @@ export function useWorkingTreeWrites(repoId: string) {
 
   const discard = useCallback(
     (paths: readonly string[], withoutBackup = false) => {
+      const finish = (result: DiscardResult) => {
+        for (const path of result.paths) {
+          buffers.discard(repoId, path);
+        }
+        setUndoable(result.backupId === null ? null : { backupId: result.backupId, paths: result.paths });
+      };
       const write = async () => {
         try {
-          const result = await discardPaths(repoId, paths, withoutBackup);
-          for (const path of result.paths) {
-            buffers.discard(repoId, path);
-          }
-          setUndoable(result.backupId === null ? null : { backupId: result.backupId, paths: result.paths });
+          finish(await discardPaths(repoId, paths, withoutBackup));
         } catch (error) {
+          if (error instanceof ApiError && error.problem?.discarded !== undefined) {
+            finish(error.problem.discarded);
+          }
           if (error instanceof ApiError && error.kind === 'discard-too-large') {
             setOversized({
               paths: [...paths],

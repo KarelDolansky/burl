@@ -12,6 +12,13 @@ namespace Burl.Core.Staging;
 /// <param name="Paths">The files that were set back or deleted.</param>
 public sealed record DiscardResult(string? BackupId, IReadOnlyList<string> Paths);
 
+/// <summary>The files were discarded, but the repository's <c>post-checkout</c> hook failed.</summary>
+public sealed class DiscardHookFailedException(DiscardResult result, CheckoutHookFailedException failure)
+    : CheckoutHookFailedException(failure.Output, failure)
+{
+    public DiscardResult Result => result;
+}
+
 /// <summary>A discard that can be undone.</summary>
 /// <param name="BackupId">Id of the copies that undo it.</param>
 /// <param name="Created">When it happened.</param>
@@ -33,6 +40,8 @@ public static class DiscardService
     /// <exception cref="InvalidRepositoryPathException">A path is not allowed.</exception>
     /// <exception cref="ArgumentException">A path is in conflict, holds another repository, or its old version would replace a file that is not discarded.</exception>
     /// <exception cref="DiscardBackupTooLargeException">The files are too large to copy.</exception>
+    /// <exception cref="DiscardHookFailedException">The files were discarded, but the repository's hook failed.</exception>
+    /// <exception cref="GitCommandFailedException">git could not write a file; what was discarded until then can be undone.</exception>
     public static Task<DiscardResult> DiscardAsync(
         RepositoryWriter writer,
         DiscardBackupStore backups,
@@ -61,7 +70,10 @@ public static class DiscardService
             : [.. (await backups.ListAsync(workingTree, cancellationToken)).Select(backup => new UndoableDiscard(backup.Id, backup.Created, [.. backup.Files.Select(file => file.Path)]))];
     }
 
-    /// <summary>Puts the files of a discard back, if none of them changed since.</summary>
+    /// <summary>
+    /// Puts the files of a discard back, if none of them has other content now. A file that is missing or already back
+    /// is no obstacle, so an undo that failed at a file another program holds can be repeated.
+    /// </summary>
     /// <exception cref="DiscardBackupNotFoundException">The backup is unknown, expired, undone or of another repository.</exception>
     /// <exception cref="DiscardUndoConflictException">A file changed after the discard; nothing is put back.</exception>
     public static Task UndoAsync(
@@ -91,7 +103,10 @@ public static class DiscardService
                     .Select(file => (File: file, Location: RepositoryPath.ResolveInWorkingTree(workingTree, file.Path)))
                     .ToList();
                 var returning = backup.Files.Where(file => file.Backup is not null || file.LinkTarget is not null).ToList();
-                var changed = present.Where(f => DiscardBackupStore.StateOf(f.Location) != f.File.After).Select(f => f.File.Path)
+                var states = present.ToDictionary(f => f.File.Path, f => DiscardBackupStore.StateOf(f.Location), StringComparer.Ordinal);
+                bool IsBack(DiscardedFile file) => states.TryGetValue(file.Path, out var state) && state != file.After && state == backups.OriginalStateOf(backup, file);
+
+                var changed = present.Where(f => states[f.File.Path] != f.File.After && states[f.File.Path] != DiscardBackupStore.Missing && !IsBack(f.File)).Select(f => f.File.Path)
                     .Concat(returning.SelectMany(file => InTheWayOf(workingTree, file.Path)).Where(path => !paths.Contains(path)))
                     .Distinct(StringComparer.Ordinal)
                     .ToList();
@@ -100,12 +115,12 @@ public static class DiscardService
                     throw new DiscardUndoConflictException(changed);
                 }
 
-                foreach (var (_, location) in present.Where(f => FileType.Of(f.Location) is not (FileKind.Missing or FileKind.Directory)))
+                foreach (var (_, location) in present.Where(f => !IsBack(f.File) && FileType.Of(f.Location) is not (FileKind.Missing or FileKind.Directory)))
                 {
                     File.Delete(location);
                 }
 
-                foreach (var file in returning)
+                foreach (var file in returning.Where(file => !IsBack(file)))
                 {
                     PutBack(backups, backup, file, RepositoryPath.ResolveInWorkingTree(workingTree, file.Path));
                 }
@@ -160,27 +175,59 @@ public static class DiscardService
         }
 
         var backup = withoutBackup ? null : await backups.CreateAsync(workingTree, files, cancellationToken);
+        var stamps = files.ToDictionary(f => f.Path, f => FileStamp.Of(f.Location), StringComparer.Ordinal);
+        string StateAfter(string path, string location) => IsBelow(path, restored) ? DiscardBackupStore.Missing : DiscardBackupStore.StateOf(location);
 
-        if (restore.Count > 0)
+        CheckoutHookFailedException? hookFailure = null;
+        try
         {
-            await session.RunOnPathsAsync(["restore", "--worktree"], restore, CancellationToken.None);
+            if (restore.Count > 0)
+            {
+                hookFailure = await RestoreAsync(session, restore, stamps);
+            }
+
+            foreach (var file in files.Where(f => f.Kind == DiscardKind.Deleted && !IsBelow(f.Path, restored) && FileType.Of(f.Location) != FileKind.Directory))
+            {
+                File.Delete(file.Location);
+                RemoveEmptyDirectories(workingTree, Path.GetDirectoryName(file.Location)!);
+            }
         }
-
-        foreach (var file in files.Where(f => f.Kind == DiscardKind.Deleted && !IsBelow(f.Path, restored) && FileType.Of(f.Location) != FileKind.Directory))
+        catch
         {
-            File.Delete(file.Location);
-            RemoveEmptyDirectories(workingTree, Path.GetDirectoryName(file.Location)!);
+            if (backup is not null)
+            {
+                var discarded = files.Where(f => FileStamp.Of(f.Location) != stamps[f.Path]).ToDictionary(f => f.Path, f => StateAfter(f.Path, f.Location), StringComparer.Ordinal);
+                await backups.CompletePartlyAsync(backup, discarded, CancellationToken.None);
+            }
+
+            throw;
         }
 
         if (backup is not null)
         {
-            backup = await backups.CompleteAsync(
-                backup,
-                files.ToDictionary(f => f.Path, f => IsBelow(f.Path, restored) ? DiscardBackupStore.Missing : DiscardBackupStore.StateOf(f.Location), StringComparer.Ordinal),
-                CancellationToken.None);
+            backup = await backups.CompleteAsync(backup, files.ToDictionary(f => f.Path, f => StateAfter(f.Path, f.Location), StringComparer.Ordinal), CancellationToken.None);
         }
 
-        return new DiscardResult(backup?.Id, [.. files.Select(f => f.Path)]);
+        var result = new DiscardResult(backup?.Id, [.. files.Select(f => f.Path)]);
+        return hookFailure is null ? result : throw new DiscardHookFailedException(result, hookFailure);
+    }
+
+    /// <summary>
+    /// Sets files back to the index. git ends with the exit code of the <c>post-checkout</c> hook, which runs after all
+    /// files are written, so when each of them was written, only the hook failed; its failure is returned.
+    /// </summary>
+    private static async Task<CheckoutHookFailedException?> RestoreAsync(WriteSession session, IReadOnlyList<string> paths, Dictionary<string, FileStamp> before)
+    {
+        var workingTree = session.Repository.WorkingTree!;
+        try
+        {
+            await session.RunOnPathsAsync(["restore", "--worktree"], paths, CancellationToken.None);
+            return null;
+        }
+        catch (GitCommandFailedException failed) when (paths.All(path => FileStamp.Of(RepositoryPath.ResolveInWorkingTree(workingTree, path)) != before[path]))
+        {
+            return new CheckoutHookFailedException(failed.StandardError.Trim(), failed);
+        }
     }
 
     private static async Task<List<StatusEntry>> ReadStatusAsync(RepositoryContext repository, IReadOnlyList<string> paths, CancellationToken cancellationToken)

@@ -147,6 +147,31 @@ public sealed class ChangeEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_discard_with_a_failed_hook_says_what_was_discarded()
+    {
+        _repository.WriteHook("post-checkout", "#!/bin/sh\necho 'tool not found' >&2\nexit 2\n");
+        _repository.WriteFile("a.txt", "mine\n");
+        var id = await OpenAsync();
+        using (var trusted = await _client.PutAsync($"/api/repos/{id}/trust", null, Ct))
+        {
+            trusted.EnsureSuccessStatusCode();
+        }
+
+        using var response = await _client.PostAsJsonAsync($"/api/repos/{id}/discard", new DiscardRequest(["a.txt"], null), Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        problem.GetProperty("type").GetString().ShouldEndWith("/checkout-hook-failed");
+        problem.GetProperty("output").GetString().ShouldBe("tool not found");
+        problem.GetProperty("discarded").GetProperty("paths")[0].GetString().ShouldBe("a.txt");
+        var backupId = problem.GetProperty("discarded").GetProperty("backupId").GetString();
+        _repository.Git("status", "--porcelain").ShouldBeEmpty();
+        using var undone = await _client.PostAsync($"/api/repos/{id}/discard/{backupId}/undo", null, Ct);
+        undone.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        _repository.Git("status", "--porcelain").ShouldBe(" M a.txt");
+    }
+
+    [Fact]
     public async Task Undo_of_a_discard_is_refused_after_the_file_changed()
     {
         _repository.WriteFile("a.txt", "mine\n");

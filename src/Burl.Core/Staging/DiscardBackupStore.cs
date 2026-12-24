@@ -139,6 +139,23 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
         return complete;
     }
 
+    /// <summary>Completes the backup of a discard that failed: it keeps the files that were discarded until then, and goes away without any.</summary>
+    /// <param name="backup">The backup.</param>
+    /// <param name="after">The state of each discarded file.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    public async Task CompletePartlyAsync(DiscardBackup backup, IReadOnlyDictionary<string, string> after, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(backup);
+        ArgumentNullException.ThrowIfNull(after);
+        if (after.Count == 0)
+        {
+            Delete(backup);
+            return;
+        }
+
+        await CompleteAsync(backup with { Files = [.. backup.Files.Where(file => after.ContainsKey(file.Path))] }, after, cancellationToken);
+    }
+
     /// <exception cref="DiscardBackupNotFoundException">No complete backup has this id (unknown, expired or undone).</exception>
     public async Task<DiscardBackup> ReadAsync(string id, CancellationToken cancellationToken)
     {
@@ -160,6 +177,16 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
         }
 
         return backups;
+    }
+
+    /// <summary>The state of a file before the discard: <see cref="StateOf"/>.</summary>
+    public string OriginalStateOf(DiscardBackup backup, DiscardedFile file)
+    {
+        ArgumentNullException.ThrowIfNull(backup);
+        ArgumentNullException.ThrowIfNull(file);
+        return file.LinkTarget is { } target ? "link:" + target
+            : file.Backup is null ? Missing
+            : StateOf(CopyOf(backup, file));
     }
 
     /// <summary>The location of a file's copy.</summary>

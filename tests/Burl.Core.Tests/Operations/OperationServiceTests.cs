@@ -263,6 +263,42 @@ public sealed class OperationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task TakeSideAsync_TellsAFailedPostCheckoutHookFromARefusal()
+    {
+        Diverge("a.txt", "main\n", "a.txt", "topic\n");
+        _repository.TryGit("merge", "topic").ExitCode.ShouldBe(1);
+        _repository.WriteHook("post-checkout", "#!/bin/sh\necho 'tool not found' >&2\nexit 2\n");
+        var store = Substitute.For<IRepositoryTrustStore>();
+        store.IsTrustedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);
+        var writer = new RepositoryWriter(new RepositoryTrust(Runners.Create(), store));
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var failed = await Should.ThrowAsync<CheckoutHookFailedException>(() =>
+            OperationService.TakeSideAsync(writer, context, ["a.txt"], ConflictSide.Incoming, Token));
+
+        failed.Output.ShouldBe("tool not found");
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("topic\n");
+    }
+
+    [Fact]
+    public async Task TakeSideAsync_IsRefusedForASideThatDeletedTheFile()
+    {
+        _repository.Git("switch", "--quiet", "--create", "topic");
+        _repository.DeleteFile("a.txt");
+        _repository.Commit("Topic");
+        _repository.Git("switch", "--quiet", "main");
+        _repository.WriteFile("a.txt", "main\n");
+        _repository.Commit("Main");
+        _repository.TryGit("merge", "topic").ExitCode.ShouldBe(1);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await Should.ThrowAsync<GitRefusedException>(() =>
+            OperationService.TakeSideAsync(Writer, context, ["a.txt"], ConflictSide.Incoming, Token));
+
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("main\n");
+    }
+
+    [Fact]
     public async Task RebaseAsync_StopsAtAConflict_ContinuesWithTheMessageAndFinishes()
     {
         Diverge("a.txt", "main\n", "a.txt", "topic\n");
