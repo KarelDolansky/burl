@@ -64,6 +64,18 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
         Directory.EnumerateFiles(_repository.FullPath("files")).ShouldHaveSingleItem();
     }
 
+    [Fact]
+    public async Task SavesAFileWithTheLongestPossibleName()
+    {
+        var path = new string('a', 251) + ".txt";
+        _repository.WriteFile(path, "one\n");
+        var read = await _reader.ReadAsync(_context, FileSide.WorkingTree, path, full: false, encoding: null, Token);
+
+        await WorkingTreeFileWriter.SaveAsync(_context, path, new FileSaveRequest("two\n", read.Encoding!, read.HasByteOrderMark, read.ContentHash!), Token);
+
+        (await File.ReadAllTextAsync(_repository.FullPath(path), Token)).ShouldBe("two\n");
+    }
+
     public static TheoryData<string?, byte[]> LossyContents => new()
     {
         { null, [0xEF, 0xBB, 0xBF, .. Bytes("one\ntwo "), 0xE8, 0xF8, 0x0A] },
