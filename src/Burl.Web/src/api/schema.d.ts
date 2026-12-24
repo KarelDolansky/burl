@@ -3094,6 +3094,18 @@ export interface components {
       /** @description The new name. */
       newName: string;
     };
+    /** @description What every event of a repository carries. */
+    RepositoryEventInfo: {
+      /**
+       * Format: int64
+       * @description How long ago the last change happened that the event reports; before `ready`, that this client may have missed.
+       *     Reads that started later have seen it. An age and not a time, because the clocks of the two sides may differ.
+       */
+      changedMsAgo: number;
+      /** @description Whether what was read stays true until the next event. */
+      reportsEveryChange: boolean;
+      failure: null | components['schemas']['WatchFailureInfo'];
+    };
     /** @description An open repository. */
     RepositoryInfo: {
       /** @description Id for all other repository endpoints. */
@@ -3224,8 +3236,8 @@ export interface components {
       eventId?: null | string;
       reconnectionInterval?: null | string;
     };
-    SseItemOfWatchFailureInfo: {
-      data?: components['schemas']['WatchFailureInfo'];
+    SseItemOfRepositoryEventInfo: {
+      data?: components['schemas']['RepositoryEventInfo'];
       eventType?: null | string;
       eventId?: null | string;
       reconnectionInterval?: null | string;
@@ -3594,7 +3606,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          'text/event-stream': components['schemas']['SseItemOfWatchFailureInfo'];
+          'text/event-stream': components['schemas']['SseItemOfRepositoryEventInfo'];
         };
       };
     };

@@ -8,6 +8,7 @@ import { DismissibleError } from '../ui/DismissibleError';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { BranchIcon, PlusIcon } from '../ui/icons';
 import { Modal } from '../ui/Modal';
+import { useNow } from '../ui/useNow';
 import { switchSections, type SwitchOption } from './switchOptions';
 import { useBranchActions } from './useBranchActions';
 
@@ -62,7 +63,7 @@ function BranchPicker({
   const [filter, setFilter] = useState('');
   const [active, setActive] = useState(0);
   const refs = useQuery({ queryKey: queryKeys.refs(repoId), queryFn: () => fetchRefs(repoId) });
-  const now = useMemo(() => new Date(refs.dataUpdatedAt), [refs.dataUpdatedAt]);
+  const now = useNow();
   const sections = useMemo(
     () =>
       refs.data === undefined

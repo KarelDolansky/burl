@@ -6,6 +6,7 @@ import { absoluteTime, relativeTime } from '../history/relativeTime';
 import { DismissibleError } from '../ui/DismissibleError';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { Modal } from '../ui/Modal';
+import { useNow } from '../ui/useNow';
 
 const buttonClass =
   'h-6 shrink-0 rounded-ui border border-border px-2 text-small hover:bg-hover disabled:opacity-60';
@@ -70,7 +71,7 @@ export function DiscardedChangesDialog({
     queryFn: ({ signal }) => fetchDiscards(repoId, signal),
     staleTime: 0,
   });
-  const now = new Date(discards.dataUpdatedAt);
+  const now = useNow();
 
   useEffect(() => {
     closeButton.current?.focus();

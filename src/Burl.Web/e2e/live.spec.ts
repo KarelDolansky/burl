@@ -49,3 +49,35 @@ test('follows a branch switch made on the command line', async ({ openBurl, fixt
 
   await expect(page.getByRole('button', { name: 'topic/live' })).toBeVisible();
 });
+
+test('switching between views reads nothing again until something changes', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const page = await openBurl([fixtureRepository]);
+  const views = page.getByRole('navigation', { name: 'Views' });
+  const changes = page.getByRole('listbox', { name: 'Changed files' });
+  const commits = page.getByRole('listbox', { name: 'Commits' });
+  await expect(changes.getByText(/^Untracked\s*1$/)).toBeVisible();
+  const reads: string[] = [];
+  page.on('request', (request) => {
+    if (/\/(status|refs|log|stashes)(\?|$)/.test(request.url())) {
+      reads.push(request.url());
+    }
+  });
+
+  await expect
+    .poll(async () => {
+      reads.length = 0;
+      await views.getByRole('link', { name: 'History' }).click();
+      await expect(commits.getByRole('option').first()).toBeVisible();
+      await views.getByRole('link', { name: 'Changes' }).click();
+      await expect(changes).toBeVisible();
+      return reads;
+    })
+    .toEqual([]);
+
+  writeFileSync(join(fixtureRepository, 'scratch.md'), 'A new note.\n');
+  await expect(changes.getByText(/^Untracked\s*2$/)).toBeVisible();
+  expect(reads).not.toEqual([]);
+});

@@ -10,6 +10,11 @@ namespace Burl.Core.Diff;
 /// <summary>Hunk ranges between two versions of a file, always computed by git (4.9).</summary>
 public static class DiffService
 {
+    /// <summary>What Burl uses when <c>diff.algorithm</c> is unset or unknown.</summary>
+    internal const string DefaultAlgorithm = "histogram";
+
+    private const string AlgorithmKey = "diff.algorithm";
+
     private static readonly HashSet<string> Algorithms = new(StringComparer.Ordinal) { "myers", "minimal", "patience", "histogram" };
 
     /// <param name="repository">The open repository.</param>
@@ -38,9 +43,7 @@ public static class DiffService
             throw new ArgumentException("A bare repository has no working tree or index to compare.");
         }
 
-        var algorithm = await GetAlgorithmAsync(repository, cancellationToken);
-        List<string> arguments = ["diff", "-U0", "--no-color", "--diff-algorithm=" + algorithm];
-        arguments.AddRange(WhitespaceArguments(whitespace));
+        List<string> arguments = [.. WhitespaceArguments(whitespace)];
         arguments.Add(oldPath is null || oldPath == path ? "--no-renames" : "-M");
         arguments.AddRange(SideArguments(from, to));
         arguments.Add("--");
@@ -51,8 +54,35 @@ public static class DiffService
 
         arguments.Add(path);
 
-        var result = await repository.Runner.RunAsync(repository.Request(arguments), cancellationToken);
-        return HunkParser.Parse(result.StandardOutput.Span);
+        return await WithAlgorithmAsync(
+            repository.Runner,
+            repository.CommandDirectory,
+            repository.DiffAlgorithm,
+            async algorithm =>
+            {
+                var result = await repository.Runner.RunAsync(
+                    repository.Request(["diff", "-U0", "--no-color", "--diff-algorithm=" + algorithm, .. arguments]),
+                    cancellationToken);
+                return HunkParser.Parse(result.StandardOutput.Span);
+            },
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Compares with the <c>diff.algorithm</c> that applies in a directory. The comparison does not wait for the answer
+    /// but starts with the likely one, and runs again in the rare case that it is another.
+    /// </summary>
+    internal static async Task<FileHunks> WithAlgorithmAsync(
+        IGitRunner runner,
+        string directory,
+        string likely,
+        Func<string, Task<FileHunks>> compare,
+        CancellationToken cancellationToken)
+    {
+        var configured = GetAlgorithmAsync(runner, directory, cancellationToken);
+        var hunks = compare(likely);
+        await Task.WhenAll(configured, hunks);
+        return configured.Result == likely ? hunks.Result : await compare(configured.Result);
     }
 
     /// <summary>The files that differ between two sides, with renames detected; untracked files are not included.</summary>
@@ -151,10 +181,19 @@ public static class DiffService
     internal static async Task<string> GetAlgorithmAsync(IGitRunner runner, string directory, CancellationToken cancellationToken)
     {
         var result = await runner.RunAsync(
-            new GitRequest(directory, "config", "--get", "diff.algorithm") { SuccessExitCodes = new HashSet<int> { 0, 1 } },
+            new GitRequest(directory, "config", "--get", AlgorithmKey) { SuccessExitCodes = new HashSet<int> { 0, 1 } },
             cancellationToken);
-        var configured = Encoding.UTF8.GetString(result.StandardOutput.Span).Trim().ToLowerInvariant();
-        return configured == "default" ? "myers" : Algorithms.Contains(configured) ? configured : "histogram";
+        return Algorithm(Encoding.UTF8.GetString(result.StandardOutput.Span));
+    }
+
+    /// <summary>The <c>diff.algorithm</c> of a config, histogram when unset or unknown.</summary>
+    internal static string Algorithm(IReadOnlyList<ConfigEntry> config) =>
+        Algorithm(config.LastOrDefault(entry => entry.Key == AlgorithmKey)?.Value);
+
+    private static string Algorithm(string? configured)
+    {
+        var name = configured?.Trim().ToLowerInvariant() ?? string.Empty;
+        return name == "default" ? "myers" : Algorithms.Contains(name) ? name : DefaultAlgorithm;
     }
 
     public static IReadOnlyList<string> WhitespaceArguments(WhitespaceMode mode) => mode switch

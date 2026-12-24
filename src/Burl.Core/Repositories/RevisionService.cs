@@ -15,6 +15,11 @@ public static class RevisionService
             return null;
         }
 
+        if (IsReadFromObjects(revision))
+        {
+            return (await repository.Objects.GetInfoAsync(revision + "^{commit}", cancellationToken))?.ObjectId;
+        }
+
         var result = await repository.Runner.RunAsync(
             repository.Request("rev-parse", "--verify", "--quiet", revision + "^{commit}") with { SuccessExitCodes = new HashSet<int> { 0, 1, 128 } },
             cancellationToken);
@@ -46,6 +51,15 @@ public static class RevisionService
 
         return commit is not null && await HasOutputAsync(repository, ["ls-tree", "-r", "--name-only", "-z", commit, "--", path], cancellationToken);
     }
+
+    /// <summary>
+    /// HEAD, a full ref name (or what follows from it) or a full id. The process that reads the objects looks them up
+    /// again for every request; it reads the config only once, which other expressions depend on (<c>@{u}</c>).
+    /// </summary>
+    private static bool IsReadFromObjects(string revision) =>
+        revision == "HEAD"
+        || revision.StartsWith("refs/", StringComparison.Ordinal)
+        || (revision.Length is 40 or 64 && revision.All(char.IsAsciiHexDigit));
 
     private static bool LocalPathExists(string location) => File.Exists(location) || Directory.Exists(location);
 

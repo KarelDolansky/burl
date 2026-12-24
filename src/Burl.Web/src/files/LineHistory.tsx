@@ -8,6 +8,7 @@ import { refLabelsByCommit } from '../history/refLabels';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { PaneHeader } from '../ui/PaneHeader';
 import { SplitPane } from '../ui/SplitPane';
+import { useNow } from '../ui/useNow';
 import type { LineRange } from './selectionLines';
 
 const pageSize = 100;
@@ -88,7 +89,7 @@ export function LineHistory({
   const labels = useMemo(() => refLabelsByCommit(refs.data ?? [], null), [refs.data]);
   const commits = useMemo(() => pages.data?.pages.flatMap((page) => page.commits) ?? [], [pages.data]);
   const shownEnd = pages.data?.pages[0]?.endLine ?? end;
-  const now = useMemo(() => new Date(pages.dataUpdatedAt), [pages.dataUpdatedAt]);
+  const now = useNow();
   const selected = commits.find((candidate) => candidate.id === selectedId);
   const { fetchNextPage } = pages;
   const onLoadMore = useCallback(() => {

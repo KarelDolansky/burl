@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text;
+using Burl.Core.Diff;
 using Burl.Core.Git;
 using Burl.Core.Ssh;
 using Burl.Core.Trust;
@@ -45,13 +46,10 @@ public sealed class RepositoryOpener(
             throw new NotARepositoryException($"'{path}' does not exist.");
         }
 
-        var locations = await RevParseAsync(runner, directory, ["--is-bare-repository", "--absolute-git-dir", "--git-common-dir"], cancellationToken);
-        var isBare = locations[0] == "true";
-        var gitDirectory = Path.GetFullPath(locations[1]);
-        var commonDirectory = Path.GetFullPath(Path.Combine(directory, locations[2]));
-        var workingTree = isBare
-            ? null
-            : Path.GetFullPath((await RevParseAsync(runner, directory, ["--show-toplevel"], cancellationToken))[0]);
+        var (topLevel, locations) = await LocateAsync(runner, directory, ["--absolute-git-dir", "--git-common-dir"], cancellationToken);
+        var workingTree = topLevel is null ? null : Path.GetFullPath(topLevel);
+        var gitDirectory = Path.GetFullPath(locations[0]);
+        var commonDirectory = Path.GetFullPath(Path.Combine(directory, locations[1]));
 
         var commandDirectory = workingTree ?? gitDirectory;
         var stamp = RepositoryStamp.Of(workingTree, gitDirectory, commonDirectory);
@@ -70,7 +68,10 @@ public sealed class RepositoryOpener(
             assessment,
             repositoryRunner,
             objects,
-            stamp.WithIncludes(config));
+            stamp.WithIncludes(config))
+        {
+            DiffAlgorithm = DiffService.Algorithm(config),
+        };
     }
 
     /// <summary>
@@ -83,10 +84,8 @@ public sealed class RepositoryOpener(
         var destination = location.Destination;
         var remoteRunner = sshRunners.Create(destination);
         var capabilities = await _remoteEnvironments.GetOrAdd(destination, _ => new GitEnvironment(remoteRunner, "/")).GetCapabilitiesAsync(cancellationToken);
-        var locations = await RevParseAsync(remoteRunner, location.Path, ["--is-bare-repository", "--absolute-git-dir"], cancellationToken);
-        var isBare = locations[0] == "true";
-        var gitDirectory = locations[1];
-        var workingTree = isBare ? null : (await RevParseAsync(remoteRunner, location.Path, ["--show-toplevel"], cancellationToken))[0];
+        var (workingTree, locations) = await LocateAsync(remoteRunner, location.Path, ["--absolute-git-dir"], cancellationToken);
+        var gitDirectory = locations[0];
         var commandDirectory = workingTree ?? gitDirectory;
         var common = (await RevParseAsync(remoteRunner, commandDirectory, ["--git-common-dir"], cancellationToken))[0];
         var commonDirectory = PosixPath.Resolve(commandDirectory, common);
@@ -109,7 +108,10 @@ public sealed class RepositoryOpener(
             objects,
             RepositoryStamp.OfRemote(config),
             destination,
-            sshRunners.CreateFiles(destination));
+            sshRunners.CreateFiles(destination))
+        {
+            DiffAlgorithm = DiffService.Algorithm(config),
+        };
     }
 
     /// <summary>
@@ -123,6 +125,33 @@ public sealed class RepositoryOpener(
         {
             throw new UnsupportedRepositoryException(
                 $"This repository is a partial clone. Reading it with git {capabilities.Version} could download missing objects; Burl needs git 2.44 or newer for partial clones.");
+        }
+    }
+
+    /// <summary>
+    /// The top-level directory of the working tree, null for a bare repository, and the answers to
+    /// <paramref name="queries"/>. <c>--show-toplevel</c> fails without a working tree, so only then git is asked again.
+    /// </summary>
+    private static async Task<(string? TopLevel, string[] Answers)> LocateAsync(
+        IGitRunner runner,
+        string directory,
+        string[] queries,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var answers = await RevParseAsync(runner, directory, ["--show-toplevel", .. queries], cancellationToken);
+            return (answers[0], answers[1..]);
+        }
+        catch (GitCommandFailedException)
+        {
+            var answers = await RevParseAsync(runner, directory, ["--is-bare-repository", .. queries], cancellationToken);
+            if (answers[0] != "true")
+            {
+                throw;
+            }
+
+            return (null, answers[1..]);
         }
     }
 

@@ -6,10 +6,11 @@ using Burl.Core.Repositories;
 namespace Burl.Core.Refs;
 
 /// <summary>
-/// Ahead/behind of chosen local branches against their upstreams (4.10: only for the branches the UI shows). Branches
-/// that share an upstream are counted in one <c>for-each-ref %(ahead-behind:…)</c> call (git 2.41), which walks the
-/// history once for all of them; older git counts each branch with <c>rev-list --left-right --count</c>. At most
-/// <see cref="MaxParallelCounts"/> upstreams are counted at a time.
+/// Ahead/behind of chosen local branches against their upstreams (4.10: only for the branches the UI shows). A branch
+/// at the commit of its upstream needs no counting. The others that share an upstream are counted in one
+/// <c>for-each-ref %(ahead-behind:…)</c> call (git 2.41), which walks the history once for all of them; older git counts
+/// each branch with <c>rev-list --left-right --count</c>. At most <see cref="MaxParallelCounts"/> upstreams are counted
+/// at a time.
 /// </summary>
 public static class UpstreamTrackingService
 {
@@ -47,23 +48,29 @@ public static class UpstreamTrackingService
 
         // A for-each-ref pattern also matches the refs below it (refs/heads/a matches refs/heads/a/b), so the output is
         // filtered to the names asked for.
-        var upstreams = (await ForEachRefAsync(repository, "%(refname)%00%(upstream)%00%(upstream:short)", 3, wanted, cancellationToken))
-            .Where(fields => wanted.Contains(fields[0]) && fields[1].Length > 0)
-            .Select(fields => (Branch: fields[0], UpstreamRef: fields[1], Upstream: fields[2]))
+        var upstreams = (await ForEachRefAsync(repository, "%(refname)%00%(objectname)%00%(upstream)%00%(upstream:short)", 4, wanted, cancellationToken))
+            .Where(fields => wanted.Contains(fields[0]) && fields[2].Length > 0)
+            .Select(fields => (Branch: fields[0], Commit: fields[1], UpstreamRef: fields[2], Upstream: fields[3]))
             .ToList();
-        if (upstreams.Count == 0)
+        var targets = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var upstream in upstreams.Select(u => u.UpstreamRef).Distinct(StringComparer.Ordinal))
         {
-            return [];
+            if (await RevisionService.ResolveCommitAsync(repository, upstream, cancellationToken) is { } commit)
+            {
+                targets[upstream] = commit;
+            }
         }
 
-        var upstreamRefs = upstreams.Select(u => u.UpstreamRef).ToHashSet(StringComparer.Ordinal);
-        var targets = (await ForEachRefAsync(repository, "%(refname)%00%(objectname)", 2, upstreamRefs, cancellationToken))
-            .Where(fields => upstreamRefs.Contains(fields[0]))
-            .ToDictionary(fields => fields[0], fields => fields[1], StringComparer.Ordinal);
-
         var counts = new ConcurrentDictionary<string, (int Ahead, int Behind)>(StringComparer.Ordinal);
+        foreach (var same in upstreams.Where(u => targets.GetValueOrDefault(u.UpstreamRef) == u.Commit))
+        {
+            counts[same.Branch] = (0, 0);
+        }
+
         await Parallel.ForEachAsync(
-            upstreams.Where(u => targets.ContainsKey(u.UpstreamRef)).GroupBy(u => u.UpstreamRef, u => u.Branch, StringComparer.Ordinal),
+            upstreams
+                .Where(u => targets.ContainsKey(u.UpstreamRef) && !counts.ContainsKey(u.Branch))
+                .GroupBy(u => u.UpstreamRef, u => u.Branch, StringComparer.Ordinal),
             new ParallelOptions { MaxDegreeOfParallelism = MaxParallelCounts, CancellationToken = cancellationToken },
             async (group, token) =>
             {

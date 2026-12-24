@@ -56,7 +56,7 @@ public sealed class BufferDiffService(FileContentReader reader, SessionTempDirec
             _ => throw new ArgumentException($"The old side of '{request.Path}' is not text ({old.Kind})."),
         };
 
-        return await TextComparer.CompareAsync(temp, repository.Runner, repository.CommandDirectory, oldText, request.Content, request.Whitespace, cancellationToken);
+        return await TextComparer.CompareAsync(temp, repository.Runner, repository.CommandDirectory, repository.DiffAlgorithm, oldText, request.Content, request.Whitespace, cancellationToken);
     }
 
     /// <summary>Hunks between two texts, with the repository's diff algorithm.</summary>
@@ -64,6 +64,6 @@ public sealed class BufferDiffService(FileContentReader reader, SessionTempDirec
     {
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(request);
-        return TextComparer.CompareAsync(temp, repository.Runner, repository.CommandDirectory, request.OldContent, request.NewContent, request.Whitespace, cancellationToken);
+        return TextComparer.CompareAsync(temp, repository.Runner, repository.CommandDirectory, repository.DiffAlgorithm, request.OldContent, request.NewContent, request.Whitespace, cancellationToken);
     }
 }

@@ -40,6 +40,5 @@ export function useHistory(repoId: string, query: LogQuery) {
     loadingMore: pages.isFetchingNextPage,
     loadMore: pages.fetchNextPage,
     onShown,
-    updatedAt: pages.dataUpdatedAt,
   };
 }

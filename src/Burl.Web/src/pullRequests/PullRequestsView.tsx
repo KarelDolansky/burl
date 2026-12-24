@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useRef, useState, type KeyboardEvent } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { fetchPullRequests, type PullRequestSummary } from '../api/github';
 import { queryKeys } from '../api/queryKeys';
@@ -11,6 +11,7 @@ import { DismissibleError } from '../ui/DismissibleError';
 import { listMoveTarget } from '../ui/listKeys';
 import { PaneHeader } from '../ui/PaneHeader';
 import { SplitPane } from '../ui/SplitPane';
+import { useNow } from '../ui/useNow';
 import { pullRequestState } from './labels';
 import { PullRequestDetailPane } from './PullRequestDetailPane';
 
@@ -32,7 +33,7 @@ export function PullRequestsView() {
     retry: false,
     refetchOnWindowFocus: false,
   });
-  const now = useMemo(() => new Date(pullRequests.dataUpdatedAt), [pullRequests.dataUpdatedAt]);
+  const now = useNow();
   const number = Number(search.get('number'));
   const selected = pullRequests.data?.find((pullRequest) => pullRequest.number === number) ?? null;
   const list = useRef<HTMLDivElement>(null);

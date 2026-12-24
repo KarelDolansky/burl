@@ -21,7 +21,7 @@ public sealed partial class PollingRepositoryWatcher : IRepositoryWatcher
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<PollingRepositoryWatcher> _logger;
     private readonly CancellationTokenSource _stopping = new();
-    private readonly TaskCompletionSource _watching = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<long> _watching = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Lock _starting = new();
     private bool _disposed;
     private Task _loop = Task.CompletedTask;
@@ -56,7 +56,10 @@ public sealed partial class PollingRepositoryWatcher : IRepositoryWatcher
         _logger = logger;
     }
 
-    public Task Watching => _watching.Task;
+    public Task<long> Watching => _watching.Task;
+
+    /// <summary>A poll does not see that a file listed as changed was changed again.</summary>
+    public bool ReportsEveryChange => false;
 
     public void Start()
     {
@@ -77,7 +80,7 @@ public sealed partial class PollingRepositoryWatcher : IRepositoryWatcher
         }
 
         await _stopping.CancelAsync();
-        _watching.TrySetResult();
+        _watching.TrySetResult(_timeProvider.GetTimestamp());
         try
         {
             await _loop;
@@ -96,7 +99,7 @@ public sealed partial class PollingRepositoryWatcher : IRepositoryWatcher
         {
             var started = _timeProvider.GetTimestamp();
             await PollAsync(cancellationToken);
-            _watching.TrySetResult();
+            _watching.TrySetResult(_timeProvider.GetTimestamp());
             var took = _timeProvider.GetElapsedTime(started);
             await Task.Delay(took > _interval ? took : _interval, _timeProvider, cancellationToken);
         }
@@ -135,7 +138,7 @@ public sealed partial class PollingRepositoryWatcher : IRepositoryWatcher
         _failed = false;
         if (changes != RepositoryChanges.None)
         {
-            _publish(new RepositoryEvent(changes));
+            _publish(new RepositoryEvent(changes, _timeProvider.GetTimestamp()));
         }
     }
 
@@ -153,7 +156,7 @@ public sealed partial class PollingRepositoryWatcher : IRepositoryWatcher
                 repository.Request("status", "--porcelain=v2", "-z", "--branch", "--untracked-files=normal"),
                 cancellationToken);
             var refs = await repository.Runner.RunAsync(
-                repository.Request("for-each-ref", "--format=%(refname)%00%(objectname)%00%(upstream)"),
+                repository.Request("for-each-ref", "--format=%(refname)%00%(objectname)%00%(upstream)%00%(worktreepath)"),
                 cancellationToken);
             using var head = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             using var rest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);

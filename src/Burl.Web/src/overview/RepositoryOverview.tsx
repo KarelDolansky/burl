@@ -8,6 +8,7 @@ import { useRepositoryStatus } from '../app/useRepositoryStatus';
 import { absoluteTime, relativeTime } from '../history/relativeTime';
 import { TrackingBadge } from '../history/TrackingBadge';
 import { ErrorMessage } from '../ui/ErrorMessage';
+import { useNow } from '../ui/useNow';
 import { changesText, recentBranches, upstreamText } from './overviewData';
 
 const shownRows = 5;
@@ -101,13 +102,7 @@ export function RepositoryOverview({
     queryFn: ({ signal }) => fetchTracking(repoId, tracked, signal),
     enabled: tracked.length > 0,
   });
-  const updatedAt = Math.max(
-    status.dataUpdatedAt,
-    log.dataUpdatedAt,
-    refs.dataUpdatedAt,
-    stashes.dataUpdatedAt,
-  );
-  const now = useMemo(() => new Date(updatedAt), [updatedAt]);
+  const now = useNow();
   const error = status.error ?? log.error ?? refs.error ?? stashes.error ?? tracking.error;
 
   const branch = status.data?.branch;

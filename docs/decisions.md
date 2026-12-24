@@ -475,10 +475,9 @@ for them (`SchemaReferenceIds`).
   expression can be typed and is resolved by `/log?ref=…&take=1`. The choice becomes the Changes view's
   `?rev=&label=&path=` scope (the old path of a rename is added, so the rename is detected), the same URL
   `burl diff <rev> -- <path>` opens. Untracked files are in no revision, so the action is disabled for them.
-- **Opening.** The window's native folder dialog (Photino), a typed path, the recent list, or drag and drop. A drop
-  carries a path only where the web view exposes `text/uri-list` with `file://` URIs (WebKitGTK from a file
-  manager); WebView2 and Chromium do not expose dropped paths to the page, so there the UI explains that the drop
-  had no path.
+- **Opening.** The window's native folder dialog (Photino), a typed path or the recent list. Neither web view gives the
+  page the path of a dropped folder (WebView2 never did, WebKitGTK hides `file://` URIs), so a drop cannot open one.
+  `app/dropGuard.ts` refuses dropped files and links, which the web view would otherwise open in place of Burl.
 - **Launch requests.** `burl <path>`, `burl diff`, `burl log`, `burl show` and `burl blame` queue a request; the UI takes the queue once it has loaded
   (`POST /api/app/launch-requests/take`). A launch without a path queues the current directory as an implicit
   request, which the UI drops silently when it is not inside a repository (for example a start from the desktop
@@ -555,12 +554,15 @@ for them (`SchemaReferenceIds`).
 
 - **Own view on two Monaco editors**, not Monaco's diff editor: the hunks come from git (`GET …/hunks`, the same
   diff algorithm and whitespace options as the command line), and Monaco only shows text. Untracked files and files
-  of a repository without commits get one synthesised "added" hunk instead of a git call.
+  of a repository without commits get one synthesised "added" hunk instead of a git call. The diff does not wait for
+  `git config --get diff.algorithm`: both start together, the diff with the algorithm that applied when the repository
+  was opened, and it runs again only when the answer is another one.
 - **Monaco import set.** `monaco-editor/editor`, the basic language tokenizers and only the editor features a
   viewer needs (find, folding, clipboard, selection, word and line operations, bracket matching). No language
   services, suggestions, hovers or code actions, so only the plain editor worker is bundled.
-- **Loading.** The editors are loaded lazily with `React.lazy`, so the start page and the change list do not wait
-  for Monaco. Monaco is its own chunk (`monaco-*.js`, about 3.2 MB minified, read from the local disk); the build's
+- **Loading.** The editors are loaded lazily (`app/preloadable.tsx`), so the start page and the change list do not wait
+  for Monaco. A view whose chunk is loaded renders at once; with `React.lazy` alone it shows its placeholder first,
+  which React then keeps for 300 ms. Monaco is its own chunk (`monaco-*.js`, about 3.2 MB minified, read from the local disk); the build's
   chunk-size limit is set just above it, so a regression in any other chunk is still reported. Once the window has
   reported ready, the editor chunks are loaded when the browser is idle (at the latest after 2 s), so the first diff
   does not wait for Monaco to be read and parsed.
@@ -687,15 +689,20 @@ for them (`SchemaReferenceIds`).
   directory, the resolved revisions, the paths, the page boundary and, for all refs, a hash of the ref targets; a
   cache miss replays the skipped commits with one `git log --format=%H%x00%P`. A moved ref therefore starts a new
   layout instead of continuing a stale one.
-- **Commit detail** is three `git show` calls run together: the header with `%G?`/`%GS` (git verifies the signature
-  with the configured program; in an untrusted repository its own `gpg.*.program` is neutralised) and
-  `--name-status` / `--numstat` against the first parent (`-m --first-parent`; a root commit against the empty tree).
+- **Commit detail** is one `git show`: the header with `%G?`/`%GS` (git verifies the signature with the configured
+  program; in an untrusted repository its own `gpg.*.program` is neutralised), then `--raw --numstat` against the first
+  parent (`-m --first-parent`; a root commit against the empty tree), which lists the files with their status and again
+  with their line counts. `--name-status` cannot be combined with `--numstat`.
+- **Few git processes.** A process takes a few milliseconds on Linux but tens of them on Windows, more than most reads
+  themselves. HEAD, full ref names and full ids are resolved by the running `git cat-file --batch-check`; other
+  revisions need `rev-parse`, because `cat-file` reads the config, which `@{u}` depends on, only once.
 - **Upstream state only for the branches shown.** `/refs` names each branch's upstream (`%(upstream:short)`) but
   counts nothing: `%(upstream:track)` walks the history of every branch (1.5 s for 200 branches far behind their
   upstream). `/refs/tracking` counts the branches the UI shows. Branches that share an upstream are counted in one
   `for-each-ref %(ahead-behind:<upstream id>)` call (git 2.41), which walks the history once for all of them; one call
   with many different bases is slower than separate calls, so each upstream gets its own call, four at a time. Older git counts each
-  branch with `rev-list --left-right --count`. An upstream that no longer exists is reported as gone.
+  branch with `rev-list --left-right --count`. A branch at the commit of its upstream is not counted at all. An upstream that no
+  longer exists is reported as gone.
 - **History view state is in the URL.** The filters (`ref`, `path`, `author`, `since`, `until`, `text` with `regex`
   and `case`), the selected commit and the file of it whose diff is shown (`file`) are query parameters of
   `/repo/{id}/history`, so `burl log` and a restored tab open the same list. Without a `ref` the view lists all
@@ -723,9 +730,10 @@ for them (`SchemaReferenceIds`).
 - **Worktrees** come from `worktree list --porcelain`, with `-z` from git 2.36 (older git cannot represent a path with a
   newline). The current worktree is the one whose path equals the opened repository's top level.
 - **Submodules** come from `submodule status`, which only reads the index, HEAD and `.git/modules`; none for a bare
-  repository.
+  repository. `git submodule` is a shell script and slow, so without a `.gitmodules` the index is searched for submodules
+  instead; one added without that file is asked for on its own.
 - **Compare** resolves both revisions, takes their best common ancestor from `merge-base` and lists the files of
-  `diff --name-status` and `--numstat` from `a` (two-dot) or the merge base (three-dot) to `b`. Three-dot without a
+  one `diff --raw --numstat` from `a` (two-dot) or the merge base (three-dot) to `b`. Three-dot without a
   merge base is a 400. The commits of the range come from `/log?ref=a..b` or `a...b`.
 - **Views.** Branches (`Ctrl+4`), Stashes (`Ctrl+5`) and Compare (`Ctrl+6`) follow the rail after Files. Choosing a
   ref in Branches shows its history; a worktree or an initialised submodule opens as a repository in a new tab, under
@@ -804,8 +812,10 @@ for them (`SchemaReferenceIds`).
   `GET /api/repos/{id}/events` stream and stops it with the last one or when the repository is closed. The watcher
   uses `FileSystemWatcher` on the working tree and on the git and common directories that lie outside it.
 - **Classification.** Files in the git directory map to `head-changed` (HEAD), `refs-changed` (refs, packed-refs,
-  config) or `status-changed` (index, `info/exclude`, operation markers); objects, logs and lock files are ignored.
-  In a linked worktree only refs and config of the shared directory count.
+  config, and what the list of worktrees shows: HEAD, place and lock of the other worktrees) or `status-changed` (index,
+  `info/exclude`, `info/attributes`, operation markers, HEAD and branches of a submodule, whose commit is part of the
+  status); objects, logs and lock files are ignored. In a linked worktree only refs, config and the worktrees of the
+  shared directory count.
 - **Ignored files.** Changed working-tree paths are checked with `git check-ignore --stdin -z` through the
   repository's current runner, so the trust overrides apply; tracked files are never reported as ignored. A failed
   check, or more paths than `Burl:Watcher:MaxCheckedPaths`, counts as a status change.
@@ -820,12 +830,28 @@ for them (`SchemaReferenceIds`).
   everything, also its trust. While a repository is missing its tab stays open and shows that; it is opened again when it
   is back, unless the path then belongs to a repository around it.
 - **Debounce.** 300 ms after the last event, at most 1 s after the first one of a burst (`Burl:Watcher`).
-- **Stream.** Server-sent events; the first event is `ready`, which sends the response headers. On every
+- **Watching starts with opening.** Opening a repository, also restoring the active tab, starts its watcher for
+  `Burl:Watcher:WarmUp` (10 s), in which the frontend subscribes. The views read while the watcher already runs, so
+  they need not read everything again once they have subscribed.
+- **Stream.** Server-sent events; the first event is `ready`, sent when the watcher reports every later change. On every
   `ready`, the first one and those after a lost connection, the frontend refreshes the whole repository, because
   nothing reports the changes made before it. `status-changed` invalidates the
   working-tree queries; `refs-changed` and `head-changed` invalidate every query of the repository. A paged history
   first drops the pages past the commits on screen, because every page left is one more `git log`. Event streams
   end when the application stops, because the graceful shutdown of Kestrel waits for open responses.
+- **An answer newer than the change stays.** Every event says how long ago its last change happened (`changedMsAgo`, a
+  duration, because the clocks of the two sides differ). The frontend knows when it asked for each answer
+  (`api/reads.ts`), and one asked for after the change has seen it. Without this, a commit or a checkout was read twice:
+  after the command, and again when the watcher reported the same change.
+- **Views do not read again what events announce.** Status, refs, history, diffs and files at a revision stay fresh until
+  an event (`changesWithEvents` in `api/events.ts`), so switching between views starts no git. Everything else (the
+  submodules, the commit message template, pull requests, …) is read again when its view is shown, because it also
+  depends on files outside the repository or on a server. An event says whether the watcher reports every change
+  (`reportsEveryChange`). It does not on a server, on a file system that does not report what other computers or systems
+  change (`ChangeNotifications` lists those that do) and after a watch failure; then, and while the stream is lost, every
+  view reads again when it is shown. The status is also read whenever the window is shown again, since it depends on the
+  user's own config and ignore file too.
+- **Relative times follow the clock.** `5m ago` is updated every minute (`ui/useNow.ts`), not with the next answer.
 - **Reads do not queue up.** When changes come faster than git answers (a rebase in a terminal, a large working tree),
   a running fetch of an event ends first, and all changes meanwhile cause one more. Cancelling it for every event would
   show nothing until the changes stop, and starting one per event leaves a queue of `git status` that runs long after

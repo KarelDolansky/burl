@@ -78,10 +78,12 @@ internal static class RepositoryEndpoints
     private static async Task<Ok<RepositoryInfo>> OpenAsync(
         OpenRepositoryRequest request,
         RepositoryRegistry registry,
+        RepositoryWatchers watchers,
         SettingsStore settings,
         CancellationToken cancellationToken)
     {
         var opened = await registry.OpenAsync(request.Path, cancellationToken);
+        watchers.WarmUp(opened.Id);
         await settings.AddRecentAsync(opened.Context.Location, cancellationToken);
         return TypedResults.Ok(RepositoryInfo.From(opened.Id, opened.Context));
     }

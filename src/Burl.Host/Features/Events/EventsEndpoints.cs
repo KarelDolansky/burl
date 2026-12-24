@@ -27,9 +27,18 @@ public sealed record WatchFailureInfo(
         failure.PersistentCommand);
 }
 
+/// <summary>What every event of a repository carries.</summary>
+/// <param name="ChangedMsAgo">
+/// How long ago the last change happened that the event reports; before <c>ready</c>, that this client may have missed.
+/// Reads that started later have seen it. An age and not a time, because the clocks of the two sides may differ.
+/// </param>
+/// <param name="ReportsEveryChange">Whether what was read stays true until the next event.</param>
+/// <param name="Failure">Why changes are not reported live, with <c>watch-failed</c>.</param>
+public sealed record RepositoryEventInfo(long ChangedMsAgo, bool ReportsEveryChange, WatchFailureInfo? Failure);
+
 internal static class EventsEndpoints
 {
-    /// <summary>First event of every stream: it sends the response headers, so the client knows it is subscribed.</summary>
+    /// <summary>First event of every stream, once every later change is reported.</summary>
     public const string Ready = "ready";
     public const string StatusChanged = "status-changed";
     public const string RefsChanged = "refs-changed";
@@ -49,59 +58,69 @@ internal static class EventsEndpoints
         return app;
     }
 
-    private static ServerSentEventsResult<WatchFailureInfo?> Subscribe(
+    private static ServerSentEventsResult<RepositoryEventInfo> Subscribe(
         string repoId,
         RepositoryWatchers watchers,
         IHostApplicationLifetime lifetime,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         var subscription = watchers.Subscribe(repoId);
-        return TypedResults.ServerSentEvents(Stream(subscription, cancellationToken).EndWhenStopping(lifetime));
+        return TypedResults.ServerSentEvents(Stream(subscription, timeProvider, cancellationToken).EndWhenStopping(lifetime));
     }
 
-    private static async IAsyncEnumerable<SseItem<WatchFailureInfo?>> Stream(
+    private static async IAsyncEnumerable<SseItem<RepositoryEventInfo>> Stream(
         RepositorySubscription subscription,
+        TimeProvider timeProvider,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         await using (subscription)
         {
-            yield return new SseItem<WatchFailureInfo?>(null, Ready);
+            var watching = await subscription.Watching.WaitAsync(cancellationToken);
+            yield return Item(Ready, watching);
             await foreach (var repositoryEvent in subscription.Events.ReadAllAsync(cancellationToken))
             {
-                foreach (var item in Items(repositoryEvent))
+                foreach (var name in Names(repositoryEvent))
                 {
-                    yield return item;
+                    yield return Item(name, repositoryEvent.ChangedAt, repositoryEvent.Failure);
                 }
             }
         }
+
+        SseItem<RepositoryEventInfo> Item(string name, long changedAt, WatchFailure? failure = null) => new(
+            new RepositoryEventInfo(
+                (long)timeProvider.GetElapsedTime(changedAt).TotalMilliseconds,
+                subscription.ReportsEveryChange,
+                failure is null ? null : WatchFailureInfo.From(failure)),
+            name);
     }
 
-    private static IEnumerable<SseItem<WatchFailureInfo?>> Items(RepositoryEvent repositoryEvent)
+    private static IEnumerable<string> Names(RepositoryEvent repositoryEvent)
     {
-        if (repositoryEvent.Failure is { } failure)
+        if (repositoryEvent.Failure is not null)
         {
-            yield return new SseItem<WatchFailureInfo?>(WatchFailureInfo.From(failure), WatchFailed);
+            yield return WatchFailed;
         }
 
         if (repositoryEvent.Changes.HasFlag(RepositoryChanges.Reopened))
         {
-            yield return new SseItem<WatchFailureInfo?>(null, RepositoryReopened);
+            yield return RepositoryReopened;
             yield break;
         }
 
         if (repositoryEvent.Changes.HasFlag(RepositoryChanges.Head))
         {
-            yield return new SseItem<WatchFailureInfo?>(null, HeadChanged);
+            yield return HeadChanged;
         }
 
         if (repositoryEvent.Changes.HasFlag(RepositoryChanges.Refs))
         {
-            yield return new SseItem<WatchFailureInfo?>(null, RefsChanged);
+            yield return RefsChanged;
         }
 
         if (repositoryEvent.Changes.HasFlag(RepositoryChanges.Status))
         {
-            yield return new SseItem<WatchFailureInfo?>(null, StatusChanged);
+            yield return StatusChanged;
         }
     }
 }

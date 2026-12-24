@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useRef, useState, type KeyboardEvent } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { fetchStashes, type StashEntry } from '../api/branches';
 import { queryKeys } from '../api/queryKeys';
@@ -18,6 +18,7 @@ import { SplitPane } from '../ui/SplitPane';
 import { StashDetail, type StashPart } from './StashDetail';
 import { StashNotices } from './StashNotices';
 import { useRepositoryAccess } from '../app/repositoryAccess';
+import { useNow } from '../ui/useNow';
 import { useStashActions } from './useStashActions';
 
 function StashList({
@@ -153,7 +154,7 @@ export function StashesView() {
   const navigate = useNavigate();
   const [search, setSearch] = useSearchParams();
   const stashes = useQuery({ queryKey: queryKeys.stashes(repoId), queryFn: () => fetchStashes(repoId) });
-  const now = useMemo(() => new Date(stashes.dataUpdatedAt), [stashes.dataUpdatedAt]);
+  const now = useNow();
   const selectedId = search.get('stash');
   const selected = stashes.data?.find((stash) => stash.commit.id === selectedId);
   const part: StashPart = search.get('part') === 'untracked' ? 'untracked' : 'changes';

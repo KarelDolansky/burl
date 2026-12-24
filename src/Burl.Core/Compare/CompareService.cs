@@ -1,6 +1,5 @@
 using System.Text;
 using Burl.Core.History;
-using Burl.Core.Parsing;
 using Burl.Core.Repositories;
 
 namespace Burl.Core.Compare;
@@ -18,19 +17,17 @@ public static class CompareService
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repository);
-        var first = await ResolveAsync(repository, a, cancellationToken);
-        var second = await ResolveAsync(repository, b, cancellationToken);
+        var commits = await Task.WhenAll(ResolveAsync(repository, a, cancellationToken), ResolveAsync(repository, b, cancellationToken));
+        var (first, second) = (commits[0], commits[1]);
         var mergeBase = await MergeBaseAsync(repository, first, second, cancellationToken);
         var from = mode == CompareMode.TwoDot
             ? first
             : mergeBase ?? throw new ArgumentException($"'{a}' and '{b}' have no common ancestor, so they cannot be compared from a merge base.");
 
-        string[] sides = ["-z", "-M", from, second, "--"];
-        var names = repository.Runner.RunAsync(repository.Request(["diff", "--name-status", .. sides]), cancellationToken);
-        var numbers = repository.Runner.RunAsync(repository.Request(["diff", "--numstat", .. sides]), cancellationToken);
-        await Task.WhenAll(names, numbers);
-        var files = FileChangeCounts.Join(NameStatusParser.Parse(names.Result.StandardOutput.Span), numbers.Result.StandardOutput.Span);
-        return new Comparison(first, second, mode, mergeBase, from, files);
+        var result = await repository.Runner.RunAsync(
+            repository.Request(["diff", .. FileChangeCounts.Arguments, from, second, "--"]),
+            cancellationToken);
+        return new Comparison(first, second, mode, mergeBase, from, FileChangeCounts.Parse(result.StandardOutput.Span));
     }
 
     private static async Task<string> ResolveAsync(RepositoryContext repository, string revision, CancellationToken cancellationToken) =>

@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Burl.Core.Content;
 using Burl.Core.Diff;
 using Burl.Core.Repositories;
+using Burl.Core.Tests.Infrastructure;
 using Burl.Testing;
 
 namespace Burl.Core.Tests.Diff;
@@ -134,6 +135,26 @@ public sealed partial class DiffServiceTests : IAsyncDisposable
         (await DiffService.GetAlgorithmAsync(_context, token)).ShouldBe("patience");
         _repository.Git("config", "diff.algorithm", "default");
         (await DiffService.GetAlgorithmAsync(_context, token)).ShouldBe("myers");
+    }
+
+    [Theory]
+    [InlineData("histogram", 1)]
+    [InlineData("patience", 2)]
+    public async Task GetHunksAsync_FollowsAnAlgorithmChangedAfterTheOpening(string configured, int comparisons)
+    {
+        _repository.WriteFile("a.txt", "one\n").Commit("Initial");
+        _repository.WriteFile("a.txt", "two\n");
+        _context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        using var runner = new ObservedGitRunner(_context.Runner);
+        _repository.Git("config", "diff.algorithm", configured);
+
+        var hunks = await DiffService.GetHunksAsync(
+            _context with { Runner = runner }, FileSide.Index, FileSide.WorkingTree, "a.txt", null, WhitespaceMode.None, TestContext.Current.CancellationToken);
+
+        hunks.Hunks.ShouldBe([new Hunk(1, 1, 1, 1)]);
+        var diffs = runner.Requests.Where(request => request.Subcommand == "diff").ToList();
+        diffs.Count.ShouldBe(comparisons);
+        diffs[^1].Arguments.ShouldContain("--diff-algorithm=" + configured);
     }
 
     [Theory]

@@ -27,11 +27,13 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
     private readonly Lock _lock = new();
     private readonly HashSet<string> _paths = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _stopping = new();
-    private readonly TaskCompletionSource _watching = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<long> _watching = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly ITimer _timer;
     private RepositoryChanges _pending;
     private bool _tooManyPaths;
     private long _burstStarted;
+    private long _changedAt;
+    private bool _complete;
     private bool _failed;
     private bool _disposed;
     private Task _flushes = Task.CompletedTask;
@@ -70,7 +72,18 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
         _timer = timeProvider.CreateTimer(_ => Flush(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
-    public Task Watching => _watching.Task;
+    public Task<long> Watching => _watching.Task;
+
+    public bool ReportsEveryChange
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _complete && !_failed;
+            }
+        }
+    }
 
     /// <summary>
     /// Starts watching, unless the watcher was disposed meanwhile. A failure is published as a <see cref="WatchFailure"/>,
@@ -92,13 +105,19 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
                 {
                     Watch(root);
                 }
+
+                var complete = _locations.Roots.All(ChangeNotifications.AreComplete);
+                lock (_lock)
+                {
+                    _complete = complete;
+                }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
             {
                 Fail(e);
             }
 
-            _watching.TrySetResult();
+            _watching.TrySetResult(_timeProvider.GetTimestamp());
         }
     }
 
@@ -115,7 +134,7 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
         }
 
         await _stopping.CancelAsync();
-        _watching.TrySetResult();
+        _watching.TrySetResult(_timeProvider.GetTimestamp());
         foreach (var watcher in _watchers)
         {
             watcher.EnableRaisingEvents = false;
@@ -172,7 +191,7 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
                     if (!missing)
                     {
                         LogMissing(_logger, e, _locations.Display);
-                        _publish(new RepositoryEvent(RepositoryChanges.All));
+                        _publish(new RepositoryEvent(RepositoryChanges.All, _timeProvider.GetTimestamp()));
                     }
 
                     missing = true;
@@ -232,7 +251,10 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
         }
 
         LogWatchFailed(_logger, exception, _locations.Display);
-        _publish(new RepositoryEvent(RepositoryChanges.All, WatchFailure.From(exception, WatchFailure.ReadKernelSetting)));
+        _publish(new RepositoryEvent(
+            RepositoryChanges.All,
+            _timeProvider.GetTimestamp(),
+            WatchFailure.From(exception, WatchFailure.ReadKernelSetting)));
     }
 
     private void Record(string? fullPath)
@@ -261,6 +283,7 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
                 _burstStarted = now;
             }
 
+            _changedAt = now;
             _pending |= changes;
             if (workingTreePath is not null && !_tooManyPaths && !_pending.HasFlag(RepositoryChanges.Status))
             {
@@ -294,16 +317,17 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
                 changes |= RepositoryChanges.Status;
             }
 
+            var changedAt = _changedAt;
             string[] paths = changes.HasFlag(RepositoryChanges.Status) ? [] : [.. _paths];
             _pending = RepositoryChanges.None;
             _paths.Clear();
             _tooManyPaths = false;
-            _flushes = _flushes.ContinueWith(_ => NotifyAsync(changes, paths), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();
+            _flushes = _flushes.ContinueWith(_ => NotifyAsync(changes, paths, changedAt), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();
         }
     }
 
     /// <summary>Publishes the changes once the ignore check has run. Never throws.</summary>
-    private async Task NotifyAsync(RepositoryChanges changes, string[] paths)
+    private async Task NotifyAsync(RepositoryChanges changes, string[] paths, long changedAt)
     {
         var stopping = _stopping.Token;
         try
@@ -311,6 +335,7 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
             if (await TryGetCurrentAsync(stopping) is not { } repository)
             {
                 changes = RepositoryChanges.All;
+                changedAt = _timeProvider.GetTimestamp();
             }
             else if (paths.Length > 0 && await AnyNotIgnoredAsync(repository, paths, stopping))
             {
@@ -319,7 +344,7 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
 
             if (changes != RepositoryChanges.None && !stopping.IsCancellationRequested)
             {
-                _publish(new RepositoryEvent(changes));
+                _publish(new RepositoryEvent(changes, changedAt));
             }
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)

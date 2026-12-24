@@ -9,6 +9,7 @@ import { CommitList } from '../history/CommitList';
 import { refLabelsByCommit } from '../history/refLabels';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { SplitPane } from '../ui/SplitPane';
+import { useNow } from '../ui/useNow';
 
 const pageSize = 100;
 
@@ -74,7 +75,7 @@ export function FileHistory({
   const labels = useMemo(() => refLabelsByCommit(refs.data ?? [], null), [refs.data]);
   const revisions = useMemo(() => pages.data?.pages.flatMap((page) => page.revisions) ?? [], [pages.data]);
   const commits = useMemo(() => revisions.map((revision) => revision.commit), [revisions]);
-  const now = useMemo(() => new Date(pages.dataUpdatedAt), [pages.dataUpdatedAt]);
+  const now = useNow();
   const selected = revisions.find((revision) => revision.commit.id === selectedId);
   const { fetchNextPage } = pages;
   const onLoadMore = useCallback(() => {

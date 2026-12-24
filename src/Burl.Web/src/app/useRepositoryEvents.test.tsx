@@ -2,8 +2,9 @@ import { QueryClient, QueryClientProvider, type QueryKey } from '@tanstack/react
 import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { WatchFailure } from '../api/events';
+import type { RepositoryEventInfo, WatchFailure } from '../api/events';
 import { queryKeys } from '../api/queryKeys';
+import { hasUnreportedChanges } from '../api/unreportedChanges';
 import { FakeEventSource } from '../test/fakeEventSource';
 import { useRepositoryEvents } from './useRepositoryEvents';
 
@@ -16,6 +17,13 @@ const failure: WatchFailure = {
   command: 'sudo sysctl -w fs.inotify.max_user_watches=524288',
   persistentCommand: 'echo fs.inotify.max_user_watches=524288 | sudo tee /etc/sysctl.d/60-burl-inotify.conf',
 };
+
+/** What an event carries. */
+function info(change: Partial<RepositoryEventInfo> = {}): string {
+  return JSON.stringify({ changedMsAgo: 0, reportsEveryChange: true, failure: null, ...change });
+}
+
+const failed = info({ reportsEveryChange: false, failure });
 
 function setup(repoId = 'r1') {
   const client = new QueryClient();
@@ -60,14 +68,14 @@ describe('useRepositoryEvents', () => {
     const { load, stale, source } = setup();
 
     act(() => {
-      source().emit('ready');
+      source().emit('ready', info());
       load();
-      source().emit('status-changed');
+      source().emit('status-changed', info());
     });
     expect(stale()).toEqual([queryKeys.status('r1')]);
 
     act(() => {
-      source().emit('head-changed');
+      source().emit('head-changed', info());
     });
     expect(stale()).toEqual([queryKeys.status('r1'), ['repo', 'r1', 'refs']]);
   });
@@ -75,14 +83,14 @@ describe('useRepositoryEvents', () => {
   it('refreshes what was loaded before the stream was ready, also after a lost connection', () => {
     const { load, stale, source } = setup();
     act(() => {
-      source().emit('ready');
+      source().emit('ready', info());
     });
     expect(stale()).toEqual([queryKeys.status('r1'), ['repo', 'r1', 'refs']]);
 
     act(() => {
       load();
       source().fail();
-      source().emit('ready');
+      source().emit('ready', info());
     });
 
     expect(stale()).toEqual([queryKeys.status('r1'), ['repo', 'r1', 'refs']]);
@@ -92,7 +100,7 @@ describe('useRepositoryEvents', () => {
     const { hook, stale, source } = setup();
 
     act(() => {
-      source().emit('watch-failed', JSON.stringify(failure));
+      source().emit('watch-failed', failed);
     });
     expect(hook.result.current).toEqual(failure);
     expect(stale()).toEqual([]);
@@ -106,14 +114,14 @@ describe('useRepositoryEvents', () => {
   it('refreshes everything, also the open repositories, when the repository was opened again', () => {
     const { client, hook, load, stale, source } = setup();
     act(() => {
-      source().emit('ready');
-      source().emit('watch-failed', JSON.stringify(failure));
+      source().emit('ready', info());
+      source().emit('watch-failed', failed);
       load();
       client.setQueryData(queryKeys.repositories, []);
     });
 
     act(() => {
-      source().emit('repository-reopened');
+      source().emit('repository-reopened', info());
     });
 
     expect(stale()).toEqual([queryKeys.status('r1'), ['repo', 'r1', 'refs']]);
@@ -121,10 +129,28 @@ describe('useRepositoryEvents', () => {
     expect(hook.result.current).toBeNull();
   });
 
+  it('knows whether changes can go unreported', () => {
+    const { client, source } = setup();
+    const unreported = () => hasUnreportedChanges(client, 'r1');
+
+    source().emit('ready', info({ reportsEveryChange: false }));
+    expect(unreported()).toBe(true);
+    source().emit('repository-reopened', info());
+    expect(unreported()).toBe(false);
+    source().fail();
+    expect(unreported()).toBe(true);
+    source().emit('ready', info());
+    expect(unreported()).toBe(false);
+    act(() => {
+      source().emit('watch-failed', failed);
+    });
+    expect(unreported()).toBe(true);
+  });
+
   it('forgets the failure of the previous repository', () => {
     const { hook, source } = setup();
     act(() => {
-      source().emit('watch-failed', JSON.stringify(failure));
+      source().emit('watch-failed', failed);
     });
 
     hook.rerender({ id: 'r2' });

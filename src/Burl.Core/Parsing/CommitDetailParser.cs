@@ -3,25 +3,39 @@ using Burl.Core.History;
 
 namespace Burl.Core.Parsing;
 
-/// <summary>Parses <c>git show -s --format=<see cref="Format"/></c>: eleven NUL-separated fields, the message last.</summary>
+/// <summary>
+/// Parses <c>git show --format=<see cref="Format"/></c> with <see cref="FileChangeCounts.Arguments"/>: eleven
+/// NUL-terminated fields, the message last, then, when the commit changed files, a line feed and the files.
+/// </summary>
 public static class CommitDetailParser
 {
     /// <summary>
     /// Id, parents, author name, e-mail, raw date, committer name, e-mail, raw date, signature status, signer, message.
     /// The people are as <c>.mailmap</c> maps them.
     /// </summary>
-    public const string Format = "format:%H%x00%P%x00%aN%x00%aE%x00%ad%x00%cN%x00%cE%x00%cd%x00%G?%x00%GS%x00%B";
+    public const string Format = "format:%H%x00%P%x00%aN%x00%aE%x00%ad%x00%cN%x00%cE%x00%cd%x00%G?%x00%GS%x00%B%x00";
 
     private const int FieldCount = 11;
 
-    /// <summary>The commit without its files.</summary>
-    /// <exception cref="GitOutputException">The output has the wrong number of fields or an unknown signature status.</exception>
+    /// <exception cref="GitOutputException">The output is malformed or has an unknown signature status.</exception>
     public static CommitDetail Parse(ReadOnlySpan<byte> output)
     {
-        var fields = Encoding.UTF8.GetString(output).Split('\0');
-        if (fields.Length != FieldCount)
+        var fields = new string[FieldCount];
+        for (var i = 0; i < FieldCount; i++)
         {
-            throw new GitOutputException($"git show printed {fields.Length} fields instead of {FieldCount}.");
+            var end = output.IndexOf((byte)0);
+            if (end < 0)
+            {
+                throw new GitOutputException($"git show printed {i} fields instead of {FieldCount}.");
+            }
+
+            fields[i] = Encoding.UTF8.GetString(output[..end]);
+            output = output[(end + 1)..];
+        }
+
+        if (!output.IsEmpty && output[0] != (byte)'\n')
+        {
+            throw new GitOutputException("git show printed no line feed between the message and the files.");
         }
 
         return new CommitDetail(
@@ -31,7 +45,7 @@ public static class CommitDetailParser
             new Identity(fields[5], fields[6], CommitDate.Parse(fields[7])),
             fields[10],
             new CommitSignature(ParseStatus(fields[8]), fields[9].Length == 0 ? null : fields[9]),
-            []);
+            FileChangeCounts.Parse(output.IsEmpty ? output : output[1..]));
     }
 
     private static SignatureStatus ParseStatus(string value) => value switch
