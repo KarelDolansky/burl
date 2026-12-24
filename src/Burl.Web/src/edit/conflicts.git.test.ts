@@ -93,6 +93,35 @@ const head = numbered({ 2: 'head only\n', 10: 'ten of head\nand more\n', 20: '',
 const incoming = numbered({ 5: '', 10: 'ten of topic\n', 20: 'twenty of topic\n', 25: 'topic only\nnew\n' });
 
 describe('parseConflicts', () => {
+  it('finds markers that conflict-marker-size made longer, and takes shorter ones for text', () => {
+    const file = merge(
+      'Title of head\n=======\nhead\n',
+      'Title\n=======\nold\n',
+      'Title of topic\n=======\ntopic\n',
+      '--marker-size=10',
+    );
+    expect(file).toContain('<<<<<<<<<< HEAD\n');
+
+    const conflicts = parseConflicts(file);
+
+    expect(conflicts.map(({ headLabel, incomingLabel }) => [headLabel, incomingLabel])).toEqual(
+      conflicts.map(() => ['HEAD', 'topic']),
+    );
+    expect(withSideTaken(file, conflicts, 'head')).toBe('Title of head\n=======\nhead\n');
+    expect(withSideTaken(file, conflicts, 'incoming')).toBe('Title of topic\n=======\ntopic\n');
+  });
+
+  it('does not take the longer markers of a nested conflict in the ancestor for a conflict', () => {
+    const nested = '<<<<<<<<< one\na\n=========\nb\n>>>>>>>>> two\n';
+    const file = merge('head\n', nested, 'topic\n', '--diff3');
+
+    const conflicts = parseConflicts(file);
+
+    expect(conflicts).toHaveLength(1);
+    expect(withSideTaken(file, conflicts, 'head')).toBe('head\n');
+    expect(withSideTaken(file, conflicts, 'incoming')).toBe('topic\n');
+  });
+
   it('finds the blocks and the lines of each side', () => {
     const file = merge(head, ancestor, incoming);
     const lines = splitLines(file);
