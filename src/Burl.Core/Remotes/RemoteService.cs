@@ -155,12 +155,18 @@ public static class RemoteService
                 return new PullResult(null);
             }
 
+            // git pull ends with 1 when its fetch fails, like a merge that stops.
+            var failure = new GitCommandFailedException(string.Join(' ', command), result.ExitCode, result.StandardError);
+            if (RemoteAuthenticationFailedException.IsAuthenticationFailure(result.StandardError))
+            {
+                throw new RemoteAuthenticationFailedException(result.StandardError.Trim(), failure);
+            }
+
             if (await StatusService.DetectOperationAsync(repository, cancellationToken) is { } operation)
             {
                 return new PullResult(operation);
             }
 
-            var failure = new GitCommandFailedException(string.Join(' ', command), result.ExitCode, result.StandardError);
             throw new GitRefusedException(OutputOf(result), failure);
         }, cancellationToken);
     }

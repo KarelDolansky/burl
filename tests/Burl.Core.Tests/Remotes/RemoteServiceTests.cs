@@ -373,6 +373,19 @@ public sealed class RemoteServiceTests : IDisposable
         failed.Output.ShouldContain("terminal prompts disabled");
     }
 
+    [Fact]
+    public async Task PullAsync_ReportsARemoteThatNeedsCredentials()
+    {
+        using var server = new AuthenticatingServer();
+        _local.Git("remote", "set-url", "origin", server.Url);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+
+        var failed = await Should.ThrowAsync<RemoteAuthenticationFailedException>(() =>
+            RemoteService.PullAsync(Writer, context, PullMode.Default, progress: null, Timeout, Token));
+
+        failed.Output.ShouldContain("terminal prompts disabled");
+    }
+
     private sealed class Collector(ConcurrentQueue<string> lines) : IProgress<string>
     {
         public void Report(string value) => lines.Enqueue(value);
