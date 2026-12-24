@@ -26,7 +26,7 @@ export function savedTabView(view: string | undefined): string | null {
   if (view === undefined) {
     return null;
   }
-  return view.length <= maxSavedViewLength ? view : view.slice(0, view.indexOf('?'));
+  return view.length <= maxSavedViewLength ? view : view.replace(/\?.*/s, '');
 }
 
 const noSkipped: readonly SkippedTab[] = [];

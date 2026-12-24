@@ -21,6 +21,7 @@ describe('tab views', () => {
     expect(savedTabView(undefined)).toBeNull();
     expect(savedTabView('history?path=a')).toBe('history?path=a');
     expect(savedTabView(`history?path=${'a'.repeat(20_000)}`)).toBe('history');
+    expect(savedTabView('a'.repeat(20_000))).toBe('a'.repeat(20_000));
   });
 });
 
