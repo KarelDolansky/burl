@@ -77,6 +77,11 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             GitRefusedException refused => WithExtensions(
                 Problem(StatusCodes.Status422UnprocessableEntity, "git-refused", "git refused the change", refused.Output),
                 ("output", refused.Output)),
+            DiscardHookFailedException hookFailed => WithExtensions(
+                HookFailed(hookFailed),
+                ("output", hookFailed.Output),
+                ("discarded", hookFailed.Result)),
+            CheckoutHookFailedException hookFailed => WithExtensions(HookFailed(hookFailed), ("output", hookFailed.Output)),
             DirectoryNotUsableException => Problem(StatusCodes.Status409Conflict, "directory-not-usable", "Folder not usable", exception.Message),
             RepositoryNotCreatedException notCreated => WithExtensions(
                 Problem(StatusCodes.Status422UnprocessableEntity, "repository-not-created", "Repository not created", notCreated.Message),
@@ -167,6 +172,9 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             Exception = exception,
         });
     }
+
+    private static ProblemDetails HookFailed(CheckoutHookFailedException failure) =>
+        Problem(StatusCodes.Status422UnprocessableEntity, "checkout-hook-failed", "Done, but a hook failed", failure.Message);
 
     private static string Kebab(PushRejection reason) => reason switch
     {

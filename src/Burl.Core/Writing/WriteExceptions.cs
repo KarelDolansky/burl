@@ -76,3 +76,11 @@ public sealed class GitRefusedException(string output, GitCommandFailedException
     /// <summary>git's explanation (its standard error).</summary>
     public string Output => output;
 }
+
+/// <summary>git made the change, but the repository's <c>post-checkout</c> hook failed; git ends with the hook's exit code as its own.</summary>
+public class CheckoutHookFailedException(string output, Exception inner)
+    : Exception("The change was made, but the post-checkout hook of the repository failed.", inner)
+{
+    /// <summary>What the hook wrote.</summary>
+    public string Output => output;
+}

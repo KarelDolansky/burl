@@ -1,6 +1,7 @@
 import type { components } from './schema';
 
 type CommandSetting = components['schemas']['CommandSetting'];
+type DiscardResult = components['schemas']['DiscardResult'];
 
 /** RFC 9457 problem details as the Burl host writes them; extensions depend on the type. */
 export interface Problem {
@@ -16,7 +17,7 @@ export interface Problem {
   /** `writes-not-allowed`: the programs the repository defines. */
   commandSettings?: CommandSetting[];
   writeCommandSettings?: CommandSetting[];
-  /** `commit-refused`, `git-refused`, `operation-stopped`, `branch-not-merged`, remote failures: git's or a hook's explanation. */
+  /** `commit-refused`, `git-refused`, `checkout-hook-failed`, `operation-stopped`, `branch-not-merged`, remote failures: git's or a hook's explanation. */
   output?: string;
   /** `branch-not-merged`: the branch that was not deleted; `upstream-missing`: the branch to push. */
   branch?: string;
@@ -28,6 +29,8 @@ export interface Problem {
   reason?: string;
   /** `discard-undo-conflict`: the files that changed since the discard. */
   paths?: string[];
+  /** `checkout-hook-failed` of a discard: what was discarded although the hook failed. */
+  discarded?: DiscardResult;
   /** `discard-too-large`: the size of the files and the limit of one copy. */
   totalBytes?: number;
   maxBytes?: number;

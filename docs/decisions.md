@@ -103,8 +103,10 @@ for them (`SchemaReferenceIds`).
   has no HEAD to restore from; with paths, `reset` never moves HEAD.
 - **Discarding keeps a copy.** Before `restore --worktree` or deleting untracked files, Burl copies every file it
   will change (content, Unix mode, symlink target) to `discarded/<id>` in its state directory, with a manifest of the
-  state each file has afterwards. Undo puts the files back only when all of them still have that state (409
-  `discard-undo-conflict` otherwise) and then deletes the copy. **Restore discarded changes…** lists the discards of the
+  state each file has afterwards. Undo puts the files back only when none of them has other content by then (409
+  `discard-undo-conflict` otherwise) and then deletes the copy; a file that is missing or already back does not stop
+  it, so an undo that failed at a file another program holds can be repeated. A discard that fails halfway keeps the
+  copies of the files it discarded until then. **Restore discarded changes…** lists the discards of the
   working tree that still have a copy. Copies expire after 7 days, or sooner when all of them take more than 2 GB: the
   oldest go first, at the next discard, at the start of Burl and once a day. One discard may copy at most 512 MB
   (`Burl:DiscardBackups`); above that the user is asked to discard without undo (413 `discard-too-large`). Ignored files, staged changes, submodules and nested repositories are never touched; a
@@ -147,13 +149,19 @@ for them (`SchemaReferenceIds`).
 - **Branches.** Switching is `switch --quiet --no-guess` (never creates a branch from a remote one by guessing) and
   checking out a commit is `switch --quiet --detach`; a dirty working tree that would be overwritten is git's to
   refuse, and its message comes back as 422 `git-refused`. Creating is `branch --no-track <name> <start>` from a
-  commit id or a full ref name, or `branch --track` from a remote branch. Creating and switching is one command
-  (`switch --quiet --no-track|--track --create <name> <start>`), so a refused switch leaves no branch. Deleting is
+  commit id or a full ref name, or `branch --track` from a remote branch. Creating and switching creates the branch,
+  switches to it and deletes it again when the switch is refused: `switch --create` writes the files and the index
+  before it finds out that the name cannot be created (`feat/x` beside `feat`) and leaves them so. Only before the
+  first commit it is that one command, because HEAD may name the new branch already. Deleting is
   `branch --delete`; git's "not fully merged" becomes 409 `branch-not-merged` and only a second, explicit
   confirmation sends `--delete --force`. Renaming is `branch --move`. Names are checked with the rules of
   `git check-ref-format --branch` before git runs (tests compare both), and every name or start point is checked
   with `rev-parse --verify --quiet` first. `--end-of-options` is not used because git 2.30 lacks it; values that
   start with `-` are refused by the policy instead.
+- **A failed `post-checkout` hook is not a refusal.** git runs it after `switch`, `restore` and `checkout` have done
+  their work and ends with its exit code. Burl looks whether HEAD moved to the target, or whether every file was
+  written, and then reports 422 `checkout-hook-failed` ("Done, but a hook failed") with the hook's output; a discard
+  still deletes its untracked files and can be undone.
 - **Fetch, pull and push** run with `--progress`; the runner reads standard error as it comes, splits it at carriage
   returns and newlines and reports every line (`GitRequest.StandardErrorProgress`), and keeps only newline-ended
   lines as the error text. The client picks an operation id, subscribes to

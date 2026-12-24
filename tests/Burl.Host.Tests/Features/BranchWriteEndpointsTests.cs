@@ -80,6 +80,26 @@ public sealed class BranchWriteEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_switch_with_a_failed_hook_is_reported_as_done()
+    {
+        _repository.Git("branch", "older", _first);
+        _repository.WriteHook("post-checkout", "#!/bin/sh\necho 'tool not found' >&2\nexit 2\n");
+        var id = await OpenAsync();
+        using (var trusted = await _client.PutAsync($"/api/repos/{id}/trust", null, Ct))
+        {
+            trusted.EnsureSuccessStatusCode();
+        }
+
+        using var response = await _client.PostAsJsonAsync($"/api/repos/{id}/branches/switch", new SwitchBranchRequest("older"), Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        problem.GetProperty("type").GetString().ShouldEndWith("/checkout-hook-failed");
+        problem.GetProperty("output").GetString().ShouldBe("tool not found");
+        _repository.Git("symbolic-ref", "--short", "HEAD").ShouldBe("older");
+    }
+
+    [Fact]
     public async Task A_reset_moves_the_branch_and_asks_about_pushed_commits()
     {
         var head = _repository.Git("rev-parse", "HEAD");

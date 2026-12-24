@@ -144,6 +144,7 @@ public static partial class OperationService
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="ArgumentException">A path is not conflicted.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because that side deleted the file.</exception>
+    /// <exception cref="CheckoutHookFailedException">The files were replaced, but the repository's hook failed.</exception>
     public static Task TakeSideAsync(
         RepositoryWriter writer,
         RepositoryContext repository,
@@ -163,13 +164,25 @@ public static partial class OperationService
                 throw new ArgumentException($"'{notConflicted}' is not conflicted.", nameof(paths));
             }
 
-            await RefusableAsync(
-                session,
-                ["checkout", side == ConflictSide.Head ? "--ours" : "--theirs", .. WriteCommandPolicy.PathArguments],
-                WriteInput.None with { Paths = checkedPaths },
-                token);
+            var stamps = Stamps(repository, checkedPaths);
+            try
+            {
+                await RefusableAsync(
+                    session,
+                    ["checkout", side == ConflictSide.Head ? "--ours" : "--theirs", .. WriteCommandPolicy.PathArguments],
+                    WriteInput.None with { Paths = checkedPaths },
+                    token);
+            }
+            catch (GitRefusedException refused) when (!Stamps(repository, checkedPaths).Intersect(stamps).Any())
+            {
+                // git ends with the exit code of the post-checkout hook, which runs after all files are written.
+                throw new CheckoutHookFailedException(refused.Output, refused);
+            }
         }, cancellationToken);
     }
+
+    private static List<(string Path, FileStamp Stamp)> Stamps(RepositoryContext repository, IReadOnlyList<string> paths) =>
+        [.. paths.Select(path => (path, FileStamp.Of(RepositoryPath.ResolveInWorkingTree(repository.WorkingTree!, path))))];
 
     /// <summary>The conflicted paths whose working-tree file still has conflict markers (lines starting <c>&lt;&lt;&lt;&lt;&lt;&lt;&lt; </c> or <c>&gt;&gt;&gt;&gt;&gt;&gt;&gt; </c>, or longer ones of <c>conflict-marker-size</c>).</summary>
     /// <param name="repository">A repository with a working tree.</param>
