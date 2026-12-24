@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { forgetPreviousTabs, restorePreviousTabs } from '../api/appState';
 import { queryKeys } from '../api/queryKeys';
 import { DismissibleError } from '../ui/DismissibleError';
-import { useApplyRestoredTabs } from './useApplyRestoredTabs';
+import { useRestoreTabs } from './useRestoreTabs';
 import { useSkippedTabs, useTabSession } from './useTabSession';
 
 const buttonClass = 'h-6 rounded-ui border border-border bg-panel-2 px-2 hover:bg-hover disabled:opacity-50';
@@ -15,8 +15,8 @@ export function RestoreNotice() {
   const queryClient = useQueryClient();
   const session = useTabSession();
   const skipped = useSkippedTabs();
-  const applyRestoredTabs = useApplyRestoredTabs();
-  const retry = useMutation({ mutationFn: restorePreviousTabs, onSuccess: applyRestoredTabs });
+  const restoreTabs = useRestoreTabs();
+  const retry = useMutation({ mutationFn: () => restoreTabs(restorePreviousTabs) });
   const close = useMutation({
     mutationFn: forgetPreviousTabs,
     onSuccess: async () => {

@@ -14,7 +14,7 @@ import {
 } from '../api/settings';
 import { serverOf } from '../app/paths';
 import { useOpenRepository } from '../app/useOpenRepository';
-import { useApplyRestoredTabs } from '../tabs/useApplyRestoredTabs';
+import { useRestoreTabs } from '../tabs/useRestoreTabs';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { CloseIcon, FolderIcon } from '../ui/icons';
 import { CloneDialog } from './CloneDialog';
@@ -203,8 +203,8 @@ function RepositoryLists({
 
 function LastSession({ disabled }: { disabled: boolean }) {
   const previous = useQuery({ queryKey: queryKeys.previousTabs, queryFn: fetchPreviousTabs });
-  const applyRestoredTabs = useApplyRestoredTabs();
-  const restore = useMutation({ mutationFn: restorePreviousTabs, onSuccess: applyRestoredTabs });
+  const restoreTabs = useRestoreTabs();
+  const restore = useMutation({ mutationFn: () => restoreTabs(restorePreviousTabs) });
   const tabs = previous.data?.tabs ?? [];
 
   if (tabs.length === 0) {

@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { subscribeAppEvent, takeLaunchRequests, type LaunchRequest } from '../api/appInfo';
 import { ApiError } from '../api/problem';
 import { queryKeys } from '../api/queryKeys';
@@ -10,7 +10,7 @@ import { targetSearch } from '../changes/scope';
 import { compareSearch } from '../compare/compareUrl';
 import { filesTargetSearch } from '../files/filesUrl';
 import { historyTargetSearch } from '../history/historyUrl';
-import { useApplyRestoredTabs } from '../tabs/useApplyRestoredTabs';
+import { useRestoreTabs } from '../tabs/useRestoreTabs';
 import { useTabSession } from '../tabs/useTabSession';
 
 function asError(failure: unknown): Error {
@@ -36,17 +36,18 @@ function launchRoute(id: string, request: LaunchRequest): string {
  * request (the current directory of a launch without a path) that is not a repository is dropped silently.
  * A `burl diff` target becomes the query string of the Changes view, a `burl log` or `burl show` target that of
  * the History view, a `burl blame` or `burl log -L` target that of the Files view, a `burl diff a..b` target that of
- * the Compare view. A request that fails does not stop the others. At the start of the window, a launch that opened no repository restores the tabs of the last
- * session instead.
+ * the Compare view. A request that fails does not stop the others. At the start of the window, a launch that opened no
+ * repository restores the tabs of the last session instead.
  */
 export function useLaunchRequests(): { errors: readonly Error[]; dismiss: (error: Error) => void } {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [errors, setErrors] = useState<readonly Error[]>([]);
   const started = useRef(false);
+  const startPage = useRef(useLocation().pathname);
   const queue = useRef(Promise.resolve());
   const session = useTabSession();
-  const applyRestoredTabs = useApplyRestoredTabs();
+  const restoreTabs = useRestoreTabs();
 
   useEffect(() => {
     const report = (failure: unknown) => {
@@ -67,12 +68,6 @@ export function useLaunchRequests(): { errors: readonly Error[]; dismiss: (error
       }
       return lastRoute;
     };
-    const restore = async () => {
-      const restored = await restorePreviousTabsAtStartup();
-      if (restored.tabs.length > 0 || restored.skipped.length > 0) {
-        await applyRestoredTabs(restored);
-      }
-    };
     const openRequested = async (atStartup: boolean) => {
       try {
         const lastRoute = await openAll().catch((failure: unknown) => {
@@ -80,7 +75,7 @@ export function useLaunchRequests(): { errors: readonly Error[]; dismiss: (error
           return null;
         });
         if (atStartup) {
-          await restore().catch(report);
+          await restoreTabs(restorePreviousTabsAtStartup, startPage.current).catch(report);
         }
         if (lastRoute !== null) {
           await Promise.all([
@@ -124,7 +119,7 @@ export function useLaunchRequests(): { errors: readonly Error[]; dismiss: (error
         unsubscribe();
       });
     };
-  }, [applyRestoredTabs, navigate, queryClient, session]);
+  }, [navigate, queryClient, restoreTabs, session]);
 
   const dismiss = useCallback((error: Error) => {
     setErrors((current) => current.filter((other) => other !== error));
