@@ -1038,6 +1038,13 @@
             "schema": {
               "$ref": "#/components/schemas/WhitespaceMode"
             }
+          },
+          {
+            "name": "full",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -5668,6 +5675,11 @@
                 "$ref": "#/components/schemas/LineEndingChange"
               }
             ]
+          },
+          "isConverted": {
+            "type": "boolean",
+            "description": "Whether git compared another form of the file than the one that is shown: pointers of Git LFS, or what a filter makes of the working-tree file. Only the whole file can be staged then.",
+            "default": false
           }
         },
         "description": "Hunks of one file. Binary files have none; git only reports that they differ."

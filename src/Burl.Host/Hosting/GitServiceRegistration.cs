@@ -64,6 +64,7 @@ internal static class GitServiceRegistration
         services.AddSingleton<FileContentReader>();
         services.AddSingleton<SessionTempDirectory>();
         services.AddSingleton<BufferDiffService>();
+        services.AddSingleton<ShownDiffService>();
         services.AddSingleton<FilePairService>();
         services.AddSingleton<HistoryCache>();
         services.AddSingleton<IValidateOptions<ContentOptions>, FallbackEncodingValidator>();

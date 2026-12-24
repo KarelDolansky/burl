@@ -71,6 +71,7 @@ export async function fetchHunks(
   path: string,
   oldPath: string | null,
   whitespace: WhitespaceMode,
+  full: boolean,
   signal: AbortSignal,
 ): Promise<FileHunks> {
   return unwrap(
@@ -78,7 +79,7 @@ export async function fetchHunks(
     await api.GET('/api/repos/{repoId}/diff/hunks', {
       params: {
         path: { repoId },
-        query: { from, to, path, whitespace, ...(oldPath === null ? {} : { oldPath }) },
+        query: { from, to, path, whitespace, full, ...(oldPath === null ? {} : { oldPath }) },
       },
       signal,
     }),

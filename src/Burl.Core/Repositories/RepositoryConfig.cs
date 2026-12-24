@@ -38,6 +38,19 @@ public static class RepositoryConfig
                 && IsTrue(setting.Value)));
     }
 
+    /// <summary>
+    /// Whether a filter is defined that can change what git compares of a working-tree file. Git LFS is left out: it is
+    /// installed for all repositories of many users, and its pointers are recognised without its settings.
+    /// </summary>
+    public static bool HasFilters(IReadOnlyList<ConfigEntry> config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        return config.Any(entry =>
+            entry.Key.StartsWith("filter.", StringComparison.Ordinal)
+            && !entry.Key.StartsWith("filter.lfs.", StringComparison.Ordinal)
+            && (entry.Key.EndsWith(".clean", StringComparison.Ordinal) || entry.Key.EndsWith(".process", StringComparison.Ordinal)));
+    }
+
     /// <summary>git's boolean syntax: a key without a value, <c>true</c>, <c>yes</c>, <c>on</c> or a non-zero number.</summary>
     public static bool IsTrue(string? value) =>
         value is null

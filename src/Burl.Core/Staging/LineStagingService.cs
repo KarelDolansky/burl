@@ -1,3 +1,4 @@
+using Burl.Core.Content;
 using Burl.Core.Diff;
 using Burl.Core.Git;
 using Burl.Core.Parsing;
@@ -60,6 +61,11 @@ public static class LineStagingService
 
                 diff.AddRange(["--", path]);
                 var output = await session.ReadAsync(diff, token);
+                if (LfsPointerParser.IsInDiff(output.StandardOutput.Span))
+                {
+                    throw new ArgumentException($"'{path}' is stored by Git LFS, so only the whole file can be staged.");
+                }
+
                 var patch = LinePatch.Build(output.StandardOutput.Span, selection.Hunks, selection.Removed, selection.Added, direction)
                     ?? throw new ArgumentException("No changed line is selected.");
 

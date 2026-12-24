@@ -40,7 +40,8 @@ export const queryKeys = {
     path: string,
     oldPath: string | null,
     whitespace: string,
-  ) => ['repo', repoId, 'hunks', from, to, path, oldPath, whitespace] as const,
+    full: boolean,
+  ) => ['repo', repoId, 'hunks', from, to, path, oldPath, whitespace, full] as const,
   bufferHunks: (
     repoId: string,
     from: string,

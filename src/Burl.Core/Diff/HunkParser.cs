@@ -1,13 +1,14 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using Burl.Core.Content;
 using Burl.Core.Parsing;
 
 namespace Burl.Core.Diff;
 
 /// <summary>
-/// Reads the <c>@@ -a,b +c,d @@</c> headers of <c>git diff -U0</c> output for one file, its mode change and the line
-/// endings of the changed lines. Content lines start with <c>+</c>, <c>-</c>, a space or <c>\</c>, so no header can be
+/// Reads the <c>@@ -a,b +c,d @@</c> headers of <c>git diff -U0</c> output for one file, its mode change, the line
+/// endings of the changed lines and whether they are those of a Git LFS pointer. Content lines start with <c>+</c>, <c>-</c>, a space or <c>\</c>, so no header can be
 /// content; the content itself (any encoding) is never decoded.
 /// </summary>
 public static partial class HunkParser
@@ -15,6 +16,7 @@ public static partial class HunkParser
     /// <exception cref="GitOutputException">A header line does not have the expected shape.</exception>
     public static FileHunks Parse(ReadOnlySpan<byte> output)
     {
+        var whole = output;
         var hunks = new List<Hunk>();
         var binary = false;
         string? oldMode = null;
@@ -44,7 +46,8 @@ public static partial class HunkParser
             hunks,
             binary,
             oldMode is null || newMode is null || oldMode == newMode ? null : new ModeChange(oldMode, newMode),
-            endings?.Result);
+            endings?.Result,
+            LfsPointerParser.IsInDiff(whole));
     }
 
     /// <summary>The next line without its LF; <paramref name="output"/> moves behind it.</summary>

@@ -28,7 +28,7 @@ import { editorViews } from '../app/editorViews';
 
 /**
  * The number of leading parts of a `file` and of a `hunks` query key that name the content; the parts after them
- * only say how to read it (size limit and encoding, whitespace).
+ * only say how to read it (size limit and encoding, whitespace and size limit).
  */
 const contentKeyLength = { file: 5, hunks: 7 };
 
@@ -77,6 +77,8 @@ function stagingOf(
     bufferActive: boolean;
     /** git's hunks between the two texts. */
     hunks: Hunk[] | undefined;
+    /** git stores another form of the file, whose lines these are not. */
+    isConverted: boolean;
     oldText: string;
     newText: string;
   },
@@ -91,8 +93,9 @@ function stagingOf(
     return undefined;
   }
   const { hunks } = state;
-  const disabledReason =
-    state.whitespace !== 'None'
+  const disabledReason = state.isConverted
+    ? `Git stores another form of this file, so it can only be ${direction === 'stage' ? 'staged' : 'unstaged'} whole.`
+    : state.whitespace !== 'None'
       ? 'Show whitespace changes (do not ignore whitespace) to stage single lines.'
       : state.bufferActive
         ? 'Save the file first.'
@@ -198,11 +201,19 @@ export function ChangeDiff({
     'conflict-layout',
     'merge',
   );
-  const hunksKey = queryKeys.hunks(repoId, spec.from, spec.to, item.path, spec.old?.path ?? null, whitespace);
+  const hunksKey = queryKeys.hunks(
+    repoId,
+    spec.from,
+    spec.to,
+    item.path,
+    spec.old?.path ?? null,
+    whitespace,
+    full,
+  );
   const hunks = useQuery({
     queryKey: hunksKey,
     queryFn: ({ signal }) =>
-      fetchHunks(repoId, spec.from, spec.to, item.path, spec.old?.path ?? null, whitespace, signal),
+      fetchHunks(repoId, spec.from, spec.to, item.path, spec.old?.path ?? null, whitespace, full, signal),
     enabled: spec.hunks === 'git' && preferences !== undefined,
     placeholderData: keepSameContent(hunksKey, contentKeyLength.hunks),
   });
@@ -272,10 +283,11 @@ export function ChangeDiff({
   const added = spec.hunks === 'added';
   const oldText = old.data?.text ?? '';
   const newText = disk?.text ?? '';
-  const diskHunks = useMemo(
-    () => (added ? addedHunks(disk) : editorHunks(hunks.data?.hunks ?? [], oldText, newText)),
-    [added, disk, hunks.data?.hunks, oldText, newText],
-  );
+  const isConverted = hunks.data?.isConverted === true;
+  const diskHunks = useMemo(() => {
+    const compared = hunks.data?.hunks ?? [];
+    return added ? addedHunks(disk) : isConverted ? compared : editorHunks(compared, oldText, newText);
+  }, [added, disk, hunks.data?.hunks, isConverted, oldText, newText]);
   const shownHunks = bufferActive ? (bufferHunks.data?.hunks ?? diskHunks) : diskHunks;
   const hunksCurrent = bufferActive
     ? settledVersion === editing.version && bufferHunks.data !== undefined && !bufferHunks.isPlaceholderData
@@ -334,6 +346,7 @@ export function ChangeDiff({
     whitespace,
     bufferActive,
     hunks: hunks.isPlaceholderData ? undefined : hunks.data?.hunks,
+    isConverted,
     oldText,
     newText,
   });

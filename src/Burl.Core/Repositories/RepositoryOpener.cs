@@ -72,6 +72,7 @@ public sealed class RepositoryOpener(
             stamp.WithIncludes(config))
         {
             DiffAlgorithm = DiffService.Algorithm(config),
+            HasFilters = RepositoryConfig.HasFilters(config),
         };
     }
 
@@ -121,6 +122,7 @@ public sealed class RepositoryOpener(
             sshRunners.CreateFiles(destination))
         {
             DiffAlgorithm = DiffService.Algorithm(config),
+            HasFilters = RepositoryConfig.HasFilters(config),
         };
     }
 

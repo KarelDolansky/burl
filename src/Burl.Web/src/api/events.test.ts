@@ -9,7 +9,7 @@ describe('isStaleAfter', () => {
     untracked: queryKeys.untracked('r1', 'scratch/'),
     trackedFiles: queryKeys.trackedFiles('r1'),
     file: queryKeys.file('r1', 'HEAD', 'a.txt', false, null),
-    hunks: queryKeys.hunks('r1', 'HEAD', 'index', 'a.txt', null, 'None'),
+    hunks: queryKeys.hunks('r1', 'HEAD', 'index', 'a.txt', null, 'None', false),
   };
 
   it('marks the working-tree queries stale after a status change', () => {

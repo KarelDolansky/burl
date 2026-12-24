@@ -2447,6 +2447,11 @@ export interface components {
       isBinary: boolean;
       mode?: null | components['schemas']['ModeChange'];
       lineEndings?: null | components['schemas']['LineEndingChange'];
+      /**
+       * @description Whether git compared another form of the file than the one that is shown: pointers of Git LFS, or what a filter makes of the working-tree file. Only the whole file can be staged then.
+       * @default false
+       */
+      isConverted: boolean;
     };
     /** @description A commit that changed a file, with the file's path in that commit. */
     FileRevision: {
@@ -4437,6 +4442,7 @@ export interface operations {
         path: string;
         oldPath?: string;
         whitespace?: components['schemas']['WhitespaceMode'];
+        full?: boolean;
       };
       header?: never;
       path: {

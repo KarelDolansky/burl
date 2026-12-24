@@ -172,7 +172,9 @@ internal static class RepositoryEndpoints
     /// <param name="path">Path on the new side.</param>
     /// <param name="oldPath">Path on the old side of a rename.</param>
     /// <param name="whitespace">Which whitespace changes to ignore.</param>
+    /// <param name="full">Whether files above the inline size limit are shown; only files whose stored form git compares instead are read for it.</param>
     /// <param name="registry">Open repositories.</param>
+    /// <param name="service">Compares files as shown.</param>
     /// <param name="cancellationToken">Request aborted.</param>
     private static Task<FileHunks> GetHunksAsync(
         string repoId,
@@ -181,15 +183,18 @@ internal static class RepositoryEndpoints
         string path,
         string? oldPath,
         WhitespaceMode? whitespace,
+        bool? full,
         RepositoryRegistry registry,
+        ShownDiffService service,
         CancellationToken cancellationToken) =>
-        DiffService.GetHunksAsync(
+        service.GetHunksAsync(
             registry.Get(repoId),
             FileSide.Parse(from),
             FileSide.Parse(to),
             path,
             oldPath,
             whitespace ?? WhitespaceMode.None,
+            full ?? false,
             cancellationToken);
 
     private static async Task<TrustInfo> TrustAsync(string repoId, RepositoryRegistry registry, IRepositoryTrustStore store, CancellationToken cancellationToken)

@@ -37,6 +37,9 @@ public sealed record RepositoryContext(
     /// </summary>
     public string DiffAlgorithm { get; init; } = DiffService.DefaultAlgorithm;
 
+    /// <summary>Whether filters other than Git LFS were configured when the repository was opened.</summary>
+    public bool HasFilters { get; init; }
+
     public bool IsBare => WorkingTree is null;
 
     /// <summary>The repository is on another machine; Burl only reads it.</summary>
