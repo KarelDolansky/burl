@@ -623,7 +623,8 @@ for them (`SchemaReferenceIds`).
   whole files (no collapsed regions) and follows the result's scroll position on both sides.
 - **Revert arrows** appear on the ribbons only while the hunks describe the current text (not while a newer edit
   waits for its hunks), so an arrow never replaces lines that have moved. Reverting replaces whole lines, line
-  breaks included as git counts them, and is one editor edit that `Ctrl+Z` undoes.
+  breaks included as git counts them, and is one editor edit that `Ctrl+Z` undoes. A diff that ignores whitespace hides
+  a missing final line break, so lines put back after such a line get one before them.
 
 ## History
 

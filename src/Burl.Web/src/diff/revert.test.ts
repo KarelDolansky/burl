@@ -38,6 +38,15 @@ describe('revertHunk', () => {
     expect(revert({ oldStart: 2, oldCount: 1, newStart: 2, newCount: 1 }, 'a\nb', 'a\nb\n')).toBe('a\nb');
   });
 
+  it('puts deleted lines back after a last line without a line break, which ignoring whitespace hides', () => {
+    expect(revert({ oldStart: 3, oldCount: 1, newStart: 2, newCount: 0 }, 'a\nb\nc\n', 'a\nb')).toBe(
+      'a\nb\nc\n',
+    );
+    expect(
+      revert({ oldStart: 3, oldCount: 1, newStart: 2, newCount: 0 }, 'a\nb\nc\n', 'a\r\nb', '\r\n'),
+    ).toBe('a\r\nb\r\nc\r\n');
+  });
+
   it("writes the old side's line breaks in the new side's style", () => {
     expect(revert({ oldStart: 2, oldCount: 2, newStart: 2, newCount: 1 }, 'a\r\nb\r\nc\r\n', 'a\nx\n')).toBe(
       'a\nb\nc\n',
