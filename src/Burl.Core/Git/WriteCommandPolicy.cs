@@ -60,6 +60,7 @@ public static class WriteCommandPolicy
             new(["--delete"], TakesPaths: false, Values: 1),
             new(["--delete", "--force"], TakesPaths: false, Values: 1),
             new(["--move"], TakesPaths: false, Values: 2),
+            new(["--move", "--force"], TakesPaths: false, Values: 2, ValuesDifferInCase: true),
         ],
 
         // Network: progress on standard error and submodules never visited (their config is not part of the trust check).
@@ -203,7 +204,8 @@ public static class WriteCommandPolicy
     /// The last option takes the first value as its argument (<c>--message &lt;text&gt;</c>), so git never reads that
     /// value as an option and it may start with <c>-</c>; it must still not be empty.
     /// </param>
-    private sealed record WriteCommandShape(string[] Options, bool TakesPaths, int Values = 0, bool FirstValueIsOptionArgument = false)
+    /// <param name="ValuesDifferInCase">The two values must be the same name in different letter case.</param>
+    private sealed record WriteCommandShape(string[] Options, bool TakesPaths, int Values = 0, bool FirstValueIsOptionArgument = false, bool ValuesDifferInCase = false)
     {
         public bool Matches(GitRequest request)
         {
@@ -215,6 +217,11 @@ public static class WriteCommandPolicy
 
             var tail = rest.Skip(Options.Length).ToList();
             if (tail.Count < Values || !tail.Take(Values).Select((value, index) => value.Length > 0 && (value[0] != '-' || (index == 0 && FirstValueIsOptionArgument))).All(valid => valid))
+            {
+                return false;
+            }
+
+            if (ValuesDifferInCase && (tail[0] == tail[1] || !string.Equals(tail[0], tail[1], StringComparison.OrdinalIgnoreCase)))
             {
                 return false;
             }

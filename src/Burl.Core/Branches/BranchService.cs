@@ -173,7 +173,10 @@ public static partial class BranchService
         return RunAsync(writer, repository, async (session, token) =>
         {
             await EnsureBranchAsync(session, branch, token);
-            await RefusableAsync(session, ["branch", "--move", branch, newName], token);
+
+            // Where file names ignore case, git takes the branch itself for one that has the new name already.
+            var changesCase = string.Equals(branch, newName, StringComparison.OrdinalIgnoreCase) && !await IsListedAsync(session, newName, token);
+            await RefusableAsync(session, changesCase ? ["branch", "--move", "--force", branch, newName] : ["branch", "--move", branch, newName], token);
         }, cancellationToken);
     }
 
@@ -245,6 +248,13 @@ public static partial class BranchService
         {
             throw new ArgumentException($"There is no local branch '{branch}'.", nameof(branch));
         }
+    }
+
+    /// <summary>Whether a branch has exactly this name; <c>rev-parse</c> also finds one in other letter case where file names ignore it.</summary>
+    private static async Task<bool> IsListedAsync(WriteSession session, string branch, CancellationToken cancellationToken)
+    {
+        var result = await session.ReadAsync(["for-each-ref", "--format=%(refname)", Heads + branch], cancellationToken);
+        return Encoding.UTF8.GetString(result.StandardOutput.Span).Split('\n').Contains(Heads + branch, StringComparer.Ordinal);
     }
 
     private static async Task<string> ResolveCommitAsync(WriteSession session, string revision, CancellationToken cancellationToken) =>

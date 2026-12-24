@@ -187,10 +187,11 @@ for them (`SchemaReferenceIds`).
   before it finds out that the name cannot be created (`feat/x` beside `feat`) and leaves them so. Only before the
   first commit it is that one command, because HEAD may name the new branch already. Deleting is
   `branch --delete`; git's "not fully merged" becomes 409 `branch-not-merged` and only a second, explicit
-  confirmation sends `--delete --force`. Renaming is `branch --move`. Names are checked with the rules of
-  `git check-ref-format --branch` before git runs (tests compare both), and every name or start point is checked
-  with `rev-parse --verify --quiet` first. `--end-of-options` is not used because git 2.30 lacks it; values that
-  start with `-` are refused by the policy instead.
+  confirmation sends `--delete --force`. Renaming is `branch --move`; `--force` is added only for a change of
+  letter case, which git on Windows would refuse because it takes the branch itself for one with the new name.
+  Names are checked with the rules of `git check-ref-format --branch` before git runs (tests compare both), and
+  every name or start point is checked with `rev-parse --verify --quiet` first. `--end-of-options` is not used
+  because git 2.30 lacks it; values that start with `-` are refused by the policy instead.
 - **A failed `post-checkout` hook is not a refusal.** git runs it after `switch`, `restore` and `checkout` have done
   their work and ends with its exit code. Burl looks whether HEAD moved to the target, or whether every file was
   written, and then reports 422 `checkout-hook-failed` ("Done, but a hook failed") with the hook's output; a discard

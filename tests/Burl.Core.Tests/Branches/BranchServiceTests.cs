@@ -242,4 +242,29 @@ public sealed class BranchServiceTests : IDisposable
         await Should.ThrowAsync<GitRefusedException>(() => BranchService.RenameAsync(Writer, context, "feature/topic", "main", Token));
         _repository.Git("rev-parse", "main").ShouldBe(_second);
     }
+
+    [Fact]
+    public async Task RenameAsync_ChangesTheLetterCaseOfAName()
+    {
+        _repository.Git("switch", "--quiet", "--create", "Topic", _first);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await BranchService.RenameAsync(Writer, context, "Topic", "topic", Token);
+
+        _repository.Git("for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads").ShouldBe($"main {_second}\ntopic {_first}");
+        _repository.Git("symbolic-ref", "HEAD").ShouldBe("refs/heads/topic");
+    }
+
+    [Fact]
+    public async Task RenameAsync_RefusesAnExistingNameInOtherLetterCase()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "File names ignore case there, so there cannot be two such branches.");
+        _repository.Git("branch", "Topic", _first);
+        _repository.Git("branch", "topic", _second);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await Should.ThrowAsync<GitRefusedException>(() => BranchService.RenameAsync(Writer, context, "Topic", "topic", Token));
+
+        _repository.Git("rev-parse", "refs/heads/topic").ShouldBe(_second);
+    }
 }
