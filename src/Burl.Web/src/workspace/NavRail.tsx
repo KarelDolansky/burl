@@ -1,4 +1,5 @@
-import { NavLink, useNavigate } from 'react-router';
+import type { RefObject } from 'react';
+import { NavLink, useLocation, useNavigate } from 'react-router';
 import type { CommandId } from '../keyboard/commands';
 import { useCommand, useKeymap } from '../keyboard/useCommand';
 import { useGitHub } from '../github/useGitHub';
@@ -11,6 +12,7 @@ import {
   PullRequestIcon,
   StashesIcon,
 } from '../ui/icons';
+import { focusView, focusViewState } from './viewFocus';
 
 interface View {
   path: string;
@@ -37,32 +39,48 @@ const pullRequestsView: View = {
 };
 
 /**
- * Icon rail of the repository views; their shortcuts (`Ctrl+1` … by default) switch between them. Pull requests appear
- * for a repository on GitHub.
+ * Icon rail of the repository views; their shortcuts (`Ctrl+1` … by default) switch between them and move the focus
+ * into the view. Pull requests appear for a repository on GitHub.
  */
-export function NavRail({ repoId }: { repoId: string }) {
+export function NavRail({
+  repoId,
+  main,
+}: {
+  repoId: string;
+  /** The element that holds the open view. */
+  main: RefObject<HTMLElement | null>;
+}) {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const keymap = useKeymap();
+  const openView = (path: string) => {
+    const target = `/repo/${repoId}/${path}`;
+    if (pathname !== target) {
+      void navigate(target, { state: focusViewState });
+    } else if (main.current !== null) {
+      focusView(main.current);
+    }
+  };
   useCommand('view.changes', () => {
-    void navigate(`/repo/${repoId}/changes`);
+    openView('changes');
   });
   useCommand('view.history', () => {
-    void navigate(`/repo/${repoId}/history`);
+    openView('history');
   });
   useCommand('view.files', () => {
-    void navigate(`/repo/${repoId}/files`);
+    openView('files');
   });
   useCommand('view.branches', () => {
-    void navigate(`/repo/${repoId}/branches`);
+    openView('branches');
   });
   useCommand('view.stashes', () => {
-    void navigate(`/repo/${repoId}/stashes`);
+    openView('stashes');
   });
   useCommand('view.compare', () => {
-    void navigate(`/repo/${repoId}/compare`);
+    openView('compare');
   });
   useCommand('view.pullRequests', () => {
-    void navigate(`/repo/${repoId}/pull-requests`);
+    openView('pull-requests');
   });
   const onGitHub = useGitHub(repoId).repository !== null;
 

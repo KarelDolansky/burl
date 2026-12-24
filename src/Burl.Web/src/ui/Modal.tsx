@@ -1,5 +1,6 @@
 import { useContext, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { KeyboardContext } from '../keyboard/keyboardContext';
+import { useReturnFocus } from './useReturnFocus';
 
 const focusable =
   'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
@@ -37,7 +38,7 @@ function wrapFocus(event: KeyboardEvent, panel: HTMLElement): void {
 /**
  * The frame of every modal dialog. While it is open, global shortcuts do nothing, so the window behind it (its
  * repository tab included) stays what the dialog was opened for, and Tab stays inside. Escape calls `onDismiss`;
- * without it the dialog cannot be dismissed (it is busy).
+ * without it the dialog cannot be dismissed (it is busy). When it closes, the focus returns to where it was.
  */
 export function Modal({
   layout = 'dialog',
@@ -65,6 +66,7 @@ export function Modal({
   const panel = useRef<HTMLDivElement>(null);
   const { enterModal } = useContext(KeyboardContext);
   useLayoutEffect(() => enterModal(), [enterModal]);
+  useReturnFocus(panel);
   const { backdrop, panel: panelClass } = layouts[layout];
 
   return (

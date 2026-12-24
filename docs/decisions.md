@@ -508,7 +508,11 @@ for them (`SchemaReferenceIds`).
   rest reaches the window, so `F7` works in an editor as everywhere else.
 - **Dialogs are modal for the keyboard too.** Every dialog uses `ui/Modal.tsx`. While one is open, a combination of
   a global command does nothing, so the tab or the view cannot change under a question about it, and `Tab` stays in
-  the dialog.
+  the dialog. When it closes, the focus returns to where it was before it (`useReturnFocus`), also past a dialog it
+  replaced, unless the code that closed it moved the focus itself.
+- **A view shortcut moves the focus into the view.** The main list of the view (`data-view-list`) gets it; until the
+  list is loaded the focus waits on `<main>`. The shortcut of the view that is already open only moves the focus, so
+  its filters and selection stay. A click on the navigation rail does not move the focus.
 - **Combinations as text.** `Ctrl+Shift+Tab`: modifiers in the order Ctrl, Alt, Shift, Meta, then the key. Letters
   follow the keyboard layout; digits, punctuation and the other keys are named by their position
   (`KeyboardEvent.code`), so `Ctrl+1` also works on layouts whose number row types other characters. AltGr is never

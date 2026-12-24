@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { createRef } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { json, mockApi } from '../test/mockApi';
@@ -9,7 +10,7 @@ const repoId = '00000000000000aa';
 
 function renderRail() {
   const router = createMemoryRouter(
-    [{ path: '/repo/:repoId/changes', element: <NavRail repoId={repoId} /> }],
+    [{ path: '/repo/:repoId/changes', element: <NavRail repoId={repoId} main={createRef()} /> }],
     {
       initialEntries: [`/repo/${repoId}/changes`],
     },

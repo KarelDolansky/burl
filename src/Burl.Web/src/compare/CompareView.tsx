@@ -98,6 +98,7 @@ export function CompareView() {
       {data?.files.length === 0 && <p className="p-pad text-muted">No files differ.</p>}
       {data !== undefined && data.files.length > 0 && (
         <CommitFileList
+          viewList
           repoId={repoId}
           label="Files of the comparison"
           id={data.b}
@@ -192,7 +193,7 @@ export function CompareView() {
     );
 
   return (
-    <main aria-label="Compare view" className="flex min-w-0 flex-1 flex-col bg-bg">
+    <section aria-label="Compare view" className="flex min-w-0 flex-1 flex-col bg-bg">
       <div className="flex h-pane-head shrink-0 items-center gap-2 border-b border-border bg-panel-2 px-pad text-small">
         <span className="font-semibold">Compare</span>
         {revisionButton('a', a)}
@@ -257,6 +258,6 @@ export function CompareView() {
           }}
         />
       )}
-    </main>
+    </section>
   );
 }

@@ -56,6 +56,7 @@ export function CompareCommits({
   }
   return (
     <CommitList
+      viewList
       commits={history.commits}
       graph={history.graph}
       lanes={lanes}

@@ -206,7 +206,7 @@ export function CommitBox({
         {summaryLength > 0 && (
           <span
             title={`The first line has ${String(summaryLength)} characters. Longer than ${String(summaryLimit)} is cut off in many lists.`}
-            className={`ml-auto font-mono ${summaryLength > summaryLimit ? 'font-semibold text-lane-4' : ''}`}
+            className={`ml-auto font-mono ${summaryLength > summaryLimit ? 'font-semibold text-status-fail' : ''}`}
           >
             {summaryLength}/{summaryLimit}
           </span>

@@ -18,6 +18,7 @@ import { commitFiles } from './commitFiles';
 export function CommitFileList({
   repoId,
   label,
+  viewList = false,
   id,
   parent,
   files,
@@ -27,6 +28,8 @@ export function CommitFileList({
 }: {
   repoId: string;
   label: string;
+  /** It is the main list of its view, which gets the focus when a shortcut opens the view. */
+  viewList?: boolean;
   id: string;
   parent: string | null;
   files: readonly CommitFileChange[];
@@ -60,6 +63,7 @@ export function CommitFileList({
       {gitHub.failure !== null && <DismissibleError error={gitHub.failure} onDismiss={gitHub.dismiss} />}
       <ChangeList
         label={label}
+        viewList={viewList}
         rows={rows}
         selectedKey={selectedFile}
         counts={list.counts}

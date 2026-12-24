@@ -528,6 +528,7 @@ export function ChangesView() {
           )}
           {count > 0 && (
             <ChangeList
+              viewList
               rows={rows}
               selectedKey={selected?.key ?? null}
               selectedKeys={new Set(selection.map((item) => item.key))}

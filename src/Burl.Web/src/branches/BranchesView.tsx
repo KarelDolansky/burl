@@ -32,6 +32,7 @@ import {
 } from './branchRows';
 import { useOperationActions } from '../operations/useOperationActions';
 import { useNow } from '../ui/useNow';
+import { useViewList } from '../workspace/viewFocus';
 import { useBranchActions } from './useBranchActions';
 
 const submoduleStates: Record<Submodule['state'], string> = {
@@ -169,6 +170,7 @@ export function BranchesView() {
   const status = useRepositoryStatus(repoId);
   const headCommit = status.data?.branch.commit ?? null;
   const scroller = useRef<HTMLDivElement>(null);
+  useViewList(scroller);
   const keymap = useKeymap();
   const { run: runCommand } = useContext(KeyboardContext);
   const clipboard = useCopyText();
@@ -360,7 +362,7 @@ export function BranchesView() {
 
   const error = refs.error ?? worktrees.error ?? submodules.error ?? open.error;
   return (
-    <main aria-label="Branches view" className="flex min-w-0 flex-1 flex-col bg-bg">
+    <section aria-label="Branches view" className="flex min-w-0 flex-1 flex-col bg-bg">
       <PaneHeader title="Branches" detail={refs.data === undefined ? undefined : String(refs.data.length)}>
         <input
           type="search"
@@ -419,6 +421,7 @@ export function BranchesView() {
         ref={scroller}
         role="listbox"
         aria-label="Branches, tags, worktrees and submodules"
+        data-view-list
         aria-activedescendant={active === null ? undefined : `branches-${active}`}
         tabIndex={0}
         className="min-h-0 flex-1 overflow-y-auto bg-panel outline-none focus-visible:outline-2"
@@ -553,6 +556,6 @@ export function BranchesView() {
       )}
       {actions.dialogs}
       {operations.dialogs}
-    </main>
+    </section>
   );
 }

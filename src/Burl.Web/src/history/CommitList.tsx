@@ -16,6 +16,7 @@ import { ContextMenu, type MenuAction } from '../ui/ContextMenu';
 import { DismissibleError } from '../ui/DismissibleError';
 import { listMoveTarget } from '../ui/listKeys';
 import { useCopyText } from '../ui/useCopyText';
+import { useViewList } from '../workspace/viewFocus';
 import { AuthorBadge } from './AuthorBadge';
 import { CommitGraph } from './CommitGraph';
 import type { GraphRow } from './graphGeometry';
@@ -38,6 +39,7 @@ const loadAhead = 40;
  */
 export function CommitList({
   ref,
+  viewList = false,
   commits,
   graph,
   lanes,
@@ -53,6 +55,8 @@ export function CommitList({
   onVisibleRange,
 }: {
   ref?: Ref<CommitListHandle>;
+  /** It is the main list of its view, which gets the focus when a shortcut opens the view. */
+  viewList?: boolean;
   commits: readonly CommitSummary[];
   /** One row per commit, or null when the list has no graph. */
   graph: readonly GraphRow[] | null;
@@ -73,6 +77,7 @@ export function CommitList({
   onVisibleRange?: (first: number, last: number) => void;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
+  useViewList(scroller, viewList);
   const keymap = useKeymap();
   const clipboard = useCopyText();
   const [menu, setMenu] = useState<{ commit: CommitSummary; x: number; y: number } | null>(null);
@@ -143,6 +148,7 @@ export function CommitList({
         ref={scroller}
         role="listbox"
         aria-label="Commits"
+        data-view-list={viewList ? '' : undefined}
         aria-activedescendant={selectedId === null ? undefined : `commit-${selectedId}`}
         tabIndex={0}
         className="@container min-h-0 flex-1 overflow-y-auto bg-panel outline-none focus-visible:outline-2"

@@ -96,3 +96,35 @@ test('a changed shortcut works at once and after a restart', async ({
   await page.keyboard.press('Control+Shift+H');
   await expect(page).toHaveURL(/\/history/);
 });
+
+test('the shortcut of a view moves the focus into its list, and a closed palette gives it back', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const page = await openBurl([fixtureRepository]);
+  await expect(page.getByRole('listbox', { name: 'Changed files' })).toBeVisible();
+
+  await page.keyboard.press('Control+2');
+  const commits = page.getByRole('listbox', { name: 'Commits' });
+  await expect(commits).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(commits.getByRole('option', { selected: true })).toBeVisible();
+  const url = page.url();
+
+  await page.keyboard.press('Control+Shift+P');
+  await expect(page.getByRole('dialog', { name: 'Commands' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(commits).toBeFocused();
+
+  await page.getByRole('searchbox').first().focus();
+  await page.keyboard.press('Control+2');
+  await expect(commits).toBeFocused();
+  expect(page.url()).toBe(url);
+
+  await page.keyboard.press('Control+3');
+  await expect(page.getByRole('tree', { name: 'Files' })).toBeFocused();
+  await page.keyboard.press('Control+4');
+  await expect(page.getByRole('listbox', { name: 'Branches, tags, worktrees and submodules' })).toBeFocused();
+  await page.keyboard.press('Control+1');
+  await expect(page.getByRole('listbox', { name: 'Changed files' })).toBeFocused();
+});

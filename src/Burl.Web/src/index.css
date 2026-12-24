@@ -20,7 +20,6 @@
   --color-muted: var(--muted);
   --color-accent: var(--accent);
   --color-accent-text: var(--accent-text);
-  --color-select: var(--select);
   --color-hover: var(--hover);
   --color-focus: var(--focus);
   --color-add-bg: var(--add-bg);
@@ -36,13 +35,17 @@
   --color-status-fail: var(--status-fail);
   --color-status-pending: var(--status-pending);
   --color-lane-1: var(--lane-1);
-  --color-lane-2: var(--lane-2);
-  --color-lane-4: var(--lane-4);
   --radius-ui: var(--radius);
   --spacing-row: var(--row-h);
   --spacing-pane-head: var(--pane-head-h);
   --spacing-nav: var(--nav-w);
   --spacing-pad: var(--pad);
+}
+
+/* The selection colour, with secondary text that stays readable on it. */
+@utility bg-select {
+  --muted: var(--muted-select);
+  background-color: var(--select);
 }
 
 html,

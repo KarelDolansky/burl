@@ -7,7 +7,7 @@ const colours: Record<RefLabel['kind'], string> = {
   tag: 'var(--lane-1)',
 };
 
-/** Ref label (docs/design.md): 18 px, 1 px border in the text colour; the checked-out branch or HEAD is filled. */
+/** Ref label (docs/design.md): 18 px, 1 px border in its lane colour; the checked-out branch or HEAD is filled. */
 export function RefLabelChip({ label }: { label: RefLabel }) {
   const colour = colours[label.kind];
   return (
@@ -17,7 +17,7 @@ export function RefLabelChip({ label }: { label: RefLabel }) {
       style={
         label.current
           ? { borderColor: 'var(--accent)', background: 'var(--accent)', color: 'var(--accent-text)' }
-          : { borderColor: colour, color: colour }
+          : { borderColor: colour, color: `color-mix(in srgb, ${colour} 60%, var(--text))` }
       }
     >
       {label.text}

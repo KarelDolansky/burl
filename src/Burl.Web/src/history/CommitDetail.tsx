@@ -164,7 +164,7 @@ export function CommitDetail({
           {signature !== null && (
             <>
               <dt className="text-muted">Signature</dt>
-              <dd className={signature.good ? 'text-lane-2' : 'text-lane-4'}>{signature.text}</dd>
+              <dd className={signature.good ? 'text-status-ok' : 'text-status-fail'}>{signature.text}</dd>
             </>
           )}
         </dl>

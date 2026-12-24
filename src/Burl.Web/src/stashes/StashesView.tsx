@@ -19,6 +19,7 @@ import { StashDetail, type StashPart } from './StashDetail';
 import { StashNotices } from './StashNotices';
 import { useRepositoryAccess } from '../app/repositoryAccess';
 import { useNow } from '../ui/useNow';
+import { useViewList } from '../workspace/viewFocus';
 import { useStashActions } from './useStashActions';
 
 function StashList({
@@ -38,6 +39,7 @@ function StashList({
   listRef: React.RefObject<HTMLDivElement | null>;
 }) {
   const list = listRef;
+  useViewList(list);
   const [menu, setMenu] = useState<{ stash: StashEntry; x: number; y: number } | null>(null);
   const keymap = useKeymap();
   const clipboard = useCopyText();
@@ -83,6 +85,7 @@ function StashList({
         ref={list}
         role="listbox"
         aria-label="Stashes"
+        data-view-list
         aria-activedescendant={current === null ? undefined : `stash-${current}`}
         tabIndex={0}
         className="min-h-0 flex-1 overflow-y-auto bg-panel outline-none focus-visible:outline-2"

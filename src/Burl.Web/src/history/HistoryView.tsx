@@ -262,6 +262,7 @@ export function HistoryView() {
             {historyEdit.dialogs}
             {history.commits.length > 0 && (
               <CommitList
+                viewList
                 commitActions={commitActions}
                 commitStatus={
                   gitHub.repository === null

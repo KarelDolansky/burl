@@ -4,6 +4,7 @@ import { useRemeasure, useRowHeight } from '../ui/rowHeight';
 import { chordOf } from '../keyboard/chords';
 import { useKeymap } from '../keyboard/useCommand';
 import { listMoveTarget } from '../ui/listKeys';
+import { useViewList } from '../workspace/viewFocus';
 import { ChangeBadge } from './ChangeBadge';
 import type { ChangeGroup, ChangeItem } from './changeGroups';
 import { visibleItems, type ChangeRow } from './changeRows';
@@ -38,6 +39,7 @@ export interface LineCounts {
 export function ChangeList({
   ref,
   label = 'Changed files',
+  viewList = false,
   rows,
   selectedKey,
   selectedKeys,
@@ -59,6 +61,8 @@ export function ChangeList({
   ref?: Ref<ChangeListHandle>;
   /** Accessible name of the list. */
   label?: string;
+  /** It is the main list of its view, which gets the focus when a shortcut opens the view. */
+  viewList?: boolean;
   rows: ChangeRow[];
   selectedKey: string | null;
   /** All selected items where several can be selected; `selectedKey` is the active one of them. */
@@ -93,6 +97,7 @@ export function ChangeList({
 }) {
   const items = useMemo(() => visibleItems(rows), [rows]);
   const scroller = useRef<HTMLDivElement>(null);
+  useViewList(scroller, viewList);
   useImperativeHandle(ref, () => ({
     focus: () => {
       scroller.current?.focus({ preventScroll: true });
@@ -180,6 +185,7 @@ export function ChangeList({
       ref={scroller}
       role="listbox"
       aria-label={label}
+      data-view-list={viewList ? '' : undefined}
       aria-multiselectable={onExtendSelection === undefined ? undefined : true}
       aria-activedescendant={selectedKey === null ? undefined : `change-${selectedKey}`}
       tabIndex={0}
@@ -323,9 +329,11 @@ export function ChangeList({
                 <span className="min-w-0 flex-1 truncate text-muted">{detail}</span>
                 {itemCounts !== undefined && (
                   <span className="shrink-0 font-mono text-small">
-                    {itemCounts.additions > 0 && <span className="text-lane-2">+{itemCounts.additions}</span>}
+                    {itemCounts.additions > 0 && (
+                      <span className="text-status-ok">+{itemCounts.additions}</span>
+                    )}
                     {itemCounts.deletions > 0 && (
-                      <span className="ml-1 text-lane-4">−{itemCounts.deletions}</span>
+                      <span className="ml-1 text-status-fail">−{itemCounts.deletions}</span>
                     )}
                   </span>
                 )}

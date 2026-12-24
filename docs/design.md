@@ -45,21 +45,22 @@ and pane headers and 4 px to `--pad`. Columns of text are sized in `em`, so they
 
 ### Surfaces and text
 
-| Token           | Light     | Dark      | Use                                                                |
-| --------------- | --------- | --------- | ------------------------------------------------------------------ |
-| `--bg`          | `#ffffff` | `#1b1d21` | Editor and window background                                       |
-| `--panel`       | `#f6f7f9` | `#25282d` | Panes (lists, detail)                                              |
-| `--panel-2`     | `#f0f1f4` | `#212328` | Navigation rail, pane headers, pills                               |
-| `--titlebar`    | `#e9ebef` | `#25282d` | Title bar with repository tabs                                     |
-| `--border`      | `#dcdfe4` | `#363a41` | Dividers, 1 px                                                     |
-| `--text`        | `#1d2127` | `#d3d6dc` | Primary text                                                       |
-| `--muted`       | `#686d78` | `#8b9099` | Secondary text, line numbers, paths                                |
-| `--accent`      | `#2f6fde` | `#3d8bfd` | The one accent: active tab marker, HEAD ref, primary button, focus |
-| `--accent-text` | `#ffffff` | `#ffffff` | Text on the accent                                                 |
-| `--select`      | `#d3e0fa` | `#2a4170` | Selected row, active rail item                                     |
-| `--text-select` | `#a9c6f7` | `#2c5a9e` | Text selection in the editors                                      |
-| `--hover`       | `#eaecf0` | `#2d3036` | Hovered row, current line                                          |
-| `--focus`       | `#2f6fde` | `#6aa6ff` | Keyboard focus ring (2 px)                                         |
+| Token            | Light     | Dark      | Use                                                                                |
+| ---------------- | --------- | --------- | ---------------------------------------------------------------------------------- |
+| `--bg`           | `#ffffff` | `#1b1d21` | Editor and window background                                                       |
+| `--panel`        | `#f6f7f9` | `#25282d` | Panes (lists, detail)                                                              |
+| `--panel-2`      | `#f0f1f4` | `#212328` | Navigation rail, pane headers, pills                                               |
+| `--titlebar`     | `#e9ebef` | `#25282d` | Title bar with repository tabs                                                     |
+| `--border`       | `#dcdfe4` | `#363a41` | Dividers, 1 px                                                                     |
+| `--text`         | `#1d2127` | `#d3d6dc` | Primary text                                                                       |
+| `--muted`        | `#656a75` | `#8b9099` | Secondary text, line numbers, paths                                                |
+| `--muted-select` | `#565b66` | `#aeb3bd` | Secondary text on `--select` (the `bg-select` class puts it in place of `--muted`) |
+| `--accent`       | `#2f6fde` | `#3d8bfd` | The one accent: active tab marker, HEAD ref, primary button, focus                 |
+| `--accent-text`  | `#ffffff` | `#ffffff` | Text on the accent                                                                 |
+| `--select`       | `#d3e0fa` | `#2a4170` | Selected row, active rail item                                                     |
+| `--text-select`  | `#a9c6f7` | `#2c5a9e` | Text selection in the editors                                                      |
+| `--hover`        | `#eaecf0` | `#2d3036` | Hovered row, current line                                                          |
+| `--focus`        | `#2f6fde` | `#6aa6ff` | Keyboard focus ring (2 px)                                                         |
 
 ### Dark themes
 
@@ -128,11 +129,11 @@ and `--panel`. `tokens.test.ts` checks these ratios.
 
 ### Check states
 
-| Token              | Light     | Dark      | Use                       |
-| ------------------ | --------- | --------- | ------------------------- |
-| `--status-ok`      | `#256b29` | `#6fd07e` | ✓ checks passed on GitHub |
-| `--status-fail`    | `#a8262d` | `#f49aa0` | ✗ checks failed           |
-| `--status-pending` | `#8a5600` | `#e3a33f` | ● checks running          |
+| Token              | Light     | Dark      | Use                                                     |
+| ------------------ | --------- | --------- | ------------------------------------------------------- |
+| `--status-ok`      | `#256b29` | `#6fd07e` | ✓ checks passed on GitHub, good signatures, plus counts |
+| `--status-fail`    | `#a8262d` | `#f49aa0` | ✗ checks failed, bad signatures, minus counts           |
+| `--status-pending` | `#8a5600` | `#e3a33f` | ● checks running                                        |
 
 Text colours: each keeps 4.5:1 on `--bg`, `--panel` and `--select` (`tokens.test.ts`).
 
@@ -140,16 +141,16 @@ Text colours: each keeps 4.5:1 on `--bg`, `--panel` and `--select` (`tokens.test
 
 Lane colours repeat by lane index modulo 8. Tab groups use the same eight colours.
 
-| Token      | Light     | Dark      | Use                              |
-| ---------- | --------- | --------- | -------------------------------- |
-| `--lane-0` | `#2f6fde` | `#3d8bfd` | Lane 0, local branch refs        |
-| `--lane-1` | `#c98212` | `#e3a33f` | Lane 1, tags                     |
-| `--lane-2` | `#3a9443` | `#5cb46a` | Lane 2, remote refs, plus counts |
-| `--lane-3` | `#9f50c0` | `#c27ad6` | Lane 3                           |
-| `--lane-4` | `#cc3f48` | `#e2686f` | Lane 4, minus counts             |
-| `--lane-5` | `#1d8f9c` | `#4fb8c4` | Lane 5                           |
-| `--lane-6` | `#96713a` | `#c7a26b` | Lane 6                           |
-| `--lane-7` | `#6b7380` | `#98a1ae` | Lane 7                           |
+| Token      | Light     | Dark      | Use                       |
+| ---------- | --------- | --------- | ------------------------- |
+| `--lane-0` | `#2f6fde` | `#3d8bfd` | Lane 0, local branch refs |
+| `--lane-1` | `#c98212` | `#e3a33f` | Lane 1, tags              |
+| `--lane-2` | `#3a9443` | `#5cb46a` | Lane 2, remote refs       |
+| `--lane-3` | `#9f50c0` | `#c27ad6` | Lane 3                    |
+| `--lane-4` | `#cc3f48` | `#e2686f` | Lane 4                    |
+| `--lane-5` | `#1d8f9c` | `#4fb8c4` | Lane 5                    |
+| `--lane-6` | `#96713a` | `#c7a26b` | Lane 6                    |
+| `--lane-7` | `#6b7380` | `#98a1ae` | Lane 7                    |
 
 ### Syntax
 
@@ -192,7 +193,7 @@ and the surface tokens; the diff editor uses the diff tokens. Every syntax colou
   is shown, has a 2 px `--accent` bar on its left. Group labels are small upper case `--muted`.
 - **Change badges** (18 px square, monospace 11 px bold, 1 px outline): `M` in the modified pair, `A` added, `D`
   deleted, `R` and `U` neutral (`--panel-2`, `--muted`, `--border`).
-- **Ref labels** (18 px, 11 px weight 600, 1 px border in the text colour): HEAD filled with `--accent`; local
+- **Ref labels** (18 px, 11 px weight 600, 1 px border in the lane colour, text 60 % of it and 40 % `--text`): HEAD filled with `--accent`; local
   branches `--lane-0`, remote branches `--lane-2`, tags `--lane-1`.
 - **Toolbar** (above a diff or detail): path in `--fs-ui` weight 600, then `--fs-small` controls: editing, staging,
   navigation and the segmented side-by-side/unified layout. The other view options are in one menu at the right end

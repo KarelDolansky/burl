@@ -12,6 +12,7 @@ import { listMoveTarget } from '../ui/listKeys';
 import { PaneHeader } from '../ui/PaneHeader';
 import { SplitPane } from '../ui/SplitPane';
 import { useNow } from '../ui/useNow';
+import { useViewList } from '../workspace/viewFocus';
 import { pullRequestState } from './labels';
 import { PullRequestDetailPane } from './PullRequestDetailPane';
 
@@ -37,6 +38,7 @@ export function PullRequestsView() {
   const number = Number(search.get('number'));
   const selected = pullRequests.data?.find((pullRequest) => pullRequest.number === number) ?? null;
   const list = useRef<HTMLDivElement>(null);
+  useViewList(list, (pullRequests.data?.length ?? 0) > 0);
   const [active, setActive] = useState<number | null>(null);
 
   const select = (pullRequest: PullRequestSummary) => {
@@ -92,6 +94,7 @@ export function PullRequestsView() {
               ref={list}
               role="listbox"
               aria-label="Pull requests"
+              data-view-list
               aria-activedescendant={
                 selected === null ? undefined : `pull-request-${String(selected.number)}`
               }

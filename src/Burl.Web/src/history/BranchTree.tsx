@@ -25,7 +25,7 @@ type Selection = readonly string[];
  * Branch tree of the History view (section 5): all refs and HEAD, favourites (★, saved per repository), local
  * branches with ahead/behind against their upstream, remote branches by remote and tags, filtered by a search box.
  * A click limits the history to a ref, `Ctrl+click` adds or removes it; arrow keys move, Enter limits and
- * `Ctrl+Enter` or Space adds or removes.
+ * `Ctrl+Enter` or Space adds or removes. Tab goes to the star of the active ref.
  */
 export function BranchTree({
   repoId,
@@ -267,11 +267,13 @@ export function BranchTree({
               >
                 <button
                   type="button"
+                  tabIndex={row.key === active ? 0 : -1}
                   aria-label={`${row.favourite ? 'Remove' : 'Add'} ${row.ref.name} ${row.favourite ? 'from' : 'to'} favourites`}
                   aria-pressed={row.favourite}
                   className={`shrink-0 ${row.favourite ? 'text-lane-1' : 'text-muted opacity-40 hover:opacity-100'}`}
                   onClick={(event) => {
                     event.stopPropagation();
+                    scroller.current?.focus({ preventScroll: true });
                     toggleFavourite(row.ref);
                   }}
                 >
