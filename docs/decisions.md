@@ -98,7 +98,8 @@ for them (`SchemaReferenceIds`).
   `discard-undo-conflict` otherwise) and then deletes the copy. Copies expire after 7 days and one discard may copy
   at most 512 MB (`Burl:DiscardBackups`); above that the user is asked to discard without undo (413
   `discard-too-large`). Ignored files, staged changes, submodules and nested repositories are never touched; a
-  conflicted path is refused.
+  conflicted path is refused. So is a path whose old version would replace a file that is not part of the discard, for
+  example an ignored file in a directory that took the file's name: `restore` removes such files without a word.
 - **Staging lines.** The client sends the hunks it showed and the selected line numbers; the host diffs the file
   again (`diff -U0`, the user's algorithm, no whitespace ignored) and refuses with 409 `diff-changed` when the hunks
   differ. It copies the selected lines from git's own output into a patch (bytes as git printed them, never decoded)
