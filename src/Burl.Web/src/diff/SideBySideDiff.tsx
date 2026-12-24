@@ -252,13 +252,26 @@ export function SideBySideDiff({
         const start = side === 'old' ? region.oldStart : region.newStart;
         return { foldStart: start > 1 ? start - 1 : start, foldEnd: start + region.length - 1 };
       });
-    return applyCollapsedRegions(
-      [
-        { editor: oldEditor, model: oldModel, regions: fold('old') },
-        { editor: newEditor, model: newModel, regions: fold('new') },
-      ],
-      collapseUnchanged,
-    );
+    const apply = () =>
+      applyCollapsedRegions(
+        [
+          { editor: oldEditor, model: oldModel, regions: fold('old') },
+          { editor: newEditor, model: newModel, regions: fold('new') },
+        ],
+        collapseUnchanged,
+      );
+    let release = apply();
+    // Another text from the disk replaces the one the regions were marked in.
+    const replaced = newModel.onDidChangeContent((event) => {
+      if (event.isFlush) {
+        release();
+        release = apply();
+      }
+    });
+    return () => {
+      replaced.dispose();
+      release();
+    };
   }, [
     oldEditor,
     newEditor,

@@ -9,6 +9,7 @@ interface FoldingModel {
   readonly regions: { readonly length: number; toRegion: (index: number) => FoldingRegion };
   getRegionAtLine: (lineNumber: number) => FoldingRegion | null;
   toggleCollapseState: (regions: FoldingRegion[]) => void;
+  removeManualRanges: (ranges: monaco.IRange[]) => void;
 }
 
 interface FoldingContribution {
@@ -23,6 +24,26 @@ function foldingContribution(editor: monaco.editor.ICodeEditor): FoldingContribu
     throw new Error(`Monaco's folding contribution (${foldingContributionId}) is missing or has changed.`);
   }
   return contribution as FoldingContribution;
+}
+
+/**
+ * Opens the folds whose range is no longer foldable: Monaco keeps them when the ranges of a model change, and leaves
+ * out new ranges that cross them. Returns whether there were any, so the ranges have to be computed again.
+ */
+export async function dropOldFolds(
+  editor: monaco.editor.ICodeEditor,
+  isCurrent: () => boolean,
+): Promise<boolean> {
+  const model = await foldingContribution(editor).getFoldingModel();
+  const lineCount = editor.getModel()?.getLineCount();
+  if (model === null || lineCount === undefined || !isCurrent()) {
+    return false;
+  }
+  const { length } = model.regions;
+  model.removeManualRanges([
+    { startLineNumber: 1, startColumn: 1, endLineNumber: lineCount + 1, endColumn: 1 },
+  ]);
+  return model.regions.length !== length;
 }
 
 /**

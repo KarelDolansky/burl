@@ -69,6 +69,11 @@ export function setCollapsibleRanges(
     options: {},
   }));
   collapsibleRanges.set(key, model.deltaDecorations(collapsibleRanges.get(key) ?? [], decorations));
+  refreshCollapsibleRanges();
+}
+
+/** Makes the editors compute their folding ranges again. */
+export function refreshCollapsibleRanges(): void {
   collapsibleRangesChanged.fire(collapseProvider);
 }
 
