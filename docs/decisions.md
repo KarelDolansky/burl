@@ -1056,8 +1056,10 @@ for them (`SchemaReferenceIds`).
   installed build checks in the background at startup and every `Burl:Updates:CheckInterval` (6 hours) unless the
   `checkForUpdates` preference is off; a development build never checks. A found release is only offered (banner
   "Version X is available"): it is downloaded when the user chooses "Restart to update", after the unsaved-changes
-  dialog, and the Velopack updater applies it once Burl has exited and starts Burl again. The status is
-  `GET /api/app/update`, and every change is announced as the `update-changed` app event.
+  dialog, and the Velopack updater applies it once Burl has exited and starts Burl again. The updater waits for that
+  only a minute, and closing Burl waits for a running write, whose hooks may take longer; so starting the updater is the
+  last thing Burl does. The status is `GET /api/app/update`, and every change is announced as the `update-changed` app
+  event.
 - **Linux minimum: glibc 2.38** (Debian 13, Ubuntu 24.04, current Fedora). The window library's native part from
   NuGet is built against it, and Burl ships it unchanged rather than building its own. CI runs the AppImage's window
   smoke test in a clean `debian:13` container with only the documented runtime packages

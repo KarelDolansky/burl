@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using Burl.Core.Writing;
 using Burl.Host.Cli;
 using Burl.Host.Features.App;
+using Burl.Host.Features.Updates;
 using Burl.Host.Instance;
 using Burl.Host.Security;
 using Burl.Host.Shell;
@@ -141,12 +142,19 @@ internal static class BurlLauncher
         }
     }
 
-    /// <summary>Stops the server and waits for a write it left running, so that no repository stays half changed.</summary>
+    /// <summary>
+    /// Stops the server and waits for a write it left running, so that no repository stays half changed. An update the
+    /// user asked for is applied after that.
+    /// </summary>
     private static async Task StopAsync(WebApplication app)
     {
         await app.StopAsync();
         await app.Services.GetRequiredService<RepositoryWriter>().CompleteAsync();
         await app.Services.GetRequiredService<RepositoryCreator>().CompleteAsync();
+        if (app.Services.GetRequiredService<UpdateService>().ApplyDownloaded() is { } failure)
+        {
+            LaunchErrors.Report($"cannot apply the update: {failure}");
+        }
     }
 
     /// <summary>

@@ -15,6 +15,8 @@ internal sealed class FakeAppUpdater(bool isInstalled = true) : IAppUpdater
 
     public Exception? DownloadFailure { get; set; }
 
+    public Exception? ApplyFailure { get; set; }
+
     public int Checks { get; private set; }
 
     public int Applied { get; private set; }
@@ -44,5 +46,13 @@ internal sealed class FakeAppUpdater(bool isInstalled = true) : IAppUpdater
         }
     }
 
-    public void ApplyAfterExit() => Applied++;
+    public void ApplyAfterExit()
+    {
+        if (ApplyFailure is not null)
+        {
+            throw ApplyFailure;
+        }
+
+        Applied++;
+    }
 }
