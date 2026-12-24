@@ -225,6 +225,99 @@ public sealed class StashWriteServiceTests : IDisposable
         File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("local\n");
     }
 
+    [Theory]
+    [InlineData("new/one.txt", "new/one.txt")]
+    [InlineData("new", "new")]
+    [InlineData("new/one.txt/inside", "new/one.txt")]
+    public async Task ApplyAsync_AppliesNothingWhenAnUntrackedFileOfTheStashIsInTheWay(string existing, string inTheWay)
+    {
+        _repository.WriteFile("a.txt", "stashed\n");
+        _repository.WriteFile("new/one.txt", "one\n");
+        _repository.WriteFile("new/two.txt", "two\n");
+        _repository.Git("stash", "push", "--quiet", "--include-untracked");
+        _repository.WriteFile(existing, "other\n");
+        var stash = StashId(0);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var refused = await Should.ThrowAsync<StashFilesInTheWayException>(() =>
+            StashWriteService.ApplyAsync(Writer, context, stash, pop: true, restoreIndex: true, Token));
+
+        refused.Paths.ShouldBe([inTheWay]);
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("a\n");
+        File.ReadAllText(_repository.FullPath(existing)).ShouldBe("other\n");
+        StashId(0).ShouldBe(stash);
+    }
+
+    [Fact]
+    public async Task ApplyAsync_RestoresAFileInPlaceOfADirectoryTheStashDeletes()
+    {
+        _repository.WriteFile("dir/inside.txt", "inside\n");
+        _repository.Commit("Directory");
+        Directory.Delete(_repository.FullPath("dir"), recursive: true);
+        _repository.WriteFile("dir", "now a file\n");
+        var before = _repository.Git("status", "--porcelain");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        await StashWriteService.PushAsync(Writer, context, message: null, includeUntracked: true, Token);
+        _repository.Git("status", "--porcelain").ShouldBeEmpty();
+
+        await StashWriteService.ApplyAsync(Writer, context, StashId(0), pop: true, restoreIndex: true, Token);
+
+        _repository.Git("status", "--porcelain").ShouldBe(before);
+        File.ReadAllText(_repository.FullPath("dir")).ShouldBe("now a file\n");
+    }
+
+    [Fact]
+    public async Task ApplyAsync_BringsBackAFileThatWasOnlyTakenOutOfTheIndex()
+    {
+        _repository.Git("rm", "--quiet", "--cached", "a.txt");
+        _repository.WriteFile("a.txt", "changed\n");
+        var before = _repository.Git("status", "--porcelain");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        await StashWriteService.PushAsync(Writer, context, message: null, includeUntracked: true, Token);
+
+        // git restores everything, yet may report the file it restored twice as an error.
+        var failure = await Record.ExceptionAsync(() =>
+            StashWriteService.ApplyAsync(Writer, context, StashId(0), pop: false, restoreIndex: true, Token));
+
+        failure?.ShouldBeOfType<GitRefusedException>();
+        _repository.Git("status", "--porcelain").ShouldBe(before);
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("changed\n");
+    }
+
+    [Theory]
+    [InlineData("merge", "MERGE_HEAD")]
+    [InlineData("cherry-pick", "CHERRY_PICK_HEAD")]
+    [InlineData("revert", "REVERT_HEAD")]
+    public async Task PushAsync_IsRefusedWhileAnOperationWaitsForItsCommit(string operation, string head)
+    {
+        _repository.Git("switch", "--quiet", "--create", "topic");
+        _repository.WriteFile("a.txt", "topic\n");
+        _repository.Commit("Topic");
+        if (operation == "revert")
+        {
+            _repository.WriteFile("a.txt", "later\n");
+            _repository.Commit("Later");
+        }
+        else
+        {
+            _repository.Git("switch", "--quiet", "main");
+            _repository.WriteFile("a.txt", "main\n");
+            _repository.Commit("Main");
+        }
+
+        GitCli.Run(_repository.Path, null, operation, operation == "revert" ? "HEAD~1" : "topic").ExitCode.ShouldBe(1);
+        _repository.WriteFile("a.txt", "resolved\n");
+        _repository.Git("add", "a.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await Should.ThrowAsync<OperationNotStashableException>(() =>
+            StashWriteService.PushAsync(Writer, context, message: null, includeUntracked: true, Token));
+
+        _repository.Git("status", "--porcelain").ShouldBe("M  a.txt");
+        (await StashWriteService.PushPathsAsync(Writer, context, message: null, ["a.txt"], Token)).ShouldBeTrue();
+        File.Exists(Path.Combine(_repository.Path, ".git", head)).ShouldBeTrue();
+    }
+
     [Fact]
     public async Task DropAsync_DeletesTheStashWithThatCommit()
     {

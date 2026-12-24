@@ -27,7 +27,7 @@ export interface Problem {
   remoteBranch?: string;
   /** `push-rejected`: `fetch-first`, `non-fast-forward`, `stale-info`, `remote-rejected` or `other`. */
   reason?: string;
-  /** `discard-undo-conflict`: the files that changed since the discard. */
+  /** `discard-undo-conflict`: the files that changed since the discard; `conflicts-unresolved`, `stash-files-in-the-way`: the files to deal with first. */
   paths?: string[];
   /** `checkout-hook-failed` of a discard: what was discarded although the hook failed. */
   discarded?: DiscardResult;

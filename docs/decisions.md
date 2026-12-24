@@ -236,7 +236,11 @@ for them (`SchemaReferenceIds`).
   so the policy allows it to start with `-`. Applying and popping restore the staged part (`--index`) unless the user
   chose otherwise after 409 `stash-index-conflict`; conflicts leave unmerged files and keep a popped stash
   (`conflicts: true`). Without paths `stash` runs without `--literal-pathspecs`, because it hands its own `:/`
-  pathspec to the commands it runs, which literal pathspecs would turn into a file name.
+  pathspec to the commands it runs, which literal pathspecs would turn into a file name. git ends a merge, cherry-pick
+  or revert when it cleans the whole working tree, and popping the stash does not bring it back, so all changes are not
+  stashed while one waits for its commit (409 `operation-not-stashable`). git restores untracked files last and stops at
+  one that exists, with the other changes applied already; Burl looks first and applies nothing then (409
+  `stash-files-in-the-way`).
 - **Stashing some files** passes their paths like staging does, always with `--include-untracked`. git then checks the
   paths only after it created the stash, so Burl first refuses (409 `path-not-stashable`) a staged deletion, a staged
   new file missing from the working tree and a path that is gone; git would leave a stash that may not apply. git

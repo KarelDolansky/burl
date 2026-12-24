@@ -106,6 +106,12 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 ("paths", unresolved.Paths)),
             StashNotFoundException => Problem(StatusCodes.Status404NotFound, "stash-not-found", "Stash not found", exception.Message),
             PathNotStashableException => Problem(StatusCodes.Status409Conflict, "path-not-stashable", "File not stashed", exception.Message),
+            OperationNotStashableException notStashable => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "operation-not-stashable", "Changes not stashed", notStashable.Message),
+                ("operation", notStashable.Running.ToString())),
+            StashFilesInTheWayException inTheWay => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "stash-files-in-the-way", "Stash not applied", inTheWay.Message),
+                ("paths", inTheWay.Paths)),
             StashIndexConflictException indexConflict => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "stash-index-conflict", "Staged changes not restorable", indexConflict.Message),
                 ("output", indexConflict.Output)),

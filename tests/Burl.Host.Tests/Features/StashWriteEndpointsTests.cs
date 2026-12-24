@@ -88,6 +88,23 @@ public sealed class StashWriteEndpointsTests : IAsyncLifetime
         (await removed.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("type").GetString().ShouldEndWith("/path-not-stashable");
     }
 
+    [Fact]
+    public async Task Untracked_files_in_the_way_of_a_stash_are_named()
+    {
+        _repository.WriteFile("new.txt", "stashed\n");
+        _repository.Git("stash", "push", "--quiet", "--include-untracked");
+        _repository.WriteFile("new.txt", "other\n");
+        var stash = _repository.Git("rev-parse", "stash@{0}");
+        var id = await OpenAsync();
+
+        using var apply = await _client.PostAsJsonAsync($"/api/repos/{id}/stashes/apply", new StashApplyRequest(stash, true, true), Ct);
+
+        apply.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var problem = await apply.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        problem.GetProperty("type").GetString().ShouldEndWith("/stash-files-in-the-way");
+        problem.GetProperty("paths").EnumerateArray().Select(path => path.GetString()).ShouldBe(["new.txt"]);
+    }
+
     private async Task<string> OpenAsync()
     {
         using var response = await _client.PostAsJsonAsync("/api/repos/open", new OpenRepositoryRequest(_repository.Path), Ct);

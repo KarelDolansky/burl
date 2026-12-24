@@ -21,6 +21,11 @@ export function ErrorMessage({ error }: { error: Error }) {
             : ''}
         </pre>
       )}
+      {problem?.paths !== undefined && problem.paths.length > 0 && (
+        <pre className="max-h-48 overflow-auto font-mono text-small whitespace-pre-wrap">
+          {problem.paths.join('\n')}
+        </pre>
+      )}
       {problem?.output !== undefined && problem.output !== '' && (
         <pre className="max-h-48 overflow-auto font-mono text-small whitespace-pre-wrap">
           {problem.output}
