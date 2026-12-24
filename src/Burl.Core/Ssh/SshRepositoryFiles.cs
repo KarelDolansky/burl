@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using Burl.Core.Files;
@@ -11,7 +10,7 @@ namespace Burl.Core.Ssh;
 /// Reads the files of a repository on a server with fixed POSIX commands over ssh (<c>test</c>, <c>wc -c</c>,
 /// <c>cat</c>, <c>readlink</c>, <c>cd -P</c>/<c>pwd -P</c>); every path is quoted. Nothing is written.
 /// </summary>
-public sealed class SshRepositoryFiles(SshDestination destination, SshProgram program, SshConnections connections, TimeSpan timeout) : IRepositoryFiles
+public sealed class SshRepositoryFiles(SshDestination destination, SshConnections connections, TimeSpan timeout) : IRepositoryFiles
 {
     public string Combine(string directory, params string[] relativePaths) =>
         string.Join('/', [directory.Length > 1 ? directory.TrimEnd('/') : directory, .. relativePaths.Select(p => p.Trim('/'))]);
@@ -86,32 +85,9 @@ public sealed class SshRepositoryFiles(SshDestination destination, SshProgram pr
 
     private async Task<byte[]> RunAsync(string script, long maxOutput, CancellationToken cancellationToken)
     {
-        var info = new ProcessStartInfo(program.Locate())
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            WorkingDirectory = Path.GetTempPath(),
-        };
-        foreach (var argument in connections.CommandArguments(destination, "LC_ALL=C; export LC_ALL; " + script))
-        {
-            info.ArgumentList.Add(argument);
-        }
-
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         stop.CancelAfter(timeout);
-        using var process = new Process { StartInfo = info };
-        try
-        {
-            process.Start();
-        }
-        catch (System.ComponentModel.Win32Exception ex)
-        {
-            throw program.Unavailable(ex.Message, ex);
-        }
-
+        using var process = connections.Start(destination, "LC_ALL=C; export LC_ALL; " + script);
         using var kill = stop.Token.Register(() => ProcessTree.Kill(process));
         process.StandardInput.Close();
         using var output = new MemoryStream();

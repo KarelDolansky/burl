@@ -9,13 +9,14 @@ using Microsoft.Extensions.Options;
 namespace Burl.Core.Ssh;
 
 /// <summary>
-/// Shares one SSH connection per server between git commands (Linux). A master connection is started in the background
+/// Runs commands on servers through ssh. On Linux one connection per server is shared between them: a master connection is started in the background
 /// the first time a server is used (<c>ControlMaster=yes</c>, <c>ControlPersist</c>); commands use it when its socket is
 /// there and connect on their own otherwise (<c>ControlMaster=no</c>). Commands never start the master themselves: a
 /// persisting master keeps the standard error of the process that started it open, so reading a command's errors to
-/// their end would wait for the master to exit. The masters Burl started are closed when it exits.
+/// their end would wait for the master to exit. The masters Burl started are closed when it exits. Commands run on
+/// connections that already wait for one (<see cref="SshReadyConnections"/>), shared or not.
 /// </summary>
-public sealed partial class SshConnections(SshProgram program, IOptions<SshOptions> options, ILogger<SshConnections> logger) : IAsyncDisposable
+public sealed partial class SshConnections : IAsyncDisposable
 {
     /// <summary>Unanswered questions for a sign of life after which a connection is lost (<c>ServerAliveCountMax</c>).</summary>
     public const int KeepAliveAttempts = 3;
@@ -27,21 +28,55 @@ public sealed partial class SshConnections(SshProgram program, IOptions<SshOptio
     private const int MaxSocketPath = 90;
 
     private static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(30);
-    private readonly SshOptions _options = options.Value;
+    private readonly SshProgram _program;
+    private readonly ILogger<SshConnections> _logger;
+    private readonly SshOptions _options;
+    private readonly SshReadyConnections? _ready;
     private readonly Lock _lock = new();
     private readonly Dictionary<string, (SshDestination Destination, DateTimeOffset Started)> _masters = new(StringComparer.Ordinal);
     private string? _directory;
     private bool _ownsDirectory;
     private bool _reportedLongPath;
 
+    public SshConnections(SshProgram program, IOptions<SshOptions> options, TimeProvider timeProvider, ILogger<SshConnections> logger)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        _program = program;
+        _logger = logger;
+        _options = options.Value;
+        _ready = _options.ReadyConnections > 0
+            ? new SshReadyConnections(Connect, _options.ReadyConnections, _options.ConnectionPersist, timeProvider)
+            : null;
+    }
+
     /// <summary>
-    /// The arguments with which ssh runs <paramref name="command"/> on a server, through the shared connection when it is
-    /// there; starts that if needed.
+    /// Starts ssh with <paramref name="command"/> for the server's POSIX login shell, with all three standard streams
+    /// redirected: through the shared connection when it is there (and starts that if needed), or on a connection that
+    /// waits for a command.
     /// </summary>
-    public IReadOnlyList<string> CommandArguments(SshDestination destination, string command)
+    /// <exception cref="GitUnavailableException">ssh is missing or cannot be started.</exception>
+    public Process Start(SshDestination destination, string command)
     {
         ArgumentNullException.ThrowIfNull(destination);
-        return ["-T", .. ConnectionOptions(), .. SharingOptions(destination), .. PortArguments(destination), "--", destination.Target, command];
+        ArgumentNullException.ThrowIfNull(command);
+
+        // Until the shared connection is there, every connection that is made ready would be a login of its own.
+        var ready = SharedSocket(destination) is not { } socket || File.Exists(socket) ? _ready : null;
+        return ready?.TryRun(destination, command) ?? Connect(destination, command);
+    }
+
+    private Process Connect(SshDestination destination, string command)
+    {
+        string[] arguments = ["-T", .. ConnectionOptions(), .. SharingOptions(SharedSocket(destination)), .. PortArguments(destination), "--", destination.Target, command];
+        var info = StartInfo(arguments);
+        try
+        {
+            return Process.Start(info) ?? throw _program.Unavailable("no process was started", null);
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            throw _program.Unavailable(ex.Message, ex);
+        }
     }
 
     /// <summary>The options of every connection: ssh never asks the user and notices a server that is gone.</summary>
@@ -55,18 +90,22 @@ public sealed partial class SshConnections(SshProgram program, IOptions<SshOptio
 
     private static string Seconds(TimeSpan time) => ((int)time.TotalSeconds).ToString(CultureInfo.InvariantCulture);
 
-    private string[] SharingOptions(SshDestination destination)
+    private static string[] SharingOptions(string? socket) =>
+        socket is null ? [] : ["-o", "ControlMaster=no", "-o", $"ControlPath={socket}"];
+
+    /// <summary>The socket of the shared connection, which is started if needed; null where connections are not shared.</summary>
+    private string? SharedSocket(SshDestination destination)
     {
         if (!_options.ShareConnections)
         {
-            return [];
+            return null;
         }
 
         var socket = SocketPath(destination);
         if (!OperatingSystem.IsWindows() && Encoding.UTF8.GetByteCount(socket) > MaxSocketPath)
         {
             ReportLongPath(socket);
-            return [];
+            return null;
         }
 
         if (!File.Exists(socket))
@@ -74,11 +113,16 @@ public sealed partial class SshConnections(SshProgram program, IOptions<SshOptio
             StartMaster(destination, socket);
         }
 
-        return ["-o", "ControlMaster=no", "-o", $"ControlPath={socket}"];
+        return socket;
     }
 
     public async ValueTask DisposeAsync()
     {
+        if (_ready is not null)
+        {
+            await _ready.DisposeAsync().ConfigureAwait(false);
+        }
+
         KeyValuePair<string, (SshDestination Destination, DateTimeOffset Started)>[] started;
         lock (_lock)
         {
@@ -151,7 +195,7 @@ public sealed partial class SshConnections(SshProgram program, IOptions<SshOptio
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or GitUnavailableException)
         {
-            LogMasterFailed(logger, destination, ex.Message);
+            LogMasterFailed(_logger, destination, ex.Message);
             return;
         }
 
@@ -167,19 +211,20 @@ public sealed partial class SshConnections(SshProgram program, IOptions<SshOptio
         using (process)
         {
             await process.WaitForExitAsync().ConfigureAwait(false);
-            LogMasterStarted(logger, destination, process.ExitCode);
+            LogMasterStarted(_logger, destination, process.ExitCode);
         }
     }
 
     private ProcessStartInfo StartInfo(IReadOnlyList<string> arguments)
     {
-        var info = new ProcessStartInfo(program.Locate())
+        var info = new ProcessStartInfo(_program.Locate())
         {
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            StandardErrorEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
             WorkingDirectory = Path.GetTempPath(),
         };
         foreach (var argument in arguments)
@@ -252,7 +297,7 @@ public sealed partial class SshConnections(SshProgram program, IOptions<SshOptio
             _reportedLongPath = true;
         }
 
-        LogPathTooLong(logger, socket);
+        LogPathTooLong(_logger, socket);
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "SSH connections are not shared: the socket path {Socket} is too long")]

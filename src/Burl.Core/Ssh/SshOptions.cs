@@ -28,7 +28,14 @@ public sealed class SshOptions
     /// </summary>
     public bool ShareConnections { get; set; } = !OperatingSystem.IsWindows();
 
-    /// <summary>How long a shared connection stays open after the last command (<c>ControlPersist</c>).</summary>
+    /// <summary>
+    /// Connections per server that wait for a command, so that it does not wait for a connection; 0 for none. On a
+    /// shared connection they are sessions, of which a server allows 10 by default (<c>MaxSessions</c>).
+    /// </summary>
+    [Range(0, 8)]
+    public int ReadyConnections { get; set; } = OperatingSystem.IsWindows() ? 4 : 3;
+
+    /// <summary>How long a shared connection stays open after the last command (<c>ControlPersist</c>), and a ready one without a command.</summary>
     [Range(typeof(TimeSpan), "00:00:01", "1.00:00:00")]
     public TimeSpan ConnectionPersist { get; set; } = TimeSpan.FromMinutes(10);
 

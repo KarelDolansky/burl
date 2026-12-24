@@ -11,7 +11,7 @@ namespace Burl.Core.Ssh;
 /// variables as a local run, exports the same ones, changes to the request's directory and runs git with the arguments
 /// of <see cref="GitCommandLine"/>. ssh uses the user's <c>~/.ssh/config</c>, keys and agent and never prompts.
 /// </summary>
-public sealed class SshGitRunner(SshDestination destination, SshProgram program, SshConnections connections, GitOptions gitOptions, ILogger logger)
+public sealed class SshGitRunner(SshDestination destination, SshConnections connections, GitOptions gitOptions, ILogger logger)
     : GitProcessRunner(gitOptions, logger)
 {
     private const string NoDirectoryMessage = "burl: the directory does not exist or cannot be entered";
@@ -34,18 +34,7 @@ public sealed class SshGitRunner(SshDestination destination, SshProgram program,
         return command.Append("; else echo ").Append(PosixShell.Quote(NoDirectoryMessage)).Append(" >&2; exit 2; fi").ToString();
     }
 
-    protected override ProcessStartInfo CreateStartInfo(GitRequest request)
-    {
-        var info = RedirectedStartInfo(program.Locate(), Path.GetTempPath());
-        foreach (var argument in connections.CommandArguments(Destination, RemoteCommand(request)))
-        {
-            info.ArgumentList.Add(argument);
-        }
-
-        return info;
-    }
-
-    protected override Exception Unavailable(GitRequest request, string reason, Exception? inner) => program.Unavailable(reason, inner);
+    protected override Process Start(GitRequest request) => connections.Start(Destination, RemoteCommand(request));
 
     /// <summary>ssh's own failures end with 255; a shell that cannot find git ends with 127; a missing directory with 2 and Burl's message.</summary>
     protected override Exception Failed(GitRequest request, GitResult result) => result.ExitCode switch

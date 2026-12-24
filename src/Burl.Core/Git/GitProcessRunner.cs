@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.ExceptionServices;
 using System.Text;
@@ -9,7 +8,7 @@ namespace Burl.Core.Git;
 /// <summary>
 /// Runs one process per git request: checks the request against <see cref="ReadOnlyCommandPolicy"/> or, for requests
 /// marked as writes, <see cref="WriteCommandPolicy"/>, feeds its input, reads its output and error streams, and stops the
-/// process tree on cancellation or timeout (a read at once, a write with time to remove its lock files). Derived runners say which process runs git (<see cref="CreateStartInfo"/>).
+/// process tree on cancellation or timeout (a read at once, a write with time to remove its lock files). Derived runners start the process that runs git (<see cref="Start"/>).
 /// </summary>
 public abstract partial class GitProcessRunner(GitOptions options, ILogger logger) : IGitRunner
 {
@@ -18,27 +17,13 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
 
     protected GitOptions Options { get; } = options;
 
-    /// <summary>The process that runs <paramref name="request"/>, with all three standard streams redirected.</summary>
-    protected abstract ProcessStartInfo CreateStartInfo(GitRequest request);
-
-    /// <summary>The error for a program that is not installed or could not be started.</summary>
-    protected abstract Exception Unavailable(GitRequest request, string reason, Exception? inner);
+    /// <summary>Starts the process that runs <paramref name="request"/>, with all three standard streams redirected.</summary>
+    /// <exception cref="GitUnavailableException">The program is not installed or could not be started.</exception>
+    protected abstract Process Start(GitRequest request);
 
     /// <summary>The error for an exit code the request does not accept.</summary>
     protected virtual Exception Failed(GitRequest request, GitResult result) =>
         new GitCommandFailedException(request.ToString(), result.ExitCode, result.StandardError);
-
-    /// <summary>Start info with redirected streams and UTF-8 standard error.</summary>
-    protected static ProcessStartInfo RedirectedStartInfo(string fileName, string workingDirectory) => new(fileName)
-    {
-        WorkingDirectory = workingDirectory,
-        UseShellExecute = false,
-        CreateNoWindow = true,
-        RedirectStandardInput = true,
-        RedirectStandardOutput = true,
-        RedirectStandardError = true,
-        StandardErrorEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
-    };
 
     public async Task<GitResult> RunAsync(GitRequest request, CancellationToken cancellationToken)
     {
@@ -98,9 +83,8 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
         using var timeoutSource = new CancellationTokenSource(timeout);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token);
 
-        using var process = new Process { StartInfo = CreateStartInfo(request) };
         var started = Stopwatch.GetTimestamp();
-        Start(process, request);
+        using var process = Start(request);
 
         // The end of git closes its pipes, which ends every pending read and write.
         var ending = new Lazy<Task>(() => request.Writes ? ProcessTree.StopAsync(process, WriteStopGrace) : ProcessTree.KillAsync(process));
@@ -164,18 +148,6 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
         }
 
         return result;
-    }
-
-    private void Start(Process process, GitRequest request)
-    {
-        try
-        {
-            process.Start();
-        }
-        catch (Win32Exception ex)
-        {
-            throw Unavailable(request, ex.Message, ex);
-        }
     }
 
     private static async Task RunSessionAsync(Process process, Func<Stream, Stream, CancellationToken, Task> session, CancellationToken cancellationToken)

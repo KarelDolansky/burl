@@ -176,12 +176,55 @@ public sealed class SshGitRunnerTests : IDisposable
         Directory.GetFiles(SocketDirectory).ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReadyConnection_RunsGitAsAConnectionOfItsOwn(bool share)
+    {
+        const string text = "it's $HOME `id` \"x\" ; & | *.txt \\ ~ ř";
+        await using var connections = Connections(share, ready: 2);
+        var runner = Runner(new SshDestination(null, "server.test", null), connections);
+        var request = new GitRequest(_repository.Path, "log", "-1", "--format=tformat:" + text);
+        await RunOnReadyConnectionAsync(async () =>
+        {
+            var result = await runner.RunAsync(request, Token);
+            Encoding.UTF8.GetString(result.StandardOutput.Span).ShouldBe(text + "\n");
+        });
+
+        await RunOnReadyConnectionAsync(async () =>
+        {
+            await using var objects = new GitObjectReader(runner, _repository.Path, new GitObjectCache(Options.Create(new GitOptions())), Options.Create(new GitOptions()));
+            Encoding.UTF8.GetString((await objects.ReadAsync("HEAD:a.txt", Token))!.Content.Span).ShouldBe("a\n");
+            (await objects.ReadAsync("HEAD^{tree}", Token)).ShouldNotBeNull();
+        });
+
+        await RunOnReadyConnectionAsync(async () =>
+        {
+            var exception = await Should.ThrowAsync<Burl.Core.Repositories.NotARepositoryException>(() =>
+                runner.RunAsync(new GitRequest(Path.Combine(_scratch.FullName, "missing"), "status"), Token));
+            exception.Message.ShouldContain("does not exist on server.test");
+        });
+    }
+
+    [Fact]
+    public async Task ReadyConnection_TakesNoCommandOfSeveralLines()
+    {
+        await using var connections = Connections(ready: 1);
+        var runner = Runner(new SshDestination(null, "server.test", null), connections);
+        await RunOnReadyConnectionAsync(() => runner.RunAsync(new GitRequest(_repository.Path, "rev-parse", "HEAD"), Token));
+
+        var result = await runner.RunAsync(new GitRequest(_repository.Path, "log", "-1", "--format=tformat:a\nb"), Token);
+
+        Encoding.UTF8.GetString(result.StandardOutput.Span).ShouldBe("a\nb\n");
+        Invocations().Count(i => i.Command.Contains("tformat:a\nb", StringComparison.Ordinal)).ShouldBe(1);
+    }
+
     [Fact]
     public async Task SharedConnection_IsLeftOutWhenSshCouldNotUseItsSocketPath()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "ssh shares no connections on Windows.");
         var options = Options.Create(FakeSsh.Options(share: true, Path.Combine(SocketDirectory, new string('d', 100))));
-        await using var connections = new SshConnections(Program(share: true), options, NullLogger<SshConnections>.Instance);
+        await using var connections = new SshConnections(Program(share: true), options, TimeProvider.System, NullLogger<SshConnections>.Instance);
 
         await Runner(new SshDestination(null, "server.test", null), connections).RunAsync(new GitRequest(_repository.Path, "rev-parse", "HEAD"), Token);
 
@@ -200,20 +243,39 @@ public sealed class SshGitRunnerTests : IDisposable
         command.ShouldNotContain("core.longpaths");
     }
 
-    private SshConnections Connections(bool share = false) =>
-        new(Program(share), Options.Create(Ssh(share)), NullLogger<SshConnections>.Instance);
+    private SshConnections Connections(bool share = false, int ready = 0, TimeProvider? timeProvider = null) =>
+        new(Program(share), Options.Create(FakeSsh.Options(share, SocketDirectory, ready)), timeProvider ?? TimeProvider.System, NullLogger<SshConnections>.Instance);
 
-    private SshProgram Program(bool share) => new(Options.Create(Ssh(share)), new ExecutableLocator(new ProcessSystemEnvironment()));
+    private SshProgram Program(bool share) =>
+        new(Options.Create(FakeSsh.Options(share, SocketDirectory)), new ExecutableLocator(new ProcessSystemEnvironment()));
 
-    private SshOptions Ssh(bool share) => FakeSsh.Options(share, SocketDirectory);
-
-    private SshGitRunner Runner(SshDestination destination, SshConnections connections) =>
-        new(destination, Program(share: false), connections, new GitOptions(), NullLogger.Instance);
+    private static SshGitRunner Runner(SshDestination destination, SshConnections connections) =>
+        new(destination, connections, new GitOptions(), NullLogger.Instance);
 
     private List<Invocation> Invocations() =>
         File.Exists(LogPath)
             ? [.. File.ReadAllLines(LogPath).Select(line => JsonSerializer.Deserialize<Invocation>(line, JsonSerializerOptions.Web)!)]
             : [];
+
+    /// <summary>Repeats <paramref name="run"/> until it needed no connection of its own.</summary>
+    private async Task RunOnReadyConnectionAsync(Func<Task> run)
+    {
+        for (var attempt = 0; attempt < 100; attempt++)
+        {
+            var before = OwnConnections();
+            await run();
+            if (OwnConnections() == before)
+            {
+                return;
+            }
+
+            await Task.Delay(50, Token);
+        }
+
+        Assert.Fail("No command ran on a waiting connection.");
+
+        int OwnConnections() => Invocations().Count(i => i.Command.Contains("exec git", StringComparison.Ordinal));
+    }
 
     private static async Task WaitUntilAsync(Func<bool> condition)
     {

@@ -336,8 +336,14 @@ for them (`SchemaReferenceIds`).
   `ControlMaster=no` and connect on their own while it is not there. Commands never become the master themselves: a
   persisting master keeps the standard error of the process that started it, so reading that command's errors to the
   end would wait for the master. Burl closes the masters it started (`-O exit`) when it exits. The Windows OpenSSH
-  client cannot share connections, so there each command connects. ssh fails with a `ControlPath` that is too long for
-  a Unix socket, so with such a directory the connections are not shared either.
+  client cannot share connections. ssh fails with a `ControlPath` that is too long for a Unix socket, so with such a
+  directory the connections are not shared either.
+- **Ready connections.** A login takes many round trips and a session on a shared connection one, so Burl keeps a few
+  connections per server that wait for a command (`Burl:Ssh:ReadyConnections`: 4 on Windows, 3 sessions of the shared
+  connection on Linux, where a server allows 10 by default). The login shell prints a marker, reads one line and runs it
+  with `eval`; the line is the same command that a connection of its own would get. A used connection is replaced in the
+  background, so the number of logins stays the same. While none is ready a command connects itself, which also reports
+  why a server cannot be reached; after a refused login no connection is prepared for 30 seconds.
 - **Lost connections.** A computer that slept or changed its network keeps a connection that never answers and never
   fails, and a shared one would block every later command. ssh asks a silent server for a sign of life every
   `Burl:Ssh:KeepAliveInterval` (5 s) and gives up after three questions; the next command connects again, and the next
