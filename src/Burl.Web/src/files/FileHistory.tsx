@@ -63,7 +63,13 @@ function useFileHistory(repoId: string, commit: string, path: string) {
       let revisions: FileRevision[] = [];
       for await (const batch of streamFileHistory(repoId, commit, path, skip, pageSize, signal)) {
         revisions = [...revisions, ...batch];
-        setArriving({ key, skip, revisions });
+        const received = { key, skip, revisions };
+        // A repeated request must not take back rows its failed predecessor has shown.
+        setArriving((shown) =>
+          shown.key === key && shown.skip === skip && shown.revisions.length > received.revisions.length
+            ? shown
+            : received,
+        );
       }
       return revisions;
     },

@@ -212,6 +212,56 @@ describe('FilesView', () => {
     expect(within(commits).getAllByRole('option')).toHaveLength(2);
   });
 
+  it('keeps the shown commits while a page that failed halfway is read again', async () => {
+    const revision = (index: number): FileRevision => ({
+      ...renamed,
+      commit: { ...renamed.commit, id: String(index).padStart(40, '0'), subject: `Change ${String(index)}` },
+    });
+    const firstPage = Array.from({ length: 100 }, (_, index) => revision(index));
+    const answers: ReadableStreamDefaultController<Uint8Array>[] = [];
+    const secondPage = () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start: (controller) => {
+            answers.push(controller);
+          },
+        }),
+      );
+    const send = (index: number, text: string) => answers[index]?.enqueue(new TextEncoder().encode(text));
+    mockApi(
+      handlers({
+        [`GET /api/repos/${repoId}/file-history`]: (_, url) =>
+          url.searchParams.get('skip') === '0' ? json(firstPage) : secondPage(),
+      }),
+    );
+    renderFiles('?path=README.md&tab=history');
+    const list = await screen.findByRole('listbox', { name: 'Commits' });
+    await within(list).findByText('Change 0');
+    list.scrollTop = 2400;
+    fireEvent.scroll(list);
+    await waitFor(() => {
+      expect(answers).toHaveLength(1);
+    });
+    send(0, `[${JSON.stringify(revision(100))},${JSON.stringify(revision(101))}`);
+    await within(list).findByText('Change 101');
+    answers[0]?.error(new TypeError('The connection was lost.'));
+    fireEvent.click(await within(list).findByRole('button', { name: 'Retry' }));
+    await waitFor(() => {
+      expect(answers).toHaveLength(2);
+    });
+
+    const shown: boolean[] = [];
+    const observer = new MutationObserver(() => shown.push(within(list).queryByText('Change 101') !== null));
+    observer.observe(list, { childList: true, subtree: true });
+    send(1, `[${JSON.stringify(revision(100))}`);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    send(1, `,${JSON.stringify(revision(101))},${JSON.stringify(revision(102))}]`);
+    answers[1]?.close();
+    await within(list).findByText('Change 102');
+    observer.disconnect();
+    expect(shown).not.toContain(false);
+  });
+
   it('copies the selected path and opens the folder of an entry from its context menu', async () => {
     const { writeText } = stubClipboard();
     const calls = mockApi(
