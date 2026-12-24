@@ -502,4 +502,21 @@ describe('HistoryView', () => {
       expect(location()).toBe(`/repo/${repoId}/history`);
     });
   });
+
+  it('reads the authors only for the user filter', async () => {
+    const calls = mockApi(handlers());
+    renderHistory();
+    await screen.findByRole('listbox', { name: 'Commits' });
+    const authors = `GET /api/repos/${repoId}/authors`;
+    expect(calls).not.toContain(authors);
+
+    fireEvent.click(screen.getByRole('button', { name: /User/ }));
+    expect(screen.getByText('Loading…')).toBeDefined();
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Me (alice@example.com)' }));
+    await waitFor(() => {
+      expect(location()).toContain('author=alice%40example.com');
+    });
+    expect(await screen.findByText('User: me (alice@example.com)')).toBeDefined();
+    expect(calls.filter((call) => call === authors)).toHaveLength(1);
+  });
 });

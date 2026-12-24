@@ -661,7 +661,8 @@ for them (`SchemaReferenceIds`).
   limits the history to one ref, `Ctrl+click` adds or removes one. Favourites are saved in `settings.json` under the
   repository's common git directory, so the worktrees of one repository share them. Ahead/behind is asked for the
   local branches with an upstream among the rendered rows, 150 ms after scrolling stops, and the previous counts stay
-  on screen meanwhile. Paths are typed relative to the repository root.
+  on screen meanwhile. Paths are typed relative to the repository root. The authors load when the user filter opens or
+  is set, because git reads every commit of the repository for them (1 s for 60,000 commits).
 - **Commit-graph hint.** When the first page takes longer than `Burl:History:SlowFirstPage` (1 s) and the
   repository has no `objects/info/commit-graph(s)`, the page says so and the UI shows the command that writes one;
   Burl never writes it.

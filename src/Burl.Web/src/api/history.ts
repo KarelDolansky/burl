@@ -49,10 +49,10 @@ export async function fetchCommit(
   );
 }
 
-export async function fetchAuthors(repoId: string): Promise<Authors> {
+export async function fetchAuthors(repoId: string, signal: AbortSignal): Promise<Authors> {
   return unwrap(
     'GET /api/repos/{repoId}/authors',
-    await api.GET('/api/repos/{repoId}/authors', { params: { path: { repoId } } }),
+    await api.GET('/api/repos/{repoId}/authors', { params: { path: { repoId } }, signal }),
   );
 }
 

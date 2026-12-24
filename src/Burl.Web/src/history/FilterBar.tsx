@@ -101,9 +101,22 @@ function BranchFilter({ repoId, filters, onChange }: FilterProps) {
   );
 }
 
+/**
+ * The authors of all commits. Git reads the whole history for them, so they load only while something shows them and
+ * again only after a change of the repository.
+ */
+function useAuthors(repoId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.authors(repoId),
+    queryFn: ({ signal }) => fetchAuthors(repoId, signal),
+    enabled,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+}
+
 function UserFilter({ repoId, filters, onChange }: FilterProps) {
   const [text, setText] = useState('');
-  const authors = useQuery({ queryKey: queryKeys.authors(repoId), queryFn: () => fetchAuthors(repoId) });
+  const authors = useAuthors(repoId, true);
   const needle = text.trim().toLowerCase();
   const me = authors.data?.me ?? null;
   const matches = (authors.data?.all ?? [])
@@ -121,6 +134,7 @@ function UserFilter({ repoId, filters, onChange }: FilterProps) {
         }}
       />
       <div className="max-h-64 overflow-y-auto">
+        {authors.isPending && <p className="px-1 text-muted">Loading…</p>}
         {me !== null && (
           <CheckRow
             label={`Me (${me})`}
@@ -305,7 +319,7 @@ interface FilterProps {
  * match-case toggles; the active filters below as removable chips.
  */
 export function FilterBar({ repoId, filters, onChange }: FilterProps) {
-  const authors = useQuery({ queryKey: queryKeys.authors(repoId), queryFn: () => fetchAuthors(repoId) });
+  const authors = useAuthors(repoId, filters.authors.length > 0);
   const chips = useMemo(() => filterChips(filters, authors.data?.me ?? null), [filters, authors.data]);
   return (
     <div className="flex shrink-0 flex-col gap-1 border-b border-border bg-panel-2 px-pad py-1 text-small">
