@@ -56,6 +56,31 @@ public sealed class AppStateStoreTests : IDisposable
         (await restarted.GetWindowAsync(Ct)).ShouldBe(placement);
     }
 
+    [Fact]
+    public async Task Tabs_and_groups_that_do_not_fit_are_left_out()
+    {
+        await File.WriteAllTextAsync(
+            Paths().AppStateFile,
+            """
+            {
+              "Window": { "Left": 1, "Top": 2, "Width": 1300, "Height": 850, "Maximized": true },
+              "Tabs": [null, { "Path": "/one", "View": "changes", "GroupId": "a" }, { "View": "files" }, { "Path": "/two", "View": null }],
+              "ActiveTab": "/two",
+              "Groups": [{ "Id": "a", "Name": "A", "Color": 7, "Collapsed": false }, { "Id": "b", "Name": "B", "Color": 99, "Collapsed": false }]
+            }
+            """,
+            Ct);
+        using var store = CreateStore();
+
+        var previous = await store.GetPreviousTabsAsync(Ct);
+
+        previous.Tabs.ShouldBe([new SavedTab("/one", "changes", "a"), new SavedTab("/two", null)]);
+        previous.ActiveTab.ShouldBe("/two");
+        previous.Groups.ShouldBe([new SavedTabGroup("a", "A", 7, Collapsed: false)]);
+        (await store.GetWindowAsync(Ct)).ShouldBe(new WindowPlacement(1, 2, 1300, 850, Maximized: true));
+        _damaged.Files.ShouldHaveSingleItem().LeftOut.ShouldBe(["$.Tabs[0]", "$.Tabs[1]", "$.Groups[1]"]);
+    }
+
     private AppStateStore CreateStore() => new(Paths(), _damaged, Launch);
 
     private AppPaths Paths() => AppPaths.FromConfiguration(

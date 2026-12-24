@@ -98,5 +98,5 @@ public sealed record TabEntry(string RepoId, [property: MaxLength(4096)] string?
 public sealed record TabGroupEntry(
     [property: Required, MaxLength(64)] string Id,
     [property: MaxLength(100)] string Name,
-    [property: Range(0, 7)] int Color,
+    [property: Range(0, SavedTabGroup.MaxColor)] int Color,
     bool Collapsed);

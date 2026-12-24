@@ -8,6 +8,7 @@ using Burl.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
@@ -37,7 +38,7 @@ public sealed class UpdateServiceTests : IAsyncDisposable
                 [AppPaths.ConfigDirectoryKey] = _configDirectory,
             })
             .Build();
-        _settings = new SettingsStore(AppPaths.FromConfiguration(configuration), new RecordedDamagedFiles(), new LaunchOptions(Browser: true, Port: null, SmokeTest: false));
+        _settings = new SettingsStore(AppPaths.FromConfiguration(configuration), new RecordedDamagedFiles(), new LaunchOptions(Browser: true, Port: null, SmokeTest: false), NullLogger<SettingsStore>.Instance);
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

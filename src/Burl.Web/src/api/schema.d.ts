@@ -2238,14 +2238,16 @@ export interface components {
       /** @description Full path of the new repository, to open it. */
       path: string;
     };
-    /** @description A document of the user's configuration that could not be read. */
+    /** @description A document of the user's configuration that could not be read, or only in part. */
     DamagedFile: {
-      /** @description The file; its content is replaced by the defaults. */
+      /** @description The file. */
       path: string;
-      /** @description Where the damaged file was moved; `null` when it could not be moved. */
+      /** @description Where the file is kept as it was; `null` when that failed. */
       keptAs: null | string;
       /** @description What is wrong with it. */
       reason: string;
+      /** @description JSON paths of the values that were left out; empty when the whole file was. */
+      leftOut: string[];
     };
     /**
      * @description Colours of the dark scheme.

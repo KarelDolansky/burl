@@ -1,3 +1,4 @@
+using System.Globalization;
 using Burl.Core.Storage;
 using Burl.Host.Cli;
 using Burl.Host.Hosting;
@@ -30,7 +31,10 @@ public sealed record SavedTab(string Path, string? View, string? GroupId = null)
 /// <param name="Name">Name shown on the group's label; may be empty.</param>
 /// <param name="Color">Index of the lane colour (0–7).</param>
 /// <param name="Collapsed">Whether the group's tabs are hidden behind its label.</param>
-public sealed record SavedTabGroup(string Id, string Name, int Color, bool Collapsed);
+public sealed record SavedTabGroup(string Id, string Name, int Color, bool Collapsed)
+{
+    public const int MaxColor = 7;
+}
 
 /// <summary>The tabs of the last session.</summary>
 public sealed record PreviousTabs(IReadOnlyList<SavedTab> Tabs, string? ActiveTab, IReadOnlyList<SavedTabGroup> Groups)
@@ -134,6 +138,12 @@ internal sealed class AppStateStore(AppPaths paths, IDamagedFiles damagedFiles, 
 
     public void Dispose() => _gate.Dispose();
 
+    private static string? FindInvalid(SavedAppState state)
+    {
+        var group = state.Groups.ToList().FindIndex(group => group.Color is < 0 or > SavedTabGroup.MaxColor);
+        return group < 0 ? null : string.Create(CultureInfo.InvariantCulture, $"$.{nameof(SavedAppState.Groups)}[{group}]");
+    }
+
     private SavedAppState WithKeptTabs(SavedAppState state)
     {
         if (!_keepsPrevious)
@@ -163,7 +173,7 @@ internal sealed class AppStateStore(AppPaths paths, IDamagedFiles damagedFiles, 
         {
             if (_state is null)
             {
-                _state = await JsonFile.ReadOrSetAsideAsync<SavedAppState>(paths.AppStateFile, damagedFiles, cancellationToken) ?? new SavedAppState();
+                _state = await JsonFile.ReadOrSetAsideAsync<SavedAppState>(paths.AppStateFile, damagedFiles, FindInvalid, cancellationToken) ?? new SavedAppState();
                 _previous = new PreviousTabs(_state.Tabs, _state.ActiveTab, _state.Groups);
             }
 

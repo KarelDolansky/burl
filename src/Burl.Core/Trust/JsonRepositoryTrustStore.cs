@@ -72,7 +72,7 @@ public sealed class JsonRepositoryTrustStore(IOptions<TrustStoreOptions> options
 
     private async Task<SortedSet<string>> LoadAsync(CancellationToken cancellationToken)
     {
-        var document = await JsonFile.ReadOrSetAsideAsync<TrustDocument>(options.Value.FilePath, damagedFiles, cancellationToken);
+        var document = await JsonFile.ReadOrSetAsideAsync<TrustDocument>(options.Value.FilePath, damagedFiles, cancellationToken: cancellationToken);
         return new SortedSet<string>(document?.Repositories ?? [], PathComparer);
     }
 

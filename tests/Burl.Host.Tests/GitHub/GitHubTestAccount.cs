@@ -25,7 +25,7 @@ internal sealed class GitHubTestAccount : IDisposable
                 [AppPaths.ConfigDirectoryKey] = _directory,
             })
             .Build();
-        _settings = new SettingsStore(AppPaths.FromConfiguration(configuration), new RecordedDamagedFiles(), new LaunchOptions(Browser: true, Port: null, SmokeTest: false));
+        _settings = new SettingsStore(AppPaths.FromConfiguration(configuration), new RecordedDamagedFiles(), new LaunchOptions(Browser: true, Port: null, SmokeTest: false), NullLogger<SettingsStore>.Instance);
         Account = new GitHubAccount(
             new GitHubAuthClient(new FakeHttpClientFactory(gitHub), time),
             store,

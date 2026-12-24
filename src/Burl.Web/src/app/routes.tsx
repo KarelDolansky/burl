@@ -32,6 +32,7 @@ export const routes: RouteObject[] = [
           { path: 'stashes', element: <StashesView /> },
           { path: 'compare', element: <CompareView /> },
           { path: 'pull-requests', element: <PullRequestsView /> },
+          { path: '*', element: <Navigate to="../changes" replace /> },
         ],
       },
       { path: '*', element: <Navigate to="/" replace /> },

@@ -454,9 +454,14 @@ for them (`SchemaReferenceIds`).
   click acts on the new selection.
 - **Settings** live in `settings.json` next to the trust store (`%APPDATA%\Burl`, `$XDG_CONFIG_HOME/burl`):
   UI preferences and the ten most recently opened repositories, written atomically.
-- **Damaged files.** A settings, trust or app state file that is not valid does not stop Burl: it is moved to
+- **Damaged files.** A settings, trust or app state file that is not JSON does not stop Burl: it is moved to
   `<name>.damaged`, the defaults apply (so no repository is trusted), and a notice names the file until it is
-  dismissed (`/api/app/damaged-files`).
+  dismissed (`/api/app/damaged-files`). A single value that does not fit, for example one of a newer version after
+  going back to an older one, or a number out of its range, is left out instead: its default applies, the other values
+  stay, the original is copied to `<name>.damaged` and the notice names what was left out.
+- **Settings that cannot be saved** (a read-only or full disk) refuse the change that needed them, not the work: a
+  repository opens although the recent list is not saved. On Windows a rename that another program refuses for a
+  moment is tried again.
 - **Settings page.** Every preference is on `/settings` (`Ctrl+,`) and applies at once: theme, code font and size,
   the diff viewer's defaults (the toolbar changes the same preferences), the change list layout, annotate columns,
   update checks; then the external editor, the recent repositories and the keyboard shortcuts. Window size and
