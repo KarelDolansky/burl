@@ -27,6 +27,9 @@ public static partial class ResetService
 {
     private static readonly IReadOnlySet<int> VerifyExitCodes = new HashSet<int> { 0, 1, 128 };
 
+    /// <summary>Exit code 1: some files have changes, which stay as they are.</summary>
+    private static readonly IReadOnlySet<int> RefreshExitCodes = new HashSet<int> { 0, 1 };
+
     /// <summary>Moves the current branch (or a detached HEAD) to <paramref name="target"/>. Its old commits stay in the reflog for a while.</summary>
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">A repository with a working tree.</param>
@@ -83,6 +86,11 @@ public static partial class ResetService
                 if (!evenIfPublished && await PublishedCommits.RemoteBranchWithLostCommitAsync(session, commit, token) is { } remoteBranch)
                 {
                     throw new CommitPublishedException(remoteBranch);
+                }
+
+                if (mode == ResetMode.Drop)
+                {
+                    await session.RunAsync(["update-index", "-q", "--refresh"], WriteInput.None with { SuccessExitCodes = RefreshExitCodes }, token);
                 }
 
                 try
