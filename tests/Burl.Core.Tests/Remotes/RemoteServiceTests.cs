@@ -224,6 +224,7 @@ public sealed class RemoteServiceTests : IDisposable
         var missing = await Should.ThrowAsync<UpstreamMissingException>(() =>
             RemoteService.PullAsync(Writer, context, PullMode.Default, progress: null, Timeout, Token));
         missing.Branch.ShouldBe("topic");
+        missing.Message.ShouldBe("The branch 'topic' has no upstream. Push it to a remote to give it one.");
 
         _local.Git("switch", "--quiet", "--detach", "HEAD");
         await Should.ThrowAsync<NoCurrentBranchException>(() =>

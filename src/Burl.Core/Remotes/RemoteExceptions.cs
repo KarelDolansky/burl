@@ -34,7 +34,7 @@ public sealed class NoCurrentBranchException()
 /// </summary>
 public sealed class UpstreamMissingException(string branch, string? upstream)
     : Exception(upstream is null
-        ? $"The branch '{branch}' has no upstream. Choose the remote to push it to."
+        ? $"The branch '{branch}' has no upstream. Push it to a remote to give it one."
         : $"The branch '{branch}' tracks '{upstream}', which has another name. Choose the remote to push it to under its own name.")
 {
     public string Branch => branch;
