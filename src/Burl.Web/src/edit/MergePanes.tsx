@@ -5,6 +5,7 @@ import {
   positionAtScrollTop,
   scrollTopForPosition,
   sideDecorations,
+  trySetScrollTop,
 } from '../diff/editorTools';
 import {
   hunkRanges,
@@ -298,7 +299,9 @@ export function MergePanes({
       const top = scrollTopForPosition(editor, position);
       if (Math.abs(editor.getScrollTop() - top) >= 0.5) {
         ignored.add(editor);
-        editor.setScrollTop(top);
+        if (!trySetScrollTop(editor, top)) {
+          ignored.delete(editor);
+        }
       }
     };
     const resultPosition = (source: Editor): number => {

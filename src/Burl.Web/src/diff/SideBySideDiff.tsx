@@ -2,7 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMonacoTheme } from './useMonacoTheme';
 import type { Preferences } from '../api/settings';
 import { applyCollapsedRegions } from './collapsedRegions';
-import { highlightMode, positionAtScrollTop, scrollTopForPosition, sideDecorations } from './editorTools';
+import {
+  highlightMode,
+  positionAtScrollTop,
+  scrollTopForPosition,
+  sideDecorations,
+  trySetScrollTop,
+} from './editorTools';
 import { hunkRanges, mapLine, unchangedRegions, type DiffSide, type Hunk } from './hunks';
 import { hunkParts } from './intraline';
 import { keepView, restoreView, type KeptView } from './keptView';
@@ -294,7 +300,9 @@ export function SideBySideDiff({
       const scrollTop = scrollTopForPosition(target, mapLine(ranges, positionAtScrollTop(source), from));
       if (Math.abs(target.getScrollTop() - scrollTop) >= 0.5) {
         ignore = target;
-        target.setScrollTop(scrollTop);
+        if (!trySetScrollTop(target, scrollTop)) {
+          ignore = null;
+        }
       }
     };
     const subscriptions = [
