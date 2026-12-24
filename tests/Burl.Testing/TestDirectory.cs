@@ -11,7 +11,8 @@ public static class TestDirectory
         }
 
         // git writes objects read-only; Windows refuses to delete read-only files.
-        foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
+        var files = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false };
+        foreach (var file in Directory.EnumerateFiles(path, "*", files))
         {
             File.SetAttributes(file, FileAttributes.Normal);
         }
