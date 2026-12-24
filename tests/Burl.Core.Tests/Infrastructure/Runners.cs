@@ -7,6 +7,11 @@ namespace Burl.Core.Tests.Infrastructure;
 
 internal static class Runners
 {
-    public static LocalGitRunner Create(GitOptions? options = null) =>
-        new(Options.Create(options ?? new GitOptions()), new ExecutableLocator(new ProcessSystemEnvironment()), NullLogger<LocalGitRunner>.Instance);
+    private static readonly ProcessSystemEnvironment SystemEnvironment = new();
+
+    public static LocalGitRunner Create(GitOptions? options = null)
+    {
+        var configured = Options.Create(options ?? new GitOptions());
+        return new LocalGitRunner(configured, new GitProgram(configured, SystemEnvironment, new ExecutableLocator(SystemEnvironment)), NullLogger<LocalGitRunner>.Instance);
+    }
 }

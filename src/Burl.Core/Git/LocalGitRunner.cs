@@ -1,17 +1,16 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
-using Burl.Core.Processes;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Burl.Core.Git;
 
 /// <summary>
-/// Runs the local git executable, found by its absolute path (<see cref="ExecutableLocator"/>): no shell, arguments via <see cref="ProcessStartInfo.ArgumentList"/>, no optional locks,
+/// Runs the local git executable, found by its absolute path (<see cref="GitProgram"/>): no shell, arguments via <see cref="ProcessStartInfo.ArgumentList"/>, no optional locks,
 /// stable C-locale output, no pager, no prompts (<see cref="GitCommandLine"/>).
 /// </summary>
-public sealed class LocalGitRunner(IOptions<GitOptions> options, ExecutableLocator locator, ILogger<LocalGitRunner> logger)
+public sealed class LocalGitRunner(IOptions<GitOptions> options, GitProgram git, ILogger<LocalGitRunner> logger)
     : GitProcessRunner(options.Value, logger)
 {
     protected override Process Start(GitRequest request)
@@ -28,8 +27,8 @@ public sealed class LocalGitRunner(IOptions<GitOptions> options, ExecutableLocat
 
     private ProcessStartInfo StartInfo(GitRequest request)
     {
-        var program = locator.Locate(Options.ExecutablePath) ?? throw Unavailable(request, "it is not on PATH", null);
-        var info = new ProcessStartInfo(program)
+        var program = git.Locate() ?? throw Unavailable(request, "it is not on PATH", null);
+        var info = new ProcessStartInfo(program.Path)
         {
             WorkingDirectory = request.WorkingDirectory,
             UseShellExecute = false,
@@ -47,6 +46,11 @@ public sealed class LocalGitRunner(IOptions<GitOptions> options, ExecutableLocat
         foreach (var variable in GitCommandLine.RemovedVariables)
         {
             info.Environment.Remove(variable);
+        }
+
+        if (program.IsBehindLauncher)
+        {
+            info.Environment.Remove(GitProgram.EnvironmentIsSetVariable);
         }
 
         var variables = request.Unattended ? GitCommandLine.Variables.Concat(GitCommandLine.UnattendedVariables) : GitCommandLine.Variables;

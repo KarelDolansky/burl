@@ -57,6 +57,7 @@ internal static class GitServiceRegistration
 
         services.AddSingleton<ISystemEnvironment, ProcessSystemEnvironment>();
         services.AddSingleton<ExecutableLocator>();
+        services.AddSingleton<GitProgram>();
         services.AddSingleton<SshProgram>();
         services.AddSingleton<IGitRunner, LocalGitRunner>();
         services.AddSingleton<GitEnvironment>();
