@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
-import { fetchPullRequest, type PullRequestSummary } from '../api/github';
+import { fetchPullRequest, type PullRequestDetail, type PullRequestSummary } from '../api/github';
 import { queryKeys } from '../api/queryKeys';
 import { compareSearch } from '../compare/compareUrl';
 import { CheckMark } from '../github/CheckMark';
+import { gitHubQuery, hasRunningChecks } from '../github/gitHubQuery';
 import { GitHubNotice } from '../github/GitHubNotice';
 import { PaneHeader } from '../ui/PaneHeader';
 import { pullRequestState, reviewDecisionLabel, reviewLabel } from './labels';
@@ -11,24 +12,55 @@ import { pullRequestState, reviewDecisionLabel, reviewLabel } from './labels';
 const buttonClass =
   'rounded-ui border border-border px-2 hover:bg-hover disabled:text-muted disabled:hover:bg-bg';
 
-/** The selected pull request: its branches, reviews and checks, with Compare and Open on GitHub. */
+const intents: Record<PullRequestSummary['state'], string> = {
+  Open: 'wants to merge',
+  Closed: 'wanted to merge',
+  Merged: 'got merged',
+};
+
+function compareHint(pullRequest: PullRequestSummary): string {
+  if (pullRequest.comparable) {
+    return 'Show the changes in the Compare view';
+  }
+  return pullRequest.fromFork
+    ? 'The commits of the pull request are in a fork, which a fetch does not read'
+    : 'The commits of the pull request are not in this repository; fetch first';
+}
+
+/**
+ * The selected pull request: its branches, reviews and checks, with Compare and Open on GitHub. One that is not in the
+ * list (`summary`), for example because it is merged, shows once its details are here.
+ */
 export function PullRequestDetailPane({
   repoId,
+  number,
   summary,
   onOpenPage,
 }: {
   repoId: string;
-  summary: PullRequestSummary;
+  number: number;
+  summary: PullRequestSummary | null;
   onOpenPage: (url: string) => void;
 }) {
   const navigate = useNavigate();
   const detail = useQuery({
-    queryKey: queryKeys.gitHubPullRequest(repoId, summary.number),
-    queryFn: () => fetchPullRequest(repoId, summary.number),
-    staleTime: 60_000,
-    retry: false,
+    queryKey: queryKeys.gitHubPullRequest(repoId, number),
+    queryFn: () => fetchPullRequest(repoId, number),
+    ...gitHubQuery<PullRequestDetail>((data) => hasRunningChecks(data.pullRequest)),
   });
   const pullRequest = detail.data?.pullRequest ?? summary;
+  if (pullRequest === null) {
+    return (
+      <section aria-label="Pull request" className="flex min-h-0 flex-1 flex-col bg-bg">
+        <PaneHeader title={`#${String(number)}`} />
+        {detail.error === null ? (
+          <p className="p-pad text-muted">Loading…</p>
+        ) : (
+          <GitHubNotice error={detail.error} />
+        )}
+      </section>
+    );
+  }
   const decision = reviewDecisionLabel(pullRequest.reviewDecision);
   return (
     <section aria-label="Pull request" className="flex min-h-0 flex-1 flex-col bg-bg">
@@ -36,7 +68,7 @@ export function PullRequestDetailPane({
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-pad">
         <h2 className="text-base font-semibold">{pullRequest.title}</h2>
         <p className="text-muted">
-          {pullRequest.author ?? 'A former user'} wants to merge{' '}
+          {pullRequest.author ?? 'A former user'} {intents[pullRequest.state]}{' '}
           <span className="font-mono text-text">{pullRequest.headBranch}</span>
           {pullRequest.fromFork ? ' from a fork' : ''} into{' '}
           <span className="font-mono text-text">{pullRequest.baseBranch}</span>
@@ -46,11 +78,7 @@ export function PullRequestDetailPane({
             type="button"
             className={buttonClass}
             disabled={!pullRequest.comparable}
-            title={
-              pullRequest.comparable
-                ? 'Show the changes in the Compare view'
-                : 'The commits of the pull request are not in this repository; fetch first'
-            }
+            title={compareHint(pullRequest)}
             onClick={() => {
               const search = compareSearch({
                 a: pullRequest.baseCommit,

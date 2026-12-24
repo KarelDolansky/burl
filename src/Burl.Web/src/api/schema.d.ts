@@ -1727,7 +1727,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description The open pull requests, most recently updated first (at most 50); otherwise the problems of GetCommitChecks. */
+    /** @description The open pull requests, most recently updated first (at most 50), and how many are open; otherwise the problems of GetCommitChecks. */
     get: operations['GetPullRequests'];
     put?: never;
     post?: never;
@@ -2060,7 +2060,7 @@ export interface components {
       pending: number;
       /**
        * Format: uri
-       * @description The run to look at: the first failed one, else the first pending, else the first; the commit's checks page when none is on github.com.
+       * @description The run to look at: the first failed one, else the first pending, else the first; the commit's checks page when Burl does not know it.
        */
       url: string;
     };
@@ -3011,9 +3011,15 @@ export interface components {
       reviews: components['schemas']['PullRequestReview'][];
       checks: components['schemas']['PullRequestCheck'][];
     };
-    /** @description Open pull requests. */
+    /** @description Open pull requests, most recently updated first. */
     PullRequestList: {
+      /** @description At most 50 of them. */
       pullRequests: components['schemas']['PullRequestSummary'][];
+      /**
+       * Format: int32
+       * @description How many are open.
+       */
+      total: number;
     };
     /** @description The latest review of one reviewer that approved or asked for changes, or a comment. */
     PullRequestReview: {

@@ -6,7 +6,21 @@ namespace Burl.Host.Tests.GitHub;
 internal static class GitHubAnswers
 {
     public static string PullRequests(params JsonObject[] nodes) =>
-        Data(new JsonObject { ["pullRequests"] = new JsonObject { ["nodes"] = new JsonArray([.. nodes]) } });
+        Data(new JsonObject { ["pullRequests"] = new JsonObject { ["totalCount"] = nodes.Length, ["nodes"] = new JsonArray([.. nodes]) } });
+
+    /// <summary>The checks of the last commit of a pull request, one page of them.</summary>
+    /// <param name="nodes">The checks on the page as JSON.</param>
+    /// <param name="next">The cursor of the next page; <see langword="null"/> on the last one.</param>
+    public static JsonObject CheckRuns(string nodes, string? next = null)
+    {
+        var contexts = new JsonObject
+        {
+            ["pageInfo"] = new JsonObject { ["hasNextPage"] = next is not null, ["endCursor"] = next },
+            ["nodes"] = JsonNode.Parse($"[{nodes}]"),
+        };
+        var commit = new JsonObject { ["statusCheckRollup"] = new JsonObject { ["contexts"] = contexts } };
+        return new JsonObject { ["nodes"] = new JsonArray(new JsonObject { ["commit"] = commit }) };
+    }
 
     public static string Data(JsonObject repository) =>
         new JsonObject { ["data"] = new JsonObject { ["repository"] = repository } }.ToJsonString();

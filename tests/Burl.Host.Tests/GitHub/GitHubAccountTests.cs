@@ -79,6 +79,19 @@ public sealed class GitHubAccountTests : IDisposable
     }
 
     [Fact]
+    public async Task A_sign_in_with_the_cli_while_burl_runs_is_found()
+    {
+        var account = Account();
+        (await account.GetStatusAsync(Ct)).Login.ShouldBeNull();
+        _cli.Token = "gho_cli";
+        _gitHub.Users["gho_cli"] = "alice-example";
+
+        (await account.GetStatusAsync(Ct)).Login.ShouldBe("alice-example");
+
+        (await account.GetTokenAsync(Ct)).ShouldBe("gho_cli");
+    }
+
+    [Fact]
     public async Task A_refused_cli_token_means_no_account()
     {
         _cli.Token = "gho_revoked";

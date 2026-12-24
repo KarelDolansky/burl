@@ -52,7 +52,7 @@ public sealed class GitHubDataEndpointsTests : IAsyncLifetime
     {
         _repository.Git("remote", "add", "origin", "https://github.com/example-org/app.git");
         _gitHub.GraphQl = _ => FakeGitHub.Json("""
-            {"data":{"repository":{"c0":{"statusCheckRollup":{"state":"SUCCESS","contexts":{"nodes":[
+            {"data":{"repository":{"c0":{"statusCheckRollup":{"state":"SUCCESS","contexts":{"checkRunCountsByState":[{"state":"SUCCESS","count":1}],"nodes":[
               {"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://github.com/example-org/app/runs/1","checkSuite":{"workflowRun":{"url":"https://github.com/example-org/app/actions/runs/10"}}}
             ]}}}}}}
             """);

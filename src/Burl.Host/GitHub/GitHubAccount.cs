@@ -93,6 +93,7 @@ internal sealed partial class GitHubAccount(
         }
     }
 
+    /// <summary>The account; without one, looks again, because the user may have signed in with the GitHub CLI meanwhile.</summary>
     /// <exception cref="GitHubUnreachableException">github.com cannot be reached to check the token.</exception>
     public async Task<GitHubAccountStatus> GetStatusAsync(CancellationToken cancellationToken)
     {
@@ -104,6 +105,11 @@ internal sealed partial class GitHubAccount(
         await _gate.WaitAsync(cancellationToken);
         try
         {
+            if (_account is null)
+            {
+                Invalidate();
+            }
+
             var account = await ResolveLockedAsync(cancellationToken);
             var current = await settings.GetAsync(cancellationToken);
             return new GitHubAccountStatus(

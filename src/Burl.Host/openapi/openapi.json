@@ -3822,7 +3822,7 @@
         "tags": [
           "GitHub"
         ],
-        "description": "The open pull requests, most recently updated first (at most 50); otherwise the problems of GetCommitChecks.",
+        "description": "The open pull requests, most recently updated first (at most 50), and how many are open; otherwise the problems of GetCommitChecks.",
         "operationId": "GetPullRequests",
         "parameters": [
           {
@@ -4598,7 +4598,7 @@
           },
           "url": {
             "type": "string",
-            "description": "The run to look at: the first failed one, else the first pending, else the first; the commit's checks page when none is on github.com.",
+            "description": "The run to look at: the first failed one, else the first pending, else the first; the commit's checks page when Burl does not know it.",
             "format": "uri"
           }
         },
@@ -7122,7 +7122,8 @@
       },
       "PullRequestList": {
         "required": [
-          "pullRequests"
+          "pullRequests",
+          "total"
         ],
         "type": "object",
         "properties": {
@@ -7130,10 +7131,16 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PullRequestSummary"
-            }
+            },
+            "description": "At most 50 of them."
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many are open.",
+            "format": "int32"
           }
         },
-        "description": "Open pull requests."
+        "description": "Open pull requests, most recently updated first."
       },
       "PullRequestReview": {
         "required": [

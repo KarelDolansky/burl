@@ -1,5 +1,7 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { ApiError } from '../api/problem';
+import { queryKeys } from '../api/queryKeys';
 import {
   fetchRemote,
   operationProgressUrl,
@@ -40,6 +42,7 @@ function newOperationId(): string {
  * banner.
  */
 export function useRemoteOperations(repoId: string) {
+  const queryClient = useQueryClient();
   const runner = useWriteRunner<'remote'>(repoId, 'remote');
   const { perform } = runner;
   const [running, setRunning] = useRepositoryState<RunningOperation | null>(repoId, 'remote.running', null);
@@ -67,6 +70,7 @@ export function useRemoteOperations(repoId: string) {
         try {
           await subscription.ready;
           await call(operationId, controller.signal);
+          void queryClient.invalidateQueries({ queryKey: queryKeys.gitHubData(repoId) });
         } catch (error) {
           if (controller.signal.aborted) {
             return;
@@ -109,7 +113,7 @@ export function useRemoteOperations(repoId: string) {
         }
       });
     },
-    [perform, repoId, setQuestion, setRunning],
+    [perform, queryClient, repoId, setQuestion, setRunning],
   );
 
   return {

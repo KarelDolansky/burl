@@ -1084,7 +1084,8 @@ for them (`SchemaReferenceIds`).
   sign-in of the GitHub CLI is the only one). The user enters a code on github.com while the backend polls at the
   interval GitHub sets (`slow_down` adds five seconds). The device flow needs no client secret, and neither does
   renewing its expiring user tokens with the refresh token, so nothing secret ships with Burl.
-- **Token order:** Burl's own sign-in, else `gh auth token --hostname github.com` unless the user signed out. A token
+- **Token order:** Burl's own sign-in, else `gh auth token --hostname github.com` unless the user signed out. Without an
+  account the settings look again each time they are shown, so a `gh auth login` meanwhile is found. A token
   GitHub refuses is forgotten, and so is a sign-in whose refresh token GitHub refuses (`bad_refresh_token`); after any
   other failed renewal it is kept and tried again. A renewal goes on when the request that needed it is aborted,
   because a refresh token works once. Tokens stay in the backend; the UI sees only the login and where the token comes from.
@@ -1094,11 +1095,15 @@ for them (`SchemaReferenceIds`).
 - **Data** comes from the GraphQL API with the account's token, variables only (commit ids, owner, name, numbers),
   never spliced into the query text. The checks of the visible rows are asked about in chunks of 50 commits, one
   request per chunk, and cached by TanStack Query outside the repository's keys so repository changes do not refetch
-  them. Issue details load when the pointer reaches the reference. A check run links to its workflow run, else its
+  them. GitHub counts the checks itself (`checkRunCountsByState`); only the first 30 are read, to find the run to link to.
+  GitHub announces no changes, so its data is asked for again when a view or the window is shown and the answer is older
+  than a minute, every minute while checks run, and after a fetch, pull or push in Burl (`gitHubQuery`). Another account
+  drops all of it. Issue details load when the pointer reaches the reference. A check run links to its workflow run, else its
   details page, on github.com only; otherwise to the commit's checks page.
 - **Pull requests:** the Pull requests view (`Ctrl+7`, on the rail only for a repository on GitHub) lists the open
   pull requests, 50 most recently updated, and the selected one's reviews (latest opinionated review per reviewer)
-  and the checks of its last commit. The current branch's pull request is found by the upstream's branch name when
+  and all checks of its last commit, failed ones first (100 per request). It is read by its number, so the current
+  branch's pull request also shows when it is merged or closed. The current branch's pull request is found by the upstream's branch name when
   the upstream is on the GitHub remote, else the local name, among pull requests from this repository (not forks):
   the open one, else the one updated last. Compare shows `base...head` by commit id when both commits are in the local
   repository (checked through the repository's `cat-file --batch-check`); Burl never fetches for it.
