@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Microsoft.Extensions.Options;
 
 namespace Burl.Core.Watching;
 
@@ -29,3 +30,6 @@ public sealed class WatcherOptions
     [Range(typeof(TimeSpan), "00:00:00", "00:01:00")]
     public TimeSpan WarmUp { get; set; } = TimeSpan.FromSeconds(10);
 }
+
+[OptionsValidator]
+public sealed partial class WatcherOptionsValidator : IValidateOptions<WatcherOptions>;

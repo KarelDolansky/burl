@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Microsoft.Extensions.Options;
 
 namespace Burl.Core.Git;
 
@@ -41,3 +42,6 @@ public sealed class GitOptions
     [Range(1, int.MaxValue)]
     public int MaxObjectBytes { get; set; } = 256 * 1024 * 1024;
 }
+
+[OptionsValidator]
+public sealed partial class GitOptionsValidator : IValidateOptions<GitOptions>;

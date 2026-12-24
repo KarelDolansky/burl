@@ -26,6 +26,9 @@ public sealed class DiscardBackupOptions
     public long MaxTotalBytes { get; set; } = 2L * 1024 * 1024 * 1024;
 }
 
+[OptionsValidator]
+public sealed partial class DiscardBackupOptionsValidator : IValidateOptions<DiscardBackupOptions>;
+
 /// <summary>What a discard does to one path.</summary>
 public enum DiscardKind
 {

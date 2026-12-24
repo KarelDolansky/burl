@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Microsoft.Extensions.Options;
 
 namespace Burl.Host.Features.Remotes;
 
@@ -19,3 +20,6 @@ internal sealed class BackgroundFetchOptions
     [Range(typeof(TimeSpan), "00:00:01", "01:00:00")]
     public TimeSpan Timeout { get; set; } = TimeSpan.FromMinutes(5);
 }
+
+[OptionsValidator]
+internal sealed partial class BackgroundFetchOptionsValidator : IValidateOptions<BackgroundFetchOptions>;

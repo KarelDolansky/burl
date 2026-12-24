@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Microsoft.Extensions.Options;
 
 namespace Burl.Core.History;
 
@@ -11,3 +12,6 @@ public sealed class HistoryOptions
     [Range(typeof(TimeSpan), "00:00:00", "00:10:00")]
     public TimeSpan SlowFirstPage { get; set; } = TimeSpan.FromSeconds(1);
 }
+
+[OptionsValidator]
+public sealed partial class HistoryOptionsValidator : IValidateOptions<HistoryOptions>;

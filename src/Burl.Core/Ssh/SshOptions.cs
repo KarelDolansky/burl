@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Microsoft.Extensions.Options;
 
 namespace Burl.Core.Ssh;
 
@@ -42,3 +43,6 @@ public sealed class SshOptions
     /// <summary>Directory of the shared connections' sockets; empty for <c>$XDG_RUNTIME_DIR/burl-ssh</c>, else a new private temp directory.</summary>
     public string? SocketDirectory { get; set; }
 }
+
+[OptionsValidator]
+public sealed partial class SshOptionsValidator : IValidateOptions<SshOptions>;
