@@ -737,7 +737,8 @@ for them (`SchemaReferenceIds`).
 - **File history is `git log --follow`.** `GET /file-history?rev=&path=` lists the commits that changed a file
   (`--name-status --follow -M`), each with the file's path in that commit and the old path of a rename, so the UI
   can show the right version of every revision. Like `git log --follow`, it does not list merge commits: listing
-  them needs `--diff-merges=first-parent` (git 2.31), and Burl supports git 2.30.
+  them needs `--diff-merges=first-parent` (git 2.31), and Burl supports git 2.30. With `--follow`, `--skip` also counts
+  the commits of other files, so a page is read from the first commit and Burl leaves out the pages before it.
 - **Line history is `git log -L`.** `GET /line-history?rev=&path=&start=&end=` runs `git log -s -L<start>,<end>:<path>`,
   which tracks the range back through edits, moves and renames. git 2.30 refuses `-L` together with `--name-status`,
   so the result is commits only. The line count of the file is read first (`cat-file blob`), so a start past the
