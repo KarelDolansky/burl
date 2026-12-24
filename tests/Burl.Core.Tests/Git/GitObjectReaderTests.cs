@@ -4,6 +4,7 @@ using Burl.Core.Ssh;
 using Burl.Core.Tests.Infrastructure;
 using Burl.Testing;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
 namespace Burl.Core.Tests.Git;
@@ -162,13 +163,13 @@ public sealed class GitObjectReaderTests : IAsyncDisposable
         _repository.Commit("Initial");
         var blob = _repository.Git("rev-parse", "HEAD:a.txt");
         var cache = new GitObjectCache(Options.Create(new GitOptions()));
-        await using (var first = new GitObjectReader(_runner, _repository.Path, cache, Options.Create(new GitOptions())))
+        await using (var first = ObjectReaders.Create(_runner, _repository.Path, cache: cache))
         {
             await first.ReadAsync(blob, Token);
         }
 
         var noGit = Substitute.For<IGitRunner>();
-        await using var second = new GitObjectReader(noGit, _repository.Path, cache, Options.Create(new GitOptions()));
+        await using var second = ObjectReaders.Create(noGit, _repository.Path, cache: cache);
 
         Encoding.UTF8.GetString((await second.ReadAsync(blob, Token)).ShouldNotBeNull().Content.Span).ShouldBe("cached\n");
         (await second.GetInfoAsync(blob, Token)).ShouldBe(new GitObjectInfo(blob, "blob", 7));
@@ -191,6 +192,28 @@ public sealed class GitObjectReaderTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task AProcessThatIsNotUsedEndsAndTheNextRequestStartsAnother()
+    {
+        _repository.WriteFile("a.txt", "a\n").WriteFile("b.txt", "b\n");
+        _repository.Commit("Initial");
+        var time = new FakeTimeProvider();
+        var limit = new GitOptions().ObjectReaderIdleLimit;
+        await using var reader = ObjectReaders.Create(_runner, _repository.Path, time: time);
+        await reader.ReadAsync("HEAD:a.txt", Token);
+        await reader.GetInfoAsync("HEAD:a.txt", Token);
+
+        time.Advance(limit / 2);
+        await reader.ReadAsync("HEAD:b.txt", Token);
+        _runner.StreamingRequests.Count.ShouldBe(2);
+
+        time.Advance(limit);
+        await _runner.AllEndedAsync().WaitAsync(TimeSpan.FromSeconds(10), Token);
+
+        (await reader.ReadAsync("HEAD:a.txt", Token)).ShouldNotBeNull();
+        _runner.StreamingRequests.Count.ShouldBe(3);
+    }
+
+    [Fact]
     public async Task ReadAsync_CancelledRequestDoesNotBreakTheReader()
     {
         _repository.WriteFile("a.txt", "a\n");
@@ -206,8 +229,7 @@ public sealed class GitObjectReaderTests : IAsyncDisposable
     {
         _repository.WriteFile("large.txt", new string('x', 4 * 1024 * 1024)).WriteFile("small.txt", "s\n");
         _repository.Commit("Initial");
-        await using var reader = new GitObjectReader(
-            new StallingGitRunner(Runners.Create(), stallAfter: 1024 * 1024), _repository.Path, new GitObjectCache(Options.Create(new GitOptions())), Options.Create(new GitOptions()));
+        await using var reader = ObjectReaders.Create(new StallingGitRunner(Runners.Create(), stallAfter: 1024 * 1024), _repository.Path);
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var large = reader.ReadAsync("HEAD:large.txt", cancel.Token);
         await Task.Delay(TimeSpan.FromMilliseconds(500), Token);
@@ -247,7 +269,7 @@ public sealed class GitObjectReaderTests : IAsyncDisposable
         var plain = Directory.CreateTempSubdirectory("burl-plain-");
         try
         {
-            await using var reader = new GitObjectReader(_runner, plain.FullName, new GitObjectCache(Options.Create(new GitOptions())), Options.Create(new GitOptions()));
+            await using var reader = ObjectReaders.Create(_runner, plain.FullName);
 
             var exception = await Should.ThrowAsync<GitCommandFailedException>(() => reader.ReadAsync("HEAD:a.txt", Token));
 
@@ -264,7 +286,7 @@ public sealed class GitObjectReaderTests : IAsyncDisposable
     {
         _repository.WriteFile("a.txt", "a\n");
         _repository.Commit("Initial");
-        var reader = new GitObjectReader(_runner, _repository.Path, new GitObjectCache(Options.Create(new GitOptions())), Options.Create(new GitOptions()));
+        var reader = ObjectReaders.Create(_runner, _repository.Path);
         await reader.ReadAsync("HEAD:a.txt", Token);
         await reader.GetInfoAsync("HEAD:a.txt", Token);
 
@@ -288,8 +310,7 @@ public sealed class GitObjectReaderTests : IAsyncDisposable
 
         server.RunInteractiveAsync(default!, default!, Token).ReturnsForAnyArgs(call =>
             LoseConnectionAfterwardsAsync(call.ArgAt<GitRequest>(0), call.ArgAt<Func<Stream, Stream, CancellationToken, Task>>(1), call.ArgAt<CancellationToken>(2)));
-        var options = Options.Create(new GitOptions());
-        var reader = new GitObjectReader(server, _repository.Path, new GitObjectCache(options), options);
+        var reader = ObjectReaders.Create(server, _repository.Path);
         await reader.ReadAsync("HEAD:a.txt", Token);
 
         await Should.NotThrowAsync(() => reader.DisposeAsync().AsTask());
@@ -297,8 +318,7 @@ public sealed class GitObjectReaderTests : IAsyncDisposable
 
     private GitObjectReader CreateReader(GitOptions? options = null)
     {
-        var resolved = Options.Create(options ?? new GitOptions());
-        var reader = new GitObjectReader(_runner, _repository.Path, new GitObjectCache(resolved), resolved);
+        var reader = ObjectReaders.Create(_runner, _repository.Path, options);
         _readers.Add(reader);
         return reader;
     }

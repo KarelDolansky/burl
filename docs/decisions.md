@@ -90,6 +90,10 @@ for them (`SchemaReferenceIds`).
   wrote, and one such commit must not hide the whole history.
 - **An abandoned read is killed at once.** `GitObjectReader` replaces a `cat-file` process whose answer nobody waits
   for and ends the old one in the background, so the next read does not wait for the rest of a large file.
+- **An unused `cat-file` ends** after `Burl:Git:ObjectReaderIdleLimit` (15 s). It keeps the packs it read from open and has
+  the working tree as its current directory. Windows then refuses to delete the old packs, so `git gc` in a terminal
+  asks "Unlink of file … failed. Should I try again?", and refuses to rename or delete the folder. On a server the
+  process stays, because a new one costs a connection.
 
 ## Write operations
 

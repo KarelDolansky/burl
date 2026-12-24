@@ -80,7 +80,7 @@ public sealed class SshGitRunnerTests : IDisposable
     {
         await using var connections = Connections();
         var runner = Runner(new SshDestination(null, "server.test", null), connections);
-        await using var objects = new GitObjectReader(runner, _repository.Path, new GitObjectCache(Options.Create(new GitOptions())), Options.Create(new GitOptions()));
+        await using var objects = ObjectReaders.Create(runner, _repository.Path);
 
         var first = await objects.ReadAsync("HEAD:a.txt", Token);
         var second = await objects.ReadAsync("HEAD^{tree}", Token);
@@ -193,7 +193,7 @@ public sealed class SshGitRunnerTests : IDisposable
 
         await RunOnReadyConnectionAsync(async () =>
         {
-            await using var objects = new GitObjectReader(runner, _repository.Path, new GitObjectCache(Options.Create(new GitOptions())), Options.Create(new GitOptions()));
+            await using var objects = ObjectReaders.Create(runner, _repository.Path);
             Encoding.UTF8.GetString((await objects.ReadAsync("HEAD:a.txt", Token))!.Content.Span).ShouldBe("a\n");
             (await objects.ReadAsync("HEAD^{tree}", Token)).ShouldNotBeNull();
         });

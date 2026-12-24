@@ -18,7 +18,8 @@ public sealed class RepositoryOpener(
     RepositoryTrust trust,
     GitObjectCache cache,
     IOptions<GitOptions> options,
-    SshGitRunners sshRunners)
+    SshGitRunners sshRunners,
+    TimeProvider time)
 {
     private readonly ConcurrentDictionary<SshDestination, GitEnvironment> _remoteEnvironments = new();
 
@@ -58,7 +59,7 @@ public sealed class RepositoryOpener(
         EnsureReadable(isPartialClone, capabilities);
         var assessment = await trust.AssessAsync(commandDirectory, gitDirectory, commonDirectory, config, cancellationToken);
         var repositoryRunner = trust.CreateRunner(assessment);
-        var objects = new GitObjectReader(repositoryRunner, commandDirectory, cache, options);
+        var objects = new GitObjectReader(repositoryRunner, commandDirectory, cache, options, options.Value.ObjectReaderIdleLimit, time);
         return new RepositoryContext(
             workingTree,
             gitDirectory,
@@ -105,7 +106,7 @@ public sealed class RepositoryOpener(
         var url = new SshLocation(destination, commandDirectory).ToString();
         var assessment = await trust.AssessRemoteAsync(url, config, cancellationToken);
         var repositoryRunner = RepositoryTrust.CreateRunner(assessment, remoteRunner);
-        var objects = new GitObjectReader(repositoryRunner, commandDirectory, cache, options);
+        var objects = new GitObjectReader(repositoryRunner, commandDirectory, cache, options, Timeout.InfiniteTimeSpan, time);
         return new RepositoryContext(
             workingTree,
             gitDirectory,

@@ -45,7 +45,8 @@ public sealed class TargetRunner : IAsyncDisposable
             new RepositoryTrust(runner, _trustStore),
             new GitObjectCache(_gitOptions),
             _gitOptions,
-            new SshGitRunners(_gitOptions, new SshConnections(sshProgram, ssh, TimeProvider.System, NullLogger<SshConnections>.Instance), NullLoggerFactory.Instance));
+            new SshGitRunners(_gitOptions, new SshConnections(sshProgram, ssh, TimeProvider.System, NullLogger<SshConnections>.Instance), NullLoggerFactory.Instance),
+            TimeProvider.System);
         _reader = new FileContentReader(Options.Create(new ContentOptions()), _gitOptions);
     }
 

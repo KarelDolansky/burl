@@ -10,6 +10,7 @@ internal sealed class ObservedGitRunner(IGitRunner inner) : IGitRunner, IDisposa
 {
     private readonly Lock _lock = new();
     private readonly List<CancellationTokenSource> _running = [];
+    private readonly List<Task> _sessions = [];
     private int _active;
 
     public List<GitRequest> StreamingRequests { get; } = [];
@@ -67,7 +68,22 @@ internal sealed class ObservedGitRunner(IGitRunner inner) : IGitRunner, IDisposa
             _running.Add(stop);
         }
 
-        return inner.RunInteractiveAsync(request, session, stop.Token);
+        var result = inner.RunInteractiveAsync(request, session, stop.Token);
+        lock (_lock)
+        {
+            _sessions.Add(result);
+        }
+
+        return result;
+    }
+
+    /// <summary>Waits until every process started by <see cref="RunInteractiveAsync"/> has exited.</summary>
+    public Task AllEndedAsync()
+    {
+        lock (_lock)
+        {
+            return Task.WhenAll(_sessions);
+        }
     }
 
     public async Task StopAllAsync()

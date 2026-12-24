@@ -18,7 +18,8 @@ internal static class Repositories
             new RepositoryTrust(runner, store ?? Substitute.For<IRepositoryTrustStore>()),
             new GitObjectCache(options),
             options,
-            FakeSsh.Runners());
+            FakeSsh.Runners(),
+            TimeProvider.System);
     }
 
     public static Task<RepositoryContext> OpenAsync(string path, IGitRunner? runner = null) =>

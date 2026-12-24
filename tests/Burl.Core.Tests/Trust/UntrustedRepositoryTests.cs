@@ -302,7 +302,7 @@ public sealed class UntrustedRepositoryTests : IDisposable
             Token);
 
         var cache = new GitObjectCache(Options.Create(new GitOptions()));
-        await using var reader = new GitObjectReader(runner, _repository.Path, cache, Options.Create(new GitOptions()));
+        await using var reader = ObjectReaders.Create(runner, _repository.Path, cache: cache);
         await reader.ReadAsync("HEAD:data.txt", Token);
     }
 
