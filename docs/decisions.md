@@ -208,8 +208,11 @@ for them (`SchemaReferenceIds`).
   `rebase --interactive --no-autosquash --empty=drop <onto>` (or `--root`) with `sequence.editor` set to `cp '<file>'`,
   so git gets Burl's list in place of its own, and `core.editor=true`. No message goes through an editor, which would
   drop lines starting with `#`: a new message is a commit without changes from `commit-tree`, and `fixup -C` takes the
-  message over (git 2.32; with an older one messages cannot be changed, the rest works). A conflict stops the edit like
-  any other rebase.
+  message over (git 2.32; with an older one messages cannot be changed, the rest works). That commit has the form of
+  `commit --fixup=amend:`, a subject that git removes before the message, because git would remove the first line of a
+  message that starts with `amend!`. When something is squashed or gets a new message, the option is `--empty=keep`: git
+  does both to HEAD, and if the commit meant left the branch because its changes are there already, HEAD is the one before. A
+  conflict stops the edit like any other rebase.
 - **The committer is checked first** (`git var GIT_COMMITTER_IDENT`) by a history edit, a cherry-pick and a revert.
   Without `user.name` or `user.email` git fails only at the first commit and leaves its changes staged.
 - **Marking a conflicted file as resolved** stages it; files that still have lines starting with `<<<<<<< ` or

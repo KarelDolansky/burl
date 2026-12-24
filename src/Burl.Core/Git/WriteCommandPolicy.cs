@@ -116,6 +116,8 @@ public static class WriteCommandPolicy
             new([], TakesPaths: false, Values: 1),
             new(["--interactive", "--no-autosquash", "--empty=drop"], TakesPaths: false, Values: 1),
             new(["--interactive", "--no-autosquash", "--empty=drop", "--root"], TakesPaths: false),
+            new(["--interactive", "--no-autosquash", "--empty=keep"], TakesPaths: false, Values: 1),
+            new(["--interactive", "--no-autosquash", "--empty=keep", "--root"], TakesPaths: false),
             new(["--continue"], TakesPaths: false),
             new(["--skip"], TakesPaths: false),
             new(["--abort"], TakesPaths: false),
