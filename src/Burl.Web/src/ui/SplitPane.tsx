@@ -78,7 +78,7 @@ export function SplitPane({
         aria-valuenow={width}
         aria-label="Resize panes"
         tabIndex={0}
-        className="relative w-px shrink-0 cursor-col-resize bg-border before:absolute before:inset-y-0 before:-right-1 before:-left-1 before:content-[''] hover:bg-accent"
+        className="relative w-0 shrink-0 cursor-col-resize border-l border-border before:absolute before:inset-y-0 before:-right-1 before:-left-1.25 before:content-[''] hover:border-accent"
         onPointerDown={startDrag}
         onKeyDown={onKeyDown}
       />
