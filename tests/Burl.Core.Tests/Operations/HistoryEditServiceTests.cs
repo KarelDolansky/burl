@@ -132,6 +132,68 @@ public sealed class HistoryEditServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task EditAsync_SquashesIntoAKeptCommitOverADroppedOne()
+    {
+        (await EditAsync([Keep(_one), Keep(_two), Drop(_three), Squash(_four)])).StoppedIn.ShouldBeNull();
+
+        Subjects().ShouldBe(["Two", "One"]);
+        _repository.Git("show", "--format=", "--name-only", "HEAD").Split('\n').ShouldBe(["2.txt", "4.txt"]);
+    }
+
+    [Fact]
+    public async Task EditAsync_SquashesIntoACommitThatBecameEmpty()
+    {
+        _repository.Git("revert", "--no-edit", _four);
+        var revert = Head();
+        var six = CommitFile("6.txt", "Six");
+
+        (await EditAsync([Drop(_four), Keep(revert), Squash(six)], head: six)).StoppedIn.ShouldBeNull();
+
+        Subjects().ShouldBe(["Revert \"Four\"", "Three", "Two", "One"]);
+        _repository.Git("rev-parse", "HEAD~1").ShouldBe(_three);
+        _repository.Git("show", "--format=", "--name-only", "HEAD").ShouldBe("6.txt");
+    }
+
+    [Fact]
+    public async Task EditAsync_ChangesTheMessageOfACommitThatBecameEmpty()
+    {
+        _repository.Git("revert", "--no-edit", _four);
+        var revert = Head();
+
+        (await EditAsync([Drop(_four), Keep(revert, "Nothing")], head: revert)).StoppedIn.ShouldBeNull();
+
+        Subjects().ShouldBe(["Nothing", "Three", "Two", "One"]);
+        _repository.Git("rev-parse", "HEAD~1").ShouldBe(_three);
+    }
+
+    [Fact]
+    public async Task EditAsync_StopsWhereASquashLeavesNoChangesAndTheRebaseContinues()
+    {
+        _repository.Git("revert", "--no-edit", _four);
+        var revert = Head();
+        var six = CommitFile("6.txt", "Six");
+
+        (await EditAsync([Keep(_four), Squash(revert), Keep(six)], head: six)).StoppedIn.ShouldBe(OperationInProgress.Rebase);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        (await OperationService.ContinueRebaseAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBeNull();
+
+        Subjects().ShouldBe(["Six", "Four", "Three", "Two", "One"]);
+        _repository.Git("rev-parse", "HEAD~1^{tree}").ShouldBe(_repository.Git("rev-parse", _three + "^{tree}"));
+    }
+
+    [Theory]
+    [InlineData("amend! One\n\nBody")]
+    [InlineData("amend! One")]
+    [InlineData("fixup! One\n\nBody")]
+    [InlineData("squash! One\n\nBody")]
+    public async Task EditAsync_KeepsAMessageThatLooksLikeAnInstructionToGit(string message)
+    {
+        await EditAsync([Keep(_three, message), Keep(_four)]);
+
+        _repository.Git("log", "-1", "--format=%B", "HEAD~1").TrimEnd().ShouldBe(message);
+    }
+
+    [Fact]
     public async Task EditAsync_StopsAtAConflictAndTheRebaseContinues()
     {
         var five = CommitFile("4.txt", "Five", "five\n");

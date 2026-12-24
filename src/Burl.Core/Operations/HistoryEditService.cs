@@ -48,8 +48,8 @@ public sealed record HistoryEdit(string Head, IReadOnlyList<HistoryEditStep> Ste
 
 /// <summary>
 /// Rewords, squashes, reorders and drops the last commits of the current branch with an interactive rebase whose list of
-/// steps Burl writes. No editor opens: a new message is a commit without changes made by <c>git commit-tree</c>, whose
-/// message git takes over with <c>fixup -C</c>.
+/// steps Burl writes. No editor opens: a new message is a commit without changes made by <c>git commit-tree</c>, in the
+/// form of <c>git commit --fixup=amend:</c>, whose message git takes over with <c>fixup -C</c>.
 /// </summary>
 public static partial class HistoryEditService
 {
@@ -153,7 +153,7 @@ public static partial class HistoryEditService
                 using var scratch = temp.CreateScratch();
                 var file = Path.Combine(scratch.Path, "steps");
                 await File.WriteAllTextAsync(file, list, token);
-                string[] command = ["rebase", "--interactive", "--no-autosquash", "--empty=drop", onto ?? "--root"];
+                string[] command = ["rebase", "--interactive", "--no-autosquash", EmptyCommits(steps), onto ?? "--root"];
                 var input = new WriteInput(null, timeout, OperationService.StopExitCodes, ConfigOverrides: [CopyInsteadOfEditing(file), .. OperationService.KeepMessage]);
                 return await OperationService.RunStoppableAsync(session, repository, command, input, token);
             },
@@ -166,6 +166,13 @@ public static partial class HistoryEditService
     /// </summary>
     private static KeyValuePair<string, string> CopyInsteadOfEditing(string file) =>
         new("sequence.editor", $"cp '{file.Replace('\\', '/').Replace("'", @"'\''", StringComparison.Ordinal)}'");
+
+    /// <summary>
+    /// A commit whose changes the edited history has already leaves it, unless something is squashed or gets a new
+    /// message: git would do that to the commit before the one that left, which can be one the edit does not even name.
+    /// </summary>
+    private static string EmptyCommits(IReadOnlyList<HistoryEditStep> steps) =>
+        steps.Any(step => step.Action == HistoryEditAction.Squash || step.Message is not null) ? "--empty=keep" : "--empty=drop";
 
     private static List<HistoryEditStep> Validate(IReadOnlyList<HistoryEditStep> steps)
     {
@@ -242,7 +249,7 @@ public static partial class HistoryEditService
         while (count < steps.Count
             && steps[count] is { Action: HistoryEditAction.Keep, Message: null } step
             && step.Commit == chain[count].Commit.Id
-            && steps.ElementAtOrDefault(count + 1)?.Action != HistoryEditAction.Squash)
+            && steps.Skip(count + 1).FirstOrDefault(next => next.Action != HistoryEditAction.Drop)?.Action != HistoryEditAction.Squash)
         {
             count++;
         }
@@ -284,7 +291,10 @@ public static partial class HistoryEditService
         }
     }
 
-    /// <summary>A commit without changes on top of <paramref name="commit"/> that only carries a message. No ref points to it.</summary>
+    /// <summary>
+    /// A commit without changes on top of <paramref name="commit"/> that only carries a message. No ref points to it. git
+    /// takes the message without a subject that starts with <c>amend!</c>, so it has one besides the user's.
+    /// </summary>
     private static async Task<string> MessageCommitAsync(WriteSession session, string commit, string message, CancellationToken cancellationToken)
     {
         var version = await session.ReadAsync(["version"], cancellationToken);
@@ -293,7 +303,7 @@ public static partial class HistoryEditService
             throw new HistoryNotEditableException($"Changing messages needs git {MinimumForMessages.Major}.{MinimumForMessages.Minor} or newer.");
         }
 
-        using var input = new MemoryStream(Encoding.UTF8.GetBytes(Normalize(message) + "\n"));
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes($"amend! {commit}\n\n{Normalize(message)}\n"));
         var result = await session.RunAsync(["commit-tree", "-F", "-", "-p", commit, commit + "^{tree}"], new WriteInput(input, null), cancellationToken);
         return Encoding.ASCII.GetString(result.StandardOutput.Span).Trim();
     }
