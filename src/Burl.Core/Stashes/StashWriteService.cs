@@ -111,6 +111,7 @@ public static class StashWriteService
         return writer.RunAsync(repository, async (session, token) =>
         {
             var name = await ResolveAsync(session, commit, token);
+            var wasUnmerged = await HasUnmergedFilesAsync(session, token);
             List<string> command = ["stash", pop ? "pop" : "apply", "--quiet"];
             if (restoreIndex)
             {
@@ -137,12 +138,18 @@ public static class StashWriteService
                 return new StashApplyResult(Conflicts: false);
             }
 
-            if (await HasUnmergedFilesAsync(session, token))
+            var failure = new GitCommandFailedException(string.Join(' ', command), result.ExitCode, result.StandardError);
+            if (StashIndexConflictException.IsIndexConflict(result.StandardError))
+            {
+                throw new StashIndexConflictException(result.StandardError.Trim(), failure);
+            }
+
+            // git applies nothing while files are in conflict already, so those are not conflicts of the stash.
+            if (!wasUnmerged && await HasUnmergedFilesAsync(session, token))
             {
                 return new StashApplyResult(Conflicts: true);
             }
 
-            var failure = new GitCommandFailedException(string.Join(' ', command), result.ExitCode, result.StandardError);
             throw new GitRefusedException(OutputOf(result), failure);
         }, cancellationToken);
     }
