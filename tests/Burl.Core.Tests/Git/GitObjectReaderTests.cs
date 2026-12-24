@@ -293,7 +293,8 @@ public sealed class GitObjectReaderTests : IAsyncDisposable
         await reader.DisposeAsync();
 
         GitProcesses.RunningIn(_repository.Path).ShouldBeEmpty();
-        await Should.ThrowAsync<ObjectDisposedException>(() => reader.ReadAsync("HEAD:a.txt", Token));
+        var closed = await Should.ThrowAsync<ObjectDisposedException>(() => reader.ReadAsync("HEAD:a.txt", Token));
+        closed.ObjectName.ShouldBe(typeof(GitObjectReader).FullName);
     }
 
     [Fact]

@@ -35,7 +35,7 @@ internal sealed class CatFileSession : IAsyncDisposable
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
+            ObjectDisposedException.ThrowIf(_disposed, typeof(GitObjectReader));
             var timeout = _options.Value.DefaultTimeout;
             if (objectName.StartsWith(':'))
             {

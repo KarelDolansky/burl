@@ -42,6 +42,7 @@ public sealed class GitObjectReader : IAsyncDisposable
 
     /// <summary>Type and size of an object (any revision expression git accepts, for example <c>HEAD:src/a.txt</c>).</summary>
     /// <returns>The object, or <see langword="null"/> when it does not exist.</returns>
+    /// <exception cref="ObjectDisposedException">The repository was closed.</exception>
     public async Task<GitObjectInfo?> GetInfoAsync(string objectName, CancellationToken cancellationToken)
     {
         ValidateName(objectName);
@@ -56,6 +57,7 @@ public sealed class GitObjectReader : IAsyncDisposable
     /// <summary>An object with its content.</summary>
     /// <returns>The object, or <see langword="null"/> when it does not exist.</returns>
     /// <exception cref="GitObjectTooLargeException">The object is larger than <see cref="GitOptions.MaxObjectBytes"/>.</exception>
+    /// <exception cref="ObjectDisposedException">The repository was closed.</exception>
     public async Task<GitObject?> ReadAsync(string objectName, CancellationToken cancellationToken)
     {
         ValidateName(objectName);
