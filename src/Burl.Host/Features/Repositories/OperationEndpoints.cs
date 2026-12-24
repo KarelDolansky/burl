@@ -61,13 +61,13 @@ internal static class OperationEndpoints
             .WithName("Revert")
             .WithDescription("Adds a commit that takes the changes of an earlier one back. Same answers as cherry-pick, with stoppedIn Revert.");
 
-        repo.MapPost("/rebase/continue", ContinueAsync)
-            .WithName("ContinueRebase")
-            .WithDescription("Continues the rebase with each commit's message. 409 conflicts-unresolved with the paths still conflicted, 409 operation-stopped like merge.");
+        repo.MapPost("/operation/continue", ContinueAsync)
+            .WithName("ContinueOperation")
+            .WithDescription("Continues the rebase with each commit's message, or a cherry-pick or revert of several commits with the next one. 409 conflicts-unresolved with the paths still conflicted, 409 commit-pending when the commit a cherry-pick or revert stopped at is not made yet, 409 operation-stopped like merge.");
 
-        repo.MapPost("/rebase/skip", SkipAsync)
-            .WithName("SkipRebaseCommit")
-            .WithDescription("Leaves out the commit the rebase stopped at and continues. 409 operation-stopped like merge.");
+        repo.MapPost("/operation/skip", SkipAsync)
+            .WithName("SkipCommit")
+            .WithDescription("Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. 409 operation-stopped like merge.");
 
         repo.MapPost("/operation/abort", AbortAsync)
             .WithName("AbortOperation")
@@ -143,7 +143,7 @@ internal static class OperationEndpoints
     /// <param name="options">The hook time limit.</param>
     /// <param name="cancellationToken">Request aborted.</param>
     private static Task<OperationOutcome> ContinueAsync(string repoId, RepositoryRegistry registry, RepositoryWriter writer, IOptions<GitOptions> options, CancellationToken cancellationToken) =>
-        OperationService.ContinueRebaseAsync(writer, registry.Get(repoId), options.Value.HookTimeout, cancellationToken);
+        OperationService.ContinueAsync(writer, registry.Get(repoId), options.Value.HookTimeout, cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
     /// <param name="registry">Open repositories.</param>
@@ -151,7 +151,7 @@ internal static class OperationEndpoints
     /// <param name="options">The hook time limit.</param>
     /// <param name="cancellationToken">Request aborted.</param>
     private static Task<OperationOutcome> SkipAsync(string repoId, RepositoryRegistry registry, RepositoryWriter writer, IOptions<GitOptions> options, CancellationToken cancellationToken) =>
-        OperationService.SkipRebaseCommitAsync(writer, registry.Get(repoId), options.Value.HookTimeout, cancellationToken);
+        OperationService.SkipAsync(writer, registry.Get(repoId), options.Value.HookTimeout, cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
     /// <param name="registry">Open repositories.</param>

@@ -20,6 +20,11 @@ export interface CurrentOperation {
   details: OperationDetails | undefined;
 }
 
+/** The commit a cherry-pick or revert of several commits stopped at is made, and the remaining ones wait. */
+export function waitsToContinue({ kind, details }: CurrentOperation): boolean {
+  return (kind === 'CherryPick' || kind === 'Revert') && details?.incoming === null;
+}
+
 function isOperationKind(operation: string): operation is OperationKind {
   return operation in operationNames;
 }

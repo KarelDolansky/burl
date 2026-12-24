@@ -1430,7 +1430,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  '/api/repos/{repoId}/rebase/continue': {
+  '/api/repos/{repoId}/operation/continue': {
     parameters: {
       query?: never;
       header?: never;
@@ -1439,15 +1439,15 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Continues the rebase with each commit's message. 409 conflicts-unresolved with the paths still conflicted, 409 operation-stopped like merge. */
-    post: operations['ContinueRebase'];
+    /** @description Continues the rebase with each commit's message, or a cherry-pick or revert of several commits with the next one. 409 conflicts-unresolved with the paths still conflicted, 409 commit-pending when the commit a cherry-pick or revert stopped at is not made yet, 409 operation-stopped like merge. */
+    post: operations['ContinueOperation'];
     delete?: never;
     options?: never;
     head?: never;
     patch?: never;
     trace?: never;
   };
-  '/api/repos/{repoId}/rebase/skip': {
+  '/api/repos/{repoId}/operation/skip': {
     parameters: {
       query?: never;
       header?: never;
@@ -1456,8 +1456,8 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Leaves out the commit the rebase stopped at and continues. 409 operation-stopped like merge. */
-    post: operations['SkipRebaseCommit'];
+    /** @description Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. 409 operation-stopped like merge. */
+    post: operations['SkipCommit'];
     delete?: never;
     options?: never;
     head?: never;
@@ -2830,7 +2830,7 @@ export interface components {
     /** @description What the merge, rebase, cherry-pick or revert in progress is doing, from the state files git keeps in the git directory. */
     OperationDetails: {
       operation: null | components['schemas']['OperationInProgress'];
-      /** @description The commit being merged, cherry-picked or reverted; null for a rebase. */
+      /** @description The commit being merged, cherry-picked or reverted; null for a rebase, and when the commit a cherry-pick or revert stopped at is made and the remaining ones wait. */
       incoming: null | string;
       /** @description The message git prepared for the commit that concludes it, without git's comments; null for a rebase. */
       message: null | string;
@@ -2850,6 +2850,11 @@ export interface components {
       total: null | number;
       /** @description Rebase: the commit the rebase stopped at, null when none. */
       stoppedAt: null | string;
+      /**
+       * Format: int32
+       * @description Cherry-pick and revert: the number of commits to apply after the current one.
+       */
+      remaining: null | number;
     };
     /** @enum {unknown} */
     OperationInProgress: 'Merge' | 'Rebase' | 'ApplyMailbox' | 'CherryPick' | 'Revert' | 'Bisect' | null;
@@ -5753,7 +5758,7 @@ export interface operations {
       };
     };
   };
-  ContinueRebase: {
+  ContinueOperation: {
     parameters: {
       query?: never;
       header?: never;
@@ -5775,7 +5780,7 @@ export interface operations {
       };
     };
   };
-  SkipRebaseCommit: {
+  SkipCommit: {
     parameters: {
       query?: never;
       header?: never;

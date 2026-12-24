@@ -1,6 +1,7 @@
 using System.Text;
 using Burl.Core.Files;
 using Burl.Core.Models;
+using Burl.Core.Operations;
 using Burl.Core.Parsing;
 
 namespace Burl.Core.Repositories;
@@ -68,7 +69,7 @@ public static class StatusService
         ArgumentNullException.ThrowIfNull(files);
         string Marker(params string[] path) => files.Combine(gitDirectory, path);
         var existing = await files.ExistingAsync(
-            [Marker("rebase-merge"), Marker("rebase-apply"), Marker("rebase-apply", "applying"), Marker("MERGE_HEAD"), Marker("CHERRY_PICK_HEAD"), Marker("REVERT_HEAD"), Marker("BISECT_LOG")],
+            [Marker("rebase-merge"), Marker("rebase-apply"), Marker("rebase-apply", "applying"), Marker("MERGE_HEAD"), Marker("CHERRY_PICK_HEAD"), Marker("REVERT_HEAD"), SequencerTodo.PathIn(files, gitDirectory), Marker("BISECT_LOG")],
             cancellationToken);
         if (existing.Contains(Marker("rebase-merge")))
         {
@@ -93,6 +94,13 @@ public static class StatusService
         if (existing.Contains(Marker("REVERT_HEAD")))
         {
             return OperationInProgress.Revert;
+        }
+
+        // Several commits are being applied and the one git stopped at is committed: the rest waits for a continue.
+        if (existing.Contains(SequencerTodo.PathIn(files, gitDirectory))
+            && await SequencerTodo.ReadAsync(files, gitDirectory, cancellationToken) is [var next, ..])
+        {
+            return next.StartsWith("revert ", StringComparison.Ordinal) ? OperationInProgress.Revert : OperationInProgress.CherryPick;
         }
 
         return existing.Contains(Marker("BISECT_LOG")) ? OperationInProgress.Bisect : null;

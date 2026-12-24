@@ -55,17 +55,19 @@ export async function revertCommit(repoId: string, commit: string): Promise<Oper
   );
 }
 
-export async function continueRebase(repoId: string): Promise<OperationOutcome> {
+/** Continues a rebase, or a cherry-pick or revert of several commits once the one it stopped at is committed. */
+export async function continueOperation(repoId: string): Promise<OperationOutcome> {
   return unwrap(
-    'POST /api/repos/{repoId}/rebase/continue',
-    await api.POST('/api/repos/{repoId}/rebase/continue', { params: { path: { repoId } } }),
+    'POST /api/repos/{repoId}/operation/continue',
+    await api.POST('/api/repos/{repoId}/operation/continue', { params: { path: { repoId } } }),
   );
 }
 
-export async function skipRebaseCommit(repoId: string): Promise<OperationOutcome> {
+/** Leaves out the commit the operation stopped at. */
+export async function skipCommit(repoId: string): Promise<OperationOutcome> {
   return unwrap(
-    'POST /api/repos/{repoId}/rebase/skip',
-    await api.POST('/api/repos/{repoId}/rebase/skip', { params: { path: { repoId } } }),
+    'POST /api/repos/{repoId}/operation/skip',
+    await api.POST('/api/repos/{repoId}/operation/skip', { params: { path: { repoId } } }),
   );
 }
 

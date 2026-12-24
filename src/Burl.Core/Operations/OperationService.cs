@@ -27,6 +27,8 @@ public enum ConflictSide
 public static partial class OperationService
 {
     internal static readonly IReadOnlySet<int> StopExitCodes = new HashSet<int> { 0, 1, 2 };
+    private const string Continue = "--continue";
+    private const string Skip = "--skip";
     private static readonly IReadOnlySet<int> DifferenceExitCodes = new HashSet<int> { 0, 1 };
 
     /// <summary>What git says when a revert changes nothing (stable in the C locale); unlike a cherry-pick, it leaves nothing in progress.</summary>
@@ -97,21 +99,26 @@ public static partial class OperationService
         CancellationToken cancellationToken) =>
         StartAsync(writer, repository, revision, "revert", ["revert", "--no-edit"], timeout, cancellationToken);
 
-    /// <summary>Continues the rebase that stopped, keeping each commit's message.</summary>
+    /// <summary>
+    /// Continues the rebase that stopped, keeping each commit's message, or applies the remaining commits of a cherry-pick or
+    /// revert once the one it stopped at is committed.
+    /// </summary>
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">A repository with a working tree.</param>
     /// <param name="timeout">Time limit, the repository's hooks included.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="GitRefusedException">git refused, for example because conflicts are not resolved yet.</exception>
     /// <exception cref="ConflictsUnresolvedException">Conflicted files are not resolved and staged yet.</exception>
+    /// <exception cref="CommitPendingException">The commit a cherry-pick or revert stopped at is not made yet.</exception>
+    /// <exception cref="NoOperationInProgressException">Nothing that can continue is in progress.</exception>
     /// <exception cref="OperationStoppedException">It stopped again, but not at a conflict.</exception>
-    public static Task<OperationOutcome> ContinueRebaseAsync(RepositoryWriter writer, RepositoryContext repository, TimeSpan timeout, CancellationToken cancellationToken) =>
-        StepAsync(writer, repository, ["rebase", "--continue"], timeout, cancellationToken);
+    public static Task<OperationOutcome> ContinueAsync(RepositoryWriter writer, RepositoryContext repository, TimeSpan timeout, CancellationToken cancellationToken) =>
+        StepAsync(writer, repository, Continue, timeout, cancellationToken);
 
-    /// <summary>Leaves out the commit the rebase stopped at and continues with the next one.</summary>
-    /// <inheritdoc cref="ContinueRebaseAsync"/>
-    public static Task<OperationOutcome> SkipRebaseCommitAsync(RepositoryWriter writer, RepositoryContext repository, TimeSpan timeout, CancellationToken cancellationToken) =>
-        StepAsync(writer, repository, ["rebase", "--skip"], timeout, cancellationToken);
+    /// <summary>Leaves out the commit the rebase, cherry-pick or revert stopped at and continues with the next one.</summary>
+    /// <inheritdoc cref="ContinueAsync"/>
+    public static Task<OperationOutcome> SkipAsync(RepositoryWriter writer, RepositoryContext repository, TimeSpan timeout, CancellationToken cancellationToken) =>
+        StepAsync(writer, repository, Skip, timeout, cancellationToken);
 
     /// <summary>Stops the merge, rebase, cherry-pick or revert in progress and puts the branch and working tree back as they were before it.</summary>
     /// <param name="writer">Runs the write.</param>
@@ -309,7 +316,7 @@ public static partial class OperationService
     private static Task<OperationOutcome> StepAsync(
         RepositoryWriter writer,
         RepositoryContext repository,
-        IReadOnlyList<string> command,
+        string step,
         TimeSpan timeout,
         CancellationToken cancellationToken)
     {
@@ -317,20 +324,29 @@ public static partial class OperationService
         StagingService.EnsureWorkingTree(repository);
         return writer.RunAsync(repository, async (session, token) =>
         {
-            if (await StatusService.DetectOperationAsync(repository, cancellationToken) != OperationInProgress.Rebase)
+            if (await StatusService.DetectOperationAsync(repository, cancellationToken) is not { } operation
+                || operation is not (OperationInProgress.Rebase or OperationInProgress.CherryPick or OperationInProgress.Revert))
             {
                 throw new NoOperationInProgressException();
             }
 
-            if (command[1] == "--continue" && await ConflictedPath.ReadAllAsync(session, token) is { Count: > 0 } conflicted)
+            if (step == Continue && await ConflictedPath.ReadAllAsync(session, token) is { Count: > 0 } conflicted)
             {
                 throw new ConflictsUnresolvedException(conflicted.Keys);
             }
 
+            if (operation != OperationInProgress.Rebase)
+            {
+                // git would make the pending commit with a message without the lines that start with '#'.
+                return step == Continue && await OperationDetails.IsAtCommitAsync(repository, operation, token)
+                    ? throw new CommitPendingException(operation)
+                    : await RunStoppableAsync(session, repository, [OperationNames.Of(operation), step], new WriteInput(null, timeout, StopExitCodes, ConfigOverrides: KeepMessage), token);
+            }
+
             // A rebase started elsewhere has no scissors line: the names of the files would stay in the message.
-            var keepsComments = command[1] == "--skip" || await OperationDetails.HasScissorsAsync(repository, token);
+            var keepsComments = step == Skip || await OperationDetails.HasScissorsAsync(repository, token);
             IReadOnlyList<KeyValuePair<string, string>> overrides = keepsComments ? [.. KeepMessage, .. KeepCommentLines] : KeepMessage;
-            return await RunStoppableAsync(session, repository, command, new WriteInput(null, timeout, StopExitCodes, ConfigOverrides: overrides), token);
+            return await RunStoppableAsync(session, repository, ["rebase", step], new WriteInput(null, timeout, StopExitCodes, ConfigOverrides: overrides), token);
         }, cancellationToken);
     }
 
@@ -448,7 +464,11 @@ public sealed class NothingToApplyException(OperationInProgress operation)
         ? "There is nothing to revert: the current branch does not have the changes of this commit any more."
         : "There is nothing to cherry-pick: the current branch has the changes of this commit already.");
 
-/// <summary>Nothing that Burl can continue or abort is in progress (for continue and skip: no rebase).</summary>
+/// <summary>The commit a cherry-pick or revert of several commits stopped at must be made before the others are applied.</summary>
+public sealed class CommitPendingException(OperationInProgress operation)
+    : Exception($"Commit the {OperationNames.Of(operation)} before you continue it, or skip the commit.");
+
+/// <summary>Nothing that Burl can continue or abort is in progress (for continue and skip: a merge).</summary>
 public sealed class NoOperationInProgressException()
     : Exception("No such operation is in progress.");
 

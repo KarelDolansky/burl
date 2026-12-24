@@ -173,7 +173,7 @@ public sealed class HistoryEditServiceTests : IDisposable
 
         (await Should.ThrowAsync<OperationStoppedException>(() => EditAsync([Keep(_four), Squash(revert), Keep(six)], head: six))).Operation.ShouldBe(OperationInProgress.Rebase);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
-        (await OperationService.ContinueRebaseAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBeNull();
+        (await OperationService.ContinueAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBeNull();
 
         Subjects().ShouldBe(["Six", "Four", "Three", "Two", "One"]);
         _repository.Git("rev-parse", "HEAD~1^{tree}").ShouldBe(_repository.Git("rev-parse", _three + "^{tree}"));
@@ -201,12 +201,12 @@ public sealed class HistoryEditServiceTests : IDisposable
         _repository.WriteFile("4.txt", "five\n");
         _repository.Git("add", "4.txt");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
-        var outcome = await OperationService.ContinueRebaseAsync(Writer, context, Timeout, Token);
+        var outcome = await OperationService.ContinueAsync(Writer, context, Timeout, Token);
         if (outcome.StoppedIn is not null)
         {
             _repository.WriteFile("4.txt", "x\n");
             _repository.Git("add", "4.txt");
-            outcome = await OperationService.ContinueRebaseAsync(Writer, context, Timeout, Token);
+            outcome = await OperationService.ContinueAsync(Writer, context, Timeout, Token);
         }
 
         outcome.StoppedIn.ShouldBeNull();
@@ -226,7 +226,7 @@ public sealed class HistoryEditServiceTests : IDisposable
         {
             _repository.WriteFile("4.txt", content);
             _repository.Git("add", "4.txt");
-            outcome = await OperationService.ContinueRebaseAsync(Writer, context, Timeout, Token);
+            outcome = await OperationService.ContinueAsync(Writer, context, Timeout, Token);
         }
 
         outcome.StoppedIn.ShouldBeNull();

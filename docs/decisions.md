@@ -153,7 +153,11 @@ for them (`SchemaReferenceIds`).
   HEAD and pushed commits are checked as for undo.
 - **Cherry-pick and revert** apply one commit (`cherry-pick <id>`, `revert --no-edit <id>`). One that stops at conflicts
   is concluded with a commit from the message box, like a merge (git keeps the original author of a cherry-pick), or
-  aborted. One that would make an empty commit is taken back and reported as 409 `nothing-to-apply`.
+  aborted. One that would make an empty commit is taken back and reported as 409 `nothing-to-apply`. One of several
+  commits, started outside Burl, is in progress until the list in `sequencer/todo` is done, also between two of them when
+  no `CHERRY_PICK_HEAD` or `REVERT_HEAD` exists: once the current commit is made, Burl continues with the rest
+  (`--continue`), and it can skip the current one (`--skip`). Continuing before that is 409 `commit-pending`, because git
+  would make the commit itself and drop the lines of its message that start with `#`.
 - **Tags** are plain (`tag --no-sign`, so `tag.gpgSign` does not ask for a message) or, with a message from standard
   input, annotated. Deleting one never touches the remote.
 - **Branches.** Switching is `switch --quiet --no-guess` (never creates a branch from a remote one by guessing) and
@@ -235,8 +239,10 @@ for them (`SchemaReferenceIds`).
   program opens as it is, and nothing is written until it is saved. The conflicts are found in the text again after
   every edit; a block without all of its markers is text. The gutters compare a side with the text in which every
   conflict has that side's lines, so git's hunks are only the other side's clean changes and the user's edits; the
-  conflicts are put between them afterwards. A file that one side deleted, that is not text, or that has undecodable
-  bytes is shown as HEAD → working tree, which is also there on request.
+  conflicts are put between them afterwards. A file that is not text or has undecodable bytes is shown as HEAD → working
+  tree, which is also there on request. A file that one side deleted is shown as the common ancestor (`:1:`,
+  `conflict:base`) → working tree, so the diff is what the other side changed, and a bar says which side did what and
+  offers to keep the file or accept the deletion.
 - **Editing the history** is one interactive rebase whose steps the user prepares in Burl. The request names every
   commit from the oldest edited one to HEAD, checked against `log --first-parent`: they must be the end of the branch
   as it is now, without a merge and at most 200. The commits before the first change are left out of the rebase and keep
@@ -261,7 +267,9 @@ for them (`SchemaReferenceIds`).
 - **Marking a conflicted file as resolved** stages it; files that still have lines starting with `<<<<<<< ` or
   `>>>>>>> ` are listed first and need a second confirmation. `checkout --ours`/`--theirs -- <paths>` replaces a
   conflicted file with one side (in a rebase, HEAD is the commit being built on and the incoming side the commit being
-  applied); the file stays conflicted until it is marked as resolved.
+  applied); the file stays conflicted until it is marked as resolved. The version of a side that has none is no file: git
+  refuses that, so Burl deletes the file from the working tree. Submodules are refused (422), because git would change
+  nothing without saying so. A commit while files are conflicted is 409 `conflicts-unresolved`.
 - **Unsaved edits** are saved or dropped before any write that changes the working tree (switch, checkout, pull,
   stash, apply, pop, merge, rebase, continue, skip, abort), with the same prompt as closing a tab.
 - **`-c diff.autoRefreshIndex=false` is a global argument.** Porcelain `git diff` rewrites `.git/index` when it finds

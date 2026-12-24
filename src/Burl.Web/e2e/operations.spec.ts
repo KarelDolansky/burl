@@ -120,3 +120,48 @@ test('aborts a merge after confirming', async ({ openBurl, workDirectory }) => {
   expect(git(repository, 'status', '--porcelain')).toBe('');
   expect(git(repository, 'rev-parse', 'HEAD')).toBe(head);
 });
+
+test('goes on with a cherry-pick of several commits that stopped in a terminal', async ({
+  openBurl,
+  workDirectory,
+}) => {
+  const repository = conflictingRepository(workDirectory, 'feature');
+  writeFileSync(join(repository, 'added.txt'), 'new\n');
+  git(repository, 'add', 'added.txt');
+  git(repository, 'commit', '--quiet', '-m', 'Add a file');
+  git(repository, 'switch', '--quiet', 'main');
+  expect(() => git(repository, 'cherry-pick', 'feature~1', 'feature')).toThrow();
+  const page = await openBurl([repository]);
+  const banner = page.getByRole('status', { name: 'Operation in progress' });
+  await expect(banner).toContainText('then 1 more commit.');
+
+  writeFileSync(join(repository, 'notes.txt'), 'both lines\n');
+  git(repository, 'add', 'notes.txt');
+  await page.keyboard.press('Control+1');
+  await page.getByRole('button', { name: 'Commit cherry-pick' }).click();
+  await expect(banner).toContainText('Cherry-picking: 1 commit left.');
+  await banner.getByRole('button', { name: 'Continue' }).click();
+
+  await expect(banner).toBeHidden();
+  expect(git(repository, 'log', '-2', '--format=%s').split('\n')).toEqual([
+    'Add a file',
+    'Change notes on feature',
+  ]);
+});
+
+test('says when local changes conflict after a rebase that put them aside', async ({
+  openBurl,
+  workDirectory,
+}) => {
+  const repository = conflictingRepository(workDirectory, 'main');
+  git(repository, 'switch', '--quiet', '--create', 'topic', 'main~1');
+  git(repository, 'config', 'rebase.autoStash', 'true');
+  writeFileSync(join(repository, 'notes.txt'), 'local line\n');
+  const page = await openBurl([repository]);
+  await expect(page.getByRole('option', { name: /notes\.txt/ })).toBeVisible();
+
+  await startFromBranches(page, 'main', 'Rebase topic onto main…', 'Rebase');
+
+  await expect(page.getByRole('status', { name: 'Conflicts' })).toContainText('1 file has conflicts.');
+  expect(git(repository, 'stash', 'list')).toContain('autostash');
+});

@@ -13,7 +13,7 @@ import { useRepositoryStatus } from '../app/useRepositoryStatus';
 import { useDirtyPaths } from '../edit/useEditBuffers';
 import { KeyboardContext } from '../keyboard/keyboardContext';
 import { useKeymap } from '../keyboard/useCommand';
-import { useOperation } from '../operations/useOperation';
+import { useOperation, waitsToContinue } from '../operations/useOperation';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { ContextMenu } from '../ui/ContextMenu';
 import { DismissibleError } from '../ui/DismissibleError';
@@ -574,6 +574,7 @@ export function ChangesView() {
                   : {
                       kind: operation.kind,
                       message: operation.details?.message ?? null,
+                      waiting: waitsToContinue(operation),
                     }
               }
               conflicts={groups.find((group) => group.id === 'conflicts')?.items.length ?? 0}

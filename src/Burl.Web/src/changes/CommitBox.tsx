@@ -14,6 +14,8 @@ export interface CommitOperation {
   kind: OperationKind;
   /** The message git prepared for the commit that concludes it; null for a rebase. */
   message: string | null;
+  /** Its current commit is made, and it waits to continue with the next one. */
+  waiting: boolean;
 }
 
 /** Longer first lines are cut off in git's own lists and on hosting sites. */
@@ -42,6 +44,9 @@ function blocker(
   }
   if (conflicts > 0) {
     return 'Mark the conflicts as resolved first.';
+  }
+  if (operation?.waiting === true) {
+    return `Continue the ${operationNames[operation.kind]} with the next commit.`;
   }
   if (stagedCount === 0 && (operation?.kind === 'CherryPick' || operation?.kind === 'Revert')) {
     return `Nothing is staged: stage changes or abort the ${operationNames[operation.kind]}.`;

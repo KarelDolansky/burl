@@ -1,18 +1,33 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { abortOperation, continueRebase, skipRebaseCommit } from '../api/operations';
+import { abortOperation, continueOperation, skipCommit } from '../api/operations';
 import { useRepositoryAccess } from '../app/repositoryAccess';
 import { useWriteRunner } from '../app/useWriteRunner';
 import { WriteTrustDialog } from '../changes/WriteTrustDialog';
 import { useWorkingTreeGuard } from '../edit/useWorkingTreeGuard';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { ErrorMessage } from '../ui/ErrorMessage';
-import { operationNames, useOperation, type CurrentOperation } from './useOperation';
+import { operationNames, useOperation, waitsToContinue, type CurrentOperation } from './useOperation';
 
 const buttonClass = 'rounded-ui border border-border px-2 text-small hover:bg-hover disabled:text-muted';
 
 function short(commit: string | null | undefined): string {
   return commit === null || commit === undefined ? '…' : commit.slice(0, 7);
+}
+
+function commits(count: number): string {
+  return `${String(count)} ${count === 1 ? 'commit' : 'commits'}`;
+}
+
+/** The commit being applied and how many follow it, or how many are left once it is made. */
+function describeSequence(verb: string, operation: CurrentOperation): string {
+  const remaining = operation.details?.remaining ?? 0;
+  if (waitsToContinue(operation)) {
+    return `${verb}: ${commits(remaining)} left.`;
+  }
+  const more =
+    remaining > 0 ? `, then ${String(remaining)} more ${remaining === 1 ? 'commit' : 'commits'}` : '';
+  return `${verb} ${short(operation.details?.incoming)}${more}.`;
 }
 
 function describe(operation: CurrentOperation): string {
@@ -21,9 +36,9 @@ function describe(operation: CurrentOperation): string {
     case 'Merge':
       return `Merging ${short(details?.incoming)}.`;
     case 'CherryPick':
-      return `Cherry-picking ${short(details?.incoming)}.`;
+      return describeSequence('Cherry-picking', operation);
     case 'Revert':
-      return `Reverting ${short(details?.incoming)}.`;
+      return describeSequence('Reverting', operation);
     case 'Rebase':
       break;
   }
@@ -34,10 +49,45 @@ function describe(operation: CurrentOperation): string {
   return `Rebasing ${details?.branch ?? 'HEAD'} onto ${short(details?.onto)}${step}.`;
 }
 
+function filesHaveConflicts(count: number): string {
+  return `${String(count)} ${count === 1 ? 'file has' : 'files have'} conflicts`;
+}
+
+function ChangesLink({ repoId }: { repoId: string }) {
+  return (
+    <Link to={`/repo/${repoId}/changes`} className="text-accent underline">
+      Changes
+    </Link>
+  );
+}
+
+/** Conflicts of stashed changes: git also applies those by itself, after a merge or rebase with `autoStash`. */
+function StashConflicts({
+  repoId,
+  conflicts,
+  access,
+}: {
+  repoId: string;
+  conflicts: number;
+  access: string | null;
+}) {
+  return (
+    <div role="status" aria-label="Conflicts" className="border-b border-border bg-panel-2 p-pad">
+      <span className="font-semibold">{filesHaveConflicts(conflicts)}.</span>{' '}
+      <span className="text-muted">
+        {access ??
+          'Changes that were put aside do not fit the current files: resolve the conflicts in Changes, then mark them as resolved. If they came from a stash, it is kept in Stashes.'}{' '}
+        <ChangesLink repoId={repoId} />
+      </span>
+    </div>
+  );
+}
+
 /**
  * Shown while an operation is in progress: what it does, how many conflicts are left, and its actions. A merge,
- * cherry-pick or revert ends with a commit in Changes or with Abort; a rebase continues once the conflicts are staged, skips the commit it
- * stopped at, or aborts. Abort asks first.
+ * cherry-pick or revert ends with a commit in Changes or with Abort; one of several commits then continues with the next
+ * one. A rebase continues once the conflicts are staged, skips the commit it stopped at, or aborts. Abort asks first.
+ * Conflicts without an operation are named too, because nothing else says so outside Changes.
  */
 export function OperationBanner({ repoId }: { repoId: string }) {
   const { status, operation, error } = useOperation(repoId);
@@ -46,12 +96,22 @@ export function OperationBanner({ repoId }: { repoId: string }) {
   const [confirmAbort, setConfirmAbort] = useState(false);
   const { writable, server } = useRepositoryAccess();
 
-  if (operation === null || status === undefined) {
+  if (status === undefined) {
     return null;
   }
 
   const conflicts = status.changes.conflicted;
+  const readOnly = writable ? null : `Burl only reads repositories on ${server ?? 'a server'}.`;
+  if (operation === null) {
+    return status.operation === null && conflicts > 0 ? (
+      <StashConflicts repoId={repoId} conflicts={conflicts} access={readOnly} />
+    ) : null;
+  }
+
   const name = operationNames[operation.kind];
+  const waiting = waitsToContinue(operation);
+  const canContinue = operation.kind === 'Rebase' || waiting;
+  const canSkip = operation.kind === 'Rebase' || (!waiting && (operation.details?.remaining ?? 0) > 0);
   const run = (action: string, write: () => Promise<unknown>) => {
     workingTree.guard(action, () => {
       runner.perform('operation', async () => {
@@ -59,51 +119,51 @@ export function OperationBanner({ repoId }: { repoId: string }) {
       });
     });
   };
-  const conflictText = !writable
-    ? `${String(conflicts)} ${conflicts === 1 ? 'file has' : 'files have'} conflicts. Burl only reads repositories on ${server ?? 'a server'}.`
-    : conflicts === 0
-      ? operation.kind === 'Rebase'
-        ? 'No conflicts are left.'
-        : operation.kind !== 'Merge' && status.changes.staged === 0
-          ? `No conflicts are left and nothing is staged: stage changes or abort the ${name}.`
-          : `No conflicts are left: commit the ${name} in Changes.`
-      : `${String(conflicts)} ${conflicts === 1 ? 'file has' : 'files have'} conflicts: resolve them in Changes, then mark them as resolved.`;
+  const conflictText =
+    readOnly !== null
+      ? `${filesHaveConflicts(conflicts)}. ${readOnly}`
+      : conflicts === 0
+        ? operation.kind === 'Rebase'
+          ? 'No conflicts are left.'
+          : waiting
+            ? 'The last one is committed: continue with the next one.'
+            : operation.kind !== 'Merge' && status.changes.staged === 0
+              ? `No conflicts are left and nothing is staged: stage changes${canSkip ? ', skip the commit' : ''} or abort the ${name}.`
+              : `No conflicts are left: commit the ${name} in Changes.`
+        : `${filesHaveConflicts(conflicts)}: resolve them in Changes, then mark them as resolved.`;
 
   return (
     <div role="status" aria-label="Operation in progress" className="border-b border-border bg-panel-2 p-pad">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-semibold">{describe(operation)}</span>
         <span className="flex-1 text-muted">
-          {conflictText}{' '}
-          <Link to={`/repo/${repoId}/changes`} className="text-accent underline">
-            Changes
-          </Link>
+          {conflictText} <ChangesLink repoId={repoId} />
         </span>
-        {writable && operation.kind === 'Rebase' && (
-          <>
-            <button
-              type="button"
-              className={buttonClass}
-              disabled={runner.pending || conflicts > 0}
-              title={conflicts > 0 ? 'Mark the conflicts as resolved first.' : undefined}
-              onClick={() => {
-                run('Continue the rebase', () => continueRebase(repoId));
-              }}
-            >
-              Continue
-            </button>
-            <button
-              type="button"
-              className={buttonClass}
-              disabled={runner.pending}
-              title="Leave out the commit the rebase stopped at"
-              onClick={() => {
-                run('Skip the commit', () => skipRebaseCommit(repoId));
-              }}
-            >
-              Skip commit
-            </button>
-          </>
+        {writable && canContinue && (
+          <button
+            type="button"
+            className={buttonClass}
+            disabled={runner.pending || conflicts > 0}
+            title={conflicts > 0 ? 'Mark the conflicts as resolved first.' : undefined}
+            onClick={() => {
+              run(`Continue the ${name}`, () => continueOperation(repoId));
+            }}
+          >
+            Continue
+          </button>
+        )}
+        {writable && canSkip && (
+          <button
+            type="button"
+            className={buttonClass}
+            disabled={runner.pending}
+            title={`Leave out the commit the ${name} stopped at`}
+            onClick={() => {
+              run('Skip the commit', () => skipCommit(repoId));
+            }}
+          >
+            Skip commit
+          </button>
         )}
         {writable && (
           <button
@@ -148,8 +208,9 @@ export function OperationBanner({ repoId }: { repoId: string }) {
           }}
         >
           <p className="text-muted">
-            The branch, the index and the working tree go back to how they were before it started; conflicts
-            resolved so far are lost.
+            {waiting
+              ? 'The commits made so far stay on the branch; the remaining ones are not applied.'
+              : 'The branch, the index and the working tree go back to how they were before it started; conflicts resolved so far are lost.'}
           </p>
         </ConfirmDialog>
       )}

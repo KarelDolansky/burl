@@ -3207,13 +3207,13 @@
         }
       }
     },
-    "/api/repos/{repoId}/rebase/continue": {
+    "/api/repos/{repoId}/operation/continue": {
       "post": {
         "tags": [
           "Operations"
         ],
-        "description": "Continues the rebase with each commit's message. 409 conflicts-unresolved with the paths still conflicted, 409 operation-stopped like merge.",
-        "operationId": "ContinueRebase",
+        "description": "Continues the rebase with each commit's message, or a cherry-pick or revert of several commits with the next one. 409 conflicts-unresolved with the paths still conflicted, 409 commit-pending when the commit a cherry-pick or revert stopped at is not made yet, 409 operation-stopped like merge.",
+        "operationId": "ContinueOperation",
         "parameters": [
           {
             "name": "repoId",
@@ -3238,13 +3238,13 @@
         }
       }
     },
-    "/api/repos/{repoId}/rebase/skip": {
+    "/api/repos/{repoId}/operation/skip": {
       "post": {
         "tags": [
           "Operations"
         ],
-        "description": "Leaves out the commit the rebase stopped at and continues. 409 operation-stopped like merge.",
-        "operationId": "SkipRebaseCommit",
+        "description": "Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. 409 operation-stopped like merge.",
+        "operationId": "SkipCommit",
         "parameters": [
           {
             "name": "repoId",
@@ -6613,7 +6613,8 @@
           "onto",
           "step",
           "total",
-          "stoppedAt"
+          "stoppedAt",
+          "remaining"
         ],
         "type": "object",
         "properties": {
@@ -6633,7 +6634,7 @@
               "null",
               "string"
             ],
-            "description": "The commit being merged, cherry-picked or reverted; null for a rebase."
+            "description": "The commit being merged, cherry-picked or reverted; null for a rebase, and when the commit a cherry-pick or revert stopped at is made and the remaining ones wait."
           },
           "message": {
             "type": [
@@ -6678,6 +6679,14 @@
               "string"
             ],
             "description": "Rebase: the commit the rebase stopped at, null when none."
+          },
+          "remaining": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "Cherry-pick and revert: the number of commits to apply after the current one.",
+            "format": "int32"
           }
         },
         "description": "What the merge, rebase, cherry-pick or revert in progress is doing, from the state files git keeps in the git directory."

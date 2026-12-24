@@ -131,15 +131,19 @@ public static class WriteCommandPolicy
         ["commit-tree"] = [new(["-F", "-", "-p"], TakesPaths: false, Values: 2)],
 
         // Apply one commit on top of HEAD, or its reverse, with a message git prepares (no editor). One that stopped with
-        // conflicts is concluded by a commit or aborted.
+        // conflicts is concluded by a commit or aborted; one of several commits, started elsewhere, continues with the rest.
         ["cherry-pick"] =
         [
             new([], TakesPaths: false, Values: 1),
+            new(["--continue"], TakesPaths: false),
+            new(["--skip"], TakesPaths: false),
             new(["--abort"], TakesPaths: false),
         ],
         ["revert"] =
         [
             new(["--no-edit"], TakesPaths: false, Values: 1),
+            new(["--continue"], TakesPaths: false),
+            new(["--skip"], TakesPaths: false),
             new(["--abort"], TakesPaths: false),
         ],
 

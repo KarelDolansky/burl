@@ -6,13 +6,14 @@ namespace Burl.Core.Operations;
 
 /// <summary>What the merge, rebase, cherry-pick or revert in progress is doing, from the state files git keeps in the git directory.</summary>
 /// <param name="Operation">The operation in progress, or null.</param>
-/// <param name="Incoming">The commit being merged, cherry-picked or reverted; null for a rebase.</param>
+/// <param name="Incoming">The commit being merged, cherry-picked or reverted; null for a rebase, and when the commit a cherry-pick or revert stopped at is made and the remaining ones wait.</param>
 /// <param name="Message">The message git prepared for the commit that concludes it, without git's comments; null for a rebase.</param>
 /// <param name="Branch">Rebase: the branch being rebased (without <c>refs/heads/</c>), null for a detached HEAD.</param>
 /// <param name="Onto">Rebase: the commit the branch is rebased onto.</param>
 /// <param name="Step">Rebase: the number of the commit being applied, from 1.</param>
 /// <param name="Total">Rebase: the number of commits to apply.</param>
 /// <param name="StoppedAt">Rebase: the commit the rebase stopped at, null when none.</param>
+/// <param name="Remaining">Cherry-pick and revert: the number of commits to apply after the current one.</param>
 public sealed record OperationDetails(
     OperationInProgress? Operation,
     string? Incoming,
@@ -21,7 +22,8 @@ public sealed record OperationDetails(
     string? Onto,
     int? Step,
     int? Total,
-    string? StoppedAt)
+    string? StoppedAt,
+    int? Remaining)
 {
     /// <summary>Reads the state files; reading starts no git process.</summary>
     public static async Task<OperationDetails> ReadAsync(RepositoryContext repository, CancellationToken cancellationToken)
@@ -57,7 +59,8 @@ public sealed record OperationDetails(
                     null,
                     null,
                     null,
-                    null);
+                    null,
+                    operation == OperationInProgress.Merge ? null : Math.Max(0, (await SequencerTodo.ReadAsync(files, gitDirectory, cancellationToken)).Count - 1));
             case OperationInProgress.Rebase:
                 var isMerge = (await files.ExistingAsync([files.Combine(gitDirectory, "rebase-merge")], cancellationToken)).Count == 1;
                 var state = isMerge ? "rebase-merge" : "rebase-apply";
@@ -70,13 +73,21 @@ public sealed record OperationDetails(
                     await FirstLine(state, "onto"),
                     await Number(state, isMerge ? "msgnum" : "next"),
                     await Number(state, isMerge ? "end" : "last"),
-                    await FirstLine("REBASE_HEAD"));
+                    await FirstLine("REBASE_HEAD"),
+                    null);
             default:
-                return new OperationDetails(operation, null, null, null, null, null, null, null);
+                return new OperationDetails(operation, null, null, null, null, null, null, null, null);
         }
     }
 
     private const long MaxStateFileBytes = 1024 * 1024;
+
+    /// <summary>Whether the commit a cherry-pick or revert stopped at is not made yet.</summary>
+    internal static async Task<bool> IsAtCommitAsync(RepositoryContext repository, OperationInProgress operation, CancellationToken cancellationToken)
+    {
+        var head = repository.Files.Combine(repository.GitDirectory, operation == OperationInProgress.Revert ? "REVERT_HEAD" : "CHERRY_PICK_HEAD");
+        return (await repository.Files.ExistingAsync([head], cancellationToken)).Count == 1;
+    }
 
     /// <summary>Whether the message git prepared ends with git's comments below a scissors line (<c>commit.cleanup=scissors</c>).</summary>
     internal static async Task<bool> HasScissorsAsync(RepositoryContext repository, CancellationToken cancellationToken) =>
