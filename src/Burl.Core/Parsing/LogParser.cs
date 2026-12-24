@@ -11,8 +11,11 @@ namespace Burl.Core.Parsing;
 /// </summary>
 public static class LogParser
 {
-    /// <summary>Commit id, parent ids, author name, e-mail and raw date (<c>log.date</c> is <c>raw</c>), subject.</summary>
-    public const string Format = "tformat:%H%x00%P%x00%an%x00%ae%x00%ad%x00%s";
+    /// <summary>
+    /// Commit id, parent ids, author name and e-mail (as <c>.mailmap</c> maps them), raw date (<c>log.date</c> is
+    /// <c>raw</c>), subject.
+    /// </summary>
+    public const string Format = "tformat:%H%x00%P%x00%aN%x00%aE%x00%ad%x00%s";
 
     /// <summary><see cref="Format"/> followed by the whole message.</summary>
     public const string MessageFormat = Format + "%x00%B";

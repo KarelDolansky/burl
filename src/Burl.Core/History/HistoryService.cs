@@ -81,6 +81,7 @@ public static class HistoryService
                 throw new ArgumentException("An author e-mail is empty or contains '<', '>' or a control character.", nameof(query));
             }
 
+            arguments.Add("--use-mailmap");
             arguments.Add("--basic-regexp");
             arguments.Add("--regexp-ignore-case");
             arguments.AddRange(query.Authors.Select(email => "--author=<" + EscapeBasicRegex(email) + ">"));

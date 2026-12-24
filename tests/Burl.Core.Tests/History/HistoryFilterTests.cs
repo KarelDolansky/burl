@@ -52,6 +52,26 @@ public sealed class HistoryFilterTests(HistoryFilterTests.Original original) : I
         page.Commits.ShouldNotBeEmpty(name);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("false")]
+    public async Task AnAuthorIsFoundUnderTheAddressOfTheMailmap(string? logMailmap)
+    {
+        _repository.WriteFile(".mailmap", "Robert Example <robert@example.com> <bob@example.com>\n").Commit("Mailmap");
+        if (logMailmap is not null)
+        {
+            _repository.Git("config", "log.mailmap", logMailmap);
+        }
+
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var page = await HistoryService.GetLogAsync(context, new LogQuery { Authors = ["robert@example.com"] }, Options, new HistoryCache(), Token);
+
+        page.Commits.Select(c => c.Id).ShouldBe(GitLog(["--no-mailmap", "--author=bob@example.com"]));
+        page.Commits.ShouldNotBeEmpty();
+        page.Commits.ShouldAllBe(c => c.AuthorName == "Robert Example" && c.AuthorEmail == "robert@example.com");
+    }
+
     [Fact]
     public async Task PathLimitedHistoryRewritesParentsPastLeftOutCommits()
     {

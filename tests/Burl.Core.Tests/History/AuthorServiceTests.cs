@@ -41,6 +41,25 @@ public sealed class AuthorServiceTests : IDisposable
         authors.Me.ShouldBe("alice@example.com");
     }
 
+    [Fact]
+    public async Task AMailmapJoinsTheAddressesOfOnePerson()
+    {
+        CommitAs("bob", "bob@old.example", "a.txt");
+        CommitAs("Bob Example", "bob@example.com", "b.txt");
+        _repository.WriteFile(".mailmap", "Bob Example <bob@example.com> <bob@old.example>\n").Commit("Mailmap");
+        _repository.Git("config", "user.email", "BOB@old.example");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var authors = await AuthorService.ListAsync(context, Token);
+
+        authors.All.ShouldBe(
+        [
+            new Author("Bob Example", "bob@example.com", 2),
+            new Author(GitCli.AuthorName, GitCli.AuthorEmail, 1),
+        ]);
+        authors.Me.ShouldBe("bob@example.com");
+    }
+
     private void CommitAs(string name, string email, string file)
     {
         _repository.WriteFile(file, "1\n");

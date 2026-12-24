@@ -1862,7 +1862,7 @@ export interface components {
     Author: {
       /** @description The name of the author's newest commit. */
       name: string;
-      /** @description E-mail as recorded. */
+      /** @description E-mail, as `.mailmap` maps it. */
       email: string;
       /**
        * Format: int32
@@ -1874,7 +1874,10 @@ export interface components {
     Authors: {
       /** @description Authors, most commits first. */
       all: components['schemas']['Author'][];
-      /** @description The configured `user.email`; `null` when not set. */
+      /**
+       * @description The configured `user.email`, or what `.mailmap` makes of it in the user's commits; `null`
+       *     when not set.
+       */
       me: null | string;
     };
     /** @description Consecutive lines that one commit last changed, in the order git finds them (not by line number). */
@@ -2144,9 +2147,9 @@ export interface components {
       id: string;
       /** @description Full ids of the parents; empty for a root commit. */
       parents: string[];
-      /** @description Author name as recorded. */
+      /** @description Author name, as `.mailmap` maps it. */
       authorName: string;
-      /** @description Author e-mail as recorded. */
+      /** @description Author e-mail, as `.mailmap` maps it. */
       authorEmail: string;
       /**
        * Format: date-time
@@ -2661,9 +2664,9 @@ export interface components {
     };
     /** @description Who wrote or committed a commit, and when. */
     Identity: {
-      /** @description Name as recorded. */
+      /** @description Name, as `.mailmap` maps it. */
       name: string;
-      /** @description E-mail as recorded. */
+      /** @description E-mail, as `.mailmap` maps it. */
       email: string;
       /**
        * Format: date-time
