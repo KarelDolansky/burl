@@ -38,7 +38,7 @@ public sealed class HistoryEditServiceTests : IDisposable
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private static RepositoryWriter Writer => new(new RepositoryTrust(Runners.Create(), Substitute.For<IRepositoryTrustStore>()));
+    private static RepositoryWriter Writer => Writers.Create();
 
     private string CommitFile(string path, string message, string content = "x\n")
     {
@@ -54,9 +54,7 @@ public sealed class HistoryEditServiceTests : IDisposable
 
     private async Task<OperationOutcome> EditAsync(IReadOnlyList<HistoryEditStep> steps, bool evenIfPublished = false, string? head = null, bool trusted = false)
     {
-        var store = Substitute.For<IRepositoryTrustStore>();
-        store.IsTrustedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(trusted);
-        var writer = new RepositoryWriter(new RepositoryTrust(Runners.Create(), store));
+        var writer = trusted ? Writers.CreateTrusting() : Writers.Create();
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         return await HistoryEditService.EditAsync(writer, _temp, context, new HistoryEdit(head ?? _four, steps, evenIfPublished), Timeout, Token);
     }

@@ -5,9 +5,10 @@ namespace Burl.Core.Writing;
 
 /// <summary>
 /// One write operation in progress: runs write commands in the repository with the runner that applies no read
-/// overrides, and reports git's lock files as <see cref="RepositoryLockedException"/>.
+/// overrides, waits a moment for another process that holds the index, and reports git's lock files as
+/// <see cref="RepositoryLockedException"/>.
 /// </summary>
-public sealed class WriteSession(RepositoryContext repository, IGitRunner runner)
+public sealed class WriteSession(RepositoryContext repository, IGitRunner runner, TimeSpan indexLockWait)
 {
     public RepositoryContext Repository => repository;
 
@@ -36,6 +37,7 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
             ConfigOverrides = input.ConfigOverrides ?? [],
             Unattended = input.Unattended,
         };
+        await IndexLock.WaitAsync(repository.GitDirectory, request.Subcommand, indexLockWait, cancellationToken);
         GitResult result;
         try
         {

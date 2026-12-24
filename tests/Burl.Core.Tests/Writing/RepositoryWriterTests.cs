@@ -1,5 +1,6 @@
 using Burl.Core.Branches;
 using Burl.Core.Git;
+using Burl.Core.Staging;
 using Burl.Core.Tests.Infrastructure;
 using Burl.Core.Trust;
 using Burl.Core.Writing;
@@ -18,12 +19,7 @@ public sealed class RepositoryWriterTests : IDisposable
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     /// <summary>The repository defines a filter, so it is trusted.</summary>
-    private static RepositoryWriter CreateWriter(GitOptions? options = null)
-    {
-        var store = Substitute.For<IRepositoryTrustStore>();
-        store.IsTrustedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);
-        return new RepositoryWriter(new RepositoryTrust(Runners.Create(options), store));
-    }
+    private static RepositoryWriter CreateWriter(GitOptions? options = null) => Writers.CreateTrusting(options);
 
     [Fact]
     public async Task RunAsync_AStartedWriteFinishesWhenItsCallerCancels()
@@ -40,6 +36,38 @@ public sealed class RepositoryWriterTests : IDisposable
         _repository.Git("symbolic-ref", "--short", "HEAD").ShouldBe("topic");
         File.ReadAllText(filter.File).ShouldBe("content\n");
         File.Exists(filter.IndexLock).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task RunAsync_WaitsForAnotherProcessThatHoldsTheIndex()
+    {
+        _repository.WriteFile("new.txt", "new\n");
+        var indexLock = Path.Combine(_repository.GitDirectory, "index.lock");
+        await File.WriteAllTextAsync(indexLock, "", Token);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var stage = StagingService.StageAsync(CreateWriter(new GitOptions { IndexLockWait = TimeSpan.FromMinutes(1) }), context, ["new.txt"], Token);
+        await Task.Delay(300, Token);
+        stage.IsCompleted.ShouldBeFalse();
+        File.Delete(indexLock);
+        await stage;
+
+        _repository.Git("status", "--porcelain").ShouldBe("A  new.txt");
+    }
+
+    [Fact]
+    public async Task RunAsync_AWriteThatLeavesTheIndexAloneDoesNotWaitForIt()
+    {
+        _repository.WriteFile("a.txt", "a\n");
+        _repository.Commit("Initial");
+        await File.WriteAllTextAsync(Path.Combine(_repository.GitDirectory, "index.lock"), "", Token);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var writer = CreateWriter(new GitOptions { IndexLockWait = TimeSpan.FromMinutes(1) });
+
+        await BranchService.CreateAsync(writer, context, "topic", "refs/heads/main", switchTo: false, Token)
+            .WaitAsync(TimeSpan.FromSeconds(30), Token);
+
+        _repository.Git("rev-parse", "--verify", "refs/heads/topic").ShouldNotBeEmpty();
     }
 
     [Fact]
@@ -120,7 +148,7 @@ public sealed class RepositoryWriterTests : IDisposable
     {
         _ = new SlowFilter(_repository, "true");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
-        var writer = new RepositoryWriter(new RepositoryTrust(Runners.Create(), Substitute.For<IRepositoryTrustStore>()));
+        var writer = Writers.Create();
 
         await Should.ThrowAsync<WritesNotAllowedException>(() =>
             writer.RunInBackgroundAsync(context, (_, _) => throw new InvalidOperationException("It must not start."), Token));

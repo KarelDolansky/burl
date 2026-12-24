@@ -25,7 +25,7 @@ public sealed class SharedIndexServiceTests : IDisposable
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private static RepositoryWriter Writer => new(new RepositoryTrust(Runners.Create(), Substitute.For<IRepositoryTrustStore>()));
+    private static RepositoryWriter Writer => Writers.Create();
 
     public void Dispose() => _repository.Dispose();
 

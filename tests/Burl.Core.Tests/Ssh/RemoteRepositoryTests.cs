@@ -123,7 +123,7 @@ public sealed class RemoteRepositoryTests : IAsyncDisposable
     public async Task Writes_AreRefused()
     {
         var repository = await OpenAsync(Url);
-        var writer = new RepositoryWriter(new RepositoryTrust(Runners.Create(), _store));
+        var writer = Writers.Create(_store);
 
         await Should.ThrowAsync<RemoteRepositoryReadOnlyException>(() =>
             writer.RunAsync(repository, (_, _) => Task.CompletedTask, Token));

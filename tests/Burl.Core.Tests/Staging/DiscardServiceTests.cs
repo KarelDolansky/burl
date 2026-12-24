@@ -21,7 +21,7 @@ public sealed class DiscardServiceTests : IDisposable
 
     public DiscardServiceTests()
     {
-        _writer = new RepositoryWriter(new RepositoryTrust(Runners.Create(), _trust));
+        _writer = Writers.Create(_trust);
         _repository.WriteFile(".gitignore", "*.log\n").WriteFile("a.txt", "a\n").WriteFile("b.txt", "b\n").WriteFile("dir/c.txt", "c\n");
         _repository.Commit("Initial");
     }

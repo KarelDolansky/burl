@@ -24,7 +24,7 @@ public sealed class StashWriteServiceTests : IDisposable
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private static RepositoryWriter Writer => new(new RepositoryTrust(Runners.Create(), Substitute.For<IRepositoryTrustStore>()));
+    private static RepositoryWriter Writer => Writers.Create();
 
     private string StashId(int index) => _repository.Git("rev-parse", $"stash@{{{index}}}");
 

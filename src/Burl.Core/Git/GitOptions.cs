@@ -18,6 +18,10 @@ public sealed class GitOptions
     [Range(typeof(TimeSpan), "00:00:01", "1.00:00:00")]
     public TimeSpan HookTimeout { get; set; } = TimeSpan.FromMinutes(10);
 
+    /// <summary>Longest wait for another git process that holds the index before a local write starts and fails at its lock.</summary>
+    [Range(typeof(TimeSpan), "00:00:00", "00:01:00")]
+    public TimeSpan IndexLockWait { get; set; } = TimeSpan.FromSeconds(5);
+
     /// <summary>Time limit of a clone, fetch, pull or push, which depends on the network and the size of the transfer.</summary>
     [Range(typeof(TimeSpan), "00:00:01", "1.00:00:00")]
     public TimeSpan NetworkTimeout { get; set; } = TimeSpan.FromMinutes(30);

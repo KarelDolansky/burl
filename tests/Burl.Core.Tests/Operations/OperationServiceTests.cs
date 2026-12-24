@@ -29,7 +29,7 @@ public sealed class OperationServiceTests : IDisposable
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private static RepositoryWriter Writer => new(new RepositoryTrust(Runners.Create(), Substitute.For<IRepositoryTrustStore>()));
+    private static RepositoryWriter Writer => Writers.Create();
 
     /// <summary>main changes <paramref name="mainFile"/>, topic changes <paramref name="topicFile"/>; HEAD stays on main.</summary>
     private void Diverge(string mainFile, string mainContent, string topicFile, string topicContent)
@@ -281,9 +281,7 @@ public sealed class OperationServiceTests : IDisposable
         Diverge("a.txt", "main\n", "a.txt", "topic\n");
         _repository.TryGit("merge", "topic").ExitCode.ShouldBe(1);
         _repository.WriteHook("post-checkout", "#!/bin/sh\necho 'tool not found' >&2\nexit 2\n");
-        var store = Substitute.For<IRepositoryTrustStore>();
-        store.IsTrustedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);
-        var writer = new RepositoryWriter(new RepositoryTrust(Runners.Create(), store));
+        var writer = Writers.CreateTrusting();
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         var failed = await Should.ThrowAsync<CheckoutHookFailedException>(() =>
@@ -421,9 +419,7 @@ public sealed class OperationServiceTests : IDisposable
     {
         Diverge("a.txt", "main\n", "b.txt", "topic\n");
         _repository.WriteHook("commit-msg", "#!/bin/sh\necho 'no ticket number' >&2\nexit 1\n");
-        var store = Substitute.For<IRepositoryTrustStore>();
-        store.IsTrustedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);
-        var writer = new RepositoryWriter(new RepositoryTrust(Runners.Create(), store));
+        var writer = Writers.CreateTrusting();
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         var stopped = await Should.ThrowAsync<OperationStoppedException>(() => OperationService.MergeAsync(writer, context, "refs/heads/topic", Timeout, Token));

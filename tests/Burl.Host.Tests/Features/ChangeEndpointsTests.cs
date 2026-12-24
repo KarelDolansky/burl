@@ -21,7 +21,7 @@ public sealed class ChangeEndpointsTests : IAsyncLifetime
     {
         _repository.WriteFile("a.txt", "a\n");
         _repository.Commit("Initial");
-        _host = await TestBurlHost.StartAsync();
+        _host = await TestBurlHost.StartAsync(new Dictionary<string, string?> { ["Burl:Git:IndexLockWait"] = "00:00:00.050" });
         _client = _host.CreateAuthenticatedClient();
     }
 

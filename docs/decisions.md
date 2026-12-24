@@ -98,7 +98,10 @@ for them (`SchemaReferenceIds`).
   problem's `commandSettings` and `writeCommandSettings`.
 - **One write at a time per repository** (keyed by the common git directory, which all worktrees share). git's own
   lock files still guard against other programs: a held `index.lock` is reported as 409 `repository-locked` and
-  never removed by Burl.
+  never removed by Burl. git itself gives up at once at a held `index.lock`, and `git status` of a shell prompt or an
+  IDE holds it while it looks for untracked files, so a command that takes the lock waits for its end first
+  (`Burl:Git:IndexLockWait`, 5 s). With 100,000 files and a `git status` twice a second this took failed stagings from
+  a third to none. A command that failed is never run again: a `stash push` may already have made its stash.
 - **A local write runs to its end.** Once it has the repository, neither a closed tab nor an aborted request stops it:
   a git stopped halfway leaves `index.lock` and half of the files behind. Only `Burl:Git:HookTimeout` (10 minutes, as
   hooks and filters may be slow) limits it. A fetch, pull or push stays cancellable. When Burl ends, the process waits

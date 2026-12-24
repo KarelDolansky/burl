@@ -25,17 +25,9 @@ public sealed class BranchServiceTests : IDisposable
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private static RepositoryWriter Writer => new(new RepositoryTrust(Runners.Create(), Substitute.For<IRepositoryTrustStore>()));
+    private static RepositoryWriter Writer => Writers.Create();
 
-    private static RepositoryWriter TrustingWriter
-    {
-        get
-        {
-            var store = Substitute.For<IRepositoryTrustStore>();
-            store.IsTrustedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);
-            return new RepositoryWriter(new RepositoryTrust(Runners.Create(), store));
-        }
-    }
+    private static RepositoryWriter TrustingWriter => Writers.CreateTrusting();
 
     [Fact]
     public async Task CreateAsync_CreatesABranchAtACommitAndSwitchesToIt()

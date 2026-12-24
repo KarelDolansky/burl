@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
+using Burl.Core.Git;
 using Burl.Core.Repositories;
 using Burl.Core.Trust;
+using Microsoft.Extensions.Options;
 
 namespace Burl.Core.Writing;
 
@@ -9,7 +11,7 @@ namespace Burl.Core.Writing;
 /// the repository, as it is at that moment, allows writes (<see cref="TrustAssessment.AllowsWrites"/>). Hooks added or
 /// trust revoked since the repository was opened are seen before the next write.
 /// </summary>
-public sealed class RepositoryWriter(RepositoryTrust trust)
+public sealed class RepositoryWriter(RepositoryTrust trust, IOptions<GitOptions> options)
 {
     private readonly ConcurrentDictionary<string, RepositoryGate> _gates = new(StringComparer.Ordinal);
 
@@ -78,7 +80,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust)
         try
         {
             await EnsureWritesAllowedAsync(repository, run.Token);
-            await write(new WriteSession(repository, trust.BaseRunner), run.Token);
+            await write(new WriteSession(repository, trust.BaseRunner, options.Value.IndexLockWait), run.Token);
             return true;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && run.Token.IsCancellationRequested)
@@ -112,7 +114,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust)
         try
         {
             await EnsureWritesAllowedAsync(repository, untilStarted);
-            return await write(new WriteSession(repository, trust.BaseRunner), whileRunning);
+            return await write(new WriteSession(repository, trust.BaseRunner, options.Value.IndexLockWait), whileRunning);
         }
         finally
         {

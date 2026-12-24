@@ -23,7 +23,7 @@ public sealed class UndoCommitServiceTests : IDisposable
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private static RepositoryWriter Writer => new(new RepositoryTrust(Runners.Create(), Substitute.For<IRepositoryTrustStore>()));
+    private static RepositoryWriter Writer => Writers.Create();
 
     [Fact]
     public async Task UndoAsync_KeepsTheChangesStagedAndReturnsTheMessage()

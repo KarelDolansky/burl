@@ -31,7 +31,7 @@ public sealed class ResetServiceTests : IDisposable
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private static RepositoryWriter Writer => new(new RepositoryTrust(Runners.Create(), Substitute.For<IRepositoryTrustStore>()));
+    private static RepositoryWriter Writer => Writers.Create();
 
     [Theory]
     [InlineData(ResetMode.KeepStaged, "M  a.txt\nA  c.txt\n M local.txt")]

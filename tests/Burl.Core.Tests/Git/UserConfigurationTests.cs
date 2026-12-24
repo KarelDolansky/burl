@@ -118,12 +118,7 @@ public sealed class UserConfigurationTests(UserConfigurationTests.Original origi
     }
 
     /// <summary>The settings are the repository's here, so it must be trusted; those of the user need no trust.</summary>
-    private static RepositoryWriter Writer()
-    {
-        var store = Substitute.For<IRepositoryTrustStore>();
-        store.IsTrustedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);
-        return new RepositoryWriter(new RepositoryTrust(Runners.Create(), store));
-    }
+    private static RepositoryWriter Writer() => Writers.CreateTrusting();
 
     /// <summary>Without the missing order file, which makes git's own <c>commit</c> fail.</summary>
     private void SetAll()

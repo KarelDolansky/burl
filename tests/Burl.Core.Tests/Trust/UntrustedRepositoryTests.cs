@@ -111,7 +111,7 @@ public sealed class UntrustedRepositoryTests : IDisposable
     {
         _repository.WriteFile("data.txt", "changed\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
-        var writer = new RepositoryWriter(CreateTrust());
+        var writer = Writers.Create(_store);
 
         await Should.ThrowAsync<WritesNotAllowedException>(() => Burl.Core.Staging.StagingService.StageAsync(writer, context, ["data.txt"], Token));
 
@@ -233,7 +233,7 @@ public sealed class UntrustedRepositoryTests : IDisposable
     private async Task RefusedThenRunOnceTrustedAsync(TestRepository repository, Func<RepositoryWriter, RepositoryContext, Task> write)
     {
         await using var context = await Infrastructure.Repositories.OpenAsync(repository.Path);
-        var writer = new RepositoryWriter(CreateTrust());
+        var writer = Writers.Create(_store);
 
         await Should.ThrowAsync<WritesNotAllowedException>(() => write(writer, context));
         _marker.Log.ShouldBeEmpty();

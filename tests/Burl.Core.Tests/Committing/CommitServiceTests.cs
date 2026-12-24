@@ -26,7 +26,7 @@ public sealed class CommitServiceTests : IDisposable
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private RepositoryWriter Writer => new(new RepositoryTrust(Runners.Create(), _store));
+    private RepositoryWriter Writer => Writers.Create(_store);
 
     [Fact]
     public async Task CommitAsync_CommitsTheIndexWithTheMessageAsWritten()
