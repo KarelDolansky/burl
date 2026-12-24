@@ -16,4 +16,10 @@ public enum RepositoryChanges
     Head = 4,
 
     All = Status | Refs | Head,
+
+    /// <summary>
+    /// The repository was opened again, because its config changed or another one took its place: its trust and
+    /// everything read from it may differ.
+    /// </summary>
+    Reopened = 8,
 }

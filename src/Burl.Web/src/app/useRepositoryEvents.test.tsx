@@ -38,7 +38,7 @@ function setup(repoId = 'r1') {
     }
     return only;
   };
-  return { hook, load, stale, source };
+  return { client, hook, load, stale, source };
 }
 
 describe('useRepositoryEvents', () => {
@@ -101,6 +101,24 @@ describe('useRepositoryEvents', () => {
       window.dispatchEvent(new Event('focus'));
     });
     expect(stale()).toEqual([queryKeys.status('r1'), ['repo', 'r1', 'refs']]);
+  });
+
+  it('refreshes everything, also the open repositories, when the repository was opened again', () => {
+    const { client, hook, load, stale, source } = setup();
+    act(() => {
+      source().emit('ready');
+      source().emit('watch-failed', JSON.stringify(failure));
+      load();
+      client.setQueryData(queryKeys.repositories, []);
+    });
+
+    act(() => {
+      source().emit('repository-reopened');
+    });
+
+    expect(stale()).toEqual([queryKeys.status('r1'), ['repo', 'r1', 'refs']]);
+    expect(client.getQueryState(queryKeys.repositories)?.isInvalidated).toBe(true);
+    expect(hook.result.current).toBeNull();
   });
 
   it('forgets the failure of the previous repository', () => {

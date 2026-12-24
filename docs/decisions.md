@@ -374,6 +374,12 @@ for them (`SchemaReferenceIds`).
   added by the runner and refused from callers: submodule commits are still compared, but Burl does not show
   modified or untracked content inside a submodule. A submodule is examined under its own trust decision when it is
   opened as a repository.
+- **A decision belongs to the config it was made for.** Before every request about a local repository, the files that
+  locate it and hold its config (`.git`, `commondir`, `config`, `config.worktree`) are compared with those at opening by
+  length and modification time. If one differs, the repository is opened again under the same id with a new decision, so
+  a program added to the config while the repository is open does not run either. A config that includes other files is
+  read again instead, because which of them count can depend on the branch. A repository on a server is checked by every
+  poll of its watcher, since a check per request would double its time: a program added there can run until the next poll.
 - **Trust** is stored per absolute path in a JSON file (atomic replace), compared case-insensitively on Windows.
 - **Prompt.** A restricted repository shows the trust prompt above its views, listing each setting with its value
   and origin file. "Keep restricted" collapses it into a banner for the rest of the window session ("Review…" opens
@@ -799,6 +805,12 @@ for them (`SchemaReferenceIds`).
   delete sharing (`SharedFileReader`). On Windows a plain read blocks deleting the file, so a refresh that read the
   rebase state while `git rebase --continue` removed it left the repository half way out of the rebase. A file that
   disappears between the check and the read counts as missing.
+- **A replaced repository.** File-system events follow a directory, not its path, and so does a running `git cat-file`:
+  after a repository was deleted and cloned again, nothing would report changes and every old version would look missing.
+  The watcher therefore repeats the check of the trust decision (see Untrusted repositories) with every notification and
+  every `Burl:Watcher:PollInterval`. A repository opened again gets a new watcher, and `repository-reopened` refreshes
+  everything, also its trust. While a repository is missing its tab stays open and shows that; it is opened again when it
+  is back, unless the path then belongs to a repository around it.
 - **Debounce.** 300 ms after the last event, at most 1 s after the first one of a burst (`Burl:Watcher`).
 - **Stream.** Server-sent events; the first event is `ready`, which sends the response headers. On every
   `ready`, the first one and those after a lost connection, the frontend refreshes the whole repository, because

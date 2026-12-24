@@ -69,7 +69,8 @@ internal static class RepositoryEndpoints
                 await registry.CloseAsync(repoId);
                 return TypedResults.NoContent();
             })
-            .WithName("CloseRepository");
+            .WithName("CloseRepository")
+            .WithMetadata(new WorksWithoutRepositoryAttribute());
 
         return app;
     }

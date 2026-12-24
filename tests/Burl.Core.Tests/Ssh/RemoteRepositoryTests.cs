@@ -215,7 +215,7 @@ public sealed class RemoteRepositoryTests : IAsyncDisposable
             NullLoggerFactory.Instance);
         var repoId = (await registry.OpenAsync(Url, Token)).Id;
         await using var subscription = watchers.Subscribe(repoId);
-        await Task.Delay(300, Token);
+        await subscription.Watching;
 
         _repository.WriteFile("a.txt", "changed\n");
         (await NextAsync(subscription.Events)).ShouldBe(RepositoryChanges.Status);
@@ -228,6 +228,26 @@ public sealed class RemoteRepositoryTests : IAsyncDisposable
 
         _repository.Git("tag", "v1");
         (await NextAsync(subscription.Events)).ShouldBe(RepositoryChanges.Refs);
+    }
+
+    [Fact]
+    public async Task Watchers_OpenTheRepositoryAgainWhenItsConfigChanges()
+    {
+        await using var registry = new RepositoryRegistry(Infrastructure.Repositories.CreateOpener(_store));
+        await using var watchers = new RepositoryWatchers(
+            registry,
+            Options.Create(new WatcherOptions { PollInterval = TimeSpan.FromMilliseconds(50) }),
+            TimeProvider.System,
+            NullLoggerFactory.Instance);
+        var opened = await registry.OpenAsync(Url, Token);
+        (await registry.GetCurrentAsync(opened.Id, Token)).ShouldBeSameAs(opened.Context);
+        await using var subscription = watchers.Subscribe(opened.Id);
+        await subscription.Watching;
+
+        _repository.Git("config", "core.fsmonitor", "hook-command");
+
+        (await NextAsync(subscription.Events)).ShouldBe(RepositoryChanges.Reopened | RepositoryChanges.All);
+        registry.Get(opened.Id).Trust.IsRestricted.ShouldBeTrue();
     }
 
     [Fact]
@@ -244,12 +264,12 @@ public sealed class RemoteRepositoryTests : IAsyncDisposable
             failedPoll);
         var repoId = (await registry.OpenAsync(url, Token)).Id;
         await using var subscription = watchers.Subscribe(repoId);
-        await Task.Delay(300, Token);
+        await subscription.Watching;
 
         _outage.Start();
         await failedPoll.Logged.WaitAsync(TimeSpan.FromSeconds(10), Token);
         _outage.End();
-        (await NextAsync(subscription.Events)).ShouldBe(RepositoryChanges.All);
+        (await NextAsync(subscription.Events)).ShouldBe(RepositoryChanges.Reopened | RepositoryChanges.All);
 
         _repository.WriteFile("a.txt", "changed\n");
         (await NextAsync(subscription.Events)).ShouldBe(RepositoryChanges.Status);

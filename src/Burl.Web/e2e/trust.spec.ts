@@ -47,3 +47,21 @@ test('asks to trust a repository whose config defines commands and keeps it rest
   ).json()) as { trust: { isTrusted: boolean } }[];
   expect(repositories.map((repository) => repository.trust.isTrusted)).toEqual([true]);
 });
+
+test('asks when a command is added to the config of an open repository, and does not run it', async ({
+  openBurl,
+  fixtureRepository,
+  workDirectory,
+}) => {
+  const page = await openBurl([fixtureRepository]);
+  const files = page.getByRole('listbox', { name: 'Changed files' }).getByRole('option');
+  await expect(files.first()).toBeVisible();
+  const prompt = page.getByRole('region', { name: 'Trust this repository?' });
+  await expect(prompt).toBeHidden();
+
+  const marker = configureMarkerCommand(fixtureRepository, workDirectory);
+
+  await expect(prompt).toContainText('core.fsmonitor');
+  await expect(files.first()).toBeVisible();
+  expect(existsSync(marker)).toBe(false);
+});

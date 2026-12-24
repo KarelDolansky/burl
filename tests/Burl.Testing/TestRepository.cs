@@ -102,6 +102,26 @@ public sealed partial class TestRepository : IDisposable
         return this;
     }
 
+    /// <summary>
+    /// Deletes the repository and creates an empty one at the same path. On Windows the working tree itself stays,
+    /// because a git process that runs in it keeps it there.
+    /// </summary>
+    public void Recreate()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Array.ForEach(Directory.GetDirectories(Path), TestDirectory.Delete);
+            Array.ForEach(Directory.GetFiles(Path), File.Delete);
+        }
+        else
+        {
+            TestDirectory.Delete(Path);
+            Directory.CreateDirectory(Path);
+        }
+
+        Git("init", "--quiet", "--initial-branch=main");
+    }
+
     /// <summary>Deletes the repository; a second call does nothing.</summary>
     public void Dispose() => TestDirectory.Delete(Path);
 }

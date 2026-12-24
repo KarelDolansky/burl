@@ -5,6 +5,12 @@ namespace Burl.Core.Repositories;
 /// <summary>An open repository with the id the API uses for it.</summary>
 public sealed record OpenRepository(string Id, RepositoryContext Context);
 
+/// <summary>The repository that was opened again, with its new context.</summary>
+public sealed class RepositoryReopenedEventArgs(OpenRepository repository) : EventArgs
+{
+    public OpenRepository Repository { get; } = repository;
+}
+
 /// <summary>
 /// The repositories open in this session, by server-assigned id, in the order they were opened. Opening the same
 /// repository twice returns the existing entry.
@@ -13,27 +19,35 @@ public sealed class RepositoryRegistry(RepositoryOpener opener) : IAsyncDisposab
 {
     private readonly Lock _lock = new();
     private readonly Dictionary<string, OpenRepository> _byId = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, SemaphoreSlim> _reopening = new(StringComparer.Ordinal);
     private readonly List<string> _order = [];
+
+    /// <summary>
+    /// A repository was opened again under the same id. Raised on the thread that opened it, before its caller goes on.
+    /// </summary>
+    public event EventHandler<RepositoryReopenedEventArgs>? Reopened;
 
     /// <exception cref="NotARepositoryException">The path is not inside a repository.</exception>
     public async Task<OpenRepository> OpenAsync(string path, CancellationToken cancellationToken)
     {
         var context = await opener.OpenAsync(path, cancellationToken);
-        OpenRepository? existing;
+        string existing;
         lock (_lock)
         {
-            existing = _byId.Values.FirstOrDefault(r => SameLocation(r.Context, context));
-            if (existing is null)
+            if (_byId.Values.FirstOrDefault(r => SameLocation(r.Context, context)) is not { } repository)
             {
                 var opened = new OpenRepository(NewId(), context);
                 _byId[opened.Id] = opened;
+                _reopening[opened.Id] = new SemaphoreSlim(1, 1);
                 _order.Add(opened.Id);
                 return opened;
             }
+
+            existing = repository.Id;
         }
 
         await context.DisposeAsync();
-        return existing;
+        return new OpenRepository(existing, await GetCurrentAsync(existing, cancellationToken));
     }
 
     /// <summary>The open repositories, in the order they were opened.</summary>
@@ -56,29 +70,25 @@ public sealed class RepositoryRegistry(RepositoryOpener opener) : IAsyncDisposab
         }
     }
 
+    /// <summary>
+    /// The repository as it is on disk now: opened again under the same id when its config changed or it was replaced
+    /// since it was opened.
+    /// </summary>
+    /// <exception cref="RepositoryNotFoundException">No repository is open under <paramref name="id"/>.</exception>
+    /// <exception cref="NotARepositoryException">The repository no longer exists; it stays open under its id.</exception>
+    public async Task<RepositoryContext> GetCurrentAsync(string id, CancellationToken cancellationToken)
+    {
+        var context = Get(id);
+        return await context.IsCurrentAsync(cancellationToken)
+            ? context
+            : await ReopenAsync(id, unlessCurrent: true, cancellationToken);
+    }
+
     /// <summary>Opens the repository again under the same id, for example after its trust changed.</summary>
     /// <exception cref="RepositoryNotFoundException">No repository is open under <paramref name="id"/>, or it was closed meanwhile.</exception>
-    public async Task<RepositoryContext> ReopenAsync(string id, CancellationToken cancellationToken)
-    {
-        var context = await opener.OpenAsync(Get(id).Location, cancellationToken);
-        OpenRepository? previous;
-        lock (_lock)
-        {
-            if (_byId.TryGetValue(id, out previous))
-            {
-                _byId[id] = new OpenRepository(id, context);
-            }
-        }
-
-        if (previous is null)
-        {
-            await context.DisposeAsync();
-            throw NotOpen(id);
-        }
-
-        await previous.Context.DisposeAsync();
-        return context;
-    }
+    /// <exception cref="NotARepositoryException">The repository no longer exists; it stays open under its id.</exception>
+    public Task<RepositoryContext> ReopenAsync(string id, CancellationToken cancellationToken) =>
+        ReopenAsync(id, unlessCurrent: false, cancellationToken);
 
     public async Task CloseAsync(string id)
     {
@@ -86,6 +96,7 @@ public sealed class RepositoryRegistry(RepositoryOpener opener) : IAsyncDisposab
         lock (_lock)
         {
             _byId.Remove(id, out removed);
+            _reopening.Remove(id);
             _order.Remove(id);
         }
 
@@ -102,6 +113,7 @@ public sealed class RepositoryRegistry(RepositoryOpener opener) : IAsyncDisposab
         {
             all = [.. _byId.Values];
             _byId.Clear();
+            _reopening.Clear();
             _order.Clear();
         }
 
@@ -111,9 +123,69 @@ public sealed class RepositoryRegistry(RepositoryOpener opener) : IAsyncDisposab
         }
     }
 
+    /// <summary>One at a time per repository, so that requests which notice the same change open it once.</summary>
+    private async Task<RepositoryContext> ReopenAsync(string id, bool unlessCurrent, CancellationToken cancellationToken)
+    {
+        SemaphoreSlim? turn;
+        lock (_lock)
+        {
+            _reopening.TryGetValue(id, out turn);
+        }
+
+        await (turn ?? throw NotOpen(id)).WaitAsync(cancellationToken);
+        try
+        {
+            var previous = Get(id);
+            if (unlessCurrent && await previous.IsCurrentAsync(cancellationToken))
+            {
+                return previous;
+            }
+
+            var context = await opener.OpenAsync(previous.Location, cancellationToken);
+            await ReplaceAsync(id, previous, context);
+            return context;
+        }
+        finally
+        {
+            turn.Release();
+        }
+    }
+
+    private async Task ReplaceAsync(string id, RepositoryContext previous, RepositoryContext context)
+    {
+        if (!string.Equals(previous.Location, context.Location, ComparisonFor(previous)))
+        {
+            await context.DisposeAsync();
+            throw new NotARepositoryException($"'{previous.Location}' is no longer a git repository.");
+        }
+
+        var reopened = new OpenRepository(id, context);
+        bool isOpen;
+        lock (_lock)
+        {
+            isOpen = _byId.ContainsKey(id);
+            if (isOpen)
+            {
+                _byId[id] = reopened;
+            }
+        }
+
+        if (!isOpen)
+        {
+            await context.DisposeAsync();
+            throw NotOpen(id);
+        }
+
+        Reopened?.Invoke(this, new RepositoryReopenedEventArgs(reopened));
+        await previous.DisposeAsync();
+    }
+
     private static bool SameLocation(RepositoryContext a, RepositoryContext b) =>
         Equals(a.Remote, b.Remote)
-        && string.Equals(a.GitDirectory, b.GitDirectory, OperatingSystem.IsWindows() && !a.IsRemote ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        && (string.Equals(a.GitDirectory, b.GitDirectory, ComparisonFor(a)) || string.Equals(a.Location, b.Location, ComparisonFor(a)));
+
+    private static StringComparison ComparisonFor(RepositoryContext repository) =>
+        OperatingSystem.IsWindows() && !repository.IsRemote ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
     private static RepositoryNotFoundException NotOpen(string id) => new($"No repository is open with id '{id}'.");
 

@@ -74,6 +74,116 @@ public sealed class RepositoryRegistryTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task GetCurrentAsync_AnUnchangedRepositoryKeepsItsContext()
+    {
+        var opened = await _registry.OpenAsync(_repository.Path, TestContext.Current.CancellationToken);
+        _repository.WriteFile("dir/a.txt", "b\n").Commit("Second");
+        _repository.Git("switch", "--quiet", "-c", "topic");
+
+        var current = await _registry.GetCurrentAsync(opened.Id, TestContext.Current.CancellationToken);
+
+        current.ShouldBeSameAs(opened.Context);
+    }
+
+    [Fact]
+    public async Task GetCurrentAsync_ARepositoryCreatedAgainIsReadUnderTheSameId()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var opened = await _registry.OpenAsync(_repository.Path, ct);
+        (await opened.Context.Objects.GetInfoAsync("HEAD:dir/a.txt", ct)).ShouldNotBeNull();
+
+        _repository.Recreate();
+        _repository.WriteFile("new.txt", "new\n").Commit("Again");
+        var current = await _registry.GetCurrentAsync(opened.Id, ct);
+
+        (await current.Objects.GetInfoAsync("HEAD:new.txt", ct)).ShouldNotBeNull();
+        (await current.Objects.GetInfoAsync("HEAD:dir/a.txt", ct)).ShouldBeNull();
+        _registry.Get(opened.Id).ShouldBeSameAs(current);
+        (await _registry.OpenAsync(_repository.Path, ct)).ShouldBe(new OpenRepository(opened.Id, current));
+    }
+
+    [Fact]
+    public async Task OpenAsync_ARepositoryCreatedAgainKeepsItsId()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var opened = await _registry.OpenAsync(_repository.Path, ct);
+
+        _repository.Recreate();
+        _repository.Git("config", "core.fsmonitor", "hook-command");
+        var again = await _registry.OpenAsync(_repository.Path, ct);
+
+        again.Id.ShouldBe(opened.Id);
+        again.Context.Trust.IsRestricted.ShouldBeTrue();
+        _registry.List().ShouldHaveSingleItem().ShouldBe(again);
+    }
+
+    [Fact]
+    public async Task GetCurrentAsync_NoticesAWorktreeCreatedAgain()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var parent = TestRepository.Create();
+        var path = parent.FullPath("linked");
+        _repository.Git("worktree", "add", "--quiet", "-b", "topic", path);
+        var opened = await _registry.OpenAsync(path, ct);
+        (await _registry.GetCurrentAsync(opened.Id, ct)).ShouldBeSameAs(opened.Context);
+
+        _repository.Git("worktree", "remove", path);
+        _repository.Git("worktree", "add", "--quiet", path, "topic");
+        var current = await _registry.GetCurrentAsync(opened.Id, ct);
+
+        current.ShouldNotBeSameAs(opened.Context);
+        (await current.Objects.GetInfoAsync("HEAD:dir/a.txt", ct)).ShouldNotBeNull();
+        await _registry.CloseAsync(opened.Id);
+    }
+
+    [Theory]
+    [InlineData("include.path")]
+    [InlineData("includeIf.onbranch:topic.path")]
+    public async Task GetCurrentAsync_NoticesAProgramInAnIncludedFile(string key)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        _repository.Git("config", key, "../included");
+        var opened = await _registry.OpenAsync(_repository.Path, ct);
+        opened.Context.Trust.IsRestricted.ShouldBeFalse();
+
+        _repository.WriteFile("included", "[core]\n\tfsmonitor = hook-command\n");
+        _repository.Git("switch", "--quiet", "-c", "topic");
+        var current = await _registry.GetCurrentAsync(opened.Id, ct);
+
+        current.Trust.IsRestricted.ShouldBeTrue();
+        (await _registry.GetCurrentAsync(opened.Id, ct)).ShouldBeSameAs(current);
+    }
+
+    [Fact]
+    public async Task GetCurrentAsync_RequestsAtTheSameTimeOpenTheRepositoryOnce()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var opened = await _registry.OpenAsync(_repository.Path, ct);
+        var reopened = new List<OpenRepository>();
+        _registry.Reopened += (_, e) => reopened.Add(e.Repository);
+        _repository.Git("config", "core.fsmonitor", "hook-command");
+
+        var contexts = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() => _registry.GetCurrentAsync(opened.Id, ct))));
+
+        reopened.ShouldHaveSingleItem().Id.ShouldBe(opened.Id);
+        contexts.ShouldAllBe(context => context == reopened[0].Context);
+    }
+
+    [Fact]
+    public async Task GetCurrentAsync_ADeletedRepositoryIsNotReplacedByTheOneAroundIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var inner = _repository.FullPath("inner");
+        _repository.Git("init", "--quiet", inner);
+        var opened = await _registry.OpenAsync(inner, ct);
+
+        TestDirectory.Delete(Path.Combine(inner, ".git"));
+
+        await Should.ThrowAsync<NotARepositoryException>(() => _registry.GetCurrentAsync(opened.Id, ct));
+        _registry.Get(opened.Id).ShouldBeSameAs(opened.Context);
+    }
+
+    [Fact]
     public async Task CloseAsync_ForgetsTheRepository()
     {
         var opened = await _registry.OpenAsync(_repository.Path, TestContext.Current.CancellationToken);

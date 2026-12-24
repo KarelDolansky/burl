@@ -25,7 +25,7 @@ public sealed class RepositoryWatchersTests : IAsyncLifetime
         _repository.Commit("Initial");
         _watchers = new RepositoryWatchers(
             _registry,
-            Options.Create(new WatcherOptions { Debounce = TimeSpan.FromMilliseconds(50), MaxDelay = TimeSpan.FromMilliseconds(250) }),
+            Options.Create(new WatcherOptions { Debounce = TimeSpan.FromMilliseconds(50), MaxDelay = TimeSpan.FromMilliseconds(250), PollInterval = TimeSpan.FromMilliseconds(100) }),
             TimeProvider.System,
             NullLoggerFactory.Instance);
         _repoId = (await _registry.OpenAsync(_repository.Path, Token)).Id;
@@ -132,6 +132,54 @@ public sealed class RepositoryWatchersTests : IAsyncLifetime
         _repository.WriteFile("src/app.txt", "two\n");
 
         await WaitForAsync(second, RepositoryChanges.Status);
+    }
+
+    [Fact]
+    public async Task ARepositoryCreatedAgainIsWatched()
+    {
+        await using var subscription = _watchers.Subscribe(_repoId);
+
+        _repository.Recreate();
+        await WaitForAsync(subscription, RepositoryChanges.Reopened | RepositoryChanges.All);
+        _repository.WriteFile("src/new.txt", "new\n");
+
+        await WaitForAsync(subscription, RepositoryChanges.Status);
+    }
+
+    [Fact]
+    public async Task ARepositoryMovedAwayAndReplacedIsWatched()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows does not move a directory that is being watched.");
+        await using var subscription = _watchers.Subscribe(_repoId);
+        using var other = TestRepository.Create();
+        other.Git("config", "user.name", "Another Example");
+        var moved = _repository.Path + "-moved";
+
+        Directory.Move(_repository.Path, moved);
+        try
+        {
+            await WaitForAsync(subscription, RepositoryChanges.All);
+            TestDirectory.Copy(other.Path, _repository.Path);
+            await WaitForAsync(subscription, RepositoryChanges.Reopened);
+            _repository.WriteFile("src/new.txt", "new\n");
+
+            await WaitForAsync(subscription, RepositoryChanges.Status);
+        }
+        finally
+        {
+            TestDirectory.Delete(moved);
+        }
+    }
+
+    [Fact]
+    public async Task AChangedConfigReportsThatTheRepositoryWasOpenedAgain()
+    {
+        await using var subscription = _watchers.Subscribe(_repoId);
+
+        _repository.Git("config", "core.fsmonitor", "hook-command");
+
+        await WaitForAsync(subscription, RepositoryChanges.Reopened);
+        _registry.Get(_repoId).Trust.IsRestricted.ShouldBeTrue();
     }
 
     [Fact]
