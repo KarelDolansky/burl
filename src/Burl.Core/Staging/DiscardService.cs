@@ -1,3 +1,4 @@
+using Burl.Core.Content;
 using Burl.Core.Git;
 using Burl.Core.Models;
 using Burl.Core.Parsing;
@@ -24,7 +25,7 @@ public static class DiscardService
     /// <param name="withoutBackup">Discard without a copy (the user agreed after <see cref="DiscardBackupTooLargeException"/>).</param>
     /// <param name="cancellationToken">Cancels the discard until it starts.</param>
     /// <exception cref="InvalidRepositoryPathException">A path is not allowed.</exception>
-    /// <exception cref="ArgumentException">A path is in conflict or holds another repository.</exception>
+    /// <exception cref="ArgumentException">A path is in conflict, holds another repository, or its old version would replace a file that is not discarded.</exception>
     /// <exception cref="DiscardBackupTooLargeException">The files are too large to copy.</exception>
     public static Task<DiscardResult> DiscardAsync(
         RepositoryWriter writer,
@@ -65,16 +66,29 @@ public static class DiscardService
                     throw new DiscardBackupNotFoundException(backupId);
                 }
 
-                var files = backup.Files.Select(file => (File: file, Location: RepositoryPath.ResolveInWorkingTree(workingTree, file.Path))).ToList();
-                var changed = files.Where(f => DiscardBackupStore.StateOf(f.Location) != f.File.After).Select(f => f.File.Path).ToList();
+                var paths = backup.Files.Select(file => file.Path).ToHashSet(StringComparer.Ordinal);
+                var restored = backup.Files.Where(file => file.Kind == DiscardKind.Restored).Select(file => file.Path).ToHashSet(StringComparer.Ordinal);
+                var present = backup.Files.Where(file => !IsBelow(file.Path, restored))
+                    .Select(file => (File: file, Location: RepositoryPath.ResolveInWorkingTree(workingTree, file.Path)))
+                    .ToList();
+                var returning = backup.Files.Where(file => file.Backup is not null || file.LinkTarget is not null).ToList();
+                var changed = present.Where(f => DiscardBackupStore.StateOf(f.Location) != f.File.After).Select(f => f.File.Path)
+                    .Concat(returning.SelectMany(file => InTheWayOf(workingTree, file.Path)).Where(path => !paths.Contains(path)))
+                    .Distinct(StringComparer.Ordinal)
+                    .ToList();
                 if (changed.Count > 0)
                 {
                     throw new DiscardUndoConflictException(changed);
                 }
 
-                foreach (var (file, location) in files)
+                foreach (var (_, location) in present.Where(f => FileType.Of(f.Location) is not (FileKind.Missing or FileKind.Directory)))
                 {
-                    PutBack(backups, backup, file, location);
+                    File.Delete(location);
+                }
+
+                foreach (var file in returning)
+                {
+                    PutBack(backups, backup, file, RepositoryPath.ResolveInWorkingTree(workingTree, file.Path));
                 }
 
                 backups.Delete(backup);
@@ -108,6 +122,16 @@ public static class DiscardService
             .Distinct(StringComparer.Ordinal)
             .ToList();
         var delete = entries.Where(e => e.Kind == StatusEntryKind.Untracked).Select(e => e.Path).ToList();
+        var restored = restore.ToHashSet(StringComparer.Ordinal);
+        var deleted = delete.ToHashSet(StringComparer.Ordinal);
+        foreach (var path in entries.Where(e => e.Worktree is FileChange.Deleted or FileChange.Renamed).Select(e => e.Worktree == FileChange.Renamed ? e.OriginalPath! : e.Path))
+        {
+            if (InTheWayOf(workingTree, path).FirstOrDefault(other => !deleted.Contains(other) || IsLinkToDirectoryOf(workingTree, other, path)) is { } lost)
+            {
+                throw new ArgumentException($"'{lost}' is in the place of '{path}' and would be lost; discard, move or delete it first.", nameof(paths));
+            }
+        }
+
         var files = restore.Select(path => (path, DiscardKind.Restored)).Concat(delete.Select(path => (path, DiscardKind.Deleted)))
             .Select(f => (Path: f.path, Location: RepositoryPath.ResolveInWorkingTree(workingTree, f.path), Kind: f.Item2))
             .ToList();
@@ -123,7 +147,7 @@ public static class DiscardService
             await session.RunOnPathsAsync(["restore", "--worktree"], restore, CancellationToken.None);
         }
 
-        foreach (var file in files.Where(f => f.Kind == DiscardKind.Deleted))
+        foreach (var file in files.Where(f => f.Kind == DiscardKind.Deleted && !IsBelow(f.Path, restored) && FileType.Of(f.Location) != FileKind.Directory))
         {
             File.Delete(file.Location);
             RemoveEmptyDirectories(workingTree, Path.GetDirectoryName(file.Location)!);
@@ -133,7 +157,7 @@ public static class DiscardService
         {
             backup = await backups.CompleteAsync(
                 backup,
-                files.ToDictionary(f => f.Path, f => DiscardBackupStore.StateOf(f.Location), StringComparer.Ordinal),
+                files.ToDictionary(f => f.Path, f => IsBelow(f.Path, restored) ? DiscardBackupStore.Missing : DiscardBackupStore.StateOf(f.Location), StringComparer.Ordinal),
                 CancellationToken.None);
         }
 
@@ -155,26 +179,60 @@ public static class DiscardService
         return [.. entries.DistinctBy(e => (e.Kind, e.Path))];
     }
 
-    private static void PutBack(DiscardBackupStore backups, DiscardBackup backup, DiscardedFile file, string location)
+    /// <summary>The directories of a repository-relative path, outermost first.</summary>
+    private static IEnumerable<string> DirectoriesOf(string path)
     {
-        if (File.Exists(location) || new FileInfo(location).LinkTarget is not null)
+        for (var slash = path.IndexOf('/', StringComparison.Ordinal); slash >= 0; slash = path.IndexOf('/', slash + 1))
         {
-            File.Delete(location);
+            yield return path[..slash];
+        }
+    }
+
+    /// <summary>Whether one of the files has the name of a directory of <paramref name="path"/>, so only one of them can exist.</summary>
+    private static bool IsBelow(string path, HashSet<string> files) => DirectoriesOf(path).Any(files.Contains);
+
+    /// <summary>The files that writing <paramref name="path"/> removes: one with the name of its directory, or all in a directory with its name.</summary>
+    private static IEnumerable<string> InTheWayOf(string workingTree, string path)
+    {
+        foreach (var directory in DirectoriesOf(path))
+        {
+            if (FileType.Of(RepositoryPath.ResolveInWorkingTree(workingTree, directory)) is not (FileKind.Directory or FileKind.Missing))
+            {
+                return [directory];
+            }
         }
 
+        var location = RepositoryPath.ResolveInWorkingTree(workingTree, path);
+        return FileType.Of(location) == FileKind.Directory ? FilesIn(new DirectoryInfo(location), path) : [];
+    }
+
+    private static IEnumerable<string> FilesIn(DirectoryInfo directory, string path) =>
+        directory.EnumerateFileSystemInfos().SelectMany(entry => entry is DirectoryInfo { LinkTarget: null } child
+            ? FilesIn(child, $"{path}/{entry.Name}")
+            : [$"{path}/{entry.Name}"]);
+
+    /// <summary>Behind such a link <paramref name="path"/> names a file of another directory, which must not be copied or compared.</summary>
+    private static bool IsLinkToDirectoryOf(string workingTree, string link, string path) =>
+        path.StartsWith(link + "/", StringComparison.Ordinal) && Directory.Exists(RepositoryPath.ResolveInWorkingTree(workingTree, link));
+
+    private static void PutBack(DiscardBackupStore backups, DiscardBackup backup, DiscardedFile file, string location)
+    {
+        if (FileType.Of(location) == FileKind.Directory)
+        {
+            Directory.Delete(location, recursive: true);
+        }
+
+        Directory.CreateDirectory(Path.GetDirectoryName(location)!);
         if (file.LinkTarget is { } target)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(location)!);
             File.CreateSymbolicLink(location, target);
+            return;
         }
-        else if (file.Backup is not null)
+
+        File.Copy(backups.CopyOf(backup, file), location);
+        if (file.UnixMode is { } mode && !OperatingSystem.IsWindows())
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(location)!);
-            File.Copy(backups.CopyOf(backup, file), location);
-            if (file.UnixMode is { } mode && !OperatingSystem.IsWindows())
-            {
-                File.SetUnixFileMode(location, (UnixFileMode)mode);
-            }
+            File.SetUnixFileMode(location, (UnixFileMode)mode);
         }
     }
 

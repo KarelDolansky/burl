@@ -54,6 +54,9 @@ public sealed record DiscardBackup(string Id, string Repository, DateTimeOffset 
 /// </summary>
 public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> options, TimeProvider time)
 {
+    /// <summary>The state of a file that does not exist.</summary>
+    public const string Missing = "missing";
+
     private const string ManifestName = "manifest.json";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
@@ -66,7 +69,7 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
             return "link:" + target;
         }
 
-        return info.Exists ? Content.ContentHash.Of(File.ReadAllBytes(location)) : "missing";
+        return info.Exists ? Content.ContentHash.Of(File.ReadAllBytes(location)) : Missing;
     }
 
     /// <summary>Copies the files as they are now. Backups older than the retention are removed first.</summary>

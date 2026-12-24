@@ -141,6 +141,155 @@ public sealed class DiscardServiceTests : IDisposable
         File.GetUnixFileMode(_repository.FullPath("run.sh")).HasFlag(UnixFileMode.UserExecute).ShouldBeTrue();
     }
 
+    [Theory]
+    [InlineData("dir")]
+    [InlineData("dir/")]
+    [InlineData("dir/c.txt", "dir")]
+    public async Task ADirectoryReplacedByAFileIsDiscardedAndPutBack(params string[] paths)
+    {
+        Directory.Delete(_repository.FullPath("dir"), recursive: true);
+        _repository.WriteFile("dir", "a file now\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var before = Status();
+        var backups = Backups();
+
+        var result = await DiscardService.DiscardAsync(_writer, backups, context, paths, withoutBackup: false, Token);
+
+        Status().ShouldBeEmpty();
+        File.ReadAllText(_repository.FullPath("dir/c.txt")).ShouldBe("c\n");
+
+        await DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token);
+
+        Status().ShouldBe(before);
+        File.ReadAllText(_repository.FullPath("dir")).ShouldBe("a file now\n");
+    }
+
+    [Fact]
+    public async Task AFileReplacedByADirectoryIsDiscardedAndPutBack()
+    {
+        _repository.DeleteFile("a.txt").WriteFile("a.txt/one.txt", "1\n").WriteFile("a.txt/deep/two.txt", "2\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var before = Status();
+        var backups = Backups();
+
+        var result = await DiscardService.DiscardAsync(_writer, backups, context, ["a.txt"], withoutBackup: false, Token);
+
+        Status().ShouldBeEmpty();
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("a\n");
+
+        await DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token);
+
+        Status().ShouldBe(before);
+        File.ReadAllText(_repository.FullPath("a.txt/one.txt")).ShouldBe("1\n");
+        File.ReadAllText(_repository.FullPath("a.txt/deep/two.txt")).ShouldBe("2\n");
+    }
+
+    [Fact]
+    public async Task AFileReplacedByASymbolicLinkIsDiscardedAndPutBack()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows needs a privilege to create symbolic links.");
+        _repository.DeleteFile("a.txt");
+        File.CreateSymbolicLink(_repository.FullPath("a.txt"), "b.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var backups = Backups();
+
+        var result = await DiscardService.DiscardAsync(_writer, backups, context, ["a.txt"], withoutBackup: false, Token);
+
+        new FileInfo(_repository.FullPath("a.txt")).LinkTarget.ShouldBeNull();
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("a\n");
+
+        await DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token);
+
+        new FileInfo(_repository.FullPath("a.txt")).LinkTarget.ShouldBe("b.txt");
+        File.ReadAllText(_repository.FullPath("b.txt")).ShouldBe("b\n");
+    }
+
+    [Fact]
+    public async Task ALinkReplacedByADirectoryIsDiscardedAndPutBackWithoutTouchingItsTarget()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows needs a privilege to create symbolic links.");
+        File.CreateSymbolicLink(_repository.FullPath("link"), "dir");
+        _repository.Commit("Link");
+        File.Delete(_repository.FullPath("link"));
+        _repository.WriteFile("link/c.txt", "a copy\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var before = Status();
+        var backups = Backups();
+
+        var result = await DiscardService.DiscardAsync(_writer, backups, context, ["link"], withoutBackup: false, Token);
+
+        Status().ShouldBeEmpty();
+        File.ReadAllText(_repository.FullPath("dir/c.txt")).ShouldBe("c\n");
+
+        await DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token);
+
+        Status().ShouldBe(before);
+        File.ReadAllText(_repository.FullPath("link/c.txt")).ShouldBe("a copy\n");
+        File.ReadAllText(_repository.FullPath("dir/c.txt")).ShouldBe("c\n");
+    }
+
+    [Fact]
+    public async Task DiscardAsync_RefusesToReplaceAFileThatIsNotDiscarded()
+    {
+        Directory.Delete(_repository.FullPath("dir"), recursive: true);
+        _repository.WriteFile("dir", "a file now\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var refused = await Should.ThrowAsync<ArgumentException>(() =>
+            DiscardService.DiscardAsync(_writer, Backups(), context, ["dir/c.txt"], withoutBackup: false, Token));
+
+        refused.Message.ShouldContain("'dir' is in the place of 'dir/c.txt'");
+        File.ReadAllText(_repository.FullPath("dir")).ShouldBe("a file now\n");
+        _state.GetDirectories().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task DiscardAsync_RefusesToReplaceADirectoryWithIgnoredFiles()
+    {
+        _repository.DeleteFile("a.txt").WriteFile("a.txt/new.txt", "new\n").WriteFile("a.txt/deep/debug.log", "ignored\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var refused = await Should.ThrowAsync<ArgumentException>(() =>
+            DiscardService.DiscardAsync(_writer, Backups(), context, ["a.txt"], withoutBackup: false, Token));
+
+        refused.Message.ShouldContain("a.txt/deep/debug.log");
+        File.ReadAllText(_repository.FullPath("a.txt/deep/debug.log")).ShouldBe("ignored\n");
+        File.ReadAllText(_repository.FullPath("a.txt/new.txt")).ShouldBe("new\n");
+    }
+
+    [Fact]
+    public async Task DiscardAsync_RefusesALinkInThePlaceOfADirectory()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows needs a privilege to create symbolic links.");
+        Directory.Move(_repository.FullPath("dir"), _repository.FullPath("moved"));
+        File.CreateSymbolicLink(_repository.FullPath("dir"), "moved");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await Should.ThrowAsync<ArgumentException>(() =>
+            DiscardService.DiscardAsync(_writer, Backups(), context, ["dir", "moved"], withoutBackup: false, Token));
+
+        new FileInfo(_repository.FullPath("dir")).LinkTarget.ShouldBe("moved");
+        File.ReadAllText(_repository.FullPath("moved/c.txt")).ShouldBe("c\n");
+    }
+
+    [Fact]
+    public async Task UndoAsync_RefusesToReplaceFilesCreatedAfterTheDiscard()
+    {
+        Directory.Delete(_repository.FullPath("dir"), recursive: true);
+        _repository.WriteFile("dir", "a file now\n").WriteFile("new/one.txt", "1\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var backups = Backups();
+        var result = await DiscardService.DiscardAsync(_writer, backups, context, ["dir", "new"], withoutBackup: false, Token);
+        _repository.WriteFile("dir/later.txt", "later\n").WriteFile("new", "later\n");
+
+        var conflict = await Should.ThrowAsync<DiscardUndoConflictException>(() => DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token));
+
+        conflict.Paths.ShouldBe(["dir/later.txt", "new"], ignoreOrder: true);
+        File.ReadAllText(_repository.FullPath("dir/c.txt")).ShouldBe("c\n");
+        File.ReadAllText(_repository.FullPath("dir/later.txt")).ShouldBe("later\n");
+        File.ReadAllText(_repository.FullPath("new")).ShouldBe("later\n");
+    }
+
     [Fact]
     public async Task UndoAsync_RefusesWhenAFileChangedAfterTheDiscard()
     {

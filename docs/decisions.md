@@ -107,13 +107,15 @@ for them (`SchemaReferenceIds`).
   `discard-undo-conflict` otherwise) and then deletes the copy. Copies expire after 7 days and one discard may copy
   at most 512 MB (`Burl:DiscardBackups`); above that the user is asked to discard without undo (413
   `discard-too-large`). Ignored files, staged changes, submodules and nested repositories are never touched; a
-  conflicted path is refused.
+  conflicted path is refused. So is a path whose old version would replace a file that is not part of the discard, for
+  example an ignored file in a directory that took the file's name: `restore` removes such files without a word.
 - **Staging lines.** The client sends the hunks it showed and the selected line numbers; the host diffs the file
   again (`diff -U0`, the user's algorithm, no whitespace ignored) and refuses with 409 `diff-changed` when the hunks
   differ. It copies the selected lines from git's own output into a patch (bytes as git printed them, never decoded)
   and runs `apply --cached --unidiff-zero` (with `--reverse` to unstage a HEAD→index patch). Staging turns unselected
-  removals into context and drops unselected additions; unstaging does the opposite. New, deleted, renamed and
-  binary files are staged whole.
+  removals into context and drops unselected additions; unstaging does the opposite. A last line without a
+  newline gets one when selected lines follow it, or git would join them. New, deleted, renamed and binary files are
+  staged whole.
   In the side-by-side diff each ribbon carries a `+` (stage) or `−` (unstage) button on the working-tree side, next
   to the revert arrow on the other side; it sends the whole hunk as the selection. The buttons are disabled with the
   same reasons as `Alt+S` (whitespace ignored, unsaved edit, another write running).
