@@ -67,8 +67,17 @@ internal sealed class TestBurlHost : IAsyncDisposable
             app.Services.GetRequiredService<SingleInstance>().Claim();
         }
 
-        await app.StartAsync(TestContext.Current.CancellationToken);
-        return new TestBurlHost(app, stateDirectory, deleteStateDirectory);
+        var host = new TestBurlHost(app, stateDirectory, deleteStateDirectory);
+        try
+        {
+            await app.StartAsync(TestContext.Current.CancellationToken);
+            return host;
+        }
+        catch
+        {
+            await host.DeleteAsync();
+            throw;
+        }
     }
 
     /// <summary>A client whose requests carry the expected <c>Host</c> header and no credentials.</summary>
@@ -89,6 +98,11 @@ internal sealed class TestBurlHost : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _app.StopAsync(CancellationToken.None);
+        await DeleteAsync();
+    }
+
+    private async Task DeleteAsync()
+    {
         await _app.DisposeAsync();
         if (_deleteStateDirectory)
         {
