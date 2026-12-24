@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { queryKeys } from '../api/queryKeys';
 import { RepositoryStatesProvider } from '../app/RepositoryStatesProvider';
 import { json, mockApi, problem, type Handler } from '../test/mockApi';
 import { SharedIndexNotice } from './SharedIndexNotice';
@@ -92,5 +93,38 @@ describe('SharedIndexNotice', () => {
       expect(screen.queryByRole('region', { name })).toBeNull();
     });
     expect(calls).toEqual([`GET ${path}`, `POST ${path}/declined`]);
+  });
+
+  it('stays away when a read that began before it was declined ends', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const reads: ((response: Response) => void)[] = [];
+    mockApi({
+      [`GET ${path}`]: () =>
+        client.getQueryData(queryKeys.sharedIndex(repoId)) === undefined
+          ? json({ offersMinimalCheck: true })
+          : new Promise((resolve) => reads.push(resolve)),
+      [`POST ${path}/declined`]: () => new Response(null, { status: 204 }),
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <RepositoryStatesProvider>
+          <SharedIndexNotice repoId={repoId} />
+        </RepositoryStatesProvider>
+      </QueryClientProvider>,
+    );
+    const decline = await screen.findByRole('button', { name: 'Not here' });
+    void client.invalidateQueries({ queryKey: queryKeys.sharedIndex(repoId) });
+    await waitFor(() => {
+      expect(reads).toHaveLength(1);
+    });
+
+    fireEvent.click(decline);
+    await waitFor(() => {
+      expect(screen.queryByRole('region', { name })).toBeNull();
+    });
+    reads[0]?.(json({ offersMinimalCheck: true }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(screen.queryByRole('region', { name })).toBeNull();
   });
 });
