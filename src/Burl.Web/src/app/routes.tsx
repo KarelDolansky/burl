@@ -12,7 +12,7 @@ import { StashesView } from '../stashes/StashesView';
 import { Workspace } from '../workspace/Workspace';
 import { AppLayout } from './AppLayout';
 
-/** URL routes (plan 4.7): every view of a repository has a URL, so forwarding a command is a navigation. */
+/** URL routes: every view of a repository has a URL, so forwarding a command is a navigation. */
 export const routes: RouteObject[] = [
   { path: 'difftool', element: <DifftoolPage /> },
   {

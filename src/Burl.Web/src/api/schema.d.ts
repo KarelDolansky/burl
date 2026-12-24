@@ -2246,7 +2246,7 @@ export interface components {
       keptAs: null | string;
       /** @description What is wrong with it. */
       reason: string;
-      /** @description JSON paths of the values that were left out; empty when the whole file was. */
+      /** @description JSON paths of the values that were left out, one after another; empty when the whole file was. */
       leftOut: string[];
     };
     /**

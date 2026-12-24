@@ -439,7 +439,7 @@ for them (`SchemaReferenceIds`).
   (1 ms end-to-end, 0.05 ms for parsers). Shared CI runners vary by more than 20 % on sub-millisecond timings; the
   floor keeps those from failing the workflow. Hosted runners come with several processor models (unchanged parsers
   measured 1.4× slower on one than on another), so each run records its model (`processor.txt`) and is compared only
-  with a run on the same one; the first run on a model is its baseline. The 4.10 targets apply to every run.
+  with a run on the same one; the first run on a model is its baseline. The targets apply to every run.
 - **No cache for the large repository.** Building it is faster than restoring 100k files from the Actions cache.
 
 ## Application shell
@@ -901,7 +901,7 @@ for them (`SchemaReferenceIds`).
 
 ## Command line
 
-- **`burl diff`** follows git's argument forms (plan 4.7): `--staged`/`--cached`, one revision, `--` before paths.
+- **`burl diff`** follows git's argument forms: `--staged`/`--cached`, one revision, `--` before paths.
   Without `--`, arguments are revisions until the first one that is not, like git; one that is both a commit and an
   existing path is refused as ambiguous. Any other git option (`--stat`, `-w`, …) is refused by name, never ignored.
   `<a>..<b>` and `<a>...<b>` open the Compare view (an empty side is HEAD, also in a bare repository); it shows all

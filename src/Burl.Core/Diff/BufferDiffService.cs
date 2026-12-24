@@ -26,7 +26,7 @@ public sealed record BufferDiffRequest(
 public sealed record TextDiffRequest(string OldContent, string NewContent, WhitespaceMode Whitespace);
 
 /// <summary>
-/// Hunks of an unsaved buffer against the old side (plan 4.9 Editing), so ribbons follow typing with git's own diff
+/// Hunks of an unsaved buffer against the old side, so ribbons follow typing with git's own diff
 /// algorithm (<see cref="TextComparer"/>).
 /// </summary>
 public sealed class BufferDiffService(FileContentReader reader, SessionTempDirectory temp)

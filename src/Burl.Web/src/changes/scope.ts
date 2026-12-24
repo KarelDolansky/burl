@@ -1,7 +1,7 @@
 import type { LaunchTarget } from '../api/appInfo';
 
 /**
- * What the Changes view shows, from its URL (set by `burl diff`, plan 4.7): the usual groups or the working tree
+ * What the Changes view shows, from its URL (set by `burl diff`): the usual groups or the working tree
  * against a revision, optionally limited to paths, with the staged changes selected first.
  */
 export interface ChangesScope {

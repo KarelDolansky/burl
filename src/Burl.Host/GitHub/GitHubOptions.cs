@@ -3,7 +3,7 @@ using Microsoft.Extensions.Options;
 
 namespace Burl.Host.GitHub;
 
-/// <summary>How Burl signs in to github.com (plan 10).</summary>
+/// <summary>How Burl signs in to github.com.</summary>
 internal sealed class GitHubOptions
 {
     public const string SectionName = "Burl:GitHub";

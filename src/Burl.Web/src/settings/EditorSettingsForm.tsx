@@ -61,7 +61,7 @@ function sameSettings(a: EditorSettings, b: EditorSettings): boolean {
 }
 
 /**
- * External editor settings (plan 4.11): automatic detection, a known editor or a command template, and the terminal
+ * External editor settings: automatic detection, a known editor or a command template, and the terminal
  * command for terminal editors. Shows the editor files open in and opens a sample file in it to test it.
  */
 export function EditorSettingsForm() {

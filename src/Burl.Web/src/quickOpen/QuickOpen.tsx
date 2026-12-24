@@ -11,7 +11,7 @@ import { quickOpenLimit, type PathMatch, type PathSearchResult } from './pathInd
 import { PathSearchContext, type PathSearch } from './pathSearch';
 
 /**
- * Quick-open of a repository tab (`Ctrl+P`, plan 4.10): fuzzy search over the tracked paths, which are listed once
+ * Quick-open of a repository tab (`Ctrl+P`): fuzzy search over the tracked paths, which are listed once
  * and listed again after the index changes. The search runs in a worker created on first use. A bare repository has
  * no index, so the command is off there.
  */

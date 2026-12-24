@@ -135,7 +135,7 @@ interface Merge {
   version: number;
 }
 
-/** Idle time before an edited buffer is compared with the old side again (plan 4.9 Editing). */
+/** Idle time before an edited buffer is compared with the old side again. */
 const bufferDiffDelay = 300;
 
 /**

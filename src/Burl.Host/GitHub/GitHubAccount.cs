@@ -54,7 +54,7 @@ public sealed record GitHubAccountStatus(
 public sealed class GitHubSignInUnavailableException(string message) : Exception(message);
 
 /// <summary>
-/// The github.com account Burl reads with (plan 10): its own device-flow sign-in, kept in the credential store of the
+/// The github.com account Burl reads with: its own device-flow sign-in, kept in the credential store of the
 /// operating system, else the GitHub CLI's. Tokens never leave the backend.
 /// </summary>
 internal sealed partial class GitHubAccount(

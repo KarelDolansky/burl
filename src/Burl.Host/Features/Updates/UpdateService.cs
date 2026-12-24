@@ -31,7 +31,7 @@ public sealed record UpdateStatus(
 
 /// <summary>
 /// Looks for a newer release at startup and every <see cref="UpdateOptions.CheckInterval"/> unless the user turned it
-/// off, and updates only when the user asks (plan 3.1 Updates). Every change is announced as <c>update-changed</c>.
+/// off, and updates only when the user asks. Every change is announced as <c>update-changed</c>.
 /// <see cref="HttpClient"/> reports a timeout as a cancellation, so only a cancelled token means that Burl is closing.
 /// </summary>
 internal sealed partial class UpdateService(

@@ -7,7 +7,7 @@ export interface DiskVersion {
   hasByteOrderMark: boolean;
 }
 
-/** The edit of one working-tree file in the diff viewer (plan 4.9 Editing). */
+/** The edit of one working-tree file in the diff viewer. */
 export interface EditBuffer {
   repoId: string;
   path: string;

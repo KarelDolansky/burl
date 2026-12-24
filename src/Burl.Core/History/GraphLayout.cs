@@ -58,7 +58,7 @@ public sealed class GraphState
 }
 
 /// <summary>
-/// Assigns the commits of a topologically ordered history to lanes and describes the lines between them (plan 4.4).
+/// Assigns the commits of a topologically ordered history to lanes and describes the lines between them.
 /// Lanes keep their column while they are in use; a freed lane is reused by the next new line. Incremental: the state
 /// after one page continues the graph on the next.
 /// </summary>

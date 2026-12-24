@@ -33,7 +33,7 @@ public sealed class EditorLaunchException(EditorFailureKind kind, string message
     public EditorFailureKind Kind { get; } = kind;
 }
 
-/// <summary>Opens a working-tree file at a line in the resolved editor (plan 4.11).</summary>
+/// <summary>Opens a working-tree file at a line in the resolved editor.</summary>
 public sealed class ExternalEditor(EditorResolver resolver, ISystemEnvironment environment, IProcessStarter starter)
 {
     /// <summary>Extensions Windows runs rather than opens, in addition to <c>PATHEXT</c>.</summary>

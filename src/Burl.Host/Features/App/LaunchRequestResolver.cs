@@ -13,7 +13,7 @@ internal sealed class LaunchValidationException(string message) : Exception(mess
 
 /// <summary>
 /// Turns the command line into the launch request, validating <c>burl diff</c>, <c>burl log</c>, <c>burl show</c> and <c>burl blame</c>
-/// with git like git itself does (plan 4.7): revisions resolve to commits, paths are relative to the current directory
+/// with git like git itself does: revisions resolve to commits, paths are relative to the current directory
 /// and, where git requires it, known to git. The repository is opened under its trust decision, so its own configured
 /// commands never run.
 /// </summary>

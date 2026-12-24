@@ -17,7 +17,7 @@ public sealed record FileSaveRequest(string Content, string Encoding, bool HasBy
 public sealed record FileSaveResult(string ContentHash, long Size);
 
 /// <summary>
-/// Saves a working-tree file edited in the diff viewer (plan 4.9 Editing), the only write Burl v1 makes. The file is
+/// Saves a working-tree file edited in the diff viewer. The file is
 /// replaced atomically and keeps its permissions, encoding, byte order mark and dominant line-ending style.
 /// </summary>
 public static class WorkingTreeFileWriter

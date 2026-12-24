@@ -5,7 +5,7 @@ using Microsoft.Win32;
 namespace Burl.Host.Integration;
 
 /// <summary>
-/// Install and uninstall hooks on Windows (plan 3.1): the directory of <c>burl.exe</c> on the user <c>PATH</c> and
+/// Install and uninstall hooks on Windows: the directory of <c>burl.exe</c> on the user <c>PATH</c> and
 /// "Open in Burl" in the context menu of folders and folder backgrounds, all under the current user's registry.
 /// </summary>
 [SupportedOSPlatform("windows")]

@@ -10,7 +10,7 @@ import { useUnsavedFiles } from '../edit/useUnsavedFiles';
 const buttonClass = 'shrink-0 rounded-ui border border-border bg-bg px-2 text-small hover:bg-hover';
 
 /**
- * Offers a newer release found by the host's background check (plan 3.1 Updates). Nothing is installed until the
+ * Offers a newer release found by the host's background check. Nothing is installed until the
  * user restarts; unsaved edits are asked about first. "Later" hides the offer of that version for this session.
  */
 export function UpdateBanner() {

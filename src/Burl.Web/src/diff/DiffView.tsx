@@ -21,7 +21,7 @@ export interface DiffSideContent {
   content: FileContent;
 }
 
-/** An edit of the working-tree side (plan 4.9 Editing). */
+/** An edit of the working-tree side. */
 export interface DiffEditing {
   /** The buffer's text, shown on the new side. */
   text: string;
