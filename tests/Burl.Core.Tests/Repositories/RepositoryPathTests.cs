@@ -85,6 +85,69 @@ public sealed class RepositoryPathTests
         }
     }
 
+    [Theory]
+    [InlineData("escape/inner")]
+    [InlineData("escape/inner/deeper/..")]
+    [InlineData("escape/../{outside}/inner")]
+    public void ResolveInWorkingTree_RejectsADirectoryLinkThatLeadsOutsideThroughAnotherLink(string target)
+    {
+        using var repository = TestRepository.Create();
+        var outside = Directory.CreateTempSubdirectory("burl-outside-");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(outside.FullName, "inner", "deeper"));
+            File.WriteAllText(Path.Combine(outside.FullName, "inner", "secret.txt"), "secret");
+            Directory.CreateSymbolicLink(repository.FullPath("escape"), outside.FullName);
+            Directory.CreateSymbolicLink(repository.FullPath("alias"), target.Replace("{outside}", outside.Name, StringComparison.Ordinal));
+
+            Should.Throw<InvalidRepositoryPathException>(() => RepositoryPath.ResolveInWorkingTree(repository.Path, "alias/secret.txt"));
+        }
+        finally
+        {
+            outside.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(".git", "alias/config")]
+    [InlineData("sub/../.git", "alias/config")]
+    [InlineData(".git/hooks", "alias/pre-commit")]
+    [InlineData(".", "alias/dir/config")]
+    public void ResolveInWorkingTree_RejectsADirectoryLinkThatLeadsIntoTheGitDirectory(string target, string path)
+    {
+        using var repository = TestRepository.Create();
+        repository.WriteFile("sub/a.txt", "a");
+        Directory.CreateSymbolicLink(repository.FullPath("alias"), target);
+        Directory.CreateSymbolicLink(repository.FullPath("dir"), ".git");
+
+        Should.Throw<InvalidRepositoryPathException>(() => RepositoryPath.ResolveInWorkingTree(repository.Path, path));
+    }
+
+    [Fact]
+    public void ResolveInWorkingTree_RejectsDirectoryLinksThatLeadInACircle()
+    {
+        using var repository = TestRepository.Create();
+        Directory.CreateSymbolicLink(repository.FullPath("one"), "two");
+        Directory.CreateSymbolicLink(repository.FullPath("two"), "one");
+
+        Should.Throw<InvalidRepositoryPathException>(() => RepositoryPath.ResolveInWorkingTree(repository.Path, "one/a.txt"));
+    }
+
+    [Theory]
+    [InlineData("real")]
+    [InlineData("other/../real")]
+    [InlineData("second")]
+    public void ResolveInWorkingTree_FollowsDirectoryLinksThatStayInside(string target)
+    {
+        using var repository = TestRepository.Create();
+        repository.WriteFile("real/a.txt", "a");
+        repository.WriteFile("other/b.txt", "b");
+        Directory.CreateSymbolicLink(repository.FullPath("second"), "real");
+        Directory.CreateSymbolicLink(repository.FullPath("alias"), target);
+
+        RepositoryPath.ResolveInWorkingTree(repository.Path, "alias/a.txt").ShouldBe(repository.FullPath("real/a.txt"));
+    }
+
     [Fact]
     public void ResolveInWorkingTree_FollowsADirectoryLinkInsideTheWorkingTree()
     {

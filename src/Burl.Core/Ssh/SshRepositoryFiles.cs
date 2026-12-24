@@ -49,6 +49,7 @@ public sealed class SshRepositoryFiles(SshDestination destination, SshProgram pr
             "real_top=$(cd -P -- \"$top\" && pwd -P) || exit 3; " +
             "real_dir=$(cd -P -- \"$(dirname -- \"$f\")\" 2>/dev/null && pwd -P) || { printf 'M\\n'; exit 0; }; " +
             "case \"$real_dir/\" in \"${real_top%/}\"/*) ;; *) printf 'X\\n'; exit 0;; esac; " +
+            "case \"/${real_dir#\"$real_top\"}/\" in */.git/*) printf 'G\\n'; exit 0;; esac; " +
             "if [ -L \"$f\" ]; then printf 'L\\n'; exec readlink -- \"$f\"; fi; " +
             "if [ ! -e \"$f\" ] || [ -d \"$f\" ]; then printf 'M\\n'; exit 0; fi; " +
             "if [ ! -f \"$f\" ]; then printf 'O\\n'; exit 0; fi; " +
@@ -61,6 +62,7 @@ public sealed class SshRepositoryFiles(SshDestination destination, SshProgram pr
             "L" => new WorkingTreeEntry(WorkingTreeEntryKind.SymbolicLink, 0, content.AsSpan().EndsWith("\n"u8) ? content[..^1] : content),
             "O" => new WorkingTreeEntry(WorkingTreeEntryKind.Other, 0, null),
             "X" => throw new InvalidRepositoryPathException($"The path '{path}' is not allowed: it leads out of the working tree."),
+            "G" => throw new InvalidRepositoryPathException($"The path '{path}' is not allowed: it leads into a .git directory."),
             _ => new WorkingTreeEntry(WorkingTreeEntryKind.Missing, 0, null),
         };
     }

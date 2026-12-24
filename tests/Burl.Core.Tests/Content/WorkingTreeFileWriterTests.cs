@@ -207,6 +207,20 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task RefusesDirectoryLinksThatLeadToTheConfigOfTheRepository()
+    {
+        var config = Path.Combine(_repository.GitDirectory, "config");
+        var original = await File.ReadAllTextAsync(config, Token);
+        Directory.CreateSymbolicLink(_repository.FullPath("docs"), ".git");
+
+        await Should.ThrowAsync<InvalidRepositoryPathException>(() => SaveAsync("docs/config", "changed\n", original));
+        await Should.ThrowAsync<InvalidRepositoryPathException>(() =>
+            _reader.ReadAsync(_context, FileSide.WorkingTree, "docs/config", full: false, null, Token));
+
+        (await File.ReadAllTextAsync(config, Token)).ShouldBe(original);
+    }
+
+    [Fact]
     public async Task RefusesASymbolicLinkAndADirectory()
     {
         _repository.WriteFile("target.txt", "target\n");

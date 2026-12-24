@@ -10,6 +10,9 @@ namespace Burl.Core.Repositories;
 /// </summary>
 public static partial class RepositoryPath
 {
+    /// <summary>As many links as Linux follows for one path before it gives up.</summary>
+    private const int MaxLinks = 40;
+
     /// <returns>The path as git names it: with forward slashes, otherwise unchanged.</returns>
     /// <exception cref="InvalidRepositoryPathException">The path could leave the repository or enter <c>.git</c>.</exception>
     public static string Validate(string path)
@@ -37,8 +40,7 @@ public static partial class RepositoryPath
                 throw Invalid(path, "it has an empty, '.' or '..' segment");
             }
 
-            var comparable = segment.TrimEnd('.', ' ');
-            if (comparable.Equals(".git", StringComparison.OrdinalIgnoreCase) || GitShortName().IsMatch(comparable))
+            if (IsGitDirectory(segment))
             {
                 throw Invalid(path, "it is inside a .git directory");
             }
@@ -58,24 +60,79 @@ public static partial class RepositoryPath
 
     /// <summary>
     /// The absolute location of a working-tree path, after checking that no directory on the way is a symlink that
-    /// leads outside the working tree. The file itself may be a symlink: git shows a symlink's target, not its content.
+    /// leads outside the working tree or into a <c>.git</c> directory. The file itself may be a symlink: git shows a
+    /// symlink's target, not its content.
     /// </summary>
-    /// <exception cref="InvalidRepositoryPathException">The path is invalid or leaves the working tree.</exception>
+    /// <exception cref="InvalidRepositoryPathException">The path is invalid, leaves the working tree or enters <c>.git</c>.</exception>
     public static string ResolveInWorkingTree(string workingTree, string path)
     {
         var segments = Validate(path).Split('/');
         var root = ResolveFinal(Path.GetFullPath(workingTree));
-        var current = root;
-        for (var i = 0; i < segments.Length; i++)
+        var directory = FollowLinks(root, segments[..^1])
+            ?? throw Invalid(path, "the links on the way lead in a circle");
+        if (!IsInside(root, directory))
         {
-            current = Path.Combine(current, segments[i]);
-            if (i < segments.Length - 1)
+            throw Invalid(path, "a directory on the way is a link that leads outside the working tree");
+        }
+
+        if (Path.GetRelativePath(root, directory).Split(Path.DirectorySeparatorChar).Any(IsGitDirectory))
+        {
+            throw Invalid(path, "a directory on the way is a link that leads into a .git directory");
+        }
+
+        return Path.Combine(directory, segments[^1]);
+    }
+
+    private static bool IsGitDirectory(string segment)
+    {
+        var comparable = segment.TrimEnd('.', ' ');
+        return comparable.Equals(".git", StringComparison.OrdinalIgnoreCase) || GitShortName().IsMatch(comparable);
+    }
+
+    /// <summary>
+    /// The directory reached from <paramref name="start"/>, with every link on the way followed one step at a time: the
+    /// target of a link can lead through another link, and <c>..</c> after a link is the parent of that link's target.
+    /// </summary>
+    /// <returns><see langword="null"/> when the links never end.</returns>
+    private static string? FollowLinks(string start, IEnumerable<string> segments)
+    {
+        var current = start;
+        var pending = new Stack<string>(segments.Reverse());
+        var links = 0;
+        while (pending.TryPop(out var segment))
+        {
+            if (segment is "" or ".")
             {
-                current = ResolveFinal(current);
-                if (!IsInside(root, current))
-                {
-                    throw Invalid(path, "a directory on the way is a link that leads outside the working tree");
-                }
+                continue;
+            }
+
+            if (segment == "..")
+            {
+                current = Path.GetDirectoryName(current) ?? current;
+                continue;
+            }
+
+            var next = Path.Combine(current, segment);
+            if (new DirectoryInfo(next).LinkTarget is not { } target)
+            {
+                current = next;
+                continue;
+            }
+
+            if (++links > MaxLinks)
+            {
+                return null;
+            }
+
+            if (Path.IsPathRooted(target))
+            {
+                current = Path.GetPathRoot(Path.GetFullPath(target, current))!;
+                target = target[Path.GetPathRoot(target)!.Length..];
+            }
+
+            foreach (var part in target.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Reverse())
+            {
+                pending.Push(part);
             }
         }
 
