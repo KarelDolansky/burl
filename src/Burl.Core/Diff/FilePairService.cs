@@ -39,7 +39,7 @@ public sealed class FilePairService(FileContentReader reader, IGitRunner runner,
             return new FilePairDiff(old, current, []);
         }
 
-        var compared = await TextComparer.CompareAsync(temp, runner, directory, oldText, newText, whitespace, cancellationToken);
+        var compared = await TextComparer.CompareAsync(temp, runner, directory, DiffService.DefaultAlgorithm, oldText, newText, whitespace, cancellationToken);
         return new FilePairDiff(old, current, compared.Hunks);
     }
 

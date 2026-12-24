@@ -1,6 +1,6 @@
 namespace Burl.Host.Security;
 
-/// <summary>The loopback address the server listens on. Known only after the server has started.</summary>
+/// <summary>The loopback address the server listens on. Known only after <see cref="LoopbackListener.Open"/>.</summary>
 internal interface ILocalEndpoint
 {
     int Port { get; }

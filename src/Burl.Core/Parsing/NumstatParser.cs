@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 
 namespace Burl.Core.Parsing;
 
@@ -10,51 +9,34 @@ namespace Burl.Core.Parsing;
 public sealed record LineCounts(string Path, int? Additions, int? Deletions);
 
 /// <summary>
-/// Parses <c>git diff --numstat -z</c>: <c>added\tdeleted\tpath</c> NUL-terminated, or for a rename or copy
-/// <c>added\tdeleted\t</c> NUL, old path NUL, new path NUL. A binary file has <c>-</c> for both counts.
+/// Parses the entries of <c>git diff --numstat -z</c>: <c>added\tdeleted\tpath</c> NUL-terminated, or for a rename or
+/// copy <c>added\tdeleted\t</c> NUL, old path NUL, new path NUL. A binary file has <c>-</c> for both counts.
 /// </summary>
-public static class NumstatParser
+internal static class NumstatParser
 {
-    /// <exception cref="GitOutputException">The output has a malformed line or a missing path.</exception>
-    public static IReadOnlyList<LineCounts> Parse(ReadOnlySpan<byte> output)
+    /// <summary>Reads the entry that starts at <paramref name="index"/> and moves past it.</summary>
+    /// <exception cref="GitOutputException">The entry is malformed or has no path.</exception>
+    public static LineCounts ReadEntry(string[] fields, ref int index)
     {
-        if (output.IsEmpty)
+        var parts = fields[index++].Split('\t', 3);
+        if (parts.Length != 3)
         {
-            return [];
+            throw new GitOutputException("git --numstat printed a line without two counts and a path.");
         }
 
-        if (output[^1] != 0)
+        var path = parts[2];
+        if (path.Length == 0)
         {
-            throw new GitOutputException("git --numstat output is not NUL-terminated.");
-        }
-
-        var fields = Encoding.UTF8.GetString(output[..^1]).Split('\0');
-        var counts = new List<LineCounts>();
-        var i = 0;
-        while (i < fields.Length)
-        {
-            var parts = fields[i++].Split('\t', 3);
-            if (parts.Length != 3)
+            if (index + 1 >= fields.Length)
             {
-                throw new GitOutputException("git --numstat printed a line without two counts and a path.");
+                throw new GitOutputException("git --numstat printed a rename without both paths.");
             }
 
-            var path = parts[2];
-            if (path.Length == 0)
-            {
-                if (i + 1 >= fields.Length)
-                {
-                    throw new GitOutputException("git --numstat printed a rename without both paths.");
-                }
-
-                path = fields[i + 1];
-                i += 2;
-            }
-
-            counts.Add(new LineCounts(path, Count(parts[0]), Count(parts[1])));
+            path = fields[index + 1];
+            index += 2;
         }
 
-        return counts;
+        return new LineCounts(path, Count(parts[0]), Count(parts[1]));
     }
 
     private static int? Count(string value) =>

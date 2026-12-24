@@ -28,7 +28,7 @@
             "content": {
               "text/event-stream": {
                 "schema": {
-                  "$ref": "#/components/schemas/SseItemOfWatchFailureInfo"
+                  "$ref": "#/components/schemas/SseItemOfRepositoryEventInfo"
                 }
               }
             }
@@ -7337,6 +7337,37 @@
           }
         }
       },
+      "RepositoryEventInfo": {
+        "required": [
+          "changedMsAgo",
+          "reportsEveryChange",
+          "failure"
+        ],
+        "type": "object",
+        "properties": {
+          "changedMsAgo": {
+            "type": "integer",
+            "description": "How long ago the last change happened that the event reports; before `ready`, that this client may have missed.\nReads that started later have seen it. An age and not a time, because the clocks of the two sides may differ.",
+            "format": "int64"
+          },
+          "reportsEveryChange": {
+            "type": "boolean",
+            "description": "Whether what was read stays true until the next event."
+          },
+          "failure": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "Why changes are not reported live, with `watch-failed`.",
+                "$ref": "#/components/schemas/WatchFailureInfo"
+              }
+            ]
+          }
+        },
+        "description": "What every event of a repository carries."
+      },
       "RepositoryInfo": {
         "required": [
           "id",
@@ -7705,11 +7736,11 @@
           }
         }
       },
-      "SseItemOfWatchFailureInfo": {
+      "SseItemOfRepositoryEventInfo": {
         "type": "object",
         "properties": {
           "data": {
-            "$ref": "#/components/schemas/WatchFailureInfo"
+            "$ref": "#/components/schemas/RepositoryEventInfo"
           },
           "eventType": {
             "type": [

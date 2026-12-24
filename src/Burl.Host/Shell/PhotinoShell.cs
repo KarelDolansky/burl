@@ -106,9 +106,19 @@ internal sealed partial class PhotinoShell(
 
         void Track() => tracker.Update(new Rectangle(window.Location, window.Size), window.Maximized, window.Minimized);
 
+        // Stopping the application (smoke test, Ctrl+C, a server that cannot start) closes the window on its own thread.
+        var stopping = default(CancellationTokenRegistration);
+
         window
             .RegisterWindowCreatedHandler((_, _) =>
             {
+                // Before this moment nothing can be asked of the window.
+                _window = window;
+                stopping = lifetime.ApplicationStopping.Register(() =>
+                {
+                    closeGuard.Confirm();
+                    window.Invoke(window.Close);
+                });
                 if (saved is null)
                 {
                     Track();
@@ -124,13 +134,6 @@ internal sealed partial class PhotinoShell(
             .RegisterRestoredHandler((_, _) => Track())
             .Load(startUrl);
 
-        // Stopping the application (smoke test, Ctrl+C) closes the window on its own thread.
-        var stopping = lifetime.ApplicationStopping.Register(() =>
-        {
-            closeGuard.Confirm();
-            window.Invoke(window.Close);
-        });
-        _window = window;
         try
         {
             window.WaitForClose();

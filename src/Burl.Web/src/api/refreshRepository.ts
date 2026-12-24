@@ -1,6 +1,7 @@
 import type { InfiniteData, Query, QueryClient, QueryKey } from '@tanstack/react-query';
 import type { LogPage } from './history';
 import { queryKeys } from './queryKeys';
+import { answeredAfter, noteRestart } from './reads';
 
 declare module '@tanstack/react-query' {
   interface Register {
@@ -11,54 +12,73 @@ declare module '@tanstack/react-query' {
   }
 }
 
-/** Queries that are fetched again once their running fetch has ended. */
-const waiting = new WeakMap<Query, Promise<void>>();
+/** Queries whose running fetch ends first, with the moment of the last change it may have missed. */
+const waiting = new WeakMap<Query, { ended: Promise<void>; changedAt: number }>();
+
+interface RefreshOptions {
+  /** The queries that may have changed; all by default. */
+  isStale?: (queryKey: QueryKey) => boolean;
+  /**
+   * `restart` cancels a running fetch, which ends its git process; a query that loads for the first time cannot be
+   * restarted. `finish` is for changes that come one after another: every running fetch ends first, and all changes
+   * meanwhile cause one more. Restarting would never show anything while the changes come faster than git answers.
+   */
+  running?: 'restart' | 'finish';
+  /** When the last change happened (`performance.now()`); answers asked for later have seen it and stay. Now by default. */
+  changedAt?: number;
+}
 
 /**
- * Marks the queries of a repository stale (those `isStale` picks, or all), so the shown ones are fetched again. A
- * paged history is fetched page by page; pages past the commits on screen are dropped first and load on scrolling.
- *
- * A running fetch may have read the state before the change. `restart` cancels it, which ends its git process; a
- * query that loads for the first time cannot be restarted and is fetched again afterwards. `finish` is for changes
- * that come one after another: every running fetch ends first, and all changes meanwhile cause one more. Restarting
- * would never show anything while the changes come faster than git answers.
+ * Marks the queries of a repository stale, so the shown ones are fetched again. A paged history is fetched page by
+ * page; pages past the commits on screen are dropped first and load on scrolling.
  */
 export async function refreshRepository(
   queryClient: QueryClient,
   repoId: string,
-  isStale: (queryKey: QueryKey) => boolean = () => true,
-  running: 'restart' | 'finish' = 'restart',
+  { isStale = () => true, running = 'restart', changedAt = performance.now() }: RefreshOptions = {},
 ): Promise<void> {
   const stale = queryClient.getQueryCache().findAll({
     queryKey: queryKeys.repository(repoId),
     predicate: (query) => isStale(query.queryKey),
   });
+  const fetching = stale.filter((query) => query.state.fetchStatus === 'fetching');
   const finishing = new Set(
-    stale.filter(
-      (query) =>
-        query.state.fetchStatus === 'fetching' && (running === 'finish' || query.state.data === undefined),
-    ),
+    fetching.filter((query) => running === 'finish' || query.state.data === undefined || !query.isActive()),
   );
-  const others = new Set(stale.filter((query) => !finishing.has(query)));
+  const others = new Set(stale.filter((query) => !finishing.has(query) && !answeredAfter(query, changedAt)));
+  fetching.filter((query) => others.has(query)).forEach(noteRestart);
   dropHiddenPages(queryClient, repoId, others);
   await Promise.all([
     queryClient.invalidateQueries({ predicate: (query) => others.has(query) }),
-    ...[...finishing].map((query) => fetchAgain(queryClient, repoId, query)),
+    ...[...finishing].map((query) => fetchAgain(queryClient, repoId, query, changedAt)),
   ]);
 }
 
-/** Fetches a query once more after its running fetch, however often it is asked for meanwhile. */
-function fetchAgain(queryClient: QueryClient, repoId: string, query: Query): Promise<void> {
+/** Fetches a query once more after its running fetch, unless that one was started after the change. */
+function fetchAgain(
+  queryClient: QueryClient,
+  repoId: string,
+  query: Query,
+  changedAt: number,
+): Promise<void> {
+  const already = waiting.get(query);
+  if (already !== undefined) {
+    already.changedAt = Math.max(already.changedAt, changedAt);
+    return already.ended;
+  }
   const only = { predicate: (candidate: Query) => candidate === query };
-  const again =
-    waiting.get(query) ??
-    queryClient.refetchQueries(only, { cancelRefetch: false }).then(() => {
-      waiting.delete(query);
-      dropHiddenPages(queryClient, repoId, new Set([query]));
-      return queryClient.invalidateQueries(only);
-    });
-  waiting.set(query, again);
-  return again;
+  const change = { ended: Promise.resolve(), changedAt };
+  const running = query.fetch(undefined, { cancelRefetch: false }).catch(() => undefined);
+  change.ended = running.then(() => {
+    waiting.delete(query);
+    if (answeredAfter(query, change.changedAt)) {
+      return;
+    }
+    dropHiddenPages(queryClient, repoId, new Set([query]));
+    return queryClient.invalidateQueries(only);
+  });
+  waiting.set(query, change);
+  return change.ended;
 }
 
 /** Drops the pages past the commits on screen of the histories among `queries`. */

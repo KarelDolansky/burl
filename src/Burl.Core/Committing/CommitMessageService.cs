@@ -21,8 +21,10 @@ public static class CommitMessageService
     public static async Task<CommitMessageHelp> ReadAsync(RepositoryContext repository, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repository);
-        var template = await ReadTemplateAsync(repository, cancellationToken);
-        return new CommitMessageHelp(template, await ReadRecentAsync(repository, cancellationToken));
+        var template = ReadTemplateAsync(repository, cancellationToken);
+        var recent = ReadRecentAsync(repository, cancellationToken);
+        await Task.WhenAll(template, recent);
+        return new CommitMessageHelp(template.Result, recent.Result);
     }
 
     private static async Task<IReadOnlyList<string>> ReadRecentAsync(RepositoryContext repository, CancellationToken cancellationToken)

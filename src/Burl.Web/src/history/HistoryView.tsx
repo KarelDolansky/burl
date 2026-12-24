@@ -16,6 +16,7 @@ import { ErrorMessage } from '../ui/ErrorMessage';
 import { PaneHeader } from '../ui/PaneHeader';
 import { SplitPane } from '../ui/SplitPane';
 import { RepositoryOverview } from '../overview/RepositoryOverview';
+import { useNow } from '../ui/useNow';
 import { CommitDetail } from './CommitDetail';
 import { CommitFileDiff } from './CommitFileDiff';
 import { CommitGraphNotice } from './CommitGraphNotice';
@@ -162,7 +163,7 @@ export function HistoryView() {
     [history.graph],
   );
   // Ages are relative to when the commits were loaded, so the rows stay the same while the list is open.
-  const now = useMemo(() => new Date(history.updatedAt), [history.updatedAt]);
+  const now = useNow();
   const { loadMore } = history;
   const onLoadMore = useCallback(() => {
     void loadMore();

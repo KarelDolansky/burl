@@ -4,8 +4,9 @@ namespace Burl.Core.Git;
 
 /// <summary>
 /// Reads objects of one repository through two long-lived <c>git cat-file</c> processes (<c>--batch-check</c> for
-/// type and size, <c>--batch</c> for content) instead of one process per object. Requests are serialised; a process
-/// that fails, exits or whose answer is abandoned is killed and replaced on the next request. Blob contents are cached by object id.
+/// type and size, <c>--batch</c> for content) instead of one process per object. Requests to one process are serialised;
+/// a process that fails, exits or whose answer is abandoned is killed and replaced on the next request. Blob contents
+/// are cached by object id.
 /// </summary>
 /// <remarks>
 /// git reads the index once per process, so a name in the index (<c>:path</c>, <c>:2:path</c>) always gets a new
@@ -13,22 +14,17 @@ namespace Burl.Core.Git;
 /// </remarks>
 public sealed class GitObjectReader : IAsyncDisposable
 {
-    private readonly IGitRunner _runner;
-    private readonly string _repositoryPath;
     private readonly GitObjectCache _cache;
     private readonly IOptions<GitOptions> _options;
-    private readonly SemaphoreSlim _gate = new(1, 1);
-    private CatFileProcess? _check;
-    private CatFileProcess? _content;
-    private Task _ended = Task.CompletedTask;
-    private bool _disposed;
+    private readonly CatFileSession _check;
+    private readonly CatFileSession _content;
 
     public GitObjectReader(IGitRunner runner, string repositoryPath, GitObjectCache cache, IOptions<GitOptions> options)
     {
-        _runner = runner;
-        _repositoryPath = repositoryPath;
         _cache = cache;
         _options = options;
+        _check = new CatFileSession(runner, repositoryPath, withContent: false, options);
+        _content = new CatFileSession(runner, repositoryPath, withContent: true, options);
     }
 
     /// <summary>Type and size of an object (any revision expression git accepts, for example <c>HEAD:src/a.txt</c>).</summary>
@@ -41,7 +37,7 @@ public sealed class GitObjectReader : IAsyncDisposable
             return new GitObjectInfo(objectName, "blob", cached.Length);
         }
 
-        return await RunAsync(objectName, withContent: false, (process, ct) => process.RequestAsync(objectName, ct), cancellationToken);
+        return await _check.RunAsync(objectName, (process, ct) => process.RequestAsync(objectName, ct), cancellationToken);
     }
 
     /// <summary>An object with its content.</summary>
@@ -56,9 +52,8 @@ public sealed class GitObjectReader : IAsyncDisposable
         }
 
         var limit = _options.Value.MaxObjectBytes;
-        var result = await RunAsync(
+        var result = await _content.RunAsync(
             objectName,
-            withContent: true,
             async (process, ct) =>
             {
                 var info = await process.RequestAsync(objectName, ct);
@@ -100,107 +95,8 @@ public sealed class GitObjectReader : IAsyncDisposable
         return new GitObject(result.Info, result.Content);
     }
 
-    public async ValueTask DisposeAsync()
-    {
-        await _gate.WaitAsync();
-        try
-        {
-            if (_disposed)
-            {
-                return;
-            }
-
-            _disposed = true;
-            await Task.WhenAll(
-                _check?.DisposeAsync().AsTask() ?? Task.CompletedTask,
-                _content?.DisposeAsync().AsTask() ?? Task.CompletedTask,
-                _ended);
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
-
-    private async Task<T?> RunAsync<T>(string objectName, bool withContent, Func<CatFileProcess, CancellationToken, Task<T?>> request, CancellationToken cancellationToken)
-        where T : class
-    {
-        await _gate.WaitAsync(cancellationToken);
-        try
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            var timeout = _options.Value.DefaultTimeout;
-            if (objectName.StartsWith(':'))
-            {
-                Replace(withContent, process => process.DisposeAsync().AsTask());
-            }
-
-            // A reused process that fails gets one fresh replacement: it may have exited since the previous request.
-            for (var attempt = 1; ; attempt++)
-            {
-                var reused = (withContent ? _content : _check) is not null;
-                var process = withContent
-                    ? _content ??= new CatFileProcess(_runner, _repositoryPath, withContent: true)
-                    : _check ??= new CatFileProcess(_runner, _repositoryPath, withContent: false);
-
-                using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                timeoutSource.CancelAfter(timeout);
-                try
-                {
-                    return await request(process, timeoutSource.Token);
-                }
-                catch (Exception) when (!cancellationToken.IsCancellationRequested)
-                {
-                    // The position in the process output is unknown after any failure.
-                    Discard(withContent);
-
-                    if (timeoutSource.IsCancellationRequested)
-                    {
-                        throw new GitTimeoutException($"git cat-file did not answer within {timeout.TotalSeconds:0.#} s and was stopped.");
-                    }
-
-                    if (reused && attempt == 1)
-                    {
-                        continue;
-                    }
-
-                    throw;
-                }
-                catch (OperationCanceledException)
-                {
-                    Discard(withContent);
-                    throw;
-                }
-            }
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
-
-    /// <summary>Kills the process in the background, so the next request does not wait for its end.</summary>
-    private void Discard(bool withContent) => Replace(withContent, process => process.KillAsync());
-
-    /// <summary>Lets the next request start a new process, and ends the current one in the background.</summary>
-    private void Replace(bool withContent, Func<CatFileProcess, Task> end)
-    {
-        var replaced = withContent ? _content : _check;
-        if (withContent)
-        {
-            _content = null;
-        }
-        else
-        {
-            _check = null;
-        }
-
-        if (replaced is not null)
-        {
-            var ended = end(replaced);
-            _ended = _ended.IsCompleted ? ended : Task.WhenAll(_ended, ended);
-        }
-    }
+    public async ValueTask DisposeAsync() =>
+        await Task.WhenAll(_check.DisposeAsync().AsTask(), _content.DisposeAsync().AsTask());
 
     private static void ValidateName(string objectName)
     {

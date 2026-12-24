@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useGitHub } from '../github/useGitHub';
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { queryKeys } from '../api/queryKeys';
 import { fetchFile } from '../api/repositories';
@@ -17,9 +17,7 @@ import type { LineRange } from './selectionLines';
 import { useBlame } from './useBlame';
 import { editorViews } from '../app/editorViews';
 
-const AnnotatedText = lazy(() =>
-  editorViews.annotatedText().then((module) => ({ default: module.AnnotatedText })),
-);
+const AnnotatedText = editorViews.annotatedText.View;
 
 /** The number of lines as git counts them: a last line without a newline counts, an empty text has none. */
 function lineCountOf(text: string): number {
@@ -208,19 +206,15 @@ export function AnnotateView({
         <p className="p-pad text-muted">{describeContent(content.data)}: nothing to annotate.</p>
       )}
       {text !== null && (
-        <Suspense
-          fallback={<div className="flex flex-1 items-center justify-center bg-bg text-muted">Loading…</div>}
-        >
-          <AnnotatedText
-            path={path}
-            text={text}
-            annotations={annotations}
-            ages={ages}
-            columns={columns}
-            revealLine={line}
-            actions={actions}
-          />
-        </Suspense>
+        <AnnotatedText
+          path={path}
+          text={text}
+          annotations={annotations}
+          ages={ages}
+          columns={columns}
+          revealLine={line}
+          actions={actions}
+        />
       )}
       {menu !== null && (
         <ContextMenu

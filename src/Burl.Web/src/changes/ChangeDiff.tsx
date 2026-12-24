@@ -1,5 +1,5 @@
 import { hashKey, keepPreviousData, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { queryKeys } from '../api/queryKeys';
 import { refreshRepository } from '../api/refreshRepository';
 import { fetchBufferHunks, fetchFile, fetchHunks, type FileContent, type Hunk } from '../api/repositories';
@@ -115,10 +115,8 @@ function isTextOnDisk(content: FileContent | undefined): content is TextOnDisk {
   );
 }
 
-const MergeView = lazy(() => editorViews.mergeView().then((module) => ({ default: module.MergeView })));
-const ConflictView = lazy(() =>
-  editorViews.conflictView().then((module) => ({ default: module.ConflictView })),
-);
+const MergeView = editorViews.mergeView.View;
+const ConflictView = editorViews.conflictView.View;
 
 /** The text of one version of a conflicted file, or null when it is not text that can be merged. */
 function conflictText(content: FileContent | undefined): string | null {
@@ -386,70 +384,62 @@ export function ChangeDiff({
         </div>
       )}
       {mergeOf !== null && editing !== undefined && preferences !== undefined ? (
-        <Suspense
-          fallback={<div className="flex flex-1 items-center justify-center bg-bg text-muted">Loading…</div>}
-        >
-          <MergeView
-            repoId={repoId}
-            path={item.path}
-            disk={editing.changedOnDisk ?? editing.base}
-            mine={{ text: mergeOf.mine, id: mergeOf.id }}
-            result={mergeOf.result}
-            version={mergeOf.version}
-            preferences={preferences}
-            saving={saving}
-            onResultChange={(text) => {
-              setMerging((current) =>
-                current === null ? null : { ...current, result: text, version: current.version + 1 },
-              );
-            }}
-            onSave={() => {
-              void saveMergeOf(editing.changedOnDisk ?? editing.base, mergeOf.result);
-            }}
-            onCancel={() => {
-              setMerging(null);
-            }}
-          />
-        </Suspense>
+        <MergeView
+          repoId={repoId}
+          path={item.path}
+          disk={editing.changedOnDisk ?? editing.base}
+          mine={{ text: mergeOf.mine, id: mergeOf.id }}
+          result={mergeOf.result}
+          version={mergeOf.version}
+          preferences={preferences}
+          saving={saving}
+          onResultChange={(text) => {
+            setMerging((current) =>
+              current === null ? null : { ...current, result: text, version: current.version + 1 },
+            );
+          }}
+          onSave={() => {
+            void saveMergeOf(editing.changedOnDisk ?? editing.base, mergeOf.result);
+          }}
+          onCancel={() => {
+            setMerging(null);
+          }}
+        />
       ) : conflictVersions !== null &&
         editing !== undefined &&
         preferences !== undefined &&
         conflictLayout === 'merge' ? (
-        <Suspense
-          fallback={<div className="flex flex-1 items-center justify-center bg-bg text-muted">Loading…</div>}
-        >
-          <ConflictView
-            repoId={repoId}
-            path={item.path}
-            head={conflictVersions.head}
-            incoming={conflictVersions.incoming}
-            text={editing.text}
-            version={editing.version}
-            dirty={isDirty(editing)}
-            saving={saving}
-            resolveBlocker={resolving?.pending === true ? 'Another change is running.' : null}
-            entry={entry}
-            preferences={preferences}
-            onChange={(text) => {
-              buffers.edit(repoId, item.path, text);
-            }}
-            onSave={() => {
-              void saveEdit();
-            }}
-            onResolve={() => {
-              void saveEdit().then((outcome) => {
-                if (outcome === 'saved' || outcome === 'unchanged') {
-                  resolving?.onResolve(item.path);
-                }
-              });
-            }}
-            onNavigateFile={onNavigateFile}
-            onShowDiff={() => {
-              setConflictLayout('diff');
-            }}
-            onOpenInEditor={openInEditor}
-          />
-        </Suspense>
+        <ConflictView
+          repoId={repoId}
+          path={item.path}
+          head={conflictVersions.head}
+          incoming={conflictVersions.incoming}
+          text={editing.text}
+          version={editing.version}
+          dirty={isDirty(editing)}
+          saving={saving}
+          resolveBlocker={resolving?.pending === true ? 'Another change is running.' : null}
+          entry={entry}
+          preferences={preferences}
+          onChange={(text) => {
+            buffers.edit(repoId, item.path, text);
+          }}
+          onSave={() => {
+            void saveEdit();
+          }}
+          onResolve={() => {
+            void saveEdit().then((outcome) => {
+              if (outcome === 'saved' || outcome === 'unchanged') {
+                resolving?.onResolve(item.path);
+              }
+            });
+          }}
+          onNavigateFile={onNavigateFile}
+          onShowDiff={() => {
+            setConflictLayout('diff');
+          }}
+          onOpenInEditor={openInEditor}
+        />
       ) : (
         <DiffView
           fileKey={item.key}

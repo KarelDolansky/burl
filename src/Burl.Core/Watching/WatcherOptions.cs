@@ -24,4 +24,8 @@ public sealed class WatcherOptions
     /// </summary>
     [Range(typeof(TimeSpan), "00:00:00.010", "00:05:00")]
     public TimeSpan PollInterval { get; set; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>How long a repository that was just opened is watched without a subscriber.</summary>
+    [Range(typeof(TimeSpan), "00:00:00", "00:01:00")]
+    public TimeSpan WarmUp { get; set; } = TimeSpan.FromSeconds(10);
 }

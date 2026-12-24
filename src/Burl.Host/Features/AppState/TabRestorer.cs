@@ -1,6 +1,7 @@
 using Burl.Core.Git;
 using Burl.Core.Repositories;
 using Burl.Core.Ssh;
+using Burl.Core.Watching;
 
 namespace Burl.Host.Features.AppState;
 
@@ -29,7 +30,7 @@ public sealed record RestoredTabs(IReadOnlyList<RestoredTab> Tabs, string? Activ
 }
 
 /// <summary>Opens the repositories of the last session's tabs again, each under its own trust decision.</summary>
-internal sealed class TabRestorer(AppStateStore store, RepositoryRegistry registry)
+internal sealed class TabRestorer(AppStateStore store, RepositoryRegistry registry, RepositoryWatchers watchers)
 {
     private static readonly StringComparer PathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
@@ -92,6 +93,12 @@ internal sealed class TabRestorer(AppStateStore store, RepositoryRegistry regist
         }
 
         var used = tabs.Select(tab => tab.GroupId).OfType<string>().ToHashSet(StringComparer.Ordinal);
-        return new RestoredTabs(tabs, activeRepoId ?? tabs.LastOrDefault()?.RepoId, skipped, [.. previous.Groups.Where(group => used.Contains(group.Id))]);
+        activeRepoId ??= tabs.LastOrDefault()?.RepoId;
+        if (activeRepoId is not null)
+        {
+            watchers.WarmUp(activeRepoId);
+        }
+
+        return new RestoredTabs(tabs, activeRepoId, skipped, [.. previous.Groups.Where(group => used.Contains(group.Id))]);
     }
 }

@@ -73,6 +73,20 @@ public sealed class UpstreamTrackingServiceTests : IDisposable
             ignoreOrder: true);
     }
 
+    [Fact]
+    public async Task ABranchAtTheCommitOfItsUpstreamIsNotCounted()
+    {
+        _repository.Git("commit", "--quiet", "--allow-empty", "--message", "One");
+        _repository.Git("branch", "--quiet", "--track", "same", "main");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        using var runner = new ObservedGitRunner(context.Runner);
+
+        var tracking = await UpstreamTrackingService.GetAsync(context with { Runner = runner }, ["refs/heads/same"], Token);
+
+        tracking.ShouldBe([new UpstreamTracking("refs/heads/same", "main", Gone: false, Ahead: 0, Behind: 0)]);
+        runner.Requests.ShouldHaveSingleItem();
+    }
+
     [Theory]
     [MemberData(nameof(AheadBehindFormat))]
     public async Task AnswersOnlyForTheBranchesAskedFor(bool aheadBehindFormat)

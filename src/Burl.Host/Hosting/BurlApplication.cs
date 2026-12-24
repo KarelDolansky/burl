@@ -20,6 +20,7 @@ using Burl.Host.Security;
 using Burl.Host.Shell;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets;
 using Microsoft.Extensions.Options;
 using Scalar.AspNetCore;
 
@@ -35,10 +36,11 @@ internal static partial class BurlApplication
         ArgumentNullException.ThrowIfNull(options);
 
         // Content root is the install directory: the current directory is the user's repository.
-        // Command-line arguments are Burl's own (System.CommandLine), not configuration.
+        // Command-line arguments are Burl's own (System.CommandLine), not configuration. The settings in it are read
+        // once, so the directory is not watched.
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
-            Args = [],
+            Args = ["--hostBuilder:reloadConfigOnChange=false"],
             ContentRootPath = AppContext.BaseDirectory,
         });
 
@@ -47,7 +49,9 @@ internal static partial class BurlApplication
         builder.Services.AddFileLogging(builder.Configuration);
 
         builder.Services.AddSingleton(options);
-        builder.Services.AddSingleton(provider => AppPaths.FromConfiguration(provider.GetRequiredService<IConfiguration>()));
+        builder.Services.AddSingleton(provider => AppPaths.FromConfiguration(
+            provider.GetRequiredService<IConfiguration>(),
+            options.SmokeTest ? provider.GetRequiredService<SessionTempDirectory>() : null));
         builder.Services.AddSingleton<AppInfo>();
         builder.Services.AddSingleton<ExitCode>();
         builder.Services.AddSingleton(TimeProvider.System);
@@ -99,9 +103,15 @@ internal static partial class BurlApplication
         }
 
         builder.Services.AddSingleton<SessionToken>();
-        builder.Services.AddSingleton<ILocalEndpoint, KestrelLocalEndpoint>();
+        builder.Services.AddSingleton<LoopbackListener>();
+        builder.Services.AddSingleton<ILocalEndpoint>(provider => provider.GetRequiredService<LoopbackListener>());
+        builder.Services.AddOptions<SocketTransportOptions>()
+            .Configure<LoopbackListener>((transport, listener) => transport.CreateBoundListenSocket = _ => listener.Socket);
         builder.Services.AddSingleton<SessionCookie>();
-        builder.Services.AddAuthentication(SessionAuthenticationHandler.SchemeName)
+        // Not AddAuthentication: it also keeps data protection keys in the user's profile, which nothing here uses.
+        builder.Services.AddAuthenticationCore(authentication => authentication.DefaultScheme = SessionAuthenticationHandler.SchemeName);
+        builder.Services.AddWebEncoders();
+        new AuthenticationBuilder(builder.Services)
             .AddScheme<AuthenticationSchemeOptions, SessionAuthenticationHandler>(SessionAuthenticationHandler.SchemeName, null);
         builder.Services.AddAuthorizationBuilder()
             .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());

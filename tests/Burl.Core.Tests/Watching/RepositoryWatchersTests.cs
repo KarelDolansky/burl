@@ -25,7 +25,7 @@ public sealed class RepositoryWatchersTests : IAsyncLifetime
         _repository.Commit("Initial");
         _watchers = new RepositoryWatchers(
             _registry,
-            Options.Create(new WatcherOptions { Debounce = TimeSpan.FromMilliseconds(50), MaxDelay = TimeSpan.FromMilliseconds(250), PollInterval = TimeSpan.FromMilliseconds(100) }),
+            Options.Create(new WatcherOptions { Debounce = TimeSpan.FromMilliseconds(50), MaxDelay = TimeSpan.FromMilliseconds(250), PollInterval = TimeSpan.FromMilliseconds(100), WarmUp = TimeSpan.FromMilliseconds(500) }),
             TimeProvider.System,
             NullLoggerFactory.Instance);
         _repoId = (await _registry.OpenAsync(_repository.Path, Token)).Id;
@@ -135,6 +135,60 @@ public sealed class RepositoryWatchersTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AnEventSaysWhenTheLastChangeHappened()
+    {
+        await using var subscription = _watchers.Subscribe(_repoId);
+        var watching = await subscription.Watching;
+
+        _repository.Git("tag", "v1");
+        var changed = await subscription.Events.ReadAsync(Token);
+
+        changed.ChangedAt.ShouldBeGreaterThan(watching);
+        changed.ChangedAt.ShouldBeLessThan(TimeProvider.System.GetTimestamp());
+    }
+
+    [Fact]
+    public async Task ALaterSubscriberKnowsWhatItMissed()
+    {
+        await using var first = _watchers.Subscribe(_repoId);
+        _repository.Git("tag", "v1");
+        var changed = await first.Events.ReadAsync(Token);
+
+        await using var second = _watchers.Subscribe(_repoId);
+
+        (await second.Watching).ShouldBe(changed.ChangedAt);
+    }
+
+    [Fact]
+    public async Task AWarmedUpRepositoryIsWatchedForAWhileWithoutASubscriber()
+    {
+        (await IsWatchedAsync()).ShouldBeFalse();
+
+        _watchers.WarmUp(_repoId);
+
+        await WaitUntilAsync(IsWatchedAsync);
+        await WaitUntilAsync(async () => !await IsWatchedAsync());
+    }
+
+    [Fact]
+    public async Task WarmingUpAnUnknownRepositoryDoesNothing()
+    {
+        _watchers.WarmUp("0000000000000000");
+
+        await _watchers.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task EveryChangeOnALocalDiskIsReported()
+    {
+        await using var subscription = _watchers.Subscribe(_repoId);
+
+        await subscription.Watching;
+
+        subscription.ReportsEveryChange.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task ARepositoryCreatedAgainIsWatched()
     {
         await using var subscription = _watchers.Subscribe(_repoId);
@@ -195,6 +249,24 @@ public sealed class RepositoryWatchersTests : IAsyncLifetime
     [Fact]
     public void SubscribingToAnUnknownRepositoryThrows() =>
         Should.Throw<RepositoryNotFoundException>(() => _watchers.Subscribe("0000000000000000"));
+
+    /// <summary>Whether a new subscriber finds the repository already watched.</summary>
+    private async Task<bool> IsWatchedAsync()
+    {
+        var before = TimeProvider.System.GetTimestamp();
+        await using var subscription = _watchers.Subscribe(_repoId);
+        return await subscription.Watching < before;
+    }
+
+    private static async Task WaitUntilAsync(Func<Task<bool>> condition)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(EventTimeout);
+        while (!await condition())
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(20), timeout.Token);
+        }
+    }
 
     /// <summary>Reads events until together they contain <paramref name="expected"/>.</summary>
     private static async Task WaitForAsync(RepositorySubscription subscription, RepositoryChanges expected)

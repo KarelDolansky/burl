@@ -2,6 +2,7 @@ import { InfiniteQueryObserver, QueryClient, QueryObserver, type InfiniteData } 
 import { describe, expect, it, vi } from 'vitest';
 import type { LogPage } from './history';
 import { queryKeys } from './queryKeys';
+import { trackReads } from './reads';
 import { refreshRepository } from './refreshRepository';
 
 const pageSize = 100;
@@ -137,7 +138,7 @@ describe('refreshRepository', () => {
 
   it('lets a running fetch finish and fetches once more for all changes meanwhile', async () => {
     const { client, answers, signals, fetches, unsubscribe, data } = shownStatus();
-    const change = () => refreshRepository(client, 'r1', undefined, 'finish');
+    const change = () => refreshRepository(client, 'r1', { running: 'finish' });
     const changes = [change(), change(), change(), change()];
     expect(answers).toHaveLength(1);
 
@@ -159,8 +160,8 @@ describe('refreshRepository', () => {
 
   it('fetches again when the running fetch is cancelled', async () => {
     const { client, answers, fetches, unsubscribe, data } = shownStatus();
-    const failing = refreshRepository(client, 'r1', undefined, 'finish');
-    const refreshed = refreshRepository(client, 'r1', undefined, 'finish');
+    const failing = refreshRepository(client, 'r1', { running: 'finish' });
+    const refreshed = refreshRepository(client, 'r1', { running: 'finish' });
 
     void client.cancelQueries({ queryKey: queryKeys.status('r1') });
     await fetches(2);
@@ -171,12 +172,107 @@ describe('refreshRepository', () => {
     unsubscribe();
   });
 
+  describe('with a change that happened before', () => {
+    /** Runs `act` and returns a moment after it, which no later read can share. */
+    async function momentAfter(act: () => unknown): Promise<number> {
+      act();
+      const moment = performance.now();
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      return moment;
+    }
+
+    it('keeps an answer that was asked for afterwards', async () => {
+      const { client, answers, unsubscribe, data } = shownStatus();
+      trackReads(client);
+      const change = await momentAfter(() => undefined);
+      const read = refreshRepository(client, 'r1');
+      answers[0]?.('after the change');
+      await read;
+
+      await refreshRepository(client, 'r1', { changedAt: change, running: 'finish' });
+
+      expect(answers).toHaveLength(1);
+      expect(data()).toBe('after the change');
+      expect(client.getQueryState(queryKeys.status('r1'))?.isInvalidated).toBe(false);
+      unsubscribe();
+    });
+
+    it('lets a fetch finish that was started afterwards, and fetches once more when it brings nothing', async () => {
+      const { client, answers, fetches, unsubscribe, data } = shownStatus();
+      trackReads(client);
+      const change = await momentAfter(() => undefined);
+      void refreshRepository(client, 'r1');
+      const first = refreshRepository(client, 'r1', { changedAt: change, running: 'finish' });
+      answers[0]?.('after the change');
+      await first;
+      expect(answers).toHaveLength(1);
+
+      const next = await momentAfter(() => undefined);
+      void refreshRepository(client, 'r1');
+      const second = refreshRepository(client, 'r1', { changedAt: next, running: 'finish' });
+      void client.cancelQueries({ queryKey: queryKeys.status('r1') });
+      await fetches(3);
+      answers[2]?.('after the next change');
+      await second;
+
+      expect(data()).toBe('after the next change');
+      unsubscribe();
+    });
+
+    it('fetches again what was asked for before', async () => {
+      const { client, answers, fetches, unsubscribe, data } = shownStatus();
+      trackReads(client);
+      const change = await momentAfter(() => refreshRepository(client, 'r1'));
+
+      const refreshed = refreshRepository(client, 'r1', { changedAt: change, running: 'finish' });
+      answers[0]?.('before the change');
+      await fetches(2);
+      answers[1]?.('after the change');
+      await refreshed;
+
+      expect(data()).toBe('after the change');
+      unsubscribe();
+    });
+
+    it('counts a history from its oldest page', async () => {
+      const { client, requests, observer } = setup(250);
+      trackReads(client);
+      const unsubscribe = observer.subscribe(() => undefined);
+      const change = await momentAfter(() => undefined);
+      await observer.fetchNextPage();
+      requests.mockClear();
+
+      await refreshRepository(client, 'r1', { changedAt: change, running: 'finish' });
+
+      expect(requests.mock.calls.map(([skip]) => skip)).toEqual([0, 100, 200]);
+      unsubscribe();
+    });
+
+    it('marks a query stale that loads for a view already gone', async () => {
+      const { client, answers, unsubscribe } = shownStatus();
+      unsubscribe();
+      trackReads(client);
+      const key = queryKeys.refs('r1');
+      new QueryObserver(client, {
+        queryKey: key,
+        queryFn: () => new Promise<string>((resolve) => answers.push(resolve)),
+      }).subscribe(() => undefined)();
+      const change = await momentAfter(() => undefined);
+
+      const refreshed = refreshRepository(client, 'r1', { changedAt: change, running: 'finish' });
+      answers[0]?.('before the change');
+      await refreshed;
+
+      expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+    });
+  });
+
   it('drops the hidden pages of a history once its running fetch has ended', async () => {
     const { client, requests, observer, pages } = setup(30);
     const unsubscribe = observer.subscribe(() => undefined);
     const next = observer.fetchNextPage();
 
-    await Promise.all([refreshRepository(client, 'r1', undefined, 'finish'), next]);
+    await Promise.all([refreshRepository(client, 'r1', { running: 'finish' }), next]);
 
     expect(requests.mock.calls.map(([skip]) => skip)).toEqual([500, 0]);
     expect(pages()).toBe(1);
@@ -186,7 +282,7 @@ describe('refreshRepository', () => {
   it('leaves the history alone when it is not stale, and other repositories always', async () => {
     const { client, pages } = setup(30);
 
-    await refreshRepository(client, 'r1', (queryKey) => queryKey[2] === 'status');
+    await refreshRepository(client, 'r1', { isStale: (queryKey) => queryKey[2] === 'status' });
     await refreshRepository(client, 'r2');
 
     expect(pages()).toBe(5);

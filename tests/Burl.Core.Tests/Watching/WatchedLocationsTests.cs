@@ -66,9 +66,9 @@ public sealed class WatchedLocationsTests
         var locations = WatchedLocations.Of(worktree, worktreeGitDirectory, GitDirectory);
 
         locations.Classify(In(worktreeGitDirectory, "HEAD")).ShouldBe((RepositoryChanges.Head, (string?)null));
-        locations.Classify(In(GitDirectory, "HEAD")).ShouldBe((RepositoryChanges.None, (string?)null));
+        locations.Classify(In(GitDirectory, "HEAD")).ShouldBe((RepositoryChanges.Refs, (string?)null));
         locations.Classify(In(GitDirectory, "index")).ShouldBe((RepositoryChanges.None, (string?)null));
         locations.Classify(In(GitDirectory, "refs/heads/main")).ShouldBe((RepositoryChanges.Refs, (string?)null));
-        locations.Classify(In(GitDirectory, "worktrees/other/HEAD")).ShouldBe((RepositoryChanges.None, (string?)null));
+        locations.Classify(In(GitDirectory, "worktrees/other/HEAD")).ShouldBe((RepositoryChanges.Refs, (string?)null));
     }
 }

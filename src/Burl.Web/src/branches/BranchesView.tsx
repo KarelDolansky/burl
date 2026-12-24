@@ -31,6 +31,7 @@ import {
   type BranchSectionId,
 } from './branchRows';
 import { useOperationActions } from '../operations/useOperationActions';
+import { useNow } from '../ui/useNow';
 import { useBranchActions } from './useBranchActions';
 
 const submoduleStates: Record<Submodule['state'], string> = {
@@ -175,7 +176,7 @@ export function BranchesView() {
     () => branchRows(refs.data ?? [], worktrees.data ?? [], submodules.data ?? [], filter, collapsed),
     [refs.data, worktrees.data, submodules.data, filter, collapsed],
   );
-  const now = useMemo(() => new Date(refs.dataUpdatedAt), [refs.dataUpdatedAt]);
+  const now = useNow();
   const rowHeight = useRowHeight();
   const virtualizer = useVirtualizer({
     count: rows.length,

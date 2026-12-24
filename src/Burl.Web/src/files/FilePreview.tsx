@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { lazy, Suspense, useState } from 'react';
+import { useState } from 'react';
 import { queryKeys } from '../api/queryKeys';
 import { fetchFile } from '../api/repositories';
 import { describeContent } from '../diff/contentDescription';
@@ -7,7 +7,7 @@ import { ErrorMessage } from '../ui/ErrorMessage';
 import type { LineRange } from './selectionLines';
 import { editorViews } from '../app/editorViews';
 
-const TextPreview = lazy(() => editorViews.textPreview().then((module) => ({ default: module.TextPreview })));
+const TextPreview = editorViews.textPreview.View;
 
 /** The content of a file at a commit: text in a read-only editor, an image, or why there is nothing to show. */
 export function FilePreview({
@@ -43,16 +43,12 @@ export function FilePreview({
   }
   if (data.kind === 'Text') {
     return (
-      <Suspense
-        fallback={<div className="flex flex-1 items-center justify-center bg-bg text-muted">Loading…</div>}
-      >
-        <TextPreview
-          path={path}
-          text={data.text ?? ''}
-          onSelectLines={onSelectLines}
-          onShowSelectionHistory={onShowSelectionHistory}
-        />
-      </Suspense>
+      <TextPreview
+        path={path}
+        text={data.text ?? ''}
+        onSelectLines={onSelectLines}
+        onShowSelectionHistory={onShowSelectionHistory}
+      />
     );
   }
   return (

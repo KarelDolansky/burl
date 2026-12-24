@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Threading.Channels;
 using Burl.Core.Git;
 using Burl.Core.Watching;
 using Burl.Testing;
@@ -12,9 +13,14 @@ public sealed class PollingRepositoryWatcherTests : IDisposable
     private const int Polls = 4;
 
     private readonly TestRepository _repository = TestRepository.Create();
+    private readonly string _linked = Path.Combine(Path.GetTempPath(), "burl-linked-" + Guid.NewGuid().ToString("N"));
     private readonly FakeTimeProvider _time = new();
 
-    public void Dispose() => _repository.Dispose();
+    public void Dispose()
+    {
+        _repository.Dispose();
+        TestDirectory.Delete(_linked);
+    }
 
     [Theory]
     [InlineData(0, 3)]
@@ -41,6 +47,29 @@ public sealed class PollingRepositoryWatcherTests : IDisposable
 
         var pauses = runner.Started.Skip(1).Zip(runner.Ended, (next, ended) => next - ended);
         pauses.ShouldAllBe(pause => pause >= TimeSpan.FromSeconds(pauseSeconds));
+    }
+
+    [Fact]
+    public async Task ABranchCheckedOutInAnotherWorktreeIsAChangeOfTheRefs()
+    {
+        _repository.WriteFile("a.txt", "one\n").Commit("Initial");
+        _repository.Git("branch", "topic");
+        await using var opened = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var events = Channel.CreateUnbounded<RepositoryEvent>();
+        await using var watcher = new PollingRepositoryWatcher(
+            _ => Task.FromResult(opened),
+            _ => Task.FromResult(opened),
+            repositoryEvent => events.Writer.TryWrite(repositoryEvent),
+            new WatcherOptions { PollInterval = TimeSpan.FromMilliseconds(50) },
+            TimeProvider.System,
+            NullLogger<PollingRepositoryWatcher>.Instance);
+        watcher.Start();
+        await watcher.Watching;
+
+        _repository.Git("worktree", "add", "--quiet", _linked, "topic");
+
+        var reported = await events.Reader.ReadAsync(TestContext.Current.CancellationToken);
+        reported.Changes.ShouldBe(RepositoryChanges.Refs);
     }
 
     /// <summary>A server whose <c>git status</c> takes <paramref name="duration"/> on the clock of the test.</summary>

@@ -1,3 +1,5 @@
+using Burl.Core.Storage;
+
 namespace Burl.Host.Hosting;
 
 /// <summary>Per-user directories of the application.</summary>
@@ -39,16 +41,21 @@ internal sealed class AppPaths
 
     public string InstanceLockFile => Path.Combine(InstanceDirectory, "instance.lock");
 
-    /// <summary>Resolves the directories; <see cref="StateDirectoryKey"/> and <see cref="ConfigDirectoryKey"/> override the OS defaults.</summary>
-    public static AppPaths FromConfiguration(IConfiguration configuration)
+    /// <summary>Resolves the directories; <see cref="StateDirectoryKey"/> and <see cref="ConfigDirectoryKey"/> override the defaults.</summary>
+    /// <param name="configuration">The application's configuration.</param>
+    /// <param name="temporary">
+    /// Holds the default directories in place of the operating system's ones: a run for testing neither depends on the
+    /// user's settings nor changes them.
+    /// </param>
+    public static AppPaths FromConfiguration(IConfiguration configuration, SessionTempDirectory? temporary = null)
     {
         ArgumentNullException.ThrowIfNull(configuration);
 
         var state = configuration[StateDirectoryKey];
         var config = configuration[ConfigDirectoryKey];
         return new AppPaths(
-            string.IsNullOrWhiteSpace(state) ? DefaultStateDirectory() : Path.GetFullPath(state),
-            string.IsNullOrWhiteSpace(config) ? DefaultConfigDirectory() : Path.GetFullPath(config));
+            string.IsNullOrWhiteSpace(state) ? temporary?.CreateScratch().Path ?? DefaultStateDirectory() : Path.GetFullPath(state),
+            string.IsNullOrWhiteSpace(config) ? temporary?.CreateScratch().Path ?? DefaultConfigDirectory() : Path.GetFullPath(config));
     }
 
     private static string DefaultConfigDirectory()

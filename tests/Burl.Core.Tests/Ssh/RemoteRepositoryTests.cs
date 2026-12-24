@@ -224,7 +224,7 @@ public sealed class RemoteRepositoryTests : IAsyncDisposable
         (await NextAsync(subscription.Events)).ShouldBe(RepositoryChanges.All);
 
         _repository.Git("switch", "--quiet", "main");
-        (await NextAsync(subscription.Events)).ShouldBe(RepositoryChanges.Head | RepositoryChanges.Status);
+        (await NextAsync(subscription.Events)).ShouldBe(RepositoryChanges.All);
 
         _repository.Git("tag", "v1");
         (await NextAsync(subscription.Events)).ShouldBe(RepositoryChanges.Refs);

@@ -8,6 +8,7 @@ import { laneCount, maxDrawnLanes } from '../history/graphGeometry';
 import { refLabelsByCommit } from '../history/refLabels';
 import { useHistory } from '../history/useHistory';
 import { ErrorMessage } from '../ui/ErrorMessage';
+import { useNow } from '../ui/useNow';
 import { commitRange } from './compareUrl';
 
 /** The commits of a comparison (see `commitRange`) with their graph. */
@@ -34,7 +35,7 @@ export function CompareCommits({
     () => Math.min(maxDrawnLanes, history.graph === null ? 0 : laneCount(history.graph)),
     [history.graph],
   );
-  const now = useMemo(() => new Date(history.updatedAt), [history.updatedAt]);
+  const now = useNow();
   const { loadMore } = history;
   const onLoadMore = useCallback(() => {
     void loadMore();

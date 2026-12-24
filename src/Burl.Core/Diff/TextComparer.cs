@@ -14,6 +14,7 @@ internal static class TextComparer
     /// <param name="temp">Holds both texts while git runs.</param>
     /// <param name="runner">Runs git.</param>
     /// <param name="directory">Directory git runs in, whose config sets the diff algorithm.</param>
+    /// <param name="likelyAlgorithm">What that config probably says.</param>
     /// <param name="oldText">Old side.</param>
     /// <param name="newText">New side.</param>
     /// <param name="whitespace">Which whitespace changes to ignore.</param>
@@ -22,6 +23,7 @@ internal static class TextComparer
         SessionTempDirectory temp,
         IGitRunner runner,
         string directory,
+        string likelyAlgorithm,
         string oldText,
         string newText,
         WhitespaceMode whitespace,
@@ -34,13 +36,22 @@ internal static class TextComparer
         await File.WriteAllTextAsync(oldFile, LineEndings.Normalize(oldText, LineEnding.Lf), utf8, cancellationToken);
         await File.WriteAllTextAsync(newFile, LineEndings.Normalize(newText, LineEnding.Lf), utf8, cancellationToken);
 
-        var algorithm = await DiffService.GetAlgorithmAsync(runner, directory, cancellationToken);
-        List<string> arguments = ["diff", "--no-index", "-U0", "--no-color", "--diff-algorithm=" + algorithm];
-        arguments.AddRange(DiffService.WhitespaceArguments(whitespace));
-        arguments.AddRange(["--", oldFile, newFile]);
-        var result = await runner.RunAsync(
-            new GitRequest(directory, arguments) { SuccessExitCodes = new HashSet<int> { 0, 1 } },
+        return await DiffService.WithAlgorithmAsync(
+            runner,
+            directory,
+            likelyAlgorithm,
+            async algorithm =>
+            {
+                string[] arguments =
+                [
+                    "diff", "--no-index", "-U0", "--no-color", "--diff-algorithm=" + algorithm,
+                    .. DiffService.WhitespaceArguments(whitespace), "--", oldFile, newFile,
+                ];
+                var result = await runner.RunAsync(
+                    new GitRequest(directory, arguments) { SuccessExitCodes = new HashSet<int> { 0, 1 } },
+                    cancellationToken);
+                return HunkParser.Parse(result.StandardOutput.Span);
+            },
             cancellationToken);
-        return HunkParser.Parse(result.StandardOutput.Span);
     }
 }

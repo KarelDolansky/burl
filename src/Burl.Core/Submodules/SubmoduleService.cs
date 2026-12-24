@@ -9,18 +9,25 @@ namespace Burl.Core.Submodules;
 public static class SubmoduleService
 {
     private const int ParallelReads = 4;
-    private const string SubmoduleMode = "160000 ";
+
+    private static ReadOnlySpan<byte> SubmoduleMode => "160000 "u8;
 
     /// <summary>
     /// The submodules in the index, in path order; none in a bare repository. git gives up at the first one it cannot
-    /// read (a repository added without <c>.gitmodules</c>, say); then each is asked for on its own.
+    /// read (a repository added without <c>.gitmodules</c>, say); then each is asked for on its own. So it is without a
+    /// <c>.gitmodules</c>: most repositories have no submodules, and <c>git submodule</c> is a slow shell script.
     /// </summary>
     public static async Task<IReadOnlyList<Submodule>> ListAsync(RepositoryContext repository, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repository);
-        if (repository.IsBare)
+        if (repository.WorkingTree is not { } workingTree)
         {
             return [];
+        }
+
+        if ((await repository.Files.ExistingAsync([repository.Files.Combine(workingTree, ".gitmodules")], cancellationToken)).Count == 0)
+        {
+            return await ListOneByOneAsync(repository, cancellationToken);
         }
 
         try
@@ -66,13 +73,14 @@ public static class SubmoduleService
     private static List<(string Path, string Commit)> ParseSubmodules(ReadOnlySpan<byte> output)
     {
         var submodules = new List<(string Path, string Commit)>();
-        foreach (var entry in Encoding.UTF8.GetString(output).Split('\0', StringSplitOptions.RemoveEmptyEntries))
+        foreach (var range in output.Split((byte)0))
         {
-            if (!entry.StartsWith(SubmoduleMode, StringComparison.Ordinal))
+            if (!output[range].StartsWith(SubmoduleMode))
             {
                 continue;
             }
 
+            var entry = Encoding.UTF8.GetString(output[range]);
             var tab = entry.IndexOf('\t', StringComparison.Ordinal);
             var path = entry[(tab + 1)..];
             if (submodules.Count == 0 || submodules[^1].Path != path)

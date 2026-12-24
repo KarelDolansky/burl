@@ -1,3 +1,4 @@
+using Burl.Core.Diff;
 using Burl.Core.Files;
 using Burl.Core.Git;
 using Burl.Core.Ssh;
@@ -30,6 +31,12 @@ public sealed record RepositoryContext(
     SshDestination? Remote = null,
     IRepositoryFiles? RemoteFiles = null) : IAsyncDisposable
 {
+    /// <summary>
+    /// The <c>diff.algorithm</c> when the repository was opened. The user's own config is not watched, so it can have
+    /// changed since.
+    /// </summary>
+    public string DiffAlgorithm { get; init; } = DiffService.DefaultAlgorithm;
+
     public bool IsBare => WorkingTree is null;
 
     /// <summary>The repository is on another machine; Burl only reads it.</summary>
