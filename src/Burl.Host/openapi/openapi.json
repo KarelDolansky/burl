@@ -5706,7 +5706,7 @@
         "properties": {
           "content": {
             "type": "string",
-            "description": "The edited text; its line breaks are rewritten to the file's dominant style."
+            "description": "The edited text; its line breaks are rewritten to those of the file."
           },
           "encoding": {
             "type": "string",

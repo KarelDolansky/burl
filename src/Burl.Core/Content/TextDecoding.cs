@@ -23,7 +23,7 @@ public static partial class TextDecoding
 
     /// <summary>Binary unless a UTF-16 byte order mark explains the NUL bytes.</summary>
     public static bool IsBinary(ReadOnlySpan<byte> content) =>
-        !content.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xFE]) && !content.StartsWith((ReadOnlySpan<byte>)[0xFE, 0xFF])
+        !IsUtf16LittleEndian(content) && !content.StartsWith((ReadOnlySpan<byte>)[0xFE, 0xFF])
         && content[..Math.Min(content.Length, BinaryProbeLength)].Contains((byte)0);
 
     /// <param name="content">The bytes.</param>
@@ -102,6 +102,10 @@ public static partial class TextDecoding
             ? Encoding.GetEncoding(configured)
             : Encoding.GetEncoding(OperatingSystem.IsWindows() ? (int)GetACP() : 1252);
 
+    /// <summary>The byte order mark of UTF-32 starts with the one of UTF-16.</summary>
+    private static bool IsUtf16LittleEndian(ReadOnlySpan<byte> content) =>
+        content.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xFE]) && !content.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xFE, 0, 0]);
+
     private static (Encoding Encoding, int Length)? DetectByteOrderMark(ReadOnlySpan<byte> content)
     {
         if (content.StartsWith((ReadOnlySpan<byte>)[0xEF, 0xBB, 0xBF]))
@@ -109,7 +113,7 @@ public static partial class TextDecoding
             return (new UTF8Encoding(true), 3);
         }
 
-        if (content.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xFE]))
+        if (IsUtf16LittleEndian(content))
         {
             return (new UnicodeEncoding(bigEndian: false, byteOrderMark: true), 2);
         }

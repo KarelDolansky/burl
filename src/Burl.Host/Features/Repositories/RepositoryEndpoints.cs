@@ -2,6 +2,7 @@ using Burl.Core.Content;
 using Burl.Core.Diff;
 using Burl.Core.Models;
 using Burl.Core.Repositories;
+using Burl.Core.Storage;
 using Burl.Core.Trust;
 using Burl.Core.Watching;
 using Burl.Host.Features.Settings;
@@ -111,14 +112,16 @@ internal static class RepositoryEndpoints
     /// <param name="path">Repository-relative path of the working-tree file.</param>
     /// <param name="request">The edited text and how to write it.</param>
     /// <param name="registry">Open repositories.</param>
+    /// <param name="temp">Scratch files of the comparison with the text on disk.</param>
     /// <param name="cancellationToken">Request aborted.</param>
     private static Task<FileSaveResult> SaveFileAsync(
         string repoId,
         string path,
         FileSaveRequest request,
         RepositoryRegistry registry,
+        SessionTempDirectory temp,
         CancellationToken cancellationToken) =>
-        WorkingTreeFileWriter.SaveAsync(registry.Get(repoId), path, request, cancellationToken);
+        WorkingTreeFileWriter.SaveAsync(temp, registry.Get(repoId), path, request, cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
     /// <param name="request">The buffer and the side to compare it with.</param>

@@ -2467,7 +2467,7 @@ export interface components {
     };
     /** @description A working-tree file edited in the diff viewer, to be saved. */
     FileSaveRequest: {
-      /** @description The edited text; its line breaks are rewritten to the file's dominant style. */
+      /** @description The edited text; its line breaks are rewritten to those of the file. */
       content: string;
       /** @description Web name of the encoding to write. */
       encoding: string;

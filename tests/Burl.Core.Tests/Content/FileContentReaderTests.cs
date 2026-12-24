@@ -172,14 +172,16 @@ public sealed class FileContentReaderTests : IAsyncDisposable
     public async Task ReadAsync_BinaryAndImages()
     {
         byte[] png = [0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D];
-        _repository.WriteFile("data.bin", new byte[] { 1, 0, 2, 3 }).WriteFile("logo.png", png);
+        _repository.WriteFile("data.bin", new byte[] { 1, 0, 2, 3 }).WriteFile("logo.png", png).WriteFile("utf-32.txt", [0xFF, 0xFE, 0, 0, .. Encoding.UTF32.GetBytes("text\n")]);
         _repository.Commit("Binary");
 
         var binary = await ReadAsync(FileSide.Parse("HEAD"), "data.bin");
         var image = await ReadAsync(FileSide.WorkingTree, "logo.png");
+        var utf32 = await ReadAsync(FileSide.WorkingTree, "utf-32.txt");
 
         binary.Kind.ShouldBe(ContentKind.Binary);
         binary.Size.ShouldBe(4);
+        utf32.Kind.ShouldBe(ContentKind.Binary);
         image.Kind.ShouldBe(ContentKind.Image);
         image.MediaType.ShouldBe("image/png");
         Convert.FromBase64String(image.ImageBase64!).ShouldBe(png);

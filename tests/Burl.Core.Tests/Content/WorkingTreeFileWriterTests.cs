@@ -2,6 +2,7 @@ using System.Text;
 using Burl.Core.Content;
 using Burl.Core.Git;
 using Burl.Core.Repositories;
+using Burl.Core.Storage;
 using Burl.Testing;
 using Microsoft.Extensions.Options;
 
@@ -11,6 +12,7 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
 {
     private readonly TestRepository _repository = TestRepository.Create();
     private readonly FileContentReader _reader = new(Options.Create(new ContentOptions()), Options.Create(new GitOptions()));
+    private readonly SessionTempDirectory _temp = new();
     private RepositoryContext _context = null!;
 
     static WorkingTreeFileWriterTests()
@@ -28,6 +30,7 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
     public async ValueTask DisposeAsync()
     {
         await _context.DisposeAsync();
+        _temp.Dispose();
         _repository.Dispose();
     }
 
@@ -39,8 +42,14 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
         { "utf-8 BOM", [0xEF, 0xBB, 0xBF, .. Bytes("one\ntwo\n")], "one\nž\n", [0xEF, 0xBB, 0xBF, .. Bytes("one\nž\n")] },
         { "windows-1250", [0x9E, 0x6C, 0x75, 0x9D, 0x6F, 0x75, 0xE8, 0x6B, 0xFD, 0x0A], "kůň\n", [0x6B, 0xF9, 0xF2, 0x0A] },
         { "utf-16 BOM", [0xFF, 0xFE, .. Encoding.Unicode.GetBytes("a\r\nb\r\n")], "a\nž\n", [0xFF, 0xFE, .. Encoding.Unicode.GetBytes("a\r\nž\r\n")] },
-        { "crlf", Bytes("one\r\ntwo\r\nthree\n"), "1\n2\r\n3\n4", Bytes("1\r\n2\r\n3\r\n4") },
-        { "lf with stray cr", Bytes("one\ntwo\r\nthree\n"), "a\r\nb\n", Bytes("a\nb\n") },
+        { "crlf", Bytes("one\r\ntwo\r\nthree\r\n"), "1\n2\r\n3\n4", Bytes("1\r\n2\r\n3\r\n4") },
+        { "lf", Bytes("one\ntwo\nthree\n"), "a\r\nb\n", Bytes("a\nb\n") },
+        { "mixed, unchanged", Bytes("a\r\nb\nc\rd\n"), "a\nb\nc\nd\n", Bytes("a\r\nb\nc\rd\n") },
+        { "mixed, a changed line", Bytes("a\r\nb\r\nc\nd\r\n"), "a\r\nb\r\nC\r\nd\r\n", Bytes("a\r\nb\r\nC\nd\r\n") },
+        { "mixed, added lines", Bytes("a\nb\r\nc\r\n"), "0\na\nb\nB\n1\nc\n", Bytes("0\r\na\nb\r\nB\r\n1\r\nc\r\n") },
+        { "mixed, removed lines", Bytes("a\nb\r\nc\r\nd\ne\r\n"), "b\nd\ne\n", Bytes("b\r\nd\ne\r\n") },
+        { "mixed, an empty line after a lone cr", Bytes("a\r\nb\rc\n"), "a\nb\n\n", Bytes("a\r\nb\r\r\n") },
+        { "mixed, without a last line break", Bytes("a\nb\r\nc\r\nd"), "a\nb\nc\nd\ne\n", Bytes("a\nb\r\nc\r\nd\r\ne\r\n") },
     };
 
     [Theory]
@@ -53,7 +62,7 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
         var read = await _reader.ReadAsync(_context, FileSide.WorkingTree, path, full: false, encoding, Token);
 
         var result = await WorkingTreeFileWriter.SaveAsync(
-            _context,
+            _temp, _context,
             path,
             new FileSaveRequest(edited, read.Encoding!, read.HasByteOrderMark, read.ContentHash!),
             Token);
@@ -71,7 +80,7 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
         _repository.WriteFile(path, "one\n");
         var read = await _reader.ReadAsync(_context, FileSide.WorkingTree, path, full: false, encoding: null, Token);
 
-        await WorkingTreeFileWriter.SaveAsync(_context, path, new FileSaveRequest("two\n", read.Encoding!, read.HasByteOrderMark, read.ContentHash!), Token);
+        await WorkingTreeFileWriter.SaveAsync(_temp, _context, path, new FileSaveRequest("two\n", read.Encoding!, read.HasByteOrderMark, read.ContentHash!), Token);
 
         (await File.ReadAllTextAsync(_repository.FullPath(path), Token)).ShouldBe("two\n");
     }
@@ -92,7 +101,7 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
 
         read.IsLossy.ShouldBeTrue();
         await Should.ThrowAsync<LossyEncodingException>(() => WorkingTreeFileWriter.SaveAsync(
-            _context,
+            _temp, _context,
             "mixed.txt",
             new FileSaveRequest("1\n" + read.Text, read.Encoding!, read.HasByteOrderMark, read.ContentHash!),
             Token));
@@ -128,7 +137,7 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
         _repository.WriteFile("a.txt", "theirs\n");
 
         var error = await Should.ThrowAsync<FileChangedOnDiskException>(() =>
-            WorkingTreeFileWriter.SaveAsync(_context, "a.txt", new FileSaveRequest("edited\n", "utf-8", false, read.ContentHash!), Token));
+            WorkingTreeFileWriter.SaveAsync(_temp, _context, "a.txt", new FileSaveRequest("edited\n", "utf-8", false, read.ContentHash!), Token));
 
         error.CurrentHash.ShouldBe(ContentHash.Of(Bytes("theirs\n")));
         (await File.ReadAllTextAsync(_repository.FullPath("a.txt"), Token)).ShouldBe("theirs\n");
@@ -142,7 +151,7 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
         _repository.DeleteFile("a.txt");
 
         var error = await Should.ThrowAsync<FileChangedOnDiskException>(() =>
-            WorkingTreeFileWriter.SaveAsync(_context, "a.txt", new FileSaveRequest("edited\n", "utf-8", false, read.ContentHash!), Token));
+            WorkingTreeFileWriter.SaveAsync(_temp, _context, "a.txt", new FileSaveRequest("edited\n", "utf-8", false, read.ContentHash!), Token));
 
         error.CurrentHash.ShouldBeNull();
         File.Exists(_repository.FullPath("a.txt")).ShouldBeFalse();
@@ -155,7 +164,7 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
         var read = await _reader.ReadAsync(_context, FileSide.WorkingTree, "cz.txt", full: false, "windows-1250", Token);
 
         var error = await Should.ThrowAsync<UnrepresentableCharactersException>(() =>
-            WorkingTreeFileWriter.SaveAsync(_context, "cz.txt", new FileSaveRequest("ž € 日本 😀 日\n", "windows-1250", false, read.ContentHash!), Token));
+            WorkingTreeFileWriter.SaveAsync(_temp, _context, "cz.txt", new FileSaveRequest("ž € 日本 😀 日\n", "windows-1250", false, read.ContentHash!), Token));
 
         error.Encoding.ShouldBe("windows-1250");
         error.Characters.ShouldBe(["日", "本", "😀"]);
@@ -169,7 +178,7 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
         _repository.WriteFile("a.txt", "a\n");
 
         await Should.ThrowAsync<ArgumentException>(() =>
-            WorkingTreeFileWriter.SaveAsync(_context, "a.txt", new FileSaveRequest("b\n", "windows-1250", true, ContentHash.Of(Bytes("a\n"))), Token));
+            WorkingTreeFileWriter.SaveAsync(_temp, _context, "a.txt", new FileSaveRequest("b\n", "windows-1250", true, ContentHash.Of(Bytes("a\n"))), Token));
     }
 
     [Fact]
@@ -194,7 +203,7 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
         var config = await File.ReadAllBytesAsync(Path.Combine(_repository.GitDirectory, "config"), Token);
 
         await Should.ThrowAsync<InvalidRepositoryPathException>(() =>
-            WorkingTreeFileWriter.SaveAsync(_context, path, new FileSaveRequest("x", "utf-8", false, ContentHash.Of(config)), Token));
+            WorkingTreeFileWriter.SaveAsync(_temp, _context, path, new FileSaveRequest("x", "utf-8", false, ContentHash.Of(config)), Token));
 
         (await File.ReadAllBytesAsync(Path.Combine(_repository.GitDirectory, "config"), Token)).ShouldBe(config);
     }
@@ -309,7 +318,7 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
             await using var context = await Infrastructure.Repositories.OpenAsync(bare.FullName);
 
             await Should.ThrowAsync<ArgumentException>(() =>
-                WorkingTreeFileWriter.SaveAsync(context, "a.txt", new FileSaveRequest("x", "utf-8", false, ""), Token));
+                WorkingTreeFileWriter.SaveAsync(_temp, context, "a.txt", new FileSaveRequest("x", "utf-8", false, ""), Token));
         }
         finally
         {
@@ -320,7 +329,7 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
     private async Task SaveAsync(string path, string content, string? original = null)
     {
         var hash = ContentHash.Of(original is null ? await File.ReadAllBytesAsync(_repository.FullPath(path), Token) : Bytes(original));
-        await WorkingTreeFileWriter.SaveAsync(_context, path, new FileSaveRequest(content, "utf-8", false, hash), Token);
+        await WorkingTreeFileWriter.SaveAsync(_temp, _context, path, new FileSaveRequest(content, "utf-8", false, hash), Token);
     }
 
     private static byte[] Bytes(string text) => new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(text);

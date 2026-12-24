@@ -62,6 +62,14 @@ test('follows the file on disk after an edit that only joined its mixed line bre
 
   await expect(editor).toContainText('int changed;');
   await expect(page.getByRole('alert').filter({ hasText: 'changed on disk' })).toHaveCount(0);
+
+  await editor.locator('.view-lines').click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.type('// edited in Burl\n');
+  await page.keyboard.press('Control+s');
+  await expect
+    .poll(() => readFile(file, 'utf8'))
+    .toBe('// edited in Burl\r\nclass A\r\n{\r\n    int a;\n    int changed;\r\n}\r\n');
 });
 
 test('keeps unsaved edits when the file changes on disk and reloads on request', async ({

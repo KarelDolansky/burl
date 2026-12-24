@@ -634,8 +634,10 @@ for them (`SchemaReferenceIds`).
   name), whether to write a byte order mark, and the SHA-256 of the bytes the edit started from (`contentHash` of
   the working-tree read). A different hash on disk, or a deleted file, answers 409 `file-changed-on-disk` with the
   current hash; nothing is written.
-- **Bytes.** Line breaks of the text are rewritten to the file's dominant style on disk (LF on ties and for files
-  without line breaks; NEL, LS, PS and form feeds are content). Characters the encoding cannot hold answer 422
+- **Bytes.** Line breaks of the text are rewritten to the file's style on disk (LF for files without line breaks;
+  NEL, LS, PS and form feeds are content). In a file that mixes them git compares the two texts, so that a line the
+  user did not touch keeps its line break: a changed line takes that of the line it replaces, and an added one the
+  dominant style (LF on ties). Characters the encoding cannot hold answer 422
   `unrepresentable-characters` with the list, instead of a replacement character.
 - **Untouched bytes stay.** A file whose bytes do not come back when its text is encoded again (invalid sequences, two
   sequences for one character) is read-only in that encoding (`isLossy` of the read): a save would replace bytes the
