@@ -1,3 +1,4 @@
+using System.Text;
 using Burl.Core.Content;
 using Burl.Core.Git;
 using Burl.Core.Models;
@@ -154,14 +155,16 @@ public static class DiscardService
 
         // Files marked with `git add --intent-to-add`: `restore` would leave them behind empty.
         var marked = entries.Where(e => e.Worktree is FileChange.Added or FileChange.Renamed or FileChange.Copied).Select(e => e.Path).ToList();
+        var deletedMarks = await ReadDeletedMarksAsync(repository, entries, cancellationToken);
         var restore = entries.Where(e => e.Kind is StatusEntryKind.Changed or StatusEntryKind.RenamedOrCopied && e.Worktree != FileChange.Unmodified)
             .Select(e => e.Worktree == FileChange.Renamed ? e.OriginalPath! : e.Path)
             .Except(marked)
+            .Except(deletedMarks)
             .ToList();
         var delete = entries.Where(e => e.Kind == StatusEntryKind.Untracked).Select(e => e.Path).Concat(marked).Distinct(StringComparer.Ordinal).ToList();
         var restored = restore.ToHashSet(StringComparer.Ordinal);
         var deleted = delete.ToHashSet(StringComparer.Ordinal);
-        foreach (var path in entries.Where(e => e.Worktree is FileChange.Deleted or FileChange.Renamed).Select(e => e.Worktree == FileChange.Renamed ? e.OriginalPath! : e.Path))
+        foreach (var path in DeletedPaths(entries).Except(deletedMarks))
         {
             if (InTheWayOf(workingTree, path).FirstOrDefault(other => !deleted.Contains(other) || IsLinkToDirectoryOf(workingTree, other, path)) is { } lost)
             {
@@ -172,21 +175,21 @@ public static class DiscardService
         var files = restore.Select(path => (path, DiscardKind.Restored)).Concat(delete.Select(path => (path, DiscardKind.Deleted)))
             .Select(f => (Path: f.path, Location: RepositoryPath.ResolveInWorkingTree(workingTree, f.path), Kind: f.Item2))
             .ToList();
-        if (files.Count == 0)
+        if (files.Count == 0 && deletedMarks.Count == 0)
         {
             return new DiscardResult(BackupId: null, []);
         }
 
-        var backup = withoutBackup ? null : await backups.CreateAsync(workingTree, files, cancellationToken);
+        var backup = withoutBackup || files.Count == 0 ? null : await backups.CreateAsync(workingTree, files, cancellationToken);
         var stamps = files.ToDictionary(f => f.Path, f => FileStamp.Of(f.Location), StringComparer.Ordinal);
         string StateAfter(string path, string location) => IsBelow(path, restored) ? DiscardBackupStore.Missing : DiscardBackupStore.StateOf(location);
 
         CheckoutHookFailedException? hookFailure = null;
         try
         {
-            if (marked.Count > 0)
+            if (marked.Count + deletedMarks.Count > 0)
             {
-                await session.RunOnPathsAsync(["rm", "--quiet", "--cached"], marked, CancellationToken.None);
+                await session.RunOnPathsAsync(["rm", "--quiet", "--cached"], [.. marked, .. deletedMarks], CancellationToken.None);
             }
 
             if (restore.Count > 0)
@@ -215,8 +218,32 @@ public static class DiscardService
             backup = await backups.CompleteAsync(backup, files.ToDictionary(f => f.Path, f => StateAfter(f.Path, f.Location), StringComparer.Ordinal), CancellationToken.None);
         }
 
-        var result = new DiscardResult(backup?.Id, [.. files.Select(f => f.Path)]);
+        var result = new DiscardResult(backup?.Id, [.. files.Select(f => f.Path), .. deletedMarks]);
         return hookFailure is null ? result : throw new DiscardHookFailedException(result, hookFailure);
+    }
+
+    /// <summary>The files that are missing in the working tree, also those under a new name there.</summary>
+    private static IEnumerable<string> DeletedPaths(IEnumerable<StatusEntry> entries) =>
+        entries.Where(e => e.Worktree is FileChange.Deleted or FileChange.Renamed).Select(e => e.Worktree == FileChange.Renamed ? e.OriginalPath! : e.Path);
+
+    /// <summary>
+    /// The files that were marked with <c>git add --intent-to-add</c> and deleted since. The status shows them like a
+    /// deleted empty file of HEAD, or as deleted on both sides when HEAD has the file.
+    /// </summary>
+    private static async Task<IReadOnlyList<string>> ReadDeletedMarksAsync(RepositoryContext repository, IReadOnlyList<StatusEntry> entries, CancellationToken cancellationToken)
+    {
+        var staged = entries.Where(e => e.Index != FileChange.Unmodified).ToLookup(e => e.Path, e => e.Index, StringComparer.Ordinal);
+        var deleted = DeletedPaths(entries).Distinct(StringComparer.Ordinal).ToList();
+        var marks = deleted.Where(path => staged[path].Contains(FileChange.Deleted)).ToList();
+        foreach (var batch in PathBatches.Split(deleted.Where(path => !staged.Contains(path))))
+        {
+            var added = await repository.Runner.RunAsync(
+                repository.Request(["diff", "--cached", "--name-only", "-z", "--no-renames", "--diff-filter=A", "--ita-visible-in-index", "--", .. batch]),
+                cancellationToken);
+            marks.AddRange(Encoding.UTF8.GetString(added.StandardOutput.Span).Split('\0', StringSplitOptions.RemoveEmptyEntries));
+        }
+
+        return marks;
     }
 
     /// <summary>

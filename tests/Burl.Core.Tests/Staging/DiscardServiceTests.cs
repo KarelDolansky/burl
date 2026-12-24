@@ -149,6 +149,43 @@ public sealed class DiscardServiceTests : IDisposable
         File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("mine\n");
     }
 
+    [Theory]
+    [InlineData("new/file.txt", " D new/file.txt")]
+    [InlineData("a.txt", "DD a.txt")]
+    public async Task DiscardAsync_TakesTheMarkOffAFileThatWasDeletedSince(string path, string status)
+    {
+        _repository.Git("rm", "--quiet", "--cached", "a.txt");
+        _repository.WriteFile("new/file.txt", "new\n").Git("add", "--intent-to-add", path);
+        _repository.DeleteFile("a.txt").DeleteFile("new/file.txt");
+        Directory.Delete(_repository.FullPath("new"));
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        Status().ShouldContain(status);
+
+        var result = await DiscardService.DiscardAsync(_writer, Backups(), context, [path], withoutBackup: false, Token);
+
+        result.BackupId.ShouldBeNull();
+        result.Paths.ShouldBe([path]);
+        Status().ShouldBe(["D  a.txt"]);
+        File.Exists(_repository.FullPath(path)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task DiscardAsync_BringsBackADeletedEmptyFile()
+    {
+        _repository.WriteFile("committed.txt", "").Git("add", "committed.txt");
+        _repository.Commit("Empty");
+        _repository.WriteFile("staged.txt", "").Git("add", "staged.txt");
+        _repository.DeleteFile("committed.txt").DeleteFile("staged.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        Status().ShouldBe([" D committed.txt", "AD staged.txt"]);
+
+        await DiscardService.DiscardAsync(_writer, Backups(), context, ["committed.txt", "staged.txt"], withoutBackup: false, Token);
+
+        Status().ShouldBe(["A  staged.txt"]);
+        File.Exists(_repository.FullPath("committed.txt")).ShouldBeTrue();
+        File.Exists(_repository.FullPath("staged.txt")).ShouldBeTrue();
+    }
+
     [Fact]
     public async Task UndoAsync_PutsEveryFileBackAsItWas()
     {

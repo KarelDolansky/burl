@@ -142,7 +142,9 @@ for them (`SchemaReferenceIds`).
   never touched; a conflicted path is refused. So is a path whose old version would replace a file that is not part of
   the discard, for example an ignored file in a directory that took the file's name: `restore` removes such files
   without a word. A file that is only marked for adding (`git add --intent-to-add`) loses the mark and is deleted like
-  an untracked one, because `restore` would leave it behind empty; undo brings it back untracked.
+  an untracked one, because `restore` would leave it behind empty; undo brings it back untracked. When such a file is deleted already,
+  only the mark goes: the status shows it like a deleted empty file, so `diff --cached --ita-visible-in-index` tells
+  the two apart.
 - **Staging lines.** The client sends the hunks it showed and the selected line numbers; the host diffs the file
   again (`diff -U0`, the user's algorithm, no whitespace ignored) and refuses with 409 `diff-changed` when the hunks
   differ. It copies the selected lines from git's own output into a patch (bytes as git printed them, never decoded)
