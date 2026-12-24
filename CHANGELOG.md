@@ -2,6 +2,47 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [1.10.0] - 2026-12-24
+
+### Features
+
+- Offer core.checkStat minimal in a repository shared with another system
+- **changes:** List the discarded changes to restore them later
+
+### Bug fixes
+
+- **diff:** Leave out unchanged files when comparing the working tree
+- **history:** Squash and rename the right commit when others are dropped or become empty
+- **discard:** Delete an untracked file whose removal is staged
+- **storage:** Keep the settings when the power fails
+- **git:** Report refused credentials, a held lock and a refused stash
+- **diff:** Put reverted lines on a line of their own after a missing line break
+- **reset:** Ignore files of which only the time changed
+- **operations:** Keep message lines that start with # after a conflict
+- **staging:** Keep files that a discard would remove without a copy
+- **git:** Read submodule and blame paths with unusual characters
+- **files:** Do not repeat commits in later pages of a file's history
+- **web:** Keep the shared repository notice away after it was declined
+- **remotes:** Say how to give a branch an upstream when a pull needs one
+- **files:** Refuse links that lead into .git and keep private files private while saving
+- **operations:** Say why a merge or rebase stopped without a conflict
+- **remotes:** Leave FETCH_HEAD alone in a background fetch with git before 2.41
+- **diff:** Keep both sides scrolling together after one side reached its end
+- **staging:** Take back the right one of two equal lines at the end of a file
+
+### Performance
+
+- Start faster and use less memory
+- **history:** Read the authors only for the user filter
+
+### Refactoring
+
+- Read the status once for all views
+
+### Documentation
+
+- **readme:** List difftool and --version in the usage
+
 ## [1.9.2] - 2026-12-23
 
 ### Bug fixes
