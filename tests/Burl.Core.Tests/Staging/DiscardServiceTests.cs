@@ -519,6 +519,7 @@ public sealed class DiscardServiceTests : IDisposable
     /// <summary>Until disposed, the file can be read but not replaced or deleted, like one another program holds open on Windows.</summary>
     private IDisposable MakeUnchangeable(string path)
     {
+        Assert.SkipWhen(!OperatingSystem.IsWindows() && Environment.IsPrivilegedProcess, "Permissions do not stop root.");
         var file = _repository.FullPath(path);
         return OperatingSystem.IsWindows()
             ? new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read)
