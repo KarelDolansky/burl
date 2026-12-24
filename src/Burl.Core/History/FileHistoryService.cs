@@ -14,7 +14,8 @@ public static class FileHistoryService
 
     /// <summary>
     /// A page of the commits that changed the file, newest first, following renames. As with <c>git log --follow</c>,
-    /// merge commits are not listed.
+    /// merge commits are not listed. git counts the commits of other files for <c>--skip</c> when it follows renames, so
+    /// the commits before the page are read too.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">Skip is negative or take is outside 1 to <see cref="LogQuery.MaxTake"/>.</exception>
     /// <exception cref="RevisionNotFoundException">The revision does not name a commit.</exception>
@@ -29,6 +30,7 @@ public static class FileHistoryService
         CancellationToken cancellationToken)
     {
         ValidatePage(skip, take);
+        var end = (long)skip + take;
         var file = await TreeService.ResolveFileAsync(repository, revision, path, cancellationToken);
         var result = await repository.Runner.RunAsync(
             repository.Request(
@@ -38,14 +40,13 @@ public static class FileHistoryService
                 "--name-status",
                 "--follow",
                 "-M",
-                Skip(skip),
-                MaxCount(take),
+                MaxCount(end),
                 file.Commit,
                 "--",
                 file.Entry.Path),
             cancellationToken);
         var revisions = FileLogParser.Parse(result.StandardOutput.Span);
-        return new FileHistoryPage(file.Commit, file.Entry.Path, [.. revisions.Take(take)], revisions.Count > take);
+        return new FileHistoryPage(file.Commit, file.Entry.Path, [.. revisions.Skip(skip).Take(take)], revisions.Count > end);
     }
 
     /// <summary>
@@ -175,7 +176,7 @@ public static class FileHistoryService
 
     private static string Skip(int skip) => "--skip=" + skip.ToString(CultureInfo.InvariantCulture);
 
-    private static string MaxCount(int take) => "--max-count=" + (take + 1).ToString(CultureInfo.InvariantCulture);
+    private static string MaxCount(long take) => "--max-count=" + (take + 1).ToString(CultureInfo.InvariantCulture);
 
     /// <summary>The number of lines as git counts them: newlines, plus one for a last line without a newline.</summary>
     private static async Task<int> CountLinesAsync(RepositoryContext repository, string objectId, CancellationToken cancellationToken)

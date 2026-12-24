@@ -62,6 +62,28 @@ public sealed class FileHistoryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task PagesOnlyTheCommitsOfTheFile()
+    {
+        var commits = Enumerable.Range(1, 5).Select(index =>
+        {
+            _repository.WriteFile("a.txt", $"version {index}\n");
+            var commit = _repository.Commit($"Version {index}");
+            _repository.WriteFile("other.txt", $"other {index}\n");
+            _repository.Commit($"Other {index}");
+            return commit;
+        }).Reverse().ToList();
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var files = await FileHistoryService.GetFileHistoryAsync(context, "HEAD", "a.txt", 2, 2, Token);
+        var lines = await FileHistoryService.GetLineHistoryAsync(context, "HEAD", "a.txt", 1, 1, 2, 2, Token);
+
+        files.Revisions.Select(revision => revision.Commit.Id).ShouldBe(commits.Skip(2).Take(2));
+        files.HasMore.ShouldBeTrue();
+        lines.Commits.Select(commit => commit.Id).ShouldBe(commits.Skip(2).Take(2));
+        lines.HasMore.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task ListsTheCommitsOfAMergedBranchButNotTheMerge()
     {
         _repository.WriteFile("a.txt", "one\n");
