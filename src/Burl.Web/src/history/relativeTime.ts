@@ -2,9 +2,15 @@ const minute = 60_000;
 const hour = 60 * minute;
 const day = 24 * hour;
 
-/** Short age of a date: `just now`, `5m ago`, `3h ago`, `2d ago`, `4mo ago`, `2y ago`. */
+/**
+ * Short age of a date: `just now`, `5m ago`, `3h ago`, `2d ago`, `4mo ago`, `2y ago`. Clocks of two computers differ
+ * by a little, so only a date more than a day ahead is called one: `in 3d`, `in 4mo`, `in 2y`.
+ */
 export function relativeTime(date: Date, now: Date): string {
   const elapsed = now.getTime() - date.getTime();
+  if (elapsed <= -day) {
+    return `in ${relativeTime(now, date).replace(' ago', '')}`;
+  }
   if (elapsed < minute) {
     return 'just now';
   }
