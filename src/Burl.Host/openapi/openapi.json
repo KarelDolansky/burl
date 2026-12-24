@@ -8049,7 +8049,7 @@
           },
           "commit": {
             "type": "string",
-            "description": "Full id of the commit checked out in the submodule; the recorded commit when it is not initialised (and a zero id\nfor a conflict, which records no single commit)."
+            "description": "Full id of the commit checked out in the submodule; the recorded commit when it is not initialised (and a zero id\nfor a conflict, which records no single commit). For an unreadable one the recorded commit too."
           },
           "state": {
             "description": "How the checkout relates to the recorded commit.",
@@ -8061,6 +8061,13 @@
               "string"
             ],
             "description": "The checked-out commit described by the nearest ref (`v1.2-3-gabc1234`); `null` when not initialised."
+          },
+          "problem": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Why git cannot tell the state (its message) of an unreadable one."
           }
         },
         "description": "A submodule of the repository, from `git submodule status`."
@@ -8070,7 +8077,8 @@
           "UpToDate",
           "NotInitialized",
           "CommitChanged",
-          "Conflict"
+          "Conflict",
+          "Unreadable"
         ],
         "description": "How a submodule's checkout relates to the commit the superproject records (the first column of `git submodule status`)."
       },

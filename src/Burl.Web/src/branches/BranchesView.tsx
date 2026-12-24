@@ -38,6 +38,7 @@ const submoduleStates: Record<Submodule['state'], string> = {
   NotInitialized: 'Not initialised',
   CommitChanged: 'Other commit checked out',
   Conflict: 'Conflict',
+  Unreadable: 'Cannot be read',
 };
 
 function rowKey(row: BranchRow): string {
@@ -121,7 +122,9 @@ function WorktreeCells({ worktree }: { worktree: Worktree }) {
 function SubmoduleCells({ submodule }: { submodule: Submodule }) {
   return (
     <>
-      <span className="w-[15.4em] shrink-0 truncate text-muted">{submoduleStates[submodule.state]}</span>
+      <span className="w-[15.4em] shrink-0 truncate text-muted" title={submodule.problem ?? undefined}>
+        {submoduleStates[submodule.state]}
+      </span>
       <span className="w-[7.3em] shrink-0 font-mono text-small text-muted" title={submodule.commit}>
         {submodule.commit.slice(0, 7)}
       </span>
