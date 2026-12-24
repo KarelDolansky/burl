@@ -103,8 +103,9 @@ for them (`SchemaReferenceIds`).
   again (`diff -U0`, the user's algorithm, no whitespace ignored) and refuses with 409 `diff-changed` when the hunks
   differ. It copies the selected lines from git's own output into a patch (bytes as git printed them, never decoded)
   and runs `apply --cached --unidiff-zero` (with `--reverse` to unstage a HEAD→index patch). Staging turns unselected
-  removals into context and drops unselected additions; unstaging does the opposite. New, deleted, renamed and
-  binary files are staged whole.
+  removals into context and drops unselected additions; unstaging does the opposite. A last line without a
+  newline gets one when selected lines follow it, or git would join them. New, deleted, renamed and binary files are
+  staged whole.
   In the side-by-side diff each ribbon carries a `+` (stage) or `−` (unstage) button on the working-tree side, next
   to the revert arrow on the other side; it sends the whole hunk as the selection. The buttons are disabled with the
   same reasons as `Alt+S` (whitespace ignored, unsaved edit, another write running).

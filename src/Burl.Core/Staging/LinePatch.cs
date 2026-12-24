@@ -16,7 +16,8 @@ public enum LineStagingDirection
 /// <summary>
 /// Builds a patch of selected lines from the <c>git diff -U0</c> output of one file. The bytes of every line are
 /// copied as git printed them, never decoded. Staging keeps unselected removals as context and drops unselected
-/// additions; unstaging (applied in reverse) does the opposite, so in both cases only the selected lines change.
+/// additions; unstaging (applied in reverse) does the opposite, so in both cases only the selected lines change. A last
+/// line without a newline gets one when lines follow it in the result: git would join them.
 /// </summary>
 public static class LinePatch
 {
@@ -124,7 +125,7 @@ public static class LinePatch
                     keepMarker = removal || direction == LineStagingDirection.Stage;
                     if (keepMarker)
                     {
-                        emitted.Add(removal ? line : line.AsContext());
+                        emitted.Add(removal ? line : line.As(' '));
                     }
 
                     break;
@@ -134,7 +135,7 @@ public static class LinePatch
                     keepMarker = addition || direction == LineStagingDirection.Unstage;
                     if (keepMarker)
                     {
-                        emitted.Add(addition ? line : line.AsContext());
+                        emitted.Add(addition ? line : line.As(' '));
                     }
 
                     break;
@@ -150,7 +151,32 @@ public static class LinePatch
             }
         }
 
+        SeparateFromNextLine(emitted, direction);
         return emitted;
+    }
+
+    /// <summary>
+    /// Old lines come before new ones, so an old last line without a newline can end up in front of others. Unstaging
+    /// adds that line, so it only needs its newline; staging finds it in the index and has to replace it.
+    /// </summary>
+    private static void SeparateFromNextLine(List<PatchLine> emitted, LineStagingDirection direction)
+    {
+        var marker = emitted.FindIndex(line => line.Kind == (byte)'\\');
+        if (marker < 0 || marker == emitted.Count - 1)
+        {
+            return;
+        }
+
+        var last = emitted[marker - 1];
+        if (direction == LineStagingDirection.Stage && last.Kind == (byte)' ')
+        {
+            emitted[marker - 1] = last.As('-');
+            emitted.Insert(marker + 1, last.As('+'));
+        }
+        else if (direction == LineStagingDirection.Unstage && emitted.Skip(marker).Any(line => line.Kind == (byte)' '))
+        {
+            emitted.RemoveAt(marker);
+        }
     }
 
     private static PatchFile Parse(ReadOnlySpan<byte> diff)
@@ -204,11 +230,11 @@ public static class LinePatch
 
     private sealed record PatchLine(byte Kind, byte[] Bytes)
     {
-        public PatchLine AsContext()
+        public PatchLine As(char kind)
         {
             var bytes = (byte[])Bytes.Clone();
-            bytes[0] = (byte)' ';
-            return new PatchLine((byte)' ', bytes);
+            bytes[0] = (byte)kind;
+            return new PatchLine((byte)kind, bytes);
         }
     }
 }

@@ -123,6 +123,46 @@ public sealed class LineStagingServiceTests : IDisposable
         Encoding.UTF8.GetString(await IndexBytesAsync("c.txt")).ShouldBe("first\nlast\nadded\n");
     }
 
+    [Theory]
+    [InlineData("first\nlast", "first\nnew 1\nnew 2", new int[0], new[] { 2 }, "first\nlast\nnew 1\n")]
+    [InlineData("first\nlast", "first\nnew 1\nnew 2", new int[0], new[] { 3 }, "first\nlast\nnew 2")]
+    [InlineData("first\nlast", "first\nnew 1\nnew 2", new[] { 2 }, new[] { 2 }, "first\nnew 1\n")]
+    [InlineData("first\nlast", "first\nlast\nadded\n", new int[0], new[] { 3 }, "first\nlast\nadded\n")]
+    [InlineData("first\nsecond\nlast", "new\n", new[] { 2 }, new[] { 1 }, "first\nlast\nnew\n")]
+    [InlineData("first\nlast\n", "first\nnew 1\nnew 2", new int[0], new[] { 3 }, "first\nlast\nnew 2")]
+    public async Task StageLinesAsync_KeepsLinesApartWithoutAFinalNewline(string index, string workingTree, int[] removed, int[] added, string expected)
+    {
+        _repository.WriteFile("c.txt", index);
+        _repository.Commit("Before");
+        _repository.WriteFile("c.txt", workingTree);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var hunks = (await DiffService.GetHunksAsync(context, FileSide.Index, FileSide.WorkingTree, "c.txt", null, WhitespaceMode.None, Token)).Hunks;
+
+        await LineStagingService.StageLinesAsync(Writer, context, "c.txt", new LineSelection(hunks, removed, added), Token);
+
+        Encoding.UTF8.GetString(await IndexBytesAsync("c.txt")).ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData("first\nlast", "first\nnew 1\nnew 2\n", new[] { 2 }, new int[0], "first\nlast\nnew 1\nnew 2\n")]
+    [InlineData("first\nlast", "first\nnew 1\nnew 2\n", new[] { 2 }, new[] { 2 }, "first\nlast\nnew 2\n")]
+    [InlineData("first\nlast", "first\nnew 1\nnew 2", new[] { 2 }, new[] { 3 }, "first\nlast\nnew 1\n")]
+    [InlineData("first\nlast", "first\nnew 1\nnew 2", new int[0], new[] { 3 }, "first\nnew 1\n")]
+    [InlineData("first\nlast", "first\nnew 1\nnew 2\n", new[] { 2 }, new[] { 2, 3 }, "first\nlast")]
+    public async Task UnstageLinesAsync_KeepsLinesApartWithoutAFinalNewline(string head, string index, int[] removed, int[] added, string expected)
+    {
+        _repository.WriteFile("c.txt", head);
+        _repository.Commit("Before");
+        _repository.WriteFile("c.txt", index);
+        _repository.Git("add", "c.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var hunks = (await DiffService.GetHunksAsync(context, new FileSide(FileSideKind.Revision, "HEAD"), FileSide.Index, "c.txt", null, WhitespaceMode.None, Token)).Hunks;
+
+        await LineStagingService.UnstageLinesAsync(Writer, context, "c.txt", new LineSelection(hunks, removed, added), Token);
+
+        Encoding.UTF8.GetString(await IndexBytesAsync("c.txt")).ShouldBe(expected);
+    }
+
     [Fact]
     public async Task StageLinesAsync_RefusesWhenTheDiffChanged()
     {
