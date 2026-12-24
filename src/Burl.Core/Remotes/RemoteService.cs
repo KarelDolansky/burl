@@ -123,6 +123,7 @@ public static class RemoteService
     /// <exception cref="PullNotFastForwardException">Only fast-forwarding was allowed and the branches have diverged.</exception>
     /// <exception cref="RemoteAuthenticationFailedException">The remote refused or needed credentials.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because local changes would be overwritten.</exception>
+    /// <exception cref="OperationStoppedException">The merge or rebase stopped, but not at a conflict.</exception>
     public static Task<PullResult> PullAsync(
         RepositoryWriter writer,
         RepositoryContext repository,
@@ -163,12 +164,12 @@ public static class RemoteService
                 throw new RemoteAuthenticationFailedException(result.StandardError.Trim(), failure);
             }
 
-            if (await StatusService.DetectOperationAsync(repository, cancellationToken) is { } operation)
+            if (await OperationService.StoppedAtConflictAsync(session, repository, result, token) is { } operation)
             {
                 return new PullResult(operation);
             }
 
-            throw new GitRefusedException(OutputOf(result), failure);
+            throw new GitRefusedException(result.Messages(), failure);
         }, cancellationToken);
     }
 
@@ -235,7 +236,7 @@ public static class RemoteService
             var statuses = PushStatus.Parse(result.StandardOutput.Span);
             if (statuses.FirstOrDefault(status => status.Flag == '!') is { } rejected)
             {
-                throw new PushRejectedException(rejected.Rejection, OutputOf(result));
+                throw new PushRejectedException(rejected.Rejection, result.Messages());
             }
 
             if (result.ExitCode != 0)
@@ -243,7 +244,7 @@ public static class RemoteService
                 var failure = new GitCommandFailedException(string.Join(' ', command), result.ExitCode, result.StandardError);
                 throw RemoteAuthenticationFailedException.IsAuthenticationFailure(result.StandardError)
                     ? new RemoteAuthenticationFailedException(result.StandardError.Trim(), failure)
-                    : new GitRefusedException(OutputOf(result), failure);
+                    : new GitRefusedException(result.Messages(), failure);
             }
 
             return new PushResult(remote, head.Branch, statuses.Count > 0 && statuses.All(status => status.Flag == '='));
@@ -330,13 +331,6 @@ public static class RemoteService
         {
             throw new GitRefusedException(failed.StandardError.Trim(), failed);
         }
-    }
-
-    private static string OutputOf(GitResult result)
-    {
-        var error = result.StandardError.Trim();
-        var output = Encoding.UTF8.GetString(result.StandardOutput.Span).Trim();
-        return string.Join('\n', new[] { output, error }.Where(part => part.Length > 0));
     }
 
     private sealed record HeadBranch(string Branch, string? UpstreamRemote, string? UpstreamRef, string? UpstreamDisplay);

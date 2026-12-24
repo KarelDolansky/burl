@@ -45,6 +45,18 @@ public sealed partial class TestRepository : IDisposable
     public string FullPath(string relativePath) =>
         System.IO.Path.Combine(Path, relativePath.Replace('/', System.IO.Path.DirectorySeparatorChar));
 
+    /// <summary>Makes a hook of the repository that git runs.</summary>
+    public void WriteHook(string name, string script)
+    {
+        var hook = System.IO.Path.Combine(GitDirectory, "hooks", name);
+        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(hook)!);
+        File.WriteAllText(hook, script.ReplaceLineEndings("\n"));
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(hook, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
     public TestRepository WriteFile(string relativePath, string content) =>
         WriteFile(relativePath, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(content));
 

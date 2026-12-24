@@ -63,8 +63,8 @@ export function OperationBanner({ repoId }: { repoId: string }) {
     ? `${String(conflicts)} ${conflicts === 1 ? 'file has' : 'files have'} conflicts. Burl only reads repositories on ${server ?? 'a server'}.`
     : conflicts === 0
       ? operation.kind === 'Rebase'
-        ? 'All conflicts are resolved.'
-        : `All conflicts are resolved: commit the ${name} in Changes.`
+        ? 'No conflicts are left.'
+        : `No conflicts are left: commit the ${name} in Changes.`
       : `${String(conflicts)} ${conflicts === 1 ? 'file has' : 'files have'} conflicts: resolve them in Changes, then mark them as resolved.`;
 
   return (

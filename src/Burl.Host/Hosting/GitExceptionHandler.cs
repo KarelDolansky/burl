@@ -89,6 +89,10 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             OperationInProgressException inProgress => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "operation-in-progress", "Another operation in progress", inProgress.Message),
                 ("operation", inProgress.Running.ToString())),
+            OperationStoppedException stopped => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "operation-stopped", "Stopped without a conflict", stopped.Message),
+                ("operation", stopped.Operation.ToString()),
+                ("output", stopped.Output)),
             NoOperationInProgressException => Problem(StatusCodes.Status409Conflict, "no-operation", "No such operation in progress", exception.Message),
             NothingToApplyException => Problem(StatusCodes.Status409Conflict, "nothing-to-apply", "Nothing to apply", exception.Message),
             ConflictsUnresolvedException unresolved => WithExtensions(

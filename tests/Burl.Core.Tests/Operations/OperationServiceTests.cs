@@ -345,6 +345,47 @@ public sealed class OperationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ContinueRebaseAsync_SaysWhyItStoppedWithoutAConflict()
+    {
+        Diverge("a.txt", "main\n", "a.txt", "topic\n");
+        _repository.Git("switch", "--quiet", "topic");
+        _repository.WriteFile("c.txt", "c\n");
+        _repository.Commit("Topic second");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        (await OperationService.RebaseAsync(Writer, context, "refs/heads/main", Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.Rebase);
+        _repository.WriteFile("a.txt", "resolved\n");
+        _repository.Git("add", "a.txt");
+        _repository.WriteFile("c.txt", "in the way\n");
+
+        var stopped = await Should.ThrowAsync<OperationStoppedException>(() => OperationService.ContinueRebaseAsync(Writer, context, Timeout, Token));
+
+        stopped.Operation.ShouldBe(OperationInProgress.Rebase);
+        stopped.Output.ShouldContain("c.txt");
+        stopped.Output.ShouldNotContain("Rebasing (");
+        File.Delete(_repository.FullPath("c.txt"));
+        (await OperationService.ContinueRebaseAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBeNull();
+        _repository.Git("log", "--format=%s", "main..topic").ShouldBe("Topic second\nTopic");
+    }
+
+    [Fact]
+    public async Task MergeAsync_ReportsTheOutputOfAHookThatStoppedIt()
+    {
+        Diverge("a.txt", "main\n", "b.txt", "topic\n");
+        _repository.WriteHook("commit-msg", "#!/bin/sh\necho 'no ticket number' >&2\nexit 1\n");
+        var store = Substitute.For<IRepositoryTrustStore>();
+        store.IsTrustedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);
+        var writer = new RepositoryWriter(new RepositoryTrust(Runners.Create(), store));
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var stopped = await Should.ThrowAsync<OperationStoppedException>(() => OperationService.MergeAsync(writer, context, "refs/heads/topic", Timeout, Token));
+
+        stopped.Operation.ShouldBe(OperationInProgress.Merge);
+        stopped.Output.ShouldContain("no ticket number");
+        await OperationService.AbortAsync(writer, context, Token);
+        _repository.Git("status", "--porcelain").ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task SkipRebaseCommitAsync_LeavesOutTheStoppedCommit()
     {
         Diverge("a.txt", "main\n", "a.txt", "topic\n");

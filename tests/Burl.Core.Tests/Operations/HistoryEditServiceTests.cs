@@ -173,7 +173,7 @@ public sealed class HistoryEditServiceTests : IDisposable
         var revert = Head();
         var six = CommitFile("6.txt", "Six");
 
-        (await EditAsync([Keep(_four), Squash(revert), Keep(six)], head: six)).StoppedIn.ShouldBe(OperationInProgress.Rebase);
+        (await Should.ThrowAsync<OperationStoppedException>(() => EditAsync([Keep(_four), Squash(revert), Keep(six)], head: six))).Operation.ShouldBe(OperationInProgress.Rebase);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         (await OperationService.ContinueRebaseAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBeNull();
 
