@@ -18,7 +18,7 @@ public sealed partial class RepositoryCreator(IGitRunner runner, IOptions<GitOpt
 
     /// <summary>
     /// Clones a repository into <paramref name="directory"/> and checks out its default branch. A clone that was cancelled
-    /// or took too long leaves nothing behind.
+    /// or came to a standstill leaves nothing behind.
     /// </summary>
     /// <param name="source">A URL git reaches over the network, or the absolute path of a repository on this computer.</param>
     /// <param name="directory">Absolute path; the directory must be empty or not exist.</param>

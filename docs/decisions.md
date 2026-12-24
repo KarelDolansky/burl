@@ -201,7 +201,8 @@ for them (`SchemaReferenceIds`).
   `GET …/operations/{id}/progress` (server-sent events: `ready`, then the latest `progress`), and sends the id with
   the request, so the request itself keeps plain problem details; cancelling aborts the request, which stops git.
   Ended ids are remembered for a minute, so a subscriber that comes late gets the end instead of waiting for it.
-  `Burl:Git:NetworkTimeout` (30 minutes) limits each one.
+  `Burl:Git:NetworkTimeout` (30 minutes) limits the time without progress, not the whole transfer: a large repository
+  can take hours on a slow line, and a stopped clone is removed.
 - **Credentials** come only from git's own credential helpers and the SSH agent: `GIT_TERMINAL_PROMPT=0` stays, and
   a missing or refused credential is 422 `remote-authentication-failed` with git's output. Repository-local settings
   that run programs or redirect the connection (`remote.<name>.uploadpack`, `core.askPass`, `http.proxy`,

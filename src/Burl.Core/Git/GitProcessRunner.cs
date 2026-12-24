@@ -107,7 +107,7 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
         }
 
         var stderr = request.StandardErrorProgress is { } progress
-            ? ReadProgressAsync(process.StandardError, progress, stop.Token)
+            ? ReadProgressAsync(process.StandardError, progress, onOutput: () => timeoutSource.CancelAfter(timeout), stop.Token)
             : process.StandardError.ReadToEndAsync(stop.Token);
         try
         {
@@ -126,7 +126,8 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
             if (timeoutSource.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
             {
                 LogTimedOut(logger, request, timeout.TotalSeconds);
-                throw new GitTimeoutException($"{request} did not finish within {timeout.TotalSeconds:0.#} s and was stopped.");
+                var problem = request.StandardErrorProgress is null ? "did not finish within" : "reported no progress for";
+                throw new GitTimeoutException($"{request} {problem} {timeout.TotalSeconds:0.#} s and was stopped.");
             }
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -171,7 +172,7 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
         }
     }
 
-    private static async Task<string> ReadProgressAsync(StreamReader reader, IProgress<string> progress, CancellationToken cancellationToken)
+    private static async Task<string> ReadProgressAsync(StreamReader reader, IProgress<string> progress, Action onOutput, CancellationToken cancellationToken)
     {
         var kept = new StringBuilder();
         var line = new StringBuilder();
@@ -181,6 +182,7 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
         int read;
         while ((read = await reader.ReadAsync(buffer, cancellationToken)) > 0)
         {
+            onOutput();
             foreach (var character in buffer.AsSpan(0, read))
             {
                 switch (character)

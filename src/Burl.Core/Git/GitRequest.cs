@@ -57,7 +57,11 @@ public sealed record GitRequest
     /// <summary>Exit codes that are not errors. Some commands report "nothing found" with 1 (check-ignore, config --get).</summary>
     public IReadOnlySet<int> SuccessExitCodes { get; init; } = DefaultSuccessExitCodes;
 
-    /// <summary>Overrides <see cref="GitOptions.DefaultTimeout"/> or, for writes, <see cref="GitOptions.HookTimeout"/>; <see cref="System.Threading.Timeout.InfiniteTimeSpan"/> for long-lived processes.</summary>
+    /// <summary>
+    /// Overrides <see cref="GitOptions.DefaultTimeout"/> or, for writes, <see cref="GitOptions.HookTimeout"/>;
+    /// <see cref="System.Threading.Timeout.InfiniteTimeSpan"/> for long-lived processes. With
+    /// <see cref="StandardErrorProgress"/> it limits the time without progress, not the whole run.
+    /// </summary>
     public TimeSpan? Timeout { get; init; }
 
     public static IReadOnlySet<int> DefaultSuccessExitCodes { get; } = new HashSet<int> { 0 };

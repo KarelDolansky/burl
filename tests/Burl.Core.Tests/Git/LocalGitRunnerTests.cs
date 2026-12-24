@@ -340,6 +340,35 @@ public sealed class LocalGitRunnerTests : IDisposable
     }
 
     [Fact]
+    public async Task RunAsync_TimeoutCountsFromTheLastProgress()
+    {
+        var steady = await SwitchAsync("#!/bin/sh\nfor step in 1 2 3 4 5 6 7 8; do echo \"step $step\" >&2; sleep 0.5; done\n", TimeSpan.FromSeconds(3));
+        steady.ShouldContain("step 8");
+
+        var exception = await Should.ThrowAsync<GitTimeoutException>(() =>
+            SwitchAsync("#!/bin/sh\necho started >&2\nsleep 30\n", TimeSpan.FromSeconds(1)));
+        exception.Message.ShouldContain("reported no progress for 1 s");
+
+        async Task<IReadOnlyCollection<string>> SwitchAsync(string hook, TimeSpan timeout)
+        {
+            using var repository = TestRepository.Create();
+            repository.WriteFile("a.txt", "a\n");
+            repository.Commit("Add a");
+            repository.Git("branch", "topic");
+            repository.WriteHook("post-checkout", hook);
+            var progress = new ProgressLines();
+            var request = new GitRequest(repository.Path, "switch", "--quiet", "--no-guess", "topic")
+            {
+                Writes = true,
+                StandardErrorProgress = progress,
+                Timeout = timeout,
+            };
+            await Runners.Create().RunAsync(request, Token);
+            return progress.Lines;
+        }
+    }
+
+    [Fact]
     public async Task RunAsync_CallerCancellationStopsAHangingCommand()
     {
         var request = new GitRequest(_repository.Path, "cat-file", "--batch")
