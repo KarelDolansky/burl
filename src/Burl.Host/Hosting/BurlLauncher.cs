@@ -1,9 +1,11 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Net.Sockets;
 using Burl.Core.Writing;
 using Burl.Host.Cli;
 using Burl.Host.Features.App;
 using Burl.Host.Instance;
+using Burl.Host.Security;
 using Burl.Host.Shell;
 
 namespace Burl.Host.Hosting;
@@ -63,14 +65,17 @@ internal static class BurlLauncher
 
         try
         {
-            app.Start();
+            app.Services.GetRequiredService<LoopbackListener>().Open();
         }
-        catch (IOException ex)
+        catch (SocketException ex)
         {
-            LaunchErrors.Report($"cannot start the local server: {ex.Message}");
+            var port = options.Port is { } given ? $" on port {given}" : string.Empty;
+            LaunchErrors.Report($"cannot start the local server{port}: {ex.Message}");
             return 1;
         }
 
+        // The window needs its own time to appear, so the server starts beside it.
+        var started = Task.Run(() => StartAsync(app));
         var startUrl = app.Services.GetRequiredService<StartUrlFactory>().Create();
         try
         {
@@ -79,12 +84,32 @@ internal static class BurlLauncher
         catch (ShellUnavailableException ex)
         {
             LaunchErrors.Report($"cannot open the window. {ex.Message}");
+            started.GetAwaiter().GetResult();
             StopAsync(app).GetAwaiter().GetResult();
             return 1;
         }
 
+        started.GetAwaiter().GetResult();
         StopAsync(app).GetAwaiter().GetResult();
         return app.Services.GetRequiredService<ExitCode>().Value;
+    }
+
+    /// <summary>Starts the server; when it cannot start, the window closes.</summary>
+    private static async Task StartAsync(WebApplication app)
+    {
+        try
+        {
+            await app.StartAsync();
+        }
+        catch (OperationCanceledException) when (app.Lifetime.ApplicationStopping.IsCancellationRequested)
+        {
+            // The window was closed, or Burl was interrupted, before the server had started.
+        }
+        catch
+        {
+            app.Lifetime.StopApplication();
+            throw;
+        }
     }
 
     /// <summary>Stops the server and waits for a write it left running, so that no repository stays half changed.</summary>

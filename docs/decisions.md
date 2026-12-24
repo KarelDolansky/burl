@@ -26,7 +26,14 @@ The UI is a web app in a native window (Photino: WebView2 / WebKitGTK) talking t
   `MapFallback` unless the handler is a `RequestDelegate` (it would answer every page with 404), and it needs
   `[FromQuery]` and a default value on a list in the query, or the API document calls the list required.
 - **Compiled ahead of time.** `PublishReadyToRun` puts native code next to the IL of the published app, so a start
-  compiles less: the first answer comes about a quarter sooner, for 10 MB more on disk.
+  compiles less: the first answer comes about a quarter sooner, for 10 MB more on disk. A composite image with the
+  framework saves another tenth, but every update would be eight times as large.
+- **The server starts beside the window.** The web view needs about 300 ms before its first request, as long as the server
+  needs to start. `LoopbackListener` opens the port first, so the window can already load the start page while the server
+  starts; the connection waits until the server accepts it. When the server cannot start, the window closes and the launch
+  ends with the error.
+- **No data protection.** `AddAuthentication` would also read and write its keys in the user's profile on every start; the
+  session cookie does not use them, so only the parts the session needs are registered.
 - **Workstation garbage collector.** The web SDK turns on the server collector, which trades memory for throughput
   with up to one heap per core. For one user it keeps 15 to 25 % more memory after some work, at the same speed.
 
