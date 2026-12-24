@@ -32,6 +32,17 @@ public sealed class JsonFileTests : IDisposable
     }
 
     [Fact]
+    public async Task WriteAsync_LeavesNoTempFileWhenItFails()
+    {
+        var path = Directory.CreateDirectory(Path.Combine(_directory.FullName, "settings.json")).FullName;
+
+        var failure = await Record.ExceptionAsync(() => JsonFile.WriteAsync(path, new Document("one", [1]), Ct));
+
+        (failure is IOException or UnauthorizedAccessException).ShouldBeTrue(failure?.ToString());
+        _directory.EnumerateFileSystemInfos().Select(entry => entry.Name).ShouldBe(["settings.json"]);
+    }
+
+    [Fact]
     public async Task ReadAsync_FileWithNullDocumentThrows()
     {
         var path = Path.Combine(_directory.FullName, "null.json");

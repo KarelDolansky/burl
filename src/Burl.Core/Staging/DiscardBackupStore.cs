@@ -96,8 +96,26 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
         Prune(total);
         var now = time.GetUtcNow();
         var id = $"{now.ToString("yyyyMMdd'T'HHmmssfff", CultureInfo.InvariantCulture)}-{Guid.NewGuid():N}"[..27];
-        var directory = Directory.CreateDirectory(Path.Combine(options.Value.Directory, id)).FullName;
-        var recorded = new List<DiscardedFile>(files.Count);
+        var directory = Directory.CreateDirectory(Path.Combine(options.Value.Directory, id));
+        try
+        {
+            var backup = new DiscardBackup(id, repository, now, Complete: false, Copy(files, directory.FullName, cancellationToken));
+            await WriteManifestAsync(backup, cancellationToken);
+            return backup;
+        }
+        catch
+        {
+            directory.Delete(recursive: true);
+            throw;
+        }
+    }
+
+    private static List<DiscardedFile> Copy(
+        IReadOnlyList<(string Path, string Location, DiscardKind Kind)> files,
+        string directory,
+        CancellationToken cancellationToken)
+    {
+        var copied = new List<DiscardedFile>(files.Count);
         for (var i = 0; i < files.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -105,24 +123,22 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
             var info = new FileInfo(location);
             if (info.LinkTarget is { } target)
             {
-                recorded.Add(new DiscardedFile(path, kind, Backup: null, UnixMode: null, target, After: null));
+                copied.Add(new DiscardedFile(path, kind, Backup: null, UnixMode: null, target, After: null));
             }
             else if (info.Exists)
             {
                 var copy = i.ToString(CultureInfo.InvariantCulture);
                 File.Copy(location, Path.Combine(directory, copy));
                 int? mode = OperatingSystem.IsWindows() ? null : (int)File.GetUnixFileMode(location);
-                recorded.Add(new DiscardedFile(path, kind, copy, mode, LinkTarget: null, After: null));
+                copied.Add(new DiscardedFile(path, kind, copy, mode, LinkTarget: null, After: null));
             }
             else
             {
-                recorded.Add(new DiscardedFile(path, kind, Backup: null, UnixMode: null, LinkTarget: null, After: null));
+                copied.Add(new DiscardedFile(path, kind, Backup: null, UnixMode: null, LinkTarget: null, After: null));
             }
         }
 
-        var backup = new DiscardBackup(id, repository, now, Complete: false, recorded);
-        await WriteManifestAsync(backup, cancellationToken);
-        return backup;
+        return copied;
     }
 
     /// <summary>Records the state the discard left each file in; only a complete backup can be undone.</summary>

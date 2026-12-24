@@ -368,6 +368,22 @@ public sealed class DiscardServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task DiscardAsync_AFileThatCannotBeCopiedStaysAndLeavesNoBackup()
+    {
+        _repository.WriteFile("a.txt", "mine\n").WriteFile("dir/c.txt", "mine too\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        await using (new FileStream(_repository.FullPath("dir/c.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            await Should.ThrowAsync<IOException>(() =>
+                DiscardService.DiscardAsync(_writer, Backups(), context, ["a.txt", "dir/c.txt"], withoutBackup: false, Token));
+        }
+
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("mine\n");
+        File.ReadAllText(_repository.FullPath("dir/c.txt")).ShouldBe("mine too\n");
+        _state.EnumerateDirectories().ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task UndoAsync_ContinuesAfterAFailure()
     {
         _repository.WriteFile("a.txt", "mine\n").WriteFile("dir/c.txt", "mine too\n");
