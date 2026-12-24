@@ -186,7 +186,7 @@ public static class DiscardService
         {
             if (marked.Count > 0)
             {
-                await session.RunOnPathsAsync(["reset", "--quiet"], marked, CancellationToken.None);
+                await session.RunOnPathsAsync(["rm", "--quiet", "--cached"], marked, CancellationToken.None);
             }
 
             if (restore.Count > 0)

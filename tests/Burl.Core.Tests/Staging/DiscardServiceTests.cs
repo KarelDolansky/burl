@@ -131,6 +131,25 @@ public sealed class DiscardServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task DiscardAsync_KeepsTheStagedDeletionOfAFileMarkedForAdding()
+    {
+        _repository.Git("rm", "--quiet", "--cached", "a.txt");
+        _repository.WriteFile("a.txt", "mine\n").Git("add", "--intent-to-add", "a.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        Status().ShouldBe(["DA a.txt"]);
+        var backups = Backups();
+
+        var result = await DiscardService.DiscardAsync(_writer, backups, context, ["a.txt"], withoutBackup: false, Token);
+
+        Status().ShouldBe(["D  a.txt"]);
+
+        await DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token);
+
+        Status().ShouldBe(["D  a.txt", "?? a.txt"]);
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("mine\n");
+    }
+
+    [Fact]
     public async Task UndoAsync_PutsEveryFileBackAsItWas()
     {
         _repository.WriteFile("a.txt", "mine\n").DeleteFile("b.txt").WriteFile("new/one.txt", "1\n");

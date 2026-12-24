@@ -30,6 +30,9 @@ public static class WriteCommandPolicy
             new(["--quiet", "--keep"], TakesPaths: false, Values: 1),
         ],
 
+        // Take paths marked with add --intent-to-add out of the index. reset would bring back a staged deletion of them.
+        ["rm"] = [new(["--quiet", "--cached"], TakesPaths: true)],
+
         // Record the times of files that did not change, which reset --keep takes for local changes otherwise.
         ["update-index"] = [new(["-q", "--refresh"], TakesPaths: false)],
 

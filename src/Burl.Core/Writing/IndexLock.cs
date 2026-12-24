@@ -15,7 +15,7 @@ internal static class IndexLock
     private static readonly FrozenSet<string> Commands = FrozenSet.ToFrozenSet(
         [
             "add", "apply", "checkout", "cherry-pick", "commit", "merge", "pull", "rebase", "reset", "restore", "revert",
-            "stash", "switch", "update-index",
+            "rm", "stash", "switch", "update-index",
         ],
         StringComparer.Ordinal);
 
