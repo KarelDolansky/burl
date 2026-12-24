@@ -15,10 +15,13 @@ public static class JsonFile
         Converters = { new JsonStringEnumConverter(namingPolicy: null, allowIntegerValues: false) },
     };
 
+    /// <summary>Nobody can tell which of two values with the same name is meant.</summary>
+    private static readonly JsonDocumentOptions DocumentOptions = new() { AllowDuplicateProperties = false };
+
     /// <summary>
-    /// The document, or <c>null</c> when the file does not exist or is not JSON. A damaged file must not stop Burl: it
-    /// is kept as <c>&lt;name&gt;.damaged</c> and reported. A value that does not fit the document, for example one of a
-    /// newer version, is left out, so its default applies and the other values are kept.
+    /// The document, or <c>null</c> when the file does not exist, is not JSON or names a value twice. A damaged file
+    /// must not stop Burl: it is kept as <c>&lt;name&gt;.damaged</c> and reported. A value that does not fit the
+    /// document, for example one of a newer version, is left out, so its default applies and the other values are kept.
     /// </summary>
     /// <param name="path">The file.</param>
     /// <param name="damagedFiles">Told about a damaged file.</param>
@@ -84,7 +87,7 @@ public static class JsonFile
     {
         // Another Burl may replace the file meanwhile, which Windows refuses while it is open without this sharing.
         await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        var root = await JsonNode.ParseAsync(stream, cancellationToken: cancellationToken) as JsonObject
+        var root = await JsonNode.ParseAsync(stream, documentOptions: DocumentOptions, cancellationToken: cancellationToken) as JsonObject
             ?? throw new InvalidDataException("The file holds no document.");
         leftOut.AddRange(JsonValues.RemoveNullElements(root).Select(element => new LeftOutValue(element, $"{element} is null.")));
         while (true)

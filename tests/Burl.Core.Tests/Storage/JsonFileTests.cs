@@ -112,6 +112,23 @@ public sealed class JsonFileTests : IDisposable
         _reported.ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData("""{ "Name": "one", "Color": "Red", "Color": "Blue" }""")]
+    [InlineData("""{ "Name": "one", "Parts": [{ "Id": "a", "Id": "b" }] }""")]
+    public async Task ReadOrSetAsideAsync_SetsAFileWithAValueGivenTwiceAside(string content)
+    {
+        var path = Path.Combine(_directory.FullName, "settings.json");
+        await File.WriteAllTextAsync(path, content, Ct);
+
+        (await ReadAsync(path)).ShouldBeNull();
+
+        var reported = _reported.ShouldHaveSingleItem();
+        reported.KeptAs.ShouldBe(path + ".damaged");
+        reported.LeftOut.ShouldBeEmpty();
+        (await File.ReadAllTextAsync(path + ".damaged", Ct)).ShouldBe(content);
+        File.Exists(path).ShouldBeFalse();
+    }
+
     [Fact]
     public async Task ReadOrSetAsideAsync_LeavesOutEveryValueThatDoesNotFit()
     {
