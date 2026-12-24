@@ -18,6 +18,17 @@ export function tabViewOf(repoId: string, pathname: string, search: string): str
   return isTabView(view) ? view : null;
 }
 
+/** The longest view the server saves. */
+const maxSavedViewLength = 16 * 1024;
+
+/** The view to save for the next start: only its name when the query is too long, as for a history of many paths. */
+export function savedTabView(view: string | undefined): string | null {
+  if (view === undefined) {
+    return null;
+  }
+  return view.length <= maxSavedViewLength ? view : view.slice(0, view.indexOf('?'));
+}
+
 const noSkipped: readonly SkippedTab[] = [];
 
 /** Closed tabs kept for "Reopen closed tab", newest last. */

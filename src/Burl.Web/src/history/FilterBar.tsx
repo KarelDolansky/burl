@@ -339,50 +339,53 @@ export function FilterBar({ repoId, filters, onChange }: FilterProps) {
         <TextFilter filters={filters} onChange={onChange} />
       </div>
       {chips.length > 0 && (
-        <ul aria-label="Active filters" className="flex flex-wrap items-center gap-1">
-          {chips.map((chip) => (
-            <li
-              key={chip.key}
-              className="flex h-5 max-w-80 items-center gap-1 rounded-full border border-border bg-panel pr-0.5 pl-2"
-            >
-              <span className="truncate" title={chip.label}>
-                {chip.label}
-              </span>
-              <button
-                type="button"
-                aria-label={`Remove ${chip.label}`}
-                className="flex size-4 items-center justify-center rounded-full text-muted hover:bg-hover hover:text-text"
-                onClick={() => {
-                  onChange(chip.remove(filters));
-                }}
+        <div className="flex items-start gap-1">
+          <ul
+            aria-label="Active filters"
+            className="flex max-h-24 min-w-0 flex-wrap items-center gap-1 overflow-y-auto"
+          >
+            {chips.map((chip) => (
+              <li
+                key={chip.key}
+                className="flex h-5 max-w-80 items-center gap-1 rounded-full border border-border bg-panel pr-0.5 pl-2"
               >
-                ×
-              </button>
-            </li>
-          ))}
+                <span className="truncate" title={chip.label}>
+                  {chip.label}
+                </span>
+                <button
+                  type="button"
+                  aria-label={`Remove ${chip.label}`}
+                  className="flex size-4 items-center justify-center rounded-full text-muted hover:bg-hover hover:text-text"
+                  onClick={() => {
+                    onChange(chip.remove(filters));
+                  }}
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
           {chips.length > 1 && (
-            <li>
-              <button
-                type="button"
-                className="h-5 rounded-ui px-1 text-accent hover:underline"
-                onClick={() => {
-                  onChange({
-                    refs: [],
-                    paths: [],
-                    authors: [],
-                    since: null,
-                    until: null,
-                    text: '',
-                    regex: false,
-                    matchCase: false,
-                  });
-                }}
-              >
-                Clear all
-              </button>
-            </li>
+            <button
+              type="button"
+              className="h-5 shrink-0 rounded-ui px-1 text-accent hover:underline"
+              onClick={() => {
+                onChange({
+                  refs: [],
+                  paths: [],
+                  authors: [],
+                  since: null,
+                  until: null,
+                  text: '',
+                  regex: false,
+                  matchCase: false,
+                });
+              }}
+            >
+              Clear all
+            </button>
           )}
-        </ul>
+        </div>
       )}
     </div>
   );

@@ -88,7 +88,7 @@ public sealed record TabsRequest(
 /// <param name="RepoId">Id of the open repository.</param>
 /// <param name="View">The route below <c>/repo/{id}/</c>, with its query.</param>
 /// <param name="GroupId">The group the tab belongs to, if any.</param>
-public sealed record TabEntry(string RepoId, [property: MaxLength(4096)] string? View, [property: MaxLength(64)] string? GroupId);
+public sealed record TabEntry(string RepoId, [property: MaxLength(16 * 1024)] string? View, [property: MaxLength(64)] string? GroupId);
 
 /// <summary>A group of tabs.</summary>
 /// <param name="Id">Id of the group.</param>

@@ -8183,7 +8183,7 @@
             "description": "Id of the open repository."
           },
           "view": {
-            "maxLength": 4096,
+            "maxLength": 16384,
             "type": [
               "null",
               "string"

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { isTabView, tabViewOf, TabSession } from './tabSession';
+import { isTabView, savedTabView, tabViewOf, TabSession } from './tabSession';
 
 describe('tab views', () => {
   it('accepts a view name with its query only', () => {
@@ -15,6 +15,12 @@ describe('tab views', () => {
     expect(tabViewOf('r1', '/repo/r1/changes', '?change=a')).toBe('changes?change=a');
     expect(tabViewOf('r1', '/repo/r2/changes', '')).toBeNull();
     expect(tabViewOf('r1', '/', '')).toBeNull();
+  });
+
+  it('saves a view without a query that is too long', () => {
+    expect(savedTabView(undefined)).toBeNull();
+    expect(savedTabView('history?path=a')).toBe('history?path=a');
+    expect(savedTabView(`history?path=${'a'.repeat(20_000)}`)).toBe('history');
   });
 });
 
