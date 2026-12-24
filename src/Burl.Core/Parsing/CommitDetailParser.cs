@@ -6,8 +6,11 @@ namespace Burl.Core.Parsing;
 /// <summary>Parses <c>git show -s --format=<see cref="Format"/></c>: eleven NUL-separated fields, the message last.</summary>
 public static class CommitDetailParser
 {
-    /// <summary>Id, parents, author name, e-mail, raw date, committer name, e-mail, raw date, signature status, signer, message.</summary>
-    public const string Format = "format:%H%x00%P%x00%an%x00%ae%x00%ad%x00%cn%x00%ce%x00%cd%x00%G?%x00%GS%x00%B";
+    /// <summary>
+    /// Id, parents, author name, e-mail, raw date, committer name, e-mail, raw date, signature status, signer, message.
+    /// The people are as <c>.mailmap</c> maps them.
+    /// </summary>
+    public const string Format = "format:%H%x00%P%x00%aN%x00%aE%x00%ad%x00%cN%x00%cE%x00%cd%x00%G?%x00%GS%x00%B";
 
     private const int FieldCount = 11;
 

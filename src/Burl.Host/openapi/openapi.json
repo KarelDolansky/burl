@@ -4104,7 +4104,7 @@
           },
           "email": {
             "type": "string",
-            "description": "E-mail as recorded."
+            "description": "E-mail, as `.mailmap` maps it."
           },
           "commits": {
             "type": "integer",
@@ -4133,7 +4133,7 @@
               "null",
               "string"
             ],
-            "description": "The configured `user.email`; `null` when not set."
+            "description": "The configured `user.email`, or what `.mailmap` makes of it in the user's commits; `null`\nwhen not set."
           }
         },
         "description": "The authors of a repository and the user's own e-mail."
@@ -4836,11 +4836,11 @@
           },
           "authorName": {
             "type": "string",
-            "description": "Author name as recorded."
+            "description": "Author name, as `.mailmap` maps it."
           },
           "authorEmail": {
             "type": "string",
-            "description": "Author e-mail as recorded."
+            "description": "Author e-mail, as `.mailmap` maps it."
           },
           "authorDate": {
             "type": "string",
@@ -6185,11 +6185,11 @@
         "properties": {
           "name": {
             "type": "string",
-            "description": "Name as recorded."
+            "description": "Name, as `.mailmap` maps it."
           },
           "email": {
             "type": "string",
-            "description": "E-mail as recorded."
+            "description": "E-mail, as `.mailmap` maps it."
           },
           "date": {
             "type": "string",

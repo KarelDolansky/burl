@@ -317,7 +317,7 @@ public static partial class HistoryEditService
         "--first-parent",
         "--encoding=UTF-8",
         string.Create(CultureInfo.InvariantCulture, $"--max-count={count}"),
-        "--format=%H%x00%P%x00%an%x00%aI%x00%B",
+        "--format=%H%x00%P%x00%aN%x00%aI%x00%B",
         "HEAD",
         "--",
     ];

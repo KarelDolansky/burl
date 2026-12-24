@@ -19,6 +19,19 @@ public sealed class CommitServiceTests : IDisposable
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task NamesThePeopleAsTheMailmapDoes()
+    {
+        _repository.WriteFile(".mailmap", $"Carol Example <carol@example.com> <{GitCli.AuthorEmail}>\n");
+        var commit = _repository.Commit("Initial");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var detail = await CommitService.GetAsync(context, commit, Token);
+
+        (detail.Author.Name, detail.Author.Email).ShouldBe(("Carol Example", "carol@example.com"));
+        (detail.Committer.Name, detail.Committer.Email).ShouldBe(("Carol Example", "carol@example.com"));
+    }
+
+    [Fact]
     public async Task ReadsTheHeaderAndTheWholeMessage()
     {
         _repository.WriteFile("a.txt", "one\n");

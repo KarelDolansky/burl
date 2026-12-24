@@ -3,8 +3,8 @@ using Burl.Core.Diff;
 namespace Burl.Core.History;
 
 /// <summary>Who wrote or committed a commit, and when.</summary>
-/// <param name="Name">Name as recorded.</param>
-/// <param name="Email">E-mail as recorded.</param>
+/// <param name="Name">Name, as <c>.mailmap</c> maps it.</param>
+/// <param name="Email">E-mail, as <c>.mailmap</c> maps it.</param>
 /// <param name="Date">Date with the person's offset.</param>
 public sealed record Identity(string Name, string Email, DateTimeOffset Date);
 

@@ -653,6 +653,8 @@ for them (`SchemaReferenceIds`).
   repository whether it returns 100 commits or 1000. One `git log` therefore reads five pages; the commits after a
   page are cached (`HistoryCache`) under the same key as the graph state below plus the filters, and the next page
   at that position comes from them. Every fifth page reads again.
+- **People are who `.mailmap` says**, as in `git log` and `git blame`: the lists, the details of a commit, the list of
+  authors and the author filter (`--use-mailmap`, so `log.mailmap` does not make the filter differ from the list).
 - **Filters stay in git where git has them.** Authors are e-mails, matched literally (`--author=<escaped>`,
   `--basic-regexp --regexp-ignore-case`, so the repository's `grep.patternType` does not change them); dates are
   `--max-age`/`--min-age` (the committer date, as `--since`/`--until`); paths are pathspecs. `--parents` turns on
