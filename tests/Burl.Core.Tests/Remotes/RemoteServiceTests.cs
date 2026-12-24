@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using Burl.Core.Operations;
 using Burl.Core.Remotes;
 using Burl.Core.Repositories;
 using Burl.Core.Tests.Infrastructure;
@@ -199,6 +200,22 @@ public sealed class RemoteServiceTests : IDisposable
 
         _local.Git("rev-parse", "HEAD~1").ShouldBe(second);
         _local.Git("rev-list", "--merges", "--count", "HEAD").ShouldBe("0");
+    }
+
+    [Fact]
+    public async Task PullAsync_KeepsTheWholeMessageOfACommitWhoseRebaseStopped()
+    {
+        PushFromOther("a.txt", "theirs\n");
+        _local.WriteFile("a.txt", "ours\n");
+        _local.Commit("#12 Ours");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+
+        (await RemoteService.PullAsync(Writer, context, PullMode.Rebase, progress: null, Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.Rebase);
+        _local.WriteFile("a.txt", "both\n");
+        _local.Git("add", "a.txt");
+        await OperationService.ContinueRebaseAsync(Writer, context, Timeout, Token);
+
+        _local.Git("log", "-1", "--format=%s").ShouldBe("#12 Ours");
     }
 
     [Fact]

@@ -7,7 +7,7 @@ namespace Burl.Core.Operations;
 /// <summary>What the merge, rebase, cherry-pick or revert in progress is doing, from the state files git keeps in the git directory.</summary>
 /// <param name="Operation">The operation in progress, or null.</param>
 /// <param name="Incoming">The commit being merged, cherry-picked or reverted; null for a rebase.</param>
-/// <param name="Message">The message git prepared for the commit that concludes it, without comment lines; null for a rebase.</param>
+/// <param name="Message">The message git prepared for the commit that concludes it, without git's comments; null for a rebase.</param>
 /// <param name="Branch">Rebase: the branch being rebased (without <c>refs/heads/</c>), null for a detached HEAD.</param>
 /// <param name="Onto">Rebase: the commit the branch is rebased onto.</param>
 /// <param name="Step">Rebase: the number of the commit being applied, from 1.</param>
@@ -43,7 +43,7 @@ public sealed record OperationDetails(
         switch (operation)
         {
             case OperationInProgress.Merge or OperationInProgress.CherryPick or OperationInProgress.Revert:
-                var message = await files.ReadAsync(files.Combine(gitDirectory, "MERGE_MSG"), MaxStateFileBytes, cancellationToken);
+                var message = await ReadPreparedMessageAsync(repository, cancellationToken);
                 return new OperationDetails(
                     operation,
                     await FirstLine(operation switch
@@ -52,7 +52,7 @@ public sealed record OperationDetails(
                         OperationInProgress.Revert => "REVERT_HEAD",
                         _ => "MERGE_HEAD",
                     }),
-                    message.Content is null ? null : MergeMessage(Encoding.UTF8.GetString(message.Content)),
+                    message is null ? null : MessageWithoutComments(message, operation.Value),
                     null,
                     null,
                     null,
@@ -78,14 +78,46 @@ public sealed record OperationDetails(
 
     private const long MaxStateFileBytes = 1024 * 1024;
 
+    /// <summary>Whether the message git prepared ends with git's comments below a scissors line (<c>commit.cleanup=scissors</c>).</summary>
+    internal static async Task<bool> HasScissorsAsync(RepositoryContext repository, CancellationToken cancellationToken) =>
+        await ReadPreparedMessageAsync(repository, cancellationToken) is { } message && message.Split('\n').Any(IsScissors);
+
+    private static async Task<string?> ReadPreparedMessageAsync(RepositoryContext repository, CancellationToken cancellationToken)
+    {
+        var files = repository.Files;
+        var file = await files.ReadAsync(files.Combine(repository.GitDirectory, "MERGE_MSG"), MaxStateFileBytes, cancellationToken);
+        return file.Content is null ? null : Encoding.UTF8.GetString(file.Content);
+    }
+
+    private static bool IsScissors(string line) => line.TrimEnd('\r').EndsWith(" ------------------------ >8 ------------------------", StringComparison.Ordinal);
+
     private static string FirstLineOf(string text)
     {
         var end = text.IndexOf('\n', StringComparison.Ordinal);
         return (end < 0 ? text : text[..end]).Trim();
     }
-    private static string? MergeMessage(string text)
+
+    /// <summary>
+    /// A cherry-pick or revert starts from the message of a commit, whose own lines may start with <c>#</c>: only the list
+    /// of conflicts that git adds at the end is left out.
+    /// </summary>
+    private static string? MessageWithoutComments(string text, OperationInProgress operation)
     {
-        var lines = text.Split('\n').Select(line => line.TrimEnd('\r')).Where(line => !line.StartsWith('#'));
+        var lines = text.Split('\n').Select(line => line.TrimEnd('\r')).ToList();
+        var scissors = lines.FindIndex(IsScissors);
+        if (scissors >= 0)
+        {
+            lines = lines[..scissors];
+        }
+        else if (operation == OperationInProgress.Merge)
+        {
+            lines.RemoveAll(line => line.StartsWith('#'));
+        }
+        else if (lines.LastIndexOf("# Conflicts:") is >= 0 and var conflicts)
+        {
+            lines = lines[..conflicts];
+        }
+
         var message = string.Join('\n', lines).Trim();
         return message.Length == 0 ? null : message;
     }

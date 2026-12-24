@@ -2825,7 +2825,7 @@ export interface components {
       operation: null | components['schemas']['OperationInProgress'];
       /** @description The commit being merged, cherry-picked or reverted; null for a rebase. */
       incoming: null | string;
-      /** @description The message git prepared for the commit that concludes it, without comment lines; null for a rebase. */
+      /** @description The message git prepared for the commit that concludes it, without git's comments; null for a rebase. */
       message: null | string;
       /** @description Rebase: the branch being rebased (without `refs/heads/`), null for a detached HEAD. */
       branch: null | string;

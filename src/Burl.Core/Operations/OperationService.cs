@@ -36,6 +36,12 @@ public static partial class OperationService
     /// <summary>Burl's editor for commands that would open one: <c>true</c> exits at once and keeps git's message.</summary>
     internal static readonly IReadOnlyList<KeyValuePair<string, string>> KeepMessage = [new("core.editor", "true")];
 
+    /// <summary>
+    /// A rebase that stops at a conflict writes the names of the files below a scissors line, so a continue takes only
+    /// them off the message and not its own lines that start with <c>#</c>.
+    /// </summary>
+    internal static readonly IReadOnlyList<KeyValuePair<string, string>> KeepCommentLines = [new("commit.cleanup", "scissors")];
+
     /// <summary>Merges a commit into the current branch with git's message, as the user's <c>merge.ff</c> says.</summary>
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">A repository with a working tree.</param>
@@ -229,7 +235,8 @@ public static partial class OperationService
             OperationOutcome outcome;
             try
             {
-                outcome = await RunStoppableAsync(session, repository, [.. command, target], new WriteInput(null, timeout, StopExitCodes), token);
+                var overrides = command[0] == "rebase" ? KeepCommentLines : null;
+                outcome = await RunStoppableAsync(session, repository, [.. command, target], new WriteInput(null, timeout, StopExitCodes, ConfigOverrides: overrides), token);
             }
             catch (GitRefusedException refused) when (command[0] == "revert" && NothingToCommit.Any(text => refused.Output.Contains(text, StringComparison.Ordinal)))
             {
@@ -271,7 +278,10 @@ public static partial class OperationService
                 throw new ConflictsUnresolvedException([.. conflicted.Order(StringComparer.Ordinal)]);
             }
 
-            return await RunStoppableAsync(session, repository, command, new WriteInput(null, timeout, StopExitCodes, ConfigOverrides: KeepMessage), token);
+            // A rebase started elsewhere has no scissors line: the names of the files would stay in the message.
+            var keepsComments = command[1] == "--skip" || await OperationDetails.HasScissorsAsync(repository, token);
+            IReadOnlyList<KeyValuePair<string, string>> overrides = keepsComments ? [.. KeepMessage, .. KeepCommentLines] : KeepMessage;
+            return await RunStoppableAsync(session, repository, command, new WriteInput(null, timeout, StopExitCodes, ConfigOverrides: overrides), token);
         }, cancellationToken);
     }
 

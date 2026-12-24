@@ -42,6 +42,27 @@ public sealed class OperationServiceTests : IDisposable
         _repository.Commit("Main");
     }
 
+    /// <summary>main changes a.txt; topic, the branch switched to, has a commit with each of the messages that changes it too.</summary>
+    private void DivergeWithMessages(params string[] messages)
+    {
+        _repository.WriteFile("a.txt", "main\n");
+        _repository.Commit("Main");
+        _repository.Git("switch", "--quiet", "--create", "topic", _base);
+        foreach (var message in messages)
+        {
+            _repository.WriteFile("a.txt", message + "\n");
+            _repository.Commit(message);
+        }
+    }
+
+    private void Resolve(string content)
+    {
+        _repository.WriteFile("a.txt", content);
+        _repository.Git("add", "a.txt");
+    }
+
+    private string Message(string revision) => _repository.Git("log", "-1", "--format=%B", revision).TrimEnd();
+
     [Fact]
     public async Task MergeAsync_MergesWithGitsMessage()
     {
@@ -271,6 +292,56 @@ public sealed class OperationServiceTests : IDisposable
         finished.StoppedIn.ShouldBeNull();
         _repository.Git("log", "--format=%s", "main..topic").ShouldBe("Topic second\nTopic");
         _repository.Git("rev-parse", "topic~2").ShouldBe(main);
+    }
+
+    [Fact]
+    public async Task ContinueRebaseAsync_KeepsMessageLinesThatStartWithTheCommentCharacter()
+    {
+        const string First = "#12 Fix it\n\nBody\n# Heading\nEnd";
+        const string Second = "#13 Fix it again";
+        DivergeWithMessages(First, Second);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await OperationService.RebaseAsync(Writer, context, "refs/heads/main", Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.Rebase);
+        Resolve("first\n");
+        (await OperationService.ContinueRebaseAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.Rebase);
+        Resolve("second\n");
+        (await OperationService.ContinueRebaseAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBeNull();
+
+        Message("topic~1").ShouldBe(First);
+        Message("topic").ShouldBe(Second);
+    }
+
+    [Fact]
+    public async Task ContinueRebaseAsync_LeavesTheConflictedFilesOutOfAMessageOfARebaseStartedElsewhere()
+    {
+        DivergeWithMessages("Topic", "Topic second");
+        GitCli.Run(_repository.Path, null, "rebase", "main").ExitCode.ShouldBe(1);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        Resolve("first\n");
+        (await OperationService.ContinueRebaseAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.Rebase);
+        Resolve("second\n");
+        (await OperationService.ContinueRebaseAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBeNull();
+
+        Message("topic~1").ShouldBe("Topic");
+        Message("topic").ShouldBe("Topic second");
+    }
+
+    [Theory]
+    [InlineData("default")]
+    [InlineData("scissors")]
+    public async Task CherryPickAsync_ThatStoppedOffersTheWholeMessage(string cleanup)
+    {
+        const string Text = "#12 Fix it\n\nBody\n# Heading\nEnd";
+        DivergeWithMessages(Text);
+        _repository.Git("switch", "--quiet", "main");
+        _repository.Git("config", "commit.cleanup", cleanup);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await OperationService.CherryPickAsync(Writer, context, "refs/heads/topic", Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.CherryPick);
+
+        (await OperationDetails.ReadAsync(context, Token)).Message.ShouldBe(Text);
     }
 
     [Fact]
