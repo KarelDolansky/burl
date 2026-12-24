@@ -6,12 +6,14 @@ namespace Burl.Core.Parsing;
 
 /// <summary>
 /// Parses <c>git submodule status</c> run at the top of the working tree: per submodule a line of the state character
-/// (space, <c>-</c>, <c>+</c> or <c>U</c>), the commit id, a space, the path and, for an initialised submodule,
-/// <c> (&lt;describe&gt;)</c>. git prints the path unquoted; a description is a ref name or an object id, which never
-/// contain spaces, so the last <c> (…)</c> is the description.
+/// (space, <c>-</c>, <c>+</c> or <c>U</c>), the commit id, a space, the path and, for a checked-out submodule,
+/// <c> (&lt;describe&gt;)</c>. git prints the path unquoted; a description is a ref name or an object id, which may contain
+/// parentheses but never spaces, so the last <c> (…)</c> is the description.
 /// </summary>
 public static partial class SubmoduleStatusParser
 {
+    private const string Commit = "(?<commit>[0-9a-f]{40}|[0-9a-f]{64})";
+
     /// <exception cref="GitOutputException">A line does not have this shape.</exception>
     public static IReadOnlyList<Submodule> Parse(ReadOnlySpan<byte> output)
     {
@@ -42,6 +44,6 @@ public static partial class SubmoduleStatusParser
         return submodules;
     }
 
-    [GeneratedRegex(@"^(?<state>[ +\-U])(?<commit>[0-9a-f]{40}|[0-9a-f]{64}) (?<path>.+?)(?: \((?<description>[^ ()]+)\))?$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^(?:(?<state>[\-U])" + Commit + @" (?<path>.+)|(?<state>[ +])" + Commit + @" (?<path>.+?)(?: \((?<description>[^ ]+)\))?)$", RegexOptions.CultureInvariant)]
     private static partial Regex Line();
 }

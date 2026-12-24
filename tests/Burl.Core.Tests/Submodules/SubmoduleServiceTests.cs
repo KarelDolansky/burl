@@ -44,6 +44,27 @@ public sealed class SubmoduleServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ReadsPathsAndDescriptionsWithParentheses()
+    {
+        _library.WriteFile("lib.txt", "1\n");
+        var recorded = _library.Commit("Library");
+        _library.Git("tag", "v1(beta)");
+        AddSubmodule("libs/new (2)");
+        AddSubmodule("libs/old (1)");
+        _repository.Commit("Add submodules");
+        _repository.Git("submodule", "deinit", "--quiet", "--force", "libs/old (1)");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var submodules = await SubmoduleService.ListAsync(context, Token);
+
+        submodules.ShouldBe(
+        [
+            new Submodule("libs/new (2)", recorded, SubmoduleCheckoutState.UpToDate, "v1(beta)"),
+            new Submodule("libs/old (1)", recorded, SubmoduleCheckoutState.NotInitialized, null),
+        ]);
+    }
+
+    [Fact]
     public async Task ARepositoryWithoutSubmodulesHasNone()
     {
         _repository.WriteFile("app.txt", "app\n");
