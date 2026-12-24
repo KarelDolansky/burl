@@ -1,14 +1,16 @@
+import { preloadable } from './preloadable';
+
 /**
- * Loaders of the views built on Monaco. The views are split out of the start bundle with `React.lazy`; the same
- * loaders warm the chunks once the app is idle, so the first diff does not wait for Monaco to be read and parsed.
+ * The views built on Monaco. They are split out of the start bundle; their chunks are loaded once the app is idle, so
+ * the first diff does not wait for Monaco to be read and parsed.
  */
 export const editorViews = {
-  sideBySideDiff: () => import('../diff/SideBySideDiff'),
-  unifiedDiff: () => import('../diff/UnifiedDiff'),
-  mergeView: () => import('../edit/MergeView'),
-  conflictView: () => import('../edit/ConflictView'),
-  annotatedText: () => import('../files/AnnotatedText'),
-  textPreview: () => import('../files/TextPreview'),
+  sideBySideDiff: preloadable(() => import('../diff/SideBySideDiff').then((module) => module.SideBySideDiff)),
+  unifiedDiff: preloadable(() => import('../diff/UnifiedDiff').then((module) => module.UnifiedDiff)),
+  mergeView: preloadable(() => import('../edit/MergeView').then((module) => module.MergeView)),
+  conflictView: preloadable(() => import('../edit/ConflictView').then((module) => module.ConflictView)),
+  annotatedText: preloadable(() => import('../files/AnnotatedText').then((module) => module.AnnotatedText)),
+  textPreview: preloadable(() => import('../files/TextPreview').then((module) => module.TextPreview)),
 };
 
 /**
@@ -16,8 +18,8 @@ export const editorViews = {
  * reports the same error where it is shown.
  */
 export function preloadEditorViews(): void {
-  for (const load of Object.values(editorViews)) {
-    load().catch(() => undefined);
+  for (const view of Object.values(editorViews)) {
+    view.preload().catch(() => undefined);
   }
 }
 

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FileContent, Hunk } from '../api/repositories';
 import { usePreferences } from '../app/usePreferences';
 import { useCommand, useKeymap } from '../keyboard/useCommand';
@@ -12,10 +12,8 @@ import type { HunkStaging } from './SideBySideDiff';
 import './diff.css';
 import { editorViews } from '../app/editorViews';
 
-const SideBySideDiff = lazy(() =>
-  editorViews.sideBySideDiff().then((module) => ({ default: module.SideBySideDiff })),
-);
-const UnifiedDiff = lazy(() => editorViews.unifiedDiff().then((module) => ({ default: module.UnifiedDiff })));
+const SideBySideDiff = editorViews.sideBySideDiff.View;
+const UnifiedDiff = editorViews.unifiedDiff.View;
 
 export interface DiffSideContent {
   path: string;
@@ -280,27 +278,21 @@ export function DiffView({
           labels={labels}
           onLoadFull={onLoadFull}
         />
+      ) : preferences.diffLayout === 'Unified' ? (
+        <UnifiedDiff {...editorProps} />
       ) : (
-        <Suspense
-          fallback={<div className="flex flex-1 items-center justify-center bg-bg text-muted">Loading…</div>}
-        >
-          {preferences.diffLayout === 'Unified' ? (
-            <UnifiedDiff {...editorProps} />
-          ) : (
-            <SideBySideDiff
-              {...editorProps}
-              editable={editing !== undefined}
-              {...(editing === undefined
-                ? {}
-                : {
-                    onChange: editing.onChange,
-                    collapseHunks: editing.collapseHunks,
-                    revertable: editing.hunksCurrent,
-                  })}
-              {...(hunkStaging === undefined ? {} : { hunkStaging })}
-            />
-          )}
-        </Suspense>
+        <SideBySideDiff
+          {...editorProps}
+          editable={editing !== undefined}
+          {...(editing === undefined
+            ? {}
+            : {
+                onChange: editing.onChange,
+                collapseHunks: editing.collapseHunks,
+                revertable: editing.hunksCurrent,
+              })}
+          {...(hunkStaging === undefined ? {} : { hunkStaging })}
+        />
       )}
     </div>
   );
