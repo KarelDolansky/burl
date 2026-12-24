@@ -22,10 +22,12 @@ public static class QuotedPath
         var inner = text[1..^1];
         for (var i = 0; i < inner.Length; i++)
         {
-            var c = inner[i];
-            if (c != '\\')
+            if (inner[i] != '\\')
             {
-                bytes.AddRange(Encoding.UTF8.GetBytes(c.ToString()));
+                var end = inner.IndexOf('\\', i);
+                var plain = end < 0 ? inner[i..] : inner[i..end];
+                bytes.AddRange(Encoding.UTF8.GetBytes(plain));
+                i += plain.Length - 1;
                 continue;
             }
 

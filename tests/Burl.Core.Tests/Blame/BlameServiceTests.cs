@@ -72,6 +72,7 @@ public sealed class BlameServiceTests : IDisposable
 
     [Theory]
     [InlineData("a \"quoted\" name.txt")]
+    [InlineData("a \"quoted\" 😀 name.txt")]
     [InlineData("tab\there.txt")]
     [InlineData("control\u0001char.txt")]
     [InlineData("žluťoučký kůň.txt")]
