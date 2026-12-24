@@ -183,8 +183,10 @@ burl log -L <start>,<end>:<file> [<rev>]  # the commits that changed the lines, 
 burl blame <file>[:<line>]  # the file of HEAD with the commit of each line, scrolled to the line
 burl --browser           # open in the default browser instead of a window
 burl --port 5180         # listen on a fixed port
+burl difftool <old> <new> [<name>]  # two files in a window of their own, as git difftool (see above)
 burl completion <shell>  # print the completion script for zsh, bash or powershell
 burl --help
+burl --version
 ```
 
 Revisions and paths are validated with git before anything opens; invalid input prints an error and exits with 1.
