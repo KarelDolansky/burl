@@ -53,6 +53,23 @@ public sealed class DiscardServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task DiscardAsync_DeletesAFileThatIsNoLongerTracked()
+    {
+        _repository.Git("rm", "--quiet", "--cached", "a.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        Status().ShouldBe(["D  a.txt", "?? a.txt"]);
+
+        var result = await DiscardService.DiscardAsync(_writer, Backups(), context, ["a.txt"], withoutBackup: false, Token);
+        var discarded = Status();
+        await DiscardService.UndoAsync(_writer, Backups(), context, result.BackupId.ShouldNotBeNull(), Token);
+
+        result.Paths.ShouldBe(["a.txt"]);
+        discarded.ShouldBe(["D  a.txt"]);
+        Status().ShouldBe(["D  a.txt", "?? a.txt"]);
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("a\n");
+    }
+
+    [Fact]
     public async Task DiscardAsync_ANameWithABackslashIsNotAPathInADirectory()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "A Windows file name has no backslash.");

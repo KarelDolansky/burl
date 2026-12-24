@@ -151,7 +151,8 @@ public static class DiscardService
             entries.AddRange(StatusParser.Parse(result.StandardOutput.Span).Entries.Where(e => e.Kind != StatusEntryKind.Ignored && e.Submodule is null));
         }
 
-        return [.. entries.DistinctBy(e => e.Path, StringComparer.Ordinal)];
+        // A file removed from the index but still on disk has two entries: the staged deletion and the untracked file.
+        return [.. entries.DistinctBy(e => (e.Kind, e.Path))];
     }
 
     private static void PutBack(DiscardBackupStore backups, DiscardBackup backup, DiscardedFile file, string location)
