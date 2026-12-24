@@ -128,6 +128,26 @@ jobs:
             exit 1
           fi
 
+  dotnet-debian:
+    name: .NET (git of Debian 13)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    container: debian:13
+    timeout-minutes: 30
+    steps:
+      - name: Install git and what .NET needs
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl git libicu76 openssh-client
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        with:
+          node: false
+      - run: dotnet test --project tests/Burl.Core.Tests -c Release
+
   web:
     name: Web (${{ matrix.os }})
     needs: changes
@@ -305,7 +325,7 @@ jobs:
   # The one required check of this workflow: a job that a documentation change does not need counts as passed.
   passed:
     name: CI passed
-    needs: [changes, secrets, format, dotnet, web, api-contract, smoke, pack, e2e, completion]
+    needs: [changes, secrets, format, dotnet, dotnet-debian, web, api-contract, smoke, pack, e2e, completion]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
