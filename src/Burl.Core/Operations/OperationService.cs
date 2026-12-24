@@ -45,8 +45,11 @@ public static partial class OperationService
     /// </summary>
     internal static readonly IReadOnlyList<KeyValuePair<string, string>> KeepCommentLines = [new("commit.cleanup", "scissors")];
 
-    /// <summary>Takes git's comments off a message that has no scissors line, whatever the user's <c>commit.cleanup</c> says.</summary>
-    private static readonly IReadOnlyList<KeyValuePair<string, string>> DropCommentLines = [new("commit.cleanup", "strip")];
+    /// <summary>
+    /// git's own rule: comments leave the messages that would open in an editor, those of the pending commit and of
+    /// combined commits. The commits a rebase applies as they are keep their lines that start with <c>#</c>.
+    /// </summary>
+    private static readonly IReadOnlyList<KeyValuePair<string, string>> DropCommentsOfEditedMessages = [new("commit.cleanup", "default")];
 
     /// <summary>With the user's <c>revert.reference</c> git writes a placeholder as the title and expects an editor to replace it.</summary>
     private static readonly IReadOnlyList<KeyValuePair<string, string>> UsualRevertTitle = [new("revert.reference", "false")];
@@ -355,11 +358,17 @@ public static partial class OperationService
             }
 
             // A rebase started elsewhere has no scissors line: the names of the files would stay in the message.
-            var keepsComments = step == Skip || await OperationDetails.HasScissorsAsync(repository, token);
-            IReadOnlyList<KeyValuePair<string, string>> overrides = [.. KeepMessage, .. keepsComments ? KeepCommentLines : DropCommentLines];
+            var cleanup = await OperationDetails.HasScissorsAsync(repository, token) ? KeepCommentLines
+                : await HasCleanupAsync(session, token) ? DropCommentsOfEditedMessages
+                : [];
+            IReadOnlyList<KeyValuePair<string, string>> overrides = [.. KeepMessage, .. cleanup];
             return await RunStoppableAsync(session, repository, ["rebase", step], new WriteInput(null, timeout, StopExitCodes, ConfigOverrides: overrides), token);
         }, cancellationToken);
     }
+
+    /// <summary>Whether the user set <c>commit.cleanup</c>. A rebase warns about the value <c>default</c>, so it is given only instead of another one.</summary>
+    private static async Task<bool> HasCleanupAsync(WriteSession session, CancellationToken cancellationToken) =>
+        (await session.ReadAsync(["config", "--get", "commit.cleanup"], DifferenceExitCodes, cancellationToken)).ExitCode == 0;
 
     /// <summary>Runs a command that may stop for the user; an exit code of a stop without an operation in progress is a refusal.</summary>
     /// <exception cref="OperationStoppedException">It stopped, but not at a conflict.</exception>

@@ -466,6 +466,57 @@ public sealed class OperationServiceTests : IDisposable
     }
 
     [Theory]
+    [InlineData("default", false)]
+    [InlineData("scissors", false)]
+    [InlineData("whitespace", false)]
+    [InlineData("default", true)]
+    public async Task ContinueRebaseAsync_KeepsTheMessagesOfTheCommitsThatFollow(string cleanup, bool committedByHand)
+    {
+        const string Later = "Later\n\n#13 explains it\n# Heading\nEnd";
+        DivergeWithMessages("Topic");
+        _repository.WriteFile("c.txt", "c\n");
+        _repository.Commit(Later);
+        _repository.Git("config", "commit.cleanup", cleanup);
+        GitCli.Run(_repository.Path, null, "rebase", "main").ExitCode.ShouldBe(1);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        Resolve("first\n");
+        if (committedByHand)
+        {
+            _repository.Git("commit", "--quiet", "--message", "Topic");
+        }
+
+        (await OperationService.ContinueAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBeNull();
+
+        Message("topic~1").ShouldBe("Topic");
+        Message("topic").ShouldBe(Later);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARebaseStartedElsewhere_LeavesGitsCommentsOutOfAMessageItCombines(bool skip)
+    {
+        DivergeWithMessages("Topic");
+        foreach (var name in new[] { "Second", "Third" })
+        {
+            _repository.WriteFile(name + ".txt", name);
+            _repository.Commit(name);
+        }
+
+        GitCli.Run(_repository.Path, null, "-c", "sequence.editor=sed -i '3s/^pick/squash/'", "rebase", "--interactive", "main").ExitCode.ShouldBe(1);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        if (!skip)
+        {
+            Resolve("first\n");
+        }
+
+        var finished = await (skip ? OperationService.SkipAsync(Writer, context, Timeout, Token) : OperationService.ContinueAsync(Writer, context, Timeout, Token));
+
+        finished.StoppedIn.ShouldBeNull();
+        Message("topic").ShouldBe("Second\n\nThird");
+    }
+
+    [Theory]
     [InlineData("default")]
     [InlineData("scissors")]
     public async Task CherryPickAsync_ThatStoppedOffersTheWholeMessage(string cleanup)

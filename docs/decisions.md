@@ -286,8 +286,9 @@ for them (`SchemaReferenceIds`).
   message as if an editor had been open, which drops them, and a message without other lines stops the rebase for good.
   Burl starts a rebase, a pull and a history edit with `commit.cleanup=scissors`, so git writes the names of the
   conflicted files below a scissors line, and continues with the same setting only when that line is there: a rebase
-  started elsewhere would keep the names in the message, and a squash git's own comments, so those continue with
-  `commit.cleanup=strip`. The scissors setting also removes repeated blank lines and spaces at the ends of lines from the
+  started elsewhere would keep the names in the message, and a squash git's own comments, so those continue by git's own
+  rule (`commit.cleanup=default`, given only when the user set another value): the pending message loses its lines with
+  `#`, the commits that follow keep theirs. The scissors setting also removes repeated blank lines and spaces at the ends of lines from the
   messages of rebased commits, as `git commit` does. A stopped cherry-pick or revert offers the message without git's
   list of conflicts, with all lines of its own. A revert always gets the usual title (`revert.reference=false`), because
   git's other form is a placeholder for an editor.

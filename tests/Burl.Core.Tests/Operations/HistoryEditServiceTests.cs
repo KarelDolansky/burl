@@ -239,6 +239,26 @@ public sealed class HistoryEditServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task EditAsync_KeepsTheMessagesOfTheCommitsAfterASquashThatStopped()
+    {
+        const string Later = "Seven\n\n#13 explains it\n# Heading\nEnd";
+        var five = CommitFile("4.txt", "Five", "five\n");
+        var six = CommitFile("4.txt", "Six", "six\n");
+        var seven = CommitFile("7.txt", Later);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var outcome = await EditAsync([Keep(_four), Drop(five), Squash(six), Keep(seven)], head: seven);
+        outcome.StoppedIn.ShouldBe(OperationInProgress.Rebase);
+        _repository.WriteFile("4.txt", "six\n");
+        _repository.Git("add", "4.txt");
+        outcome = await OperationService.ContinueAsync(Writer, context, Timeout, Token);
+
+        outcome.StoppedIn.ShouldBeNull();
+        _repository.Git("log", "-1", "--format=%B").TrimEnd().ShouldBe(Later);
+        _repository.Git("log", "-1", "--format=%B", "HEAD~1").TrimEnd().ShouldBe("Four");
+    }
+
+    [Fact]
     public async Task EditAsync_IgnoresTheUsersEditorsAndRebaseSettings()
     {
         _repository.Git("config", "sequence.editor", "false");
