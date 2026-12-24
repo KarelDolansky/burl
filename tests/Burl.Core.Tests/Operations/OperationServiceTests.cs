@@ -125,6 +125,28 @@ public sealed class OperationServiceTests : IDisposable
         (await OperationDetails.ReadAsync(context, Token)).Operation.ShouldBeNull();
     }
 
+    [Theory]
+    [InlineData("#")]
+    [InlineData(";")]
+    [InlineData("auto")]
+    public async Task TheMessageOfAStoppedOperationHasNoneOfGitsComments(string commentCharacter)
+    {
+        const string Subject = "Topic; Conflicts:";
+        _repository.Git("config", "core.commentChar", commentCharacter);
+        Diverge("a.txt", "main\n", "a.txt", "topic\n");
+        _repository.Git("switch", "--quiet", "topic");
+        _repository.Git("commit", "--quiet", "--amend", "--cleanup=whitespace", "--message", $"{Subject}\n\nBody\n# Heading\n; Note\nEnd");
+        _repository.Git("switch", "--quiet", "main");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await OperationService.MergeAsync(Writer, context, "refs/heads/topic", Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.Merge);
+        (await OperationDetails.ReadAsync(context, Token)).Message.ShouldBe("Merge branch 'topic'");
+        await OperationService.AbortAsync(Writer, context, Token);
+
+        (await OperationService.CherryPickAsync(Writer, context, _repository.Git("rev-parse", "topic"), Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.CherryPick);
+        (await OperationDetails.ReadAsync(context, Token)).Message.ShouldBe($"{Subject}\n\nBody\n# Heading\n; Note\nEnd");
+    }
+
     [Fact]
     public async Task CherryPickAsync_AppliesTheCommitWithItsMessageAndAuthor()
     {
@@ -222,6 +244,7 @@ public sealed class OperationServiceTests : IDisposable
     [Fact]
     public async Task RevertAsync_AddsTheReverse_AndAbortTakesAStoppedOneBack()
     {
+        _repository.Git("config", "revert.reference", "true");
         _repository.WriteFile("a.txt", "second\n");
         var second = _repository.Commit("Second");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
@@ -568,6 +591,7 @@ public sealed class OperationServiceTests : IDisposable
     [InlineData("revert", OperationInProgress.Revert)]
     public async Task SkipAsync_LeavesOutACommitOfSeveral_AndAbortTakesTheOthersBack(string command, OperationInProgress operation)
     {
+        _repository.Git("config", "revert.reference", "true");
         StopASequence(command);
         var main = _repository.Git("rev-parse", "HEAD");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);

@@ -81,6 +81,7 @@ public sealed record OperationDetails(
     }
 
     private const long MaxStateFileBytes = 1024 * 1024;
+    private const string DefaultComment = "#";
 
     /// <summary>Whether the commit a cherry-pick or revert stopped at is not made yet.</summary>
     internal static async Task<bool> IsAtCommitAsync(RepositoryContext repository, OperationInProgress operation, CancellationToken cancellationToken)
@@ -116,20 +117,40 @@ public sealed record OperationDetails(
     {
         var lines = text.Split('\n').Select(line => line.TrimEnd('\r')).ToList();
         var scissors = lines.FindIndex(IsScissors);
+        var conflicts = ConflictList(lines);
         if (scissors >= 0)
         {
             lines = lines[..scissors];
         }
         else if (operation == OperationInProgress.Merge)
         {
-            lines.RemoveAll(line => line.StartsWith('#'));
+            var comment = conflicts?.Comment ?? DefaultComment;
+            lines.RemoveAll(line => line.StartsWith(comment, StringComparison.Ordinal));
         }
-        else if (lines.LastIndexOf("# Conflicts:") is >= 0 and var conflicts)
+        else if (conflicts is { } list)
         {
-            lines = lines[..conflicts];
+            lines = lines[..list.Start];
         }
 
         var message = string.Join('\n', lines).Trim();
         return message.Length == 0 ? null : message;
+    }
+
+    /// <summary>
+    /// The list of conflicts at the end of a message: <c># Conflicts:</c> and a line with a tab for each file. Its first
+    /// line also tells which <c>core.commentChar</c> git wrote the comments with.
+    /// </summary>
+    private static (int Start, string Comment)? ConflictList(List<string> lines)
+    {
+        const string Title = " Conflicts:";
+        var start = lines.FindLastIndex(line => line.EndsWith(Title, StringComparison.Ordinal));
+        if (start < 0)
+        {
+            return null;
+        }
+
+        var comment = lines[start][..^Title.Length];
+        var files = lines[(start + 1)..].TakeWhile(line => line.StartsWith(comment + "\t", StringComparison.Ordinal)).Count();
+        return comment.Length > 0 && files > 0 && lines.Skip(start + 1 + files).All(string.IsNullOrWhiteSpace) ? (start, comment) : null;
     }
 }

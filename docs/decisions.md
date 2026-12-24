@@ -273,9 +273,11 @@ for them (`SchemaReferenceIds`).
   message as if an editor had been open, which drops them, and a message without other lines stops the rebase for good.
   Burl starts a rebase, a pull and a history edit with `commit.cleanup=scissors`, so git writes the names of the
   conflicted files below a scissors line, and continues with the same setting only when that line is there: a rebase
-  started elsewhere would keep the names in the message. The setting also removes repeated blank lines and spaces at the
-  ends of lines from the messages of rebased commits, as `git commit` does. A stopped cherry-pick or revert offers the
-  message without git's list of conflicts, with all lines of its own.
+  started elsewhere would keep the names in the message, and a squash git's own comments, so those continue with
+  `commit.cleanup=strip`. The scissors setting also removes repeated blank lines and spaces at the ends of lines from the
+  messages of rebased commits, as `git commit` does. A stopped cherry-pick or revert offers the message without git's
+  list of conflicts, with all lines of its own. A revert always gets the usual title (`revert.reference=false`), because
+  git's other form is a placeholder for an editor.
 - **The committer is checked first** (`git var GIT_COMMITTER_IDENT`) by a history edit, a cherry-pick and a revert.
   Without `user.name` or `user.email` git fails only at the first commit and leaves its changes staged.
 - **Marking a conflicted file as resolved** stages it; files that still have lines starting with `<<<<<<< ` or
@@ -414,7 +416,8 @@ for them (`SchemaReferenceIds`).
   `WriteCommandSettings` and keeps writes off until the repository is trusted. Some are harmless only with certain
   values: a remote URL must use a network protocol, a branch must name a configured remote, `pull.rebase` must not be
   interactive. Names with a hyphen under `branch.<name>` and `remote.<name>` are metadata of other tools, because git's
-  own variables have none.
+  own variables have none. The commands of merge and diff tools are harmless: only `git mergetool` and `git difftool`
+  run them, and Burl runs neither.
 - **More than config** can run programs in a write, and is listed the same way: the hooks git would run from the
   repository's `hooks` directory (known hook names; executable ones outside Windows) or a repository-local
   `core.hooksPath`; every line of `rebase-merge/git-rebase-todo` that is not one of git's own steps (`exec`); and

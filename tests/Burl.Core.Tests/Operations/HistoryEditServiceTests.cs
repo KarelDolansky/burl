@@ -213,9 +213,13 @@ public sealed class HistoryEditServiceTests : IDisposable
         Subjects().ShouldBe(["Four", "#5 first", "Three", "Two", "One"]);
     }
 
-    [Fact]
-    public async Task EditAsync_LeavesGitsCommentsOutOfAMessageWhenASquashStops()
+    [Theory]
+    [InlineData("default")]
+    [InlineData("scissors")]
+    [InlineData("whitespace")]
+    public async Task EditAsync_LeavesGitsCommentsOutOfAMessageWhenASquashStops(string cleanup)
     {
+        _repository.Git("config", "commit.cleanup", cleanup);
         var five = CommitFile("4.txt", "Five", "five\n");
         var six = CommitFile("4.txt", "Six", "six\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);

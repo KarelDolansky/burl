@@ -45,6 +45,12 @@ public static partial class OperationService
     /// </summary>
     internal static readonly IReadOnlyList<KeyValuePair<string, string>> KeepCommentLines = [new("commit.cleanup", "scissors")];
 
+    /// <summary>Takes git's comments off a message that has no scissors line, whatever the user's <c>commit.cleanup</c> says.</summary>
+    private static readonly IReadOnlyList<KeyValuePair<string, string>> DropCommentLines = [new("commit.cleanup", "strip")];
+
+    /// <summary>With the user's <c>revert.reference</c> git writes a placeholder as the title and expects an editor to replace it.</summary>
+    private static readonly IReadOnlyList<KeyValuePair<string, string>> UsualRevertTitle = [new("revert.reference", "false")];
+
     /// <summary>Merges a commit into the current branch with git's message, as the user's <c>merge.ff</c> says.</summary>
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">A repository with a working tree.</param>
@@ -289,7 +295,12 @@ public static partial class OperationService
             var target = FullRef().IsMatch(revision) ? await ShortNameAsync(session, revision, token) : revision;
             try
             {
-                var overrides = command[0] == "rebase" ? KeepCommentLines : null;
+                var overrides = command[0] switch
+                {
+                    "rebase" => KeepCommentLines,
+                    "revert" => UsualRevertTitle,
+                    _ => null,
+                };
                 return await RunStoppableAsync(session, repository, [.. command, target], new WriteInput(null, timeout, StopExitCodes, ConfigOverrides: overrides), token);
             }
             catch (GitRefusedException refused) when (command[0] == "revert" && NothingToCommit.Any(text => refused.Output.Contains(text, StringComparison.Ordinal)))
@@ -340,12 +351,12 @@ public static partial class OperationService
                 // git would make the pending commit with a message without the lines that start with '#'.
                 return step == Continue && await OperationDetails.IsAtCommitAsync(repository, operation, token)
                     ? throw new CommitPendingException(operation)
-                    : await RunStoppableAsync(session, repository, [OperationNames.Of(operation), step], new WriteInput(null, timeout, StopExitCodes, ConfigOverrides: KeepMessage), token);
+                    : await RunStoppableAsync(session, repository, [OperationNames.Of(operation), step], new WriteInput(null, timeout, StopExitCodes, ConfigOverrides: [.. KeepMessage, .. UsualRevertTitle]), token);
             }
 
             // A rebase started elsewhere has no scissors line: the names of the files would stay in the message.
             var keepsComments = step == Skip || await OperationDetails.HasScissorsAsync(repository, token);
-            IReadOnlyList<KeyValuePair<string, string>> overrides = keepsComments ? [.. KeepMessage, .. KeepCommentLines] : KeepMessage;
+            IReadOnlyList<KeyValuePair<string, string>> overrides = [.. KeepMessage, .. keepsComments ? KeepCommentLines : DropCommentLines];
             return await RunStoppableAsync(session, repository, ["rebase", step], new WriteInput(null, timeout, StopExitCodes, ConfigOverrides: overrides), token);
         }, cancellationToken);
     }
