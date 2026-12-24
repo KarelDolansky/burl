@@ -130,6 +130,8 @@ public sealed class LineStagingServiceTests : IDisposable
     [InlineData("first\nlast", "first\nlast\nadded\n", new int[0], new[] { 3 }, "first\nlast\nadded\n")]
     [InlineData("first\nsecond\nlast", "new\n", new[] { 2 }, new[] { 1 }, "first\nlast\nnew\n")]
     [InlineData("first\nlast\n", "first\nnew 1\nnew 2", new int[0], new[] { 3 }, "first\nlast\nnew 2")]
+    [InlineData("first\nsame\nsame", "first\nsame\n", new[] { 3 }, new int[0], "first\nsame\n")]
+    [InlineData("first\nsame\nsame", "new\nfirst\nsame\n", new[] { 3 }, new[] { 1 }, "new\nfirst\nsame\n")]
     public async Task StageLinesAsync_KeepsLinesApartWithoutAFinalNewline(string index, string workingTree, int[] removed, int[] added, string expected)
     {
         _repository.WriteFile("c.txt", index);
@@ -149,6 +151,8 @@ public sealed class LineStagingServiceTests : IDisposable
     [InlineData("first\nlast", "first\nnew 1\nnew 2", new[] { 2 }, new[] { 3 }, "first\nlast\nnew 1\n")]
     [InlineData("first\nlast", "first\nnew 1\nnew 2", new int[0], new[] { 3 }, "first\nnew 1\n")]
     [InlineData("first\nlast", "first\nnew 1\nnew 2\n", new[] { 2 }, new[] { 2, 3 }, "first\nlast")]
+    [InlineData("first\nsame\n", "first\nsame\nsame", new int[0], new[] { 3 }, "first\nsame\n")]
+    [InlineData("first\nsame\n", "new\nfirst\nsame\nsame", new int[0], new[] { 1, 4 }, "first\nsame\n")]
     public async Task UnstageLinesAsync_KeepsLinesApartWithoutAFinalNewline(string head, string index, int[] removed, int[] added, string expected)
     {
         _repository.WriteFile("c.txt", head);

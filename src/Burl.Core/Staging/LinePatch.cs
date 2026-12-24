@@ -79,12 +79,12 @@ public static class LinePatch
             if (direction == LineStagingDirection.Stage)
             {
                 oldStart = hunk.Range.OldStart;
-                newStart = Start(First(hunk.Range.OldStart, hunk.Range.OldCount) + delta, newCount);
+                newStart = First(hunk.Range.OldStart, hunk.Range.OldCount) + delta;
             }
             else
             {
                 newStart = hunk.Range.NewStart;
-                oldStart = Start(First(hunk.Range.NewStart, hunk.Range.NewCount) - delta, oldCount);
+                oldStart = First(hunk.Range.NewStart, hunk.Range.NewCount) - delta;
             }
 
             delta += newCount - oldCount;
@@ -98,10 +98,12 @@ public static class LinePatch
         return any ? output.ToArray() : null;
     }
 
-    /// <summary>The first line a range covers; a zero-length range of <c>-U0</c> names the line before it.</summary>
+    /// <summary>
+    /// The first line a range covers; a zero-length range of <c>-U0</c> names the line before it. The patch keeps the
+    /// first line also for hunks that only remove lines: git starts to look for them there, and from the line before it
+    /// would find an equal one when only the last line lacks its newline.
+    /// </summary>
     private static int First(int start, int count) => count == 0 ? start + 1 : start;
-
-    private static int Start(int first, int count) => count == 0 ? first - 1 : first;
 
     private static List<PatchLine> EmitLines(
         PatchHunk hunk,
