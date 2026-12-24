@@ -11,6 +11,7 @@ import { DismissibleError } from '../ui/DismissibleError';
 import { listMoveTarget } from '../ui/listKeys';
 import { useViewList } from '../workspace/viewFocus';
 import { parentOf, type TreeRow } from './treeRows';
+import { visibleText } from '../ui/visibleText';
 
 const indent = 12;
 
@@ -199,7 +200,9 @@ export function FileTree({
                 <span aria-hidden="true" className="inline-block w-2 shrink-0 text-muted">
                   {directory ? (expanded ? '▾' : '▸') : ''}
                 </span>
-                <span className={`truncate ${directory ? 'font-semibold' : ''}`}>{entry.name}</span>
+                <span className={`truncate ${directory ? 'font-semibold' : ''}`}>
+                  {visibleText(entry.name)}
+                </span>
                 {kind !== null && <span className="shrink-0 text-small text-muted">{kind}</span>}
                 {loading && <span className="shrink-0 text-small text-muted">…</span>}
               </div>

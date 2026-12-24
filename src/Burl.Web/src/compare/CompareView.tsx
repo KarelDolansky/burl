@@ -14,6 +14,7 @@ import { ErrorMessage } from '../ui/ErrorMessage';
 import { SplitPane } from '../ui/SplitPane';
 import { CompareCommits } from './CompareCommits';
 import { compareSearch, readCompare, type CompareTab, type CompareTarget } from './compareUrl';
+import { visibleText } from '../ui/visibleText';
 
 const button = 'h-6 rounded-ui border border-border bg-bg px-2 text-small hover:bg-hover';
 
@@ -81,7 +82,7 @@ export function CompareView() {
         setPicking(side);
       }}
     >
-      {value ?? 'Choose…'}
+      {value === null ? 'Choose…' : visibleText(value)}
     </button>
   );
 

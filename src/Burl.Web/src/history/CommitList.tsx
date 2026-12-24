@@ -21,9 +21,10 @@ import { AuthorBadge } from './AuthorBadge';
 import { CommitGraph } from './CommitGraph';
 import type { GraphRow } from './graphGeometry';
 import type { MorePages } from './morePages';
-import { RefLabelChip } from './RefLabelChip';
+import { RefLabelRow } from './RefLabelChip';
 import type { RefLabel } from './refLabels';
 import { absoluteTime, relativeTime } from './relativeTime';
+import { visibleText } from '../ui/visibleText';
 
 export interface CommitListHandle {
   focus: () => void;
@@ -185,6 +186,7 @@ export function CommitList({
             }
             const selected = commit.id === selectedId;
             const row = graph?.[virtual.index];
+            const refLabels = labels.get(commit.id);
             const date = new Date(commit.authorDate);
             return (
               <div
@@ -211,9 +213,7 @@ export function CommitList({
                   <CommitGraph row={row} lanes={lanes} height={rowHeight} merge={commit.parents.length > 1} />
                 )}
                 <span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
-                  {labels.get(commit.id)?.map((label) => (
-                    <RefLabelChip key={label.key} label={label} />
-                  ))}
+                  {refLabels !== undefined && <RefLabelRow labels={refLabels} />}
                   <span className="truncate" title={commit.subject}>
                     {commit.subject}
                   </span>
@@ -223,10 +223,12 @@ export function CommitList({
                 )}
                 <span
                   className="flex w-[12em] shrink-0 items-center gap-[0.4em] @max-[44em]:w-auto"
-                  title={`${commit.authorName} <${commit.authorEmail}>`}
+                  title={visibleText(`${commit.authorName} <${commit.authorEmail}>`)}
                 >
                   <AuthorBadge name={commit.authorName} email={commit.authorEmail} />
-                  <span className="truncate text-muted @max-[44em]:sr-only">{commit.authorName}</span>
+                  <span className="truncate text-muted @max-[44em]:sr-only">
+                    {visibleText(commit.authorName)}
+                  </span>
                 </span>
                 <span
                   className="w-[5.6em] shrink-0 truncate text-right text-muted @max-[24em]:hidden"

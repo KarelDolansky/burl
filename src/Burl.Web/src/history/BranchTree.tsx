@@ -14,6 +14,7 @@ import { PaneHeader } from '../ui/PaneHeader';
 import { useDebouncedValue } from '../ui/useDebouncedValue';
 import { branchTreeRows, initiallyCollapsed, type BranchTreeRow } from './branchTreeRows';
 import { TrackingBadge } from './TrackingBadge';
+import { visibleText } from '../ui/visibleText';
 
 const indent = 12;
 const favouritesKey = ['save-favourites'] as const;
@@ -254,7 +255,7 @@ export function BranchTree({
                 role="option"
                 aria-label={row.ref.name}
                 aria-selected={selected}
-                title={row.ref.fullName}
+                title={visibleText(row.ref.fullName)}
                 style={style}
                 className={`absolute top-0 left-0 flex w-full cursor-default items-center gap-1 pr-pad ${
                   selected ? 'bg-select' : 'hover:bg-hover'
@@ -280,7 +281,7 @@ export function BranchTree({
                   {row.favourite ? '★' : '☆'}
                 </button>
                 <span className={`min-w-0 flex-1 truncate ${row.ref.isHead ? 'font-semibold' : ''}`}>
-                  {row.label}
+                  {visibleText(row.label)}
                 </span>
                 {state !== undefined && (
                   <TrackingBadge

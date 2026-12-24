@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Modal } from './Modal';
+import { visibleText } from './visibleText';
 
 const buttonClass = 'h-7 rounded-ui border border-border px-3 hover:bg-hover disabled:text-muted';
 
@@ -35,7 +36,7 @@ export function ChoiceDialog({
   return (
     <Modal role="alertdialog" labelledBy="choice-title" describedBy="choice-detail" onDismiss={onCancel}>
       <h2 id="choice-title" className="font-semibold">
-        {title}
+        {visibleText(title)}
       </h2>
       <div id="choice-detail" className="flex flex-col gap-1">
         {children}

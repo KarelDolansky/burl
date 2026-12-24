@@ -10,6 +10,7 @@ import { TrackingBadge } from '../history/TrackingBadge';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { useNow } from '../ui/useNow';
 import { changesText, recentBranches, upstreamText } from './overviewData';
+import { visibleText } from '../ui/visibleText';
 
 const shownRows = 5;
 const recentCommits = { ref: ['HEAD'], take: shownRows };
@@ -116,8 +117,11 @@ export function RepositoryOverview({
         {branch !== undefined && (
           <div className="px-pad">
             <h1 className="text-[1.3em] font-semibold break-words">
-              {branch.head ??
-                (branch.commit === null ? 'No commits yet' : `Commit ${branch.commit.slice(0, 7)}`)}
+              {branch.head !== null
+                ? visibleText(branch.head)
+                : branch.commit === null
+                  ? 'No commits yet'
+                  : `Commit ${branch.commit.slice(0, 7)}`}
             </h1>
             {upstream !== null && <p className="text-muted">{upstream}</p>}
           </div>
@@ -141,7 +145,7 @@ export function RepositoryOverview({
                 >
                   <span className="shrink-0 font-mono text-small text-muted">{commit.id.slice(0, 7)}</span>
                   <span className="min-w-0 flex-1 truncate">{commit.subject}</span>
-                  <span className="max-w-[10.2em] truncate text-muted">{commit.authorName}</span>
+                  <span className="max-w-[10.2em] truncate text-muted">{visibleText(commit.authorName)}</span>
                   <Age date={commit.authorDate} now={now} />
                 </Row>
               ))}
@@ -157,10 +161,10 @@ export function RepositoryOverview({
                   <Row
                     key={ref.fullName}
                     to={`/repo/${repoId}/history?${new URLSearchParams({ ref: ref.fullName }).toString()}`}
-                    title={`${ref.name}: ${ref.tip.subject}`}
+                    title={`${visibleText(ref.name)}: ${ref.tip.subject}`}
                   >
                     <span className={`min-w-0 flex-1 truncate ${ref.isHead ? 'font-semibold' : ''}`}>
-                      {ref.name}
+                      {visibleText(ref.name)}
                     </span>
                     {state !== undefined && (
                       <TrackingBadge

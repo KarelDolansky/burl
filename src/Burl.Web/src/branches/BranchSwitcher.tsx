@@ -11,6 +11,7 @@ import { Modal } from '../ui/Modal';
 import { useNow } from '../ui/useNow';
 import { switchSections, type SwitchOption } from './switchOptions';
 import { useBranchActions } from './useBranchActions';
+import { visibleText } from '../ui/visibleText';
 
 function OptionContent({ option, now }: { option: SwitchOption; now: Date }) {
   if (option.kind === 'create') {
@@ -22,7 +23,7 @@ function OptionContent({ option, now }: { option: SwitchOption; now: Date }) {
             'New branch…'
           ) : (
             <>
-              New branch <span className="font-semibold">{option.name}</span>…
+              New branch <span className="font-semibold">{visibleText(option.name)}</span>…
             </>
           )}
         </span>
@@ -33,7 +34,7 @@ function OptionContent({ option, now }: { option: SwitchOption; now: Date }) {
   return (
     <>
       <BranchIcon />
-      <span className="max-w-[60%] shrink-0 truncate">{ref.name}</span>
+      <span className="max-w-[60%] shrink-0 truncate">{visibleText(ref.name)}</span>
       <span className="truncate text-small text-muted">{ref.tip.subject}</span>
       <span className="ml-auto shrink-0 text-small text-muted">
         {relativeTime(new Date(ref.tip.committedAt), now)}

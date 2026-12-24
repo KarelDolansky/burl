@@ -9,6 +9,7 @@ import { ErrorMessage } from '../ui/ErrorMessage';
 import { Modal } from '../ui/Modal';
 import { quickOpenLimit, type PathMatch, type PathSearchResult } from './pathIndex';
 import { PathSearchContext, type PathSearch } from './pathSearch';
+import { visibleText } from '../ui/visibleText';
 
 /**
  * Quick-open of a repository tab (`Ctrl+P`): fuzzy search over the tracked paths, which are listed once
@@ -77,10 +78,10 @@ function Highlighted({
       {parts.map((part, index) =>
         part.matched ? (
           <mark key={index} className="bg-transparent font-semibold text-accent">
-            {part.text}
+            {visibleText(part.text)}
           </mark>
         ) : (
-          part.text
+          visibleText(part.text)
         ),
       )}
     </>
@@ -92,7 +93,7 @@ function MatchContent({ match }: { match: PathMatch }) {
   const positions = new Set(match.positions);
   return (
     <>
-      <span className="shrink-0">
+      <span className="max-w-full shrink-0 truncate">
         <Highlighted text={match.path.slice(nameStart)} offset={nameStart} positions={positions} />
       </span>
       {nameStart > 0 && (

@@ -8,6 +8,7 @@ import { useViewList } from '../workspace/viewFocus';
 import { ChangeBadge } from './ChangeBadge';
 import type { ChangeGroup, ChangeItem } from './changeGroups';
 import { visibleItems, type ChangeRow } from './changeRows';
+import { visibleText } from '../ui/visibleText';
 
 export interface ChangeListHandle {
   focus: () => void;
@@ -238,7 +239,7 @@ export function ChangeList({
                 <button
                   type="button"
                   aria-expanded={!row.collapsed}
-                  title={row.path}
+                  title={visibleText(row.path)}
                   className="flex h-full min-w-0 flex-1 items-center gap-1 px-pad text-left hover:bg-hover"
                   style={{ paddingLeft: `calc(var(--pad) + ${String(row.depth * indent)}px)` }}
                   onClick={() => {
@@ -248,7 +249,7 @@ export function ChangeList({
                   <span aria-hidden="true" className="inline-block w-2 shrink-0 text-muted">
                     {row.collapsed ? '▸' : '▾'}
                   </span>
-                  <span className="truncate">{row.name}</span>
+                  <span className="truncate">{visibleText(row.name)}</span>
                   <span className="font-mono text-small text-muted">{row.count}</span>
                 </button>
               </div>
@@ -272,7 +273,9 @@ export function ChangeList({
                 role="option"
                 aria-selected={selected}
                 aria-expanded={item.isDirectory ? expanded.has(item.path) : undefined}
-                title={item.originalPath === null ? item.path : `${item.originalPath} → ${item.path}`}
+                title={visibleText(
+                  item.originalPath === null ? item.path : `${item.originalPath} → ${item.path}`,
+                )}
                 style={{ paddingLeft: `calc(var(--pad) + ${String(depth * indent)}px)` }}
                 className="flex h-full min-w-0 flex-1 cursor-default items-center gap-2 px-pad"
                 onMouseDown={(event) => {
@@ -312,21 +315,21 @@ export function ChangeList({
                 }
               >
                 <ChangeBadge type={item.type} />
-                <span className="shrink-0">
+                <span className="min-w-0 truncate">
                   {item.isDirectory && (
                     <span aria-hidden="true" className="mr-1 inline-block w-2 text-muted">
                       {expanded.has(item.path) ? '▾' : '▸'}
                     </span>
                   )}
-                  {name}
+                  {visibleText(name)}
                   {item.isDirectory ? '/' : ''}
-                  {item.group !== 'staged' && dirtyPaths.has(item.path) && (
-                    <span aria-label="unsaved changes" title="Unsaved changes" className="ml-1 text-accent">
-                      ●
-                    </span>
-                  )}
                 </span>
-                <span className="min-w-0 flex-1 truncate text-muted">{detail}</span>
+                {item.group !== 'staged' && dirtyPaths.has(item.path) && (
+                  <span aria-label="unsaved changes" title="Unsaved changes" className="-ml-1 text-accent">
+                    ●
+                  </span>
+                )}
+                <span className="min-w-0 flex-1 truncate text-muted">{visibleText(detail)}</span>
                 {itemCounts !== undefined && (
                   <span className="shrink-0 font-mono text-small">
                     {itemCounts.additions > 0 && (

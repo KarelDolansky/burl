@@ -194,7 +194,11 @@ and the surface tokens; the diff editor uses the diff tokens. Every syntax colou
 - **Change badges** (18 px square, monospace 11 px bold, 1 px outline): `M` in the modified pair, `A` added, `D`
   deleted, `R` and `U` neutral (`--panel-2`, `--muted`, `--border`).
 - **Ref labels** (18 px, 11 px weight 600, 1 px border in the lane colour, text 60 % of it and 40 % `--text`): HEAD filled with `--accent`; local
-  branches `--lane-0`, remote branches `--lane-2`, tags `--lane-1`.
+  branches `--lane-0`, remote branches `--lane-2`, tags `--lane-1`. In a commit row they take at most 60 % of the
+  subject's place: with more than five the first four are shown and a muted `+N`, whose tooltip names the others.
+- **Names** (files, branches, tags, authors) show characters that cannot be seen or that reorder the text as
+  `[U+202E]`, like the editor does, so a name cannot pass for another one. A long file name is cut with an ellipsis and
+  leaves its counts and buttons in place.
 - **Toolbar** (above a diff or detail): path in `--fs-ui` weight 600, then `--fs-small` controls: editing, staging,
   navigation and the segmented side-by-side/unified layout. The other view options are in one menu at the right end
   (a 288 px `--panel` panel); pills say when whitespace is ignored or the encoding is not plain UTF-8.

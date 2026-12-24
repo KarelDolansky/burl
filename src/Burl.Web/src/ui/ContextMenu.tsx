@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { visibleText } from './visibleText';
 
 export interface MenuAction {
   label: string;
@@ -107,7 +108,7 @@ export function ContextMenu({
             action.onSelect();
           }}
         >
-          <span className="truncate">{action.label}</span>
+          <span className="truncate">{visibleText(action.label)}</span>
         </button>
       ))}
     </div>

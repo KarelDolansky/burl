@@ -8,6 +8,7 @@ import { useRepositoryStatus } from '../app/useRepositoryStatus';
 import { useKeymap } from '../keyboard/useCommand';
 import { pullRequestState } from '../pullRequests/labels';
 import { BranchIcon } from '../ui/icons';
+import { visibleText } from '../ui/visibleText';
 
 const operationLabels: Record<NonNullable<RepositoryStatus['operation']>, string> = {
   Merge: 'merging',
@@ -29,7 +30,7 @@ function Pill({ children, title }: { children: React.ReactNode; title?: string }
 function headLabel(status: RepositoryStatus): string {
   const { branch } = status;
   if (branch.head !== null) {
-    return branch.head;
+    return visibleText(branch.head);
   }
   if (branch.commit === null) {
     return 'no commits yet';
@@ -120,7 +121,7 @@ export function StatusStrip({
                 </Pill>
               )}
               <span className="text-muted">
-                · {status.data.branch.upstream}
+                · {visibleText(status.data.branch.upstream)}
                 {status.data.branch.isUpstreamGone === true ? ' (gone)' : ''}
               </span>
             </>

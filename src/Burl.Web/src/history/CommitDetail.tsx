@@ -13,6 +13,7 @@ import { describeSignature, splitMessage } from './commitText';
 import { RefLabelChip } from './RefLabelChip';
 import type { RefLabel } from './refLabels';
 import { absoluteTime } from './relativeTime';
+import { visibleText } from '../ui/visibleText';
 
 function CommitLinks({
   label,
@@ -56,8 +57,8 @@ function Person({ label, identity }: { label: string; identity: Detail['author']
         <span className="-mt-0.5 mr-[0.4em] inline-block align-middle">
           <AuthorBadge name={identity.name} email={identity.email} />
         </span>
-        <span className="font-semibold">{identity.name}</span>{' '}
-        <span className="text-muted">&lt;{identity.email}&gt;</span>
+        <span className="font-semibold">{visibleText(identity.name)}</span>{' '}
+        <span className="text-muted">&lt;{visibleText(identity.email)}&gt;</span>
         <br />
         <span className="text-muted">{absoluteTime(new Date(identity.date))}</span>
       </dd>

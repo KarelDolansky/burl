@@ -34,6 +34,7 @@ import { useOperationActions } from '../operations/useOperationActions';
 import { useNow } from '../ui/useNow';
 import { useViewList } from '../workspace/viewFocus';
 import { useBranchActions } from './useBranchActions';
+import { visibleText } from '../ui/visibleText';
 
 const submoduleStates: Record<Submodule['state'], string> = {
   UpToDate: 'Up to date',
@@ -90,11 +91,11 @@ function RefCells({ gitRef, now }: { gitRef: GitRef; now: Date }) {
           className="w-[14.5em] shrink-0 truncate text-small text-muted"
           title={`Upstream: ${gitRef.upstream}`}
         >
-          {gitRef.upstream}
+          {visibleText(gitRef.upstream)}
         </span>
       )}
       <span className="min-w-0 flex-1 truncate">{gitRef.tip.subject}</span>
-      <span className="w-[10.2em] shrink-0 truncate text-muted">{gitRef.tip.authorName}</span>
+      <span className="w-[10.2em] shrink-0 truncate text-muted">{visibleText(gitRef.tip.authorName)}</span>
       <span className="w-[7.7em] shrink-0 truncate text-right text-muted" title={absoluteTime(date)}>
         {relativeTime(date, now)}
       </span>
@@ -455,7 +456,7 @@ export function BranchesView() {
                   <span aria-hidden="true" className="inline-block w-2">
                     {row.collapsed ? '▸' : '▾'}
                   </span>
-                  {row.label}
+                  {visibleText(row.label)}
                   <span className="font-mono font-normal">{row.count}</span>
                 </button>
               );

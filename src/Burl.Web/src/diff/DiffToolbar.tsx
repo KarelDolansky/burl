@@ -3,6 +3,7 @@ import { ArrowDownIcon, ArrowUpIcon, ExternalIcon } from '../ui/icons';
 import { DiffOptions } from './DiffOptions';
 import { whitespaceLabels } from './diffLabels';
 import { useKeymap } from '../keyboard/useCommand';
+import { visibleText } from '../ui/visibleText';
 
 function Segmented({ value, onChange }: { value: DiffLayout; onChange: (value: DiffLayout) => void }) {
   const options: [DiffLayout, string][] = [
@@ -96,13 +97,13 @@ export function DiffToolbar({
   const save = keymap.label('file.save');
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-panel-2 px-pad py-1">
-      <span className="truncate font-semibold" title={title}>
+      <span className="truncate font-semibold" title={visibleText(title)}>
         {editing?.dirty === true && (
           <span aria-label="Unsaved changes" title="Unsaved changes" className="mr-1 text-accent">
             ●
           </span>
         )}
-        {title}
+        {visibleText(title)}
       </span>
       <span className="text-small text-muted">{detail}</span>
       {editing !== undefined && (
