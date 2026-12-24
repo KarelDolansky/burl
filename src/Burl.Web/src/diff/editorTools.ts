@@ -92,6 +92,12 @@ export function scrollTopForPosition(editor: Editor, position: number): number {
   return top + (position - line) * (topOfLine(editor, line + 1) - top);
 }
 
+export function trySetScrollTop(editor: Editor, scrollTop: number): boolean {
+  const previous = editor.getScrollTop();
+  editor.setScrollTop(scrollTop);
+  return editor.getScrollTop() !== previous;
+}
+
 /** Whether the fold starting at `line` is collapsed: the hidden next line shares its top. */
 export function isFolded(editor: Editor, line: number): boolean {
   return editor.getTopForLineNumber(line + 1) === editor.getTopForLineNumber(line);

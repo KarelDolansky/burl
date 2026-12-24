@@ -134,6 +134,36 @@ test('synchronised scrolling moves the other side only when it is on', async ({
   expect(await top(oldSide)).toBe(oldTop);
 });
 
+test('a side follows again after the other side was scrolled past its end', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const original = Array.from({ length: 100 }, (_, index) => `line ${String(index + 1)}`);
+  writeFileSync(join(fixtureRepository, 'lines.txt'), `${original.join('\n')}\n`);
+  execFileSync('git', ['-C', fixtureRepository, 'add', 'lines.txt']);
+  const added = Array.from({ length: 200 }, (_, index) => `added ${String(index + 1)}`);
+  writeFileSync(join(fixtureRepository, 'lines.txt'), `${[...original, ...added].join('\n')}\n`);
+  const page = await openBurl([fixtureRepository]);
+  await selectChange(page, /lines\.txt/, 1);
+  const oldSide = page.getByTestId('diff-old');
+  const newSide = page.getByTestId('diff-new');
+  await (await openDiffOptions(page)).getByRole('checkbox', { name: 'Collapse unchanged lines' }).click();
+  await expect(oldSide.getByText('line 2', { exact: true })).toBeVisible();
+
+  const top = async (side: Locator) => Math.min(...(await lineNumbers(side)));
+
+  await newSide.locator('.view-lines').click();
+  await page.keyboard.press('Control+End');
+  await expect.poll(() => top(newSide)).toBeGreaterThan(200);
+  await page.keyboard.press('PageUp');
+  await page.keyboard.press('PageUp');
+  await page.keyboard.press('PageUp');
+  await oldSide.locator('.view-lines').click();
+  await page.keyboard.press('Control+Home');
+  await expect.poll(() => top(oldSide)).toBe(1);
+  await expect.poll(() => top(newSide)).toBe(1);
+});
+
 test('the context lines setting changes how much stays around a change', async ({
   openBurl,
   fixtureRepository,
