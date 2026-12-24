@@ -1,4 +1,5 @@
 using System.Text;
+using Burl.Core.Content;
 using Burl.Core.Git;
 using Burl.Core.Repositories;
 using Burl.Core.Staging;
@@ -191,11 +192,7 @@ public static class StashWriteService
     /// </summary>
     private static async Task EnsureStashableAsync(WriteSession session, string workingTree, IReadOnlyList<string> paths, CancellationToken cancellationToken)
     {
-        bool IsMissing(string path)
-        {
-            var location = Path.Combine(workingTree, path.Replace('/', Path.DirectorySeparatorChar));
-            return !File.Exists(location) && !Directory.Exists(location);
-        }
+        bool IsMissing(string path) => FileType.Of(RepositoryPath.ResolveInWorkingTree(workingTree, path)) == FileKind.Missing;
 
         bool IsSelected(string path) => paths.Any(selected => path == selected || path.StartsWith(selected + "/", StringComparison.Ordinal));
 

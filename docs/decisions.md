@@ -119,8 +119,10 @@ for them (`SchemaReferenceIds`).
   will change (content, Unix mode, symlink target) to `discarded/<id>` in its state directory, with a manifest of the
   state each file has afterwards. Undo puts the files back only when none of them has other content by then (409
   `discard-undo-conflict` otherwise) and then deletes the copy; a file that is missing or already back does not stop
-  it, so an undo that failed at a file another program holds can be repeated. A discard that fails halfway keeps the
-  copies of the files it discarded until then. **Restore discarded changes…** lists the discards of the
+  it, so an undo that failed at a file another program holds can be repeated. On Windows a read-only file is
+  discarded like any other, as git does it. A copy that cannot be removed loses its manifest, goes when it expires, and
+  stops neither the discard nor the undo. A discard that fails halfway keeps the copies of the files it discarded until
+  then. **Restore discarded changes…** lists the discards of the
   working tree that still have a copy. Copies expire after 7 days, or sooner when all of them take more than 2 GB: the
   oldest go first, at the next discard, at the start of Burl and once a day. One discard may copy at most 512 MB
   (`Burl:DiscardBackups`); above that the user is asked to discard without undo (413 `discard-too-large`). Ignored files, staged changes, submodules and nested repositories are never touched; a
@@ -292,6 +294,9 @@ for them (`SchemaReferenceIds`).
   POST requests with a JSON body: a long list does not fit in a URL.
 - **Long paths on Windows.** `-c core.longpaths=true` is a global argument on Windows, so git reads working trees with
   paths over 260 characters; it changes how files are accessed, not what is written.
+- **Reserved names on Windows.** Windows takes a device for names such as `nul` and `aux.c`, and drops dots and spaces at
+  the end of a name. WSL and other programs do create such files, and git lists them. `RepositoryPath` then returns the
+  location with the `\\?\` prefix, which names exactly that file; without it, discarding `a.` would delete `a`.
 - **One working tree for Windows and WSL.** The index records each file's inode, owner and change time. Git on Windows
   has no inode and owner and takes the creation time as the change time, so an index written by git in WSL matches no
   file, and the other way round. Every read of Burl then hashes the whole working tree again (reads never write the

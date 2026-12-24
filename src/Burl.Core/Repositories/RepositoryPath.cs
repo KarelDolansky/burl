@@ -5,13 +5,16 @@ namespace Burl.Core.Repositories;
 /// <summary>
 /// Validates repository-relative paths from requests: forward slashes, no absolute or drive paths, no <c>.</c> or
 /// <c>..</c> segments, nothing inside a <c>.git</c> directory (including the NTFS aliases git itself rejects:
-/// <c>GIT~1</c>, trailing dots and spaces). A backslash separates directories on Windows; elsewhere it is an ordinary
-/// character of a name.
+/// <c>GIT~1</c>, trailing dots and spaces, <c>.git::$INDEX_ALLOCATION</c>). A backslash separates directories and a
+/// letter with a colon names a drive on Windows; elsewhere they are ordinary characters of a name.
 /// </summary>
 public static partial class RepositoryPath
 {
     /// <summary>As many links as Linux follows for one path before it gives up.</summary>
     private const int MaxLinks = 40;
+
+    private const string LiteralPrefix = @"\\?\";
+    private const string UncPrefix = @"\\?\UNC\";
 
     /// <returns>The path as git names it: with forward slashes, otherwise unchanged.</returns>
     /// <exception cref="InvalidRepositoryPathException">The path could leave the repository or enter <c>.git</c>.</exception>
@@ -28,7 +31,7 @@ public static partial class RepositoryPath
         }
 
         var normalised = OperatingSystem.IsWindows() ? path.Replace('\\', '/') : path;
-        if (normalised.StartsWith('/') || DrivePrefix().IsMatch(normalised))
+        if (normalised.StartsWith('/') || (OperatingSystem.IsWindows() && DrivePrefix().IsMatch(normalised)))
         {
             throw Invalid(path, "it is absolute");
         }
@@ -63,6 +66,7 @@ public static partial class RepositoryPath
     /// leads outside the working tree or into a <c>.git</c> directory. The file itself may be a symlink: git shows a
     /// symlink's target, not its content.
     /// </summary>
+    /// <returns>The location as <see cref="Literal"/> names it.</returns>
     /// <exception cref="InvalidRepositoryPathException">The path is invalid, leaves the working tree or enters <c>.git</c>.</exception>
     public static string ResolveInWorkingTree(string workingTree, string path)
     {
@@ -75,17 +79,43 @@ public static partial class RepositoryPath
             throw Invalid(path, "a directory on the way is a link that leads outside the working tree");
         }
 
-        if (Path.GetRelativePath(root, directory).Split(Path.DirectorySeparatorChar).Any(IsGitDirectory))
+        if (directory[root.Length..].Split(Path.DirectorySeparatorChar).Any(IsGitDirectory))
         {
             throw Invalid(path, "a directory on the way is a link that leads into a .git directory");
         }
 
-        return Path.Combine(directory, segments[^1]);
+        return Literal(Path.Combine(directory, segments[^1]));
+    }
+
+    /// <summary>
+    /// The path that names exactly this file. Windows takes a device for some names (<c>nul</c>, <c>aux.c</c>) and drops
+    /// dots and spaces at the end of a name, so <c>a.</c> would be the file <c>a</c>. Other programs do create such files,
+    /// and git lists them; the <c>\\?\</c> prefix reaches them.
+    /// </summary>
+    private static string Literal(string location)
+    {
+        if (!OperatingSystem.IsWindows() || string.Equals(Path.GetFullPath(location), location, StringComparison.Ordinal))
+        {
+            return location;
+        }
+
+        return location.StartsWith(@"\\", StringComparison.Ordinal) ? UncPrefix + location[2..] : LiteralPrefix + location;
+    }
+
+    /// <summary>Whether a location of <see cref="ResolveInWorkingTree"/> is below a directory.</summary>
+    internal static bool IsBelow(string directory, string location)
+    {
+        var plain = location.StartsWith(UncPrefix, StringComparison.Ordinal) ? @"\\" + location[UncPrefix.Length..]
+            : location.StartsWith(LiteralPrefix, StringComparison.Ordinal) ? location[LiteralPrefix.Length..]
+            : location;
+        var root = ResolveFinal(Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)));
+        return IsInside(root, plain) && plain.Length > root.Length;
     }
 
     private static bool IsGitDirectory(string segment)
     {
-        var comparable = segment.TrimEnd('.', ' ');
+        var stream = segment.IndexOf(':', StringComparison.Ordinal);
+        var comparable = (stream < 0 ? segment : segment[..stream]).TrimEnd('.', ' ');
         return comparable.Equals(".git", StringComparison.OrdinalIgnoreCase) || GitShortName().IsMatch(comparable);
     }
 
@@ -113,7 +143,7 @@ public static partial class RepositoryPath
             }
 
             var next = Path.Combine(current, segment);
-            if (new DirectoryInfo(next).LinkTarget is not { } target)
+            if (new DirectoryInfo(Literal(next)).LinkTarget is not { } target)
             {
                 current = next;
                 continue;

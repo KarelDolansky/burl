@@ -92,7 +92,7 @@ public static class DiscardService
             {
                 var backup = await backups.ReadAsync(backupId, token);
                 var workingTree = session.Repository.WorkingTree!;
-                if (!string.Equals(backup.Repository, workingTree, StringComparison.Ordinal))
+                if (!DiscardBackupStore.BelongsTo(backup, workingTree))
                 {
                     throw new DiscardBackupNotFoundException(backupId);
                 }
@@ -117,7 +117,7 @@ public static class DiscardService
 
                 foreach (var (_, location) in present.Where(f => !IsBack(f.File) && FileType.Of(f.Location) is not (FileKind.Missing or FileKind.Directory)))
                 {
-                    File.Delete(location);
+                    WorkingTreeFile.Delete(location);
                 }
 
                 foreach (var file in returning.Where(file => !IsBack(file)))
@@ -290,7 +290,7 @@ public static class DiscardService
         Directory.CreateDirectory(Path.GetDirectoryName(location)!);
         if (file.LinkTarget is { } target)
         {
-            File.CreateSymbolicLink(location, target);
+            CreateSymbolicLink(location, target);
             return;
         }
 
@@ -298,6 +298,19 @@ public static class DiscardService
         if (file.UnixMode is { } mode && !OperatingSystem.IsWindows())
         {
             File.SetUnixFileMode(location, (UnixFileMode)mode);
+        }
+    }
+
+    /// <summary>Windows has two kinds of links; like git, this takes the one of what the target is now.</summary>
+    private static void CreateSymbolicLink(string location, string target)
+    {
+        if (Directory.Exists(Path.Combine(Path.GetDirectoryName(location)!, target)))
+        {
+            Directory.CreateSymbolicLink(location, target);
+        }
+        else
+        {
+            File.CreateSymbolicLink(location, target);
         }
     }
 }

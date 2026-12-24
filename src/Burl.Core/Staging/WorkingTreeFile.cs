@@ -1,22 +1,52 @@
+using Burl.Core.Repositories;
+
 namespace Burl.Core.Staging;
 
 /// <summary>Removes files from the working tree as git does.</summary>
 internal static class WorkingTreeFile
 {
-    /// <summary>Deletes a file or symlink, and its directory and the ones above while they are empty, up to (not including) the working tree.</summary>
+    /// <summary>
+    /// Deletes a file or symlink, and its directory and the ones above while they are empty, up to (not including) the
+    /// working tree. A directory that cannot be removed stays, such as the current directory of another program on Windows.
+    /// </summary>
     /// <param name="workingTree">The top level.</param>
-    /// <param name="location">From <see cref="Repositories.RepositoryPath.ResolveInWorkingTree"/>.</param>
+    /// <param name="location">From <see cref="RepositoryPath.ResolveInWorkingTree"/>.</param>
     public static void Delete(string workingTree, string location)
     {
-        File.Delete(location);
-        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workingTree));
-        var current = Path.GetDirectoryName(Path.GetFullPath(location))!;
-        while (current.Length > root.Length
-            && current.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal)
-            && !Directory.EnumerateFileSystemEntries(current).Any())
+        Delete(location);
+        var directory = Path.GetDirectoryName(location)!;
+        try
         {
-            Directory.Delete(current);
-            current = Path.GetDirectoryName(current)!;
+            while (RepositoryPath.IsBelow(workingTree, directory) && !Directory.EnumerateFileSystemEntries(directory).Any())
+            {
+                Directory.Delete(directory);
+                directory = Path.GetDirectoryName(directory)!;
+            }
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The file is deleted; git leaves such a directory behind too.
+        }
+    }
+
+    /// <summary>Deletes a file or symlink. Windows refuses a read-only one and has another call for a link to a directory.</summary>
+    public static void Delete(string location)
+    {
+        var file = new FileInfo(location);
+        if (OperatingSystem.IsWindows())
+        {
+            if (file.LinkTarget is not null && file.Attributes.HasFlag(FileAttributes.Directory))
+            {
+                Directory.Delete(location);
+                return;
+            }
+
+            if (file.Exists && file.IsReadOnly)
+            {
+                file.IsReadOnly = false;
+            }
+        }
+
+        file.Delete();
     }
 }

@@ -4,6 +4,7 @@ using Burl.Core.Tests.Infrastructure;
 using Burl.Core.Trust;
 using Burl.Core.Writing;
 using Burl.Testing;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 
@@ -82,7 +83,7 @@ public sealed class StagingServiceTests : IDisposable
         var state = Directory.CreateTempSubdirectory("burl-discarded-");
         try
         {
-            var backups = new DiscardBackupStore(Options.Create(new DiscardBackupOptions { Directory = state.FullName }), TimeProvider.System);
+            var backups = new DiscardBackupStore(Options.Create(new DiscardBackupOptions { Directory = state.FullName }), TimeProvider.System, NullLogger<DiscardBackupStore>.Instance);
             var discarded = await DiscardService.DiscardAsync(Writer, backups, context, paths, withoutBackup: false, Token);
             discarded.Paths.ShouldBe(paths, ignoreOrder: true);
         }
