@@ -82,6 +82,45 @@ test('burl log <range> -- <path> opens the history limited to them', async ({
   await expect(list.getByRole('option', { name: /Add retry queue/ })).toHaveCount(0);
 });
 
+test('burl log with hundreds of paths shows the history and leaves room for it', async ({
+  openBurl,
+  launchBurlAgain,
+  fixtureRepository,
+}) => {
+  const page = await openBurl([fixtureRepository]);
+  await expect(page.getByRole('listbox', { name: 'Changed files' })).toBeVisible();
+  const paths = Array.from({ length: 600 }, (_, index) => `docs/chapters/page-${String(index)}.md`);
+
+  expect(await launchBurlAgain(['log', '--', 'src', ...paths], fixtureRepository)).toEqual({
+    exitCode: 0,
+    stderr: '',
+  });
+
+  const list = page.getByRole('listbox', { name: 'Commits' });
+  await expect(list.getByRole('option', { name: /Add retry queue/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Clear all' }).click();
+  await expect(page).toHaveURL(/\/history$/);
+});
+
+test('burl <path> <command> runs the command in another directory', async ({
+  openBurl,
+  launchBurlAgain,
+  fixtureRepository,
+  workDirectory,
+}) => {
+  const page = await openBurl([fixtureRepository]);
+  await expect(page.getByRole('listbox', { name: 'Changed files' })).toBeVisible();
+
+  expect(
+    await launchBurlAgain([join(fixtureRepository, 'src'), 'blame', 'helpers.ts'], workDirectory),
+  ).toEqual({
+    exitCode: 0,
+    stderr: '',
+  });
+
+  await expect(page).toHaveURL(/\/files\?path=src%2Fhelpers\.ts&tab=annotate$/);
+});
+
 test('burl diff <a>...<b> opens the comparison from the merge base', async ({
   openBurl,
   launchBurlAgain,

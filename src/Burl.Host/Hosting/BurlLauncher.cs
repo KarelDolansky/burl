@@ -24,42 +24,71 @@ internal static class BurlLauncher
     /// <param name="arguments">The command line as given, for the hand-over to <c>burlw.exe</c>.</param>
     public static int Run(LaunchOptions options, IReadOnlyList<string> arguments)
     {
-        using var app = BurlApplication.Build(options);
-
+        ArgumentNullException.ThrowIfNull(options);
         if (BuildTooling.IsOpenApiDocumentGeneration)
         {
             // The tool reads the document from the running host and then ends the process; no UI.
+            using var app = BurlApplication.Build(options);
             app.Run();
             return 0;
         }
 
-        LaunchRequest? request;
-        try
+        var handsOver = OperatingSystem.IsWindows() && !WindowExecutable.IsCurrentProcess && options is { Browser: false, SmokeTest: false };
+        if (options.IsStandalone)
         {
-            request = options.Difftool is not null ? null : app.Services.GetRequiredService<LaunchRequestResolver>()
-                .ResolveAsync(options, Environment.CurrentDirectory, CancellationToken.None)
-                .GetAwaiter()
-                .GetResult();
-        }
-        catch (LaunchValidationException ex)
-        {
-            LaunchErrors.Report(ex.Message);
-            return 1;
+            return handsOver ? HandOverToWindowExecutable(arguments, wait: options.Difftool is not null) : Show(options, launch: null, request: null);
         }
 
-        if (app.Services.GetRequiredService<SingleInstance>().Claim() == InstanceRole.Secondary && request is not null)
+        using var launch = new LaunchServices(options);
+        LaunchRequest? request = null;
+        if (launch.Instance.Claim() == InstanceRole.Secondary || handsOver)
         {
-            return Forward(app.Services.GetRequiredService<InstanceEndpoint>(), request);
+            try
+            {
+                request = launch.ResolveAsync(CancellationToken.None).GetAwaiter().GetResult();
+                if (launch.TryForwardAsync(request, ForwardTimeout, CancellationToken.None).GetAwaiter().GetResult())
+                {
+                    return 0;
+                }
+            }
+            catch (Exception ex) when (ex is LaunchValidationException or InstanceUnavailableException)
+            {
+                LaunchErrors.Report(ex.Message);
+                return 1;
+            }
         }
 
-        if (OperatingSystem.IsWindows() && !WindowExecutable.IsCurrentProcess && options is { Browser: false, SmokeTest: false })
+        if (handsOver)
         {
-            ((IDisposable)app).Dispose();
-            return HandOverToWindowExecutable(arguments, wait: options.Difftool is not null);
+            launch.Instance.Release();
+            return HandOverToWindowExecutable(arguments, wait: false);
         }
 
-        if (request is not null)
+        return Show(options, launch, request);
+    }
+
+    /// <summary>Starts the local server, shows the UI and waits until it closes.</summary>
+    /// <param name="options">The parsed launch.</param>
+    /// <param name="launch">The launch so far; <see langword="null"/> when it takes no part in the single instance.</param>
+    /// <param name="request">The launch request when it is known already.</param>
+    private static int Show(LaunchOptions options, LaunchServices? launch, LaunchRequest? request)
+    {
+        using var app = BurlApplication.Build(options, launch);
+        if (options.Difftool is null)
         {
+            try
+            {
+                request ??= app.Services.GetRequiredService<LaunchRequestResolver>()
+                    .ResolveAsync(options, LaunchRequest.DirectoryOf(options), CancellationToken.None)
+                    .GetAwaiter()
+                    .GetResult();
+            }
+            catch (LaunchValidationException ex)
+            {
+                LaunchErrors.Report(ex.Message);
+                return 1;
+            }
+
             app.Services.GetRequiredService<LaunchRequests>().Add(request);
         }
 
@@ -120,25 +149,8 @@ internal static class BurlLauncher
         await app.Services.GetRequiredService<RepositoryCreator>().CompleteAsync();
     }
 
-    /// <summary>Hands the launch to the running instance and returns at once, so the shell is free again.</summary>
-    private static int Forward(InstanceEndpoint endpoint, LaunchRequest request)
-    {
-        try
-        {
-            InstanceClient.ForwardAsync(endpoint, request, ForwardTimeout, CancellationToken.None)
-                .GetAwaiter()
-                .GetResult();
-            return 0;
-        }
-        catch (InstanceUnavailableException ex)
-        {
-            LaunchErrors.Report(ex.Message);
-            return 1;
-        }
-    }
-
     /// <summary>
-    /// Starts <c>burlw.exe</c> with the same command line and working directory; the instance lock is free again.
+    /// Starts <c>burlw.exe</c> with the same command line and working directory; the instance lock must be free again.
     /// With <paramref name="wait"/>, returns its exit code once it has ended.
     /// </summary>
     private static int HandOverToWindowExecutable(IReadOnlyList<string> arguments, bool wait)

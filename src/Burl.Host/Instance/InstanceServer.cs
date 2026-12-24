@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using Burl.Core.Ssh;
 using Burl.Host.Features.App;
 using Burl.Host.Shell;
 
@@ -25,6 +26,11 @@ internal sealed partial class InstanceServer(
     {
         if (instance.Role != InstanceRole.Primary)
         {
+            if (instance.Failure is { } failure)
+            {
+                LogNoAccess(logger, failure);
+            }
+
             return;
         }
 
@@ -88,13 +94,24 @@ internal sealed partial class InstanceServer(
         await using var stream = client;
         try
         {
-            var request = await InstanceProtocol.ReadAsync<ForwardRequest>(stream, timeout.Token);
-            var response = Accept(request);
-            await InstanceProtocol.WriteAsync(stream, response, timeout.Token);
+            await InstanceProtocol.WriteAsync(stream, await ReceiveAsync(stream, timeout.Token), timeout.Token);
         }
-        catch (Exception e) when (e is IOException or InvalidDataException or OperationCanceledException or SocketException)
+        catch (Exception e) when (e is IOException or OperationCanceledException or SocketException)
         {
             LogForwardFailed(logger, e);
+        }
+    }
+
+    private async Task<ForwardResponse> ReceiveAsync(Stream stream, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return Accept(await InstanceProtocol.ReadAsync<ForwardRequest>(stream, cancellationToken));
+        }
+        catch (InvalidDataException e)
+        {
+            LogForwardFailed(logger, e);
+            return new ForwardResponse(false, e.Message);
         }
     }
 
@@ -105,7 +122,7 @@ internal sealed partial class InstanceServer(
             return new ForwardResponse(false, $"The running instance speaks protocol {InstanceProtocol.MinVersion} to {InstanceProtocol.Version}, not {request.Version}; restart Burl.");
         }
 
-        if (request.Launch is not { Path: { } path } || !Path.IsPathFullyQualified(path))
+        if (request.Launch is not { Path: { } path } || !(Path.IsPathFullyQualified(path) || SshLocation.LooksRemote(path)))
         {
             return new ForwardResponse(false, "The forwarded path is not absolute.");
         }
@@ -114,6 +131,9 @@ internal sealed partial class InstanceServer(
         shell.Reveal();
         return new ForwardResponse(true, null);
     }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "No access to the instance lock; Burl works on its own and later launches are not forwarded to it")]
+    private static partial void LogNoAccess(ILogger logger, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Cannot listen on the instance endpoint {Address}; later launches cannot be forwarded")]
     private static partial void LogListenFailed(ILogger logger, Exception exception, string address);

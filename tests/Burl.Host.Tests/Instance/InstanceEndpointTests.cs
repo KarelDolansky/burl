@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using Burl.Host.Instance;
 
 namespace Burl.Host.Tests.Instance;
@@ -41,19 +42,11 @@ public sealed class InstanceEndpointTests : IDisposable
 
     [Theory]
     [MemberData(nameof(Transports))]
-    public async Task ConnectAsync_WaitsUntilTheInstanceListens(string transport)
+    public async Task ConnectAsync_FailsWhenNobodyListens(string transport)
     {
-        var endpoint = Create(transport);
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-        deadline.CancelAfter(Timeout);
+        var failure = await Should.ThrowAsync<Exception>(() => Create(transport).ConnectAsync(Ct));
 
-        var connecting = endpoint.ConnectAsync(deadline.Token);
-        await Task.Delay(TimeSpan.FromMilliseconds(300), Ct);
-        using var listener = endpoint.Listen();
-        var accepted = listener.AcceptAsync(deadline.Token);
-
-        await using var client = await connecting;
-        await using var server = await accepted;
+        (failure is SocketException or TimeoutException).ShouldBeTrue(failure.ToString());
     }
 
     [Theory]

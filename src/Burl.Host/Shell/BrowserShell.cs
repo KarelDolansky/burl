@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using Burl.Host.Cli;
 
@@ -29,12 +30,25 @@ internal sealed class BrowserShell(IHostApplicationLifetime lifetime, LaunchOpti
         }
         else
         {
-            using (Process.Start(new ProcessStartInfo(startUrl.AbsoluteUri) { UseShellExecute = true }))
-            {
-            }
+            OpenBrowser(startUrl);
         }
 
         Console.WriteLine($"Burl is running at {startUrl.GetLeftPart(UriPartial.Authority)}. Press Ctrl+C to quit.");
         lifetime.ApplicationStopping.WaitHandle.WaitOne();
+    }
+
+    /// <summary>Without a browser to start, the user gets the address to open, which carries the session token.</summary>
+    private static void OpenBrowser(Uri startUrl)
+    {
+        try
+        {
+            using (Process.Start(new ProcessStartInfo(startUrl.AbsoluteUri) { UseShellExecute = true }))
+            {
+            }
+        }
+        catch (Win32Exception)
+        {
+            Console.Error.WriteLine($"burl: cannot open a browser. Open this address in one: {startUrl.AbsoluteUri}");
+        }
     }
 }

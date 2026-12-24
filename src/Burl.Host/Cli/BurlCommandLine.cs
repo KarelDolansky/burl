@@ -80,6 +80,12 @@ public static class BurlCommandLine
             CustomParser = result =>
             {
                 var text = result.Tokens.Single().Value;
+                if (text.Length == 0)
+                {
+                    result.AddError("The path is empty.");
+                    return null;
+                }
+
                 if (SshLocation.LooksRemote(text))
                 {
                     try
@@ -96,13 +102,21 @@ public static class BurlCommandLine
                     }
                 }
 
-                var full = Path.GetFullPath(text);
-                if (Directory.Exists(full) || File.Exists(full))
+                try
                 {
-                    return full;
+                    var full = Path.GetFullPath(text);
+                    if (Directory.Exists(full) || File.Exists(full))
+                    {
+                        return full;
+                    }
+
+                    result.AddError($"'{text}' does not exist.");
+                }
+                catch (IOException)
+                {
+                    result.AddError($"'{text}' cannot be found: the current directory does not exist any more.");
                 }
 
-                result.AddError($"'{text}' does not exist.");
                 return null;
             },
         };
@@ -164,6 +178,7 @@ public static class BurlCommandLine
             Browser: parseResult.GetValue(browser) || parseResult.GetValue(printStartUrl),
             Port: parseResult.GetValue(port),
             SmokeTest: false,
+            Path: parseResult.GetValue(path),
             PrintStartUrl: parseResult.GetValue(printStartUrl));
 
         diff.SetAction(parseResult =>
@@ -281,6 +296,12 @@ public static class BurlCommandLine
             if (RefuseGitOption(parseResult, "difftool", before) is { } refused)
             {
                 return refused;
+            }
+
+            if (parseResult.GetValue(path) is not null)
+            {
+                parseResult.InvocationConfiguration.Error.WriteLine("burl: burl difftool compares two files; it takes no path before the command.");
+                return 1;
             }
 
             if (DifftoolCommand.Parse([.. before, .. after], out var error) is not { } command)

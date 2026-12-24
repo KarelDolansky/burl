@@ -10,7 +10,6 @@ using Burl.Host.Instance;
 using Burl.Host.Tests.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Burl.Host.Tests.Instance;
 
@@ -46,7 +45,7 @@ public sealed class InstanceForwardingTests : IAsyncLifetime
         var path = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "some-repository"));
         await TakeAsync();
 
-        await InstanceClient.ForwardAsync(Endpoint, new LaunchRequest(path, IsExplicit: true), Timeout, Ct);
+        await ForwardAsync(new LaunchRequest(path, IsExplicit: true));
 
         (await TakeAsync()).ShouldBe([new LaunchRequest(path, IsExplicit: true)]);
     }
@@ -58,7 +57,7 @@ public sealed class InstanceForwardingTests : IAsyncLifetime
         using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(Ct));
         await ReadUntilAsync(reader, "event: ready");
 
-        await InstanceClient.ForwardAsync(Endpoint, new LaunchRequest(Path.GetTempPath(), IsExplicit: false), Timeout, Ct);
+        await ForwardAsync(new LaunchRequest(Path.GetTempPath(), IsExplicit: false));
 
         await ReadUntilAsync(reader, "event: launch-requested");
     }
@@ -70,11 +69,7 @@ public sealed class InstanceForwardingTests : IAsyncLifetime
         var commit = new string('a', 40);
         await TakeAsync();
 
-        await InstanceClient.ForwardAsync(
-            Endpoint,
-            new LaunchRequest(path, IsExplicit: true, History: new HistoryTarget(["main..topic"], ["src"], commit)),
-            Timeout,
-            Ct);
+        await ForwardAsync(new LaunchRequest(path, IsExplicit: true, History: new HistoryTarget(["main..topic"], ["src"], commit)));
 
         var taken = (await TakeAsync()).ShouldHaveSingleItem();
         taken.History.ShouldNotBeNull();
@@ -90,7 +85,7 @@ public sealed class InstanceForwardingTests : IAsyncLifetime
         var files = new FilesTarget(new string('b', 40), "src/app.ts", FilesPanel.LineHistory, 3, 7);
         await TakeAsync();
 
-        await InstanceClient.ForwardAsync(Endpoint, new LaunchRequest(path, IsExplicit: true, Files: files), Timeout, Ct);
+        await ForwardAsync(new LaunchRequest(path, IsExplicit: true, Files: files));
 
         (await TakeAsync()).ShouldHaveSingleItem().Files.ShouldBe(files);
     }
@@ -131,21 +126,71 @@ public sealed class InstanceForwardingTests : IAsyncLifetime
     public async Task A_relative_path_is_refused()
     {
         var exception = await Should.ThrowAsync<InstanceUnavailableException>(
-            () => InstanceClient.ForwardAsync(Endpoint, new LaunchRequest("relative/path", IsExplicit: true), Timeout, Ct));
+            () => ForwardAsync(new LaunchRequest("relative/path", IsExplicit: true)));
 
         exception.Message.ShouldContain("not absolute");
         (await TakeAsync()).ShouldNotContain(r => r.Path == "relative/path");
     }
 
+    [Theory]
+    [InlineData("ssh://git.example.com/work/repo.git")]
+    [InlineData("alice@git.example.com:work/repo.git")]
+    public async Task A_repository_on_a_server_is_forwarded(string location)
+    {
+        await TakeAsync();
+
+        await ForwardAsync(new LaunchRequest(location, IsExplicit: true));
+
+        (await TakeAsync()).ShouldHaveSingleItem().Path.ShouldBe(location);
+    }
+
     [Fact]
-    public async Task Without_a_running_instance_forwarding_gives_up_after_the_timeout()
+    public async Task A_launch_with_many_paths_is_forwarded()
+    {
+        var path = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "some-repository"));
+        string[] paths = [.. Enumerable.Range(0, 20_000).Select(number => $"docs/žluťoučký/{number}.md")];
+        await TakeAsync();
+
+        await ForwardAsync(new LaunchRequest(path, IsExplicit: true, History: new HistoryTarget(["HEAD"], paths, null)));
+
+        (await TakeAsync()).ShouldHaveSingleItem().History!.Paths.ShouldBe(paths);
+    }
+
+    [Fact]
+    public async Task A_message_that_is_no_launch_is_refused()
+    {
+        await using var stream = await Endpoint.ConnectAsync(Ct);
+
+        await stream.WriteAsync("hello\n"u8.ToArray(), Ct);
+
+        var response = await InstanceProtocol.ReadAsync<ForwardResponse>(stream, Ct);
+        response.Accepted.ShouldBeFalse();
+        response.Error.ShouldNotBeNull().ShouldContain("not valid JSON");
+    }
+
+    [Fact]
+    public async Task An_instance_that_does_not_listen_is_given_up_after_the_timeout()
     {
         var missing = InstanceEndpoint.For(Path.Combine(Path.GetTempPath(), $"burl-missing-{Guid.NewGuid():N}"));
+        using var later = LaterLaunch();
 
         var exception = await Should.ThrowAsync<InstanceUnavailableException>(
-            () => InstanceClient.ForwardAsync(missing, new LaunchRequest(Path.GetTempPath(), IsExplicit: true), TimeSpan.FromMilliseconds(300), Ct));
+            () => new LaunchForwarder(later, missing).TryForwardAsync(new LaunchRequest(Path.GetTempPath(), IsExplicit: true), TimeSpan.FromMilliseconds(300), Ct));
 
         exception.Message.ShouldContain("did not answer");
+    }
+
+    [Fact]
+    public async Task A_launch_takes_the_place_of_an_instance_that_ends_without_an_answer()
+    {
+        var missing = InstanceEndpoint.For(Path.Combine(Path.GetTempPath(), $"burl-missing-{Guid.NewGuid():N}"));
+        using var later = LaterLaunch();
+
+        var forwarding = new LaunchForwarder(later, missing).TryForwardAsync(new LaunchRequest(Path.GetTempPath(), IsExplicit: true), Timeout, Ct);
+        _host.Services.GetRequiredService<SingleInstance>().Release();
+
+        (await forwarding).ShouldBeFalse();
+        later.Role.ShouldBe(InstanceRole.Primary);
     }
 
     [Fact]
@@ -162,9 +207,18 @@ public sealed class InstanceForwardingTests : IAsyncLifetime
 
         bool ClaimNext()
         {
-            using var next = new SingleInstance(_host.Services.GetRequiredService<AppPaths>(), new LaunchOptions(Browser: true, Port: null, SmokeTest: false), NullLogger<SingleInstance>.Instance);
+            using var next = LaterLaunch();
             return next.Claim() == InstanceRole.Primary;
         }
+    }
+
+    private SingleInstance LaterLaunch() =>
+        new(_host.Services.GetRequiredService<AppPaths>(), new LaunchOptions(Browser: true, Port: null, SmokeTest: false));
+
+    private async Task ForwardAsync(LaunchRequest launch)
+    {
+        using var later = LaterLaunch();
+        (await new LaunchForwarder(later, Endpoint).TryForwardAsync(launch, Timeout, Ct)).ShouldBeTrue();
     }
 
     private async Task<List<LaunchRequest>> TakeAsync()

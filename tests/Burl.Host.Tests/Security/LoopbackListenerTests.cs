@@ -22,7 +22,7 @@ public sealed class LoopbackListenerTests : IDisposable
     public async Task A_request_sent_before_the_server_has_started_is_answered_once_it_has()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        await using var app = BurlApplication.Build(AnyPort, builder => builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        await using var app = BurlApplication.Build(AnyPort, configure: builder => builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             [AppPaths.StateDirectoryKey] = _directory.FullName,
             [AppPaths.ConfigDirectoryKey] = Path.Combine(_directory.FullName, "config"),

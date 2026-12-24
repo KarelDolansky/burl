@@ -1,5 +1,6 @@
 using System.Globalization;
 using Serilog;
+using Serilog.Settings.Configuration;
 
 namespace Burl.Host.Hosting;
 
@@ -12,7 +13,7 @@ internal static class LoggingSetup
     public static IServiceCollection AddFileLogging(this IServiceCollection services, IConfiguration configuration) =>
         services.AddSerilog(
             (provider, logger) => logger
-            .ReadFrom.Configuration(configuration)
+            .ReadFrom.Configuration(configuration, new ConfigurationReaderOptions(typeof(ConsoleLoggerConfigurationExtensions).Assembly))
             .Enrich.FromLogContext()
             .WriteTo.File(
                 Path.Combine(provider.GetRequiredService<AppPaths>().LogDirectory, "burl-.log"),

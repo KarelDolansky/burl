@@ -48,7 +48,7 @@ internal sealed class TestBurlHost : IAsyncDisposable
             ? given
             : Directory.CreateTempSubdirectory("burl-host-tests-").FullName;
         var options = new LaunchOptions(Browser: true, Port: null, SmokeTest: false, Difftool: difftool);
-        var app = BurlApplication.Build(options, builder =>
+        var app = BurlApplication.Build(options, configure: builder =>
         {
             builder.WebHost.UseTestServer();
             var settings = new Dictionary<string, string?>(configuration ?? new Dictionary<string, string?>())

@@ -28,7 +28,8 @@ internal abstract class InstanceEndpoint
     /// <exception cref="UnauthorizedAccessException">The pipe name exists already, or the socket path is not accessible.</exception>
     public abstract IInstanceListener Listen();
 
-    /// <summary>Waits until the running instance accepts the connection: it may still be starting.</summary>
+    /// <exception cref="SocketException">Nobody listens on the socket.</exception>
+    /// <exception cref="TimeoutException">Nobody listens on the pipe.</exception>
     public abstract Task<Stream> ConnectAsync(CancellationToken cancellationToken);
 
     /// <summary>Pipe names are global on Windows: one per instance directory, which is per user and state directory.</summary>
@@ -56,8 +57,6 @@ internal interface IInstanceListener : IDisposable
 
 internal sealed class UnixSocketInstanceEndpoint(string socketPath) : InstanceEndpoint
 {
-    private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(100);
-
     public override string Address => socketPath;
 
     public override IInstanceListener Listen()
@@ -80,19 +79,16 @@ internal sealed class UnixSocketInstanceEndpoint(string socketPath) : InstanceEn
 
     public override async Task<Stream> ConnectAsync(CancellationToken cancellationToken)
     {
-        while (true)
+        var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        try
         {
-            var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-            try
-            {
-                await socket.ConnectAsync(new UnixDomainSocketEndPoint(socketPath), cancellationToken);
-                return new NetworkStream(socket, ownsSocket: true);
-            }
-            catch (SocketException)
-            {
-                socket.Dispose();
-                await Task.Delay(RetryDelay, cancellationToken);
-            }
+            await socket.ConnectAsync(new UnixDomainSocketEndPoint(socketPath), cancellationToken);
+            return new NetworkStream(socket, ownsSocket: true);
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
         }
     }
 
@@ -113,6 +109,12 @@ internal sealed class NamedPipeInstanceEndpoint(string pipeName) : InstanceEndpo
 {
     private const PipeOptions Options = PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly;
 
+    /// <summary>Holds a usual message, so a write completes without waiting for the reader.</summary>
+    private const int BufferBytes = 64 * 1024;
+
+    /// <summary>A pipe that is served by another client for a moment is free again within this time.</summary>
+    private static readonly TimeSpan ConnectTimeout = TimeSpan.FromMilliseconds(500);
+
     public override string Address => pipeName;
 
     /// <summary>The first pipe instance fails when the name exists already, so no other process can sit on it.</summary>
@@ -123,7 +125,7 @@ internal sealed class NamedPipeInstanceEndpoint(string pipeName) : InstanceEndpo
         var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, Options);
         try
         {
-            await pipe.ConnectAsync(cancellationToken);
+            await pipe.ConnectAsync(ConnectTimeout, cancellationToken);
             return pipe;
         }
         catch
@@ -133,7 +135,6 @@ internal sealed class NamedPipeInstanceEndpoint(string pipeName) : InstanceEndpo
         }
     }
 
-    /// <summary>Buffers hold a whole message, so a write completes without waiting for the reader.</summary>
     private static NamedPipeServerStream Create(string pipeName, PipeOptions options) =>
         new(
             pipeName,
@@ -141,8 +142,8 @@ internal sealed class NamedPipeInstanceEndpoint(string pipeName) : InstanceEndpo
             NamedPipeServerStream.MaxAllowedServerInstances,
             PipeTransmissionMode.Byte,
             options,
-            InstanceProtocol.MaxLineBytes,
-            InstanceProtocol.MaxLineBytes);
+            BufferBytes,
+            BufferBytes);
 
     /// <summary>Keeps one waiting pipe instance, so a client finds the name while another one is served.</summary>
     private sealed class Listener(string pipeName, NamedPipeServerStream first) : IInstanceListener

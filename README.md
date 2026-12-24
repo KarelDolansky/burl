@@ -181,6 +181,7 @@ burl log [...] -- <path>...   # ... limited to paths, also ones deleted since
 burl show [<rev>]        # one commit in the History view (default: HEAD)
 burl log -L <start>,<end>:<file> [<rev>]  # the commits that changed the lines, as git log -L (also <start>,+<count>)
 burl blame <file>[:<line>]  # the file of HEAD with the commit of each line, scrolled to the line
+burl <path> <command>    # any of the above in another directory, as git -C
 burl --browser           # open in the default browser instead of a window
 burl --port 5180         # listen on a fixed port
 burl difftool <old> <new> [<name>]  # two files in a window of their own, as git difftool (see above)

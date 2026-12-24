@@ -4,6 +4,7 @@ using Burl.Core.Files;
 using Burl.Core.Git;
 using Burl.Core.History;
 using Burl.Core.Repositories;
+using Burl.Core.Ssh;
 using Burl.Host.Cli;
 
 namespace Burl.Host.Features.App;
@@ -19,6 +20,9 @@ internal sealed class LaunchValidationException(string message) : Exception(mess
 /// </summary>
 internal sealed class LaunchRequestResolver(RepositoryOpener opener)
 {
+    /// <param name="options">The parsed command line.</param>
+    /// <param name="currentDirectory">Where the command runs: <see cref="LaunchRequest.DirectoryOf"/>.</param>
+    /// <param name="cancellationToken">Cancels git.</param>
     /// <exception cref="LaunchValidationException">The command line names something git does not know.</exception>
     public Task<LaunchRequest> ResolveAsync(LaunchOptions options, string currentDirectory, CancellationToken cancellationToken)
     {
@@ -322,6 +326,16 @@ internal sealed class LaunchRequestResolver(RepositoryOpener opener)
 
     private async Task<RepositoryContext> OpenAsync(string directory, CancellationToken cancellationToken)
     {
+        if (SshLocation.LooksRemote(directory))
+        {
+            throw new LaunchValidationException($"'{directory}' is on a server; open it with burl <path> and pick the view there.");
+        }
+
+        if (File.Exists(directory))
+        {
+            throw new LaunchValidationException($"'{directory}' is a file; the path before a command is the directory it runs in.");
+        }
+
         try
         {
             return await opener.OpenAsync(directory, cancellationToken);

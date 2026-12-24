@@ -29,22 +29,36 @@ namespace Burl.Host.Hosting;
 /// <summary>Composition root of the local server.</summary>
 internal static partial class BurlApplication
 {
+    /// <summary>
+    /// The history can be limited to many paths, and one path of 4 KiB takes up to three times that in a URL; Kestrel's
+    /// own limit is 8 KiB.
+    /// </summary>
+    private const int MaxRequestLineBytes = 1024 * 1024;
+
     /// <param name="options">Validated command-line options.</param>
+    /// <param name="launch">The launch so far, whose configuration and instance lock the application takes over.</param>
     /// <param name="configure">Runs after all registrations, so it can replace services and add configuration (tests).</param>
-    public static WebApplication Build(LaunchOptions options, Action<WebApplicationBuilder>? configure = null)
+    public static WebApplication Build(LaunchOptions options, LaunchServices? launch = null, Action<WebApplicationBuilder>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(options);
 
-        // Content root is the install directory: the current directory is the user's repository.
-        // Command-line arguments are Burl's own (System.CommandLine), not configuration. The settings in it are read
-        // once, so the directory is not watched.
-        var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+        // Content root is the install directory: the current directory is the user's repository. The empty builder leaves
+        // out what a local server for one user has no use for, which takes a noticeable part of the start.
+        var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions
         {
-            Args = ["--hostBuilder:reloadConfigOnChange=false"],
+            EnvironmentName = BurlConfiguration.EnvironmentName,
             ContentRootPath = AppContext.BaseDirectory,
         });
-
-        builder.WebHost.ConfigureKestrel(kestrel => kestrel.Listen(IPAddress.Loopback, options.Port ?? 0));
+        builder.Configuration.AddConfiguration(launch?.Configuration ?? BurlConfiguration.Read());
+        builder.Host.UseDefaultServiceProvider((context, provider) =>
+            provider.ValidateScopes = provider.ValidateOnBuild = context.HostingEnvironment.IsDevelopment());
+        builder.WebHost.UseKestrelCore().ConfigureKestrel(kestrel =>
+        {
+            kestrel.Listen(IPAddress.Loopback, options.Port ?? 0);
+            kestrel.Limits.MaxRequestBufferSize = 2 * MaxRequestLineBytes;
+            kestrel.Limits.MaxRequestLineSize = MaxRequestLineBytes;
+        });
+        builder.Services.AddRoutingCore();
 
         builder.Services.AddFileLogging(builder.Configuration);
 
@@ -60,7 +74,15 @@ internal static partial class BurlApplication
         builder.Services.AddSingleton<WindowCloseGuard>();
         builder.Services.AddSingleton<LaunchRequests>();
         builder.Services.AddSingleton<LaunchRequestResolver>();
-        builder.Services.AddSingleton<SingleInstance>();
+        if (launch is null)
+        {
+            builder.Services.AddSingleton<SingleInstance>();
+        }
+        else
+        {
+            builder.Services.AddSingleton(launch.Instance);
+        }
+
         builder.Services.AddSingleton(provider => InstanceEndpoint.For(provider.GetRequiredService<AppPaths>().InstanceDirectory));
         builder.Services.AddHostedService<InstanceServer>();
         builder.Services.AddSingleton<DamagedFiles>();

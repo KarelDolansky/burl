@@ -32,6 +32,10 @@ The UI is a web app in a native window (Photino: WebView2 / WebKitGTK) talking t
   needs to start. `LoopbackListener` opens the port first, so the window can already load the start page while the server
   starts; the connection waits until the server accepts it. When the server cannot start, the window closes and the launch
   ends with the error.
+- **Only what the server uses.** `WebApplication.CreateEmptyBuilder` leaves out the default log providers, static web
+  assets and the rest a public web server needs, and Serilog gets the assembly of its console sink named instead of
+  looking through all of them. Together the window appears about 50 ms sooner. `BurlConfiguration` reads the settings
+  files and the environment once for the launch and the server.
 - **No data protection.** `AddAuthentication` would also read and write its keys in the user's profile on every start; the
   session cookie does not use them, so only the parts the session needs are registered.
 - **Workstation garbage collector.** The web SDK turns on the server collector, which trades memory for throughput
@@ -570,21 +574,26 @@ for them (`SchemaReferenceIds`).
 - **One running instance per user and state directory.** At start Burl opens `instance/instance.lock` in the
   state directory exclusively (`FileShare.None`, an `flock` on Unix). The operating system releases the lock when
   the process ends, also after a crash, so no stale lock is left. The smoke test does not take part.
+- **No server for a launch that is forwarded.** `LaunchServices` reads the configuration, asks for the lock and, for a
+  command that names revisions or files, git; only a process that becomes the running instance builds the server. So
+  `burl .` returns after 0.1 s instead of 0.2 s, and `burl.exe` starts `burlw.exe` that much sooner.
 - **Forwarding.** A later launch that cannot take the lock connects to the running instance, sends its launch
   request and exits with 0. On Windows the transport is a named pipe whose name is derived from the instance
   directory (pipe names are global), opened with `PipeOptions.CurrentUserOnly`; the first pipe instance is created
   with `FirstPipeInstance`, so no other process can hold the name first. On Linux it is the Unix domain socket
   `instance/instance.sock`, or `$XDG_RUNTIME_DIR/burl-<hash>.sock` when that path is longer than the 107 bytes a
   socket address holds. The running instance queues the request, publishes `launch-requested` on
-  `GET /api/app/events` and the UI opens the repository in a tab. When the instance does not answer within 10 s,
-  the launch exits with 1 and a message on stderr.
-- **Protocol.** One JSON line each way: `{version, launch}` and `{accepted, error}`, at most 64 KiB, 5 s per
+  `GET /api/app/events` and the UI opens the repository in a tab. An instance that is starting does not listen yet, and
+  one that ends lets go of the lock, so the launch tries both again until it is taken or becomes the running instance
+  itself. When the instance does not answer within 10 s, the launch exits with 1 and a message on stderr.
+- **Protocol.** One JSON line each way: `{version, launch}` and `{accepted, error}`, at most 16 MiB (a shell expands
+  `burl log -- *.md` to any number of paths), 5 s per
   client. A launch is sent with the oldest protocol version that carries it: 1 for a repository or `burl diff`,
   2 for the history target of `burl log` and `burl show`, 3 for the Files target of `burl blame` and `burl log -L`,
   4 for the Compare target of `burl diff a..b` and `a...b`.
   Enums travel as their names. A running instance of an earlier release keeps taking the
   launches it understands and refuses the others with a message, instead of showing the wrong view. The running
-  instance refuses versions outside the range it speaks and a path that is not absolute.
+  instance refuses versions outside the range it speaks and a path that is neither absolute nor on a server.
 - **Access.** The instance directory is created with mode 0700 on Unix, so only the user can reach the socket; a
   socket file left by a crashed instance is replaced by the next lock holder. On Windows the lock lies in the
   user's local application data and the pipe accepts only the current user. A process without access to the lock
@@ -937,6 +946,13 @@ for them (`SchemaReferenceIds`).
   the same `git diff --no-index` as an edited buffer, in the root directory, where no repository's config applies. It
   runs beside a Burl that may be open, so it writes neither the settings nor the app state: a changed layout or
   whitespace mode holds until the window closes. It does not check for updates. Directories (`--dir-diff`) are refused.
+- **`burl <path> <command>`** runs the command in that directory, as `git -C` does. The path must be a directory on this
+  computer; `burl difftool` takes none.
+- **Many paths.** The paths of `burl log` and `burl diff` are part of the view's address, so the server takes request
+  lines of 1 MiB instead of Kestrel's 8 KiB. A view whose address is longer than 16 KiB is restored without its query.
+- **Errors at the start** are one line on stderr, and a message box for `burlw.exe`, which has no console; an unexpected one
+  adds where it happened. Without a display GTK would end the process on its own, so it is asked first, and without a
+  browser to start `--browser` prints the address to open.
 - **Validation in the launching process.** The repository of the current directory is opened under its trust
   decision; revisions resolve with `git rev-parse --verify <rev>^{commit}` and paths, relative to the current
   directory (`git rev-parse --show-prefix`), must exist in the working tree, the index or the compared commit.

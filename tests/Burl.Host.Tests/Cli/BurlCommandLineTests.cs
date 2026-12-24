@@ -74,6 +74,31 @@ public sealed class BurlCommandLineTests
         _launched.ShouldBeNull();
     }
 
+    [Fact]
+    public void An_empty_path_is_refused()
+    {
+        var (code, error) = InvokeWithError("");
+
+        code.ShouldBe(1);
+        error.ShouldContain("The path is empty.");
+        _launched.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("diff")]
+    [InlineData("log")]
+    [InlineData("show")]
+    [InlineData("blame", "a.txt")]
+    public void A_path_before_a_command_is_where_the_command_runs(params string[] command)
+    {
+        using var directory = new TestDirectoryScope();
+
+        Invoke([directory.Path, .. command]).ShouldBe(0);
+
+        _launched!.Path.ShouldBe(directory.Path);
+        _launched.NeedsGit.ShouldBeTrue();
+    }
+
     [Theory]
     [InlineData("0")]
     [InlineData("-1")]
@@ -351,6 +376,19 @@ public sealed class BurlCommandLineTests
         Refuses("--dir-diff", directory.Path, file);
         Refuses("at least one file", "/dev/null", "/dev/null");
         Refuses("does not support the git option '-y'", "-y", file, file);
+    }
+
+    [Fact]
+    public void Difftool_takes_no_path_before_the_command()
+    {
+        using var directory = new TestDirectoryScope();
+        var file = directory.Write("app.txt");
+
+        var (code, error) = InvokeWithError(directory.Path, "difftool", file, file);
+
+        code.ShouldBe(1);
+        error.ShouldContain("takes no path before the command");
+        _launched.ShouldBeNull();
     }
 
     private (int Code, string Error) InvokeWithError(params string[] args)

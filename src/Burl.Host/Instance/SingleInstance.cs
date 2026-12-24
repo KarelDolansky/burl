@@ -19,15 +19,19 @@ internal enum InstanceRole
 /// Decides whether this process is the running instance. The lock is an exclusively opened file in the private
 /// instance directory; the operating system releases it when the process ends, also after a crash.
 /// </summary>
-internal sealed partial class SingleInstance(AppPaths paths, LaunchOptions options, ILogger<SingleInstance> logger) : IDisposable
+internal sealed class SingleInstance(AppPaths paths, LaunchOptions options) : IDisposable
 {
     private FileStream? _lock;
 
     public InstanceRole Role { get; private set; } = InstanceRole.Standalone;
 
+    /// <summary>Why this process works on its own although it should take part.</summary>
+    public Exception? Failure { get; private set; }
+
+    /// <summary>Takes the lock when it is free; a process without it can ask again.</summary>
     public InstanceRole Claim()
     {
-        if (Role != InstanceRole.Standalone || options.IsStandalone)
+        if (Role == InstanceRole.Primary || Failure is not null || options.IsStandalone)
         {
             return Role;
         }
@@ -38,7 +42,7 @@ internal sealed partial class SingleInstance(AppPaths paths, LaunchOptions optio
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            LogNoAccess(logger, e, paths.InstanceDirectory);
+            Failure = e;
             return Role;
         }
 
@@ -53,7 +57,7 @@ internal sealed partial class SingleInstance(AppPaths paths, LaunchOptions optio
         }
         catch (UnauthorizedAccessException e)
         {
-            LogNoAccess(logger, e, paths.InstanceLockFile);
+            Failure = e;
         }
 
         return Role;
@@ -77,7 +81,4 @@ internal sealed partial class SingleInstance(AppPaths paths, LaunchOptions optio
         Directory.CreateDirectory(directory, OwnerOnly);
         File.SetUnixFileMode(directory, OwnerOnly);
     }
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "No access to {Path}; Burl starts on its own and later launches are not forwarded to it")]
-    private static partial void LogNoAccess(ILogger logger, Exception exception, string path);
 }

@@ -8,6 +8,14 @@ internal static partial class LaunchErrors
 {
     private const uint MessageBoxIconError = 0x10;
 
+    /// <summary>Reports an error nobody expected; stderr also gets where it happened.</summary>
+    public static void Report(Exception exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        Console.Error.WriteLine(exception);
+        Report($"something unexpected went wrong. {exception.Message}");
+    }
+
     public static void Report(string message)
     {
         Console.Error.WriteLine($"burl: {message}");

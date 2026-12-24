@@ -53,6 +53,15 @@ public sealed class LaunchRequestResolverTests(LaunchRequestResolverTests.Origin
     }
 
     [Fact]
+    public async Task A_command_runs_in_a_directory_on_this_computer()
+    {
+        (await Should.ThrowAsync<LaunchValidationException>(() => ResolveAsync(Path.Combine(WorkingTree, "README.md"), new DiffCommand(false, [], []))))
+            .Message.ShouldContain("is a file");
+        (await Should.ThrowAsync<LaunchValidationException>(() => ResolveAsync("ssh://git.example.com/work/repo.git", new DiffCommand(false, [], []))))
+            .Message.ShouldContain("is on a server");
+    }
+
+    [Fact]
     public async Task Diff_tells_revisions_and_paths_apart_without_a_double_dash()
     {
         var target = await ResolveAsync(WorkingTree, new DiffCommand(false, [_second[..10], "src"], []));
