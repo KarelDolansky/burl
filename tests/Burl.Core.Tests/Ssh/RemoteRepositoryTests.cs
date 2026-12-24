@@ -151,6 +151,7 @@ public sealed class RemoteRepositoryTests : IAsyncDisposable
         File.WriteAllText(Path.Combine(_scratch.FullName, "secret.txt"), "secret\n");
         File.CreateSymbolicLink(_repository.FullPath("link.txt"), "a.txt");
         Directory.CreateSymbolicLink(_repository.FullPath("out"), _scratch.FullName);
+        Directory.CreateSymbolicLink(_repository.FullPath("docs"), ".git");
         Directory.CreateDirectory(_repository.FullPath("dir"));
         var files = (await OpenAsync(Url)).Files;
 
@@ -168,6 +169,8 @@ public sealed class RemoteRepositoryTests : IAsyncDisposable
         directory.Kind.ShouldBe(WorkingTreeEntryKind.Missing);
         missing.Kind.ShouldBe(WorkingTreeEntryKind.Missing);
         await Should.ThrowAsync<InvalidRepositoryPathException>(() => files.ReadWorkingTreeAsync(_repository.Path, "out/secret.txt", 1024, Token));
+        await Should.ThrowAsync<InvalidRepositoryPathException>(() => files.ReadWorkingTreeAsync(_repository.Path, "docs/config", 1024, Token));
+        await Should.ThrowAsync<InvalidRepositoryPathException>(() => files.ReadWorkingTreeAsync(_repository.Path, "docs/hooks/pre-commit", 1024, Token));
     }
 
     [Fact]

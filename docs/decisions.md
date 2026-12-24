@@ -322,7 +322,7 @@ for them (`SchemaReferenceIds`).
 - **Files outside git's output** (operation markers, LFS objects, working-tree files with their symbolic links) are
   read through `IRepositoryFiles`: the disk for a local repository, fixed POSIX commands (`test`, `wc -c`, `cat`,
   `readlink`) over ssh for a server, with every path quoted. A working-tree path must resolve (`cd -P`, `pwd -P`)
-  inside the working tree, as locally.
+  inside the working tree and outside `.git`, as locally.
 - **Live updates by polling.** A server sends no file-system events, so `PollingRepositoryWatcher` runs `git status`
   and `git for-each-ref` while a view of the repository is subscribed, and reports the parts whose output changed. The
   pause between two polls is `Burl:Watcher:PollInterval` (3 s), or as long as the last poll took when that is more: a
@@ -585,14 +585,15 @@ for them (`SchemaReferenceIds`).
 - **Untouched bytes stay.** A file whose bytes do not come back when its text is encoded again (invalid sequences, two
   sequences for one character) is read-only in that encoding (`isLossy` of the read): a save would replace bytes the
   user did not touch. A notice asks for another encoding, and a save checks the file again (422 `lossy-encoding`).
-- **Atomic replace.** A temporary file next to the target, flushed to disk, then `File.Replace` (`ReplaceFile` on
-  Windows keeps attributes and the ACL; `rename(2)` on Unix, after copying the permission bits, so an executable
-  script stays executable). Hard links to the file are not kept, as with any editor that saves atomically.
-  Read-only files answer 422 `file-read-only`.
+- **Atomic replace.** A temporary file next to the target, readable only by the user and flushed to disk, then
+  `File.Replace` (`ReplaceFile` on Windows keeps attributes and the ACL; `rename(2)` on Unix, after copying the
+  permission bits, so an executable script stays executable). Hard links to the file are not kept, as with any editor
+  that saves atomically. Read-only files answer 422 `file-read-only`.
 - **Allowed targets.** A path inside the working tree (the same validation as reads: no `.git`, no directory link
-  leading outside) that is a regular file. Symbolic links, directories, FIFOs, sockets and devices are refused.
-  .NET reports FIFOs and devices as normal files on Linux, so the type comes from `statx(2)`, whose structure layout
-  is the same on every Linux architecture; reads refuse such files too, because opening a FIFO blocks.
+  leading outside or into `.git`, also not through another link) that is a regular file. Symbolic links, directories,
+  FIFOs, sockets and devices are refused. .NET reports FIFOs and devices as normal files on Linux, so the type comes
+  from `statx(2)`, whose structure layout is the same on every Linux architecture; reads refuse such files too,
+  because opening a FIFO blocks.
 - **Hunks while typing** (`POST …/diff/hunks-for-buffer`): the old side (as shown, with the chosen encoding) and the
   buffer are written as UTF-8 with LF line breaks to a scratch directory and compared with
   `git diff --no-index -U0` with the user's diff algorithm and whitespace mode. The texts are compared, not the

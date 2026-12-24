@@ -207,6 +207,54 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task NeverShowsAPrivateFileToOthersWhileItSaves()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        const UnixFileMode Private = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        var secret = new string('s', 16 * 1024 * 1024);
+        _repository.WriteFile("private/secrets.env", secret);
+        File.SetUnixFileMode(_repository.FullPath("private/secrets.env"), Private);
+        var seen = new HashSet<UnixFileMode>();
+
+        var saving = Task.Run(() => SaveAsync("private/secrets.env", "changed" + secret, secret), Token);
+        while (!saving.IsCompleted)
+        {
+            foreach (var file in Directory.EnumerateFiles(_repository.FullPath("private")))
+            {
+                try
+                {
+                    seen.Add(File.GetUnixFileMode(file));
+                }
+                catch (FileNotFoundException)
+                {
+                    // The temporary file has just replaced the target.
+                }
+            }
+        }
+
+        await saving;
+        seen.ShouldBe([Private]);
+    }
+
+    [Fact]
+    public async Task RefusesDirectoryLinksThatLeadToTheConfigOfTheRepository()
+    {
+        var config = Path.Combine(_repository.GitDirectory, "config");
+        var original = await File.ReadAllTextAsync(config, Token);
+        Directory.CreateSymbolicLink(_repository.FullPath("docs"), ".git");
+
+        await Should.ThrowAsync<InvalidRepositoryPathException>(() => SaveAsync("docs/config", "changed\n", original));
+        await Should.ThrowAsync<InvalidRepositoryPathException>(() =>
+            _reader.ReadAsync(_context, FileSide.WorkingTree, "docs/config", full: false, null, Token));
+
+        (await File.ReadAllTextAsync(config, Token)).ShouldBe(original);
+    }
+
+    [Fact]
     public async Task RefusesASymbolicLinkAndADirectory()
     {
         _repository.WriteFile("target.txt", "target\n");
