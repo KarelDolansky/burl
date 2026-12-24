@@ -10,9 +10,14 @@ internal static class JsonValues
     /// <returns>The JSON paths the elements had.</returns>
     public static IReadOnlyList<string> RemoveNullElements(JsonNode root)
     {
-        var removed = new List<string>();
-        RemoveNullElements(root, removed);
-        return removed;
+        var found = new List<(JsonArray Array, int Index, string Path)>();
+        FindNullElements(root, found);
+        foreach (var (array, index, _) in Enumerable.Reverse(found))
+        {
+            array.RemoveAt(index);
+        }
+
+        return [.. found.Select(element => element.Path)];
     }
 
     /// <summary>Removes the value at a JSON path as <see cref="System.Text.Json.JsonException.Path"/> reports it.</summary>
@@ -20,16 +25,15 @@ internal static class JsonValues
     public static bool Remove(JsonNode root, string path) =>
         path.StartsWith('$') && RemoveAt(root, path.AsSpan(1));
 
-    private static void RemoveNullElements(JsonNode node, List<string> removed)
+    private static void FindNullElements(JsonNode node, List<(JsonArray Array, int Index, string Path)> found)
     {
         if (node is JsonArray array)
         {
-            for (var index = array.Count - 1; index >= 0; index--)
+            for (var index = 0; index < array.Count; index++)
             {
                 if (array[index] is null)
                 {
-                    removed.Add(string.Create(CultureInfo.InvariantCulture, $"{array.GetPath()}[{index}]"));
-                    array.RemoveAt(index);
+                    found.Add((array, index, string.Create(CultureInfo.InvariantCulture, $"{array.GetPath()}[{index}]")));
                 }
             }
         }
@@ -42,7 +46,7 @@ internal static class JsonValues
         };
         foreach (var child in children.OfType<JsonNode>())
         {
-            RemoveNullElements(child, removed);
+            FindNullElements(child, found);
         }
     }
 
