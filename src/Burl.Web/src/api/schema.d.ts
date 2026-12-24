@@ -4613,10 +4613,7 @@ export interface operations {
   GetLog: {
     parameters: {
       query?: {
-        ref?: string[];
         all?: boolean;
-        path?: string[];
-        author?: string[];
         since?: string;
         until?: string;
         text?: string;
@@ -4624,6 +4621,9 @@ export interface operations {
         matchCase?: boolean;
         skip?: number;
         take?: number;
+        ref?: string[];
+        path?: string[];
+        author?: string[];
       };
       header?: never;
       path: {

@@ -20,6 +20,11 @@ The UI is a web app in a native window (Photino: WebView2 / WebKitGTK) talking t
 - The `Host` header must be exactly `127.0.0.1:<port>` (DNS-rebinding protection), otherwise 400.
 - A browser `Origin` header must be the app itself (or the development server); otherwise 403. Another site on
   `127.0.0.1` is _same-site_ for cookies, so `SameSite` alone would not stop it.
+- **Generated request handlers.** `EnableRequestDelegateGenerator` writes the code that binds parameters and results
+  of the endpoints at build time. Without it ASP.NET Core compiles that code for every endpoint on every start, which
+  took 0.7 s of 2 s until the first answer. The generator has two traps: it ignores the pattern of `MapFallback`
+  unless the handler is a `RequestDelegate` (it would answer every page with 404), and it needs `[FromQuery]` and a
+  default value on a list in the query, or the API document calls the list required.
 
 ## Stack standard
 

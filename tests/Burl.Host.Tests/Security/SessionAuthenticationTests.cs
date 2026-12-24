@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using Burl.Host.Features.App;
 using Burl.Host.Security;
 using Burl.Host.Tests.Infrastructure;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Burl.Host.Tests.Security;
 
@@ -102,5 +104,15 @@ public sealed class SessionAuthenticationTests
         using var response = await client.GetAsync("/api/does-not-exist", Ct);
 
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task The_fallback_for_unknown_api_routes_matches_only_below_api()
+    {
+        await using var host = await TestBurlHost.StartAsync();
+
+        var routes = host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>();
+
+        routes.ShouldContain(route => route.Order == int.MaxValue && route.RoutePattern.RawText == "/api/{**path}");
     }
 }
