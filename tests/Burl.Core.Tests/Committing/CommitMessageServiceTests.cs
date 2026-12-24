@@ -1,8 +1,10 @@
 using Burl.Core.Committing;
+using Burl.Core.Tests.Infrastructure;
 using Burl.Testing;
 
 namespace Burl.Core.Tests.Committing;
 
+[Collection(nameof(RunsAlone))]
 public sealed class CommitMessageServiceTests : IDisposable
 {
     private readonly TestRepository _repository = TestRepository.Create();
