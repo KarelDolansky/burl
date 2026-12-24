@@ -20,6 +20,11 @@ The UI is a web app in a native window (Photino: WebView2 / WebKitGTK) talking t
 - The `Host` header must be exactly `127.0.0.1:<port>` (DNS-rebinding protection), otherwise 400.
 - A browser `Origin` header must be the app itself (or the development server); otherwise 403. Another site on
   `127.0.0.1` is _same-site_ for cookies, so `SameSite` alone would not stop it.
+- Every response has a content security policy: the UI shows the content of repositories anybody can have written, and
+  its page may ask for every operation, so it runs and loads only what Burl itself serves (styles may be inline, the
+  editor adds them so) and cannot be put in a frame. `Cross-Origin-Resource-Policy: same-origin` keeps another page on
+  `127.0.0.1` from using an answer, which it could request without an `Origin` header, as an image for example. A
+  development build has no policy, because its API reference needs inline scripts.
 - **Generated request handlers.** `EnableRequestDelegateGenerator` writes the code that binds parameters and results
   of the endpoints at build time. Without it ASP.NET Core compiles that code for every endpoint on every start, which
   took more than a third of the time until the first answer. The generator has two traps: it ignores the pattern of

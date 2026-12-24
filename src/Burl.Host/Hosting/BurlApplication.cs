@@ -176,6 +176,7 @@ internal static partial class BurlApplication
 
     private static void Configure(WebApplication app)
     {
+        app.UseMiddleware<SecurityHeadersMiddleware>();
         app.UseMiddleware<RequestOriginMiddleware>();
         app.UseExceptionHandler();
         app.UseRouting();

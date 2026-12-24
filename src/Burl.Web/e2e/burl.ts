@@ -173,7 +173,7 @@ interface WorkerFixtures {
 }
 
 export const test = base.extend<
-  BurlFixtures & { workDirectory: string; burlProcesses: ChildProcess[] },
+  BurlFixtures & { workDirectory: string; burlProcesses: ChildProcess[]; allowedContent: undefined },
   WorkerFixtures
 >({
   originalFixtureRepository: [
@@ -196,6 +196,22 @@ export const test = base.extend<
   fixtureRepository: async ({ workDirectory, originalFixtureRepository }, use) => {
     await use(copyFixtureRepository(originalFixtureRepository, workDirectory));
   },
+  /** Fails a test whose page asked for something that the content security policy forbids. */
+  allowedContent: [
+    async ({ context }, use) => {
+      const violations: string[] = [];
+      context.on('console', (message) => {
+        if (message.text().includes('Content Security Policy')) {
+          violations.push(message.text());
+        }
+      });
+      await use(undefined);
+      if (violations.length > 0) {
+        throw new Error(violations.join('\n'));
+      }
+    },
+    { auto: true },
+  ],
   burlProcesses: async ({}, use) => {
     await use([]);
   },
