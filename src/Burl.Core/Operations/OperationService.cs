@@ -171,7 +171,7 @@ public static partial class OperationService
         }, cancellationToken);
     }
 
-    /// <summary>The conflicted paths whose working-tree file still has conflict markers (lines starting <c>&lt;&lt;&lt;&lt;&lt;&lt;&lt; </c> or <c>&gt;&gt;&gt;&gt;&gt;&gt;&gt; </c>).</summary>
+    /// <summary>The conflicted paths whose working-tree file still has conflict markers (lines starting <c>&lt;&lt;&lt;&lt;&lt;&lt;&lt; </c> or <c>&gt;&gt;&gt;&gt;&gt;&gt;&gt; </c>, or longer ones of <c>conflict-marker-size</c>).</summary>
     /// <param name="repository">A repository with a working tree.</param>
     /// <param name="paths">Paths about to be marked as resolved.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
@@ -373,7 +373,7 @@ public static partial class OperationService
         using var reader = new StreamReader(file, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
         while (await reader.ReadLineAsync(cancellationToken) is { } line)
         {
-            if (line.StartsWith("<<<<<<< ", StringComparison.Ordinal) || line.StartsWith(">>>>>>> ", StringComparison.Ordinal))
+            if (ConflictMarker().IsMatch(line))
             {
                 return true;
             }
@@ -384,6 +384,9 @@ public static partial class OperationService
 
     [GeneratedRegex("^[0-9a-f]{4,64}$", RegexOptions.CultureInvariant)]
     private static partial Regex ObjectId();
+
+    [GeneratedRegex("^(<{7,}|>{7,}) ", RegexOptions.CultureInvariant)]
+    private static partial Regex ConflictMarker();
 
     [GeneratedRegex("^refs/(heads|remotes|tags)/[^-]", RegexOptions.CultureInvariant)]
     private static partial Regex FullRef();

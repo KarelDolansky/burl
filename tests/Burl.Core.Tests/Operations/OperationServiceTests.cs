@@ -244,6 +244,19 @@ public sealed class OperationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task PathsWithConflictMarkersAsync_FindsMarkersOfAnotherSize()
+    {
+        _repository.WriteFile(".gitattributes", "a.txt conflict-marker-size=10\n");
+        _repository.Commit("Longer markers");
+        Diverge("a.txt", "main\n", "a.txt", "topic\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        await OperationService.MergeAsync(Writer, context, "refs/heads/topic", Timeout, Token);
+
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldStartWith("<<<<<<<<<< HEAD\n");
+        (await OperationService.PathsWithConflictMarkersAsync(context, ["a.txt"], Token)).ShouldBe(["a.txt"]);
+    }
+
+    [Fact]
     public async Task TakeSideAsync_KeepsOneVersionOfAConflictedFile()
     {
         Diverge("a.txt", "main\n", "a.txt", "topic\n");

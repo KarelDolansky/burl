@@ -27,42 +27,51 @@ export interface Conflict {
 
 const lineBreak = /\r\n|\r|\n/;
 
-/** The label after a marker of exactly seven characters, or null when the line is not that marker. */
-function markerLabel(line: string, character: string): string | null {
-  const marker = character.repeat(7);
+const startMarker = /^<{7,}(?= |$)/;
+
+/** The label after a marker of exactly `size` characters, or null when the line is not that marker. */
+function markerLabel(line: string, character: string, size: number): string | null {
+  const marker = character.repeat(size);
   if (line !== marker && !line.startsWith(`${marker} `)) {
     return null;
   }
-  return line.slice(8).trim();
+  return line.slice(size + 1).trim();
 }
 
 /**
  * The conflicts of a file as `git merge` writes them, also with the common ancestor between the sides
- * (`merge.conflictStyle` diff3 and zdiff3), which belongs to neither side. A block without all of its markers is
- * plain text: the user is editing it.
+ * (`merge.conflictStyle` diff3 and zdiff3), which belongs to neither side. The markers of a block are equally long:
+ * seven characters, or what the attribute `conflict-marker-size` says. Longer ones inside a block are conflicts of the
+ * ancestor itself. A block without all of its markers is plain text: the user is editing it.
  */
 export function parseConflicts(text: string): Conflict[] {
   const conflicts: Conflict[] = [];
-  let open: { start: number; label: string; ancestor: number | null; separator: number | null } | null = null;
+  let open: {
+    start: number;
+    size: number;
+    label: string;
+    ancestor: number | null;
+    separator: number | null;
+  } | null = null;
   for (const [index, content] of text.split(lineBreak).entries()) {
     const line = index + 1;
-    const started = markerLabel(content, '<');
-    if (started !== null) {
-      open = { start: line, label: started, ancestor: null, separator: null };
+    const size = startMarker.exec(content)?.[0].length;
+    if (size !== undefined && (open === null || size <= open.size)) {
+      open = { start: line, size, label: content.slice(size).trim(), ancestor: null, separator: null };
       continue;
     }
     if (open === null) {
       continue;
     }
     if (open.separator === null) {
-      if (open.ancestor === null && markerLabel(content, '|') !== null) {
+      if (open.ancestor === null && markerLabel(content, '|', open.size) !== null) {
         open.ancestor = line;
-      } else if (content === '=======') {
+      } else if (content === '='.repeat(open.size)) {
         open.separator = line;
       }
       continue;
     }
-    const ended = markerLabel(content, '>');
+    const ended = markerLabel(content, '>', open.size);
     if (ended !== null) {
       conflicts.push({
         block: { start: open.start, end: line + 1 },
