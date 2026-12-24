@@ -1,6 +1,6 @@
 import { gutterWidth, type Ribbon } from './ribbons';
 
-const buttonSize = 16;
+const buttonSize = 18;
 const ribbonClass = {
   added: 'fill-add-strong stroke-add-mark',
   deleted: 'fill-del-strong stroke-del-mark',
@@ -56,7 +56,7 @@ export function RibbonGutter({
             <button
               key={`${action.side}-${String(ribbon.key)}`}
               type="button"
-              className={`absolute ${action.side === 'old' ? 'left-0.5' : 'right-0.5'} flex items-center justify-center rounded-sm bg-bg text-xs leading-none text-text shadow-sm ring-1 ring-border hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus disabled:text-muted disabled:hover:bg-bg`}
+              className={`absolute ${action.side === 'old' ? 'left-px' : 'right-px'} flex items-center justify-center rounded-sm border border-border bg-bg text-xs leading-none text-text shadow-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus disabled:text-muted disabled:hover:bg-bg`}
               style={{
                 width: buttonSize,
                 height: buttonSize,
