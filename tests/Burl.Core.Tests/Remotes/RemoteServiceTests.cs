@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
 using Burl.Core.Git;
 using Burl.Core.Operations;
 using Burl.Core.Remotes;
@@ -432,49 +433,47 @@ public sealed class RemoteServiceTests : IDisposable
     /// <summary>An HTTP server that answers every request with 401 and a Basic challenge.</summary>
     private sealed class AuthenticatingServer : IDisposable
     {
-        private readonly HttpListener _listener = new();
+        private static readonly byte[] Unauthorized = Encoding.ASCII.GetBytes(
+            "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"repository\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+
+        private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+        private readonly CancellationTokenSource _stop = new();
         private readonly Task _loop;
 
         public AuthenticatingServer()
         {
-            int port;
-            using (var probe = new TcpListener(IPAddress.Loopback, 0))
-            {
-                probe.Start();
-                port = ((IPEndPoint)probe.LocalEndpoint).Port;
-            }
-
-            Url = $"http://127.0.0.1:{port}/repo.git";
-            _listener.Prefixes.Add($"http://127.0.0.1:{port}/");
             _listener.Start();
-            _loop = Task.Run(ServeAsync);
+            Url = $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}/repo.git";
+            _loop = ServeAsync(_stop.Token);
         }
 
         public string Url { get; }
 
         public void Dispose()
         {
-            _listener.Close();
+            _stop.Cancel();
             _loop.GetAwaiter().GetResult();
+            _listener.Dispose();
+            _stop.Dispose();
         }
 
-        private async Task ServeAsync()
+        private async Task ServeAsync(CancellationToken cancellationToken)
         {
-            while (_listener.IsListening)
+            try
             {
-                HttpListenerContext context;
-                try
+                while (true)
                 {
-                    context = await _listener.GetContextAsync();
-                }
-                catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException)
-                {
-                    return;
-                }
+                    using var client = await _listener.AcceptTcpClientAsync(cancellationToken);
+                    using var reader = new StreamReader(client.GetStream(), Encoding.ASCII);
+                    while (await reader.ReadLineAsync(cancellationToken) is { Length: > 0 })
+                    {
+                    }
 
-                context.Response.StatusCode = 401;
-                context.Response.AddHeader("WWW-Authenticate", "Basic realm=\"repository\"");
-                context.Response.Close();
+                    await client.GetStream().WriteAsync(Unauthorized, cancellationToken);
+                }
+            }
+            catch (OperationCanceledException)
+            {
             }
         }
     }
