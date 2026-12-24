@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using Burl.Core.Git;
 using Burl.Core.Operations;
 using Burl.Core.Remotes;
 using Burl.Core.Repositories;
@@ -127,6 +128,25 @@ public sealed class RemoteServiceTests : IDisposable
 
         _local.Git("rev-parse", "refs/remotes/origin/main").ShouldBe(pushed);
         _local.Git("rev-parse", "refs/remotes/second/main").ShouldBe(pushed);
+        File.Exists(Path.Combine(_local.GitDirectory, "FETCH_HEAD")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task FetchInBackgroundAsync_FetchesOneRemoteAfterAnotherWithAnOlderGit()
+    {
+        var pushed = PushFromOther("b.txt", "b\n");
+        _local.Git("remote", "add", "broken", Path.Combine(_local.Path, "missing"));
+        _local.Git("remote", "add", "second", _upstream);
+        _local.Git("remote", "add", "skipped", _upstream);
+        _local.Git("config", "remote.skipped.skipFetchAll", "true");
+        await using var opened = await Infrastructure.Repositories.OpenAsync(_local.Path);
+        var context = opened with { Capabilities = new GitCapabilities(new GitVersion(2, 40, 1)) };
+
+        var refused = await Should.ThrowAsync<GitRefusedException>(() => RemoteService.FetchInBackgroundAsync(Writer, context, Timeout, Token));
+
+        refused.Output.ShouldContain("missing");
+        _local.Git("for-each-ref", "--format=%(objectname) %(refname)", "refs/remotes/*/main")
+            .ShouldBe($"{pushed} refs/remotes/origin/main\n{pushed} refs/remotes/second/main");
         File.Exists(Path.Combine(_local.GitDirectory, "FETCH_HEAD")).ShouldBeFalse();
     }
 

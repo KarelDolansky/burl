@@ -73,6 +73,7 @@ public static class WriteCommandPolicy
             new(["--progress", "--no-recurse-submodules"], TakesPaths: false, Values: 1),
             new(["--progress", "--no-recurse-submodules", "--all"], TakesPaths: false),
             new(["--quiet", "--no-recurse-submodules", "--no-write-fetch-head", "--all"], TakesPaths: false),
+            new(["--quiet", "--no-recurse-submodules", "--no-write-fetch-head"], TakesPaths: false, Values: 1),
         ],
         ["pull"] =
         [
