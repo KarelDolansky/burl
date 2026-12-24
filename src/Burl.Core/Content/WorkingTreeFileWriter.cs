@@ -162,14 +162,32 @@ public static class WorkingTreeFileWriter
                 File.SetUnixFileMode(temporary, File.GetUnixFileMode(location));
             }
 
-            // ReplaceFile on Windows keeps the target's attributes and ACL; on Unix this is rename(2).
-            File.Replace(temporary, location, destinationBackupFileName: null);
+            await FileReplacement.RunAsync(() => SwapIn(temporary, location), cancellationToken);
         }
         catch
         {
-            File.Delete(temporary);
+            if (!OperatingSystem.IsWindows() || File.Exists(location))
+            {
+                File.Delete(temporary);
+            }
+
             throw;
         }
+    }
+
+    /// <summary>
+    /// ReplaceFile on Windows keeps the target's attributes and ACL, but can fail after it removed the target: then the
+    /// temporary file is the only copy, and takes its place. On Unix this is rename(2).
+    /// </summary>
+    private static void SwapIn(string temporary, string location)
+    {
+        if (OperatingSystem.IsWindows() && !File.Exists(location))
+        {
+            File.Move(temporary, location);
+            return;
+        }
+
+        File.Replace(temporary, location, destinationBackupFileName: null);
     }
 
     /// <summary>Records every character the encoding cannot represent instead of replacing it silently.</summary>

@@ -679,7 +679,9 @@ for them (`SchemaReferenceIds`).
 - **Atomic replace.** A temporary file next to the target, readable only by the user and flushed to disk, then
   `File.Replace` (`ReplaceFile` on Windows keeps attributes and the ACL; `rename(2)` on Unix, after copying the
   permission bits, so an executable script stays executable). Hard links to the file are not kept, as with any editor
-  that saves atomically. Read-only files answer 422 `file-read-only`.
+  that saves atomically. Read-only files answer 422 `file-read-only`. On Windows another program that has
+  the file open for a moment, such as a virus scanner, refuses the replacement, so it is tried again for half a second
+  (`FileReplacement`, also for Burl's own files).
 - **Allowed targets.** A path inside the working tree (the same validation as reads: no `.git`, no directory link
   leading outside or into `.git`, also not through another link) that is a regular file. Symbolic links, directories,
   FIFOs, sockets and devices are refused. .NET reports FIFOs and devices as normal files on Linux, so the type comes

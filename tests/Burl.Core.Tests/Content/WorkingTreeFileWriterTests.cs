@@ -3,6 +3,7 @@ using Burl.Core.Content;
 using Burl.Core.Git;
 using Burl.Core.Repositories;
 using Burl.Core.Storage;
+using Burl.Core.Tests.Infrastructure;
 using Burl.Testing;
 using Microsoft.Extensions.Options;
 
@@ -225,6 +226,38 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
         {
             outside.Delete(recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task WaitsForAnotherProgramThatHasTheFileOpen()
+    {
+        _repository.WriteFile("files/held.txt", "one\n");
+        Task saving;
+        await using (new FileStream(_repository.FullPath("files/held.txt"), FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            saving = SaveAsync("files/held.txt", "two\n", "one\n");
+            await Task.Delay(100, Token);
+        }
+
+        await saving;
+
+        File.ReadAllText(_repository.FullPath("files/held.txt")).ShouldBe("two\n");
+        Directory.EnumerateFiles(_repository.FullPath("files")).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task LeavesTheFileAndNothingElseWhenItCannotBeReplaced()
+    {
+        _repository.WriteFile("files/held.txt", "one\n");
+        using (HeldFile.Hold(_repository.FullPath("files/held.txt")))
+        {
+            var failure = await Record.ExceptionAsync(() => SaveAsync("files/held.txt", "two\n", "one\n"));
+
+            (failure is IOException or UnauthorizedAccessException).ShouldBeTrue(failure?.ToString());
+        }
+
+        File.ReadAllText(_repository.FullPath("files/held.txt")).ShouldBe("one\n");
+        Directory.EnumerateFiles(_repository.FullPath("files")).ShouldHaveSingleItem();
     }
 
     [Fact]

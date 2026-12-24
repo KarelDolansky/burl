@@ -7,10 +7,6 @@ namespace Burl.Core.Storage;
 /// <summary>Reads and writes small JSON documents of the user's configuration. Writes are atomic, also when the power fails: temp file on disk, then rename.</summary>
 public static class JsonFile
 {
-    private const int ReplaceAttempts = 5;
-
-    private static readonly TimeSpan ReplacePause = TimeSpan.FromMilliseconds(50);
-
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {
         WriteIndented = true,
@@ -74,7 +70,7 @@ public static class JsonFile
                 stream.Flush(flushToDisk: true);
             }
 
-            await ReplaceAsync(temporary, path, cancellationToken);
+            await FileReplacement.RunAsync(() => File.Move(temporary, path, overwrite: true), cancellationToken);
         }
         catch
         {
@@ -118,23 +114,6 @@ public static class JsonFile
             }
 
             leftOut.Add(new LeftOutValue(invalid, reason));
-        }
-    }
-
-    /// <summary>On Windows a virus scanner or a backup that has the file open for a moment refuses the rename.</summary>
-    private static async Task ReplaceAsync(string temporary, string path, CancellationToken cancellationToken)
-    {
-        for (var attempt = 1; ; attempt++)
-        {
-            try
-            {
-                File.Move(temporary, path, overwrite: true);
-                return;
-            }
-            catch (Exception ex) when (OperatingSystem.IsWindows() && attempt < ReplaceAttempts && ex is IOException or UnauthorizedAccessException)
-            {
-                await Task.Delay(ReplacePause * attempt, cancellationToken);
-            }
         }
     }
 
