@@ -180,7 +180,11 @@ internal static partial class BurlApplication
             app.MapScalarApiReference();
         }
 
-        app.MapFallback("/api/{**path}", () => Results.NotFound());
+        app.MapFallback("/api/{**path}", context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return Task.CompletedTask;
+        });
 
         var frontend = app.Services.GetRequiredService<IOptions<FrontendOptions>>().Value;
         if (frontend.DevServerUrl is null)

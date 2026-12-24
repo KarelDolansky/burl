@@ -1,6 +1,7 @@
 using Burl.Core.History;
 using Burl.Core.Refs;
 using Burl.Core.Repositories;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 
 namespace Burl.Host.Features.Repositories;
@@ -39,10 +40,7 @@ internal static class HistoryEndpoints
     }
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
-    /// <param name="ref">Where the history starts: revisions, <c>^rev</c> exclusions and <c>a..b</c> / <c>a...b</c> ranges; <c>HEAD</c> when absent.</param>
     /// <param name="all">Also start from every branch, remote-tracking branch, tag and HEAD.</param>
-    /// <param name="path">Only commits that change one of these repository-relative paths.</param>
-    /// <param name="author">Only commits by one of these author e-mails.</param>
     /// <param name="since">Only commits committed at or after this time.</param>
     /// <param name="until">Only commits committed at or before this time.</param>
     /// <param name="text">Only commits whose message, id, author name or e-mail contains this text.</param>
@@ -53,13 +51,13 @@ internal static class HistoryEndpoints
     /// <param name="registry">Open repositories.</param>
     /// <param name="options">History settings.</param>
     /// <param name="cache">Graph state and commits read ahead between pages.</param>
+    /// <param name="ref">Where the history starts: revisions, <c>^rev</c> exclusions and <c>a..b</c> / <c>a...b</c> ranges; <c>HEAD</c> when absent.</param>
+    /// <param name="path">Only commits that change one of these repository-relative paths.</param>
+    /// <param name="author">Only commits by one of these author e-mails.</param>
     /// <param name="cancellationToken">Request aborted.</param>
     private static Task<LogPage> GetLogAsync(
         string repoId,
-        string[]? @ref,
         bool? all,
-        string[]? path,
-        string[]? author,
         DateTimeOffset? since,
         DateTimeOffset? until,
         string? text,
@@ -70,7 +68,10 @@ internal static class HistoryEndpoints
         RepositoryRegistry registry,
         IOptions<HistoryOptions> options,
         HistoryCache cache,
-        CancellationToken cancellationToken) =>
+        [FromQuery] string[]? @ref = null,
+        [FromQuery] string[]? path = null,
+        [FromQuery] string[]? author = null,
+        CancellationToken cancellationToken = default) =>
         HistoryService.GetLogAsync(
             registry.Get(repoId),
             new LogQuery
