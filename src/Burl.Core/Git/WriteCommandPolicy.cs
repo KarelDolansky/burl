@@ -30,6 +30,9 @@ public static class WriteCommandPolicy
             new(["--quiet", "--keep"], TakesPaths: false, Values: 1),
         ],
 
+        // Record the times of files that did not change, which reset --keep takes for local changes otherwise.
+        ["update-index"] = [new(["-q", "--refresh"], TakesPaths: false)],
+
         // Discard unstaged changes: the working-tree files go back to the index.
         ["restore"] = [new(["--worktree"], TakesPaths: true)],
 

@@ -133,7 +133,9 @@ for them (`SchemaReferenceIds`).
   is 409 `commit-published` until the user confirms it.
 - **Resetting the branch** to a commit is `reset --quiet` with `--soft`, `--mixed` or `--keep`, as the user chooses what
   happens to the changes of the commits that leave it. `--hard` is not in the allowlist: `--keep` drops the same
-  changes but refuses when that would lose an uncommitted one. HEAD and pushed commits are checked as for undo.
+  changes but refuses when that would lose an uncommitted one. `--keep` compares only the times and sizes in the index, so
+  `update-index -q --refresh` runs before it; otherwise a file saved without a change would count as an uncommitted one.
+  HEAD and pushed commits are checked as for undo.
 - **Cherry-pick and revert** apply one commit (`cherry-pick <id>`, `revert --no-edit <id>`). One that stops at conflicts
   is concluded with a commit from the message box, like a merge (git keeps the original author of a cherry-pick), or
   aborted. One that would make an empty commit is taken back and reported as 409 `nothing-to-apply`.

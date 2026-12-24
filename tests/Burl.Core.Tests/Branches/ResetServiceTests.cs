@@ -65,6 +65,20 @@ public sealed class ResetServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ResetAsync_DropIgnoresFilesOfWhichOnlyTheTimeChanged()
+    {
+        _repository.WriteFile("local.txt", "edited\n");
+        File.SetLastWriteTimeUtc(_repository.FullPath("a.txt"), new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await ResetService.ResetAsync(Writer, context, _third, _first, ResetMode.Drop, evenIfPublished: false, Token);
+
+        _repository.Git("rev-parse", "HEAD").ShouldBe(_first);
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("a\n");
+        File.ReadAllText(_repository.FullPath("local.txt")).ShouldBe("edited\n");
+    }
+
+    [Fact]
     public async Task ResetAsync_AsksWhenACommitThatLeavesTheBranchIsPublished()
     {
         _repository.Git("update-ref", "refs/remotes/origin/main", _second);
