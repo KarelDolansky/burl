@@ -37,6 +37,7 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
+    pool: 'vmThreads',
     // The token stylesheets are read as text (?raw) by the token parser; other stylesheets stay empty in tests.
     css: { include: [/theme\/(tokens|slate|accents|contrast)\.css/] },
     include: ['src/**/*.test.{ts,tsx}'],
