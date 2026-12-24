@@ -198,7 +198,7 @@ public sealed class HistoryEditServiceTests : IDisposable
     {
         var five = CommitFile("4.txt", "Five", "five\n");
 
-        (await EditAsync([Keep(five, "Five first"), Keep(_four)], head: five)).StoppedIn.ShouldBe(OperationInProgress.Rebase);
+        (await EditAsync([Keep(five, "#5 first"), Keep(_four)], head: five)).StoppedIn.ShouldBe(OperationInProgress.Rebase);
 
         _repository.WriteFile("4.txt", "five\n");
         _repository.Git("add", "4.txt");
@@ -212,7 +212,7 @@ public sealed class HistoryEditServiceTests : IDisposable
         }
 
         outcome.StoppedIn.ShouldBeNull();
-        Subjects().ShouldBe(["Four", "Five first", "Three", "Two", "One"]);
+        Subjects().ShouldBe(["Four", "#5 first", "Three", "Two", "One"]);
     }
 
     [Fact]

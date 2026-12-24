@@ -213,6 +213,13 @@ for them (`SchemaReferenceIds`).
   message that starts with `amend!`. When something is squashed or gets a new message, the option is `--empty=keep`: git
   does both to HEAD, and if the commit meant left the branch because its changes are there already, HEAD is the one before. A
   conflict stops the edit like any other rebase.
+- **Lines starting with `#` stay in the messages of a rebase that stopped** (`#12 Fix …`). `rebase --continue` cleans the
+  message as if an editor had been open, which drops them, and a message without other lines stops the rebase for good.
+  Burl starts a rebase, a pull and a history edit with `commit.cleanup=scissors`, so git writes the names of the
+  conflicted files below a scissors line, and continues with the same setting only when that line is there: a rebase
+  started elsewhere would keep the names in the message. The setting also removes repeated blank lines and spaces at the
+  ends of lines from the messages of rebased commits, as `git commit` does. A stopped cherry-pick or revert offers the
+  message without git's list of conflicts, with all lines of its own.
 - **The committer is checked first** (`git var GIT_COMMITTER_IDENT`) by a history edit, a cherry-pick and a revert.
   Without `user.name` or `user.email` git fails only at the first commit and leaves its changes staged.
 - **Marking a conflicted file as resolved** stages it; files that still have lines starting with `<<<<<<< ` or

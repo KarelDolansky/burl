@@ -1,6 +1,7 @@
 using System.Text;
 using Burl.Core.Branches;
 using Burl.Core.Git;
+using Burl.Core.Operations;
 using Burl.Core.Parsing;
 using Burl.Core.Repositories;
 using Burl.Core.Staging;
@@ -148,7 +149,7 @@ public static class RemoteService
                 _ => ["pull", "--progress", "--no-recurse-submodules", "--ff-only"],
             };
 
-            var result = await NetworkAsync(session, command, new WriteInput(null, timeout, ConfigExitCodes, progress), token);
+            var result = await NetworkAsync(session, command, new WriteInput(null, timeout, ConfigExitCodes, progress, OperationService.KeepCommentLines), token);
 
             if (result.ExitCode == 0)
             {

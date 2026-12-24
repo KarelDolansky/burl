@@ -154,7 +154,7 @@ public static partial class HistoryEditService
                 var file = Path.Combine(scratch.Path, "steps");
                 await File.WriteAllTextAsync(file, list, token);
                 string[] command = ["rebase", "--interactive", "--no-autosquash", EmptyCommits(steps), onto ?? "--root"];
-                var input = new WriteInput(null, timeout, OperationService.StopExitCodes, ConfigOverrides: [CopyInsteadOfEditing(file), .. OperationService.KeepMessage]);
+                var input = new WriteInput(null, timeout, OperationService.StopExitCodes, ConfigOverrides: [CopyInsteadOfEditing(file), .. OperationService.KeepMessage, .. OperationService.KeepCommentLines]);
                 return await OperationService.RunStoppableAsync(session, repository, command, input, token);
             },
             cancellationToken);
