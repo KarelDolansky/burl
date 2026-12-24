@@ -20,6 +20,7 @@ import { useViewList } from '../workspace/viewFocus';
 import { AuthorBadge } from './AuthorBadge';
 import { CommitGraph } from './CommitGraph';
 import type { GraphRow } from './graphGeometry';
+import type { MorePages } from './morePages';
 import { RefLabelChip } from './RefLabelChip';
 import type { RefLabel } from './refLabels';
 import { absoluteTime, relativeTime } from './relativeTime';
@@ -45,8 +46,7 @@ export function CommitList({
   lanes,
   labels,
   selectedId,
-  hasMore,
-  loadingMore,
+  more,
   onLoadMore,
   onSelect,
   now,
@@ -64,8 +64,8 @@ export function CommitList({
   lanes: number;
   labels: ReadonlyMap<string, RefLabel[]>;
   selectedId: string | null;
-  hasMore: boolean;
-  loadingMore: boolean;
+  /** What follows `commits`; a page that failed is loaded again only when the user asks for it. */
+  more: MorePages;
   onLoadMore: () => void;
   onSelect: (commit: CommitSummary) => void;
   now: Date;
@@ -88,7 +88,7 @@ export function CommitList({
   }));
   const rowHeight = useRowHeight();
   const virtualizer = useVirtualizer({
-    count: commits.length + (hasMore ? 1 : 0),
+    count: commits.length + (more === 'none' ? 0 : 1),
     getScrollElement: () => scroller.current,
     estimateSize: () => rowHeight,
     overscan: 16,
@@ -103,10 +103,10 @@ export function CommitList({
   }, [onVisibleRange, firstIndex, lastIndex, commits.length]);
 
   useEffect(() => {
-    if (hasMore && !loadingMore && lastIndex >= commits.length - loadAhead) {
+    if (more === 'available' && lastIndex >= commits.length - loadAhead) {
       onLoadMore();
     }
-  }, [hasMore, loadingMore, lastIndex, commits.length, onLoadMore]);
+  }, [more, lastIndex, commits.length, onLoadMore]);
 
   const pageSize = Math.max(
     1,
@@ -161,12 +161,25 @@ export function CommitList({
             if (commit === undefined) {
               return (
                 <div
-                  key="loading"
+                  key="more"
                   role="presentation"
                   style={style}
-                  className="absolute top-0 left-0 flex w-full items-center px-pad text-small text-muted"
+                  className="absolute top-0 left-0 flex w-full items-center gap-2 px-pad text-small text-muted"
                 >
-                  Loading more commits…
+                  {more === 'failed' ? (
+                    <>
+                      More commits could not be loaded.
+                      <button
+                        type="button"
+                        className="rounded-ui border border-border bg-panel-2 px-2 text-text hover:bg-hover"
+                        onClick={onLoadMore}
+                      >
+                        Retry
+                      </button>
+                    </>
+                  ) : (
+                    `Loading ${commits.length === 0 ? '' : 'more '}commits…`
+                  )}
                 </div>
               );
             }

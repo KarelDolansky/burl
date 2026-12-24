@@ -805,7 +805,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description A page of the commits that changed a file, newest first, following renames. Merge commits are not listed, as with git log --follow. */
+    /** @description A page of the commits that changed a file, newest first, following renames, streamed while git finds them. Fewer commits than asked for mean the end of the history. Merge commits are not listed, as with git log --follow. */
     get: operations['GetFileHistory'];
     put?: never;
     post?: never;
@@ -2438,17 +2438,6 @@ export interface components {
        * @default false
        */
       isLossy: boolean;
-    };
-    /** @description A page of the commits that changed a file, newest first, across renames. */
-    FileHistoryPage: {
-      /** @description Full id of the commit the history starts from. */
-      commit: string;
-      /** @description The file's path in that commit. */
-      path: string;
-      /** @description The commits of the page. */
-      revisions: components['schemas']['FileRevision'][];
-      /** @description More commits follow. */
-      hasMore: boolean;
     };
     /** @description Hunks of one file. Binary files have none; git only reports that they differ. */
     FileHunks: {
@@ -4830,7 +4819,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['FileHistoryPage'];
+          'application/json': components['schemas']['FileRevision'][];
         };
       };
     };

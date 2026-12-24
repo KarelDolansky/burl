@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { createMemoryRouter, RouterProvider, useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CommitDetail, CommitSummary, GitRef, LogPage } from '../api/history';
-import { json, mockApi, type Handler } from '../test/mockApi';
+import { json, mockApi, problem, type Handler } from '../test/mockApi';
 import { defaultPreferences } from '../test/preferences';
 import { RepositoryStatesProvider } from '../app/RepositoryStatesProvider';
 import { EditBuffersProvider } from '../edit/EditBuffersProvider';
@@ -374,6 +374,37 @@ describe('HistoryView', () => {
     await screen.findByRole('option', { name: /Commit 0/ });
     expect(calls).toContain(`GET /api/repos/${repoId}/log?all=true&lanes=24&skip=2`);
     expect(within(screen.getByRole('listbox', { name: 'Commits' })).getAllByRole('option')).toHaveLength(4);
+  });
+
+  it('loads a page that failed again only when the user asks for it', async () => {
+    let available = false;
+    const calls = mockApi(
+      handlers({
+        [`GET /api/repos/${repoId}/log`]: (_request, url) => {
+          if (url.searchParams.get('skip') === '0') {
+            return json({ ...firstPage, commits: commits.slice(0, 2), graph: null, hasMore: true });
+          }
+          return available
+            ? json({ ...firstPage, commits: commits.slice(2), graph: null })
+            : problem(500, 'git-command-failed', 'The connection was closed.');
+        },
+      }),
+    );
+    const nextPages = () => calls.filter((call) => call.endsWith('skip=2')).length;
+    renderHistory();
+
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(screen.getByText('The connection was closed.')).toBeTruthy();
+    const list = within(screen.getByRole('listbox', { name: 'Commits' }));
+    expect(list.getAllByRole('option')).toHaveLength(2);
+    expect(nextPages()).toBe(1);
+
+    available = true;
+    fireEvent.click(retry);
+    await list.findByRole('option', { name: /Commit 0/ });
+    expect(nextPages()).toBe(2);
+    expect(screen.queryByText('The connection was closed.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 
   it('passes the filters of the URL and lists without a graph when git cannot draw one', async () => {

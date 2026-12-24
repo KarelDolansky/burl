@@ -21,7 +21,7 @@ internal static class FileEndpoints
 
         repo.MapGet("/file-history", GetFileHistoryAsync)
             .WithName("GetFileHistory")
-            .WithDescription("A page of the commits that changed a file, newest first, following renames. Merge commits are not listed, as with git log --follow.");
+            .WithDescription("A page of the commits that changed a file, newest first, following renames, streamed while git finds them. Fewer commits than asked for mean the end of the history. Merge commits are not listed, as with git log --follow.");
 
         repo.MapGet("/line-history", GetLineHistoryAsync)
             .WithName("GetLineHistory")
@@ -71,15 +71,19 @@ internal static class FileEndpoints
     /// <param name="take">Most commits to return (1 to 1000, default 100).</param>
     /// <param name="registry">Open repositories.</param>
     /// <param name="cancellationToken">Request aborted.</param>
-    private static Task<FileHistoryPage> GetFileHistoryAsync(
+    private static async Task<IAsyncEnumerable<FileRevision>> GetFileHistoryAsync(
         string repoId,
         string rev,
         string path,
         int? skip,
         int? take,
         RepositoryRegistry registry,
-        CancellationToken cancellationToken) =>
-        FileHistoryService.GetFileHistoryAsync(registry.Get(repoId), rev, path, skip ?? 0, take ?? LogQuery.DefaultTake, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        var repository = registry.Get(repoId);
+        var file = await TreeService.ResolveFileAsync(repository, rev, path, cancellationToken);
+        return FileHistoryService.StreamFileHistoryAsync(repository, file, skip ?? 0, take ?? LogQuery.DefaultTake, cancellationToken);
+    }
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
     /// <param name="rev">Any revision; the lines are those of the file there.</param>

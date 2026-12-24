@@ -1666,7 +1666,7 @@
         "tags": [
           "Files"
         ],
-        "description": "A page of the commits that changed a file, newest first, following renames. Merge commits are not listed, as with git log --follow.",
+        "description": "A page of the commits that changed a file, newest first, following renames, streamed while git finds them. Fewer commits than asked for mean the end of the history. Merge commits are not listed, as with git log --follow.",
         "operationId": "GetFileHistory",
         "parameters": [
           {
@@ -1716,7 +1716,10 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/FileHistoryPage"
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FileRevision"
+                  }
                 }
               }
             }
@@ -5625,37 +5628,6 @@
           }
         },
         "description": "Content of one side of a diff, decoded for display."
-      },
-      "FileHistoryPage": {
-        "required": [
-          "commit",
-          "path",
-          "revisions",
-          "hasMore"
-        ],
-        "type": "object",
-        "properties": {
-          "commit": {
-            "type": "string",
-            "description": "Full id of the commit the history starts from."
-          },
-          "path": {
-            "type": "string",
-            "description": "The file's path in that commit."
-          },
-          "revisions": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FileRevision"
-            },
-            "description": "The commits of the page."
-          },
-          "hasMore": {
-            "type": "boolean",
-            "description": "More commits follow."
-          }
-        },
-        "description": "A page of the commits that changed a file, newest first, across renames."
       },
       "FileHunks": {
         "required": [

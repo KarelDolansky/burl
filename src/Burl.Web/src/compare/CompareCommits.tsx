@@ -41,34 +41,35 @@ export function CompareCommits({
     void loadMore();
   }, [loadMore]);
 
-  if (history.error !== null) {
-    return (
-      <div className="p-pad">
-        <ErrorMessage error={history.error} />
-      </div>
-    );
-  }
-  if (!history.loaded) {
+  if (!history.loaded && history.error === null) {
     return <p className="p-pad text-muted">Loading the commits…</p>;
   }
-  if (history.commits.length === 0) {
+  if (history.error === null && history.commits.length === 0) {
     return <p className="p-pad text-muted">No commits in this range.</p>;
   }
   return (
-    <CommitList
-      viewList
-      commits={history.commits}
-      graph={history.graph}
-      lanes={lanes}
-      labels={labels}
-      selectedId={selectedId}
-      hasMore={history.hasMore}
-      loadingMore={history.loadingMore}
-      onLoadMore={onLoadMore}
-      onSelect={(commit: CommitSummary) => {
-        onSelect(commit.id);
-      }}
-      now={now}
-    />
+    <>
+      {history.error !== null && (
+        <div className="p-pad">
+          <ErrorMessage error={history.error} />
+        </div>
+      )}
+      {history.loaded && (
+        <CommitList
+          viewList
+          commits={history.commits}
+          graph={history.graph}
+          lanes={lanes}
+          labels={labels}
+          selectedId={selectedId}
+          more={history.more}
+          onLoadMore={onLoadMore}
+          onSelect={(commit: CommitSummary) => {
+            onSelect(commit.id);
+          }}
+          now={now}
+        />
+      )}
+    </>
   );
 }

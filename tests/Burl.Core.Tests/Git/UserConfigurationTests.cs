@@ -4,6 +4,7 @@ using Burl.Core.Blame;
 using Burl.Core.Compare;
 using Burl.Core.Content;
 using Burl.Core.Diff;
+using Burl.Core.Files;
 using Burl.Core.History;
 using Burl.Core.Refs;
 using Burl.Core.Repositories;
@@ -193,7 +194,8 @@ public sealed class UserConfigurationTests(UserConfigurationTests.Original origi
                 Add("commit", await CommitService.GetAsync(context, commit, Token));
             }
 
-            Add("file history", await FileHistoryService.GetFileHistoryAsync(context, "HEAD", "dir/káva.txt", 0, 10, Token));
+            var file = await TreeService.ResolveFileAsync(context, "HEAD", "dir/káva.txt", Token);
+            Add("file history", await FileHistoryService.StreamFileHistoryAsync(context, file, 0, 10, Token).ToListAsync(Token));
             Add("line history", await FileHistoryService.GetLineHistoryAsync(context, "HEAD", "other.txt", 1, 3, 0, 10, Token));
             Add("line diff", await FileHistoryService.GetLineDiffAsync(context, "HEAD", "other.txt", 1, 3, _root, Token));
             Add("hunks", await DiffService.GetHunksAsync(context, FileSide.Index, FileSide.WorkingTree, "dir/káva.txt", null, WhitespaceMode.None, Token));

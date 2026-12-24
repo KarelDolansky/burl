@@ -4,6 +4,7 @@ import { fetchLineDiff, fetchLineHistory, type PatchHunk } from '../api/files';
 import { fetchRefs } from '../api/history';
 import { queryKeys } from '../api/queryKeys';
 import { CommitList } from '../history/CommitList';
+import { morePages } from '../history/morePages';
 import { refLabelsByCommit } from '../history/refLabels';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { PaneHeader } from '../ui/PaneHeader';
@@ -91,6 +92,7 @@ export function LineHistory({
   const shownEnd = pages.data?.pages[0]?.endLine ?? end;
   const now = useNow();
   const selected = commits.find((candidate) => candidate.id === selectedId);
+  const more = morePages(pages);
   const { fetchNextPage } = pages;
   const onLoadMore = useCallback(() => {
     void fetchNextPage();
@@ -107,9 +109,7 @@ export function LineHistory({
               start === shownEnd ? `Line ${String(start)}` : `Lines ${String(start)}–${String(shownEnd)}`
             }
             detail={
-              pages.data === undefined
-                ? undefined
-                : `${String(commits.length)}${pages.hasNextPage ? '+' : ''}`
+              pages.data === undefined ? undefined : `${String(commits.length)}${more === 'none' ? '' : '+'}`
             }
           />
           {pages.error !== null && (
@@ -117,15 +117,14 @@ export function LineHistory({
               <ErrorMessage error={pages.error} />
             </div>
           )}
-          {commits.length > 0 && (
+          {(commits.length > 0 || more !== 'none') && (
             <CommitList
               commits={commits}
               graph={null}
               lanes={0}
               labels={labels}
               selectedId={selectedId}
-              hasMore={pages.hasNextPage}
-              loadingMore={pages.isFetchingNextPage}
+              more={more}
               onLoadMore={onLoadMore}
               onSelect={(summary) => {
                 onSelect(summary.id);

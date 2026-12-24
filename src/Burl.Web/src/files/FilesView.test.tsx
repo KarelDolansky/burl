@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { createMemoryRouter, RouterProvider, useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { removeClipboard, stubClipboard } from '../test/clipboard';
-import type { FileHistoryPage, TreeEntry, TreeListing } from '../api/files';
+import type { FileRevision, TreeEntry, TreeListing } from '../api/files';
 import { json, mockApi, problem, type Handler } from '../test/mockApi';
 import { defaultPreferences } from '../test/preferences';
 import { FilesView } from './FilesView';
@@ -27,25 +27,18 @@ const listings: Record<string, TreeListing> = {
   'src/lib': { commit: head, path: 'src/lib', entries: [entry('src/lib/util.ts')] },
 };
 
-const history: FileHistoryPage = {
-  commit: head,
+const renamed: FileRevision = {
+  commit: {
+    id: 'b'.repeat(40),
+    parents: ['c'.repeat(40)],
+    authorName: 'Alice Example',
+    authorEmail: 'alice@example.com',
+    authorDate: '2026-01-05T09:00:00Z',
+    subject: 'Rename the readme',
+  },
+  change: 'Renamed',
   path: 'README.md',
-  hasMore: false,
-  revisions: [
-    {
-      commit: {
-        id: 'b'.repeat(40),
-        parents: ['c'.repeat(40)],
-        authorName: 'Alice Example',
-        authorEmail: 'alice@example.com',
-        authorDate: '2026-01-05T09:00:00Z',
-        subject: 'Rename the readme',
-      },
-      change: 'Renamed',
-      path: 'README.md',
-      previousPath: 'readme.txt',
-    },
-  ],
+  previousPath: 'readme.txt',
 };
 
 function handlers(overrides: Record<string, Handler> = {}): Record<string, Handler> {
@@ -57,7 +50,7 @@ function handlers(overrides: Record<string, Handler> = {}): Record<string, Handl
       return listing === undefined ? problem(404, 'path-not-found', 'missing') : json(listing);
     },
     [`GET /api/repos/${repoId}/file`]: () => json({ kind: 'Binary', size: 2048, hasByteOrderMark: false }),
-    [`GET /api/repos/${repoId}/file-history`]: () => json(history),
+    [`GET /api/repos/${repoId}/file-history`]: () => json([renamed]),
     'GET /api/repos': () =>
       json([
         {
@@ -186,6 +179,37 @@ describe('FilesView', () => {
     expect(calls).toContain(
       `GET /api/repos/${repoId}/file-history?rev=${head}&path=README.md&skip=0&take=100`,
     );
+  });
+
+  it('shows the commits of the file that git has found while it searches for the rest', async () => {
+    const older: FileRevision = {
+      commit: { ...renamed.commit, id: 'c'.repeat(40), parents: [], subject: 'Add the readme' },
+      change: 'Added',
+      path: 'readme.txt',
+      previousPath: null,
+    };
+    let git: ReadableStreamDefaultController<Uint8Array> | undefined;
+    const output = new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        git = controller;
+      },
+    });
+    const send = (text: string) => git?.enqueue(new TextEncoder().encode(text));
+    mockApi(handlers({ [`GET /api/repos/${repoId}/file-history`]: () => new Response(output) }));
+    renderFiles('?path=README.md&tab=history');
+
+    const commits = await screen.findByRole('listbox', { name: 'Commits' });
+    send(`[${JSON.stringify(renamed)}`);
+    expect(await within(commits).findByText('Rename the readme')).toBeTruthy();
+    expect(within(commits).getByText('Loading more commits…')).toBeTruthy();
+
+    send(`,${JSON.stringify(older)}]`);
+    git?.close();
+    expect(await within(commits).findByText('Add the readme')).toBeTruthy();
+    await waitFor(() => {
+      expect(within(commits).queryByText('Loading more commits…')).toBeNull();
+    });
+    expect(within(commits).getAllByRole('option')).toHaveLength(2);
   });
 
   it('copies the selected path and opens the folder of an entry from its context menu', async () => {

@@ -1,4 +1,4 @@
-using System.Text;
+using System.Runtime.CompilerServices;
 using Burl.Core.History;
 
 namespace Burl.Core.Parsing;
@@ -9,41 +9,40 @@ namespace Burl.Core.Parsing;
 /// </summary>
 public static class FileLogParser
 {
+    /// <summary>Reads the output commit by commit while git produces it.</summary>
     /// <exception cref="GitOutputException">The output is not NUL-terminated, a commit has no entry or a field is malformed.</exception>
-    public static IReadOnlyList<FileRevision> Parse(ReadOnlySpan<byte> output)
+    public static async IAsyncEnumerable<FileRevision> ReadAsync(Stream output, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        if (output.IsEmpty)
+        ArgumentNullException.ThrowIfNull(output);
+        var commit = new List<string>(LogParser.FieldCount);
+        var entry = new List<string>();
+        await foreach (var field in NulFieldReader.ReadAsync(output, cancellationToken))
         {
-            return [];
-        }
-
-        if (output[^1] != 0)
-        {
-            throw new GitOutputException("git log output is not NUL-terminated.");
-        }
-
-        var fields = Encoding.UTF8.GetString(output[..^1]).Split('\0');
-        var revisions = new List<FileRevision>();
-        var i = 0;
-        while (i < fields.Length)
-        {
-            if (fields.Length - i < LogParser.FieldCount + 2)
+            if (commit.Count < LogParser.FieldCount)
             {
-                throw new GitOutputException("git log output ends inside a commit.");
+                commit.Add(field);
+                continue;
             }
 
-            var commit = LogParser.ToSummary(fields.AsSpan(i, LogParser.FieldCount));
-            i += LogParser.FieldCount;
-            if (!fields[i].StartsWith('\n'))
+            if (entry.Count == 0 && !field.StartsWith('\n'))
             {
-                throw new GitOutputException($"git log printed no change of the file for {commit.Id}.");
+                throw new GitOutputException($"git log printed no change of the file for {commit[0]}.");
             }
 
-            fields[i] = fields[i][1..];
-            var change = NameStatusParser.ReadEntry(fields, ref i);
-            revisions.Add(new FileRevision(commit, change.Type, change.Path, change.OriginalPath));
+            entry.Add(entry.Count == 0 ? field[1..] : field);
+            if (entry.Count == NameStatusParser.FieldCount(entry[0]))
+            {
+                var index = 0;
+                var change = NameStatusParser.ReadEntry([.. entry], ref index);
+                yield return new FileRevision(LogParser.ToSummary(commit.ToArray()), change.Type, change.Path, change.OriginalPath);
+                commit.Clear();
+                entry.Clear();
+            }
         }
 
-        return revisions;
+        if (commit.Count > 0)
+        {
+            throw new GitOutputException("git log output ends inside a commit.");
+        }
     }
 }

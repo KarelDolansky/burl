@@ -13,26 +13,24 @@ public static class FileHistoryService
     private static readonly SearchValues<char> HexDigits = SearchValues.Create("0123456789abcdef");
 
     /// <summary>
-    /// A page of the commits that changed the file, newest first, following renames. As with <c>git log --follow</c>,
-    /// merge commits are not listed. git counts the commits of other files for <c>--skip</c> when it follows renames, so
-    /// the commits before the page are read too.
+    /// A page of the commits that changed <paramref name="file"/>, newest first, following renames, while git finds them:
+    /// fewer than <paramref name="take"/> mean the end of the history. As with <c>git log --follow</c>, merge commits are
+    /// not listed. git counts the commits of other files for <c>--skip</c> when it follows renames, so the commits before
+    /// the page are read too.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">Skip is negative or take is outside 1 to <see cref="LogQuery.MaxTake"/>.</exception>
-    /// <exception cref="RevisionNotFoundException">The revision does not name a commit.</exception>
-    /// <exception cref="PathNotFoundException">The path is not a file at that commit.</exception>
-    /// <exception cref="InvalidRepositoryPathException">The path is not allowed.</exception>
-    public static async Task<FileHistoryPage> GetFileHistoryAsync(
+    public static IAsyncEnumerable<FileRevision> StreamFileHistoryAsync(
         RepositoryContext repository,
-        string revision,
-        string path,
+        CommitFile file,
         int skip,
         int take,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(repository);
+        ArgumentNullException.ThrowIfNull(file);
         ValidatePage(skip, take);
-        var end = (long)skip + take;
-        var file = await TreeService.ResolveFileAsync(repository, revision, path, cancellationToken);
-        var result = await repository.Runner.RunAsync(
+        return GitOutputReader.ReadAsync<FileRevision>(
+            repository.Runner,
             repository.Request(
                 "log",
                 "-z",
@@ -40,13 +38,22 @@ public static class FileHistoryService
                 "--name-status",
                 "--follow",
                 "-M",
-                MaxCount(end),
+                MaxCount((long)skip + take),
                 file.Commit,
                 "--",
                 file.Entry.Path),
+            async (output, writer, token) =>
+            {
+                var position = 0;
+                await foreach (var revision in FileLogParser.ReadAsync(output, token))
+                {
+                    if (position++ >= skip)
+                    {
+                        await writer.WriteAsync(revision, token);
+                    }
+                }
+            },
             cancellationToken);
-        var revisions = FileLogParser.Parse(result.StandardOutput.Span);
-        return new FileHistoryPage(file.Commit, file.Entry.Path, [.. revisions.Skip(skip).Take(take)], revisions.Count > end);
     }
 
     /// <summary>
@@ -79,7 +86,7 @@ public static class FileHistoryService
         var range = await ResolveLineRangeAsync(repository, revision, path, startLine, endLine, cancellationToken);
         var file = range.File;
         var result = await repository.Runner.RunAsync(
-            repository.Request("log", "-z", "--format=" + LogParser.Format, "-s", RangeArgument(range), Skip(skip), MaxCount(take), file.Commit, "--"),
+            repository.Request("log", "-z", "--format=" + LogParser.Format, "-s", RangeArgument(range), Skip(skip), MaxCount((long)take + 1), file.Commit, "--"),
             cancellationToken);
         var commits = LogParser.Parse(result.StandardOutput.Span);
         return new LineHistoryPage(file.Commit, file.Entry.Path, startLine, range.EndLine, [.. commits.Take(take)], commits.Count > take);
@@ -176,7 +183,7 @@ public static class FileHistoryService
 
     private static string Skip(int skip) => "--skip=" + skip.ToString(CultureInfo.InvariantCulture);
 
-    private static string MaxCount(long take) => "--max-count=" + (take + 1).ToString(CultureInfo.InvariantCulture);
+    private static string MaxCount(long count) => "--max-count=" + count.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>The number of lines as git counts them: newlines, plus one for a last line without a newline.</summary>
     private static async Task<int> CountLinesAsync(RepositoryContext repository, string objectId, CancellationToken cancellationToken)

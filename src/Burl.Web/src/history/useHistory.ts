@@ -3,6 +3,7 @@ import { useCallback, useMemo, useRef } from 'react';
 import { fetchLog, type CommitSummary, type LogQuery } from '../api/history';
 import { queryKeys } from '../api/queryKeys';
 import { maxDrawnLanes, type GraphRow } from './graphGeometry';
+import { morePages } from './morePages';
 
 /**
  * The pages of history loaded so far, joined: commits, their graph rows (null without a graph) and paging state. A
@@ -37,8 +38,7 @@ export function useHistory(repoId: string, query: LogQuery) {
     suggestCommitGraph: loaded?.[0]?.suggestCommitGraph ?? false,
     loaded: loaded !== undefined,
     error: pages.error,
-    hasMore: pages.hasNextPage,
-    loadingMore: pages.isFetchingNextPage,
+    more: morePages(pages),
     loadMore: pages.fetchNextPage,
     onShown,
   };

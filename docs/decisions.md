@@ -849,7 +849,9 @@ for them (`SchemaReferenceIds`).
   (`--name-status --follow -M`), each with the file's path in that commit and the old path of a rename, so the UI
   can show the right version of every revision. Like `git log --follow`, it does not list merge commits: listing
   them needs `--diff-merges=first-parent` (git 2.31), and Burl supports git 2.30. With `--follow`, `--skip` also counts
-  the commits of other files, so a page is read from the first commit and Burl leaves out the pages before it.
+  the commits of other files, so a page is read from the first commit and Burl leaves out the pages before it. git
+  walks the whole history to find the last commits of a file (10 s for a file with 4 commits among 87 000), so the
+  commits are streamed like blame: the newest ones show at once. Fewer commits than asked for mean the end.
 - **Line history is `git log -L`.** `GET /line-history?rev=&path=&start=&end=` runs `git log -s -L<start>,<end>:<path>`,
   which tracks the range back through edits, moves and renames. git 2.30 refuses `-L` together with `--name-status`,
   so the result is commits only. The line count of the file is read first (`cat-file blob`), so a start past the

@@ -206,7 +206,7 @@ export function HistoryView() {
     );
   };
 
-  const count = `${String(history.commits.length)}${history.hasMore ? '+' : ''}`;
+  const count = `${String(history.commits.length)}${history.more === 'none' ? '' : '+'}`;
   const commitsAndDetail = (
     <SplitPane
       storageKey="burl.history.detailWidth"
@@ -281,8 +281,7 @@ export function HistoryView() {
                 lanes={lanes}
                 labels={labels}
                 selectedId={selectedId}
-                hasMore={history.hasMore}
-                loadingMore={history.loadingMore}
+                more={history.more}
                 onLoadMore={onLoadMore}
                 onSelect={(commit: CommitSummary) => {
                   selectCommit(commit.id);

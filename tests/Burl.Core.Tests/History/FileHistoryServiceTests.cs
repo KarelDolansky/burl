@@ -1,6 +1,8 @@
 using Burl.Core.Diff;
+using Burl.Core.Files;
 using Burl.Core.History;
 using Burl.Core.Repositories;
+using Burl.Core.Tests.Infrastructure;
 using Burl.Testing;
 
 namespace Burl.Core.Tests.History;
@@ -27,19 +29,16 @@ public sealed class FileHistoryServiceTests : IDisposable
         var changed = _repository.Commit("Change a");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var page = await FileHistoryService.GetFileHistoryAsync(context, "HEAD", "src/helpers.ts", 0, 100, Token);
+        var revisions = await ReadFileHistoryAsync(context, "src/helpers.ts", 0, 100);
 
-        page.Commit.ShouldBe(changed);
-        page.Path.ShouldBe("src/helpers.ts");
-        page.HasMore.ShouldBeFalse();
-        page.Revisions.Select(revision => (revision.Commit.Id, revision.Change, revision.Path, revision.PreviousPath)).ShouldBe(
+        revisions.Select(revision => (revision.Commit.Id, revision.Change, revision.Path, revision.PreviousPath)).ShouldBe(
         [
             (changed, ChangeType.Modified, "src/helpers.ts", null),
             (renamed, ChangeType.Renamed, "src/helpers.ts", "src/util.ts"),
             (added, ChangeType.Added, "src/util.ts", null),
         ]);
-        page.Revisions[1].Commit.Subject.ShouldBe("Rename util to helpers");
-        page.Revisions.Select(revision => revision.Commit.Id).ShouldBe(GitLog("--follow", "HEAD", "--", "src/helpers.ts"));
+        revisions[1].Commit.Subject.ShouldBe("Rename util to helpers");
+        revisions.Select(revision => revision.Commit.Id).ShouldBe(GitLog("--follow", "HEAD", "--", "src/helpers.ts"));
     }
 
     [Fact]
@@ -52,13 +51,32 @@ public sealed class FileHistoryServiceTests : IDisposable
         }).Reverse().ToList();
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var first = await FileHistoryService.GetFileHistoryAsync(context, "HEAD", "a.txt", 0, 2, Token);
-        var last = await FileHistoryService.GetFileHistoryAsync(context, "HEAD", "a.txt", 2, 3, Token);
+        var first = await ReadFileHistoryAsync(context, "a.txt", 0, 2);
+        var last = await ReadFileHistoryAsync(context, "a.txt", 2, 4);
+        var none = await ReadFileHistoryAsync(context, "a.txt", 5, 2);
 
-        first.Revisions.Select(revision => revision.Commit.Id).ShouldBe(commits.Take(2));
-        first.HasMore.ShouldBeTrue();
-        last.Revisions.Select(revision => revision.Commit.Id).ShouldBe(commits.Skip(2));
-        last.HasMore.ShouldBeFalse();
+        first.Select(revision => revision.Commit.Id).ShouldBe(commits.Take(2));
+        last.Select(revision => revision.Commit.Id).ShouldBe(commits.Skip(2));
+        none.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ListsTheNewestCommitsWhileGitIsStillSearching()
+    {
+        var commits = Enumerable.Range(1, 20).Select(index =>
+        {
+            _repository.WriteFile("a.txt", $"version {index}\n");
+            return _repository.Commit($"Version {index}");
+        }).Reverse().ToList();
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var file = await TreeService.ResolveFileAsync(context, "HEAD", "a.txt", Token);
+        var stalled = context with { Runner = new StallingGitRunner(context.Runner, stallAfter: 1000) };
+
+        await foreach (var revision in FileHistoryService.StreamFileHistoryAsync(stalled, file, 0, 100, Token))
+        {
+            revision.Commit.Id.ShouldBe(commits[0]);
+            break;
+        }
     }
 
     [Fact]
@@ -74,11 +92,10 @@ public sealed class FileHistoryServiceTests : IDisposable
         }).Reverse().ToList();
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var files = await FileHistoryService.GetFileHistoryAsync(context, "HEAD", "a.txt", 2, 2, Token);
+        var files = await ReadFileHistoryAsync(context, "a.txt", 2, 2);
         var lines = await FileHistoryService.GetLineHistoryAsync(context, "HEAD", "a.txt", 1, 1, 2, 2, Token);
 
-        files.Revisions.Select(revision => revision.Commit.Id).ShouldBe(commits.Skip(2).Take(2));
-        files.HasMore.ShouldBeTrue();
+        files.Select(revision => revision.Commit.Id).ShouldBe(commits.Skip(2).Take(2));
         lines.Commits.Select(commit => commit.Id).ShouldBe(commits.Skip(2).Take(2));
         lines.HasMore.ShouldBeTrue();
     }
@@ -97,10 +114,10 @@ public sealed class FileHistoryServiceTests : IDisposable
         _repository.Git("merge", "--quiet", "--no-ff", "--no-edit", "side");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var page = await FileHistoryService.GetFileHistoryAsync(context, "HEAD", "a.txt", 0, 100, Token);
+        var revisions = await ReadFileHistoryAsync(context, "a.txt", 0, 100);
 
-        page.Revisions.Select(revision => revision.Commit.Id).ShouldBe([side, added]);
-        page.Revisions.Select(revision => revision.Commit.Id).ShouldBe(GitLog("--follow", "HEAD", "--", "a.txt"));
+        revisions.Select(revision => revision.Commit.Id).ShouldBe([side, added]);
+        revisions.Select(revision => revision.Commit.Id).ShouldBe(GitLog("--follow", "HEAD", "--", "a.txt"));
     }
 
     [Theory]
@@ -117,11 +134,11 @@ public sealed class FileHistoryServiceTests : IDisposable
         var added = _repository.Git("rev-parse", "HEAD");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var files = await FileHistoryService.GetFileHistoryAsync(context, "HEAD", path, 0, 100, Token);
+        var files = await ReadFileHistoryAsync(context, path, 0, 100);
         var lines = await FileHistoryService.GetLineHistoryAsync(context, "HEAD", path, 1, 1, 0, 100, Token);
 
-        files.Revisions.ShouldHaveSingleItem().Path.ShouldBe(path);
-        files.Revisions[0].Commit.Id.ShouldBe(added);
+        files.ShouldHaveSingleItem().Path.ShouldBe(path);
+        files[0].Commit.Id.ShouldBe(added);
         lines.Commits.ShouldHaveSingleItem().Id.ShouldBe(added);
     }
 
@@ -248,12 +265,18 @@ public sealed class FileHistoryServiceTests : IDisposable
         _repository.Commit("Initial");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await Should.ThrowAsync<PathNotFoundException>(() => FileHistoryService.GetFileHistoryAsync(context, "HEAD", "src", 0, 100, Token));
         await Should.ThrowAsync<PathNotFoundException>(() => FileHistoryService.GetLineHistoryAsync(context, "HEAD", "src/missing.ts", 1, 1, 0, 100, Token));
-        await Should.ThrowAsync<RevisionNotFoundException>(() => FileHistoryService.GetFileHistoryAsync(context, "no-such-branch", "src/app.ts", 0, 100, Token));
-        await Should.ThrowAsync<InvalidRepositoryPathException>(() => FileHistoryService.GetFileHistoryAsync(context, "HEAD", "../outside.txt", 0, 100, Token));
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => FileHistoryService.GetFileHistoryAsync(context, "HEAD", "src/app.ts", -1, 100, Token));
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => FileHistoryService.GetFileHistoryAsync(context, "HEAD", "src/app.ts", 0, LogQuery.MaxTake + 1, Token));
+        await Should.ThrowAsync<RevisionNotFoundException>(() => FileHistoryService.GetLineHistoryAsync(context, "no-such-branch", "src/app.ts", 1, 1, 0, 100, Token));
+        await Should.ThrowAsync<InvalidRepositoryPathException>(() => FileHistoryService.GetLineHistoryAsync(context, "HEAD", "../outside.txt", 1, 1, 0, 100, Token));
+        var file = await TreeService.ResolveFileAsync(context, "HEAD", "src/app.ts", Token);
+        Should.Throw<ArgumentOutOfRangeException>(() => FileHistoryService.StreamFileHistoryAsync(context, file, -1, 100, Token));
+        Should.Throw<ArgumentOutOfRangeException>(() => FileHistoryService.StreamFileHistoryAsync(context, file, 0, LogQuery.MaxTake + 1, Token));
+    }
+
+    private static async Task<IReadOnlyList<FileRevision>> ReadFileHistoryAsync(RepositoryContext context, string path, int skip, int take)
+    {
+        var file = await TreeService.ResolveFileAsync(context, "HEAD", path, Token);
+        return await FileHistoryService.StreamFileHistoryAsync(context, file, skip, take, Token).ToListAsync(Token);
     }
 
     private string[] GitLog(params string[] arguments) =>
