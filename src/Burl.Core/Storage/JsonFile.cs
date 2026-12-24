@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace Burl.Core.Storage;
 
-/// <summary>Reads and writes small JSON documents of the user's configuration. Writes are atomic: temp file, then rename.</summary>
+/// <summary>Reads and writes small JSON documents of the user's configuration. Writes are atomic, also when the power fails: temp file on disk, then rename.</summary>
 public static class JsonFile
 {
     private static readonly JsonSerializerOptions SerializerOptions = new()
@@ -55,6 +55,7 @@ public static class JsonFile
         await using (var stream = File.Create(temporary))
         {
             await JsonSerializer.SerializeAsync(stream, document, SerializerOptions, cancellationToken);
+            stream.Flush(flushToDisk: true);
         }
 
         File.Move(temporary, path, overwrite: true);
