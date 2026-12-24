@@ -65,6 +65,46 @@ public sealed class SubmoduleServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ARepositoryAddedWithoutGitmodulesDoesNotHideTheSubmodules()
+    {
+        _library.WriteFile("lib.txt", "1\n");
+        var recorded = _library.Commit("Library");
+        _library.Git("tag", "v1.0");
+        AddSubmodule("libs/[good]");
+        GitCli.Expect(_repository.Path, null, "clone", "--quiet", _library.Path, "embedded copy");
+        _repository.Git("-c", "advice.addEmbeddedRepo=false", "add", "embedded copy");
+        _repository.Commit("Add both");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var submodules = await SubmoduleService.ListAsync(context, Token);
+
+        submodules.Count.ShouldBe(2);
+        submodules[0].ShouldBe(new Submodule("embedded copy", recorded, SubmoduleCheckoutState.Unreadable, null, submodules[0].Problem));
+        submodules[0].Problem.ShouldNotBeNull().ShouldContain(".gitmodules");
+        submodules[1].ShouldBe(new Submodule("libs/[good]", recorded, SubmoduleCheckoutState.UpToDate, "v1.0"));
+    }
+
+    [Fact]
+    public async Task SubmodulesAreListedWhileGitmodulesHasConflicts()
+    {
+        _library.WriteFile("lib.txt", "1\n");
+        var recorded = _library.Commit("Library");
+        AddSubmodule("libs/one");
+        AddSubmodule("libs/two");
+        _repository.Commit("Add submodules");
+        _repository.WriteFile(".gitmodules", "<<<<<<< HEAD\n[submodule \"libs/one\"]\n=======\n>>>>>>> topic\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var submodules = await SubmoduleService.ListAsync(context, Token);
+
+        submodules.Select(submodule => (submodule.Path, submodule.Commit, submodule.State)).ShouldBe(
+        [
+            ("libs/one", recorded, SubmoduleCheckoutState.Unreadable),
+            ("libs/two", recorded, SubmoduleCheckoutState.Unreadable),
+        ]);
+    }
+
+    [Fact]
     public async Task ARepositoryWithoutSubmodulesHasNone()
     {
         _repository.WriteFile("app.txt", "app\n");
