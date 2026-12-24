@@ -25,13 +25,14 @@ public sealed class PollingRepositoryWatcherTests : IDisposable
         await using var opened = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         var runner = new SlowRunner(_time, TimeSpan.FromSeconds(pollSeconds));
         await using var watcher = new PollingRepositoryWatcher(
-            () => opened with { Runner = runner },
+            _ => Task.FromResult(opened with { Runner = runner }),
+            _ => Task.FromResult(opened with { Runner = runner }),
             _ => { },
             new WatcherOptions { PollInterval = TimeSpan.FromSeconds(3) },
             _time,
             NullLogger<PollingRepositoryWatcher>.Instance);
 
-        watcher.Start();
+        _ = watcher.StartAsync();
         while (runner.Ended.Count < Polls)
         {
             await Task.Delay(TimeSpan.FromMilliseconds(5), TestContext.Current.CancellationToken);

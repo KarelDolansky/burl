@@ -231,6 +231,25 @@ public sealed class RemoteRepositoryTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Watchers_OpenTheRepositoryAgainWhenItsConfigChanges()
+    {
+        await using var registry = new RepositoryRegistry(Infrastructure.Repositories.CreateOpener(_store));
+        await using var watchers = new RepositoryWatchers(
+            registry,
+            Options.Create(new WatcherOptions { PollInterval = TimeSpan.FromMilliseconds(50) }),
+            TimeProvider.System,
+            NullLoggerFactory.Instance);
+        var opened = await registry.OpenAsync(Url, Token);
+        (await registry.GetCurrentAsync(opened.Id, Token)).ShouldBeSameAs(opened.Context);
+        await using var subscription = watchers.Subscribe(opened.Id);
+
+        _repository.Git("config", "core.fsmonitor", "hook-command");
+
+        (await NextAsync(subscription.Events)).ShouldBe(RepositoryChanges.Reopened | RepositoryChanges.All);
+        registry.Get(opened.Id).Trust.IsRestricted.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task Watchers_GoOnAfterTheServerWasUnreachable()
     {
         var url = $"ssh://{_outage.Host}{_repository.Path}";
@@ -249,7 +268,7 @@ public sealed class RemoteRepositoryTests : IAsyncDisposable
         _outage.Start();
         await failedPoll.Logged.WaitAsync(TimeSpan.FromSeconds(10), Token);
         _outage.End();
-        (await NextAsync(subscription.Events)).ShouldBe(RepositoryChanges.All);
+        (await NextAsync(subscription.Events)).ShouldBe(RepositoryChanges.Reopened | RepositoryChanges.All);
 
         _repository.WriteFile("a.txt", "changed\n");
         (await NextAsync(subscription.Events)).ShouldBe(RepositoryChanges.Status);

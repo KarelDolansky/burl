@@ -1,6 +1,7 @@
 using System.Net.ServerSentEvents;
 using System.Runtime.CompilerServices;
 using Burl.Core.Watching;
+using Burl.Host.Features.Repositories;
 using Burl.Host.Hosting;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -35,12 +36,16 @@ internal static class EventsEndpoints
     public const string HeadChanged = "head-changed";
     public const string WatchFailed = "watch-failed";
 
+    /// <summary>The repository was opened again: its trust and everything read from it may differ.</summary>
+    public const string RepositoryReopened = "repository-reopened";
+
     public static IEndpointRouteBuilder MapEventsEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/repos/{repoId}/events", Subscribe)
             .WithTags("Repositories")
             .WithName("GetRepositoryEvents")
-            .WithSummary("Server-sent events: ready, then status-changed, refs-changed, head-changed and watch-failed.");
+            .WithSummary("Server-sent events: ready, then status-changed, refs-changed, head-changed, repository-reopened and watch-failed.")
+            .WithMetadata(new WorksWithoutRepositoryAttribute());
         return app;
     }
 
@@ -76,6 +81,12 @@ internal static class EventsEndpoints
         if (repositoryEvent.Failure is { } failure)
         {
             yield return new SseItem<WatchFailureInfo?>(WatchFailureInfo.From(failure), WatchFailed);
+        }
+
+        if (repositoryEvent.Changes.HasFlag(RepositoryChanges.Reopened))
+        {
+            yield return new SseItem<WatchFailureInfo?>(null, RepositoryReopened);
+            yield break;
         }
 
         if (repositoryEvent.Changes.HasFlag(RepositoryChanges.Head))

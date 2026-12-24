@@ -150,6 +150,7 @@ internal static partial class BurlApplication
         app.UseAuthentication();
         // The fallback policy also protects the static files below: every request needs the session.
         app.UseAuthorization();
+        app.UseMiddleware<CurrentRepositoryMiddleware>();
 
         app.MapSessionEndpoints();
         app.MapAppEndpoints();

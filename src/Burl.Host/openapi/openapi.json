@@ -10,7 +10,7 @@
         "tags": [
           "Repositories"
         ],
-        "summary": "Server-sent events: ready, then status-changed, refs-changed, head-changed and watch-failed.",
+        "summary": "Server-sent events: ready, then status-changed, refs-changed, head-changed, repository-reopened and watch-failed.",
         "operationId": "GetRepositoryEvents",
         "parameters": [
           {

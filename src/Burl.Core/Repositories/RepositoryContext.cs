@@ -14,6 +14,7 @@ namespace Burl.Core.Repositories;
 /// <param name="Trust">The trust decision every invocation follows.</param>
 /// <param name="Runner">Runs git in this repository with the trust overrides.</param>
 /// <param name="Objects">Reads objects of this repository.</param>
+/// <param name="Stamp">Tells whether the repository changed in a way that makes the above wrong.</param>
 /// <param name="Remote">The server of a repository opened over SSH; <see langword="null"/> for a local one.</param>
 /// <param name="RemoteFiles">Reads the files of a repository opened over SSH.</param>
 public sealed record RepositoryContext(
@@ -25,6 +26,7 @@ public sealed record RepositoryContext(
     TrustAssessment Trust,
     IGitRunner Runner,
     GitObjectReader Objects,
+    RepositoryStamp Stamp,
     SshDestination? Remote = null,
     IRepositoryFiles? RemoteFiles = null) : IAsyncDisposable
 {
@@ -49,6 +51,9 @@ public sealed record RepositoryContext(
     public string CommandDirectory => WorkingTree ?? GitDirectory;
 
     public GitRequest Request(params IReadOnlyList<string> arguments) => new(CommandDirectory, arguments);
+
+    /// <summary>Whether this still describes the repository; if not, it has to be opened again.</summary>
+    public Task<bool> IsCurrentAsync(CancellationToken cancellationToken) => Stamp.IsCurrentAsync(Runner, CommandDirectory, cancellationToken);
 
     public ValueTask DisposeAsync() => Objects.DisposeAsync();
 }

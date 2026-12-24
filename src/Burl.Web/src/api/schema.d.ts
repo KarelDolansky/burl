@@ -11,7 +11,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Server-sent events: ready, then status-changed, refs-changed, head-changed and watch-failed. */
+    /** Server-sent events: ready, then status-changed, refs-changed, head-changed, repository-reopened and watch-failed. */
     get: operations['GetRepositoryEvents'];
     put?: never;
     post?: never;

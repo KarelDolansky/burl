@@ -82,6 +82,30 @@ public sealed class UntrustedRepositoryTests : IDisposable
         runs.ShouldContain(run => run.Contains("--verify", StringComparison.Ordinal), "gpg.program verifying the signature");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReadOperations_NeverRunCommandsAddedWhileTheRepositoryIsOpen(bool createdAgain)
+    {
+        using var repository = CommittedRepository();
+        await using var registry = new RepositoryRegistry(Infrastructure.Repositories.CreateOpener(_store));
+        var id = (await registry.OpenAsync(repository.Path, Token)).Id;
+        if (createdAgain)
+        {
+            repository.Recreate();
+            repository.WriteFile("a.txt", "again\n").Commit("Again");
+        }
+
+        repository.Git("config", "core.fsmonitor", _marker.ShellCommand);
+
+        await StatusService.GetStatusAsync(await registry.GetCurrentAsync(id, Token), Token);
+        _marker.Log.ShouldBeEmpty();
+
+        await _store.TrustAsync(repository.Path, Token);
+        await StatusService.GetStatusAsync(await registry.ReopenAsync(id, Token), Token);
+        _marker.WasRun.ShouldBeTrue();
+    }
+
     [Fact]
     public async Task WriteOperations_AreRefusedWhileUntrusted()
     {

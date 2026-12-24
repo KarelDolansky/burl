@@ -9,49 +9,75 @@ namespace Burl.Core.Watching;
 /// Watches a repository that has no local file system (a repository on a server) by asking git again and again:
 /// <c>git status</c> for the working tree, index and HEAD, <c>git for-each-ref</c> for the refs. A change between two
 /// polls is published. A failed poll never ends the watching: the first one of an outage is logged, and the next
-/// successful one reports everything as changed.
+/// successful one opens the repository again and reports everything as changed. Every poll reads the config first, so
+/// programs added to it are neutralised before git could run them.
 /// </summary>
 public sealed partial class PollingRepositoryWatcher : IRepositoryWatcher
 {
-    private readonly Func<RepositoryContext> _repository;
+    private readonly Func<CancellationToken, Task<RepositoryContext>> _current;
+    private readonly Func<CancellationToken, Task<RepositoryContext>> _reopen;
     private readonly Action<RepositoryEvent> _publish;
     private readonly TimeSpan _interval;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<PollingRepositoryWatcher> _logger;
     private readonly CancellationTokenSource _stopping = new();
+    private readonly TaskCompletionSource _polled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly Lock _starting = new();
+    private bool _disposed;
     private Task _loop = Task.CompletedTask;
     private Snapshot? _last;
     private bool _failed;
 
-    /// <param name="repository">The repository's current context; it changes when the repository is reopened.</param>
+    /// <param name="current">The repository as it is on the server now; opens it again when its config changed.</param>
+    /// <param name="reopen">Opens the repository again.</param>
     /// <param name="publish">Receives the notifications, on a thread-pool thread.</param>
     /// <param name="options">The shortest pause between two polls.</param>
     /// <param name="timeProvider">Clock of the polls.</param>
     /// <param name="logger">Logs failed polls.</param>
     public PollingRepositoryWatcher(
-        Func<RepositoryContext> repository,
+        Func<CancellationToken, Task<RepositoryContext>> current,
+        Func<CancellationToken, Task<RepositoryContext>> reopen,
         Action<RepositoryEvent> publish,
         WatcherOptions options,
         TimeProvider timeProvider,
         ILogger<PollingRepositoryWatcher> logger)
     {
-        ArgumentNullException.ThrowIfNull(repository);
+        ArgumentNullException.ThrowIfNull(current);
+        ArgumentNullException.ThrowIfNull(reopen);
         ArgumentNullException.ThrowIfNull(publish);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(logger);
-        _repository = repository;
+        _current = current;
+        _reopen = reopen;
         _publish = publish;
         _interval = options.PollInterval;
         _timeProvider = timeProvider;
         _logger = logger;
     }
 
-    public void Start() => _loop = Task.Run(() => RunAsync(_stopping.Token));
+    public Task StartAsync()
+    {
+        lock (_starting)
+        {
+            if (!_disposed)
+            {
+                _loop = Task.Run(() => RunAsync(_stopping.Token));
+            }
+        }
+
+        return _polled.Task;
+    }
 
     public async ValueTask DisposeAsync()
     {
+        lock (_starting)
+        {
+            _disposed = true;
+        }
+
         await _stopping.CancelAsync();
+        _polled.TrySetResult();
         try
         {
             await _loop;
@@ -70,6 +96,7 @@ public sealed partial class PollingRepositoryWatcher : IRepositoryWatcher
         {
             var started = _timeProvider.GetTimestamp();
             await PollAsync(cancellationToken);
+            _polled.TrySetResult();
             var took = _timeProvider.GetElapsedTime(started);
             await Task.Delay(took > _interval ? took : _interval, _timeProvider, cancellationToken);
         }
@@ -81,7 +108,7 @@ public sealed partial class PollingRepositoryWatcher : IRepositoryWatcher
         Snapshot current;
         try
         {
-            repository = _repository();
+            repository = await (_failed ? _reopen(cancellationToken) : _current(cancellationToken));
             current = await Snapshot.TakeAsync(repository, cancellationToken);
         }
         catch (RepositoryNotFoundException)
