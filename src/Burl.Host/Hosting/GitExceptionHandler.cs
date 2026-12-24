@@ -104,7 +104,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 ("output", authentication.Output)),
             NoCurrentBranchException => Problem(StatusCodes.Status409Conflict, "no-current-branch", "Not on a branch", exception.Message),
             UpstreamMissingException upstream => WithExtensions(
-                Problem(StatusCodes.Status409Conflict, "upstream-missing", "No upstream to push to", upstream.Message),
+                Problem(StatusCodes.Status409Conflict, "upstream-missing", "No upstream", upstream.Message),
                 ("branch", upstream.Branch),
                 ("upstream", upstream.Upstream)),
             PullNotFastForwardException notFastForward => WithExtensions(
