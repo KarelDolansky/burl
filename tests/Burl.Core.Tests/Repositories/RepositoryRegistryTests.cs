@@ -133,6 +133,7 @@ public sealed class RepositoryRegistryTests : IAsyncDisposable
 
         current.ShouldNotBeSameAs(opened.Context);
         (await current.Objects.GetInfoAsync("HEAD:dir/a.txt", ct)).ShouldNotBeNull();
+        await _registry.CloseAsync(opened.Id);
     }
 
     [Theory]

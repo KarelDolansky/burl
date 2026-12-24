@@ -6,11 +6,14 @@ using Microsoft.Extensions.Options;
 namespace Burl.Core.Watching;
 
 /// <summary>A subscriber's notifications; disposing it unsubscribes.</summary>
-public sealed class RepositorySubscription(ChannelReader<RepositoryEvent> events, Func<ValueTask> unsubscribe) : IAsyncDisposable
+public sealed class RepositorySubscription(ChannelReader<RepositoryEvent> events, Task watching, Func<ValueTask> unsubscribe) : IAsyncDisposable
 {
     private int _disposed;
 
     public ChannelReader<RepositoryEvent> Events { get; } = events;
+
+    /// <summary>Ends when every later change is reported; on a server that takes the first poll.</summary>
+    public Task Watching { get; } = watching;
 
     public ValueTask DisposeAsync() =>
         Interlocked.Exchange(ref _disposed, 1) == 0 ? unsubscribe() : ValueTask.CompletedTask;
@@ -49,6 +52,7 @@ public sealed class RepositoryWatchers : IAsyncDisposable
     {
         var repository = _registry.Get(repoId);
         var channel = Channel.CreateUnbounded<RepositoryEvent>(new UnboundedChannelOptions { SingleReader = true });
+        IRepositoryWatcher watcher;
         IRepositoryWatcher? started = null;
         lock (_lock)
         {
@@ -59,6 +63,7 @@ public sealed class RepositoryWatchers : IAsyncDisposable
                 _entries[repoId] = entry;
             }
 
+            watcher = entry.Watcher;
             entry.Subscribers.Add(channel);
             if (entry.Failure is { } failure)
             {
@@ -66,8 +71,8 @@ public sealed class RepositoryWatchers : IAsyncDisposable
             }
         }
 
-        _ = started?.StartAsync();
-        return new RepositorySubscription(channel.Reader, () => UnsubscribeAsync(repoId, channel));
+        started?.Start();
+        return new RepositorySubscription(channel.Reader, watcher.Watching, () => UnsubscribeAsync(repoId, channel));
     }
 
     /// <summary>Ends every subscription of a repository and stops its watcher (the repository was closed).</summary>
@@ -127,7 +132,8 @@ public sealed class RepositoryWatchers : IAsyncDisposable
     {
         await Task.Yield();
         await before;
-        await next.StartAsync();
+        next.Start();
+        await next.Watching;
         Publish(entry, next, new RepositoryEvent(RepositoryChanges.Reopened | RepositoryChanges.All));
         await previous.DisposeAsync();
     }

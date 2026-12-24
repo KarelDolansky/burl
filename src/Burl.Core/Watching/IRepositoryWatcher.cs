@@ -4,6 +4,8 @@ namespace Burl.Core.Watching;
 public interface IRepositoryWatcher : IAsyncDisposable
 {
     /// <summary>Starts watching, unless the watcher was disposed meanwhile. A failure is published, not thrown.</summary>
-    /// <returns>Ends when every later change is reported (watching goes on), or with the watcher.</returns>
-    Task StartAsync();
+    void Start();
+
+    /// <summary>Ends when every later change is reported, or with the watcher.</summary>
+    Task Watching { get; }
 }

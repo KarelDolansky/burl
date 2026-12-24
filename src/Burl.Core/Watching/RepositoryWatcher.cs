@@ -27,6 +27,7 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
     private readonly Lock _lock = new();
     private readonly HashSet<string> _paths = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _stopping = new();
+    private readonly TaskCompletionSource _watching = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly ITimer _timer;
     private RepositoryChanges _pending;
     private bool _tooManyPaths;
@@ -69,17 +70,19 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
         _timer = timeProvider.CreateTimer(_ => Flush(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
+    public Task Watching => _watching.Task;
+
     /// <summary>
     /// Starts watching, unless the watcher was disposed meanwhile. A failure is published as a <see cref="WatchFailure"/>,
     /// not thrown.
     /// </summary>
-    public Task StartAsync()
+    public void Start()
     {
         lock (_starting)
         {
             if (_disposed)
             {
-                return Task.CompletedTask;
+                return;
             }
 
             _checks = Task.Run(() => CheckAsync(_stopping.Token));
@@ -94,9 +97,9 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
             {
                 Fail(e);
             }
-        }
 
-        return Task.CompletedTask;
+            _watching.TrySetResult();
+        }
     }
 
     public async ValueTask DisposeAsync()
@@ -112,6 +115,7 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
         }
 
         await _stopping.CancelAsync();
+        _watching.TrySetResult();
         foreach (var watcher in _watchers)
         {
             watcher.EnableRaisingEvents = false;

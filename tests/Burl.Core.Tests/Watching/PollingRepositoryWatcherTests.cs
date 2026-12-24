@@ -32,7 +32,7 @@ public sealed class PollingRepositoryWatcherTests : IDisposable
             _time,
             NullLogger<PollingRepositoryWatcher>.Instance);
 
-        _ = watcher.StartAsync();
+        watcher.Start();
         while (runner.Ended.Count < Polls)
         {
             await Task.Delay(TimeSpan.FromMilliseconds(5), TestContext.Current.CancellationToken);

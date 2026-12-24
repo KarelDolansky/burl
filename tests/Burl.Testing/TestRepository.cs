@@ -108,8 +108,17 @@ public sealed partial class TestRepository : IDisposable
     /// </summary>
     public void Recreate()
     {
-        TestDirectory.Delete(OperatingSystem.IsWindows() ? GitDirectory : Path);
-        Directory.CreateDirectory(Path);
+        if (OperatingSystem.IsWindows())
+        {
+            Array.ForEach(Directory.GetDirectories(Path), TestDirectory.Delete);
+            Array.ForEach(Directory.GetFiles(Path), File.Delete);
+        }
+        else
+        {
+            TestDirectory.Delete(Path);
+            Directory.CreateDirectory(Path);
+        }
+
         Git("init", "--quiet", "--initial-branch=main");
     }
 

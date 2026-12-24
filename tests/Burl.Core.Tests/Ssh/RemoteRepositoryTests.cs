@@ -215,7 +215,7 @@ public sealed class RemoteRepositoryTests : IAsyncDisposable
             NullLoggerFactory.Instance);
         var repoId = (await registry.OpenAsync(Url, Token)).Id;
         await using var subscription = watchers.Subscribe(repoId);
-        await Task.Delay(300, Token);
+        await subscription.Watching;
 
         _repository.WriteFile("a.txt", "changed\n");
         (await NextAsync(subscription.Events)).ShouldBe(RepositoryChanges.Status);
@@ -242,6 +242,7 @@ public sealed class RemoteRepositoryTests : IAsyncDisposable
         var opened = await registry.OpenAsync(Url, Token);
         (await registry.GetCurrentAsync(opened.Id, Token)).ShouldBeSameAs(opened.Context);
         await using var subscription = watchers.Subscribe(opened.Id);
+        await subscription.Watching;
 
         _repository.Git("config", "core.fsmonitor", "hook-command");
 
@@ -263,7 +264,7 @@ public sealed class RemoteRepositoryTests : IAsyncDisposable
             failedPoll);
         var repoId = (await registry.OpenAsync(url, Token)).Id;
         await using var subscription = watchers.Subscribe(repoId);
-        await Task.Delay(300, Token);
+        await subscription.Watching;
 
         _outage.Start();
         await failedPoll.Logged.WaitAsync(TimeSpan.FromSeconds(10), Token);

@@ -21,7 +21,7 @@ public sealed partial class PollingRepositoryWatcher : IRepositoryWatcher
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<PollingRepositoryWatcher> _logger;
     private readonly CancellationTokenSource _stopping = new();
-    private readonly TaskCompletionSource _polled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _watching = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Lock _starting = new();
     private bool _disposed;
     private Task _loop = Task.CompletedTask;
@@ -56,7 +56,9 @@ public sealed partial class PollingRepositoryWatcher : IRepositoryWatcher
         _logger = logger;
     }
 
-    public Task StartAsync()
+    public Task Watching => _watching.Task;
+
+    public void Start()
     {
         lock (_starting)
         {
@@ -65,8 +67,6 @@ public sealed partial class PollingRepositoryWatcher : IRepositoryWatcher
                 _loop = Task.Run(() => RunAsync(_stopping.Token));
             }
         }
-
-        return _polled.Task;
     }
 
     public async ValueTask DisposeAsync()
@@ -77,7 +77,7 @@ public sealed partial class PollingRepositoryWatcher : IRepositoryWatcher
         }
 
         await _stopping.CancelAsync();
-        _polled.TrySetResult();
+        _watching.TrySetResult();
         try
         {
             await _loop;
@@ -96,7 +96,7 @@ public sealed partial class PollingRepositoryWatcher : IRepositoryWatcher
         {
             var started = _timeProvider.GetTimestamp();
             await PollAsync(cancellationToken);
-            _polled.TrySetResult();
+            _watching.TrySetResult();
             var took = _timeProvider.GetElapsedTime(started);
             await Task.Delay(took > _interval ? took : _interval, _timeProvider, cancellationToken);
         }
