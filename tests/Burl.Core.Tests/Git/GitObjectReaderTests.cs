@@ -97,9 +97,20 @@ public sealed class GitObjectReaderTests : IAsyncDisposable
         var read = await reader.ReadAsync("HEAD:libs/library", Token);
         var after = await reader.ReadAsync("HEAD:a.txt", Token);
 
-        info.ShouldBe(new GitObjectInfo(commit, GitObjectInfo.SubmoduleType, 0));
-        info.ShouldNotBeNull().IsSubmodule.ShouldBeTrue();
-        read.ShouldNotBeNull().Content.Length.ShouldBe(0);
+        GitVersion.TryParse(_repository.Git("version"), out var git).ShouldBeTrue();
+        if (git >= new GitVersion(2, 51, 0))
+        {
+            info.ShouldBe(new GitObjectInfo(commit, GitObjectInfo.SubmoduleType, 0));
+            info.ShouldNotBeNull().IsSubmodule.ShouldBeTrue();
+            read.ShouldNotBeNull().Content.Length.ShouldBe(0);
+        }
+        else
+        {
+            // Older git reports the commit of a submodule as a missing object.
+            info.ShouldBeNull();
+            read.ShouldBeNull();
+        }
+
         Encoding.UTF8.GetString(after.ShouldNotBeNull().Content.Span).ShouldBe("a\n");
     }
 

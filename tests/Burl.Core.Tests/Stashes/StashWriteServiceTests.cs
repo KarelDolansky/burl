@@ -179,6 +179,30 @@ public sealed class StashWriteServiceTests : IDisposable
         StashId(0).ShouldBe(stash);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ApplyAsync_IsRefusedWhileFilesAreInConflictAlready(bool restoreIndex)
+    {
+        _repository.WriteFile("b.txt", "stashed\n");
+        _repository.Git("stash", "push", "--quiet");
+        var stash = StashId(0);
+        _repository.Git("switch", "--quiet", "--create", "topic");
+        _repository.WriteFile("a.txt", "topic\n");
+        _repository.Commit("Topic");
+        _repository.Git("switch", "--quiet", "main");
+        _repository.WriteFile("a.txt", "main\n");
+        _repository.Commit("Main");
+        GitCli.Run(_repository.Path, null, "merge", "topic").ExitCode.ShouldBe(1);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await Should.ThrowAsync<GitRefusedException>(() =>
+            StashWriteService.ApplyAsync(Writer, context, stash, pop: true, restoreIndex, Token));
+
+        File.ReadAllText(_repository.FullPath("b.txt")).ShouldBe("b\n");
+        StashId(0).ShouldBe(stash);
+    }
+
     [Fact]
     public async Task ApplyAsync_ReportsAnIndexThatCannotBeRestoredAndChangesThatWouldBeOverwritten()
     {

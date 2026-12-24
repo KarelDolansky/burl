@@ -56,6 +56,28 @@ public sealed class OperationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AHeldLockIsReportedByAFastForwardAndARebase()
+    {
+        _repository.Git("switch", "--quiet", "--create", "topic");
+        _repository.WriteFile("b.txt", "topic\n");
+        _repository.Commit("Topic");
+        _repository.Git("switch", "--quiet", "main");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var lockFile = Path.Combine(_repository.GitDirectory, "index.lock");
+        await File.WriteAllTextAsync(lockFile, "", Token);
+
+        var merge = await Should.ThrowAsync<RepositoryLockedException>(() =>
+            OperationService.MergeAsync(Writer, context, "refs/heads/topic", Timeout, Token));
+        var rebase = await Should.ThrowAsync<RepositoryLockedException>(() =>
+            OperationService.RebaseAsync(Writer, context, "refs/heads/topic", Timeout, Token));
+
+        merge.Message.ShouldContain("index.lock");
+        rebase.Message.ShouldContain("index.lock");
+        _repository.Git("rev-parse", "HEAD").ShouldBe(_base);
+        File.Exists(lockFile).ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task MergeAsync_StopsWithConflictsAndDetailsDescribeIt_ThenAbortRestoresTheBranch()
     {
         Diverge("a.txt", "main\n", "a.txt", "topic\n");
