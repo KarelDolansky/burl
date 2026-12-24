@@ -71,6 +71,37 @@ test('discards the changes of a file after confirming and undoes the discard', a
   expect(readFileSync(readme, 'utf8')).toBe(edited);
 });
 
+test('restores an earlier discard, but not over a later change', async ({ openBurl, fixtureRepository }) => {
+  const readme = join(fixtureRepository, 'README.md');
+  const edited = readFileSync(readme, 'utf8');
+  const page = await openBurl([fixtureRepository]);
+  const list = page.getByRole('listbox', { name: 'Changed files' });
+  await list.getByRole('option', { name: /README\.md/ }).click();
+  await page.keyboard.press('Delete');
+  await page
+    .getByRole('alertdialog', { name: 'Discard changes?' })
+    .getByRole('button', { name: 'Discard' })
+    .click();
+  const undo = page.getByRole('status').filter({ hasText: 'Discarded the changes of 1 file.' });
+  await expect(undo).toBeVisible();
+  await page.reload();
+  await expect(list).toBeVisible();
+  await expect(undo).toBeHidden();
+
+  await page.getByRole('button', { name: 'Discarded…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Discarded changes' });
+  const row = dialog.getByRole('listitem', { name: 'README.md' });
+  writeFileSync(readme, 'changed since\n');
+  await row.getByRole('button', { name: 'Restore' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('README.md');
+  expect(readFileSync(readme, 'utf8')).toBe('changed since\n');
+
+  git(fixtureRepository, 'restore', 'README.md');
+  await row.getByRole('button', { name: 'Restore' }).click();
+  await expect(dialog.getByText('There are no discarded changes to restore.')).toBeVisible();
+  expect(readFileSync(readme, 'utf8')).toBe(edited);
+});
+
 test('asks to trust a repository with a hook before changing it', async ({ openBurl, fixtureRepository }) => {
   const hooks = join(fixtureRepository, '.git', 'hooks');
   mkdirSync(hooks, { recursive: true });

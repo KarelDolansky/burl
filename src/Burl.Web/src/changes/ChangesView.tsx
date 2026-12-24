@@ -1,5 +1,5 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { queryKeys } from '../api/queryKeys';
 import { fetchChangedFiles, fetchUntracked, listRepositories } from '../api/repositories';
@@ -11,6 +11,8 @@ import { fetchCommitMessageHelp } from '../api/changes';
 import type { ConflictSide } from '../api/operations';
 import { useRepositoryStatus } from '../app/useRepositoryStatus';
 import { useDirtyPaths } from '../edit/useEditBuffers';
+import { KeyboardContext } from '../keyboard/keyboardContext';
+import { useKeymap } from '../keyboard/useCommand';
 import { useOperation } from '../operations/useOperation';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { ContextMenu } from '../ui/ContextMenu';
@@ -149,6 +151,8 @@ export function ChangesView() {
   const [menu, setMenu] = useState<{ item: ChangeItem; x: number; y: number } | null>(null);
   const itemActions = useItemActions(repoId);
   const access = useRepositoryAccess();
+  const keymap = useKeymap();
+  const { run: runCommand } = useContext(KeyboardContext);
   const [comparing, setComparing] = useState<ChangeItem | null>(null);
   const [discarding, setDiscarding] = useState<ChangeItem[] | null>(null);
   const [multi, setMulti] = useState<MultiSelection | null>(null);
@@ -488,6 +492,21 @@ export function ChangesView() {
                   : String(count)
             }
           >
+            {writable && !isBare && (
+              <button
+                type="button"
+                title={keymap.describe(
+                  'Restore changes discarded in the last 7 days',
+                  'changes.restoreDiscarded',
+                )}
+                className="h-5 rounded-ui border border-border px-1.5 text-muted hover:bg-hover"
+                onClick={() => {
+                  runCommand('changes.restoreDiscarded');
+                }}
+              >
+                Discarded…
+              </button>
+            )}
             <LayoutToggle />
           </PaneHeader>
           {isScoped(scope) && <ScopeBar repoId={repoId} scope={scope} />}

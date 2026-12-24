@@ -36,6 +36,11 @@ internal static class ChangeEndpoints
             .WithName("DiscardChanges")
             .WithDescription("Discards unstaged changes: tracked files go back to their index version, untracked files are deleted; ignored files, staged changes and submodules stay. The files are copied first, so the discard can be undone; 413 when they are too large to copy, unless withoutBackup is set. 400 for a conflicted path or a nested repository.");
 
+        repo.MapGet("/discard", (string repoId, RepositoryRegistry registry, DiscardBackupStore backups, CancellationToken cancellationToken) =>
+                DiscardService.ListAsync(backups, registry.Get(repoId), cancellationToken))
+            .WithName("GetDiscards")
+            .WithDescription("The discards of the working tree that can still be undone, newest first. Their copies are kept for 7 days, or until newer ones need the space.");
+
         repo.MapPost("/discard/{backupId}/undo", UndoDiscardAsync)
             .WithName("UndoDiscard")
             .WithDescription("Puts the files of a discard back. 409 when one of them changed since (nothing is put back), 404 when the discard is unknown, expired or already undone.");

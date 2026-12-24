@@ -19,6 +19,10 @@ public sealed class DiscardBackupOptions
     /// <summary>Largest total size of the files of one discard that is copied; a larger discard needs consent to skip the copy.</summary>
     [Range(1L, long.MaxValue)]
     public long MaxBytes { get; set; } = 512L * 1024 * 1024;
+
+    /// <summary>Largest total size of the copies of all discards; the oldest are removed before their retention ends.</summary>
+    [Range(1L, long.MaxValue)]
+    public long MaxTotalBytes { get; set; } = 2L * 1024 * 1024 * 1024;
 }
 
 /// <summary>What a discard does to one path.</summary>
@@ -49,8 +53,9 @@ public sealed record DiscardedFile(string Path, DiscardKind Kind, string? Backup
 public sealed record DiscardBackup(string Id, string Repository, DateTimeOffset Created, bool Complete, IReadOnlyList<DiscardedFile> Files);
 
 /// <summary>
-/// Copies of discarded files in Burl's state directory, kept for <see cref="DiscardBackupOptions.Retention"/>, so a
-/// discard can be undone. The copies never live in the repository.
+/// Copies of discarded files in Burl's state directory, kept for <see cref="DiscardBackupOptions.Retention"/> and
+/// within <see cref="DiscardBackupOptions.MaxTotalBytes"/>, so a discard can be undone. The copies never live in the
+/// repository.
 /// </summary>
 public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> options, TimeProvider time)
 {
@@ -72,7 +77,7 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
         return info.Exists ? Content.ContentHash.Of(File.ReadAllBytes(location)) : Missing;
     }
 
-    /// <summary>Copies the files as they are now. Backups older than the retention are removed first.</summary>
+    /// <summary>Copies the files as they are now. Backups that are too old or do not fit are removed first.</summary>
     /// <param name="repository">Working tree the files belong to.</param>
     /// <param name="files">Repository-relative path, absolute location and what the discard will do.</param>
     /// <param name="cancellationToken">Cancels the copy.</param>
@@ -82,13 +87,13 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
         IReadOnlyList<(string Path, string Location, DiscardKind Kind)> files,
         CancellationToken cancellationToken)
     {
-        Prune();
         var total = files.Sum(file => File.Exists(file.Location) && new FileInfo(file.Location).LinkTarget is null ? new FileInfo(file.Location).Length : 0);
         if (total > options.Value.MaxBytes)
         {
             throw new DiscardBackupTooLargeException(total, options.Value.MaxBytes);
         }
 
+        Prune(total);
         var now = time.GetUtcNow();
         var id = $"{now.ToString("yyyyMMdd'T'HHmmssfff", CultureInfo.InvariantCulture)}-{Guid.NewGuid():N}"[..27];
         var directory = Directory.CreateDirectory(Path.Combine(options.Value.Directory, id)).FullName;
@@ -137,20 +142,24 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
     /// <exception cref="DiscardBackupNotFoundException">No complete backup has this id (unknown, expired or undone).</exception>
     public async Task<DiscardBackup> ReadAsync(string id, CancellationToken cancellationToken)
     {
-        if (!IdPattern().IsMatch(id))
+        return (IdPattern().IsMatch(id) ? await ReadCompleteAsync(id, cancellationToken) : null) ?? throw new DiscardBackupNotFoundException(id);
+    }
+
+    /// <summary>The complete backups of a working tree that are not older than the retention, newest first.</summary>
+    /// <param name="repository">The working tree.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    public async Task<IReadOnlyList<DiscardBackup>> ListAsync(string repository, CancellationToken cancellationToken)
+    {
+        var backups = new List<DiscardBackup>();
+        foreach (var directory in NewestFirst().Where(directory => !IsExpired(directory)))
         {
-            throw new DiscardBackupNotFoundException(id);
+            if (await ReadCompleteAsync(directory.Name, cancellationToken) is { } backup && string.Equals(backup.Repository, repository, StringComparison.Ordinal))
+            {
+                backups.Add(backup);
+            }
         }
 
-        var manifest = Path.Combine(options.Value.Directory, id, ManifestName);
-        if (!File.Exists(manifest))
-        {
-            throw new DiscardBackupNotFoundException(id);
-        }
-
-        await using var stream = File.OpenRead(manifest);
-        var backup = await JsonSerializer.DeserializeAsync<DiscardBackup>(stream, Json, cancellationToken);
-        return backup is { Complete: true } ? backup : throw new DiscardBackupNotFoundException(id);
+        return backups;
     }
 
     /// <summary>The location of a file's copy.</summary>
@@ -167,18 +176,45 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
         Directory.Delete(Path.Combine(options.Value.Directory, backup.Id), recursive: true);
     }
 
-    private void Prune()
+    /// <summary>Removes the backups older than the retention, and the oldest ones while all take more than the total limit.</summary>
+    public void Prune() => Prune(neededBytes: 0);
+
+    private void Prune(long neededBytes)
+    {
+        var total = neededBytes;
+        foreach (var directory in NewestFirst())
+        {
+            total += directory.EnumerateFiles().Sum(file => file.Length);
+            if (total > options.Value.MaxTotalBytes || IsExpired(directory))
+            {
+                directory.Delete(recursive: true);
+            }
+        }
+    }
+
+    /// <summary>The directories of the backups; their names start with the time of the discard.</summary>
+    private List<DirectoryInfo> NewestFirst()
     {
         var root = new DirectoryInfo(options.Value.Directory);
-        if (!root.Exists)
-        {
-            return;
-        }
+        return root.Exists
+            ? [.. root.EnumerateDirectories().Where(directory => IdPattern().IsMatch(directory.Name)).OrderByDescending(directory => directory.Name, StringComparer.Ordinal)]
+            : [];
+    }
 
-        var oldest = time.GetUtcNow() - options.Value.Retention;
-        foreach (var directory in root.EnumerateDirectories().Where(d => IdPattern().IsMatch(d.Name) && d.CreationTimeUtc < oldest.UtcDateTime))
+    private bool IsExpired(DirectoryInfo directory) => directory.CreationTimeUtc < (time.GetUtcNow() - options.Value.Retention).UtcDateTime;
+
+    /// <returns><see langword="null"/> when the backup is incomplete, damaged or gone.</returns>
+    private async Task<DiscardBackup?> ReadCompleteAsync(string id, CancellationToken cancellationToken)
+    {
+        try
         {
-            directory.Delete(recursive: true);
+            await using var stream = File.OpenRead(Path.Combine(options.Value.Directory, id, ManifestName));
+            var backup = await JsonSerializer.DeserializeAsync<DiscardBackup>(stream, Json, cancellationToken);
+            return backup is { Complete: true } ? backup : null;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or JsonException)
+        {
+            return null;
         }
     }
 

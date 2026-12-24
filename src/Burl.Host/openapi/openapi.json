@@ -2045,6 +2045,38 @@
             }
           }
         }
+      },
+      "get": {
+        "tags": [
+          "Changes"
+        ],
+        "description": "The discards of the working tree that can still be undone, newest first. Their copies are kept for 7 days, or until newer ones need the space.",
+        "operationId": "GetDiscards",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/UndoableDiscard"
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/repos/{repoId}/discard/{backupId}/undo": {
@@ -8386,6 +8418,33 @@
             "description": "Undo it although a remote branch contains it."
           }
         }
+      },
+      "UndoableDiscard": {
+        "required": [
+          "backupId",
+          "created",
+          "paths"
+        ],
+        "type": "object",
+        "properties": {
+          "backupId": {
+            "type": "string",
+            "description": "Id of the copies that undo it."
+          },
+          "created": {
+            "type": "string",
+            "description": "When it happened.",
+            "format": "date-time"
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The files that were set back or deleted."
+          }
+        },
+        "description": "A discard that can be undone."
       },
       "UndoneCommit": {
         "required": [

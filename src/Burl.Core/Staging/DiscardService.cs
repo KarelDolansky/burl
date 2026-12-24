@@ -12,6 +12,12 @@ namespace Burl.Core.Staging;
 /// <param name="Paths">The files that were set back or deleted.</param>
 public sealed record DiscardResult(string? BackupId, IReadOnlyList<string> Paths);
 
+/// <summary>A discard that can be undone.</summary>
+/// <param name="BackupId">Id of the copies that undo it.</param>
+/// <param name="Created">When it happened.</param>
+/// <param name="Paths">The files that were set back or deleted.</param>
+public sealed record UndoableDiscard(string BackupId, DateTimeOffset Created, IReadOnlyList<string> Paths);
+
 /// <summary>
 /// Discards unstaged changes: tracked files go back to their index version, untracked files are deleted. Ignored
 /// files, staged changes and submodules stay. The files are copied to a backup first, so the discard can be undone.
@@ -40,6 +46,19 @@ public static class DiscardService
         StagingService.EnsureWorkingTree(repository);
         var validated = StagingService.ValidatePaths(paths);
         return writer.RunAsync(repository, (session, token) => DiscardAsync(session, backups, validated, withoutBackup, token), cancellationToken);
+    }
+
+    /// <summary>The discards of the working tree whose copies are still kept, newest first.</summary>
+    /// <param name="backups">Keeps the copies.</param>
+    /// <param name="repository">The repository; one without a working tree or on a server has none.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    public static async Task<IReadOnlyList<UndoableDiscard>> ListAsync(DiscardBackupStore backups, RepositoryContext repository, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(backups);
+        ArgumentNullException.ThrowIfNull(repository);
+        return repository.IsRemote || repository.WorkingTree is not { } workingTree
+            ? []
+            : [.. (await backups.ListAsync(workingTree, cancellationToken)).Select(backup => new UndoableDiscard(backup.Id, backup.Created, [.. backup.Files.Select(file => file.Path)]))];
     }
 
     /// <summary>Puts the files of a discard back, if none of them changed since.</summary>

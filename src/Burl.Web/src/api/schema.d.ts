@@ -924,7 +924,8 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /** @description The discards of the working tree that can still be undone, newest first. Their copies are kept for 7 days, or until newer ones need the space. */
+    get: operations['GetDiscards'];
     put?: never;
     /** @description Discards unstaged changes: tracked files go back to their index version, untracked files are deleted; ignored files, staged changes and submodules stay. The files are copied first, so the discard can be undone; 413 when they are too large to copy, unless withoutBackup is set. 400 for a conflicted path or a nested repository. */
     post: operations['DiscardChanges'];
@@ -3455,6 +3456,18 @@ export interface components {
       /** @description Undo it although a remote branch contains it. */
       evenIfPublished: null | boolean;
     };
+    /** @description A discard that can be undone. */
+    UndoableDiscard: {
+      /** @description Id of the copies that undo it. */
+      backupId: string;
+      /**
+       * Format: date-time
+       * @description When it happened.
+       */
+      created: string;
+      /** @description The files that were set back or deleted. */
+      paths: string[];
+    };
     /** @description The commit that was undone. */
     UndoneCommit: {
       /** @description Its full object id; the reflog keeps it for a while. */
@@ -4916,6 +4929,28 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  GetDiscards: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['UndoableDiscard'][];
+        };
       };
     };
   };

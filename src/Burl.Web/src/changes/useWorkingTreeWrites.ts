@@ -17,8 +17,8 @@ import { useWriteRunner } from '../app/useWriteRunner';
 import { useEditBuffers } from '../edit/useEditBuffers';
 import { useCommitDraft } from './useCommitDraft';
 
-/** A discard that can be undone. */
-export interface UndoableDiscard {
+/** The last discard, offered to undo until another one or until it is dismissed. */
+export interface LastDiscard {
   backupId: string;
   paths: string[];
 }
@@ -58,11 +58,7 @@ export function useWorkingTreeWrites(repoId: string) {
     'changes.oversized',
     null,
   );
-  const [undoable, setUndoable] = useRepositoryState<UndoableDiscard | null>(
-    repoId,
-    'changes.undoable',
-    null,
-  );
+  const [undoable, setUndoable] = useRepositoryState<LastDiscard | null>(repoId, 'changes.undoable', null);
   const [markedConflicts, setMarkedConflicts] = useRepositoryState<MarkedConflicts | null>(
     repoId,
     'changes.marked-conflicts',

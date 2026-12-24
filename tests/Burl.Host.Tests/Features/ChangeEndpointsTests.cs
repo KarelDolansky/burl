@@ -132,6 +132,7 @@ public sealed class ChangeEndpointsTests : IAsyncLifetime
         }
 
         _repository.Git("status", "--porcelain", "--untracked-files=all").ShouldBeEmpty();
+        (await _client.GetFromJsonAsync<JsonElement>($"/api/repos/{id}/discard", Ct)).EnumerateArray().ShouldHaveSingleItem().GetProperty("backupId").GetString().ShouldBe(backupId);
 
         using (var undone = await _client.PostAsync($"/api/repos/{id}/discard/{backupId}/undo", null, Ct))
         {
