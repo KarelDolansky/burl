@@ -111,7 +111,7 @@ public static class WorkingTreeFileWriter
     private static async Task ReplaceAsync(string location, byte[] bytes, CancellationToken cancellationToken)
     {
         var directory = Path.GetDirectoryName(location)!;
-        var temporary = Path.Combine(directory, $".{Path.GetFileName(location)}.{Guid.NewGuid():N}.burl-save");
+        var temporary = Path.Combine(directory, $".{Guid.NewGuid():N}.burl-save");
         var options = new FileStreamOptions
         {
             Mode = FileMode.CreateNew,
