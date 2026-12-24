@@ -26,7 +26,8 @@ export function lineOffset(starts: readonly number[], text: string, line: number
 /**
  * The edit that turns a hunk's lines on the new side back into the old side's lines (4.9 revert arrows). Lines
  * include their line breaks, as in git, so a line without a final line break stays distinct. Line breaks taken from
- * the old side are written as `eol`, the new side's style.
+ * the old side are written as `eol`, the new side's style. A diff that ignores whitespace also ignores a missing final
+ * line break: lines put back after such a last line start on a line of their own.
  */
 export function revertHunk(hunk: Hunk, oldText: string, newText: string, eol: string): TextReplacement {
   const ranges = hunkRanges(hunk);
@@ -36,10 +37,12 @@ export function revertHunk(hunk: Hunk, oldText: string, newText: string, eol: st
     lineOffset(oldStarts, oldText, ranges.oldStart),
     lineOffset(oldStarts, oldText, ranges.oldEnd),
   );
+  const start = lineOffset(newStarts, newText, ranges.newStart);
+  const continuesLastLine = restored !== '' && start > 0 && !/[\r\n]/.test(newText.charAt(start - 1));
   return {
-    start: lineOffset(newStarts, newText, ranges.newStart),
+    start,
     end: lineOffset(newStarts, newText, ranges.newEnd),
-    text: restored.replace(lineBreak, eol),
+    text: (continuesLastLine ? eol : '') + restored.replace(lineBreak, eol),
   };
 }
 
