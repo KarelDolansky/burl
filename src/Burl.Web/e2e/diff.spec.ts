@@ -140,6 +140,8 @@ test('collapses unchanged lines and expands them on both sides from the bar', as
 test('names changes of a file that its lines do not show', async ({ openBurl, fixtureRepository }) => {
   const git = (...args: string[]) => execFileSync('git', ['-C', fixtureRepository, ...args]);
   git('config', 'core.autocrlf', 'false');
+  git('config', 'user.name', 'Alice Example');
+  git('config', 'user.email', 'alice@example.com');
   const file = path.join(fixtureRepository, 'endings.txt');
   await writeFile(file, 'one\ntwo\n');
   await writeFile(path.join(fixtureRepository, 'tool.sh'), 'echo\n');

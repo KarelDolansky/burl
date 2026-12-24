@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net.Http.Json;
+using System.Net.Sockets;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Burl.Core.Compare;
@@ -110,7 +111,7 @@ public sealed class InstanceForwardingTests : IAsyncLifetime
     public async Task The_running_instance_takes_the_protocols_it_speaks(int version, bool accepted)
     {
         var path = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "some-repository"));
-        await using var stream = await Endpoint.ConnectAsync(Ct);
+        await using var stream = await ConnectAsync();
 
         await InstanceProtocol.WriteAsync(stream, new ForwardRequest(version, new LaunchRequest(path, IsExplicit: true)), Ct);
         var response = await InstanceProtocol.ReadAsync<ForwardResponse>(stream, Ct);
@@ -159,7 +160,7 @@ public sealed class InstanceForwardingTests : IAsyncLifetime
     [Fact]
     public async Task A_message_that_is_no_launch_is_refused()
     {
-        await using var stream = await Endpoint.ConnectAsync(Ct);
+        await using var stream = await ConnectAsync();
 
         await stream.WriteAsync("hello\n"u8.ToArray(), Ct);
 
@@ -218,7 +219,7 @@ public sealed class InstanceForwardingTests : IAsyncLifetime
 
         for (var sending = 0; sending < 2; sending++)
         {
-            await using var stream = await Endpoint.ConnectAsync(Ct);
+            await using var stream = await ConnectAsync();
             await InstanceProtocol.WriteAsync(stream, request, Ct);
             (await InstanceProtocol.ReadAsync<ForwardResponse>(stream, Ct)).Accepted.ShouldBeTrue();
         }
@@ -260,6 +261,24 @@ public sealed class InstanceForwardingTests : IAsyncLifetime
 
     private SingleInstance LaterLaunch() =>
         new(_host.Services.GetRequiredService<AppPaths>(), new LaunchOptions(Browser: true, Port: null, SmokeTest: false));
+
+    /// <summary>The host is started before its instance server listens; a launch tries again in the meantime too.</summary>
+    private async Task<Stream> ConnectAsync()
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        deadline.CancelAfter(Timeout);
+        while (true)
+        {
+            try
+            {
+                return await Endpoint.ConnectAsync(deadline.Token);
+            }
+            catch (Exception e) when (e is SocketException or TimeoutException)
+            {
+                await Task.Delay(20, deadline.Token);
+            }
+        }
+    }
 
     private async Task ForwardAsync(LaunchRequest launch)
     {

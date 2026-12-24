@@ -177,7 +177,6 @@ public sealed class RepositoryPathTests
 
     [Theory]
     [InlineData("nul", "nul")]
-    [InlineData("sub/aux.c", @"sub\aux.c")]
     [InlineData("a.", "a.")]
     [InlineData("a ", "a ")]
     [InlineData("dir./b.txt", @"dir.\b.txt")]
@@ -187,6 +186,26 @@ public sealed class RepositoryPathTests
         using var repository = TestRepository.Create();
 
         RepositoryPath.ResolveInWorkingTree(repository.Path, path).ShouldBe(@"\\?\" + repository.Path + @"\" + expected);
+    }
+
+    [Theory]
+    [InlineData("nul")]
+    [InlineData("sub/aux.c")]
+    [InlineData("com1.txt")]
+    [InlineData("a.")]
+    [InlineData("a ")]
+    public void ResolveInWorkingTree_ReachesTheFileWithExactlyThatName(string path)
+    {
+        using var repository = TestRepository.Create();
+        Directory.CreateDirectory(repository.FullPath("sub"));
+
+        File.WriteAllText(RepositoryPath.ResolveInWorkingTree(repository.Path, path), "text");
+
+        Directory.EnumerateFiles(repository.Path, "*", SearchOption.AllDirectories)
+            .Select(file => Path.GetRelativePath(repository.Path, file).Replace('\\', '/'))
+            .Where(file => !file.StartsWith(".git/", StringComparison.Ordinal))
+            .ShouldBe([path]);
+        File.Delete(RepositoryPath.ResolveInWorkingTree(repository.Path, path));
     }
 
     [Theory]
