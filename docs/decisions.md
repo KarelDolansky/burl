@@ -565,7 +565,7 @@ for them (`SchemaReferenceIds`).
 - **Untouched bytes stay.** A file whose bytes do not come back when its text is encoded again (invalid sequences, two
   sequences for one character) is read-only in that encoding (`isLossy` of the read): a save would replace bytes the
   user did not touch. A notice asks for another encoding, and a save checks the file again (422 `lossy-encoding`).
-- **Atomic replace.** A temporary file next to the target, flushed to disk, then
+- **Atomic replace.** A temporary file next to the target, readable only by the user and flushed to disk, then
   `File.Replace` (`ReplaceFile` on Windows keeps attributes and the ACL; `rename(2)` on Unix, after copying the
   permission bits, so an executable script stays executable). Hard links to the file are not kept, as with any editor
   that saves atomically. Read-only files answer 422 `file-read-only`.

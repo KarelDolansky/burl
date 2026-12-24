@@ -107,14 +107,26 @@ public static class WorkingTreeFileWriter
     private static string Describe(string character) =>
         $"'{character}' (U+{char.ConvertToUtf32(character, 0).ToString("X4", CultureInfo.InvariantCulture)})";
 
-    /// <summary>Writes a temporary file next to the target, then swaps it in, so readers never see a partial file.</summary>
+    /// <summary>Writes a temporary file next to the target, then swaps it in, so readers never see a partial file and nobody else can read a private one.</summary>
     private static async Task ReplaceAsync(string location, byte[] bytes, CancellationToken cancellationToken)
     {
         var directory = Path.GetDirectoryName(location)!;
         var temporary = Path.Combine(directory, $".{Path.GetFileName(location)}.{Guid.NewGuid():N}.burl-save");
+        var options = new FileStreamOptions
+        {
+            Mode = FileMode.CreateNew,
+            Access = FileAccess.Write,
+            Share = FileShare.None,
+            Options = FileOptions.Asynchronous,
+        };
+        if (!OperatingSystem.IsWindows())
+        {
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        }
+
         try
         {
-            await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.Asynchronous))
+            await using (var stream = new FileStream(temporary, options))
             {
                 await stream.WriteAsync(bytes, cancellationToken);
                 stream.Flush(flushToDisk: true);
