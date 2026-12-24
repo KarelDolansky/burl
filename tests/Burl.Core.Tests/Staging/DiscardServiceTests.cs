@@ -1,4 +1,3 @@
-using System.Runtime.Versioning;
 using Burl.Core.Git;
 using Burl.Core.Staging;
 using Burl.Core.Tests.Infrastructure;
@@ -193,7 +192,7 @@ public sealed class DiscardServiceTests : IDisposable
 
         _repository.WriteFile("kept/inner/new.txt", "new\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
-        using var readOnly = new ReadOnlyDirectory(_repository.FullPath("kept"));
+        using var held = HeldFile.Hold(_repository.FullPath("kept/inner"));
 
         var result = await DiscardService.DiscardAsync(_writer, Backups(), context, ["kept/inner/new.txt"], withoutBackup: false, Token);
 
@@ -420,7 +419,7 @@ public sealed class DiscardServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         var backups = Backups();
 
-        using (MakeUnchangeable("dir/c.txt"))
+        using (HeldFile.Hold(_repository.FullPath("dir/c.txt")))
         {
             await Should.ThrowAsync<GitCommandFailedException>(() =>
                 DiscardService.DiscardAsync(_writer, backups, context, ["a.txt", "dir/c.txt"], withoutBackup: false, Token));
@@ -472,7 +471,7 @@ public sealed class DiscardServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         var backups = Backups();
         var result = await DiscardService.DiscardAsync(_writer, backups, context, ["a.txt", "dir/c.txt"], withoutBackup: false, Token);
-        using (MakeUnchangeable("dir/c.txt"))
+        using (HeldFile.Hold(_repository.FullPath("dir/c.txt")))
         {
             var failure = await Should.ThrowAsync<Exception>(() => DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token));
             failure.ShouldBeAssignableTo<SystemException>();
@@ -563,16 +562,12 @@ public sealed class DiscardServiceTests : IDisposable
     [Fact]
     public async Task ABackupThatCannotBeRemovedDoesNotStopADiscard()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
         _repository.WriteFile("a.txt", "mine\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         var backups = Backups();
         await DiscardService.DiscardAsync(_writer, backups, context, ["a.txt"], withoutBackup: false, Token);
-        using var old = new ReadOnlyDirectory(_state.GetDirectories().ShouldHaveSingleItem().FullName);
+        var copy = _state.GetDirectories().ShouldHaveSingleItem().EnumerateFiles().Single(file => file.Extension != ".json");
+        using var held = HeldFile.Hold(copy.FullName);
         _time.Advance(TimeSpan.FromDays(8));
         _repository.WriteFile("b.txt", "mine\n");
 
@@ -635,32 +630,6 @@ public sealed class DiscardServiceTests : IDisposable
         await Should.ThrowAsync<DiscardBackupNotFoundException>(() => DiscardService.UndoAsync(_writer, Backups(), context, id, Token));
     }
 
-    /// <summary>Until disposed, the file can be read but not replaced or deleted, like one another program holds open on Windows.</summary>
-    private IDisposable MakeUnchangeable(string path)
-    {
-        Assert.SkipWhen(!OperatingSystem.IsWindows() && Environment.IsPrivilegedProcess, "Permissions do not stop root.");
-        var file = _repository.FullPath(path);
-        return OperatingSystem.IsWindows()
-            ? new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read)
-            : new ReadOnlyDirectory(Path.GetDirectoryName(file)!);
-    }
-
     private string[] Status() =>
         _repository.Git("status", "--porcelain", "--untracked-files=all").Split('\n', StringSplitOptions.RemoveEmptyEntries);
-
-    [UnsupportedOSPlatform("windows")]
-    private sealed class ReadOnlyDirectory : IDisposable
-    {
-        private readonly string _path;
-        private readonly UnixFileMode _mode;
-
-        public ReadOnlyDirectory(string path)
-        {
-            _path = path;
-            _mode = File.GetUnixFileMode(path);
-            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserExecute);
-        }
-
-        public void Dispose() => File.SetUnixFileMode(_path, _mode);
-    }
 }

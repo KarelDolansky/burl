@@ -107,8 +107,7 @@ public sealed class BufferDiffServiceTests : IAsyncLifetime
         await _service.GetHunksAsync(_context, new TextDiffRequest("one\n", "two\n", WhitespaceMode.None), Token);
 
         Snapshot(_repository.GitDirectory).ShouldBe(before);
-        using var scratch = _temp.CreateScratch();
-        Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(scratch.Path)!).ShouldBe([scratch.Path]);
+        _temp.Existing.ShouldBeEmpty();
     }
 
     internal static Dictionary<string, string> Snapshot(string directory) =>
