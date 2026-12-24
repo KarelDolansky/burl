@@ -649,6 +649,9 @@ for them (`SchemaReferenceIds`).
   the user had scrolled in the meantime back to its cursor. Monaco offers no public API for this, so
   `diff/folding.ts` checks the contribution at run time and fails with a clear error after a Monaco upgrade that
   changes it; the E2E tests of collapsing and synchronised scrolling cover it.
+- **Lines are the editor's, not git's.** git ends a line only at LF, Monaco also at a CR alone (progress output kept in a
+  file, old Mac files). Hunks, blame and line ranges are converted where they enter or leave the page (`gitLines.ts`);
+  a line of git that takes several lines of the editor is highlighted, staged and annotated whole.
 - **Synchronised scrolling** maps a line on one side to the other with a piecewise-linear function over the hunk
   ranges (binary search, O(log n) per scroll event). Ribbons between the editors are SVG paths drawn for the visible
   range only.

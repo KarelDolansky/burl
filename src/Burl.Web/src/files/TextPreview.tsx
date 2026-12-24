@@ -1,9 +1,10 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useMonacoTheme } from '../diff/useMonacoTheme';
 import { usePreferences } from '../app/usePreferences';
+import { gitLines } from '../diff/gitLines';
 import { createDiffModel, forgetModel } from '../diff/monaco';
 import { useDiffEditor } from '../diff/useDiffEditor';
-import type { LineRange } from './selectionLines';
+import { gitRange, type LineRange } from './selectionLines';
 import { useLineSelection } from './useLineSelection';
 
 /** Read-only, syntax-highlighted text of a file. */
@@ -23,7 +24,14 @@ export function TextPreview({
   const [editor, ref] = useDiffEditor();
   const highlight = preferences?.syntaxHighlighting ?? true;
   const wordWrap = preferences?.wordWrap ?? false;
-  useLineSelection(editor, onSelectLines, onShowSelectionHistory);
+  const numbers = useMemo(() => gitLines(text), [text]);
+  useLineSelection(
+    editor,
+    (range) => {
+      onSelectLines(gitRange(numbers, range));
+    },
+    onShowSelectionHistory,
+  );
 
   useEffect(() => {
     editor?.updateOptions({ wordWrap: wordWrap ? 'on' : 'off' });

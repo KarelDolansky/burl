@@ -6,6 +6,7 @@ import { queryKeys } from '../api/queryKeys';
 import { fetchFile } from '../api/repositories';
 import { usePreferences } from '../app/usePreferences';
 import { describeContent } from '../diff/contentDescription';
+import { gitLines } from '../diff/gitLines';
 import { useCommand } from '../keyboard/useCommand';
 import { ContextMenu, type MenuAction } from '../ui/ContextMenu';
 import { DismissibleError } from '../ui/DismissibleError';
@@ -13,7 +14,7 @@ import { ErrorMessage } from '../ui/ErrorMessage';
 import { Toggle } from '../ui/Toggle';
 import type { AnnotateActions } from './AnnotatedText';
 import { ageOf, annotate, previousStep, type AnnotateStep } from './annotations';
-import type { LineRange } from './selectionLines';
+import { gitRange, type LineRange } from './selectionLines';
 import { useBlame } from './useBlame';
 import { editorViews } from '../app/editorViews';
 
@@ -74,7 +75,11 @@ export function AnnotateView({
   const blame = useBlame(repoId, commit, path);
   const text = content.data?.kind === 'Text' ? (content.data.text ?? '') : null;
   const lineCount = text === null ? 0 : lineCountOf(text);
-  const annotations = useMemo(() => annotate(blame.chunks, lineCount), [blame.chunks, lineCount]);
+  const numbers = useMemo(() => gitLines(text ?? ''), [text]);
+  const annotations = useMemo(
+    () => annotate(blame.chunks, lineCount, numbers),
+    [blame.chunks, lineCount, numbers],
+  );
   const ages = useMemo(() => ageOf(annotations.commits), [annotations.commits]);
   const annotated = annotations.lines.filter((annotation) => annotation !== undefined).length;
   const columns = {
@@ -117,7 +122,9 @@ export function AnnotateView({
         void navigate(`/repo/${repoId}/history?${search.toString()}`);
       }
     },
-    selectLines: onSelectLines,
+    selectLines: (range) => {
+      onSelectLines(gitRange(numbers, range));
+    },
     showSelectionHistory: onShowSelectionHistory,
     copyCommit: (target) => {
       const found = at(target);

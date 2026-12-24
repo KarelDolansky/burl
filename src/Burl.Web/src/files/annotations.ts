@@ -1,4 +1,5 @@
 import type { BlameChunk, BlameCommit } from '../api/blame';
+import { editorLines, type GitLines } from '../diff/gitLines';
 
 /** Who last changed one line of the annotated file. */
 export interface LineAnnotation {
@@ -18,8 +19,15 @@ export interface Annotations {
   commits: ReadonlyMap<string, BlameCommit>;
 }
 
-/** The annotation of every line covered by the chunks so far, with the groups of consecutive lines. */
-export function annotate(chunks: readonly BlameChunk[], lineCount: number): Annotations {
+/**
+ * The annotation of every line covered by the chunks so far, with the groups of consecutive lines. `numbers` says which
+ * lines of the editor show each of git's lines.
+ */
+export function annotate(
+  chunks: readonly BlameChunk[],
+  lineCount: number,
+  numbers: GitLines = null,
+): Annotations {
   const lines: (LineAnnotation | undefined)[] = Array.from({ length: lineCount });
   const commits = new Map<string, BlameCommit>();
   for (const chunk of chunks) {
@@ -27,8 +35,8 @@ export function annotate(chunks: readonly BlameChunk[], lineCount: number): Anno
       commits.set(chunk.commitId, chunk.commit);
     }
     for (let offset = 0; offset < chunk.lineCount; offset++) {
-      const index = chunk.startLine - 1 + offset;
-      if (index < lineCount) {
+      const [start, end] = editorLines(numbers, chunk.startLine + offset);
+      for (let index = start - 1; index < Math.min(end - 1, lineCount); index++) {
         lines[index] = {
           commitId: chunk.commitId,
           sourceLine: chunk.sourceStartLine + offset,

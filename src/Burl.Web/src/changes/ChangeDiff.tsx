@@ -10,6 +10,7 @@ import { useRepositoryState } from '../app/useRepositoryState';
 import type { LinesSelection } from '../api/changes';
 import type { ConflictSide } from '../api/operations';
 import { DiffView, type DiffStaging } from '../diff/DiffView';
+import { editorHunks, gitSelection } from '../diff/gitLines';
 import { isDirty, sameContent, type DiskVersion } from '../edit/editBuffers';
 import { EditNotice } from '../edit/EditNotice';
 import { saveBuffer, saveMerge, type SaveOutcome } from '../edit/saveBuffer';
@@ -71,7 +72,14 @@ function stagingOf(
   lineStaging:
     | { pending: boolean; onApply: (selection: LinesSelection, direction: 'stage' | 'unstage') => void }
     | undefined,
-  state: { whitespace: string; bufferActive: boolean; hunks: Hunk[] | undefined },
+  state: {
+    whitespace: string;
+    bufferActive: boolean;
+    /** git's hunks between the two texts. */
+    hunks: Hunk[] | undefined;
+    oldText: string;
+    newText: string;
+  },
 ): DiffStaging | undefined {
   const direction = item.group === 'unstaged' ? 'stage' : item.group === 'staged' ? 'unstage' : null;
   if (
@@ -98,7 +106,8 @@ function stagingOf(
     disabledReason,
     onApply: (selection) => {
       if (hunks !== undefined) {
-        lineStaging.onApply({ path: item.path, hunks, ...selection }, direction);
+        const lines = gitSelection(selection, state.oldText, state.newText);
+        lineStaging.onApply({ path: item.path, hunks, ...lines }, direction);
       }
     },
   };
@@ -261,9 +270,11 @@ export function ChangeDiff({
   });
 
   const added = spec.hunks === 'added';
+  const oldText = old.data?.text ?? '';
+  const newText = disk?.text ?? '';
   const diskHunks = useMemo(
-    () => (added ? addedHunks(disk) : (hunks.data?.hunks ?? [])),
-    [added, disk, hunks.data?.hunks],
+    () => (added ? addedHunks(disk) : editorHunks(hunks.data?.hunks ?? [], oldText, newText)),
+    [added, disk, hunks.data?.hunks, oldText, newText],
   );
   const shownHunks = bufferActive ? (bufferHunks.data?.hunks ?? diskHunks) : diskHunks;
   const hunksCurrent = bufferActive
@@ -323,6 +334,8 @@ export function ChangeDiff({
     whitespace,
     bufferActive,
     hunks: hunks.isPlaceholderData ? undefined : hunks.data?.hunks,
+    oldText,
+    newText,
   });
   const saveMergeOf = async (disk: DiskVersion, result: string) => {
     const outcome = await save(() => saveMerge(buffers, repoId, item.path, disk, result));
