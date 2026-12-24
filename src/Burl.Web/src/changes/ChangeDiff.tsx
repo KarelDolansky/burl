@@ -463,6 +463,8 @@ export function ChangeDiff({
           }
           hunks={shownHunks}
           isBinary={spec.hunks === 'git' && hunks.data?.isBinary === true}
+          mode={hunks.data?.mode ?? null}
+          lineEndings={bufferActive ? null : (hunks.data?.lineEndings ?? null)}
           entry={entry}
           onNavigateFile={onNavigateFile}
           onLoadFull={() => {

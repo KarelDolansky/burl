@@ -1,3 +1,6 @@
+import { execFileSync } from 'node:child_process';
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { expect, preferencesSaved, test } from './burl';
 
 test('shows the selected change side by side with a ribbon per change', async ({
@@ -132,4 +135,28 @@ test('collapses unchanged lines and expands them on both sides from the bar', as
   await expect(oldSide.getByText('⋯ 8 unchanged lines')).toHaveCount(0);
   await expect(newSide).toContainText('for (let attempt');
   await expect(oldSide).toContainText('for (let attempt');
+});
+
+test('names changes of a file that its lines do not show', async ({ openBurl, fixtureRepository }) => {
+  const git = (...args: string[]) => execFileSync('git', ['-C', fixtureRepository, ...args]);
+  git('config', 'core.autocrlf', 'false');
+  const file = path.join(fixtureRepository, 'endings.txt');
+  await writeFile(file, 'one\ntwo\n');
+  await writeFile(path.join(fixtureRepository, 'tool.sh'), 'echo\n');
+  git('add', 'endings.txt', 'tool.sh');
+  git('commit', '--quiet', '--message', 'Files', '--', 'endings.txt', 'tool.sh');
+  await writeFile(file, 'one\r\ntwo\r\n');
+  git('update-index', '--chmod=+x', 'tool.sh');
+
+  const page = await openBurl([fixtureRepository]);
+  const list = page.getByRole('listbox', { name: 'Changed files' });
+  await list.getByRole('option', { name: /endings\.txt/ }).click();
+  await expect(page.getByText('only line endings: LF → CRLF')).toBeVisible();
+
+  await list
+    .getByRole('option', { name: /tool\.sh/ })
+    .first()
+    .click();
+  await expect(page.getByText('now executable')).toBeVisible();
+  await expect(page.getByText('No text changes')).toBeVisible();
 });

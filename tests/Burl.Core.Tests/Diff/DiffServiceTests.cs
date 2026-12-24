@@ -136,6 +136,100 @@ public sealed partial class DiffServiceTests : IAsyncDisposable
         hunks.Hunks.ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData("a\nb\n", "a\r\nb\r\n", LineEndingStyle.Lf, LineEndingStyle.CrLf, true)]
+    [InlineData("a\r\nb\r\n", "a\nb\n", LineEndingStyle.CrLf, LineEndingStyle.Lf, true)]
+    [InlineData("a\nb\nc\n", "a\nb\r\nc\n", LineEndingStyle.Lf, LineEndingStyle.CrLf, true)]
+    [InlineData("a\r\nb\nc", "a\nb\nc", LineEndingStyle.CrLf, LineEndingStyle.Lf, true)]
+    [InlineData("a\r\nb\nc\r\n", "A\nB\nC\n", LineEndingStyle.Mixed, LineEndingStyle.Lf, false)]
+    [InlineData("a\nb\n", "new\r\na\r\nb\r\n", LineEndingStyle.Lf, LineEndingStyle.CrLf, false)]
+    [InlineData("a\nb", "a\r\nb", LineEndingStyle.Lf, LineEndingStyle.CrLf, true)]
+    public async Task GetHunksAsync_TellsChangedLineEndings(string old, string current, LineEndingStyle from, LineEndingStyle to, bool only)
+    {
+        _repository.Git("config", "core.autocrlf", "false");
+        _repository.WriteFile("endings.txt", old);
+        _repository.Commit("Endings");
+        _repository.WriteFile("endings.txt", current);
+
+        var hunks = await GetHunksAsync(FileSide.Index, FileSide.WorkingTree, "endings.txt", null, WhitespaceMode.None);
+
+        hunks.Hunks.ShouldNotBeEmpty();
+        hunks.LineEndings.ShouldBe(new LineEndingChange(from, to, only));
+    }
+
+    [Theory]
+    [InlineData("a\r\nb\r\n", "a\r\nB\r\n")]
+    [InlineData("a\nb\n", "a\nb\nc\r\n")]
+    [InlineData("a\nb", "a\nb\n")]
+    [InlineData("a\nb\r\n", "a\n")]
+    public async Task GetHunksAsync_OtherChangesDoNotChangeLineEndings(string old, string current)
+    {
+        _repository.Git("config", "core.autocrlf", "false");
+        _repository.WriteFile("endings.txt", old);
+        _repository.Commit("Endings");
+        _repository.WriteFile("endings.txt", current);
+
+        var hunks = await GetHunksAsync(FileSide.Index, FileSide.WorkingTree, "endings.txt", null, WhitespaceMode.None);
+
+        hunks.Hunks.ShouldNotBeEmpty();
+        hunks.LineEndings.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task GetHunksAsync_LineEndingsThatGitConvertsDidNotChange()
+    {
+        _repository.Git("config", "core.autocrlf", "false");
+        _repository.WriteFile(".gitattributes", "*.txt text\n");
+        _repository.WriteFile("endings.txt", "a\nb\n");
+        _repository.Commit("Endings");
+        _repository.WriteFile("endings.txt", "a\r\nB\r\n");
+
+        var hunks = await GetHunksAsync(FileSide.Index, FileSide.WorkingTree, "endings.txt", null, WhitespaceMode.None);
+
+        hunks.Hunks.ShouldBe([new Hunk(2, 1, 2, 1)]);
+        hunks.LineEndings.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task GetHunksAsync_TellsAChangedMode()
+    {
+        _repository.Git("reset", "--quiet", "--hard");
+        _repository.Git("update-index", "--chmod=+x", "file.txt");
+
+        var executable = await GetHunksAsync(FileSide.Parse("HEAD"), FileSide.Index, "file.txt", null, WhitespaceMode.None);
+        var parent = await GetHunksAsync(FileSide.Parse("HEAD~1"), FileSide.Parse("HEAD"), "file.txt", null, WhitespaceMode.None);
+
+        executable.Hunks.ShouldBeEmpty();
+        executable.Mode.ShouldBe(new ModeChange("100644", "100755"));
+        parent.Hunks.ShouldNotBeEmpty();
+        parent.Mode.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task GetHunksAsync_TellsAFileThatBecameALink()
+    {
+        _repository.Git("reset", "--quiet", "--hard");
+        var blob = _repository.Git("rev-parse", "HEAD:file.txt").Trim();
+        _repository.Git("update-index", "--cacheinfo", $"120000,{blob},file.txt");
+
+        var hunks = await GetHunksAsync(FileSide.Parse("HEAD"), FileSide.Index, "file.txt", null, WhitespaceMode.None);
+
+        hunks.Hunks.Count.ShouldBe(2);
+        hunks.Mode.ShouldBe(new ModeChange("100644", "120000"));
+    }
+
+    [Fact]
+    public async Task GetHunksAsync_AnAddedFileHasNoChangedMode()
+    {
+        _repository.WriteFile("added.txt", "old mode 100644\nnew mode 100755\n");
+        _repository.Git("add", "added.txt");
+
+        var hunks = await GetHunksAsync(FileSide.Parse("HEAD"), FileSide.Index, "added.txt", null, WhitespaceMode.None);
+
+        hunks.Hunks.ShouldBe([new Hunk(0, 0, 1, 2)]);
+        hunks.Mode.ShouldBeNull();
+    }
+
     [Fact]
     public async Task GetHunksAsync_NonUtf8ContentDoesNotMatter()
     {

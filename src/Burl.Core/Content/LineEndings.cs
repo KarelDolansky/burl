@@ -10,6 +10,15 @@ public enum LineEnding
     Cr,
 }
 
+/// <summary>The line endings of a whole text.</summary>
+public enum LineEndingStyle
+{
+    Lf,
+    CrLf,
+    Cr,
+    Mixed,
+}
+
 /// <summary>
 /// Line-ending styles of text: which one dominates, and rewriting line breaks (LF, CRLF or a lone CR) to one style or to
 /// those of another text. Other Unicode separators (NEL, LS, PS, form feed) are content to git and stay.
@@ -38,6 +47,44 @@ public static class LineEndings
         }
 
         return crlf > lf && crlf >= cr ? LineEnding.CrLf : cr > lf && cr > crlf ? LineEnding.Cr : LineEnding.Lf;
+    }
+
+    /// <summary>The style of all line breaks; <see langword="null"/> for text without line breaks.</summary>
+    public static LineEndingStyle? Style(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        LineEnding? style = null;
+        foreach (var (_, ending) in Breaks(text))
+        {
+            if (style is not null && style != ending)
+            {
+                return LineEndingStyle.Mixed;
+            }
+
+            style = ending;
+        }
+
+        return style switch
+        {
+            null => null,
+            LineEnding.Lf => LineEndingStyle.Lf,
+            LineEnding.CrLf => LineEndingStyle.CrLf,
+            LineEnding.Cr => LineEndingStyle.Cr,
+            _ => throw new ArgumentOutOfRangeException(nameof(text), style, null),
+        };
+    }
+
+    /// <summary>How the line endings of two texts differ; <see langword="null"/> when they do not or a text has none.</summary>
+    public static LineEndingChange? Compare(string oldText, string newText)
+    {
+        ArgumentNullException.ThrowIfNull(oldText);
+        ArgumentNullException.ThrowIfNull(newText);
+        if (Style(oldText) is not { } old || Style(newText) is not { } current || old == current)
+        {
+            return null;
+        }
+
+        return new LineEndingChange(old, current, Normalize(oldText, LineEnding.Lf) == Normalize(newText, LineEnding.Lf));
     }
 
     /// <summary>Whether the text has line breaks of more than one style.</summary>

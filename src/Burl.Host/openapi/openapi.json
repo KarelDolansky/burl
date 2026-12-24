@@ -5172,7 +5172,8 @@
           "newLabel",
           "old",
           "current",
-          "hunks"
+          "hunks",
+          "lineEndings"
         ],
         "type": "object",
         "properties": {
@@ -5201,7 +5202,18 @@
             "items": {
               "$ref": "#/components/schemas/Hunk"
             },
-            "description": "The changes; empty unless both sides are text or missing."
+            "description": "The changes; empty unless both sides are text or missing. They do not tell line endings apart."
+          },
+          "lineEndings": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The line endings of both files when they are not the same.",
+                "$ref": "#/components/schemas/LineEndingChange"
+              }
+            ]
           }
         }
       },
@@ -5656,10 +5668,34 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Hunk"
-            }
+            },
+            "description": "The changed line ranges."
           },
           "isBinary": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether git compared the file as binary."
+          },
+          "mode": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The file mode of both versions when it changed.",
+                "$ref": "#/components/schemas/ModeChange"
+              }
+            ]
+          },
+          "lineEndings": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The line endings of the changed lines when they are not the same on both sides.",
+                "$ref": "#/components/schemas/LineEndingChange"
+              }
+            ]
           }
         },
         "description": "Hunks of one file. Binary files have none; git only reports that they differ."
@@ -6373,6 +6409,38 @@
         },
         "description": "A Git LFS pointer (`version https://git-lfs.github.com/spec/v1`)."
       },
+      "LineEndingChange": {
+        "required": [
+          "old",
+          "new",
+          "only"
+        ],
+        "type": "object",
+        "properties": {
+          "old": {
+            "description": "Style of the old side.",
+            "$ref": "#/components/schemas/LineEndingStyle"
+          },
+          "new": {
+            "description": "Style of the new side.",
+            "$ref": "#/components/schemas/LineEndingStyle"
+          },
+          "only": {
+            "type": "boolean",
+            "description": "Whether nothing else changed in the text."
+          }
+        },
+        "description": "Changed line endings."
+      },
+      "LineEndingStyle": {
+        "enum": [
+          "Lf",
+          "CrLf",
+          "Cr",
+          "Mixed"
+        ],
+        "description": "The line endings of a whole text."
+      },
       "LineHistoryPage": {
         "required": [
           "commit",
@@ -6546,6 +6614,22 @@
           }
         },
         "description": "The newest commit of a line of commits that only the reflogs still name."
+      },
+      "ModeChange": {
+        "required": [
+          "old",
+          "new"
+        ],
+        "type": "object",
+        "properties": {
+          "old": {
+            "type": "string"
+          },
+          "new": {
+            "type": "string"
+          }
+        },
+        "description": "A changed file mode in git's octal notation, such as `100644` and `100755`."
       },
       "OpenFolderRequest": {
         "required": [

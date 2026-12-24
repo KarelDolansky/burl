@@ -644,6 +644,10 @@ for them (`SchemaReferenceIds`).
   lists the offered encodings (Unicode, the Windows and ISO-8859 code pages, common Cyrillic and East Asian ones,
   plus the configured fallback) under the web names that `/file` accepts and reports. Hunks still come from git,
   which compares bytes, so a different encoding changes the text shown, not the lines that changed.
+- **Changes the lines do not show.** git's header tells a changed file mode, and its `-U0` lines the line endings of
+  changed lines after `autocrlf` and the attributes. `FileHunks` carries both and the toolbar names them ("now
+  executable", "only line endings: LF → CRLF"). `burl difftool` compares text without its line endings, so it takes
+  them from both files.
 
 ## Editing in the diff viewer
 

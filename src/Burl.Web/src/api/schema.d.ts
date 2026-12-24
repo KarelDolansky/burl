@@ -2289,8 +2289,9 @@ export interface components {
       old: components['schemas']['FileContent'];
       /** @description New side; missing for a deleted file. */
       current: components['schemas']['FileContent'];
-      /** @description The changes; empty unless both sides are text or missing. */
+      /** @description The changes; empty unless both sides are text or missing. They do not tell line endings apart. */
       hunks: components['schemas']['Hunk'][];
+      lineEndings: null | components['schemas']['LineEndingChange'];
     };
     DiscardRequest: {
       /** @description Repository-relative files or directories; a directory may end with `/`. */
@@ -2451,8 +2452,12 @@ export interface components {
     };
     /** @description Hunks of one file. Binary files have none; git only reports that they differ. */
     FileHunks: {
+      /** @description The changed line ranges. */
       hunks: components['schemas']['Hunk'][];
+      /** @description Whether git compared the file as binary. */
       isBinary: boolean;
+      mode?: null | components['schemas']['ModeChange'];
+      lineEndings?: null | components['schemas']['LineEndingChange'];
     };
     /** @description A commit that changed a file, with the file's path in that commit. */
     FileRevision: {
@@ -2730,6 +2735,20 @@ export interface components {
        */
       size: number;
     };
+    /** @description Changed line endings. */
+    LineEndingChange: {
+      /** @description Style of the old side. */
+      old: components['schemas']['LineEndingStyle'];
+      /** @description Style of the new side. */
+      new: components['schemas']['LineEndingStyle'];
+      /** @description Whether nothing else changed in the text. */
+      only: boolean;
+    };
+    /**
+     * @description The line endings of a whole text.
+     * @enum {unknown}
+     */
+    LineEndingStyle: 'Lf' | 'CrLf' | 'Cr' | 'Mixed';
     /** @description A page of the commits that changed a range of lines, newest first, across renames and moves. */
     LineHistoryPage: {
       /** @description Full id of the commit the history starts from. */
@@ -2805,6 +2824,11 @@ export interface components {
        * @description When HEAD left the commit.
        */
       lostAt: null | string;
+    };
+    /** @description A changed file mode in git's octal notation, such as `100644` and `100755`. */
+    ModeChange: {
+      old: string;
+      new: string;
     };
     OpenFolderRequest: {
       /** @description Repository-relative path of a working-tree file or directory; the folder that contains it opens. */

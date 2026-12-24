@@ -36,11 +36,13 @@ function Segmented({ value, onChange }: { value: DiffLayout; onChange: (value: D
 export interface ChangeCounter {
   current: number | null;
   total: number;
+  /** Something other than the shown lines changed. */
+  changedOtherwise: boolean;
 }
 
-function counterText({ current, total }: ChangeCounter): string {
+function counterText({ current, total, changedOtherwise }: ChangeCounter): string {
   if (total === 0) {
-    return 'No changes';
+    return changedOtherwise ? 'No text changes' : 'No changes';
   }
   if (current === null) {
     return `${String(total)} ${total === 1 ? 'change' : 'changes'}`;
@@ -67,6 +69,7 @@ export function DiffToolbar({
   onOpenInEditor,
   editing,
   staging,
+  changeNote,
   encodingNote,
   encodingPicker,
 }: {
@@ -82,6 +85,8 @@ export function DiffToolbar({
   editing?: ToolbarEditing | undefined;
   /** Present when changes can be staged or unstaged line by line. */
   staging?: { label: string; disabledReason: string | null; onApply: () => void } | undefined;
+  /** Names changes that the lines do not show. */
+  changeNote: React.ReactNode;
   /** Names an encoding other than plain UTF-8. */
   encodingNote: React.ReactNode;
   /** The encoding picker of the options menu. */
@@ -138,6 +143,7 @@ export function DiffToolbar({
       <span className="font-mono text-small text-muted" aria-live="polite">
         {counterText(counter)}
       </span>
+      {changeNote}
       <button
         type="button"
         className="flex size-6 items-center justify-center rounded-ui text-muted hover:bg-hover hover:text-text"

@@ -56,6 +56,8 @@ function Difftool({ close }: { close: () => void }) {
           current={{ path: files.data.title, label: files.data.newLabel, content: files.data.current }}
           hunks={files.data.hunks}
           isBinary={false}
+          mode={null}
+          lineEndings={files.data.lineEndings}
           entry={null}
           onNavigateFile={() => false}
           onLoadFull={() => {

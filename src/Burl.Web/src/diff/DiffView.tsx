@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import type { FileContent, Hunk } from '../api/repositories';
+import type { FileContent, Hunk, LineEndingChange, ModeChange } from '../api/repositories';
 import { usePreferences } from '../app/usePreferences';
 import { useCommand, useKeymap } from '../keyboard/useCommand';
+import { ChangeNote } from './ChangeNote';
 import { ContentNotice, ImageCompare } from './ContentNotice';
 import { DiffToolbar } from './DiffToolbar';
 import { EncodingNote, EncodingPicker } from './EncodingPicker';
@@ -51,6 +52,10 @@ export interface DiffViewProps {
   current: DiffSideContent | null;
   hunks: Hunk[];
   isBinary: boolean;
+  /** The changed file mode, or null when it is the same. */
+  mode: ModeChange | null;
+  /** The changed line endings, or null when they are the same. */
+  lineEndings: LineEndingChange | null;
   /** Reveal the first or last change when the file opens (after F7 / Shift+F7 from the previous file). */
   entry: 'first' | 'last' | null;
   /** Show the next or previous file; returns false when there is none. */
@@ -87,6 +92,8 @@ export function DiffView({
   current,
   hunks,
   isBinary,
+  mode,
+  lineEndings,
   entry,
   onNavigateFile,
   onLoadFull,
@@ -224,7 +231,11 @@ export function DiffView({
       <DiffToolbar
         title={title}
         detail={detail}
-        counter={{ current: index, total: hunks.length }}
+        counter={{
+          current: index,
+          total: hunks.length,
+          changedOtherwise: mode !== null || lineEndings !== null,
+        }}
         preferences={preferences}
         onPreferences={update}
         onNavigate={navigate}
@@ -254,6 +265,7 @@ export function DiffView({
                 onSave: editing.onSave,
               }
         }
+        changeNote={<ChangeNote mode={mode} lineEndings={lineEndings} />}
         encodingNote={<EncodingNote old={old?.content ?? null} current={current?.content ?? null} />}
         encodingPicker={
           <EncodingPicker

@@ -10,8 +10,16 @@ namespace Burl.Host.Features.Difftool;
 /// <param name="NewLabel">Name of the new side.</param>
 /// <param name="Old">Old side; missing for an added file.</param>
 /// <param name="Current">New side; missing for a deleted file.</param>
-/// <param name="Hunks">The changes; empty unless both sides are text or missing.</param>
-public sealed record DifftoolResponse(string Title, string OldLabel, string NewLabel, FileContent Old, FileContent Current, IReadOnlyList<Hunk> Hunks);
+/// <param name="Hunks">The changes; empty unless both sides are text or missing. They do not tell line endings apart.</param>
+/// <param name="LineEndings">The line endings of both files when they are not the same.</param>
+public sealed record DifftoolResponse(
+    string Title,
+    string OldLabel,
+    string NewLabel,
+    FileContent Old,
+    FileContent Current,
+    IReadOnlyList<Hunk> Hunks,
+    LineEndingChange? LineEndings);
 
 /// <summary>The two files of a <c>burl difftool</c> launch; the paths come only from its command line.</summary>
 internal static class DifftoolEndpoints
@@ -54,6 +62,6 @@ internal static class DifftoolEndpoints
         }
 
         var diff = await service.CompareAsync(command.OldFile, command.NewFile, whitespace, full, encoding, cancellationToken);
-        return TypedResults.Ok(new DifftoolResponse(command.Title, command.OldLabel, command.NewLabel, diff.Old, diff.Current, diff.Hunks));
+        return TypedResults.Ok(new DifftoolResponse(command.Title, command.OldLabel, command.NewLabel, diff.Old, diff.Current, diff.Hunks, diff.LineEndings));
     }
 }
