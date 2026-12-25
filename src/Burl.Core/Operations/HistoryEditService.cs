@@ -143,9 +143,9 @@ public static partial class HistoryEditService
                 }
 
                 var onto = unchanged > 0 ? steps[unchanged - 1].Commit : (chain[0].Parents is [var parent, ..] ? parent : null);
-                if (!edit.EvenIfPublished && await PublishedCommits.RemoteBranchWithLostCommitAsync(session, onto, token) is { } remoteBranch)
+                if (!edit.EvenIfPublished)
                 {
-                    throw new CommitPublishedException(remoteBranch);
+                    await PublishedCommits.EnsureNoneIsLostAsync(session, onto, token);
                 }
 
                 await CommitterIdentity.EnsureKnownAsync(session, token);

@@ -13,6 +13,7 @@ import {
 } from '../api/changes';
 import { pathsWithConflictMarkers, takeConflictSide, type ConflictSide } from '../api/operations';
 import { ApiError } from '../api/problem';
+import { publishedOn, type PublishedOn } from '../app/publishedOn';
 import { useRepositoryState } from '../app/useRepositoryState';
 import { useWriteRunner } from '../app/useWriteRunner';
 import { useEditBuffers } from '../edit/useEditBuffers';
@@ -32,9 +33,8 @@ export interface OversizedDiscard {
 }
 
 /** A commit to undo that a remote branch contains already; the user may undo it all the same. */
-export interface PublishedCommit {
+export interface PublishedCommit extends PublishedOn {
   commit: string;
-  remoteBranch: string;
 }
 
 /** Conflicted files about to be marked as resolved whose content still has conflict markers. */
@@ -189,11 +189,9 @@ export function useWorkingTreeWrites(repoId: string) {
         try {
           restoreMessage((await undoCommitOf(repoId, commitId, evenIfPublished)).message);
         } catch (error) {
-          if (error instanceof ApiError && error.kind === 'commit-published') {
-            setPublishedCommit({
-              commit: commitId,
-              remoteBranch: error.problem?.remoteBranch ?? 'a remote branch',
-            });
+          const published = publishedOn(error);
+          if (published !== null) {
+            setPublishedCommit({ commit: commitId, ...published });
             return;
           }
           throw error;

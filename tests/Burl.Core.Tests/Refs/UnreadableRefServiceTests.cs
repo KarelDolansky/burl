@@ -154,10 +154,27 @@ public sealed class UnreadableRefServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task ADamagedRemoteBranchDoesNotStopAnUndo()
+    public async Task ADamagedRemoteBranchMayHaveTheCommitToUndo()
     {
         var other = _repository.Git("commit-tree", "-m", "Lost with its file", "HEAD^{tree}");
         _repository.Git("update-ref", "refs/remotes/origin/broken", other);
+        _repository.DamageObject(other, delete: true);
+        await using var context = await OpenAsync();
+
+        var published = await Should.ThrowAsync<CommitPublishedException>(() =>
+            UndoCommitService.UndoAsync(Infrastructure.Writers.Create(), context, _second, evenIfPublished: false, Token));
+        (published.RemoteBranch, published.IsUnreadable).ShouldBe(("origin/broken", true));
+        _repository.Git("rev-parse", "HEAD").ShouldBe(_second);
+
+        await UndoCommitService.UndoAsync(Infrastructure.Writers.Create(), context, _second, evenIfPublished: true, Token);
+        _repository.Git("rev-parse", "HEAD").ShouldBe(_first);
+    }
+
+    [Fact]
+    public async Task ADamagedLocalBranchSaysNothingAboutPublishedCommits()
+    {
+        var other = _repository.Git("commit-tree", "-m", "Lost with its file", "HEAD^{tree}");
+        _repository.Git("update-ref", "refs/heads/broken", other);
         _repository.DamageObject(other, delete: true);
         await using var context = await OpenAsync();
 
@@ -175,7 +192,8 @@ public sealed class UnreadableRefServiceTests : IDisposable
         _repository.DamageObject(other, delete: true);
         await using var context = await OpenAsync();
 
-        (await Should.ThrowAsync<CommitPublishedException>(() =>
-            UndoCommitService.UndoAsync(Infrastructure.Writers.Create(), context, _second, evenIfPublished: false, Token))).RemoteBranch.ShouldBe("origin/main");
+        var published = await Should.ThrowAsync<CommitPublishedException>(() =>
+            UndoCommitService.UndoAsync(Infrastructure.Writers.Create(), context, _second, evenIfPublished: false, Token));
+        (published.RemoteBranch, published.IsUnreadable).ShouldBe(("origin/main", false));
     }
 }

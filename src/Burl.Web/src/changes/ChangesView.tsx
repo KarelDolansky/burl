@@ -10,6 +10,7 @@ import { usePreferences } from '../app/usePreferences';
 import type { Direction } from '../diff/navigation';
 import { fetchCommitMessageHelp } from '../api/changes';
 import type { ConflictSide } from '../api/operations';
+import { UnreadableRemoteBranch } from '../app/UnreadableRemoteBranch';
 import { useRepositoryStatus } from '../app/useRepositoryStatus';
 import { useDirtyPaths } from '../edit/useEditBuffers';
 import { KeyboardContext } from '../keyboard/keyboardContext';
@@ -624,7 +625,11 @@ export function ChangesView() {
           )}
           {writes.publishedCommit !== null && (
             <ConfirmDialog
-              title="Undo a pushed commit?"
+              title={
+                writes.publishedCommit.isUnreadable
+                  ? 'Undo a commit that may be pushed?'
+                  : 'Undo a pushed commit?'
+              }
               confirmLabel="Undo the commit"
               destructive
               onCancel={writes.dismissPublishedCommit}
@@ -635,15 +640,21 @@ export function ChangesView() {
                 }
               }}
             >
-              <p>
-                The commit <span className="font-mono">{writes.publishedCommit.commit.slice(0, 7)}</span> is
-                already on <span className="font-mono">{writes.publishedCommit.remoteBranch}</span>, so others
-                may have it.
-              </p>
-              <p className="text-muted">
-                Your branch and the remote one diverge when you commit again, and only a forced push replaces
-                the commit there. Its changes stay staged here.
-              </p>
+              {writes.publishedCommit.isUnreadable ? (
+                <UnreadableRemoteBranch name={writes.publishedCommit.remoteBranch} />
+              ) : (
+                <>
+                  <p>
+                    The commit <span className="font-mono">{writes.publishedCommit.commit.slice(0, 7)}</span>{' '}
+                    is already on <span className="font-mono">{writes.publishedCommit.remoteBranch}</span>, so
+                    others may have it.
+                  </p>
+                  <p className="text-muted">
+                    Your branch and the remote one diverge when you commit again, and only a forced push
+                    replaces the commit there. Its changes stay staged here.
+                  </p>
+                </>
+              )}
             </ConfirmDialog>
           )}
           {writes.markedConflicts !== null && (

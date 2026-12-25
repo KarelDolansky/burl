@@ -113,6 +113,7 @@ public sealed class BranchWriteEndpointsTests : IAsyncLifetime
             var problem = await published.Content.ReadFromJsonAsync<JsonElement>(Ct);
             problem.GetProperty("type").GetString().ShouldEndWith("/commit-published");
             problem.GetProperty("remoteBranch").GetString().ShouldBe("origin/main");
+            problem.GetProperty("isUnreadable").GetBoolean().ShouldBeFalse();
         }
 
         await ExpectNoContentAsync($"/api/repos/{id}/reset", new { head, target = _first, mode = "KeepStaged", evenIfPublished = true });

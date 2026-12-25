@@ -69,8 +69,9 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             CommitNotUndoableException => Problem(StatusCodes.Status422UnprocessableEntity, "commit-not-undoable", "Commit cannot be undone", exception.Message),
             HistoryNotEditableException => Problem(StatusCodes.Status422UnprocessableEntity, "history-not-editable", "Commits cannot be edited", exception.Message),
             CommitPublishedException published => WithExtensions(
-                Problem(StatusCodes.Status409Conflict, "commit-published", "Commit already pushed", published.Message),
-                ("remoteBranch", published.RemoteBranch)),
+                Problem(StatusCodes.Status409Conflict, "commit-published", published.IsUnreadable ? "Commit may already be pushed" : "Commit already pushed", published.Message),
+                ("remoteBranch", published.RemoteBranch),
+                ("isUnreadable", published.IsUnreadable)),
             DiffChangedException => Problem(StatusCodes.Status409Conflict, "diff-changed", "The diff changed", exception.Message),
             LinesNotAppliedException notApplied => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "lines-not-applied", "Lines not staged", notApplied.Message),

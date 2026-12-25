@@ -23,8 +23,9 @@ export interface Problem {
   branch?: string;
   /** `upstream-missing`: the upstream with another name (`remote/branch`), or null when there is none. */
   upstream?: string | null;
-  /** `commit-published`: a remote branch that contains the commit. */
+  /** `commit-published`: a remote branch that contains the commit, or may contain it because git cannot read the branch. */
   remoteBranch?: string;
+  isUnreadable?: boolean;
   /** `push-rejected`: `fetch-first`, `non-fast-forward`, `stale-info`, `remote-rejected` or `other`. */
   reason?: string;
   /** `discard-undo-conflict`: the files that changed since the discard; `conflicts-unresolved`, `stash-files-in-the-way`, `stash-files-held`: the files to deal with first. */
