@@ -73,6 +73,12 @@ export function isoDate(date: Date): string {
   return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+/** The same day of an earlier month, or the last day of that month when it is shorter. */
+function monthsBefore(today: Date, months: number): Date {
+  const lastDay = new Date(today.getFullYear(), today.getMonth() - months + 1, 0).getDate();
+  return new Date(today.getFullYear(), today.getMonth() - months, Math.min(today.getDate(), lastDay));
+}
+
 /** Date presets: the first day of the period ending today. */
 export const datePresets: readonly { label: string; since: (today: Date) => Date }[] = [
   {
@@ -85,10 +91,10 @@ export const datePresets: readonly { label: string; since: (today: Date) => Date
   },
   {
     label: 'Last 3 months',
-    since: (today) => new Date(today.getFullYear(), today.getMonth() - 3, today.getDate()),
+    since: (today) => monthsBefore(today, 3),
   },
   {
     label: 'Last year',
-    since: (today) => new Date(today.getFullYear() - 1, today.getMonth(), today.getDate()),
+    since: (today) => monthsBefore(today, 12),
   },
 ];
