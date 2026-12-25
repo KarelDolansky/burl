@@ -1201,7 +1201,8 @@ for them (`SchemaReferenceIds`).
   prepends only the unreleased section, so earlier sections stay as they were merged. Each platform is published and
   packed on its own runner (`scripts/build.sh`, `scripts/pack.sh`) against the previous release for delta packages;
   the GitHub release is then created as a draft with the Linux packages and published once the Windows packages are
-  added, so it never appears half-uploaded. Its notes are the version's git-cliff section.
+  added, so it never appears half-uploaded. Its notes are the version's section of `CHANGELOG.md` as it was reviewed: a
+  squash merge leaves git-cliff one line, which says too little about a large pull request.
 
 ## GitHub
 

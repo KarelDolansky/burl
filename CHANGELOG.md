@@ -2,6 +2,108 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [1.11.0] - 2026-12-25
+
+### Features
+
+- **diff:** Name changed file modes and line endings
+- **security:** Allow the page only Burl's own content and no frames
+- Bring a view back as it was left and open folders of the change list only on purpose
+
+### Bug fixes
+
+- Keep the lines between panes visible on a scaled display
+- Wait for another git process that holds the index before a write
+- Leave no partial copies behind when the disk is full
+- Keep the keyboard focus in the view and text readable on selected rows
+- **ssh:** Recover from a lost connection and wait for fewer round trips
+- Leave the user on their page when restored tabs arrive late
+- Keep the other settings when one value cannot be read
+- Keep the line endings of untouched lines when a file is saved
+- Resolve conflicts of files that one side deleted
+- Continue cherry-picks and reverts of several commits and name conflicts of stashed changes
+- Keep the history visible and the tabs saved with hundreds of paths
+- **cli:** Forward every launch to the running instance and in half the time
+- **windows:** Discard read-only files and files with reserved names
+- **git:** End unused object readers so other programs can delete packs
+- Keep a finished comparison when its temporary files cannot be deleted
+- **api:** Report a repository closed during a read as closed
+- **windows:** Open a drive from the context menu
+- **windows:** Save a file that another program holds for a moment
+- **github:** Keep pull requests and checks current and count all of them
+- **updates:** Start the updater only after running writes have ended
+- **trust:** Do not ask about settings of merge and diff tools
+- **operations:** Keep git's comments out of messages with any comment character and cleanup
+- **remotes:** Limit the time without progress instead of the whole transfer
+- **diff:** Place changes and annotations right in files with a carriage return inside a line
+- **branches:** Rename a branch that only changes its letter case on Windows
+- **stashes:** Keep a merge in progress and apply nothing when an untracked file is in the way
+- **changes:** Delete a file that is only marked for adding when it is discarded
+- **history:** Name dates in the future instead of calling them now
+- **ui:** Show hidden characters in names and keep long names and many labels out of the way
+- **changes:** Keep the staged deletion of a file that is discarded after marking it for adding
+- **launch:** Name a damaged file that was found before the window opened
+- **files:** Keep the shown commits while a failed history page is read again
+- **launch:** Open a launch once when it is sent again after a lost answer
+- **settings:** Name left out list elements by their place in the file
+- **tabs:** Keep the whole name of a long view without a query
+- **diff:** Survive a file that another program shortens and fold its unchanged lines again
+- **operations:** Keep the messages of the commits that follow when a rebase continues
+- **settings:** Set a file that names a value twice aside instead of refusing every repository
+- **changes:** Discard takes the add mark off a file that was deleted since
+- **operations:** Say what aborting a cherry-pick or revert of several commits takes back
+- **diff:** Compare Git LFS files and filtered files as they are shown
+- **files:** Say that git does not know the lines of a Git LFS file
+- **diff:** Show transparent, damaged and large images and links named like one
+- **files:** List the files of a commit whose blobs are not downloaded
+- **diff:** Name the commits of a changed submodule
+- **remotes:** Try a background fetch that failed again at the next check
+- **github:** Ask again when the user comes back and after GitHub was unreachable
+- **diff:** Leave no error behind when a diff closes while its lines fold
+- **editing:** Leave nothing unsaved when another program saved the same text
+- Keep a held key moving through a list and load only the row it stops at
+- **history:** Keep a filter or view chosen right after typing a search
+- Select no text while the divider is dragged on Linux
+- **git:** Do not wait for a program that a hook left in the background
+- **operations:** See a stopped cherry-pick, revert and rebase in repositories with the reftable format
+- **git:** Open bare repositories when git accepts only explicitly named ones
+- **staging:** Stage the other files when a selected one is gone
+- **git:** Ask nothing on the terminal that Burl was started from
+- **operations:** Say what is left when a commit cannot be signed
+- **remotes:** Say when a server is not known or cannot be reached
+- **staging:** Stage files outside of a sparse checkout
+- **history:** Tell authors without an e-mail apart and read any date when editing history
+- **changes:** Say why the last commit cannot be amended
+- **git:** Close the pipes of a finished command at once
+- **watcher:** Watch a repository again once the system limit no longer stands in the way
+- **stashes:** Stash nothing while a changed file cannot be taken out of the working tree
+- **refs:** Show the other branches and the history when one ref is damaged
+- **history:** Start "Last 3 months" on the last day of a shorter month
+- **lfs:** Find the objects in the store that lfs.storage names
+- **git:** Find a Git for Windows that is not on PATH
+- **ui:** Wrap long paths in error messages
+- **tabs:** Close a tab without waiting for its reads
+- **repositories:** Keep working while the drive of one repository does not answer
+- **tabs:** Show the whole reason why a tab was not reopened
+- **ui:** Keep secondary text readable on notices and changed lines
+- **trust:** Ask for trust also when a repository is opened through a link to one of its folders
+- **staging:** Stage submodules with `ignore = all`
+- **branches:** Ask before losing commits that an unreadable remote branch may have
+- **stashes:** Say that the stash was made when another process locks the index meanwhile
+
+### Performance
+
+- Start sooner and run git less often
+- Draw the graph and brackets of very large content sooner
+- **ssh:** Keep connections ready for the next command
+- **windows:** Start git without its launcher
+- **history:** Stream the commits of a file and load a failed page again only on request
+- **ssh:** Connect again at once after the computer slept
+- **git:** End a cancelled git without reading every process of the computer
+- Stay fast with tens of thousands of branches, tags and untracked files
+- **staging:** Stage and unstage thousands of files in one second
+- **tabs:** Show local tabs at the start without waiting for servers
+
 ## [1.10.1] - 2026-12-24
 
 ### Bug fixes
