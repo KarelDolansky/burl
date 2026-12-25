@@ -1,4 +1,5 @@
 using Burl.Core.Git;
+using Burl.Core.Storage;
 using Burl.Core.Trust;
 using Burl.Core.Writing;
 using Microsoft.Extensions.Options;
@@ -13,16 +14,16 @@ internal static class Writers
     public static RepositoryWriter Create() => Create(Substitute.For<IRepositoryTrustStore>());
 
     /// <summary>A writer for repositories that are all trusted.</summary>
-    public static RepositoryWriter CreateTrusting(GitOptions? options = null)
+    public static RepositoryWriter CreateTrusting(GitOptions? options = null, IFreeSpace? freeSpace = null)
     {
         var store = Substitute.For<IRepositoryTrustStore>();
         store.IsTrustedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);
-        return Create(store, options);
+        return Create(store, options, freeSpace);
     }
 
-    public static RepositoryWriter Create(IRepositoryTrustStore store, GitOptions? options = null)
+    public static RepositoryWriter Create(IRepositoryTrustStore store, GitOptions? options = null, IFreeSpace? freeSpace = null)
     {
         options ??= new GitOptions { IndexLockWait = TimeSpan.FromMilliseconds(50) };
-        return new RepositoryWriter(new RepositoryTrust(Runners.Create(options), store), Options.Create(options));
+        return new RepositoryWriter(new RepositoryTrust(Runners.Create(options), store), freeSpace ?? new FreeSpace(), Options.Create(options));
     }
 }

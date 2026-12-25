@@ -32,6 +32,11 @@ public sealed class GitOptions
     public TimeSpan IndexLockWait { get; set; } = TimeSpan.FromSeconds(5);
 
     /// <summary>
+    /// Refuse a write that does not fit on the disk. Turn it off for a file system that tells a wrong amount of free space.
+    /// </summary>
+    public bool CheckFreeSpace { get; set; } = true;
+
+    /// <summary>
     /// How long a clone, fetch, pull or push may do nothing and report no progress. The whole transfer has no limit: a
     /// large repository can take hours on a slow line.
     /// </summary>

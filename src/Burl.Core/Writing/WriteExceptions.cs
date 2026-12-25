@@ -152,13 +152,13 @@ public sealed partial class FilesNotWrittenException : Exception
     };
 
     private static FilesNotWrittenException Done(string output) => new(
-        "The change was made, but git could not replace or delete some files: another program has them open, or their folder is protected against changes. They have their old content and now look like changes of yours. Do not commit them: close the program, then discard them.",
+        "The change was made, but git could not replace or delete some files: another program has them open, their folder is protected against changes, or the disk is full. They have their old content or are missing, and now look like changes of yours. Do not commit them: solve the cause, then discard them.",
         output,
         isDone: true,
         inner: null);
 
     private static FilesNotWrittenException PartWay(string output, Exception inner) => new(
-        "git stopped part way, because it could not replace or delete some files: another program has them open, or their folder is protected against changes. Other files may have their new content already and look like changes of yours. Close the program and discard the changes you did not make, then try again.",
+        "git stopped part way, because it could not replace or delete some files: another program has them open, their folder is protected against changes, or the disk is full. Other files may have their new content already, or be missing, and look like changes of yours. Solve the cause and discard the changes you did not make, then try again.",
         output,
         isDone: false,
         inner);

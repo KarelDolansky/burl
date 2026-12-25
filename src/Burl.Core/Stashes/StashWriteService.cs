@@ -272,15 +272,21 @@ public static class StashWriteService
             return;
         }
 
-        var changed = ReadPathsAsync(session, ["diff", "--name-only", "--no-renames", "-z", "HEAD", "--"], cancellationToken);
+        var changed = TreeChanges.FromWorkingTreeAsync(session, "HEAD", cancellationToken);
         var untracked = includeUntracked
             ? ReadPathsAsync(session, ["ls-files", "--others", "--exclude-standard", "-z"], cancellationToken)
             : Task.FromResult<IReadOnlyList<string>>([]);
         await Task.WhenAll(changed, untracked);
-        var files = changed.Result.Concat(untracked.Result).Where(paths is null ? _ => true : Selection(paths)).ToList();
+        var changes = changed.Result;
+        var isStashed = paths is null ? _ => true : Selection(paths);
+        var files = changes.Written.Select(file => file.Path).Concat(changes.Deleted).Concat(untracked.Result).Where(isStashed).ToList();
         await HeldFiles.EnsureNoneAsync(workingTree, files, cancellationToken);
         LongNames.EnsureNone(workingTree, files);
-        await WrittenContents.PrepareForChangedAsync(session, "HEAD", paths is null ? null : Selection(paths), cancellationToken);
+        session.Space.AddStashed(files, andBack: false);
+        await WrittenContents.PrepareForChangedAsync(
+            session,
+            changes with { Contents = [.. changes.Contents.Where(content => isStashed(content.Path))] },
+            cancellationToken);
     }
 
     /// <summary>Whether a file is one of the paths or below one of them.</summary>

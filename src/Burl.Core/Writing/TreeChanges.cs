@@ -24,11 +24,15 @@ internal sealed record TreeChanges(
     IReadOnlyList<string> Deleted,
     IReadOnlyList<WrittenContent> Contents)
 {
-    /// <summary>The contents before, of the changed and deleted files.</summary>
+    /// <summary>The contents before, of the changed, conflicted and deleted files.</summary>
     public IReadOnlyList<WrittenContent> OldContents { get; init; } = [];
 
     /// <summary>The commit that has the contents; null when that is the index.</summary>
     public string? Commit { get; init; }
+
+    /// <summary>What a write puts into the files that takes the changes back.</summary>
+    /// <param name="commit">The commit that they are made from.</param>
+    public TreeChanges ContentsBefore(string commit) => new([], [], [], OldContents) { Commit = commit };
 
     /// <summary>The paths of all changed files. git leaves the files of a submodule alone.</summary>
     public IEnumerable<string> Files => Written.Where(file => !file.IsSubmodule).Select(file => file.Path).Concat(Deleted);
@@ -68,11 +72,14 @@ internal sealed record TreeChanges(
         return Parse(result.StandardOutput.Span)[0].Changes with { Commit = to };
     }
 
-    /// <summary>What changes when the tracked files of the working tree go back to a commit, or to the index.</summary>
-    public static async Task<TreeChanges> FromWorkingTreeAsync(WriteSession session, string? to, CancellationToken cancellationToken)
+    /// <summary>What a write takes from the index and puts into files.</summary>
+    public static TreeChanges Of(IEnumerable<(string Path, string Mode, string ObjectId)> files) =>
+        new([], [], [], [.. files.Select(file => new WrittenContent(file.Path, file.ObjectId, file.Mode == LinkMode))]);
+
+    /// <summary>What changes when the tracked files of the working tree go back to a commit.</summary>
+    public static async Task<TreeChanges> FromWorkingTreeAsync(WriteSession session, string to, CancellationToken cancellationToken)
     {
-        IReadOnlyList<string> commit = to is null ? [] : [to];
-        var result = await session.ReadAsync(["diff", "-R", .. Format, .. commit, "--"], cancellationToken);
+        var result = await session.ReadAsync(["diff", "-R", .. Format, to, "--"], cancellationToken);
         return Parse(result.StandardOutput.Span)[0].Changes with { Commit = to };
     }
 
@@ -134,7 +141,7 @@ internal sealed record TreeChanges(
 
             var change = field[1..].Split(' ');
             var path = fields[++i];
-            if (change[4] is "M" or "T" or "D" && change[0] != SubmoduleMode)
+            if (change[4] is "M" or "T" or "D" or "U" && change[0] is not (SubmoduleMode or NoFileMode))
             {
                 old.Add(new WrittenContent(path, change[2], change[0] == LinkMode));
             }

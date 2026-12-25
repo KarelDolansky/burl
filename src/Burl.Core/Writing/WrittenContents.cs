@@ -5,16 +5,14 @@ namespace Burl.Core.Writing;
 
 /// <summary>
 /// Gets ready what a write puts into files, before it changes any of them: git downloads and filters it only after it has
-/// deleted files, and stops part way when that fails.
+/// deleted files, and stops part way when that fails, or when the disk is full.
 /// </summary>
 internal static class WrittenContents
 {
-    /// <summary>Whether anything can fail then.</summary>
-    public static bool NeedPreparation(WriteSession session) => session.Repository.IsPartialClone || session.RequiredFilters.Any;
-
     /// <summary>Prepares the contents of a commit that the working tree gets as they are, without a merge.</summary>
     /// <exception cref="ContentsNotDownloadedException">Some of them cannot be downloaded.</exception>
     /// <exception cref="FilterFailedException">A filter failed.</exception>
+    /// <exception cref="DiskFullException">They do not fit on the disk.</exception>
     public static async Task PrepareForCheckoutAsync(WriteSession session, TreeChanges changes, CancellationToken cancellationToken) =>
         await PrepareWrittenAsync(session, await WithoutSparseAsync(session, [changes], merged: null, cancellationToken), cancellationToken);
 
@@ -29,13 +27,14 @@ internal static class WrittenContents
     /// <param name="cancellationToken">Cancels the check.</param>
     /// <exception cref="ContentsNotDownloadedException">Some of them cannot be downloaded.</exception>
     /// <exception cref="FilterFailedException">A filter failed.</exception>
+    /// <exception cref="DiskFullException">They do not fit on the disk.</exception>
     public static async Task PrepareForMergeAsync(
         WriteSession session,
         IReadOnlyList<TreeChanges> changes,
         Func<Task<IReadOnlyList<TreeChanges>>>? readOthers,
         CancellationToken cancellationToken)
     {
-        if (readOthers is not null && NeedPreparation(session) && session.IsSparse)
+        if (readOthers is not null && session.IsSparse)
         {
             var others = await readOthers();
             var merged = others.SelectMany(change => change.Files).ToHashSet(StringComparer.Ordinal);
@@ -52,28 +51,19 @@ internal static class WrittenContents
     }
 
     /// <summary>Prepares the contents that changed files get when they go back to a commit, or to the index.</summary>
-    /// <param name="session">The write.</param>
-    /// <param name="commit">The commit; null for the index.</param>
-    /// <param name="isConcerned">Whether the write sets a file back; null for all of them.</param>
-    /// <param name="cancellationToken">Cancels the check.</param>
     /// <exception cref="ContentsNotDownloadedException">Some of them cannot be downloaded.</exception>
     /// <exception cref="FilterFailedException">A filter failed.</exception>
-    public static async Task PrepareForChangedAsync(WriteSession session, string? commit, Func<string, bool>? isConcerned, CancellationToken cancellationToken)
-    {
-        if (NeedPreparation(session))
-        {
-            var changes = await TreeChanges.FromWorkingTreeAsync(session, commit, cancellationToken);
-            await PrepareWrittenAsync(
-                session,
-                [isConcerned is null ? changes : changes with { Contents = [.. changes.Contents.Where(content => isConcerned(content.Path))] }],
-                cancellationToken);
-        }
-    }
+    /// <exception cref="DiskFullException">They do not fit on the disk.</exception>
+    public static Task PrepareForChangedAsync(WriteSession session, TreeChanges changes, CancellationToken cancellationToken) =>
+        PrepareWrittenAsync(session, [changes], cancellationToken);
 
     private static async Task PrepareWrittenAsync(WriteSession session, IReadOnlyList<TreeChanges> changes, CancellationToken cancellationToken)
     {
         await MissingContents.DownloadAsync(session, changes.SelectMany(change => change.Contents), cancellationToken);
-        await session.RequiredFilters.EnsureWorkAsync(session, changes, cancellationToken);
+        var runs = await session.RequiredFilters.PlanAsync(session, changes, cancellationToken);
+        await session.Space.AddAsync(session, changes, runs.Sizes, cancellationToken);
+        session.Space.EnsureEnough(runs.Downloads);
+        await RequiredFilters.EnsureWorkAsync(session, runs, cancellationToken);
     }
 
     /// <summary>
@@ -86,7 +76,7 @@ internal static class WrittenContents
         HashSet<string>? merged,
         CancellationToken cancellationToken)
     {
-        if (!NeedPreparation(session) || !session.IsSparse || !session.Repository.Capabilities.SparseCheckoutRules)
+        if (!session.IsSparse || !session.Repository.Capabilities.SparseCheckoutRules)
         {
             return changes;
         }

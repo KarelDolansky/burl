@@ -311,6 +311,15 @@ for them (`SchemaReferenceIds`).
   smallest one, which shows that the program works. The downloads run four at a time, slower than in a checkout, where Git
   LFS asks for them together. A filter that fails only during the write is reported as `files-not-written`, also when git calls
   it a success because the filter process never returned a file that it had put off.
+- **Files that do not fit on the disk.** On a full disk git stops in the middle of nearly every write that changes files,
+  says only `unable to write file` without a reason, and an automatic stash can end in no list. So `DiskSpace` adds up
+  before the write what it needs: the files it writes (`cat-file --batch-check`, for Git LFS the size in the pointer and once
+  more what is downloaded), the user's changes that go to a stash and back, the index and 16 MB for all the rest. The old
+  contents of replaced files do not count as free, because a snapshot may keep them. When the disk of the working tree
+  or of the repository has less, nothing is done (409 `disk-full` with both numbers), and after the copies for an undo are
+  made Burl looks again. Staging and committing are not checked: git itself changes nothing when they do not fit. A
+  file system that does not tell its size is not checked, and `Burl:Git:CheckFreeSpace=false` turns the check off for one
+  that tells it wrong.
 - **Files that git cannot create.** Most file systems take names up to 255 bytes, on Windows 255 characters, so a file
   with 90 Chinese characters in its name from a Mac or Windows does not exist on Linux. git notices it before the write
   only when the file's folder exists already. Otherwise `switch` ends with success and the file looks deleted, other

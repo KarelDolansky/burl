@@ -222,6 +222,7 @@ public static partial class OperationService
             var copies = await KeepUncommittedAsync(session, backups, operation, start, DiscardCause.Abort, withoutBackup, token);
             try
             {
+                session.Space.EnsureEnough();
                 await RefusableAsync(session, [OperationNames.Of(operation), "--abort"], WriteInput.None, token);
             }
             finally
@@ -352,13 +353,19 @@ public static partial class OperationService
             }
 
             await FilesInTheWay.EnsureNoneForSideAsync(session, checkedPaths, token);
-            var kept = checkedPaths.Where(path => side == ConflictSide.Head ? conflicted[path].InHead : conflicted[path].InIncoming).ToList();
+            var versions = checkedPaths.Select(path => (Path: path, Version: side == ConflictSide.Head ? conflicted[path].Head : conflicted[path].Incoming)).ToList();
+            var kept = versions.Where(file => file.Version is not null).Select(file => file.Path).ToList();
             LongNames.EnsureNone(repository.WorkingTree!, kept);
+            await WrittenContents.PrepareForChangedAsync(
+                session,
+                TreeChanges.Of(versions.Where(file => file.Version is not null).Select(file => (file.Path, file.Version!.Value.Mode, file.Version.Value.ObjectId))),
+                token);
             var copies = await KeptCopies.MakeAsync(backups, repository.WorkingTree!, DiscardCause.TakeSide, checkedPaths, withoutBackup, token);
             CheckoutHookFailedException? hookFailure;
             string? backupId;
             try
             {
+                session.Space.EnsureEnough();
                 hookFailure = kept.Count == 0 ? null : await CheckOutSideAsync(session, kept, side, token);
                 foreach (var path in checkedPaths.Except(kept, StringComparer.Ordinal))
                 {
@@ -572,6 +579,7 @@ public static partial class OperationService
             var copies = keepCopies is null ? null : await keepCopies(session, operation, token);
             try
             {
+                session.Space.EnsureEnough();
                 return await RunStoppableAsync(
                     session,
                     repository,

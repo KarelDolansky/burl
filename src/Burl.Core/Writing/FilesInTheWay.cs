@@ -47,7 +47,7 @@ internal static class FilesInTheWay
 
         await HeldFiles.EnsureNoneAsync(session.Repository.WorkingTree!, replaced, cancellationToken);
         LongNames.EnsureNone(session.Repository.WorkingTree!, created);
-        await PrepareAllAsync(session, commit, cancellationToken);
+        await WrittenContents.PrepareForCheckoutAsync(session, changes.ContentsBefore(commit), cancellationToken);
         return [.. found, .. unseen.Marked, .. unseen.Skipped];
     }
 
@@ -418,13 +418,9 @@ internal static class FilesInTheWay
     /// </summary>
     /// <exception cref="ContentsNotDownloadedException">git has not all contents and could not download them.</exception>
     /// <exception cref="FilterFailedException">A filter that git needs for them failed.</exception>
-    private static async Task PrepareAllAsync(WriteSession session, string commit, CancellationToken cancellationToken)
-    {
-        if (WrittenContents.NeedPreparation(session))
-        {
-            await WrittenContents.PrepareForCheckoutAsync(session, await TreeChanges.FromIndexAsync(session, commit, cancellationToken), cancellationToken);
-        }
-    }
+    /// <exception cref="DiskFullException">They do not fit on the disk.</exception>
+    private static async Task PrepareAllAsync(WriteSession session, string commit, CancellationToken cancellationToken) =>
+        await WrittenContents.PrepareForCheckoutAsync(session, await TreeChanges.FromIndexAsync(session, commit, cancellationToken), cancellationToken);
 
     /// <summary>Checks that git can replace, delete and create the files of changes.</summary>
     /// <exception cref="FilesHeldException">git could not replace or delete some of them.</exception>
@@ -472,10 +468,12 @@ internal static class FilesInTheWay
     /// </summary>
     private static async Task EnsureResettableAsync(WriteSession session, CancellationToken cancellationToken)
     {
-        var changed = await ChangedFilesAsync(session, "HEAD", cancellationToken);
+        var changes = await TreeChanges.FromWorkingTreeAsync(session, "HEAD", cancellationToken);
+        var changed = changes.Written.Select(file => file.Path).Concat(changes.Deleted).ToList();
         await HeldFiles.EnsureNoneAsync(session.Repository.WorkingTree!, changed, cancellationToken);
         LongNames.EnsureNone(session.Repository.WorkingTree!, changed.Concat(await TrackedFilesAsync(session, cancellationToken)));
-        await WrittenContents.PrepareForChangedAsync(session, "HEAD", isConcerned: null, cancellationToken);
+        session.Space.AddStashed(changed, andBack: true);
+        await WrittenContents.PrepareForChangedAsync(session, changes, cancellationToken);
     }
 
     private static async Task<IReadOnlyList<string>> TrackedFilesAsync(WriteSession session, CancellationToken cancellationToken) =>

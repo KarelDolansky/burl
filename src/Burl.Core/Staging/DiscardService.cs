@@ -171,7 +171,7 @@ public static class DiscardService
         var marked = entries.Where(e => e.Worktree is FileChange.Added or FileChange.Renamed or FileChange.Copied).Select(e => e.Path).ToList();
         var deletedMarks = await ReadDeletedMarksAsync(repository, entries, cancellationToken);
         var restore = entries.Where(e => e.Kind is StatusEntryKind.Changed or StatusEntryKind.RenamedOrCopied && e.Worktree != FileChange.Unmodified)
-            .Select(e => e.Worktree == FileChange.Renamed ? e.OriginalPath! : e.Path)
+            .Select(RestoredPathOf)
             .Except(marked)
             .Except(deletedMarks)
             .ToList();
@@ -196,7 +196,11 @@ public static class DiscardService
 
         await HeldFiles.EnsureNoneAsync(workingTree, files.Select(file => file.Path), cancellationToken);
         LongNames.EnsureNone(workingTree, restore);
-        await WrittenContents.PrepareForChangedAsync(session, commit: null, restored.Contains, cancellationToken);
+        if (restore.Count > 0)
+        {
+            var contents = entries.Where(e => e.IndexObject is not null && restored.Contains(RestoredPathOf(e))).Select(e => (RestoredPathOf(e), e.IndexMode!, e.IndexObject!));
+            await WrittenContents.PrepareForChangedAsync(session, TreeChanges.Of(contents), cancellationToken);
+        }
 
         // Copying large files takes seconds. A file written meanwhile has content that no copy holds.
         var stamps = files.ToDictionary(f => f.Path, f => FileStamp.Of(f.Location), StringComparer.Ordinal);
@@ -218,6 +222,11 @@ public static class DiscardService
         CheckoutHookFailedException? hookFailure = null;
         try
         {
+            if (restore.Count > 0)
+            {
+                session.Space.EnsureEnough();
+            }
+
             if (marked.Count + deletedMarks.Count > 0)
             {
                 await session.RunOnPathsAsync(["rm", "--quiet", "--cached"], [.. marked, .. deletedMarks], CancellationToken.None);
@@ -267,7 +276,7 @@ public static class DiscardService
 
     /// <summary>The files that are missing in the working tree, also those under a new name there.</summary>
     private static IEnumerable<string> DeletedPaths(IEnumerable<StatusEntry> entries) =>
-        entries.Where(e => e.Worktree is FileChange.Deleted or FileChange.Renamed).Select(e => e.Worktree == FileChange.Renamed ? e.OriginalPath! : e.Path);
+        entries.Where(e => e.Worktree is FileChange.Deleted or FileChange.Renamed).Select(RestoredPathOf);
 
     /// <summary>
     /// The files that were marked with <c>git add --intent-to-add</c> and deleted since. The status shows them like a
@@ -306,6 +315,9 @@ public static class DiscardService
             return new CheckoutHookFailedException(failed.StandardError.Trim(), failed);
         }
     }
+
+    /// <summary>The path that the index has. A file marked with <c>git add --intent-to-add</c> can look like a rename in the working tree.</summary>
+    private static string RestoredPathOf(StatusEntry entry) => entry.Worktree == FileChange.Renamed ? entry.OriginalPath! : entry.Path;
 
     private static async Task<List<StatusEntry>> ReadStatusAsync(RepositoryContext repository, IReadOnlyList<string> paths, CancellationToken cancellationToken)
     {

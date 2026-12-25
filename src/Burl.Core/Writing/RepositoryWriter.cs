@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Burl.Core.Git;
 using Burl.Core.Repositories;
+using Burl.Core.Storage;
 using Burl.Core.Trust;
 using Microsoft.Extensions.Options;
 
@@ -11,7 +12,7 @@ namespace Burl.Core.Writing;
 /// the repository, as it is at that moment, allows writes (<see cref="TrustAssessment.AllowsWrites"/>). Hooks added or
 /// trust revoked since the repository was opened are seen before the next write.
 /// </summary>
-public sealed class RepositoryWriter(RepositoryTrust trust, IOptions<GitOptions> options)
+public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace, IOptions<GitOptions> options)
 {
     private readonly ConcurrentDictionary<string, RepositoryGate> _gates = new(StringComparer.Ordinal);
 
@@ -88,7 +89,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IOptions<GitOptions>
 
         try
         {
-            var session = new WriteSession(repository, trust.BaseRunner, options.Value.IndexLockWait);
+            var session = new WriteSession(repository, trust.BaseRunner, options.Value.CheckFreeSpace ? freeSpace : null, options.Value.IndexLockWait);
             await PrepareAsync(session, run.Token);
             await write(session, run.Token);
             return true;
@@ -148,7 +149,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IOptions<GitOptions>
         var writes = GateOf(repository).Writes;
         await writes.WaitAsync(untilStarted);
         using var files = HoldOf(repository);
-        var session = new WriteSession(repository, trust.BaseRunner, options.Value.IndexLockWait) { WorkingTree = files };
+        var session = new WriteSession(repository, trust.BaseRunner, options.Value.CheckFreeSpace ? freeSpace : null, options.Value.IndexLockWait) { WorkingTree = files };
         T result;
         try
         {

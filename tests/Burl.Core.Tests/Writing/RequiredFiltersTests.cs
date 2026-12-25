@@ -4,9 +4,11 @@ using Burl.Core.Branches;
 using Burl.Core.Git;
 using Burl.Core.Operations;
 using Burl.Core.Repositories;
+using Burl.Core.Storage;
 using Burl.Core.Tests.Infrastructure;
 using Burl.Core.Writing;
 using Burl.Testing;
+using NSubstitute;
 
 namespace Burl.Core.Tests.Writing;
 
@@ -321,8 +323,21 @@ public sealed class RequiredFiltersTests : IDisposable
         File.ReadAllLines(Log).ShouldBe(["1.bin"]);
     }
 
+    [Fact]
+    public async Task SwitchAsync_DownloadsNoObjectsThatDoNotFitOnTheDisk()
+    {
+        CommitObjects(stored: [], missing: ["1.bin"], sizeOfMissing: 5_000_000);
+        var freeSpace = Substitute.For<IFreeSpace>();
+        freeSpace.Below(Arg.Any<string>()).Returns(DiskSpace.Reserve + 9_000_000);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await Should.ThrowAsync<DiskFullException>(() => BranchService.SwitchAsync(Writers.CreateTrusting(freeSpace: freeSpace), context, "objects", Token));
+
+        File.Exists(Log).ShouldBeFalse();
+    }
+
     /// <summary>Commits pointers on the branch <c>objects</c>; the filter only logs what it is asked for.</summary>
-    private void CommitObjects(string[] stored, string[] missing)
+    private void CommitObjects(string[] stored, string[] missing, int? sizeOfMissing = null)
     {
         _repository.WriteFile("a.txt", "a\n").Commit("Start");
         _repository.Git("switch", "--quiet", "--create", "objects");
@@ -331,7 +346,7 @@ public sealed class RequiredFiltersTests : IDisposable
         {
             var content = Encoding.UTF8.GetBytes(name);
             var id = Convert.ToHexStringLower(SHA256.HashData(content));
-            _repository.WriteFile(name, $"version https://git-lfs.github.com/spec/v1\noid sha256:{id}\nsize {content.Length}\n");
+            _repository.WriteFile(name, $"version https://git-lfs.github.com/spec/v1\noid sha256:{id}\nsize {(missing.Contains(name) ? sizeOfMissing : null) ?? content.Length}\n");
             if (stored.Contains(name))
             {
                 var directory = Directory.CreateDirectory(Path.Combine(_repository.GitDirectory, "lfs", "objects", id[..2], id[2..4]));

@@ -89,6 +89,10 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             FilterFailedException filterFailed => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "filter-failed", "Files not ready", filterFailed.Message),
                 ("output", filterFailed.Output)),
+            DiskFullException full => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "disk-full", "Not enough disk space", full.Message),
+                ("neededBytes", full.NeededBytes),
+                ("freeBytes", full.FreeBytes)),
             FilesNotWrittenException notWritten => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "files-not-written", notWritten.IsDone ? "Done, but not all files were written" : "Stopped part way", notWritten.Message),
                 ("output", notWritten.Output)),

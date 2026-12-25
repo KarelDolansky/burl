@@ -2,6 +2,7 @@ using System.Collections.Frozen;
 using Burl.Core.Git;
 using Burl.Core.Parsing;
 using Burl.Core.Repositories;
+using Burl.Core.Storage;
 
 namespace Burl.Core.Writing;
 
@@ -10,7 +11,7 @@ namespace Burl.Core.Writing;
 /// overrides, waits a moment for another process that holds the index, and reports git's lock files as
 /// <see cref="RepositoryLockedException"/>.
 /// </summary>
-public sealed class WriteSession(RepositoryContext repository, IGitRunner runner, TimeSpan indexLockWait)
+public sealed class WriteSession(RepositoryContext repository, IGitRunner runner, IFreeSpace? freeSpace, TimeSpan indexLockWait)
 {
     /// <summary>The commands that write files of the working tree, and leave some of them written when they are stopped.</summary>
     private static readonly FrozenSet<string> FileCommands = FrozenSet.Create(
@@ -23,6 +24,9 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
 
     /// <summary>How the commands make sure that what they wrote is on the disk.</summary>
     internal Durability Durability { get; set; } = Durability.AsConfigured;
+
+    /// <summary>What the write puts on the disk.</summary>
+    internal DiskSpace Space { get; } = new(repository, freeSpace);
 
     /// <summary>The filters that must work before a command changes files.</summary>
     internal RequiredFilters RequiredFilters { get; set; } = RequiredFilters.None;

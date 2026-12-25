@@ -9,7 +9,7 @@ internal sealed class TestBackups : IDisposable
 {
     private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("burl-discarded-");
 
-    public TestBackups() => Store = Create();
+    public TestBackups(long maxBytes = 1024 * 1024) => Store = Create(maxBytes);
 
     public DiscardBackupStore Store { get; }
 

@@ -3,6 +3,7 @@ using Burl.Core.Operations;
 using Burl.Core.Repositories;
 using Burl.Core.Staging;
 using Burl.Core.Stashes;
+using Burl.Core.Writing;
 using Burl.Testing;
 
 namespace Burl.Core.Tests.Infrastructure;
@@ -30,10 +31,10 @@ internal static class WriteOperations
         }
     }
 
-    public static async Task RunAsync(string operation, TestRepository repository, RepositoryContext context, TestBackups backups)
+    public static async Task RunAsync(string operation, TestRepository repository, RepositoryContext context, TestBackups backups, RepositoryWriter? writer = null)
     {
         var token = TestContext.Current.CancellationToken;
-        var writer = Writers.CreateTrusting();
+        writer ??= Writers.CreateTrusting();
         var head = repository.Git("rev-parse", "HEAD");
         var topic = repository.Git("rev-parse", "topic");
         switch (operation)

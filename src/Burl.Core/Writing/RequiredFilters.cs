@@ -42,13 +42,12 @@ internal sealed class RequiredFilters
         return new RequiredFilters(names);
     }
 
-    /// <summary>Runs the filters on the contents that changes write.</summary>
-    /// <exception cref="FilterFailedException">One of them failed.</exception>
-    public async Task EnsureWorkAsync(WriteSession session, IEnumerable<TreeChanges> changes, CancellationToken cancellationToken)
+    /// <summary>Finds the contents of changes on which the filters have to run.</summary>
+    public async Task<FilterRuns> PlanAsync(WriteSession session, IEnumerable<TreeChanges> changes, CancellationToken cancellationToken)
     {
         if (!Any)
         {
-            return;
+            return FilterRuns.None;
         }
 
         var limit = new ParallelOptions { MaxDegreeOfParallelism = AtOnce, CancellationToken = cancellationToken };
@@ -66,11 +65,15 @@ internal sealed class RequiredFilters
             }
         });
 
-        var runs = (await WithoutStoredObjectsAsync(session, [.. filtered], cancellationToken))
-            .GroupBy(file => file.Commit)
-            .SelectMany(source => source.Chunk((source.Count() + AtOnce - 1) / AtOnce));
-        await Parallel.ForEachAsync(runs, limit, async (files, token) => await RunAsync(session, files, token));
+        return await WithoutStoredObjectsAsync(session, [.. filtered], cancellationToken);
     }
+
+    /// <summary>Runs the filters.</summary>
+    /// <exception cref="FilterFailedException">One of them failed.</exception>
+    public static Task EnsureWorkAsync(WriteSession session, FilterRuns runs, CancellationToken cancellationToken) => Parallel.ForEachAsync(
+        runs.Files.GroupBy(file => file.Commit).SelectMany(source => source.Chunk((source.Count() + AtOnce - 1) / AtOnce)),
+        new ParallelOptions { MaxDegreeOfParallelism = AtOnce, CancellationToken = cancellationToken },
+        async (files, token) => await RunAsync(session, files, token));
 
     /// <summary>git filters no links, and <c>cat-file</c> takes one file per line.</summary>
     private static bool IsFiltered(WrittenContent content) => !content.IsLink && !content.Path.Contains('\n', StringComparison.Ordinal);
@@ -96,27 +99,40 @@ internal sealed class RequiredFilters
     /// Leaves out the files whose objects Git LFS has already, which can be large and only get copied. One of them stays, to
     /// show that the program runs.
     /// </summary>
-    private static async Task<IReadOnlyList<FilteredFile>> WithoutStoredObjectsAsync(WriteSession session, IReadOnlyList<FilteredFile> files, CancellationToken cancellationToken)
+    private static async Task<FilterRuns> WithoutStoredObjectsAsync(WriteSession session, IReadOnlyList<FilteredFile> files, CancellationToken cancellationToken)
     {
         var needed = new List<FilteredFile>();
+        var sizes = new Dictionary<string, long>(StringComparer.Ordinal);
+        var downloads = new Dictionary<string, long>(StringComparer.Ordinal);
         (FilteredFile File, long Size)? smallest = null;
         foreach (var file in files)
         {
-            if (file.Filter != GitLfs || await SizeOfStoredAsync(session.Repository, file.Content.ObjectId, cancellationToken) is not { } size)
+            if (file.Filter != GitLfs || await FindLfsObjectAsync(session.Repository, file.Content.ObjectId, cancellationToken) is not { } found)
             {
                 needed.Add(file);
+                continue;
             }
-            else if (smallest is null || size < smallest.Value.Size)
+
+            sizes[file.Content.ObjectId] = found.Size;
+            if (!found.IsStored)
             {
-                smallest = (file, size);
+                needed.Add(file);
+                downloads[file.Content.ObjectId] = found.Size;
+            }
+            else if (smallest is null || found.Size < smallest.Value.Size)
+            {
+                smallest = (file, found.Size);
             }
         }
 
-        return smallest is { } stored && !needed.Any(file => file.Filter == GitLfs) ? [.. needed, stored.File] : needed;
+        return new FilterRuns(
+            smallest is { } stored && !needed.Any(file => file.Filter == GitLfs) ? [.. needed, stored.File] : needed,
+            sizes,
+            downloads.Values.Sum());
     }
 
-    /// <summary>The size of what Git LFS copies for a blob; null when it has to download it.</summary>
-    private static async Task<long?> SizeOfStoredAsync(RepositoryContext repository, string objectId, CancellationToken cancellationToken)
+    /// <summary>What Git LFS puts into the file of a blob, and whether it is here or has to be downloaded; null without the blob.</summary>
+    private static async Task<(long Size, bool IsStored)?> FindLfsObjectAsync(RepositoryContext repository, string objectId, CancellationToken cancellationToken)
     {
         if (await repository.Objects.GetInfoAsync(objectId, cancellationToken) is not { } blob)
         {
@@ -126,14 +142,14 @@ internal sealed class RequiredFilters
         if (blob.Size > LfsPointerParser.MaxPointerSize
             || !LfsPointerParser.TryParse((await repository.Objects.ReadAsync(objectId, cancellationToken))!.Content.Span, out var pointer))
         {
-            return blob.Size;
+            return (blob.Size, true);
         }
 
         var stored = new FileInfo(LfsPointerParser.LocalObjectPath(repository, pointer));
-        return stored.Exists && stored.Length == pointer.Size ? pointer.Size : null;
+        return (pointer.Size, stored.Exists && stored.Length == pointer.Size);
     }
 
-    private static async Task RunAsync(WriteSession session, IReadOnlyList<FilteredFile> files, CancellationToken cancellationToken)
+    private static async Task RunAsync(WriteSession session, FilteredFile[] files, CancellationToken cancellationToken)
     {
         using var input = new MemoryStream(Encoding.UTF8.GetBytes(string.Concat(files.Select(file => $"{file.Content.ObjectId} {file.Content.Path}\n"))));
         try
@@ -149,7 +165,21 @@ internal sealed class RequiredFilters
         }
     }
 
-    private sealed record FilteredFile(string? Commit, WrittenContent Content, string Filter);
+}
+
+/// <summary>A file that git filters.</summary>
+/// <param name="Commit">The commit that has it; null for the index.</param>
+/// <param name="Content">What git filters.</param>
+/// <param name="Filter">The name of the filter.</param>
+internal sealed record FilteredFile(string? Commit, WrittenContent Content, string Filter);
+
+/// <summary>What the required filters of a write have to do before it.</summary>
+/// <param name="Files">The files on which they run.</param>
+/// <param name="Sizes">The sizes of the files that Git LFS writes, by the id of the blob.</param>
+/// <param name="Downloads">The size of the objects that Git LFS downloads.</param>
+internal sealed record FilterRuns(IReadOnlyList<FilteredFile> Files, IReadOnlyDictionary<string, long> Sizes, long Downloads)
+{
+    public static FilterRuns None { get; } = new([], new Dictionary<string, long>(), 0);
 }
 
 /// <summary>A filter that git needs for the files of a write failed, for example a download of Git LFS; nothing was done.</summary>
