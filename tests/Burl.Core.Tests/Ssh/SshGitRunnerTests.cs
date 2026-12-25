@@ -240,7 +240,13 @@ public sealed class SshGitRunnerTests : IDisposable
         time.AdjustTime(time.GetUtcNow() + TimeSpan.FromMinutes(10));
         time.Advance(TimeSpan.FromSeconds(2));
 
-        (await objects.ReadAsync("HEAD^{tree}", Token)).ShouldNotBeNull();
+        // The session ends in the background; until then it still answers, as its connection is not really lost.
+        for (var attempt = 0; attempt < 100 && Invocations().Count == 1; attempt++)
+        {
+            (await objects.ReadAsync("HEAD^{tree}", Token)).ShouldNotBeNull();
+            await Task.Delay(20, Token);
+        }
+
         Invocations().Count.ShouldBe(2);
     }
 
