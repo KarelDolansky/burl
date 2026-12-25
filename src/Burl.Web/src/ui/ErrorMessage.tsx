@@ -26,7 +26,7 @@ export function ErrorMessage({ error }: { error: Error }) {
           {problem.paths.join('\n')}
         </pre>
       )}
-      {problem?.output !== undefined && problem.output !== '' && (
+      {problem?.output !== undefined && problem.output !== '' && problem.output !== error.message && (
         <pre className="max-h-48 overflow-auto font-mono text-small whitespace-pre-wrap">
           {problem.output}
         </pre>

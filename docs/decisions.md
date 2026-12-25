@@ -225,7 +225,8 @@ for them (`SchemaReferenceIds`).
   `Burl:Git:NetworkTimeout` (30 minutes) limits the time without progress, not the whole transfer: a large repository
   can take hours on a slow line, and a stopped clone is removed.
 - **Credentials** come only from git's own credential helpers and the SSH agent: `GIT_TERMINAL_PROMPT=0` stays, and
-  a missing or refused credential is 422 `remote-authentication-failed` with git's output. Repository-local settings
+  a missing or refused credential is 422 `remote-authentication-failed` with git's output, and so is a server whose host
+  key ssh does not know, with the advice to connect once in a terminal. Repository-local settings
   that run programs or redirect the connection (`remote.<name>.uploadpack`, `core.askPass`, `http.proxy`,
   `url.<base>.insteadOf`) and remotes on this machine, whose hooks a push runs here, need trust.
   Submodules are never fetched or pushed (`--no-recurse-submodules`): their config is outside the trust check.

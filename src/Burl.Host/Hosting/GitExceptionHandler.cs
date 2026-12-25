@@ -74,9 +74,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             LinesNotAppliedException notApplied => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "lines-not-applied", "Lines not staged", notApplied.Message),
                 ("standardError", notApplied.StandardError)),
-            GitRefusedException refused => WithExtensions(
-                Problem(StatusCodes.Status422UnprocessableEntity, "git-refused", "git refused the change", SigningFailure.IsIn(refused.Output) ? SigningFailure.Advice : refused.Output),
-                ("output", refused.Output)),
+            GitRefusedException refused => WithExtensions(Refused(refused.Output), ("output", refused.Output)),
             DiscardHookFailedException hookFailed => WithExtensions(
                 HookFailed(hookFailed),
                 ("output", hookFailed.Output),
@@ -84,7 +82,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             CheckoutHookFailedException hookFailed => WithExtensions(HookFailed(hookFailed), ("output", hookFailed.Output)),
             DirectoryNotUsableException => Problem(StatusCodes.Status409Conflict, "directory-not-usable", "Folder not usable", exception.Message),
             RepositoryNotCreatedException notCreated => WithExtensions(
-                Problem(StatusCodes.Status422UnprocessableEntity, "repository-not-created", "Repository not created", notCreated.Message),
+                Problem(StatusCodes.Status422UnprocessableEntity, "repository-not-created", "Repository not created", RemoteConnection.HasFailed(notCreated.Output) ? RemoteConnection.Advice : notCreated.Message),
                 ("output", notCreated.Output)),
             BranchNotMergedException notMerged => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "branch-not-merged", "Branch not merged", notMerged.Message),
@@ -119,7 +117,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 Problem(StatusCodes.Status409Conflict, "stash-index-conflict", "Staged changes not restorable", indexConflict.Message),
                 ("output", indexConflict.Output)),
             RemoteAuthenticationFailedException authentication => WithExtensions(
-                Problem(StatusCodes.Status422UnprocessableEntity, "remote-authentication-failed", "Remote refused the credentials", authentication.Message),
+                Problem(StatusCodes.Status422UnprocessableEntity, "remote-authentication-failed", authentication.IsHostKeyUnknown ? "Server not known" : "Remote refused the credentials", authentication.Message),
                 ("output", authentication.Output)),
             NoCurrentBranchException => Problem(StatusCodes.Status409Conflict, "no-current-branch", "Not on a branch", exception.Message),
             UpstreamMissingException upstream => WithExtensions(
@@ -183,6 +181,17 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             Exception = exception,
         });
         return true;
+    }
+
+    private static ProblemDetails Refused(string output)
+    {
+        var (title, detail) = output switch
+        {
+            _ when RemoteConnection.HasFailed(output) => ("Remote not reachable", RemoteConnection.Advice),
+            _ when SigningFailure.IsIn(output) => ("git refused the change", SigningFailure.Advice),
+            _ => ("git refused the change", output),
+        };
+        return Problem(StatusCodes.Status422UnprocessableEntity, "git-refused", title, detail);
     }
 
     private static string WithAdvice(string message, string output) =>

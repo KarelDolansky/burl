@@ -421,7 +421,53 @@ public sealed class RemoteServiceTests : IDisposable
         var failed = await Should.ThrowAsync<RemoteAuthenticationFailedException>(() =>
             RemoteService.FetchAsync(Writer, context, "private", progress: null, Timeout, Token));
 
+        failed.IsHostKeyUnknown.ShouldBeFalse();
         failed.Output.ShouldContain("terminal prompts disabled");
+    }
+
+    [Fact]
+    public async Task FetchAsync_TellsAnUnknownServerFromRefusedCredentials()
+    {
+        _local.Git("remote", "add", "server", "ssh://git@server.example/project.git");
+        _local.Git("config", "core.sshCommand", "f() { echo 'Host key verification failed.' >&2; exit 255; }; f");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+
+        var failed = await Should.ThrowAsync<RemoteAuthenticationFailedException>(() =>
+            RemoteService.FetchAsync(Writer, context, "server", progress: null, Timeout, Token));
+
+        failed.IsHostKeyUnknown.ShouldBeTrue();
+        failed.Message.ShouldContain("host key");
+    }
+
+    [Theory]
+    [InlineData("http://127.0.0.1:1/project.git", true)]
+    [InlineData("git://127.0.0.1:1/project.git", true)]
+    [InlineData("http://server.invalid/project.git", true)]
+    [InlineData("no-such-directory", false)]
+    public async Task FetchAsync_SaysWhetherTheRemoteWasReached(string url, bool unreachable)
+    {
+        _local.Git("remote", "add", "server", url);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+
+        var refused = await Should.ThrowAsync<GitRefusedException>(() =>
+            RemoteService.FetchAsync(Writer, context, "server", progress: null, Timeout, Token));
+
+        RemoteConnection.HasFailed(refused.Output).ShouldBe(unreachable, refused.Output);
+    }
+
+    [Fact]
+    public async Task PushAsync_DoesNotTakeAConnectionOfAHookForTheRemotes()
+    {
+        _local.WriteFile("local.txt", "local\n");
+        _local.Commit("Local");
+        _local.WriteHook("pre-push", "#!/bin/sh\necho 'connect to database: Connection refused' >&2\nexit 1\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+
+        var refused = await Should.ThrowAsync<GitRefusedException>(() =>
+            RemoteService.PushAsync(Writer, context, remote: null, forceWithLease: false, progress: null, Timeout, Token));
+
+        refused.Output.ShouldContain("Connection refused");
+        RemoteConnection.HasFailed(refused.Output).ShouldBeFalse();
     }
 
     [Fact]

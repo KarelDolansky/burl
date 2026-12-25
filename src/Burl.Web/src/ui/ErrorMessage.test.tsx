@@ -21,4 +21,15 @@ describe('ErrorMessage', () => {
     expect(text).toContain('Stash not applied');
     expect(text).toContain('new/one.txt\ntwo.txt');
   });
+
+  it("shows git's output once when there is nothing to add to it", () => {
+    const output = 'fatal: something went wrong';
+    render(
+      <ErrorMessage
+        error={new ApiError('Fetch', 422, { title: 'git refused the change', detail: output, output })}
+      />,
+    );
+
+    expect(screen.getAllByText(output)).toHaveLength(1);
+  });
 });
