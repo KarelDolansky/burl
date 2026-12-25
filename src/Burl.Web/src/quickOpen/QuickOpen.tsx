@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useContext, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useContext, useEffect, useEffectEvent, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { useMatch, useNavigate, useSearchParams } from 'react-router';
 import { fetchTrackedFiles } from '../api/files';
 import { queryKeys } from '../api/queryKeys';
@@ -7,6 +7,7 @@ import { readFilesLocation, writeFilesLocation } from '../files/filesUrl';
 import { useCommand } from '../keyboard/useCommand';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { Modal } from '../ui/Modal';
+import { usePickerSelection } from '../ui/usePickerSelection';
 import { quickOpenLimit, type PathMatch, type PathSearchResult } from './pathIndex';
 import { PathSearchContext, type PathSearch } from './pathSearch';
 import { visibleText } from '../ui/visibleText';
@@ -105,6 +106,8 @@ function MatchContent({ match }: { match: PathMatch }) {
   );
 }
 
+const noMatches: readonly PathMatch[] = [];
+
 function QuickOpenDialog({
   repoId,
   search,
@@ -120,16 +123,17 @@ function QuickOpenDialog({
   const onFilesView = useMatch('/repo/:repoId/files') !== null;
   const [searchParams] = useSearchParams();
   const [query, setQuery] = useState('');
-  const [active, setActive] = useState(0);
   const [result, setResult] = useState<PathSearchResult | null>(null);
+  const [entered, setEntered] = useState(false);
   const files = useQuery({
     queryKey: queryKeys.trackedFiles(repoId),
     queryFn: ({ signal }) => fetchTrackedFiles(repoId, signal),
     staleTime: Infinity,
   });
   const paths = files.data;
-  const matches = result?.matches ?? [];
-  const current = Math.min(active, matches.length - 1);
+  const matches = result?.matches ?? noMatches;
+  const shown = result !== null && result.query === query;
+  const { current, moveTo, moveWithKey, reset } = usePickerSelection(matches, (match) => match.path);
 
   useEffect(() => {
     input.current?.focus();
@@ -177,24 +181,27 @@ function QuickOpenDialog({
     void navigate(`/repo/${repoId}/files?${target.toString()}`);
   };
 
+  const chooseEntered = useEffectEvent(() => {
+    choose(matches[current]);
+  });
+  useEffect(() => {
+    if (entered && shown) {
+      chooseEntered();
+    }
+  }, [entered, shown]);
+
   const onKeyDown = (event: KeyboardEvent) => {
-    const targets: Record<string, number> = {
-      ArrowDown: current + 1,
-      ArrowUp: current - 1,
-      PageDown: current + 10,
-      PageUp: current - 10,
-    };
-    const target = targets[event.key];
-    if (target !== undefined) {
+    if (!moveWithKey(event) && event.key === 'Enter') {
       event.preventDefault();
-      setActive(Math.max(0, Math.min(target, matches.length - 1)));
-    } else if (event.key === 'Enter') {
-      event.preventDefault();
-      choose(matches[current]);
+      // Until the matches of the whole text are found, the list shows those of an earlier one.
+      if (shown) {
+        choose(matches[current]);
+      } else {
+        setEntered(true);
+      }
     }
   };
 
-  const shown = result !== null && result.query === query;
   const hidden = result === null ? 0 : result.total - matches.length;
   return (
     <Modal layout="picker" width="w-[640px]" label="Go to file" onDismiss={onClose} onKeyDown={onKeyDown}>
@@ -211,7 +218,8 @@ function QuickOpenDialog({
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
-            setActive(0);
+            setEntered(false);
+            reset();
           }}
         />
       </div>
@@ -240,7 +248,7 @@ function QuickOpenDialog({
               index === current ? 'bg-select' : 'hover:bg-hover'
             }`}
             onMouseMove={() => {
-              setActive(index);
+              moveTo(index);
             }}
             onClick={() => {
               choose(match);

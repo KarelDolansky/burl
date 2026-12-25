@@ -1002,6 +1002,9 @@ for them (`SchemaReferenceIds`).
   without `/` is matched in the file name first; a query that continues the previous one searches only its matches.
   The chosen file opens in the Files view, at the Files view's revision when it is open there and at HEAD otherwise.
   A bare repository has no index, so quick-open is off there.
+- **Pickers** (go to file, branches, revisions, commands) share `usePickerSelection`: the option the user moved to
+  stays chosen when the list changes under it, for example after a fetch in the background. Enter pressed before the
+  search of files has caught up with the text waits for it, instead of opening a match of an earlier text.
 - **Quick-open is measured in Node.** `src/Burl.Web/scripts/bench-quick-open.ts` runs the worker's matcher over
   200k paths (the large repository's paths, repeated under numbered top-level directories), types several queries one
   character at a time and reports the slowest keystroke (< 50 ms) in the result format that `compare` reads.

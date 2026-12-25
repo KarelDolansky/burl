@@ -7,6 +7,7 @@ import { ErrorMessage } from '../ui/ErrorMessage';
 import { BranchIcon, PlusIcon } from '../ui/icons';
 import { Modal } from '../ui/Modal';
 import { useNow } from '../ui/useNow';
+import { usePickerSelection } from '../ui/usePickerSelection';
 import { switchSections, type SwitchOption } from './switchOptions';
 import { useBranchActions } from './useBranchActions';
 import { visibleText } from '../ui/visibleText';
@@ -41,6 +42,10 @@ function OptionContent({ option, now }: { option: SwitchOption; now: Date }) {
   );
 }
 
+function optionKey(option: SwitchOption): string {
+  return option.kind === 'create' ? 'create' : option.ref.fullName;
+}
+
 /**
  * Picker of the branch to switch to. The text typed in finds local branches and remote branches without a local one,
  * and names a new branch. Enter chooses, Escape closes.
@@ -60,7 +65,6 @@ function BranchPicker({
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [filter, setFilter] = useState('');
-  const [active, setActive] = useState(0);
   const refs = useRefs(repoId);
   const now = useNow();
   const sections = useMemo(
@@ -73,7 +77,7 @@ function BranchPicker({
     [refs.data, filter, canCreate],
   );
   const options = useMemo(() => sections.flatMap((section) => section.options), [sections]);
-  const current = Math.min(active, options.length - 1);
+  const { current, moveTo, moveWithKey, reset } = usePickerSelection(options, optionKey);
 
   useEffect(() => {
     input.current?.focus();
@@ -84,18 +88,8 @@ function BranchPicker({
   }, [id, current]);
 
   const onKeyDown = (event: KeyboardEvent) => {
-    const targets: Record<string, number> = {
-      ArrowDown: current + 1,
-      ArrowUp: current - 1,
-      PageDown: current + 10,
-      PageUp: current - 10,
-    };
-    const target = targets[event.key];
     const chosen = options[current];
-    if (target !== undefined) {
-      event.preventDefault();
-      setActive(Math.max(0, Math.min(target, options.length - 1)));
-    } else if (event.key === 'Enter' && chosen !== undefined) {
+    if (!moveWithKey(event) && event.key === 'Enter' && chosen !== undefined) {
       event.preventDefault();
       onChoose(chosen);
     }
@@ -123,7 +117,7 @@ function BranchPicker({
           value={filter}
           onChange={(event) => {
             setFilter(event.target.value);
-            setActive(0);
+            reset();
           }}
         />
       </div>
@@ -152,7 +146,7 @@ function BranchPicker({
               const optionIndex = index++;
               return (
                 <div
-                  key={option.kind === 'create' ? 'create' : option.ref.fullName}
+                  key={optionKey(option)}
                   id={`${id}-option-${String(optionIndex)}`}
                   role="option"
                   aria-selected={optionIndex === current}
@@ -160,7 +154,7 @@ function BranchPicker({
                     optionIndex === current ? 'bg-select' : 'hover:bg-hover'
                   }`}
                   onMouseMove={() => {
-                    setActive(optionIndex);
+                    moveTo(optionIndex);
                   }}
                   onClick={() => {
                     onChoose(option);

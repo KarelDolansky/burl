@@ -5,7 +5,8 @@ import { queryKeys } from '../api/queryKeys';
 import { useRefs } from '../app/useRefs';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { Modal } from '../ui/Modal';
-import { pickerSections, type RevisionOption } from './revisionOptions';
+import { usePickerSelection } from '../ui/usePickerSelection';
+import { pickerSections, revisionOptionKey, type RevisionOption } from './revisionOptions';
 
 const recentCommits = 50;
 
@@ -72,7 +73,6 @@ export function RevisionPicker({
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [filter, setFilter] = useState('');
-  const [active, setActive] = useState(0);
   const [resolving, setResolving] = useState(false);
   const request = useRef<AbortController | null>(null);
   const [failure, setFailure] = useState<Error | null>(null);
@@ -88,7 +88,7 @@ export function RevisionPicker({
     [refs.data, log.data, filter, commitsTitle],
   );
   const options = useMemo(() => sections.flatMap((section) => section.options), [sections]);
-  const current = Math.min(active, options.length - 1);
+  const { current, moveTo, moveWithKey, reset } = usePickerSelection(options, revisionOptionKey);
 
   useEffect(() => {
     input.current?.focus();
@@ -139,17 +139,7 @@ export function RevisionPicker({
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
-    const targets: Record<string, number> = {
-      ArrowDown: current + 1,
-      ArrowUp: current - 1,
-      PageDown: current + 10,
-      PageUp: current - 10,
-    };
-    const target = targets[event.key];
-    if (target !== undefined) {
-      event.preventDefault();
-      setActive(Math.max(0, Math.min(target, options.length - 1)));
-    } else if (event.key === 'Enter') {
+    if (!moveWithKey(event) && event.key === 'Enter') {
       event.preventDefault();
       void choose(options[current]);
     }
@@ -194,7 +184,7 @@ export function RevisionPicker({
             request.current?.abort();
             setResolving(false);
             setFilter(event.target.value);
-            setActive(0);
+            reset();
             setFailure(null);
           }}
         />
@@ -226,7 +216,7 @@ export function RevisionPicker({
               const optionIndex = index++;
               return (
                 <div
-                  key={optionIndex}
+                  key={revisionOptionKey(option)}
                   id={`${id}-option-${String(optionIndex)}`}
                   role="option"
                   aria-selected={optionIndex === current}
@@ -234,7 +224,7 @@ export function RevisionPicker({
                     optionIndex === current ? 'bg-select' : 'hover:bg-hover'
                   }`}
                   onMouseMove={() => {
-                    setActive(optionIndex);
+                    moveTo(optionIndex);
                   }}
                   onClick={() => {
                     void choose(option);
