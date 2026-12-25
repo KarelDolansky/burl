@@ -182,6 +182,15 @@ public sealed class AutomaticStashTests : IDisposable
         _repository.WriteFile("settings.txt", Stashed);
     }
 
+    private void UseRefs(string format)
+    {
+        if (format == "reftable" && _repository.HasRefFiles)
+        {
+            Assert.SkipUnless(InstalledGit.Version >= new GitVersion(2, 46, 0), "Older git cannot change the format.");
+            _repository.Git("refs", "migrate", "--ref-format=reftable");
+        }
+    }
+
     private static Task<OperationOutcome> MergeAsync(RepositoryContext context, TimeSpan timeout) =>
         OperationService.MergeAsync(Writers.CreateTrusting(), context, "topic", "refs/heads/adds", timeout, Token);
 
@@ -190,11 +199,7 @@ public sealed class AutomaticStashTests : IDisposable
     [InlineData("reftable")]
     public async Task AbortOfAMergeThatGitRefuses_LeavesTheStashForTheNextOne(string refs)
     {
-        if (refs == "reftable")
-        {
-            Assert.SkipUnless(InstalledGit.Version >= new GitVersion(2, 46, 0), "Older git cannot change the format.");
-            _repository.Git("refs", "migrate", "--ref-format=reftable");
-        }
+        UseRefs(refs);
 
         _repository.Git("switch", "--quiet", "main");
         _repository.WriteFile("b.txt", "main\n").Commit("Add a file");
@@ -338,11 +343,7 @@ public sealed class AutomaticStashTests : IDisposable
     [InlineData("reftable")]
     public async Task KeepLeftAsync_AddsTheChangesThatAMergeLeftBehindToTheListOfStashes(string refs)
     {
-        if (refs == "reftable")
-        {
-            Assert.SkipUnless(InstalledGit.Version >= new GitVersion(2, 46, 0), "Older git cannot change the format.");
-            _repository.Git("refs", "migrate", "--ref-format=reftable");
-        }
+        UseRefs(refs);
 
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         (await StatusService.GetStatusAsync(context, Token)).LeftStash.ShouldBeNull();
@@ -388,11 +389,14 @@ public sealed class AutomaticStashTests : IDisposable
         Stashes().ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task CommitAsync_SaysThatGitDeletedTheChangesThatAMergeLeftBehind()
+    [Theory]
+    [InlineData("files")]
+    [InlineData("reftable")]
+    public async Task CommitAsync_SaysThatGitDeletedTheChangesThatAMergeLeftBehind(string refs)
     {
-        var deleted = new string('1', 40);
-        _repository.WriteFile(".git/MERGE_AUTOSTASH", deleted + "\n");
+        UseRefs(refs);
+        var deleted = LeaveBehind();
+        _repository.DamageObject(deleted, delete: true);
         _repository.WriteFile("a.txt", Mine).Git("add", "a.txt");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         (await StatusService.GetStatusAsync(context, Token)).LeftStash.ShouldBeNull();
@@ -406,14 +410,20 @@ public sealed class AutomaticStashTests : IDisposable
         Stashes().ShouldBeEmpty();
     }
 
+    /// <summary>The automatic stash of the operation in progress.</summary>
+    private string StashOf(string operation) => operation == "merge" ? Ref().ShouldNotBeNull() : Read(".git/rebase-merge/autostash").Trim();
+
     [Theory]
-    [InlineData("merge", "commit")]
-    [InlineData("merge", "abort")]
-    [InlineData("rebase", "continue")]
-    public async Task AnOperationIsNotEndedWhileGitCannotReadItsStash(string operation, string step)
+    [InlineData("merge", "commit", "files")]
+    [InlineData("merge", "commit", "reftable")]
+    [InlineData("merge", "abort", "files")]
+    [InlineData("merge", "abort", "reftable")]
+    [InlineData("rebase", "continue", "files")]
+    public async Task AnOperationIsNotEndedWhileGitCannotReadItsStash(string operation, string step, string refs)
     {
+        UseRefs(refs);
         Stop(operation, "settings.txt");
-        var stash = operation == "merge" ? Ref().ShouldNotBeNull() : Read(".git/rebase-merge/autostash").Trim();
+        var stash = StashOf(operation);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         using (HeldFile.HideContent(_repository.FullPath($".git/objects/{stash[..2]}/{stash[2..]}")))
         {
@@ -426,9 +436,12 @@ public sealed class AutomaticStashTests : IDisposable
         Read("settings.txt").ShouldBe(Stashed);
     }
 
-    [Fact]
-    public async Task MergeAsync_DoesNotStartWhileGitCannotReadTheChangesThatAnEarlierOneLeftBehind()
+    [Theory]
+    [InlineData("files")]
+    [InlineData("reftable")]
+    public async Task MergeAsync_DoesNotStartWhileGitCannotReadTheChangesThatAnEarlierOneLeftBehind(string refs)
     {
+        UseRefs(refs);
         PrepareCleanMerge();
         var stash = LeaveBehind();
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
@@ -443,16 +456,19 @@ public sealed class AutomaticStashTests : IDisposable
     }
 
     [Theory]
-    [InlineData("merge", "commit")]
-    [InlineData("merge", "abort")]
-    [InlineData("rebase", "continue")]
-    [InlineData("rebase", "skip")]
-    [InlineData("rebase", "abort")]
-    public async Task AnOperationEndsAlsoWhenGitDeletedItsStash(string operation, string step)
+    [InlineData("merge", "commit", "files")]
+    [InlineData("merge", "commit", "reftable")]
+    [InlineData("merge", "abort", "files")]
+    [InlineData("merge", "abort", "reftable")]
+    [InlineData("rebase", "continue", "files")]
+    [InlineData("rebase", "skip", "files")]
+    [InlineData("rebase", "abort", "files")]
+    public async Task AnOperationEndsAlsoWhenGitDeletedItsStash(string operation, string step, string refs)
     {
+        UseRefs(refs);
         Stop(operation, "settings.txt");
-        var deleted = new string('1', 40);
-        _repository.WriteFile(operation == "merge" ? ".git/MERGE_AUTOSTASH" : ".git/rebase-merge/autostash", deleted + "\n");
+        var deleted = StashOf(operation);
+        _repository.DamageObject(deleted, delete: true);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         var failure = await Should.ThrowAsync<ChangesPutAsideException>(() => EndAsync(step, context));

@@ -68,18 +68,21 @@ public static class StatusService
     {
         var existing = await ReadMarkersAsync(repository, cancellationToken);
         var operation = await DetectOperationAsync(repository, existing, cancellationToken);
-        var mayHaveStash = existing.Contains(MarkerOf(repository, OperationHead.MergeAutoStash))
-            || existing.Contains(OperationHead.TablesIn(repository.Files, repository.GitDirectory));
-        return (operation, mayHaveStash ? await AutoStash.ReadLeftBehindAsync(repository, cancellationToken) : null);
+        var hasStash = existing.Contains(MarkerOf(repository, OperationHead.MergeAutoStash));
+        return (operation, hasStash ? await AutoStash.ReadLeftBehindAsync(repository, cancellationToken) : null);
     }
 
     private static string MarkerOf(RepositoryContext repository, params string[] path) => repository.Files.Combine(repository.GitDirectory, path);
 
-    /// <summary>The files that tell what is in progress, in one call for a repository on a server.</summary>
-    private static Task<IReadOnlySet<string>> ReadMarkersAsync(RepositoryContext repository, CancellationToken cancellationToken)
+    /// <summary>
+    /// The files that tell what is in progress, in one call for a repository on a server. With the reftable format some are
+    /// refs in its tables, which are added as if they were files.
+    /// </summary>
+    private static async Task<IReadOnlySet<string>> ReadMarkersAsync(RepositoryContext repository, CancellationToken cancellationToken)
     {
         string Marker(params string[] path) => MarkerOf(repository, path);
-        return repository.Files.ExistingAsync(
+        var tables = OperationHead.TablesIn(repository.Files, repository.GitDirectory);
+        var existing = await repository.Files.ExistingAsync(
             [
                 Marker("rebase-merge"),
                 Marker("rebase-apply"),
@@ -90,20 +93,19 @@ public static class StatusService
                 Marker(OperationHead.MergeAutoStash),
                 SequencerTodo.PathIn(repository.Files, repository.GitDirectory),
                 Marker("BISECT_LOG"),
-                OperationHead.TablesIn(repository.Files, repository.GitDirectory),
+                tables,
             ],
             cancellationToken);
+        return existing.Contains(tables)
+            ? existing.Union((await OperationHead.ReadTablesAsync(repository, cancellationToken)).Keys.Select(name => Marker(name))).ToHashSet(StringComparer.Ordinal)
+            : existing;
     }
 
     private static async Task<OperationInProgress?> DetectOperationAsync(RepositoryContext repository, IReadOnlySet<string> existing, CancellationToken cancellationToken)
     {
         var files = repository.Files;
         var gitDirectory = repository.GitDirectory;
-        var tables = OperationHead.TablesIn(files, gitDirectory);
         string Marker(params string[] path) => MarkerOf(repository, path);
-        async Task<bool> HasHeadAsync(string name) =>
-            existing.Contains(Marker(name))
-            || (existing.Contains(tables) && await OperationHead.ReadFromTablesAsync(repository, name, cancellationToken) is not null);
 
         if (existing.Contains(Marker("rebase-merge")))
         {
@@ -120,12 +122,12 @@ public static class StatusService
             return OperationInProgress.Merge;
         }
 
-        if (await HasHeadAsync(OperationHead.CherryPick))
+        if (existing.Contains(Marker(OperationHead.CherryPick)))
         {
             return OperationInProgress.CherryPick;
         }
 
-        if (await HasHeadAsync(OperationHead.Revert))
+        if (existing.Contains(Marker(OperationHead.Revert)))
         {
             return OperationInProgress.Revert;
         }

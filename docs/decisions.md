@@ -443,8 +443,9 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   these buttons act on the next commit each time.
 - **Repository formats.** With the reftable format, the default from git 3.0 on, `CHERRY_PICK_HEAD`, `REVERT_HEAD` and
   `REBASE_HEAD` are refs in tables instead of files. A `reftable` directory in the git directory tells, and Burl then
-  asks the running `cat-file` for them. Everything else reads refs through git anyway. CI runs the .NET tests a second
-  time with `GIT_DEFAULT_REF_FORMAT=reftable` and `GIT_DEFAULT_HASH=sha256`.
+  lists them with `for-each-ref --include-root-refs`. It takes no branch of the same name for one, and does not leave out
+  one whose commit is unreadable: that must not pass for "nothing is in progress". Everything else reads refs through git
+  anyway. CI runs the .NET tests a second time with `GIT_DEFAULT_REF_FORMAT=reftable` and `GIT_DEFAULT_HASH=sha256`.
 - **Bare repositories.** `safe.bareRepository=explicit`, the default from git 3.0 on, makes git refuse one because its
   config may name programs. Burl passes `safe.bareRepository=all`, as it runs such programs only in a trusted
   repository; a write passes it only in a bare repository, because hooks inherit it. `--git-dir` would also switch

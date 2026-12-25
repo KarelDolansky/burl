@@ -846,6 +846,30 @@ public sealed class OperationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task DetectOperationAsync_WithTheReftableFormat_TakesNoBranchForAnOperationAndMissesNoneThatGitCannotRead()
+    {
+        Assert.SkipUnless(InstalledGit.Version >= new GitVersion(2, 45, 0), "Older git has no reftable format.");
+        using var repository = TestRepository.Create();
+        TestDirectory.Delete(repository.GitDirectory);
+        repository.Git("init", "--quiet", "--ref-format=reftable", "--initial-branch=main");
+        repository.WriteFile("a.txt", "one\n").Commit("One");
+        repository.Git("branch", "REVERT_HEAD");
+        repository.Git("switch", "--quiet", "--create", "topic");
+        repository.WriteFile("a.txt", "topic\n");
+        var topic = repository.Commit("Topic");
+        repository.Git("switch", "--quiet", "main");
+        repository.WriteFile("a.txt", "main\n").Commit("Main");
+        await using var context = await Infrastructure.Repositories.OpenAsync(repository.Path);
+        (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
+        repository.TryGit("cherry-pick", "topic").ExitCode.ShouldBe(1);
+
+        repository.DamageObject(topic, delete: true);
+
+        (await StatusService.DetectOperationAsync(context, Token)).ShouldBe(OperationInProgress.CherryPick);
+        (await OperationDetails.ReadAsync(context, Token)).Incoming.ShouldBe(topic);
+    }
+
+    [Fact]
     public async Task AbortAsync_AfterACommitOfSeveralKeepsTheCommit()
     {
         StopASequence("revert");
