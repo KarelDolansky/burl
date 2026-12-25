@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { pauseMs, useSelectionAhead } from './useSelectionAhead';
 
 const repeatMs = 33;
@@ -70,6 +70,24 @@ describe('useSelectionAhead', () => {
     });
 
     expect(shown()).toEqual(['b']);
+  });
+
+  it('gives a pending move up when the address has changed and the page has not followed yet', () => {
+    const address = window.location.href;
+    onTestFinished(() => {
+      window.history.replaceState(null, '', address);
+    });
+    const { view, move, shown } = renderSelection();
+    move('b');
+    move('c', repeatMs);
+
+    window.history.replaceState(null, '', '/elsewhere');
+    act(() => {
+      vi.advanceTimersByTime(pauseMs);
+    });
+
+    expect(shown()).toEqual(['b']);
+    expect(view.result.current.ahead).toBeNull();
   });
 
   it('shows nothing after the list is gone', () => {

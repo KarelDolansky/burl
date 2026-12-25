@@ -256,13 +256,16 @@ function TextFilter({ filters, onChange }: Omit<FilterProps, 'repoId'>) {
     setSeen(filters.text);
     setText(filters.text);
   }
-  // Typing changes the filter once it pauses.
+  // Typing changes the filter once it pauses, unless the address has changed meanwhile and this page is about to follow.
   useEffect(() => {
     if (text === filters.text) {
       return;
     }
+    const address = window.location.href;
     const timer = setTimeout(() => {
-      onChange({ ...filters, text });
+      if (window.location.href === address) {
+        onChange({ ...filters, text });
+      }
     }, typingPause);
     return () => {
       clearTimeout(timer);

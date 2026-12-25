@@ -641,6 +641,8 @@ for them (`SchemaReferenceIds`).
   not the moves of a held key: the last one is shown when they pause for 120 ms (`useSelectionAhead`). Each row passed
   would cost up to four git processes, and WebKit throws once the address has changed 100 times in 10 seconds, which
   stopped the selection in the window on Linux. For the same reason held keys repeat a command every 120 ms at most.
+  A change of the address that waits, such as this one or the text filter of History, is dropped when the address has
+  changed meanwhile: the page follows a new address only with its next rendering, and would replace it with its own.
 - **Combinations as text.** `Ctrl+Shift+Tab`: modifiers in the order Ctrl, Alt, Shift, Meta, then the key. Letters
   follow the keyboard layout; digits, punctuation and the other keys are named by their position
   (`KeyboardEvent.code`), so `Ctrl+1` also works on layouts whose number row types other characters. AltGr is never
