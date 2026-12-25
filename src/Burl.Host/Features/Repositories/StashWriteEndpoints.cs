@@ -30,7 +30,7 @@ internal static class StashWriteEndpoints
 
         repo.MapPost(string.Empty, PushAsync)
             .WithName("PushStash")
-            .WithDescription("Saves the local changes, or those of the given paths, as a stash and cleans the working tree. created is false when there was nothing to stash; 409 path-not-stashable when a path has a staged deletion or no longer exists; 409 operation-not-stashable when all changes are to be stashed while a merge, cherry-pick or revert waits for its commit.");
+            .WithDescription("Saves the local changes, or those of the given paths, as a stash and cleans the working tree. created is false when there was nothing to stash; 409 path-not-stashable when a path has a staged deletion or no longer exists; 409 operation-not-stashable when all changes are to be stashed while a merge, cherry-pick or revert waits for its commit; 409 files-in-the-way when the stash would not have files that are in place of a tracked one; 409 marked-files-changed like merge.");
 
         repo.MapPost("/apply", ApplyAsync)
             .WithName("ApplyStash")

@@ -30,6 +30,13 @@ internal sealed record TreeChanges(IReadOnlyList<WrittenFile> Written, IReadOnly
         return Parse(result.StandardOutput.Span)[0].Changes;
     }
 
+    /// <summary>What changes from a commit to the index.</summary>
+    public static async Task<TreeChanges> ToIndexAsync(WriteSession session, string from, CancellationToken cancellationToken)
+    {
+        var result = await session.ReadAsync(["diff", "--cached", .. Format, from, "--"], cancellationToken);
+        return Parse(result.StandardOutput.Span)[0].Changes;
+    }
+
     /// <summary>What each commit of a range changes. A merge changes nothing itself, like in a rebase.</summary>
     public static Task<IReadOnlyList<MergeStep>> OfRangeAsync(WriteSession session, string range, CancellationToken cancellationToken) =>
         StepsAsync(session, [range], reverted: false, cancellationToken);

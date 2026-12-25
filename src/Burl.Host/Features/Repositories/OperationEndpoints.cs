@@ -52,7 +52,7 @@ internal static class OperationEndpoints
 
         repo.MapPost("/merge", MergeAsync)
             .WithName("Merge")
-            .WithDescription("Merges a commit into the current branch with git's message. stoppedIn is Merge when conflicts are left to resolve; 409 operation-in-progress, 409 branch-changed when the current branch is not the given one, 409 files-in-the-way like switching, 409 operation-stopped with git's output when it stopped for another reason and is still in progress.");
+            .WithDescription("Merges a commit into the current branch with git's message. stoppedIn is Merge when conflicts are left to resolve; 409 operation-in-progress, 409 branch-changed when the current branch is not the given one, 409 files-in-the-way like switching, also when something is in place of any tracked file, 409 marked-files-changed with the paths when git could throw away changes that git update-index --assume-unchanged hides, 409 operation-stopped with git's output when it stopped for another reason and is still in progress.");
 
         repo.MapPost("/rebase", RebaseAsync)
             .WithName("Rebase")
@@ -88,7 +88,7 @@ internal static class OperationEndpoints
 
         repo.MapPost("/conflicts/take", TakeSideAsync)
             .WithName("TakeConflictSide")
-            .WithDescription("Replaces conflicted files with HEAD's or the incoming version, or deletes them when that side has none; they stay conflicted until staged. The files are copied first, and backupId undoes it like a discard; 413 discard-too-large and 409 discard-files-changed like discard. 400 for a path that is not conflicted or is a submodule.");
+            .WithDescription("Replaces conflicted files with HEAD's or the incoming version, or deletes them when that side has none; they stay conflicted until staged. The files are copied first, and backupId undoes it like a discard; 413 discard-too-large and 409 discard-files-changed like discard, 409 files-in-the-way when a folder is in place of a file. 400 for a path that is not conflicted or is a submodule.");
 
         repo.MapPost("/conflicts/markers", MarkersAsync)
             .WithName("GetConflictMarkers")

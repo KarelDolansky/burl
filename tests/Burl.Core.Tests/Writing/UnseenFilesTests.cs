@@ -1,0 +1,448 @@
+using Burl.Core.Branches;
+using Burl.Core.Git;
+using Burl.Core.Operations;
+using Burl.Core.Repositories;
+using Burl.Core.Staging;
+using Burl.Core.Stashes;
+using Burl.Core.Storage;
+using Burl.Core.Tests.Infrastructure;
+using Burl.Core.Writing;
+using Burl.Testing;
+
+namespace Burl.Core.Tests.Writing;
+
+/// <summary>git destroys content it takes for a deleted or unchanged file, without a word; Burl refuses the write instead.</summary>
+public sealed class UnseenFilesTests : IDisposable
+{
+    private const string Mine = "mine\n";
+    private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(1);
+    private readonly TestRepository _repository = TestRepository.Create();
+    private readonly SessionTempDirectory _temp = new();
+    private readonly TestBackups _backups = new();
+    private readonly string _stash;
+
+    /// <summary>
+    /// <c>main</c> and <c>topic</c> have diverged: <c>topic</c> changes <c>file.txt</c>, <c>folder/a.txt</c> and
+    /// <c>topic.txt</c>, <c>main</c> only <c>main.txt</c>. <c>ahead</c> has one more commit than <c>main</c>.
+    /// </summary>
+    public UnseenFilesTests()
+    {
+        _repository.Git("config", "user.name", "Alice Example");
+        _repository.Git("config", "user.email", "alice@example.com");
+        foreach (var file in (string[])["file.txt", "folder/a.txt", "topic.txt", "main.txt", "settings.txt"])
+        {
+            _repository.WriteFile(file, "base\n");
+        }
+
+        _repository.Commit("Base");
+        _repository.WriteFile("folder/a.txt", "stashed\n");
+        _repository.Git("stash", "push", "--quiet");
+        _stash = _repository.Git("rev-parse", "stash@{0}");
+        _repository.Git("switch", "--quiet", "--create", "topic");
+        _repository.WriteFile("file.txt", "topic\n").WriteFile("folder/a.txt", "topic\n").WriteFile("topic.txt", "topic\n").Commit("Topic");
+        _repository.Git("switch", "--quiet", "main");
+        _repository.WriteFile("main.txt", "main\n").Commit("Main");
+        _repository.WriteFile("main.txt", "main 2\n").Commit("Main 2");
+        _repository.Git("switch", "--quiet", "--create", "ahead");
+        _repository.WriteFile("folder/a.txt", "ahead\n").Commit("Ahead");
+        _repository.Git("switch", "--quiet", "main");
+    }
+
+    public void Dispose()
+    {
+        _backups.Dispose();
+        _temp.Dispose();
+        _repository.Dispose();
+    }
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private static RepositoryWriter Writer => Writers.Create();
+
+    private string Read(string path) => File.ReadAllText(_repository.FullPath(path));
+
+    private string State() => string.Join('\n', _repository.Git("status", "--porcelain=v2", "--branch", "--untracked-files=all", "--ignored"), _repository.Git("for-each-ref"), _repository.Git("ls-files", "-v"));
+
+    /// <returns>The file with the only copy of its content.</returns>
+    private string Place(string what)
+    {
+        switch (what)
+        {
+            case "folder in place of a file":
+                _repository.DeleteFile("file.txt").WriteFile("file.txt/mine.txt", Mine);
+                return "file.txt/mine.txt";
+            case "ignored folder in place of a file":
+                _repository.WriteFile(".git/info/exclude", "mine.txt\n").DeleteFile("file.txt").WriteFile("file.txt/mine.txt", Mine);
+                return "file.txt/mine.txt";
+            case "ignored file in place of a folder":
+                _repository.WriteFile(".git/info/exclude", "/folder\n");
+                goto case "file in place of a folder";
+            case "file in place of a folder":
+                _repository.DeleteFile("folder/a.txt");
+                Directory.Delete(_repository.FullPath("folder"));
+                _repository.WriteFile("folder", Mine);
+                return "folder";
+            case "repository in place of a file":
+                _repository.DeleteFile("file.txt").WriteFile("file.txt/mine.txt", Mine);
+                _repository.Git("init", "--quiet", "file.txt");
+                return "file.txt/mine.txt";
+            case "folder in place of a file marked as unchanged":
+                _repository.Git("update-index", "--assume-unchanged", "file.txt");
+                _repository.DeleteFile("file.txt").WriteFile("file.txt/mine.txt", Mine);
+                return "file.txt/mine.txt";
+            default:
+                throw new ArgumentOutOfRangeException(nameof(what), what, null);
+        }
+    }
+
+    private async Task DoAsync(string operation, RepositoryContext context)
+    {
+        switch (operation)
+        {
+            case "stash":
+                await StashWriteService.PushAsync(Writer, context, message: null, includeUntracked: false, Token);
+                break;
+            case "stash with untracked files":
+                await StashWriteService.PushAsync(Writer, context, message: null, includeUntracked: true, Token);
+                break;
+            case "refused merge":
+                _repository.WriteFile("topic.txt", "changed\n");
+                await OperationService.MergeAsync(Writer, context, "main", "refs/heads/topic", Timeout, Token);
+                break;
+            case "merge with a stash":
+                _repository.Git("config", "merge.autoStash", "true");
+                await OperationService.MergeAsync(Writer, context, "main", "refs/heads/ahead", Timeout, Token);
+                break;
+            case "rebase with a stash":
+                _repository.Git("config", "rebase.autoStash", "true");
+                await OperationService.RebaseAsync(Writer, context, "main", "refs/heads/topic", Timeout, Token);
+                break;
+            case "rebase of nothing with a stash":
+                _repository.Git("config", "rebase.autoStash", "true");
+                await OperationService.RebaseAsync(Writer, context, "main", _repository.Git("rev-parse", "main~1"), Timeout, Token);
+                break;
+            case "history edit with a stash":
+                _repository.Git("config", "rebase.autoStash", "true");
+                var (last, before) = (_repository.Git("rev-parse", "main"), _repository.Git("rev-parse", "main~1"));
+                var edit = new HistoryEdit(last, [new(before, HistoryEditAction.Keep, "Reworded"), new(last, HistoryEditAction.Keep, null)], EvenIfPublished: false);
+                await HistoryEditService.EditAsync(Writer, _temp, context, edit, Timeout, Token);
+                break;
+            case "switch":
+                await BranchService.SwitchAsync(Writer, context, "topic", Token);
+                break;
+            case "reset":
+                _repository.Git("switch", "--quiet", "ahead");
+                await ResetService.ResetAsync(Writer, context, _repository.Git("rev-parse", "ahead"), _repository.Git("rev-parse", "main"), ResetMode.Drop, evenIfPublished: false, Token);
+                break;
+            case "fast-forward":
+                await OperationService.MergeAsync(Writer, context, "main", "refs/heads/ahead", Timeout, Token);
+                break;
+            case "cherry-pick":
+                await OperationService.CherryPickAsync(Writer, context, "main", _repository.Git("rev-parse", "topic"), Timeout, Token);
+                break;
+            case "apply":
+                await StashWriteService.ApplyAsync(Writer, context, _stash, pop: false, restoreIndex: false, Token);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(operation), operation, null);
+        }
+    }
+
+    public static MatrixTheoryData<string, string> Resets { get; } = new(
+        ["stash", "stash with untracked files", "refused merge", "merge with a stash", "rebase with a stash", "rebase of nothing with a stash", "history edit with a stash"],
+        ["folder in place of a file", "ignored folder in place of a file", "ignored file in place of a folder", "repository in place of a file", "folder in place of a file marked as unchanged"]);
+
+    [Theory]
+    [MemberData(nameof(Resets))]
+    public async Task CommandThatResetsTheWorkingTree_IsRefusedWhenSomethingIsInPlaceOfATrackedFile(string operation, string what)
+    {
+        var mine = Place(what);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var refs = _repository.Git("for-each-ref");
+
+        var refused = await Should.ThrowAsync<FilesInTheWayException>(() => DoAsync(operation, context));
+
+        refused.Paths.ShouldBe([mine.Split('/')[0]]);
+        Read(mine).ShouldBe(Mine);
+        _repository.Git("for-each-ref").ShouldBe(refs);
+    }
+
+    [Fact]
+    public async Task FileInPlaceOfAFolder_IsNotStashedWhenGitDoesNotSeeThatTheFolderIsGone()
+    {
+        _repository.Git("update-index", "--assume-unchanged", "folder/a.txt");
+        var mine = Place("file in place of a folder");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await Should.ThrowAsync<FilesInTheWayException>(() => DoAsync("stash with untracked files", context));
+
+        Read(mine).ShouldBe(Mine);
+    }
+
+    [Fact]
+    public async Task FileInPlaceOfAFolder_IsStashedOnlyWithUntrackedFiles()
+    {
+        var mine = Place("file in place of a folder");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await Should.ThrowAsync<FilesInTheWayException>(() => DoAsync("stash", context))).Paths.ShouldBe([mine]);
+        Read(mine).ShouldBe(Mine);
+        await DoAsync("stash with untracked files", context);
+        Read("folder/a.txt").ShouldBe("base\n");
+        var stash = _repository.Git("rev-parse", "stash@{0}");
+        if (InstalledGit.Version < new GitVersion(2, 35, 0))
+        {
+            await Should.ThrowAsync<GitRefusedException>(() => StashWriteService.ApplyAsync(Writer, context, stash, pop: true, restoreIndex: false, Token));
+            _repository.Git("show", "stash@{0}^3:" + mine).ShouldBe(Mine.TrimEnd());
+            return;
+        }
+
+        await StashWriteService.ApplyAsync(Writer, context, stash, pop: true, restoreIndex: false, Token);
+
+        Read(mine).ShouldBe(Mine);
+    }
+
+    [Theory]
+    [InlineData("switch")]
+    [InlineData("reset")]
+    [InlineData("fast-forward")]
+    [InlineData("cherry-pick")]
+    [InlineData("apply")]
+    public async Task LinkInPlaceOfAFolderWhoseFilesWouldBeWritten_RefusesTheWrite(string operation)
+    {
+        if (operation == "reset")
+        {
+            _repository.Git("switch", "--quiet", "ahead");
+        }
+
+        using var elsewhere = TestRepository.Create();
+        Directory.Delete(_repository.FullPath("folder"), recursive: true);
+        Directory.CreateSymbolicLink(_repository.FullPath("folder"), elsewhere.Path);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await Should.ThrowAsync<FilesInTheWayException>(() => DoAsync(operation, context))).Paths.ShouldBe(["folder"]);
+
+        new DirectoryInfo(_repository.FullPath("folder")).LinkTarget.ShouldBe(elsewhere.Path);
+    }
+
+    [Theory]
+    [InlineData("switch", "main.txt")]
+    [InlineData("fast-forward", "main.txt")]
+    [InlineData("cherry-pick", "main.txt")]
+    [InlineData("apply", "main.txt")]
+    public async Task FolderInPlaceOfAFileThatIsNotWritten_DoesNotStopTheWrite(string operation, string file)
+    {
+        _repository.Git("branch", "--force", "topic", "main");
+        _repository.Git("switch", "--quiet", "topic");
+        _repository.WriteFile("file.txt", "topic\n").Commit("Topic on main");
+        _repository.Git("switch", "--quiet", "main");
+        _repository.DeleteFile(file).WriteFile(file + "/mine.txt", Mine);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await DoAsync(operation, context);
+
+        Read(file + "/mine.txt").ShouldBe(Mine);
+    }
+
+    [Fact]
+    public async Task FolderWhoseFilesAreAllStaged_InPlaceOfAFile_IsStashed()
+    {
+        _repository.DeleteFile("file.txt").WriteFile("file.txt/mine.txt", Mine);
+        _repository.Git("add", "--all");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        if (InstalledGit.Version < new GitVersion(2, 35, 0))
+        {
+            await Should.ThrowAsync<GitRefusedException>(() => DoAsync("stash", context));
+            Read("file.txt/mine.txt").ShouldBe(Mine);
+            return;
+        }
+
+        (await StashWriteService.PushAsync(Writer, context, message: null, includeUntracked: false, Token)).ShouldBeTrue();
+        Read("file.txt").ShouldBe("base\n");
+        await StashWriteService.ApplyAsync(Writer, context, _repository.Git("rev-parse", "stash@{0}"), pop: true, restoreIndex: false, Token);
+
+        Read("file.txt/mine.txt").ShouldBe(Mine);
+    }
+
+    [Theory]
+    [InlineData("file.txt")]
+    [InlineData("file.txt/mine.txt")]
+    public async Task StashOfPaths_IsRefusedForAFolderInPlaceOfAFile_AndLeavesItAloneOtherwise(string path)
+    {
+        var mine = Place("folder in place of a file");
+        _repository.WriteFile("main.txt", "changed\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var before = State();
+
+        await Should.ThrowAsync<FilesInTheWayException>(() => StashWriteService.PushPathsAsync(Writer, context, message: null, [path, "main.txt"], Token));
+        State().ShouldBe(before);
+
+        (await StashWriteService.PushPathsAsync(Writer, context, message: null, ["main.txt"], Token)).ShouldBeTrue();
+        Read(mine).ShouldBe(Mine);
+        Read("main.txt").ShouldBe("main 2\n");
+    }
+
+    [Theory]
+    [InlineData("stash")]
+    [InlineData("stash with untracked files")]
+    [InlineData("refused merge")]
+    public async Task ChangesOfAFileMarkedAsUnchanged_AreNotThrownAway(string operation)
+    {
+        _repository.Git("update-index", "--assume-unchanged", "settings.txt");
+        _repository.WriteFile("settings.txt", Mine).WriteFile("main.txt", "changed\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var refs = _repository.Git("for-each-ref");
+
+        var refused = await Should.ThrowAsync<MarkedFilesChangedException>(() => DoAsync(operation, context));
+
+        refused.Paths.ShouldBe(["settings.txt"]);
+        refused.Message.ShouldBe("Nothing was done: git was told to take 'settings.txt' for unchanged (git update-index --assume-unchanged) and could throw the changes away. Save them elsewhere, or remove the mark with git update-index --no-assume-unchanged.");
+        Read("settings.txt").ShouldBe(Mine);
+        Read("main.txt").ShouldBe("changed\n");
+        _repository.Git("for-each-ref").ShouldBe(refs);
+        (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("--assume-unchanged", "file.txt", false)]
+    [InlineData("--assume-unchanged", "settings.txt", true)]
+    [InlineData("--skip-worktree", "settings.txt", true)]
+    public async Task MergeAsync_IsRefusedOnlyWhenGitCouldRefuseIt(string mark, string marked, bool isMerged)
+    {
+        _repository.Git("update-index", mark, marked);
+        _repository.WriteFile(marked, Mine).WriteFile("main.txt", "changed\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        Task MergeAsync() => OperationService.MergeAsync(Writer, context, "main", "refs/heads/topic", Timeout, Token);
+        if (isMerged)
+        {
+            await MergeAsync();
+            Read("topic.txt").ShouldBe("topic\n");
+        }
+        else
+        {
+            await Should.ThrowAsync<MarkedFilesChangedException>(MergeAsync);
+        }
+
+        Read(marked).ShouldBe(Mine);
+        Read("main.txt").ShouldBe("changed\n");
+    }
+
+    [Fact]
+    public async Task MergeAsync_SeesThatAMarkedFileFollowsARename()
+    {
+        _repository.Git("mv", "file.txt", "renamed.txt");
+        _repository.Commit("Rename");
+        _repository.Git("update-index", "--assume-unchanged", "renamed.txt");
+        _repository.WriteFile("renamed.txt", Mine);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await Should.ThrowAsync<MarkedFilesChangedException>(() => OperationService.MergeAsync(Writer, context, "main", "refs/heads/topic", Timeout, Token));
+
+        Read("renamed.txt").ShouldBe(Mine);
+    }
+
+    [Fact]
+    public async Task MarkedFileWithoutChanges_DoesNotStopAStash()
+    {
+        _repository.Git("config", "core.autocrlf", "true");
+        _repository.Git("update-index", "--assume-unchanged", "settings.txt", "file.txt", "folder/a.txt");
+        _repository.WriteFile("settings.txt", "base\r\n").WriteFile("main.txt", "changed\n").DeleteFile("folder/a.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await StashWriteService.PushAsync(Writer, context, message: null, includeUntracked: false, Token)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task SkippedFile_KeepsItsChangesInAStash()
+    {
+        _repository.Git("update-index", "--skip-worktree", "settings.txt");
+        _repository.WriteFile("settings.txt", Mine).WriteFile("main.txt", "changed\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await StashWriteService.PushAsync(Writer, context, message: null, includeUntracked: false, Token)).ShouldBeTrue();
+
+        Read("settings.txt").ShouldBe(Mine);
+    }
+
+    [Fact]
+    public async Task MarkedLink_IsComparedByItsTarget()
+    {
+        File.CreateSymbolicLink(_repository.FullPath("link"), "main.txt");
+        _repository.Commit("Link");
+        _repository.Git("update-index", "--assume-unchanged", "link");
+        _repository.WriteFile("main.txt", "changed\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await StashWriteService.PushAsync(Writer, context, message: null, includeUntracked: false, Token)).ShouldBeTrue();
+        _repository.WriteFile("main.txt", "changed\n").DeleteFile("link");
+        File.CreateSymbolicLink(_repository.FullPath("link"), "topic.txt");
+
+        (await Should.ThrowAsync<MarkedFilesChangedException>(() => DoAsync("stash", context))).Paths.ShouldBe(["link"]);
+    }
+
+    /// <summary>A rebase or merge of <c>main</c> that stopped at a conflict in <c>topic.txt</c>.</summary>
+    private void Stop(string operation)
+    {
+        _repository.WriteFile("topic.txt", "main\n").Commit("Conflict");
+        _repository.TryGit(operation, "topic").ExitCode.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData("--assume-unchanged")]
+    [InlineData("--skip-worktree")]
+    public async Task AbortAsync_KeepsACopyOfAMarkedFile(string mark)
+    {
+        Stop("rebase");
+        _repository.Git("update-index", mark, "settings.txt");
+        _repository.WriteFile("settings.txt", Mine);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await OperationService.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token);
+
+        if (Read("settings.txt") != Mine)
+        {
+            var kept = (await DiscardService.ListAsync(_backups.Store, context, Token)).ShouldHaveSingleItem();
+            await DiscardService.UndoAsync(Writer, _backups.Store, context, kept.BackupId, Token);
+        }
+
+        Read("settings.txt").ShouldBe(Mine);
+    }
+
+    [Theory]
+    [InlineData("rebase", "main.txt", false)]
+    [InlineData("merge", "main.txt", true)]
+    [InlineData("merge", "file.txt", false)]
+    public async Task AbortAsync_WithAFolderInPlaceOfAFile_IsRefusedWhenGitWouldWriteTheFile(string operation, string file, bool isAborted)
+    {
+        Stop(operation);
+        _repository.DeleteFile(file).WriteFile(file + "/mine.txt", Mine);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        Task AbortAsync() => OperationService.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token);
+        if (isAborted)
+        {
+            await AbortAsync();
+        }
+        else
+        {
+            (await Should.ThrowAsync<FilesInTheWayException>(AbortAsync)).Paths.ShouldBe([file]);
+        }
+
+        Read(file + "/mine.txt").ShouldBe(Mine);
+    }
+
+    [Fact]
+    public async Task TakeSideAsync_IsRefusedWhenAFolderIsInPlaceOfTheFile()
+    {
+        Stop("merge");
+        _repository.DeleteFile("topic.txt").WriteFile("topic.txt/mine.txt", Mine);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var refused = await Should.ThrowAsync<FilesInTheWayException>(() =>
+            OperationService.TakeSideAsync(Writer, _backups.Store, context, ["topic.txt"], ConflictSide.Head, withoutBackup: false, Token));
+
+        refused.Paths.ShouldBe(["topic.txt"]);
+        Read("topic.txt/mine.txt").ShouldBe(Mine);
+    }
+}

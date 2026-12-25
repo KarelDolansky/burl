@@ -105,6 +105,23 @@ public sealed class StashWriteEndpointsTests : IAsyncLifetime
         problem.GetProperty("paths").EnumerateArray().Select(path => path.GetString()).ShouldBe(["new.txt"]);
     }
 
+    [Fact]
+    public async Task Changes_that_git_was_told_to_ignore_are_named_and_kept()
+    {
+        _repository.WriteFile("settings.txt", "settings\n").Commit("Settings");
+        _repository.Git("update-index", "--assume-unchanged", "settings.txt");
+        _repository.WriteFile("settings.txt", "mine\n").WriteFile("a.txt", "changed\n");
+        var id = await OpenAsync();
+
+        using var stash = await _client.PostAsJsonAsync($"/api/repos/{id}/stashes", new StashPushRequest(null, null), Ct);
+
+        stash.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var problem = await stash.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        problem.GetProperty("type").GetString().ShouldEndWith("/marked-files-changed");
+        problem.GetProperty("paths").EnumerateArray().Select(path => path.GetString()).ShouldBe(["settings.txt"]);
+        File.ReadAllText(_repository.FullPath("settings.txt")).ShouldBe("mine\n");
+    }
+
     private async Task<string> OpenAsync()
     {
         using var response = await _client.PostAsJsonAsync("/api/repos/open", new OpenRepositoryRequest(_repository.Path), Ct);

@@ -581,6 +581,24 @@ public sealed class RemoteServiceTests : IDisposable
         _local.Git("rev-parse", "origin/main").ShouldBe(pushed);
     }
 
+    [Fact]
+    public async Task PullAsync_ThatMerges_KeepsChangesOfAFileMarkedAsUnchanged()
+    {
+        PushFromOther("shared.txt", "other\n");
+        var head = _local.WriteFile("settings.txt", "settings\n").WriteFile("shared.txt", "local\n").Commit("Local");
+        _local.Git("update-index", "--assume-unchanged", "settings.txt");
+        _local.WriteFile("settings.txt", "mine\n").WriteFile("shared.txt", "changed\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+
+        Task PullAsync(PullMode mode) => RemoteService.PullAsync(Writer, context, branch: null, mode, progress: null, Timeout, Token);
+        await Should.ThrowAsync<PullNotFastForwardException>(() => PullAsync(PullMode.Default));
+        (await Should.ThrowAsync<MarkedFilesChangedException>(() => PullAsync(PullMode.Merge))).Paths.ShouldBe(["settings.txt"]);
+
+        File.ReadAllText(_local.FullPath("settings.txt")).ShouldBe("mine\n");
+        File.ReadAllText(_local.FullPath("shared.txt")).ShouldBe("changed\n");
+        _local.Git("rev-parse", "HEAD").ShouldBe(head);
+    }
+
     [Theory]
     [InlineData("true")]
     [InlineData("false")]

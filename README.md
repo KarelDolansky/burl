@@ -151,8 +151,8 @@ check off with `"CheckForUpdates": false` under `"Preferences"` in the settings 
 - **Live:** edit a file in any editor and the change list and the open diff refresh on their own.
 - **Safe:** reading never modifies the repository; changes run only as actions you choose, each as one fixed git
   command. Opening or changing a repository never runs commands or hooks defined in that repository unless you trust
-  it. Where git would overwrite an ignored file without a word (a `.env` that was tracked once), Burl refuses and names
-  the file.
+  it. Where git would overwrite an ignored file (a `.env` that was tracked once) or throw away changes that it was told
+  not to look at, both without a word, Burl refuses and names the file.
 - **Fast on large repositories:** hundreds of thousands of commits and 100k+ files.
 
 ## No telemetry

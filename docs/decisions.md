@@ -245,6 +245,15 @@ for them (`SchemaReferenceIds`).
   `--abort` and `--skip` overwrite ignored files too, but they are the way out of an operation: Burl copies such a file
   with the others it copies then, and refuses only a folder in place of a file or the other way round. A pull fetches
   first to see the new commits, so it connects twice; commits pushed between the two are not checked.
+- **Content that git does not see.** `stash push`, `rebase.autoStash`, `merge.autoStash`, `rebase --abort` and `rebase --skip` run `reset --hard`, and
+  so does every real merge that git (2.38 and later) refuses, for example because of local changes: it then brings back
+  only what a stash has. Lost without a word is what stands in place of a tracked file (a folder, a whole repository, or a
+  file or link in place of its folder) and what `git update-index --assume-unchanged` hides. `UnseenFiles` finds both with
+  `diff --raw` and `ls-files -v`: 409 `files-in-the-way` for the first, 409 `marked-files-changed` for the second. A merge
+  is refused because of marked files only when git could refuse it: something is staged, or the merge writes a changed file
+  (`TouchedAsync`, which counts any file that may be the target of a rename). Commands that only write the files of commits
+  lose nothing but a link in place of a folder, so they are refused only when they write below it. Abort and skip copy
+  marked files like the others.
 - **A failed `post-checkout` hook is not a refusal.** git runs it after `switch`, `restore` and `checkout` have done
   their work and ends with its exit code. Burl looks whether HEAD moved to the target, or whether every file was
   written, and then reports 422 `checkout-hook-failed` ("Done, but a hook failed") with the hook's output; a discard

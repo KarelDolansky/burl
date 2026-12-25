@@ -127,6 +127,9 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             FilesInTheWayException inTheWay => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "files-in-the-way", "Files would be overwritten", inTheWay.Message),
                 ("paths", inTheWay.Paths)),
+            MarkedFilesChangedException marked => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "marked-files-changed", "Changes would be lost", marked.Message),
+                ("paths", marked.Paths)),
             StashFilesInTheWayException inTheWay => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "stash-files-in-the-way", "Stash not applied", inTheWay.Message),
                 ("paths", inTheWay.Paths)),

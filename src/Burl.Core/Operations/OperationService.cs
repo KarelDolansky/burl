@@ -74,6 +74,7 @@ public static partial class OperationService
     /// <exception cref="ArgumentException">The revision is not a commit of the repository.</exception>
     /// <exception cref="BranchChangedException">Another branch is checked out, or none.</exception>
     /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
+    /// <exception cref="MarkedFilesChangedException">git could throw away changes of files it was told to take for unchanged.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because local changes would be overwritten.</exception>
     /// <exception cref="OperationStoppedException">It stopped, but not at a conflict.</exception>
     public static Task<OperationOutcome> MergeAsync(
@@ -252,7 +253,7 @@ public static partial class OperationService
         bool withoutBackup,
         CancellationToken cancellationToken)
     {
-        var untracked = await FilesInTheWay.OfResetAsync(session, target, cancellationToken);
+        var untracked = await FilesInTheWay.OfResetAsync(session, target, onlyDifferences: operation != OperationInProgress.Rebase, cancellationToken);
         return await KeptCopies.MakeAsync(
             backups,
             session.Repository.WorkingTree!,
@@ -302,6 +303,7 @@ public static partial class OperationService
     /// <param name="withoutBackup">Replace without copies (the user agreed after <see cref="DiscardBackupTooLargeException"/>).</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="ArgumentException">A path is not conflicted, or is a submodule: git does not check out its commit.</exception>
+    /// <exception cref="FilesInTheWayException">A folder is in place of a file, or something else in place of its folder.</exception>
     /// <exception cref="DiscardBackupTooLargeException">The files are too large to copy; nothing was replaced.</exception>
     /// <exception cref="DiscardFilesChangedException">Another program wrote files meanwhile; nothing was replaced.</exception>
     /// <exception cref="GitRefusedException">git refused.</exception>
@@ -333,6 +335,7 @@ public static partial class OperationService
                 throw new ArgumentException($"'{submodule}' is a submodule: check out the commit to keep in it, then mark it as resolved.", nameof(paths));
             }
 
+            FilesInTheWay.EnsureNoneForSide(session, checkedPaths);
             var kept = checkedPaths.Where(path => side == ConflictSide.Head ? conflicted[path].InHead : conflicted[path].InIncoming).ToList();
             var copies = await KeptCopies.MakeAsync(backups, repository.WorkingTree!, DiscardCause.TakeSide, checkedPaths, withoutBackup, token);
             CheckoutHookFailedException? hookFailure;
@@ -496,7 +499,7 @@ public static partial class OperationService
         switch (command)
         {
             case "merge":
-                await FilesInTheWay.EnsureNoneForMergeAsync(session, commit, cancellationToken);
+                await FilesInTheWay.EnsureNoneForMergeAsync(session, commit, onlyFastForward: false, cancellationToken);
                 break;
             case "rebase":
                 await FilesInTheWay.EnsureNoneForRebaseAsync(session, commit, cancellationToken);

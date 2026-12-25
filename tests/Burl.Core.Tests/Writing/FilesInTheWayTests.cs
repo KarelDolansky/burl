@@ -1,4 +1,5 @@
 using Burl.Core.Branches;
+using Burl.Core.Git;
 using Burl.Core.Operations;
 using Burl.Core.Repositories;
 using Burl.Core.Staging;
@@ -482,6 +483,12 @@ public sealed class FilesInTheWayTests : IDisposable
     {
         StopWithoutTheFileInTheIndex(".env");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        if (InstalledGit.Version < new GitVersion(2, 34, 0))
+        {
+            await Should.ThrowAsync<GitRefusedException>(() => LeaveAsync(step, context));
+            Read(".env").ShouldBe(Mine);
+            return;
+        }
 
         await LeaveAsync(step, context);
 

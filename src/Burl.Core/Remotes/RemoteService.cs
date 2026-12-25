@@ -163,6 +163,7 @@ public static class RemoteService
     /// <exception cref="PullNotFastForwardException">Only fast-forwarding was allowed and the branches have diverged.</exception>
     /// <exception cref="RemoteAuthenticationFailedException">The remote refused or needed credentials.</exception>
     /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
+    /// <exception cref="MarkedFilesChangedException">git could throw away changes of files it was told to take for unchanged.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because local changes would be overwritten.</exception>
     /// <exception cref="OperationStoppedException">The merge or rebase stopped, but not at a conflict.</exception>
     public static Task<PullResult> PullAsync(
@@ -193,7 +194,7 @@ public static class RemoteService
             };
 
             await NetworkAsync(session, ["fetch", "--progress", "--no-recurse-submodules", head.UpstreamRemote], new WriteInput(null, timeout, Progress: progress), token);
-            await EnsureNothingInTheWayAsync(session, head.Branch, mode, token);
+            await EnsureNothingInTheWayAsync(session, head.Branch, mode, onlyFastForward: command.Contains("--ff-only"), token);
 
             var wasInOperation = await StatusService.DetectOperationAsync(repository, token) is not null;
             var result = await NetworkAsync(session, command, new WriteInput(null, timeout, OperationService.StopExitCodes, progress, OperationService.KeepCommentLines), token);
@@ -352,7 +353,7 @@ public static class RemoteService
     }
 
     /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
-    private static async Task EnsureNothingInTheWayAsync(WriteSession session, string branch, PullMode mode, CancellationToken cancellationToken)
+    private static async Task EnsureNothingInTheWayAsync(WriteSession session, string branch, PullMode mode, bool onlyFastForward, CancellationToken cancellationToken)
     {
         var rebases = mode == PullMode.Rebase || (mode == PullMode.Default && await RebasesOnPullAsync(session, branch, cancellationToken));
         foreach (var commit in await FetchedToMergeAsync(session.Repository, cancellationToken))
@@ -363,7 +364,7 @@ public static class RemoteService
             }
             else
             {
-                await FilesInTheWay.EnsureNoneForMergeAsync(session, commit, cancellationToken);
+                await FilesInTheWay.EnsureNoneForMergeAsync(session, commit, onlyFastForward, cancellationToken);
             }
         }
     }

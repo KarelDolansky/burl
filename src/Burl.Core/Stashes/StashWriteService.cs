@@ -26,6 +26,8 @@ public static class StashWriteService
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <returns>False when there was nothing to stash.</returns>
     /// <exception cref="OperationNotStashableException">A merge, cherry-pick or revert waits for its commit.</exception>
+    /// <exception cref="FilesInTheWayException">Files that git does not track are in place of tracked ones, and the stash would not have them.</exception>
+    /// <exception cref="MarkedFilesChangedException">git would throw away changes of files it was told to take for unchanged.</exception>
     /// <exception cref="StashFilesHeldException">git could not remove or replace a changed file; nothing was stashed.</exception>
     /// <exception cref="StashIncompleteException">The stash was made, but the working tree was not cleaned.</exception>
     /// <exception cref="GitRefusedException">git refused, for example before the first commit.</exception>
@@ -49,6 +51,7 @@ public static class StashWriteService
     /// <returns>False when there was nothing to stash.</returns>
     /// <exception cref="InvalidRepositoryPathException">A path is not allowed.</exception>
     /// <exception cref="PathNotStashableException">A path has a staged deletion, or it does not exist any more.</exception>
+    /// <exception cref="FilesInTheWayException">Files that git does not track are in place of tracked ones, and the stash could not be applied.</exception>
     /// <exception cref="StashFilesHeldException">git could not remove or replace one of the files; nothing was stashed.</exception>
     /// <exception cref="StashIncompleteException">The stash was made, but the working tree was not cleaned.</exception>
     /// <exception cref="GitRefusedException">git refused.</exception>
@@ -82,6 +85,7 @@ public static class StashWriteService
                 throw new OperationNotStashableException(running);
             }
 
+            await FilesInTheWay.EnsureNoneForNewStashAsync(session, paths, includeUntracked, token);
             await EnsureNotHeldAsync(session, repository.WorkingTree!, paths, includeUntracked, token);
             var before = await StashTipAsync(session, token);
 
