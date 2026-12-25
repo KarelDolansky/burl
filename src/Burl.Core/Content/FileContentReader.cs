@@ -12,17 +12,8 @@ namespace Burl.Core.Content;
 /// </summary>
 public sealed class FileContentReader(IOptions<ContentOptions> contentOptions, IOptions<GitOptions> gitOptions)
 {
-    private static readonly Dictionary<string, string> ImageTypes = new(StringComparer.OrdinalIgnoreCase)
-    {
-        [".png"] = "image/png",
-        [".jpg"] = "image/jpeg",
-        [".jpeg"] = "image/jpeg",
-        [".gif"] = "image/gif",
-        [".webp"] = "image/webp",
-        [".bmp"] = "image/bmp",
-        [".ico"] = "image/x-icon",
-        [".avif"] = "image/avif",
-    };
+    private static readonly HashSet<string> ImageExtensions =
+        new(StringComparer.OrdinalIgnoreCase) { ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".avif" };
 
     /// <param name="repository">The open repository.</param>
     /// <param name="side">Working tree, index, side of a conflict or revision.</param>
@@ -47,7 +38,7 @@ public sealed class FileContentReader(IOptions<ContentOptions> contentOptions, I
         var limit = full ? gitOptions.Value.MaxObjectBytes : contentOptions.Value.MaxInlineBytes;
 
         // working-tree-encoding describes the file on disk only: git stores such files as UTF-8 in the repository.
-        Task<Encoding?> ReadDeclaredEncodingAsync() => side.Kind == FileSideKind.WorkingTree && requested is null && ImageType(path) is null
+        Task<Encoding?> ReadDeclaredEncodingAsync() => side.Kind == FileSideKind.WorkingTree && requested is null && !IsImageName(path)
             ? GetWorkingTreeEncodingAsync(repository, path, cancellationToken)
             : Task.FromResult<Encoding?>(null);
 
@@ -113,12 +104,12 @@ public sealed class FileContentReader(IOptions<ContentOptions> contentOptions, I
             : new FileContent(ContentKind.TooLarge, stream.Length);
     }
 
-    private static string? ImageType(string path) => ImageTypes.GetValueOrDefault(Path.GetExtension(path));
+    private static bool IsImageName(string path) => ImageExtensions.Contains(Path.GetExtension(path));
 
-    /// <summary>An image by its name, else binary or decoded text.</summary>
+    /// <summary>An image by its name and first bytes, else binary or decoded text.</summary>
     private FileContent Describe(byte[] bytes, string path, Encoding? requested, Encoding? attribute)
     {
-        if (ImageType(path) is { } mediaType)
+        if (IsImageName(path) && ImageSignature.MediaType(bytes) is { } mediaType)
         {
             return new FileContent(ContentKind.Image, bytes.Length, ImageBase64: Convert.ToBase64String(bytes), MediaType: mediaType);
         }

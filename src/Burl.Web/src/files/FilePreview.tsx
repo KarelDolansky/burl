@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { queryKeys } from '../api/queryKeys';
 import { fetchFile } from '../api/repositories';
 import { describeContent } from '../diff/contentDescription';
+import { ImageContent } from '../diff/ImageContent';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import type { LineRange } from './selectionLines';
 import { editorViews } from '../app/editorViews';
@@ -54,13 +55,7 @@ export function FilePreview({
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-auto bg-bg p-6 text-center">
       <p className="text-muted">{describeContent(data)}</p>
-      {data.kind === 'Image' && data.imageBase64 !== undefined && data.imageBase64 !== null && (
-        <img
-          src={`data:${data.mediaType ?? 'image/png'};base64,${data.imageBase64}`}
-          alt={path}
-          className="max-h-full max-w-full border border-border object-contain"
-        />
-      )}
+      {data.kind === 'Image' && <ImageContent content={data} alt={path} />}
       {data.kind === 'TooLarge' && (
         <button
           type="button"

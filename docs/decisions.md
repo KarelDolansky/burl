@@ -648,6 +648,9 @@ for them (`SchemaReferenceIds`).
   pointer, and for another filter only when it changes the hunks. Such a diff is marked `isConverted`: its lines are
   not git's, so the file is staged whole. No `git lfs` command runs. An object that is not in the local store, or is
   no text, has no lines to compare. The added and deleted counts of the lists stay git's own.
+- **Images** are files with the name of an image and its first bytes (`ImageSignature`), so a symbolic link or a
+  pointer named `logo.png` is shown as the text that it is. SVG files are text. The browser decodes the picture; the
+  page says when it cannot.
 - **Monaco import set.** `monaco-editor/editor`, the basic language tokenizers and only the editor features a
   viewer needs (find, folding, clipboard, selection, word and line operations, bracket matching). No language
   services, suggestions, hovers or code actions, so only the plain editor worker is bundled.

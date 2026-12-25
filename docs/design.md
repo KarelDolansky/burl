@@ -103,6 +103,15 @@ graph lanes stay, because they carry a meaning of their own.
 black, borders of at least 3:1, and one blue accent. It replaces the dark theme and the accent colour. Settings →
 Appearance → Contrast turns it on; "Follow the system" uses `prefers-contrast: more`.
 
+### Images
+
+| Token         | Light     | Dark      | Use                                        |
+| ------------- | --------- | --------- | ------------------------------------------ |
+| `--chequer-1` | `#ffffff` | `#6d727b` | Squares behind images (`bg-chequer`), 8 px |
+| `--chequer-2` | `#d5d9df` | `#5a5f68` | The other squares                          |
+
+Black and white drawings on a transparent background both stay visible on them.
+
 ### Diff
 
 | Token          | Light       | Dark        | Use                                                                    |

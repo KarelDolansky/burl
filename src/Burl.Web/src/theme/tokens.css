@@ -37,6 +37,10 @@
   --focus: light-dark(#2f6fde, #6aa6ff);
   --titlebar: light-dark(#e9ebef, #25282d);
 
+  /* Squares behind images: a black and a white drawing both show on them */
+  --chequer-1: light-dark(#ffffff, #6d727b);
+  --chequer-2: light-dark(#d5d9df, #5a5f68);
+
   /* Diff: added, deleted, modified (background, stronger highlight and ribbon, solid mark that carries no text) */
   --add-bg: light-dark(#9ee89e59, #03531380);
   --add-strong: light-dark(#8bda8d73, #03571280);

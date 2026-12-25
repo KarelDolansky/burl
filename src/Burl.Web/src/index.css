@@ -48,6 +48,11 @@
   background-color: var(--select);
 }
 
+/* The squares that show through the transparent parts of an image. */
+@utility bg-chequer {
+  background: repeating-conic-gradient(var(--chequer-1) 0 25%, var(--chequer-2) 0 50%) 0 0 / 16px 16px;
+}
+
 html,
 body,
 #root {

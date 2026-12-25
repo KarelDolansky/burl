@@ -234,7 +234,7 @@ export function DiffView({
         counter={{
           current: index,
           total: hunks.length,
-          changedOtherwise: mode !== null || lineEndings !== null,
+          changedOtherwise: mode !== null || lineEndings !== null || !text,
         }}
         preferences={preferences}
         onPreferences={update}
@@ -282,7 +282,12 @@ export function DiffView({
         </div>
       )}
       {images ? (
-        <ImageCompare old={old?.content ?? null} current={current?.content ?? null} labels={labels} />
+        <ImageCompare
+          old={old?.content ?? null}
+          current={current?.content ?? null}
+          labels={labels}
+          onLoadFull={onLoadFull}
+        />
       ) : !text ? (
         <ContentNotice
           old={old?.content ?? null}

@@ -187,6 +187,41 @@ public sealed class FileContentReaderTests : IAsyncDisposable
         Convert.FromBase64String(image.ImageBase64!).ShouldBe(png);
     }
 
+    [Theory]
+    [InlineData("89504E470D0A1A0A0000000D", "image/png")]
+    [InlineData("FFD8FFE000104A464946", "image/jpeg")]
+    [InlineData("474946383761", "image/gif")]
+    [InlineData("474946383961", "image/gif")]
+    [InlineData("424D3600000000000000", "image/bmp")]
+    [InlineData("000001000100", "image/x-icon")]
+    [InlineData("524946460000000057454250", "image/webp")]
+    [InlineData("0000001C6674797061766966", "image/avif")]
+    [InlineData("0000001C667479706D696631", "image/avif")]
+    public async Task ReadAsync_ImagesAreKnownByTheirContent(string content, string mediaType)
+    {
+        _repository.WriteFile("picture.PNG", Convert.FromHexString(content)).WriteFile("picture.dat", Convert.FromHexString(content));
+
+        var image = await ReadAsync(FileSide.WorkingTree, "picture.PNG");
+        var other = await ReadAsync(FileSide.WorkingTree, "picture.dat");
+
+        image.Kind.ShouldBe(ContentKind.Image);
+        image.MediaType.ShouldBe(mediaType);
+        other.Kind.ShouldNotBe(ContentKind.Image);
+    }
+
+    [Theory]
+    [InlineData("../shared/logo.png", ContentKind.Text)]
+    [InlineData("", ContentKind.Text)]
+    [InlineData("RIFF\0\0\0\0WAVE", ContentKind.Binary)]
+    public async Task ReadAsync_AFileThatIsOnlyNamedLikeAnImageIsNone(string content, ContentKind kind)
+    {
+        _repository.WriteFile("logo.png", content);
+        _repository.Commit("Logo");
+
+        (await ReadAsync(FileSide.WorkingTree, "logo.png")).Kind.ShouldBe(kind);
+        (await ReadAsync(FileSide.Parse("HEAD"), "logo.png")).Kind.ShouldBe(kind);
+    }
+
     [Fact]
     public async Task ReadAsync_LargeFilesNeedFull()
     {
