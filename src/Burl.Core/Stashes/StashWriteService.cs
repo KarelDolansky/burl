@@ -110,6 +110,15 @@ public static class StashWriteService
 
                 throw;
             }
+            catch (RepositoryLockedException locked)
+            {
+                if (await StashTipAsync(session, token) != before)
+                {
+                    throw new StashIncompleteException(locked);
+                }
+
+                throw;
+            }
 
             return await StashTipAsync(session, token) != before;
         }, cancellationToken);
@@ -361,11 +370,24 @@ public sealed class StashFilesHeldException(IReadOnlyList<string> paths)
 }
 
 /// <summary>git saved the changes as a stash and then could not take all of them out of the working tree.</summary>
-public sealed class StashIncompleteException(GitCommandFailedException inner)
-    : Exception("The stash holds all of the changes, but git could not finish cleaning the working tree: a program has a file or folder open, or it is protected against changes. Close the program and discard what is left; the stash brings the changes back.", inner)
+public sealed class StashIncompleteException : Exception
 {
+    public StashIncompleteException(GitCommandFailedException inner)
+        : this("a program has a file or folder open, or it is protected against changes. Close the program and discard what is left", inner?.StandardError, inner)
+    {
+    }
+
+    public StashIncompleteException(RepositoryLockedException inner)
+        : this("another git process worked with the repository at the same time. Discard what is left once it has ended", inner?.Message, inner)
+    {
+    }
+
+    private StashIncompleteException(string reason, string? output, Exception? inner)
+        : base($"The stash holds all of the changes, but git could not finish cleaning the working tree: {reason}; the stash brings the changes back.", inner) =>
+        Output = output?.Trim() ?? string.Empty;
+
     /// <summary>git's explanation (its standard error).</summary>
-    public string Output { get; } = inner.StandardError.Trim();
+    public string Output { get; }
 }
 
 /// <summary>git ends the operation when it cleans the whole working tree, and no stash keeps it: its commit would lose what it was made from.</summary>

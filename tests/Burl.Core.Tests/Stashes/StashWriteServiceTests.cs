@@ -117,6 +117,25 @@ public sealed class StashWriteServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task PushAsync_SaysThatTheStashWasMadeWhenAnotherProcessLocksTheIndexMeanwhile()
+    {
+        var hook = Path.Combine(_repository.GitDirectory, "hooks", "reference-transaction");
+        Directory.CreateDirectory(Path.GetDirectoryName(hook)!);
+        File.WriteAllText(hook, "#!/bin/sh\n[ \"$1\" = committed ] && grep -q refs/stash && : > \"$(git rev-parse --git-dir)/index.lock\"\nexit 0\n");
+        TestProgram.MakeExecutable(hook);
+        _repository.WriteFile("a.txt", "mine\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var failure = await Should.ThrowAsync<StashIncompleteException>(() =>
+            StashWriteService.PushAsync(Writers.CreateTrusting(), context, null, includeUntracked: true, Token));
+
+        failure.Message.ShouldContain("another git process");
+        failure.Output.ShouldContain("index.lock");
+        File.Delete(Path.Combine(_repository.GitDirectory, "index.lock"));
+        _repository.Git("stash", "show", "--name-only", "stash@{0}").ShouldBe("a.txt");
+    }
+
+    [Fact]
     public async Task PushAsync_PassesOnWhyThereIsNoStash()
     {
         _repository.WriteFile("a.txt", "mine\n");
