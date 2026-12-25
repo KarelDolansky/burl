@@ -36,6 +36,29 @@ public sealed class RepositoryRegistryTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task MoveBefore_PutsARepositoryInFrontOfTheFirstOneThatIsOpen()
+    {
+        using var second = TestRepository.Create();
+        using var third = TestRepository.Create();
+        var ids = new List<string>();
+        foreach (var path in new[] { _repository.Path, second.Path, third.Path })
+        {
+            ids.Add((await _registry.OpenAsync(path, TestContext.Current.CancellationToken)).Id);
+        }
+
+        _registry.MoveBefore(ids[2], ["closed", ids[2], ids[1], ids[0]]);
+        _registry.List().Select(repository => repository.Id).ShouldBe([ids[0], ids[2], ids[1]]);
+
+        _registry.MoveBefore(ids[0], ["closed"]);
+        _registry.MoveBefore("closed", [ids[0]]);
+        _registry.List().Select(repository => repository.Id).ShouldBe([ids[0], ids[2], ids[1]]);
+        foreach (var id in ids)
+        {
+            await _registry.CloseAsync(id);
+        }
+    }
+
+    [Fact]
     public async Task Get_UnknownIdThrows()
     {
         await _registry.OpenAsync(_repository.Path, TestContext.Current.CancellationToken);

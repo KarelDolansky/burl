@@ -574,11 +574,15 @@ for them (`SchemaReferenceIds`).
   opens only that one, and the start page offers "Reopen N tabs" until the last session is restored or the app
   ends. The host keeps the last session in memory from its first read, so saving the new tabs does not lose it,
   restores it at most once, and decides about the automatic restore once per run (a reload of the page does not
-  restore again). Tabs whose folder is gone or that cannot be opened are listed in a notice. A tab on a server or a
-  drive that was not reached is not lost: it stays among the previous tabs and is saved with the open ones, so the
-  notice's Retry, the start page and the next start try it again, until the user closes it; after one failure the other
-  tabs of that server are not tried in the same run, and all drives are asked at once. Only Windows tells a drive that is
-  not connected from a folder that is gone. Unsaved edits are not restored; closing still asks about them. Switching tabs returns to the tab's last view.
+  restore again). It has two steps, so that a server without a connection does not keep the other tabs back: first the
+  tabs on this computer whose drive answers within a second, then the rest, each in its old place among the others.
+  When the active tab is one of the rest, the start page stays until it is open, unless the user goes to another tab.
+  Tabs whose folder is gone or that cannot be opened are listed in a notice. A tab on a server or a drive that was not
+  reached is not lost: it stays among the previous tabs and is saved with the open ones, in its old place, so the
+  notice's Retry, the start page and the next start try it again, until the user closes it; after one failure the
+  other tabs of that server are not tried in the same run, and all drives are asked at once. Only Windows tells a
+  drive that is not connected from a folder that is gone. Unsaved edits are not restored; closing still asks about
+  them. Switching tabs returns to the tab's last view.
 - **Every tab has its own state.** The components of a repository are mounted per repository id. What must survive
   leaving a view or a tab (a running write, its failure, the question it left, the undo of a discard, the commit
   draft) is in `RepositoryStates`, keyed by repository. A write holds the state object of the repository it started

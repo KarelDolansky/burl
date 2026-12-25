@@ -5,7 +5,7 @@ import { subscribeAppEvent, takeLaunchRequests, type LaunchRequest } from '../ap
 import { ApiError } from '../api/problem';
 import { queryKeys } from '../api/queryKeys';
 import { openRepository } from '../api/repositories';
-import { restorePreviousTabsAtStartup } from '../api/appState';
+import { restorePreviousTabs, restorePreviousTabsAtStartup } from '../api/appState';
 import { targetSearch } from '../changes/scope';
 import { compareSearch } from '../compare/compareUrl';
 import { filesTargetSearch } from '../files/filesUrl';
@@ -37,7 +37,8 @@ function launchRoute(id: string, request: LaunchRequest): string {
  * A `burl diff` target becomes the query string of the Changes view, a `burl log` or `burl show` target that of
  * the History view, a `burl blame` or `burl log -L` target that of the Files view, a `burl diff a..b` target that of
  * the Compare view. A request that fails does not stop the others. At the start of the window, a launch that opened no
- * repository restores the tabs of the last session instead.
+ * repository restores the tabs of the last session instead: first those that open at once, then the ones on servers and
+ * slow drives, which keep neither the first ones nor a later launch waiting.
  */
 export function useLaunchRequests(): { errors: readonly Error[]; dismiss: (error: Error) => void } {
   const queryClient = useQueryClient();
@@ -68,26 +69,35 @@ export function useLaunchRequests(): { errors: readonly Error[]; dismiss: (error
       }
       return lastRoute;
     };
-    const openRequested = async (atStartup: boolean) => {
+    const restoreLastSession = async () => {
+      const from = startPage.current;
+      let slowTabs: Promise<unknown> = Promise.resolve();
       try {
-        const lastRoute = await openAll().catch((failure: unknown) => {
-          report(failure);
-          return null;
-        });
-        if (atStartup) {
-          await restoreTabs(restorePreviousTabsAtStartup, startPage.current).catch(report);
+        const near = await restoreTabs(restorePreviousTabsAtStartup, { from });
+        if (near.waiting > 0) {
+          slowTabs = restoreTabs(restorePreviousTabs, { from, after: near });
         }
-        if (lastRoute !== null) {
-          await Promise.all([
-            queryClient.invalidateQueries({ queryKey: queryKeys.repositories }),
-            queryClient.invalidateQueries({ queryKey: queryKeys.settings }),
-          ]);
-          await navigate(`/repo/${lastRoute}`);
-        }
-      } finally {
-        if (atStartup) {
-          session.settleStartup();
-        }
+      } catch (failure) {
+        report(failure);
+      }
+      void slowTabs.catch(report).finally(() => {
+        session.settleStartup();
+      });
+    };
+    const openRequested = async (atStartup: boolean) => {
+      const lastRoute = await openAll().catch((failure: unknown) => {
+        report(failure);
+        return null;
+      });
+      if (atStartup) {
+        await restoreLastSession();
+      }
+      if (lastRoute !== null) {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: queryKeys.repositories }),
+          queryClient.invalidateQueries({ queryKey: queryKeys.settings }),
+        ]);
+        await navigate(`/repo/${lastRoute}`);
       }
     };
     const process = (atStartup = false) => {

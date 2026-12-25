@@ -89,8 +89,7 @@ public sealed class AppStateEndpointsTests : IAsyncLifetime
             (await RestoreAtStartupAsync(client)).Tabs.Count.ShouldBe(1);
 
             (await RestoreAtStartupAsync(client)).Tabs.ShouldBeEmpty();
-            using var again = await client.PostAsync("/api/app-state/previous-tabs/restore", null, Ct);
-            (await again.Content.ReadFromJsonAsync<RestoredTabs>(Json, Ct))!.Tabs.ShouldBeEmpty();
+            (await RestoreAsync(client)).Tabs.ShouldBeEmpty();
             (await client.GetFromJsonAsync<PreviousTabsResponse>("/api/app-state/previous-tabs", Json, Ct))!.Tabs.ShouldBeEmpty();
         });
     }
@@ -112,9 +111,8 @@ public sealed class AppStateEndpointsTests : IAsyncLifetime
             (await client.GetFromJsonAsync<PreviousTabsResponse>("/api/app-state/previous-tabs", Json, Ct))!.Tabs
                 .Select(tab => tab.Path).ShouldBe([_first.Path]);
 
-            using var restore = await client.PostAsync("/api/app-state/previous-tabs/restore", null, Ct);
-            var restored = await restore.Content.ReadFromJsonAsync<RestoredTabs>(Json, Ct);
-            restored!.Tabs.Count.ShouldBe(1);
+            var restored = await RestoreAsync(client);
+            restored.Tabs.Count.ShouldBe(1);
             (await client.GetFromJsonAsync<List<RepositoryInfo>>("/api/repos", Json, Ct))!.Count.ShouldBe(2);
         });
     }
@@ -164,9 +162,10 @@ public sealed class AppStateEndpointsTests : IAsyncLifetime
             async client =>
             {
                 var restored = await RestoreAtStartupAsync(client);
-
                 restored.Tabs.Count.ShouldBe(1);
-                var skipped = restored.Skipped.ShouldHaveSingleItem();
+                restored.Waiting.ShouldBe(isConnected ? 1 : 0);
+
+                var skipped = (isConnected ? await RestoreAsync(client) : restored).Skipped.ShouldHaveSingleItem();
                 skipped.ShouldBe(new SkippedTab(_first.Path, isConnected ? "The drive does not answer." : "The drive is not connected.", CanRetry: true));
             },
             probe);
@@ -181,21 +180,32 @@ public sealed class AppStateEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_tab_on_a_server_is_restored()
+    public async Task A_tab_on_a_server_opens_after_the_others_and_takes_its_place()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "The stand-in server needs a POSIX git.");
         await RunSessionAsync(async client =>
         {
             var remote = await OpenAsync(client, "ssh://server.test" + _first.Path);
-            await SaveTabsAsync(client, new TabsRequest([new TabEntry(remote, "history", null)], remote, null));
+            var local = await OpenAsync(client, _first.Path);
+            await SaveTabsAsync(client, new TabsRequest([new TabEntry(remote, "history", null), new TabEntry(local, "stashes", null)], remote, null));
         });
 
         await RunSessionAsync(async client =>
         {
-            var restored = await RestoreAtStartupAsync(client);
+            var near = await RestoreAtStartupAsync(client);
+            near.Tabs.ShouldHaveSingleItem().View.ShouldBe("stashes");
+            near.Waiting.ShouldBe(1);
+            near.ActiveRepoId.ShouldBeNull();
+
+            var restored = await RestoreAsync(client);
 
             restored.Skipped.ShouldBeEmpty();
-            restored.Tabs.ShouldHaveSingleItem().View.ShouldBe("history");
+            restored.Waiting.ShouldBe(0);
+            var remote = restored.Tabs.ShouldHaveSingleItem();
+            remote.View.ShouldBe("history");
+            restored.ActiveRepoId.ShouldBe(remote.RepoId);
+            (await client.GetFromJsonAsync<List<RepositoryInfo>>("/api/repos", Json, Ct))!.Select(repository => repository.Id)
+                .ShouldBe([remote.RepoId, near.Tabs[0].RepoId]);
         });
     }
 
@@ -211,28 +221,33 @@ public sealed class AppStateEndpointsTests : IAsyncLifetime
             var local = await OpenAsync(client, _first.Path);
             var remote = await OpenAsync(client, urls[0]);
             var other = await OpenAsync(client, urls[1]);
-            await SaveTabsAsync(client, new TabsRequest([new TabEntry(remote, "history", "g1"), new TabEntry(other, null, null), new TabEntry(local, null, null)], remote, [group]));
+            await SaveTabsAsync(client, new TabsRequest([new TabEntry(remote, "history", "g1"), new TabEntry(local, null, null), new TabEntry(other, null, null)], remote, [group]));
         });
 
         outage.Start();
         await RunSessionAsync(async client =>
         {
-            var restored = await RestoreAtStartupAsync(client);
+            var near = await RestoreAtStartupAsync(client);
+            near.Skipped.ShouldBeEmpty();
 
-            restored.Tabs.Count.ShouldBe(1);
+            var restored = await RestoreAsync(client);
+
+            restored.Tabs.ShouldBeEmpty();
             restored.Skipped.Select(tab => (tab.Path, tab.CanRetry)).ShouldBe([(urls[0], true), (urls[1], true)]);
-            await SaveTabsAsync(client, new TabsRequest([new TabEntry(restored.Tabs[0].RepoId, null, null)], null, null));
+            await SaveTabsAsync(client, new TabsRequest([new TabEntry(near.Tabs.ShouldHaveSingleItem().RepoId, null, null)], null, null));
         });
 
         await RunSessionAsync(async client =>
         {
-            (await RestoreAtStartupAsync(client)).Skipped.Count.ShouldBe(2);
+            (await client.GetFromJsonAsync<PreviousTabsResponse>("/api/app-state/previous-tabs", Json, Ct))!.Tabs
+                .Select(tab => tab.Path).ShouldBe([urls[0], _first.Path, urls[1]]);
+            (await RestoreAtStartupAsync(client)).Waiting.ShouldBe(2);
+            (await RestoreAsync(client)).Skipped.Count.ShouldBe(2);
             outage.End();
 
-            using var retry = await client.PostAsync("/api/app-state/previous-tabs/restore", null, Ct);
-            var restored = await retry.Content.ReadFromJsonAsync<RestoredTabs>(Json, Ct);
+            var restored = await RestoreAsync(client);
 
-            restored!.Skipped.ShouldBeEmpty();
+            restored.Skipped.ShouldBeEmpty();
             restored.Tabs.Select(tab => (tab.View, tab.GroupId)).ShouldBe([("history", "g1"), (null, null)]);
             restored.ActiveRepoId.ShouldBe(restored.Tabs[0].RepoId);
             restored.Groups.ShouldBe([new SavedTabGroup("g1", "Server", 3, Collapsed: false)]);
@@ -254,7 +269,8 @@ public sealed class AppStateEndpointsTests : IAsyncLifetime
         outage.Start();
         await RunSessionAsync(async client =>
         {
-            (await RestoreAtStartupAsync(client)).Skipped.Count.ShouldBe(1);
+            await RestoreAtStartupAsync(client);
+            (await RestoreAsync(client)).Skipped.Count.ShouldBe(1);
 
             using var forget = await client.DeleteAsync("/api/app-state/previous-tabs", Ct);
             forget.StatusCode.ShouldBe(HttpStatusCode.NoContent);
@@ -265,6 +281,7 @@ public sealed class AppStateEndpointsTests : IAsyncLifetime
             var restored = await RestoreAtStartupAsync(client);
             restored.Tabs.Count.ShouldBe(1);
             restored.Skipped.ShouldBeEmpty();
+            restored.Waiting.ShouldBe(0);
         });
     }
 
@@ -346,9 +363,13 @@ public sealed class AppStateEndpointsTests : IAsyncLifetime
         response.StatusCode.ShouldBe(HttpStatusCode.NoContent);
     }
 
-    private static async Task<RestoredTabs> RestoreAtStartupAsync(HttpClient client)
+    private static Task<RestoredTabs> RestoreAtStartupAsync(HttpClient client) => RestoreAsync(client, "restore-at-startup");
+
+    private static Task<RestoredTabs> RestoreAsync(HttpClient client) => RestoreAsync(client, "restore");
+
+    private static async Task<RestoredTabs> RestoreAsync(HttpClient client, string endpoint)
     {
-        using var response = await client.PostAsync("/api/app-state/previous-tabs/restore-at-startup", null, Ct);
+        using var response = await client.PostAsync("/api/app-state/previous-tabs/" + endpoint, null, Ct);
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<RestoredTabs>(Json, Ct))!;
     }

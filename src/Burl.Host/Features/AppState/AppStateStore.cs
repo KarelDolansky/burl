@@ -36,10 +36,18 @@ public sealed record SavedTabGroup(string Id, string Name, int Color, bool Colla
     public const int MaxColor = 7;
 }
 
-/// <summary>The tabs of the last session.</summary>
-public sealed record PreviousTabs(IReadOnlyList<SavedTab> Tabs, string? ActiveTab, IReadOnlyList<SavedTabGroup> Groups)
+/// <summary>The tabs of the last session that are not open again.</summary>
+/// <param name="Tabs">Those tabs.</param>
+/// <param name="ActiveTab">Path of the active tab of the last session.</param>
+/// <param name="Groups">The groups of the last session.</param>
+/// <param name="Order">The paths of all tabs of the last session, in the order shown.</param>
+public sealed record PreviousTabs(
+    IReadOnlyList<SavedTab> Tabs,
+    string? ActiveTab,
+    IReadOnlyList<SavedTabGroup> Groups,
+    IReadOnlyList<string> Order)
 {
-    public static readonly PreviousTabs None = new([], null, []);
+    public static readonly PreviousTabs None = new([], null, [], []);
 }
 
 /// <summary>The app state file, loaded once and written after every change, except in <c>burl difftool</c>.</summary>
@@ -153,10 +161,25 @@ internal sealed class AppStateStore(AppPaths paths, IDamagedFiles damagedFiles, 
 
         return WithUsedGroups(state with
         {
-            Tabs = [.. state.Tabs.Concat(_previous.Tabs).DistinctBy(tab => tab.Path, StringComparer.Ordinal)],
+            Tabs = InOldPlace(state.Tabs, _previous),
             ActiveTab = state.ActiveTab ?? _previous.ActiveTab,
             Groups = [.. state.Groups.Concat(_previous.Groups).DistinctBy(group => group.Id, StringComparer.Ordinal)],
         });
+    }
+
+    /// <summary>Adds the kept tabs to the open ones, each in front of the nearest tab that came after it in the last session.</summary>
+    private static List<SavedTab> InOldPlace(IReadOnlyList<SavedTab> open, PreviousTabs kept)
+    {
+        var tabs = open.ToList();
+        foreach (var tab in kept.Tabs.Reverse().Where(tab => !open.Any(other => other.Path == tab.Path)))
+        {
+            var next = kept.Order.SkipWhile(path => path != tab.Path).Skip(1)
+                .Select(path => tabs.FindIndex(other => other.Path == path))
+                .FirstOrDefault(index => index >= 0, tabs.Count);
+            tabs.Insert(next, tab);
+        }
+
+        return tabs;
     }
 
     private static SavedAppState WithUsedGroups(SavedAppState state)
@@ -174,7 +197,7 @@ internal sealed class AppStateStore(AppPaths paths, IDamagedFiles damagedFiles, 
             if (_state is null)
             {
                 _state = await JsonFile.ReadOrSetAsideAsync<SavedAppState>(paths.AppStateFile, damagedFiles, FindInvalid, cancellationToken) ?? new SavedAppState();
-                _previous = new PreviousTabs(_state.Tabs, _state.ActiveTab, _state.Groups);
+                _previous = new PreviousTabs(_state.Tabs, _state.ActiveTab, _state.Groups, [.. _state.Tabs.Select(tab => tab.Path)]);
             }
 
             var current = _state;

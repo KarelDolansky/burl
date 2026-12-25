@@ -454,7 +454,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Restores the last session's tabs once per run, and only when the launch opened no repository. */
+    /** @description Restores the last session's tabs once per run, and only when the launch opened no repository. Tabs on a server, or on a drive that does not answer at once, stay previous tabs, for a call of restore. */
     post: operations['RestorePreviousTabsAtStartup'];
     delete?: never;
     options?: never;
@@ -3213,12 +3213,17 @@ export interface components {
     RestoredTabs: {
       /** @description The opened tabs, in the saved order. */
       tabs: components['schemas']['RestoredTab'][];
-      /** @description The tab to show: the saved active tab, or else the last opened one. */
+      /** @description The tab to show: the saved active tab, or else the last opened one; null while the saved one is among the waiting. */
       activeRepoId: null | string;
       /** @description Tabs whose repository is gone, cannot be opened or is on a server or a drive that was not reached. */
       skipped: components['schemas']['SkippedTab'][];
       /** @description The groups of the opened tabs. */
       groups: components['schemas']['SavedTabGroup'][];
+      /**
+       * Format: int32
+       * @description How many tabs were not tried yet, because their server or drive may take long to answer.
+       */
+      waiting: number;
     };
     /** @enum {unknown} */
     ReviewDecision: 'Approved' | 'ChangesRequested' | 'ReviewRequired' | null;

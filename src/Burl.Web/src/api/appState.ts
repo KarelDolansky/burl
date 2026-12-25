@@ -21,7 +21,10 @@ export async function restorePreviousTabs(): Promise<RestoredTabs> {
   );
 }
 
-/** Opens the last session's tabs again if this is the start of the run and the launch opened no repository. */
+/**
+ * Opens the last session's tabs again if this is the start of the run and the launch opened no repository. Tabs whose
+ * server or drive may take long to answer are only counted (`waiting`); {@link restorePreviousTabs} opens them.
+ */
 export async function restorePreviousTabsAtStartup(): Promise<RestoredTabs> {
   return unwrap(
     'POST /api/app-state/previous-tabs/restore-at-startup',

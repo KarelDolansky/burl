@@ -678,7 +678,7 @@
         "tags": [
           "App state"
         ],
-        "description": "Restores the last session's tabs once per run, and only when the launch opened no repository.",
+        "description": "Restores the last session's tabs once per run, and only when the launch opened no repository. Tabs on a server, or on a drive that does not answer at once, stay previous tabs, for a call of restore.",
         "operationId": "RestorePreviousTabsAtStartup",
         "responses": {
           "200": {
@@ -7670,7 +7670,8 @@
           "tabs",
           "activeRepoId",
           "skipped",
-          "groups"
+          "groups",
+          "waiting"
         ],
         "type": "object",
         "properties": {
@@ -7686,7 +7687,7 @@
               "null",
               "string"
             ],
-            "description": "The tab to show: the saved active tab, or else the last opened one."
+            "description": "The tab to show: the saved active tab, or else the last opened one; null while the saved one is among the waiting."
           },
           "skipped": {
             "type": "array",
@@ -7701,6 +7702,11 @@
               "$ref": "#/components/schemas/SavedTabGroup"
             },
             "description": "The groups of the opened tabs."
+          },
+          "waiting": {
+            "type": "integer",
+            "description": "How many tabs were not tried yet, because their server or drive may take long to answer.",
+            "format": "int32"
           }
         },
         "description": "The result of restoring the last session's tabs."

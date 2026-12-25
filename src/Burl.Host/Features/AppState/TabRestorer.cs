@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Burl.Core.Files;
 using Burl.Core.Git;
 using Burl.Core.Repositories;
@@ -24,12 +25,18 @@ public sealed record SkippedTab(string Path, string Reason, bool CanRetry);
 
 /// <summary>The result of restoring the last session's tabs.</summary>
 /// <param name="Tabs">The opened tabs, in the saved order.</param>
-/// <param name="ActiveRepoId">The tab to show: the saved active tab, or else the last opened one.</param>
+/// <param name="ActiveRepoId">The tab to show: the saved active tab, or else the last opened one; null while the saved one is among the waiting.</param>
 /// <param name="Skipped">Tabs whose repository is gone, cannot be opened or is on a server or a drive that was not reached.</param>
 /// <param name="Groups">The groups of the opened tabs.</param>
-public sealed record RestoredTabs(IReadOnlyList<RestoredTab> Tabs, string? ActiveRepoId, IReadOnlyList<SkippedTab> Skipped, IReadOnlyList<SavedTabGroup> Groups)
+/// <param name="Waiting">How many tabs were not tried yet, because their server or drive may take long to answer.</param>
+public sealed record RestoredTabs(
+    IReadOnlyList<RestoredTab> Tabs,
+    string? ActiveRepoId,
+    IReadOnlyList<SkippedTab> Skipped,
+    IReadOnlyList<SavedTabGroup> Groups,
+    int Waiting)
 {
-    public static readonly RestoredTabs None = new([], null, [], []);
+    public static readonly RestoredTabs None = new([], null, [], [], 0);
 }
 
 /// <summary>Opens the repositories of the last session's tabs again, each under its own trust decision.</summary>
@@ -42,13 +49,25 @@ internal sealed class TabRestorer(
 {
     private static readonly StringComparer PathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
-    public async Task<RestoredTabs> RestoreAsync(CancellationToken cancellationToken)
+    /// <summary>Longest wait for a drive before the other tabs are shown without its tabs.</summary>
+    private static readonly TimeSpan NearLimit = TimeSpan.FromSeconds(1);
+
+    /// <summary>The repositories opened here, by the path of the tab: one that comes later takes its place among them.</summary>
+    private readonly ConcurrentDictionary<string, string> _opened = new(PathComparer);
+
+    /// <summary>Opens the tabs on this computer whose drive answers at once; the others stay previous tabs.</summary>
+    public Task<RestoredTabs> RestoreNearAsync(CancellationToken cancellationToken) => RestoreAsync(nearOnly: true, cancellationToken);
+
+    public Task<RestoredTabs> RestoreAsync(CancellationToken cancellationToken) => RestoreAsync(nearOnly: false, cancellationToken);
+
+    private async Task<RestoredTabs> RestoreAsync(bool nearOnly, CancellationToken cancellationToken)
     {
         var previous = await store.TakePreviousTabsAsync(cancellationToken);
         var waiting = new Queue<SavedTab>(previous.Tabs);
         var tabs = new List<RestoredTab>();
         var skipped = new List<SkippedTab>();
         var unavailable = new List<SavedTab>();
+        var later = new List<SavedTab>();
         var unreached = new Dictionary<SshDestination, string>();
         string? activeRepoId = null;
 
@@ -63,13 +82,18 @@ internal sealed class TabRestorer(
 
         try
         {
-            var kinds = new Queue<Task<PathKind>?>(previous.Tabs.Select(tab => LookAsync(tab.Path, cancellationToken)));
+            var limit = nearOnly ? NearLimit : options.Value.DriveTimeout;
+            var kinds = new Queue<Task<PathKind>?>(previous.Tabs.Select(tab => LookAsync(tab.Path, limit, cancellationToken)));
             while (waiting.TryPeek(out var tab))
             {
                 var kind = kinds.Dequeue();
                 try
                 {
-                    if (SshLocation.TryParse(tab.Path, out var remote) && unreached.TryGetValue(remote.Destination, out var reason))
+                    if (nearOnly && kind is null)
+                    {
+                        later.Add(tab);
+                    }
+                    else if (SshLocation.TryParse(tab.Path, out var remote) && unreached.TryGetValue(remote.Destination, out var reason))
                     {
                         Skip(tab, reason, canRetry: true);
                     }
@@ -80,11 +104,11 @@ internal sealed class TabRestorer(
                     }
                     else
                     {
-                        var opened = await registry.OpenAsync(tab.Path, cancellationToken);
-                        tabs.Add(new RestoredTab(opened.Id, tab.View, tab.GroupId));
+                        var repoId = await OpenAsync(tab.Path, previous.Order, cancellationToken);
+                        tabs.Add(new RestoredTab(repoId, tab.View, tab.GroupId));
                         if (PathComparer.Equals(tab.Path, previous.ActiveTab))
                         {
-                            activeRepoId = opened.Id;
+                            activeRepoId = repoId;
                         }
                     }
                 }
@@ -92,6 +116,10 @@ internal sealed class TabRestorer(
                 {
                     unreached[ex.Destination] = ex.Message;
                     Skip(tab, ex.Message, canRetry: true);
+                }
+                catch (DriveNotRespondingException) when (nearOnly)
+                {
+                    later.Add(tab);
                 }
                 catch (DriveNotRespondingException)
                 {
@@ -108,23 +136,36 @@ internal sealed class TabRestorer(
         finally
         {
             // A cancelled restore leaves the tabs it did not come to.
-            if (unavailable.Count + waiting.Count > 0)
+            if (unavailable.Count + later.Count + waiting.Count > 0)
             {
-                await store.KeepPreviousTabsAsync(previous with { Tabs = [.. unavailable, .. waiting] }, CancellationToken.None);
+                await store.KeepPreviousTabsAsync(previous with { Tabs = [.. unavailable, .. later, .. waiting] }, CancellationToken.None);
             }
         }
 
         var used = tabs.Select(tab => tab.GroupId).OfType<string>().ToHashSet(StringComparer.Ordinal);
-        activeRepoId ??= tabs.LastOrDefault()?.RepoId;
+        if (!later.Any(tab => PathComparer.Equals(tab.Path, previous.ActiveTab)))
+        {
+            activeRepoId ??= tabs.LastOrDefault()?.RepoId;
+        }
+
         if (activeRepoId is not null)
         {
             watchers.WarmUp(activeRepoId);
         }
 
-        return new RestoredTabs(tabs, activeRepoId, skipped, [.. previous.Groups.Where(group => used.Contains(group.Id))]);
+        return new RestoredTabs(tabs, activeRepoId, skipped, [.. previous.Groups.Where(group => used.Contains(group.Id))], later.Count);
     }
 
     /// <summary>Asks for all local tabs at once, so that the start waits for a drive that does not answer only once.</summary>
-    private Task<PathKind>? LookAsync(string path, CancellationToken cancellationToken) =>
-        SshLocation.TryParse(path, out _) ? null : probe.LookAsync(path, options.Value.DriveTimeout, cancellationToken);
+    private Task<PathKind>? LookAsync(string path, TimeSpan limit, CancellationToken cancellationToken) =>
+        SshLocation.TryParse(path, out _) ? null : probe.LookAsync(path, limit, cancellationToken);
+
+    /// <summary>Opens the repository of a tab, in front of those opened before whose tabs came after it.</summary>
+    private async Task<string> OpenAsync(string path, IReadOnlyList<string> order, CancellationToken cancellationToken)
+    {
+        var id = (await registry.OpenAsync(path, cancellationToken)).Id;
+        _opened[path] = id;
+        registry.MoveBefore(id, order.SkipWhile(other => !PathComparer.Equals(other, path)).Skip(1).Select(other => _opened.GetValueOrDefault(other)).OfType<string>());
+        return id;
+    }
 }

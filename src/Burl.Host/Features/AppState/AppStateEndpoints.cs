@@ -27,7 +27,7 @@ internal static class AppStateEndpoints
 
         group.MapPost("/previous-tabs/restore-at-startup", RestoreAtStartupAsync)
             .WithName("RestorePreviousTabsAtStartup")
-            .WithDescription("Restores the last session's tabs once per run, and only when the launch opened no repository.");
+            .WithDescription("Restores the last session's tabs once per run, and only when the launch opened no repository. Tabs on a server, or on a drive that does not answer at once, stay previous tabs, for a call of restore.");
 
         group.MapPut("/tabs", SaveTabsAsync)
             .WithName("SaveTabs")
@@ -42,7 +42,7 @@ internal static class AppStateEndpoints
         TabRestorer restorer,
         CancellationToken cancellationToken) =>
         store.ClaimStartupRestore() && registry.List().Count == 0
-            ? await restorer.RestoreAsync(cancellationToken)
+            ? await restorer.RestoreNearAsync(cancellationToken)
             : RestoredTabs.None;
 
     private static async Task<NoContent> ForgetPreviousTabsAsync(AppStateStore store, CancellationToken cancellationToken)

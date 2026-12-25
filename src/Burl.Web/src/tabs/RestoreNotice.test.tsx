@@ -48,12 +48,13 @@ describe('RestoreNotice', () => {
 
   it('tries the tabs of an unreachable server again and goes away once they are open', async () => {
     const results: RestoredTabs[] = [
-      { tabs: [], activeRepoId: null, skipped: [unreachable], groups: [] },
+      { tabs: [], activeRepoId: null, skipped: [unreachable], groups: [], waiting: 0 },
       {
         tabs: [{ repoId: 'r1', view: 'history', groupId: null }],
         activeRepoId: 'r1',
         skipped: [],
         groups: [],
+        waiting: 0,
       },
     ];
     const calls = show([gone, unreachable], {

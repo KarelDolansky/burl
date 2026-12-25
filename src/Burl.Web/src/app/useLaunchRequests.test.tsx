@@ -14,7 +14,7 @@ function request(path: string, isExplicit = true): LaunchRequest {
   return { path, isExplicit, target: null, history: null, files: null, compare: null };
 }
 
-const nothingRestored: RestoredTabs = { tabs: [], activeRepoId: null, skipped: [], groups: [] };
+const nothingRestored: RestoredTabs = { tabs: [], activeRepoId: null, skipped: [], groups: [], waiting: 0 };
 const restoredTab: RestoredTabs = {
   ...nothingRestored,
   tabs: [{ repoId: 'r1', view: 'history', groupId: null }],
@@ -30,7 +30,10 @@ describe('useLaunchRequests', () => {
   function launch(
     requests: LaunchRequest[],
     restored: Promise<RestoredTabs> = Promise.resolve(nothingRestored),
+    slow: Promise<RestoredTabs> = Promise.reject(new Error('Nothing is waiting.')),
   ) {
+    slow.catch(() => undefined);
+    const session = new TabSession();
     mockApi({
       'POST /api/app/launch-requests/take': () => json(requests),
       'POST /api/repos/open': async (call) => {
@@ -40,18 +43,20 @@ describe('useLaunchRequests', () => {
           : problem(404, 'not-a-repository', `'${path}' is not inside a git repository.`);
       },
       'POST /api/app-state/previous-tabs/restore-at-startup': async () => json(await restored),
+      'POST /api/app-state/previous-tabs/restore': async () => json(await slow),
     });
     const wrapper = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={new QueryClient()}>
         <MemoryRouter>
-          <TabSessionProvider store={new TabSession()}>{children}</TabSessionProvider>
+          <TabSessionProvider store={session}>{children}</TabSessionProvider>
         </MemoryRouter>
       </QueryClientProvider>
     );
-    return renderHook(
+    const { result } = renderHook(
       () => ({ launch: useLaunchRequests(), path: useLocation().pathname, navigate: useNavigate() }),
       { wrapper },
     );
+    return { result, session };
   }
 
   it('opens the other repositories when some cannot be opened, and lets each failure be dismissed', async () => {
@@ -99,6 +104,75 @@ describe('useLaunchRequests', () => {
     });
 
     expect(result.current.path).toBe('/settings');
+  });
+
+  describe('with tabs on a server', () => {
+    const unreached = { path: 'ssh://server.test/srv/app', reason: 'No answer.', canRetry: true };
+    const gone = { path: '/work/gone', reason: 'The folder no longer exists.', canRetry: false };
+
+    function slowServer() {
+      let answer: (restored: RestoredTabs) => void = () => undefined;
+      const promise = new Promise<RestoredTabs>((resolve) => {
+        answer = resolve;
+      });
+      return { promise, answer };
+    }
+
+    it('shows the other tabs before the server answers, and saves the tabs afterwards', async () => {
+      const server = slowServer();
+      const { result, session } = launch(
+        [],
+        Promise.resolve({ ...restoredTab, skipped: [gone], waiting: 1 }),
+        server.promise,
+      );
+      await waitFor(() => {
+        expect(result.current.path).toBe('/repo/r1/history');
+      });
+      expect(session.isStartupSettled()).toBe(false);
+
+      server.answer({ ...nothingRestored, skipped: [unreached] });
+
+      await waitFor(() => {
+        expect(session.isStartupSettled()).toBe(true);
+      });
+      expect(session.skipped()).toEqual([gone, unreached]);
+      expect(result.current.path).toBe('/repo/r1/history');
+    });
+
+    it('shows the active tab once its server answers', async () => {
+      const server = slowServer();
+      const { result, session } = launch(
+        [],
+        Promise.resolve({ ...restoredTab, activeRepoId: null, waiting: 1 }),
+        server.promise,
+      );
+      await waitFor(() => {
+        expect(session.view('r1')).toBe('history');
+      });
+      expect(result.current.path).toBe('/');
+
+      server.answer({
+        ...nothingRestored,
+        tabs: [{ repoId: 'r2', view: 'branches', groupId: null }],
+        activeRepoId: 'r2',
+      });
+
+      await waitFor(() => {
+        expect(result.current.path).toBe('/repo/r2/branches');
+      });
+    });
+
+    it('shows another tab when the server of the active one does not answer', async () => {
+      const { result } = launch(
+        [],
+        Promise.resolve({ ...restoredTab, activeRepoId: null, waiting: 1 }),
+        Promise.resolve({ ...nothingRestored, skipped: [unreached] }),
+      );
+
+      await waitFor(() => {
+        expect(result.current.path).toBe('/repo/r1/history');
+      });
+    });
   });
 
   it('says nothing about a current directory outside a repository', async () => {
