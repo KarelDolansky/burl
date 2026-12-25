@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using Burl.Core.Git;
 using Burl.Core.Parsing;
 using Burl.Core.Repositories;
@@ -11,6 +12,10 @@ namespace Burl.Core.Writing;
 /// </summary>
 public sealed class WriteSession(RepositoryContext repository, IGitRunner runner, TimeSpan indexLockWait)
 {
+    /// <summary>The commands that write files of the working tree, and leave some of them written when they are stopped.</summary>
+    private static readonly FrozenSet<string> FileCommands = FrozenSet.Create(
+        StringComparer.Ordinal, "checkout", "cherry-pick", "merge", "pull", "rebase", "reset", "restore", "revert", "stash", "switch");
+
     public RepositoryContext Repository => repository;
 
     /// <summary>What git wrote when it could not replace or delete files of the working tree; null when it could.</summary>
@@ -61,6 +66,12 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
             }
 
             throw;
+        }
+        catch (GitTimeoutException stopped) when (FileCommands.Contains(request.Subcommand))
+        {
+            throw new GitTimeoutException(
+                stopped.Message + " Some files may have their new content already and look like changes of yours: discard the changes you did not make, then try again.",
+                stopped);
         }
         finally
         {

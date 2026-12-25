@@ -122,8 +122,11 @@ for them (`SchemaReferenceIds`).
   (`Burl:Git:IndexLockWait`, 5 s). With 100,000 files and a `git status` twice a second this took failed stagings from
   a third to none. A command that failed is never run again: a `stash push` may already have made its stash.
 - **A local write runs to its end.** Once it has the repository, neither a closed tab nor an aborted request stops it:
-  a git stopped halfway leaves `index.lock` and half of the files behind. Only `Burl:Git:HookTimeout` (10 minutes, as
-  hooks and filters may be slow) limits it. A fetch or push stays cancellable, and a pull until its commits are here: git
+  a git stopped halfway leaves `index.lock` and half of the files behind. Only one that does
+  nothing for `Burl:Git:HookTimeout` (10 minutes) is stopped, for example a hook that waits for an answer nobody can
+  give. As long as git, a hook or a filter works, it goes on: with a limit for the whole run, a switch that downloads
+  large files through a filter was stopped after 10 minutes every time and left half of the files switched. Burl looks
+  once a minute whether a process of the write has started, ended or used the processor (`ProcessActivity`). A fetch or push stays cancellable, and a pull until its commits are here: git
   then changes files like in a merge, so it runs to its end and the UI offers no Cancel. When Burl ends, the process waits
   for a running write after the window has closed; it gives up the instance lock first, so a new launch meanwhile
   starts its own instance.

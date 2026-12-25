@@ -85,7 +85,7 @@ internal static partial class ProcessTree
 
         // A launcher can start its child between a snapshot and its own death. Snapshots repeat until one finds no
         // new descendant: once every known process has exited, none of them can start another.
-        var known = new Dictionary<int, long> { [process.Id] = CreationTime(process.SafeHandle) };
+        var known = new Dictionary<int, long> { [process.Id] = Times(process.SafeHandle).Created };
         var opened = new List<SafeProcessHandle>();
         try
         {
@@ -109,6 +109,42 @@ internal static partial class ProcessTree
         finally
         {
             foreach (var descendant in opened)
+            {
+                descendant.Dispose();
+            }
+        }
+    }
+
+    /// <summary>The process and its running descendants with the processor time that each has used, in units of the system.</summary>
+    /// <exception cref="Win32Exception">Windows does not tell.</exception>
+    public static HashSet<(long Process, long ProcessorTime)> ProcessorTimes(Process process)
+    {
+        if (OperatingSystem.IsLinux())
+        {
+            var running = RunningProcesses();
+            var known = new Dictionary<int, long>();
+            if (running.TryGetValue(process.Id, out var root))
+            {
+                known[process.Id] = root.Started;
+                AddDescendants(known, running);
+            }
+
+            return [.. known.Keys.Select(id => ((long)id, running[id].ProcessorTime))];
+        }
+
+        if (!OperatingSystem.IsWindows())
+        {
+            return [];
+        }
+
+        var descendants = OpenNewDescendants(new Dictionary<int, long> { [process.Id] = Times(process.SafeHandle).Created });
+        try
+        {
+            return [.. descendants.Prepend(process.SafeHandle).Select(Times)];
+        }
+        finally
+        {
+            foreach (var descendant in descendants)
             {
                 descendant.Dispose();
             }
@@ -202,17 +238,17 @@ internal static partial class ProcessTree
     }
 
     /// <summary>Adds the running descendants of the known processes, with their start times.</summary>
-    private static void AddDescendants(Dictionary<int, long> known, Dictionary<int, (int ParentId, long Started)> running)
+    private static void AddDescendants(Dictionary<int, long> known, Dictionary<int, RunningProcess> running)
     {
         bool grew;
         do
         {
             grew = false;
-            foreach (var (id, (parentId, started)) in running)
+            foreach (var (id, found) in running)
             {
-                if (!known.ContainsKey(id) && known.TryGetValue(parentId, out var parentStarted) && running.TryGetValue(parentId, out var parent) && parent.Started == parentStarted)
+                if (!known.ContainsKey(id) && known.TryGetValue(found.ParentId, out var parentStarted) && running.TryGetValue(found.ParentId, out var parent) && parent.Started == parentStarted)
                 {
-                    known[id] = started;
+                    known[id] = found.Started;
                     grew = true;
                 }
             }
@@ -221,13 +257,13 @@ internal static partial class ProcessTree
     }
 
     /// <summary>
-    /// The processes in <c>/proc</c> that have not exited, with their parents and start times (clock ticks since boot).
-    /// An id together with its start time names one process, also when the id is used again.
+    /// The processes in <c>/proc</c> that have not exited. An id together with its start time names one process, also
+    /// when the id is used again.
     /// </summary>
     [SupportedOSPlatform("linux")]
-    private static Dictionary<int, (int ParentId, long Started)> RunningProcesses()
+    private static Dictionary<int, RunningProcess> RunningProcesses()
     {
-        var running = new Dictionary<int, (int ParentId, long Started)>();
+        var running = new Dictionary<int, RunningProcess>();
         foreach (var directory in Directory.EnumerateDirectories("/proc"))
         {
             if (!int.TryParse(Path.GetFileName(directory), NumberStyles.None, CultureInfo.InvariantCulture, out var id))
@@ -250,12 +286,21 @@ internal static partial class ProcessTree
             var fields = stat[(stat.LastIndexOf(')') + 2)..].Split(' ');
             if (fields[0] is not ("Z" or "X"))
             {
-                running[id] = (int.Parse(fields[1], CultureInfo.InvariantCulture), long.Parse(fields[19], CultureInfo.InvariantCulture));
+                running[id] = new RunningProcess(
+                    int.Parse(fields[1], CultureInfo.InvariantCulture),
+                    long.Parse(fields[19], CultureInfo.InvariantCulture),
+                    fields[11..15].Sum(ticks => long.Parse(ticks, CultureInfo.InvariantCulture)));
             }
         }
 
         return running;
     }
+
+    /// <summary>A process of <c>/proc</c>.</summary>
+    /// <param name="ParentId">Id of the process that started it, or of the one that took it over.</param>
+    /// <param name="Started">Clock ticks from the start of the system.</param>
+    /// <param name="ProcessorTime">Clock ticks used by the process and by its children that have ended.</param>
+    private readonly record struct RunningProcess(int ParentId, long Started, long ProcessorTime);
 
     /// <summary>
     /// Handles of the processes from a snapshot whose parent is a known process and which started after it, added to
@@ -316,7 +361,7 @@ internal static partial class ProcessTree
             return null;
         }
 
-        var created = CreationTime(handle);
+        var created = Times(handle).Created;
         if (created >= notBefore)
         {
             return (handle, created);
@@ -327,9 +372,9 @@ internal static partial class ProcessTree
     }
 
     [SupportedOSPlatform("windows")]
-    private static long CreationTime(SafeProcessHandle handle) =>
-        GetProcessTimes(handle, out var created, out _, out _, out _)
-            ? created
+    private static (long Created, long ProcessorTime) Times(SafeProcessHandle handle) =>
+        GetProcessTimes(handle, out var created, out _, out var kernel, out var user)
+            ? (created, kernel + user)
             : throw new Win32Exception(Marshal.GetLastPInvokeError());
 
     [SupportedOSPlatform("windows")]

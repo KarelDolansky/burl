@@ -15,6 +15,10 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
     /// <summary>How long a write may take to clean up after it was asked to end.</summary>
     private static readonly TimeSpan WriteStopGrace = TimeSpan.FromSeconds(5);
 
+    /// <summary>How often a running write is looked at within its time limit, but no longer apart than <see cref="LongestTimeBetweenLooks"/>.</summary>
+    private const int LooksPerLimit = 10;
+    private static readonly TimeSpan LongestTimeBetweenLooks = TimeSpan.FromMinutes(1);
+
     protected GitOptions Options { get; } = options;
 
     /// <summary>Starts the process that runs <paramref name="request"/>, with all three standard streams redirected.</summary>
@@ -116,6 +120,8 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
             }
         }
 
+        using var ended = new CancellationTokenSource();
+        var watching = request.Writes ? ExtendWhileWorkingAsync(process, timeoutSource, timeout, ended.Token) : Task.CompletedTask;
         var stderr = request.StandardErrorProgress is { } progress
             ? ReadProgressAsync(errors, progress, onOutput: () => timeoutSource.CancelAfter(timeout), stop.Token)
             : errors.ReadToEndAsync(stop.Token);
@@ -136,7 +142,12 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
             if (timeoutSource.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
             {
                 LogTimedOut(logger, request, timeout.TotalSeconds);
-                var problem = request.StandardErrorProgress is null ? "did not finish within" : "reported no progress for";
+                var problem = (request.StandardErrorProgress, request.Writes) switch
+                {
+                    (null, false) => "did not finish within",
+                    (null, true) => "did nothing for",
+                    _ => "reported no progress for",
+                };
                 throw new GitTimeoutException($"{request} {problem} {timeout.TotalSeconds:0.#} s and was stopped.");
             }
 
@@ -147,6 +158,11 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
         {
             await ending.Value;
             throw;
+        }
+        finally
+        {
+            await ended.CancelAsync();
+            await watching;
         }
 
         var elapsed = Stopwatch.GetElapsedTime(started);
@@ -159,6 +175,30 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Starts the time limit anew while git or a program it runs works. A write that is stopped leaves the files that it
+    /// has written so far, and one that takes that long would never come to its end.
+    /// </summary>
+    private static async Task ExtendWhileWorkingAsync(Process process, CancellationTokenSource limit, TimeSpan timeout, CancellationToken ended)
+    {
+        var activity = new ProcessActivity(process);
+        using var timer = new PeriodicTimer(TimeSpan.FromTicks(Math.Min(timeout.Ticks / LooksPerLimit, LongestTimeBetweenLooks.Ticks)));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(ended))
+            {
+                if (activity.HasWorked())
+                {
+                    limit.CancelAfter(timeout);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // git has ended.
+        }
     }
 
     private static async Task RunSessionAsync(Process process, Stream output, Func<Stream, Stream, CancellationToken, Task> session, CancellationToken cancellationToken)

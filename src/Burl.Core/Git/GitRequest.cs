@@ -60,7 +60,8 @@ public sealed record GitRequest
     /// <summary>
     /// Overrides <see cref="GitOptions.DefaultTimeout"/> or, for writes, <see cref="GitOptions.HookTimeout"/>;
     /// <see cref="System.Threading.Timeout.InfiniteTimeSpan"/> for long-lived processes. With
-    /// <see cref="StandardErrorProgress"/> it limits the time without progress, not the whole run.
+    /// <see cref="StandardErrorProgress"/> it limits the time without progress, and for a write the time in which neither
+    /// git nor a program it runs works, not the whole run.
     /// </summary>
     public TimeSpan? Timeout { get; init; }
 

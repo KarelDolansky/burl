@@ -20,7 +20,10 @@ public sealed class GitOptions
     [Range(typeof(TimeSpan), "00:00:01", "01:00:00")]
     public TimeSpan DefaultTimeout { get; set; } = TimeSpan.FromSeconds(60);
 
-    /// <summary>Time limit of a local write unless the request sets its own: it may run hooks (tests, linters) and filters.</summary>
+    /// <summary>
+    /// How long a local write may do nothing unless the request sets its own limit. While git, a hook or a filter works,
+    /// it has none: a filter that downloads large files can take hours, and a stopped write leaves half of the files changed.
+    /// </summary>
     [Range(typeof(TimeSpan), "00:00:01", "1.00:00:00")]
     public TimeSpan HookTimeout { get; set; } = TimeSpan.FromMinutes(10);
 
@@ -29,8 +32,8 @@ public sealed class GitOptions
     public TimeSpan IndexLockWait { get; set; } = TimeSpan.FromSeconds(5);
 
     /// <summary>
-    /// How long a clone, fetch, pull or push may report no progress. The whole transfer has no limit: a large repository
-    /// can take hours on a slow line.
+    /// How long a clone, fetch, pull or push may do nothing and report no progress. The whole transfer has no limit: a
+    /// large repository can take hours on a slow line.
     /// </summary>
     [Range(typeof(TimeSpan), "00:00:01", "1.00:00:00")]
     public TimeSpan NetworkTimeout { get; set; } = TimeSpan.FromMinutes(30);
