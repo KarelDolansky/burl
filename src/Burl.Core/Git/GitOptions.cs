@@ -7,9 +7,14 @@ public sealed class GitOptions
 {
     public const string SectionName = "Burl:Git";
 
-    /// <summary>The git executable: a name looked up on PATH, or a full path.</summary>
+    public const string DefaultExecutable = "git";
+
+    /// <summary>
+    /// The git executable: a name looked up on PATH, or a full path. For the default name, the installation directories of
+    /// Git for Windows count too.
+    /// </summary>
     [Required]
-    public string ExecutablePath { get; set; } = "git";
+    public string ExecutablePath { get; set; } = DefaultExecutable;
 
     /// <summary>Time limit of one read unless the request sets its own.</summary>
     [Range(typeof(TimeSpan), "00:00:01", "01:00:00")]

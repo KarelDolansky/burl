@@ -161,7 +161,7 @@ to `false` turns all GitHub access off.
 
 ## Requirements
 
-- git 2.30 or newer on `PATH`
+- git 2.30 or newer, on `PATH` or, on Windows, where Git for Windows installs it
 - **Windows 10/11 (x64):** WebView2 runtime (preinstalled)
 - **Linux (x64):** glibc 2.38 or newer, WebKitGTK 4.1, libnotify and FUSE (`fusermount3`, see [Install](#linux-x64-debian-13-ubuntu-2404-fedora))
 

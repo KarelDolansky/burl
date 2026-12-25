@@ -68,6 +68,20 @@ public sealed class GitProgramTests : IDisposable
         program.Locate()!.Path.ShouldBe(current);
     }
 
+    [Theory]
+    [InlineData("ProgramFiles", "")]
+    [InlineData("LOCALAPPDATA", "Programs")]
+    public void OnWindows_FindsAnInstallationThatIsNotOnPath(string variable, string directory)
+    {
+        CreateGit(directory, "Git", "cmd");
+        var git = CreateGit(directory, "Git", "mingw64", "bin");
+        var environment = Environment(isWindows: true);
+        environment.GetVariable(variable).Returns(_root.FullName);
+
+        Program(environment, "git").Locate().ShouldBe(new GitProgram.Located(git, IsBehindLauncher: true));
+        Program(environment, "other-git").Locate().ShouldBeNull();
+    }
+
     private string CreateGit(params string[] directories)
     {
         var path = Path.Combine([Directory.CreateDirectory(Path.Combine([_root.FullName, .. directories])).FullName, "git.exe"]);
@@ -75,11 +89,16 @@ public sealed class GitProgramTests : IDisposable
         return path;
     }
 
-    private GitProgram Program(bool isWindows, params string[] onPath)
+    private GitProgram Program(bool isWindows, params string[] onPath) => Program(Environment(isWindows, onPath), "git");
+
+    private static GitProgram Program(ISystemEnvironment environment, string executable) =>
+        new(Options.Create(new GitOptions { ExecutablePath = executable }), environment, new ExecutableLocator(environment));
+
+    private ISystemEnvironment Environment(bool isWindows, params string[] onPath)
     {
         var environment = Substitute.For<ISystemEnvironment>();
         environment.IsWindows.Returns(isWindows);
-        environment.GetVariable("PATH").Returns(Path.Combine([_root.FullName, .. onPath]));
-        return new GitProgram(Options.Create(new GitOptions()), environment, new ExecutableLocator(environment));
+        environment.GetVariable("PATH").Returns(onPath.Length == 0 ? string.Empty : Path.Combine([_root.FullName, .. onPath]));
+        return environment;
     }
 }

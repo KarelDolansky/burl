@@ -84,7 +84,9 @@ for them (`SchemaReferenceIds`).
 - **The real git on Windows.** The `git.exe` that Git for Windows puts on `PATH` (`cmd`, `bin`) is a launcher, which
   starts `<installation>\mingw64\bin\git.exe` as a second process. Burl starts that one itself (`GitProgram`), so
   a command is one process instead of two. The launcher also adds the directories of git's tools to `PATH`; the real git does
-  the same when `MSYSTEM` is not set, so Burl removes the variable. Any other `git.exe` is started as it is.
+  the same when `MSYSTEM` is not set, so Burl removes the variable. Any other `git.exe` is started as it is. Without a git
+  on `PATH`, the directories where Git for Windows is installed are tried: its installer can leave `PATH` alone, and a Burl
+  that ran during the installation does not see the new `PATH`.
 - **The user's configuration does not reach the parsers.** Settings that change the form of git's output
   (`diff.noprefix`, `diff.interHunkContext`, `log.showRoot`, `log.diffMerges`, `i18n.logOutputEncoding`, …) are
   overridden with `-c` for the commands they affect (`GitCommandLine`), and `GIT_DIFF_OPTS` is removed. Settings that
