@@ -199,13 +199,16 @@ public sealed class RepositoryPathTests
         using var repository = TestRepository.Create();
         Directory.CreateDirectory(repository.FullPath("sub"));
 
-        File.WriteAllText(RepositoryPath.ResolveInWorkingTree(repository.Path, path), "text");
-
-        Directory.EnumerateFiles(repository.Path, "*", SearchOption.AllDirectories)
-            .Select(file => Path.GetRelativePath(repository.Path, file).Replace('\\', '/'))
+        var resolved = RepositoryPath.ResolveInWorkingTree(repository.Path, path);
+        File.WriteAllText(resolved, "text");
+        // Path.GetRelativePath would change these names.
+        var files = Directory.EnumerateFiles(repository.Path, "*", SearchOption.AllDirectories)
+            .Select(file => file[(repository.Path.Length + 1)..].Replace('\\', '/'))
             .Where(file => !file.StartsWith(".git/", StringComparison.Ordinal))
-            .ShouldBe([path]);
-        File.Delete(RepositoryPath.ResolveInWorkingTree(repository.Path, path));
+            .ToList();
+        File.Delete(resolved);
+
+        files.ShouldBe([path]);
     }
 
     [Theory]

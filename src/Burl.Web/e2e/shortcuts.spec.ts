@@ -79,6 +79,10 @@ test('a changed shortcut works at once and after a restart', async ({
   await page.keyboard.press('Control+Comma');
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
   await page.getByRole('button', { name: 'Add a shortcut to History' }).click();
+  const saved = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'PUT' && response.url().endsWith('/api/settings/keyboard-shortcuts'),
+  );
   await page.keyboard.press('Control+Shift+H');
   const history = page.getByRole('row', { name: /^History/ });
   await expect(history.getByText('Control+Shift+H')).toHaveCount(0);
@@ -91,6 +95,7 @@ test('a changed shortcut works at once and after a restart', async ({
   await expect(page).toHaveURL(/\/history/);
   await expect(page.getByRole('link', { name: 'History' })).toHaveAttribute('title', 'History (Ctrl+2)');
 
+  expect((await saved).ok()).toBe(true);
   page = await restartBurl([fixtureRepository]);
   await expect(page.getByRole('listbox', { name: 'Changed files' })).toBeVisible();
   await page.keyboard.press('Control+Shift+H');
