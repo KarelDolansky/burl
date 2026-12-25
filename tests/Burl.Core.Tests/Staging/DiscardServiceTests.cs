@@ -1,5 +1,6 @@
 using Burl.Core.Git;
 using Burl.Core.Staging;
+using Burl.Core.Storage;
 using Burl.Core.Tests.Infrastructure;
 using Burl.Core.Trust;
 using Burl.Core.Writing;
@@ -584,6 +585,75 @@ public sealed class DiscardServiceTests : IDisposable
         File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("mine\n");
         File.ReadAllText(_repository.FullPath("dir/c.txt")).ShouldBe("mine too\n");
         _state.EnumerateDirectories().ShouldBeEmpty();
+    }
+
+    /// <summary>The copy of the second file cannot be read, as one that cannot be written on a full disk.</summary>
+    [Fact]
+    public async Task UndoAsync_ChangesNothingUntilAllFilesAreReady()
+    {
+        _repository.WriteFile("a.txt", "mine\n").WriteFile("b.txt", "mine\n").WriteFile("new/one.txt", "1\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var backups = Backups();
+        var result = await DiscardService.DiscardAsync(_writer, backups, context, ["a.txt", "b.txt", "new/"], withoutBackup: false, Token);
+        var backup = await backups.ReadAsync(result.BackupId!, Token);
+        var copy = backups.CopyOf(backup, backup.Files.Single(file => file.Path == "b.txt"));
+        File.Move(copy, copy + ".away");
+
+        await Should.ThrowAsync<IOException>(() => DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token));
+
+        Status().ShouldBeEmpty();
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("a\n");
+        File.ReadAllText(_repository.FullPath("b.txt")).ShouldBe("b\n");
+        File.Move(copy + ".away", copy);
+        await DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token);
+        Status().ShouldBe([" M a.txt", " M b.txt", "?? new/one.txt"], ignoreOrder: true);
+        File.ReadAllText(_repository.FullPath("b.txt")).ShouldBe("mine\n");
+    }
+
+    [Fact]
+    public async Task UndoAsync_ChangesNothingWhenAFileIsWrittenWhileTheCopiesAreMade()
+    {
+        _repository.WriteFile("a.txt", "mine\n").WriteFile("b.txt", "mine\n").WriteFile("new.txt", "new\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var backups = Backups();
+        var result = await DiscardService.DiscardAsync(_writer, backups, context, ["a.txt", "b.txt", "new.txt"], withoutBackup: false, Token);
+        var freeSpace = Substitute.For<IFreeSpace>();
+        freeSpace.Below(Arg.Any<string>()).Returns(_ =>
+        {
+            _repository.WriteFile("b.txt", "written meanwhile\n");
+            return long.MaxValue;
+        });
+
+        var conflict = await Should.ThrowAsync<DiscardUndoConflictException>(() =>
+            DiscardService.UndoAsync(Writers.CreateTrusting(freeSpace: freeSpace), backups, context, result.BackupId!, Token));
+
+        conflict.Paths.ShouldBe(["b.txt"]);
+        Status().ShouldBe([" M b.txt"]);
+        File.ReadAllText(_repository.FullPath("b.txt")).ShouldBe("written meanwhile\n");
+        (await DiscardService.ListAsync(backups, context, Token)).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task UndoAsync_PutsADirectoryBackInThePlaceOfALink()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Creating links needs a permission on Windows.");
+        File.CreateSymbolicLink(_repository.FullPath("link"), "dir");
+        _repository.Commit("Link");
+        File.Delete(_repository.FullPath("link"));
+        _repository.WriteFile("link/c.txt", "mine\n").WriteFile("link/sub/new.txt", "new\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var backups = Backups();
+        var before = Status();
+        var result = await DiscardService.DiscardAsync(_writer, backups, context, ["link"], withoutBackup: false, Token);
+        Status().ShouldBeEmpty();
+        File.ReadAllText(_repository.FullPath("link/c.txt")).ShouldBe("c\n");
+
+        await DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token);
+
+        Status().ShouldBe(before);
+        File.ReadAllText(_repository.FullPath("dir/c.txt")).ShouldBe("c\n");
+        File.ReadAllText(_repository.FullPath("link/c.txt")).ShouldBe("mine\n");
+        File.ReadAllText(_repository.FullPath("link/sub/new.txt")).ShouldBe("new\n");
     }
 
     [Fact]

@@ -168,7 +168,9 @@ for them (`SchemaReferenceIds`).
   will change (content, Unix mode, symlink target) to `discarded/<id>` in its state directory, with a manifest of the
   state each file has afterwards. Undo puts the files back only when none of them has other content by then (409
   `discard-undo-conflict` otherwise) and then deletes the copy; a file that is missing or already back does not stop
-  it, so an undo that failed at a file another program holds can be repeated. On Windows a read-only file is
+  it, so an undo that failed at a file another program holds can be repeated. It first writes all files under temporary
+  names beside their places (`ReturningFiles`) and only then removes and moves anything, so a full disk or an
+  unreadable copy leaves everything as it was. On Windows a read-only file is
   discarded like any other, as git does it. A copy that cannot be removed loses its manifest, goes when it expires, and
   stops neither the discard nor the undo. A discard that fails halfway keeps the copies of the files it discarded until
   then. A file that another program writes while the copies are made stops the discard before it starts, and one written

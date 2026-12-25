@@ -155,6 +155,29 @@ public sealed class DiskSpaceTests : IDisposable
         Read("a.txt").ShouldStartWith("base\n");
     }
 
+    [Fact]
+    public async Task UndoAsync_IsNotStartedWhenTheFilesDoNotFit()
+    {
+        _repository.WriteFile("a.txt", LargeContent("mine")).WriteFile("new.txt", "new\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        SetFree(long.MaxValue);
+        var discarded = await DiscardService.DiscardAsync(Writer, _backups.Store, context, ["a.txt", "new.txt"], withoutBackup: false, Token);
+        var before = State();
+        SetFree(DiskSpace.Reserve + Large);
+
+        await Should.ThrowAsync<DiskFullException>(UndoAsync);
+
+        State().ShouldBe(before);
+        Read("a.txt").ShouldStartWith("base\n");
+        SetFree(DiskSpace.Reserve + (2 * Large));
+        await UndoAsync();
+        Read("a.txt").ShouldStartWith("mine\n");
+        Read("new.txt").ShouldBe("new\n");
+        _backups.IsEmpty.ShouldBeTrue();
+
+        Task UndoAsync() => DiscardService.UndoAsync(Writer, _backups.Store, context, discarded.BackupId!, Token);
+    }
+
     /// <summary>Stops a merge at a conflict in <c>a.txt</c>.</summary>
     private void Conflict()
     {

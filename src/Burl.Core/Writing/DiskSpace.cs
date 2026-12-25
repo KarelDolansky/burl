@@ -49,10 +49,14 @@ internal sealed class DiskSpace(RepositoryContext repository, IFreeSpace? freeSp
     /// <param name="andBack">git also brings them back in the same write.</param>
     public void AddStashed(IEnumerable<string> paths, bool andBack)
     {
-        var size = paths.Select(path => new FileInfo(Path.Combine(repository.WorkingTree!, path))).Where(file => file.Exists).Sum(file => InBlocks(file.Length));
+        var size = SizeOf(paths.Select(path => Path.Combine(repository.WorkingTree!, path)));
         _objects += size;
         _files += andBack ? size : 0;
     }
+
+    /// <summary>Adds copies of files that the write puts into the working tree.</summary>
+    /// <param name="files">The locations of the copies.</param>
+    public void AddCopies(IEnumerable<string> files) => _files += SizeOf(files);
 
     /// <summary>Call it as the last check before anything is changed.</summary>
     /// <param name="downloads">What is stored in the repository before the write.</param>
@@ -76,6 +80,9 @@ internal sealed class DiskSpace(RepositoryContext repository, IFreeSpace? freeSp
             throw new DiskFullException(needed, free);
         }
     }
+
+    private static long SizeOf(IEnumerable<string> files) =>
+        files.Select(file => new FileInfo(file)).Where(file => file.Exists).Sum(file => InBlocks(file.Length));
 
     private static long InBlocks(long size) => (size + BlockSize - 1) / BlockSize * BlockSize;
 

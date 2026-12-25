@@ -77,10 +77,12 @@ public static class DiscardService
 
     /// <summary>
     /// Puts the files of a discard back, if none of them has other content now. A file that is missing or already back
-    /// is no obstacle, so an undo that failed at a file another program holds can be repeated.
+    /// is no obstacle, so an undo that failed at a file another program holds can be repeated. All files are written
+    /// beside their places first, so nothing is changed when one of them cannot be written.
     /// </summary>
     /// <exception cref="DiscardBackupNotFoundException">The backup is unknown, expired, undone or of another repository.</exception>
     /// <exception cref="DiscardUndoConflictException">A file changed after the discard; nothing is put back.</exception>
+    /// <exception cref="DiskFullException">The files do not fit on the disk.</exception>
     public static Task UndoAsync(
         RepositoryWriter writer,
         DiscardBackupStore backups,
@@ -121,26 +123,32 @@ public static class DiscardService
                     throw new DiscardUndoConflictException(changed);
                 }
 
-                await HeldFiles.EnsureNoneAsync(workingTree, present.Select(f => f.File).Concat(returning).Where(file => !IsBack(file)).Select(file => file.Path), token);
-                foreach (var (file, location) in present.Where(f => !IsBack(f.File) && FileType.Of(f.Location) is not (FileKind.Missing or FileKind.Directory)))
-                {
-                    if (FileStamp.Of(location) != stamps[file.Path])
-                    {
-                        throw new DiscardUndoConflictException([file.Path]);
-                    }
+                var missing = returning.Where(file => !IsBack(file)).ToList();
+                var replaced = present.Where(f => !IsBack(f.File) && FileType.Of(f.Location) is not (FileKind.Missing or FileKind.Directory)).ToList();
+                await HeldFiles.EnsureNoneAsync(workingTree, replaced.Select(f => f.File).Concat(missing).Select(file => file.Path), token);
+                session.Space.AddCopies(missing.Where(file => file.Backup is not null).Select(file => backups.CopyOf(backup, file)));
+                session.Space.EnsureEnough();
 
-                    WorkingTreeFile.Delete(location);
+                using var files = new ReturningFiles(backups, backup, workingTree);
+                await files.PrepareAsync(missing, token);
+                bool IsWritten((DiscardedFile File, string Location) file) => FileStamp.Of(file.Location) != stamps[file.File.Path];
+                if (replaced.Where(IsWritten).Select(f => f.File.Path).ToList() is { Count: > 0 } written)
+                {
+                    throw new DiscardUndoConflictException(written);
                 }
 
-                foreach (var file in returning.Where(file => !IsBack(file)))
+                foreach (var file in replaced)
                 {
-                    PutBack(backups, backup, file, RepositoryPath.ResolveInWorkingTree(workingTree, file.Path));
+                    if (IsWritten(file))
+                    {
+                        throw new DiscardUndoConflictException([file.File.Path]);
+                    }
+
+                    WorkingTreeFile.Delete(file.Location);
                 }
 
                 // The copies go only once the files are on the disk.
-                await DiskFlush.FilesAsync(
-                    [.. returning.Where(file => file.Backup is not null).Select(file => RepositoryPath.ResolveInWorkingTree(workingTree, file.Path))],
-                    token);
+                await files.PutInPlaceAsync();
                 backups.Delete(backup);
             },
             cancellationToken);
@@ -360,40 +368,6 @@ public static class DiscardService
     /// <summary>Behind such a link <paramref name="path"/> names a file of another directory, which must not be copied or compared.</summary>
     private static bool IsLinkToDirectoryOf(string workingTree, string link, string path) =>
         path.StartsWith(link + "/", StringComparison.Ordinal) && Directory.Exists(RepositoryPath.ResolveInWorkingTree(workingTree, link));
-
-    private static void PutBack(DiscardBackupStore backups, DiscardBackup backup, DiscardedFile file, string location)
-    {
-        if (FileType.Of(location) == FileKind.Directory)
-        {
-            Directory.Delete(location, recursive: true);
-        }
-
-        Directory.CreateDirectory(Path.GetDirectoryName(location)!);
-        if (file.LinkTarget is { } target)
-        {
-            CreateSymbolicLink(location, target);
-            return;
-        }
-
-        File.Copy(backups.CopyOf(backup, file), location);
-        if (file.UnixMode is { } mode && !OperatingSystem.IsWindows())
-        {
-            File.SetUnixFileMode(location, (UnixFileMode)mode);
-        }
-    }
-
-    /// <summary>Windows has two kinds of links; like git, this takes the one of what the target is now.</summary>
-    private static void CreateSymbolicLink(string location, string target)
-    {
-        if (Directory.Exists(Path.Combine(Path.GetDirectoryName(location)!, target)))
-        {
-            Directory.CreateSymbolicLink(location, target);
-        }
-        else
-        {
-            File.CreateSymbolicLink(location, target);
-        }
-    }
 }
 
 /// <summary>Files changed after the discard, so putting the copies back would lose those changes.</summary>

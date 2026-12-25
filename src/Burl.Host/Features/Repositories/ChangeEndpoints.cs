@@ -43,7 +43,7 @@ internal static class ChangeEndpoints
 
         repo.MapPost("/discard/{backupId}/undo", UndoDiscardAsync)
             .WithName("UndoDiscard")
-            .WithDescription("Puts the files of a discard back. 409 when one of them changed since (nothing is put back), 404 when the discard is unknown, expired or already undone.");
+            .WithDescription("Puts the files of a discard back. 409 discard-undo-conflict when one of them changed since, 409 files-held and disk-full like switching a branch (nothing is put back then), 404 when the discard is unknown, expired or already undone.");
 
         repo.MapPost("/commit", CommitAsync)
             .WithName("Commit")
