@@ -74,6 +74,7 @@ export function RevisionPicker({
   const [filter, setFilter] = useState('');
   const [active, setActive] = useState(0);
   const [resolving, setResolving] = useState(false);
+  const request = useRef<AbortController | null>(null);
   const [failure, setFailure] = useState<Error | null>(null);
   const refs = useRefs(repoId);
   const logQuery = path === null ? { take: recentCommits } : { path: [path], take: recentCommits };
@@ -91,6 +92,9 @@ export function RevisionPicker({
 
   useEffect(() => {
     input.current?.focus();
+    return () => {
+      request.current?.abort();
+    };
   }, []);
 
   useEffect(() => {
@@ -109,20 +113,28 @@ export function RevisionPicker({
       onChoose({ commit: option.commit.id, label: option.commit.id.slice(0, 7), revision: option.commit.id });
       return;
     }
+    const { signal } = (request.current = new AbortController());
     setResolving(true);
     setFailure(null);
     try {
-      const page = await fetchLog(repoId, { ref: [option.expression], take: 1 });
+      const page = await fetchLog(repoId, { ref: [option.expression], take: 1 }, signal);
       const commit = page.commits[0];
+      if (signal.aborted) {
+        return;
+      }
       if (commit === undefined) {
         setFailure(new Error(`'${option.expression}' does not name a commit.`));
       } else {
         onChoose({ commit: commit.id, label: option.expression, revision: option.expression });
       }
     } catch (error) {
-      setFailure(error instanceof Error ? error : new Error(String(error)));
+      if (!signal.aborted) {
+        setFailure(error instanceof Error ? error : new Error(String(error)));
+      }
     } finally {
-      setResolving(false);
+      if (!signal.aborted) {
+        setResolving(false);
+      }
     }
   };
 
@@ -179,6 +191,8 @@ export function RevisionPicker({
           className="w-full rounded-ui border border-border bg-bg px-2 py-1 outline-none focus-visible:border-focus"
           value={filter}
           onChange={(event) => {
+            request.current?.abort();
+            setResolving(false);
             setFilter(event.target.value);
             setActive(0);
             setFailure(null);

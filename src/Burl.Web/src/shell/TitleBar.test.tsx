@@ -9,6 +9,7 @@ import { RepositoryStatesProvider } from '../app/RepositoryStatesProvider';
 import { EditBuffersProvider } from '../edit/EditBuffersProvider';
 import { TabSession } from '../tabs/tabSession';
 import { TabSessionProvider } from '../tabs/TabSessionProvider';
+import { answerLater } from '../test/answerLater';
 import { json, mockApi, problem } from '../test/mockApi';
 import { TitleBar } from './TitleBar';
 
@@ -85,6 +86,32 @@ describe('TitleBar', () => {
     expect(router.state.location.pathname).toBe('/repo/third/changes');
     expect(session.takeClosed()?.path).toBe('/work/first');
     expect(session.takeClosed()).toBeUndefined();
+  });
+
+  it('stays on the tab that was chosen while the open one closed', async () => {
+    const open = new Map(['first', 'second', 'third'].map((name) => [name, repository(name)]));
+    const closed = answerLater();
+    mockApi({
+      'GET /api/repos': () => json([...open.values()]),
+      'DELETE /api/repos/first': async () => {
+        await closed.released;
+        open.delete('first');
+        return new Response(null, { status: 204 });
+      },
+    });
+    const router = show(new TabSession());
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Close first' }));
+    fireEvent.click(screen.getByRole('link', { name: 'second' }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/repo/second/changes');
+    });
+    closed.release();
+
+    await waitFor(() => {
+      expect(screen.queryByRole('link', { name: 'first' })).toBeNull();
+    });
+    expect(router.state.location.pathname).toBe('/repo/second/changes');
   });
 
   it.each([true, false])('ends the reads of a tab before it closes it (closes: %s)', async (closes) => {

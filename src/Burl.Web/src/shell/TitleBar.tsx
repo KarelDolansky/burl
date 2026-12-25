@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Fragment, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { Fragment, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { Link, NavLink, useMatch, useNavigate } from 'react-router';
 import { queryKeys } from '../api/queryKeys';
 import { closeRepository, listRepositories, type RepositoryInfo } from '../api/repositories';
@@ -183,10 +183,15 @@ export function TitleBar() {
   );
   const [editing, setEditing] = useState<{ groupId: string; position: MenuPosition } | null>(null);
   const strip = tabStrip(repositories.data ?? [], layout);
-  /** Leaves and drops the closed tabs. */
+  const shown = useRef({ active, strip });
+  useLayoutEffect(() => {
+    shown.current = { active, strip };
+  });
+  /** Leaves and drops the closed tabs. While they closed, another tab may have been chosen or closed. */
   const removeTabs = async (repoIds: readonly string[]) => {
-    if (active !== undefined && repoIds.includes(active)) {
-      const next = stripRepositories(strip)
+    const current = shown.current;
+    if (current.active !== undefined && repoIds.includes(current.active)) {
+      const next = stripRepositories(current.strip)
         .filter((repository) => !repoIds.includes(repository.id))
         .at(-1);
       await navigate(next === undefined ? '/' : `/repo/${next.id}/${session.view(next.id) ?? 'changes'}`);

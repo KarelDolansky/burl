@@ -637,6 +637,9 @@ for them (`SchemaReferenceIds`).
   (filters, selected commit or file), and folded groups and open directories stay (`useKeySet`). Both belong to the
   repository tab and end with it. The icon of the view that is already open clears its filters and selection; links
   inside the views, such as "All commits", open them without any.
+- **An action that ends late does not take the user away.** A repository that opens slowly after the user went to
+  another page is only added as a tab (`useShownPath`), closing a tab changes the page only when that tab is still
+  shown, and a dialog that was closed gives up what it asked for.
 - **A held key moves only the selection.** The details of a list and the address follow a single move at once, but
   not the moves of a held key: the last one is shown when they pause for 120 ms (`useSelectionAhead`). Each row passed
   would cost up to four git processes, and WebKit throws once the address has changed 100 times in 10 seconds, which

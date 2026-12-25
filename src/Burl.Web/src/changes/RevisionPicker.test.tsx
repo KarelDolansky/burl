@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CommitSummary, GitRef } from '../api/history';
+import { answerLater } from '../test/answerLater';
 import { json, mockApi, problem } from '../test/mockApi';
 import { RevisionPicker, type ChosenRevision } from './RevisionPicker';
 import { testTip } from '../test/refs';
@@ -150,5 +151,63 @@ describe('RevisionPicker', () => {
     }
 
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  describe('while an expression is resolved', () => {
+    async function resolveSlowly() {
+      const answered = answerLater();
+      const asked: string[] = [];
+      mockHistory({
+        [`GET /api/repos/${repoId}/log`]: async (_request, url) => {
+          const ref = url.searchParams.get('ref');
+          if (ref === null) {
+            return json({ commits, hasMore: false });
+          }
+          asked.push(ref);
+          if (ref === 'HEAD~1') {
+            await answered.released;
+          }
+          return json({ commits, hasMore: false });
+        },
+      });
+      const onChoose = vi.fn();
+      const view = renderPicker(onChoose);
+      const input = screen.getByRole('combobox', { name: 'Branch, tag, commit or revision' });
+      await screen.findByRole('option', { name: /feature\/login/ });
+      const choose = async (expression: string) => {
+        fireEvent.change(input, { target: { value: expression } });
+        fireEvent.keyDown(input, { key: 'Enter' });
+        await waitFor(() => {
+          expect(asked).toContain(expression);
+        });
+      };
+      await choose('HEAD~1');
+      const answer = async () => {
+        answered.release();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      };
+      return { view, onChoose, choose, answer };
+    }
+
+    it('chooses nothing after it was closed', async () => {
+      const { view, onChoose, answer } = await resolveSlowly();
+
+      view.unmount();
+      await answer();
+
+      expect(onChoose).not.toHaveBeenCalled();
+    });
+
+    it('chooses only what was typed last', async () => {
+      const { onChoose, choose, answer } = await resolveSlowly();
+
+      await choose('HEAD~2');
+      await waitFor(() => {
+        expect(onChoose).toHaveBeenCalledTimes(1);
+      });
+      await answer();
+
+      expect(onChoose.mock.calls).toEqual([[{ commit: topic, label: 'HEAD~2', revision: 'HEAD~2' }]]);
+    });
   });
 });
