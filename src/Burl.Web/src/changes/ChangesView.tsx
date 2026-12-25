@@ -33,6 +33,7 @@ import { sideAction } from './conflictActions';
 import { DiscardDialog } from './DiscardDialog';
 import { LayoutToggle } from './LayoutToggle';
 import { UndoDiscardBar } from './UndoDiscardBar';
+import { useLeaving } from './useLeaving';
 import { useWorkingTreeWrites } from './useWorkingTreeWrites';
 import { WriteTrustDialog } from './WriteTrustDialog';
 import {
@@ -201,6 +202,7 @@ export function ChangesView() {
     [tree, groups, collapsed],
   );
   const items = useMemo(() => groups.flatMap((group) => group.items), [groups]);
+  const { leaving, add: addLeaving } = useLeaving(items, writes.pending || status.isFetching);
   const shown = useMemo(() => visibleItems(rows), [rows]);
   const shownKey = search.get('change');
   const { ahead, move } = useSelectionAhead<string>(shownKey, (key) => {
@@ -250,12 +252,13 @@ export function ChangesView() {
     selection.some((candidate) => candidate.key === item.key) ? selection : [item];
 
   /** Moves the selection off items that are about to leave the list. */
-  const leave = (leaving: readonly ChangeItem[]) => {
-    const active = leaving.find((item) => item.key === selected?.key);
-    const next = active === undefined ? undefined : neighbourOf(shown, active, leaving);
+  const leave = (items: readonly ChangeItem[]) => {
+    const active = items.find((item) => item.key === selected?.key);
+    const next = active === undefined ? undefined : neighbourOf(shown, active, [...items, ...leaving]);
     if (next !== undefined) {
       select(next);
     }
+    addLeaving(items);
   };
 
   /** Does to all `targets` that allow it what Space does to `item`: stage, unstage or mark as resolved. */
@@ -268,7 +271,12 @@ export function ChangesView() {
     if (direction === null) {
       return;
     }
-    const changed = targets.filter((target) => stageDirection(target) === direction);
+    const changed = targets.filter(
+      (target) => stageDirection(target) === direction && !leaving.some(({ key }) => key === target.key),
+    );
+    if (changed.length === 0) {
+      return;
+    }
     leave(changed);
     if (direction === 'stage') {
       writes.stage(pathsOfAll(changed));

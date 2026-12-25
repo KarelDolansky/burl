@@ -375,6 +375,33 @@ test('stages one file after another without waiting', async ({ openBurl, fixture
     .toEqual(names.map((name) => `A  ${name}`));
 });
 
+test('Space pressed quickly passes over the files that are being staged', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const names = ['zz1.txt', 'zz2.txt', 'zz3.txt'];
+  for (const name of names) {
+    writeFileSync(join(fixtureRepository, name), `${name}\n`);
+  }
+  const page = await openBurl([fixtureRepository]);
+  const list = page.getByRole('listbox', { name: 'Changed files' });
+  await page.route('**/stage', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await route.continue();
+  });
+
+  await list.getByRole('option', { name: 'zz2.txt' }).click();
+  for (const next of ['zz3.txt', 'zz1.txt']) {
+    await page.keyboard.press('Space');
+    await expect(list.getByRole('option', { name: next })).toHaveAttribute('aria-selected', 'true');
+  }
+  await page.keyboard.press('Space');
+
+  await expect
+    .poll(() => status(fixtureRepository).filter((line) => /zz\d\.txt/.test(line)))
+    .toEqual(names.map((name) => `A  ${name}`));
+});
+
 test('stages, discards and stashes several selected files', async ({ openBurl, fixtureRepository }) => {
   for (const name of ['m1.txt', 'm2.txt', 'm3.txt', 'm4.txt']) {
     writeFileSync(join(fixtureRepository, name), `${name}\n`);

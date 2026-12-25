@@ -148,6 +148,9 @@ for them (`SchemaReferenceIds`).
   files. When the paths are all changes of the status, and there is no conflict and no sparse checkout, the command gets
   the single path `.` instead (`add --update`, `add --all` or `reset --quiet`), which takes 0.5 s. Discarding never does:
   a file changed meanwhile would be lost without a copy.
+- **A file that is being staged** stays in the list until the status is read again. The selection passes over it and
+  another Space leaves it alone (`useLeaving`), so files can be staged faster than git answers. At the end of the list
+  the selection went back to such a file, and the next Space did nothing.
 - **Discarding keeps a copy.** Before `restore --worktree` or deleting untracked files, Burl copies every file it
   will change (content, Unix mode, symlink target) to `discarded/<id>` in its state directory, with a manifest of the
   state each file has afterwards. Undo puts the files back only when none of them has other content by then (409
