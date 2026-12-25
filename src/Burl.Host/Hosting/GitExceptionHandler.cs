@@ -193,6 +193,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 Problem(StatusCodes.Status413PayloadTooLarge, "discard-too-large", "Too large to keep a copy", tooLarge.Message),
                 ("totalBytes", tooLarge.TotalBytes),
                 ("maxBytes", tooLarge.MaxBytes)),
+            GitStoppedException => Problem(StatusCodes.Status422UnprocessableEntity, "git-stopped", "git was stopped", exception.Message),
             GitTimeoutException => Problem(StatusCodes.Status504GatewayTimeout, "git-timeout", "git did not finish in time", exception.Message),
             GitUnavailableException => Problem(StatusCodes.Status503ServiceUnavailable, "git-unavailable", "git is not available", exception.Message),
             GitObjectTooLargeException => Problem(StatusCodes.Status413PayloadTooLarge, "object-too-large", "Object too large", exception.Message),

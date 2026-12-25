@@ -252,6 +252,21 @@ public sealed class AutomaticStashTests : IDisposable
     }
 
     [Fact]
+    public async Task MergeAsync_ThatAnotherProgramStops_SaysSoAndMovesTheChangesToTheListOfStashes()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows has no exit code for a stopped program.");
+        PrepareCleanMerge();
+        _repository.WriteHook("pre-merge-commit", "#!/bin/sh\nkill -KILL $PPID\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var failure = await Should.ThrowAsync<ChangesPutAsideException>(() => MergeAsync(context, Timeout));
+
+        failure.Output.ShouldContain("(signal 9)");
+        failure.Place.ShouldBe(StashPlace.List);
+        Stashes().ShouldBe($"{failure.Commit} autostash");
+    }
+
+    [Fact]
     public async Task CommitAsync_ThatIsStoppedAfterIt_MovesTheChangesToTheListOfStashes()
     {
         Stop("merge", "settings.txt");

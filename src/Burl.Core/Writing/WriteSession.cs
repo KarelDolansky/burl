@@ -17,6 +17,12 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
     private static readonly FrozenSet<string> FileCommands = FrozenSet.Create(
         StringComparer.Ordinal, "checkout", "cherry-pick", "merge", "pull", "rebase", "reset", "restore", "revert", "stash", "switch");
 
+    /// <summary>What to do after a command that was stopped while it changed files.</summary>
+    internal const string HalfDone = "Some files may have their new content already and look like changes of yours: discard the changes you did not make, then try again.";
+
+    /// <param name="command">A git command line, as a <see cref="GitCommandFailedException"/> names it.</param>
+    internal static bool ChangesFiles(string command) => command.Split(' ') is ["git", var subcommand, ..] && FileCommands.Contains(subcommand);
+
     public RepositoryContext Repository => repository;
 
     /// <summary>The turn to change files; null for a write that changes none.</summary>
@@ -105,7 +111,7 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
         catch (GitTimeoutException stopped) when (FileCommands.Contains(request.Subcommand))
         {
             throw new GitTimeoutException(
-                stopped.Message + " Some files may have their new content already and look like changes of yours: discard the changes you did not make, then try again.",
+                $"{stopped.Message} {HalfDone}",
                 stopped);
         }
         finally

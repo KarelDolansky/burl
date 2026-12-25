@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Burl.Core.Committing;
 using Burl.Core.Git;
 using Burl.Core.Repositories;
 using Burl.Core.Storage;
@@ -26,6 +27,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
     /// <exception cref="WritesNotAllowedException">The repository defines programs and is not trusted.</exception>
     /// <exception cref="RemoteRepositoryReadOnlyException">The repository was opened over SSH.</exception>
     /// <exception cref="GitRefusedException">A git command failed and <paramref name="write"/> did not explain it better.</exception>
+    /// <exception cref="GitStoppedException">git ended in the middle of its work.</exception>
     /// <exception cref="FilesNotWrittenException">git could not replace, delete or filter files; the change is made, or it stopped part way.</exception>
     /// <exception cref="ChangesPutAsideException">git put the local changes aside and did not bring them back; they are in a stash.</exception>
     public Task<T> RunAsync<T>(
@@ -170,7 +172,11 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
         }
         catch (Exception exception) when (session.PutAside is not null)
         {
-            throw new ChangesPutAsideException(session.PutAside.Commit, session.PutAside.Place, exception);
+            throw new ChangesPutAsideException(session.PutAside.Commit, session.PutAside.Place, StoppedIn(exception) ?? exception);
+        }
+        catch (Exception exception) when (StoppedIn(exception) is { } stopped)
+        {
+            throw stopped;
         }
         catch (Exception exception) when (session.NotWritten is not null && exception is GitCommandFailedException or GitRefusedException)
         {
@@ -191,6 +197,18 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
         }
 
         return session.NotWritten is { } output ? throw FilesNotWrittenException.Of(output, failure: null) : result;
+    }
+
+    /// <summary>A command that did not come to its end has said nothing about it, and what it has said is not the reason.</summary>
+    /// <returns><see langword="null"/> when git ended by itself.</returns>
+    private static GitStoppedException? StoppedIn(Exception exception)
+    {
+        var failure = exception is GitRefusedException or CommitRefusedException ? exception.InnerException : exception;
+        return failure is GitCommandFailedException { Signal: { } signal } failed
+            ? new GitStoppedException(
+                $"{failed.Command} ended before it was done (signal {signal}): it crashed, or the system or another program stopped it.{(WriteSession.ChangesFiles(failed.Command) ? " " + WriteSession.HalfDone : string.Empty)}",
+                failed)
+            : null;
     }
 
     private RepositoryGate GateOf(RepositoryContext repository) => _gates.GetOrAdd(repository.CommonDirectory, _ => new RepositoryGate());

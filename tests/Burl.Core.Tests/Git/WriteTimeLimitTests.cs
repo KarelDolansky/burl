@@ -1,6 +1,7 @@
 using Burl.Core.Branches;
 using Burl.Core.Git;
 using Burl.Core.Tests.Infrastructure;
+using Burl.Core.Writing;
 using Burl.Testing;
 
 namespace Burl.Core.Tests.Git;
@@ -38,6 +39,30 @@ public sealed class WriteTimeLimitTests : IDisposable
 
         exception.Message.ShouldBe(
             "git switch --quiet --no-guess topic did nothing for 2 s and was stopped. Some files may have their new content already and look like changes of yours: discard the changes you did not make, then try again.");
+    }
+
+    [Fact]
+    public async Task WriteThatAnotherProgramStops_SaysWhatToDoWithTheFiles()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows has no exit code for a stopped program.");
+        _ = new SlowFilter(_repository, "kill -KILL $PPID");
+
+        var exception = await Should.ThrowAsync<GitStoppedException>(SwitchAsync);
+
+        exception.Message.ShouldBe(
+            "git switch --quiet --no-guess topic ended before it was done (signal 9): it crashed, or the system or another program stopped it. Some files may have their new content already and look like changes of yours: discard the changes you did not make, then try again.");
+    }
+
+    [Fact]
+    public async Task HookWithTheExitCodeOfAStoppedProgram_IsAFailedHook()
+    {
+        _repository.WriteFile("a.txt", "a\n").Commit("Base");
+        _repository.Git("branch", "topic");
+        _repository.WriteHook("post-checkout", "#!/bin/sh\nexit 137\n");
+
+        await Should.ThrowAsync<CheckoutHookFailedException>(SwitchAsync);
+
+        _repository.Git("symbolic-ref", "--short", "HEAD").ShouldBe("topic");
     }
 
     private async Task SwitchAsync()

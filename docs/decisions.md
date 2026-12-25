@@ -126,7 +126,8 @@ for them (`SchemaReferenceIds`).
   nothing for `Burl:Git:HookTimeout` (10 minutes) is stopped, for example a hook that waits for an answer nobody can
   give. As long as git, a hook or a filter works, it goes on: with a limit for the whole run, a switch that downloads
   large files through a filter was stopped after 10 minutes every time and left half of the files switched. Burl looks
-  once a minute whether a process of the write has started, ended or used the processor (`ProcessActivity`). A fetch or push stays cancellable, and a pull until its commits are here: git
+  once a minute whether a process of the write has started, ended or used the processor (`ProcessActivity`). When something
+  else stops git, or it crashes, git says nothing, so Burl does (422 `git-stopped`); Windows has no exit code for that. A fetch or push stays cancellable, and a pull until its commits are here: git
   then changes files like in a merge, so it runs to its end and the UI offers no Cancel. When Burl ends, the process waits
   for a running write after the window has closed; it gives up the instance lock first, so a new launch meanwhile
   starts its own instance.
