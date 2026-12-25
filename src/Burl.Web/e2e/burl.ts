@@ -173,7 +173,7 @@ interface WorkerFixtures {
 }
 
 export const test = base.extend<
-  BurlFixtures & { workDirectory: string; burlProcesses: ChildProcess[]; allowedContent: undefined },
+  BurlFixtures & { workDirectory: string; burlProcesses: ChildProcess[]; soundPage: undefined },
   WorkerFixtures
 >({
   originalFixtureRepository: [
@@ -196,18 +196,25 @@ export const test = base.extend<
   fixtureRepository: async ({ workDirectory, originalFixtureRepository }, use) => {
     await use(copyFixtureRepository(originalFixtureRepository, workDirectory));
   },
-  /** Fails a test whose page asked for something that the content security policy forbids. */
-  allowedContent: [
+  /** Fails a test whose page asked for something that the content security policy forbids, or left an error uncaught. */
+  soundPage: [
     async ({ context }, use) => {
-      const violations: string[] = [];
+      const problems: string[] = [];
       context.on('console', (message) => {
         if (message.text().includes('Content Security Policy')) {
-          violations.push(message.text());
+          problems.push(message.text());
+        }
+      });
+      context.on('weberror', (webError) => {
+        const { name, message, stack } = webError.error();
+        // A page that is left while it still loads a part of itself gives that up.
+        if (!message.includes('dynamically imported module')) {
+          problems.push(stack === undefined || stack === '' ? `${name}: ${message}` : stack);
         }
       });
       await use(undefined);
-      if (violations.length > 0) {
-        throw new Error(violations.join('\n'));
+      if (problems.length > 0) {
+        throw new Error(problems.join('\n'));
       }
     },
     { auto: true },
