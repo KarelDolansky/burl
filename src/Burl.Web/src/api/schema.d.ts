@@ -1182,7 +1182,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Fetches one remote or all, as configured. 422 remote-authentication-failed when credentials are missing or refused; 422 git-refused with git's output for other failures. */
+    /** @description Fetches one remote or all, as configured. 409 fetch-overwrites-branches when a refspec may replace or delete local branches; 422 remote-authentication-failed when credentials are missing or refused; 422 git-refused with git's output for other failures. */
     post: operations['Fetch'];
     delete?: never;
     options?: never;
@@ -1199,7 +1199,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Pulls the upstream into the current branch. 409 no-current-branch, branch-changed when it is not the given one, upstream-missing, or pull-not-fast-forward (choose merge or rebase); 409 operation-in-progress during a merge or cherry-pick; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, local-changes-in-the-way, marked-files-changed, identity-missing and changes-put-aside like merge, after the fetch; conflicts return stoppedIn, another stop is 409 operation-stopped with git's output. Aborting the request stops git only until it changes files, which the progress says with canCancel. */
+    /** @description Pulls the upstream into the current branch. 409 no-current-branch, branch-changed when it is not the given one, upstream-missing, or pull-not-fast-forward (choose merge or rebase); 409 fetch-overwrites-branches like fetch; 409 operation-in-progress during a merge or cherry-pick; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, local-changes-in-the-way, marked-files-changed, identity-missing and changes-put-aside like merge, after the fetch; conflicts return stoppedIn, another stop is 409 operation-stopped with git's output. Aborting the request stops git only until it changes files, which the progress says with canCancel. */
     post: operations['Pull'];
     delete?: never;
     options?: never;

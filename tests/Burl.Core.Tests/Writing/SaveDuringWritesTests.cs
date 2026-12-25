@@ -112,7 +112,7 @@ public sealed class SaveDuringWritesTests : IAsyncLifetime
         {
             GitCli.Expect(remote.FullName, null, "init", "--quiet", "--bare");
             _repository.Git("remote", "add", "origin", remote.FullName);
-            _repository.WriteHook("pre-push", "#!/bin/sh\necho started > .git/filter-started; while [ ! -f .git/saved ]; do sleep 0.1; done\n");
+            _repository.WriteHook("pre-push", "#!/bin/sh\necho started > .git/filter-started; while [ ! -f .git/saved ]; do sleep 0.1; done; exit 0\n");
 
             var push = RemoteService.PushAsync(_writer, _context, "main", "origin", forceWithLease: false, progress: null, Timeout, Token);
             await SlowFilter.StartedAsync(_repository, Token);

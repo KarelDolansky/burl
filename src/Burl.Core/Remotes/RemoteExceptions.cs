@@ -33,6 +33,13 @@ public sealed class RemoteAuthenticationFailedException(string output, GitComman
     ];
 }
 
+/// <summary>
+/// A refspec of the remote lets a fetch replace local branches, or delete them when it prunes, the current one included,
+/// also when their commits are nowhere else. Nothing was fetched.
+/// </summary>
+public sealed class FetchOverwritesBranchesException(string remote, string refspec)
+    : Exception($"A fetch from '{remote}' may replace or delete your local branches, also those with commits that are nowhere else, because git is set to 'remote.{remote}.fetch = {refspec}'. Nothing was fetched. Set it to '+refs/heads/*:refs/remotes/{remote}/*' to keep your branches apart from those of '{remote}'.");
+
 /// <summary>HEAD is detached or its branch has no commits yet, so there is no branch to pull into or push.</summary>
 public sealed class NoCurrentBranchException()
     : Exception("Check out a branch with commits first.");

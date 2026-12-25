@@ -327,7 +327,7 @@ for them (`SchemaReferenceIds`).
   Submodules are never fetched or pushed (`--no-recurse-submodules`): their config is outside the trust check.
 - **Background fetch** is off until the user turns it on (`fetchInBackground`), because it contacts the remotes of every
   open repository. `BackgroundFetchService` fetches each one every `Burl:BackgroundFetch:Interval` (10 minutes) with
-  `fetch --quiet --no-recurse-submodules --no-write-fetch-head --all`; repositories on servers and those that do not
+  `fetch --quiet --no-recurse-submodules --no-write-fetch-head --no-prune-tags --all`; repositories on servers and those that do not
   allow writes are skipped. git before 2.41 forgets `--no-write-fetch-head` when it fetches all remotes, and a pull in a
   terminal could then merge the wrong commit from `FETCH_HEAD`, so Burl names the remotes one by one there. It does not
   hold the repository's write lock, so a slow remote never delays a commit, and the user's own fetch, pull or push
@@ -335,6 +335,14 @@ for them (`SchemaReferenceIds`).
   (`BatchMode`, unless the user has an ssh command of their own) and the windows of the Git Credential Manager are off.
   Failures are only logged; the first one is tried again after 30 seconds, because the network of a computer that slept
   comes back a little later.
+- **A fetch keeps local branches.** A remote may be set to write them (`remote.<name>.fetch = +refs/heads/*:refs/heads/*`):
+  git then moves a branch away from commits that were never pushed, and with `fetch.prune` deletes the branches that the
+  remote does not have, the current one and its reflog included. A fetch in the background, which nobody asked for,
+  writes only branches of remotes and new tags: a remote set to write anything else gets just the refspecs into
+  `refs/remotes/` (`--refmap= --stdin`; without `--refmap=` git applies the others too), and `fetch.pruneTags` does not
+  delete tags of the user's own. The user's own fetch and a pull are refused when a refspec with `+`, or any with
+  pruning, writes into local branches (409 `fetch-overwrites-branches`, `FetchTargets`). A bare repository without
+  worktrees is left out: there the branches are copies.
 - **Fetch** takes a configured remote name or all remotes and otherwise follows the user's config (refspecs,
   `fetch.prune`). **Pull** follows `pull.rebase`, `pull.ff` or `branch.<name>.rebase` when one is set; without them it
   only fast-forwards and a diverged branch is 409 `pull-not-fast-forward`, after which the user chooses `--no-rebase`

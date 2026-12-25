@@ -168,6 +168,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 Problem(StatusCodes.Status409Conflict, "pull-not-fast-forward", "Branches have diverged", notFastForward.Message),
                 ("branch", notFastForward.Branch),
                 ("output", notFastForward.Output)),
+            FetchOverwritesBranchesException => Problem(StatusCodes.Status409Conflict, "fetch-overwrites-branches", "Fetch would touch your branches", exception.Message),
             PushRejectedException rejected => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "push-rejected", "Push rejected", rejected.Message),
                 ("branch", rejected.Branch),

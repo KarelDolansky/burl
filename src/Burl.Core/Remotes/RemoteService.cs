@@ -63,6 +63,7 @@ public static class RemoteService
     /// <param name="timeout">Time limit of the transfer.</param>
     /// <param name="cancellationToken">Cancels the fetch.</param>
     /// <exception cref="ArgumentException">The remote is not configured.</exception>
+    /// <exception cref="FetchOverwritesBranchesException">The configuration lets the fetch replace or delete local branches.</exception>
     /// <exception cref="RemoteAuthenticationFailedException">The remote refused or needed credentials.</exception>
     /// <exception cref="GitRefusedException">git failed and said why (for example an unreachable host).</exception>
     public static Task FetchAsync(
@@ -83,13 +84,16 @@ public static class RemoteService
                 command = ["fetch", "--progress", "--no-recurse-submodules", remote];
             }
 
+            var config = await session.ReadConfigAsync(token);
+            EnsureKeepsBranches(repository, config, remote is null ? FetchedByAll(config) : [remote]);
             await NetworkAsync(session, command, new WriteInput(null, timeout, Progress: progress), token);
         }, cancellationToken);
     }
 
     /// <summary>
     /// Fetches all remotes while nobody waits for it: it asks for no credentials and gives way to the user's own fetch,
-    /// pull and push (<see cref="RepositoryWriter.RunInBackgroundAsync"/>).
+    /// pull and push (<see cref="RepositoryWriter.RunInBackgroundAsync"/>). It writes only branches of remotes and new
+    /// tags, whatever else the remotes are configured to write or prune.
     /// </summary>
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">The repository.</param>
@@ -106,28 +110,44 @@ public static class RemoteService
             var configured = await session.ReadAsync(["config", "--get", "core.sshCommand"], ConfigExitCodes, token);
             var hasSshCommand = configured.ExitCode == 0 || SshVariables.Any(name => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(name)));
             var input = new WriteInput(null, timeout, ConfigOverrides: hasSshCommand ? null : BatchSsh, Unattended: true);
-            string[] command = ["fetch", "--quiet", "--no-recurse-submodules", "--no-write-fetch-head"];
-            if (repository.Capabilities.FetchAllKeepsFetchHead)
+            string[] command = ["fetch", "--quiet", "--no-recurse-submodules", "--no-write-fetch-head", "--no-prune-tags"];
+            var config = await session.ReadConfigAsync(token);
+            var remotes = FetchedByAll(config);
+            if (repository.Capabilities.FetchAllKeepsFetchHead && !remotes.Any(remote => FetchTargets.Of(config, remote).WritesElsewhere))
             {
                 await NetworkAsync(session, [.. command, "--all"], input, token);
             }
             else
             {
-                await FetchEachAsync(session, command, input, token);
+                await FetchEachAsync(session, config, remotes, command, input, token);
             }
         }, cancellationToken);
     }
 
-    /// <summary>What <c>fetch --all</c> does: every remote it does not skip, also after one that failed.</summary>
-    private static async Task FetchEachAsync(WriteSession session, string[] command, WriteInput input, CancellationToken cancellationToken)
+    /// <summary>Fetches one remote after another, also after one that failed. One that writes more than its branches gets only the refspecs of these.</summary>
+    private static async Task FetchEachAsync(
+        WriteSession session,
+        IReadOnlyList<ConfigEntry> config,
+        IReadOnlyList<string> remotes,
+        string[] command,
+        WriteInput input,
+        CancellationToken cancellationToken)
     {
-        var entries = await session.ReadConfigAsync(cancellationToken);
         Exception? failure = null;
-        foreach (var remote in Remotes(entries).Where(remote => !IsSkippedByFetchAll(entries, remote.Name)))
+        foreach (var remote in remotes)
         {
+            var targets = FetchTargets.Of(config, remote);
             try
             {
-                await NetworkAsync(session, [.. command, remote.Name], input, cancellationToken);
+                if (!targets.WritesElsewhere)
+                {
+                    await NetworkAsync(session, [.. command, remote], input, cancellationToken);
+                }
+                else if (targets.Tracking.Count > 0)
+                {
+                    using var refspecs = new MemoryStream(Encoding.UTF8.GetBytes(string.Join('\n', targets.Tracking) + "\n"));
+                    await NetworkAsync(session, [.. command, "--refmap=", "--stdin", remote], input with { StandardInput = refspecs }, cancellationToken);
+                }
             }
             catch (Exception exception) when (exception is GitRefusedException or RemoteAuthenticationFailedException)
             {
@@ -138,6 +158,28 @@ public static class RemoteService
         if (failure is not null)
         {
             ExceptionDispatchInfo.Throw(failure);
+        }
+    }
+
+    /// <summary>The remotes that <c>fetch --all</c> does not skip.</summary>
+    private static IReadOnlyList<string> FetchedByAll(IReadOnlyList<ConfigEntry> config) =>
+        [.. Remotes(config).Select(remote => remote.Name).Where(remote => !IsSkippedByFetchAll(config, remote))];
+
+    /// <summary>A bare repository without worktrees may mirror another one: its branches are copies then.</summary>
+    /// <exception cref="FetchOverwritesBranchesException">A remote may replace or delete local branches.</exception>
+    private static void EnsureKeepsBranches(RepositoryContext repository, IReadOnlyList<ConfigEntry> config, IReadOnlyList<string> remotes)
+    {
+        if (repository.IsBare && !Directory.Exists(Path.Combine(repository.CommonDirectory, "worktrees")))
+        {
+            return;
+        }
+
+        foreach (var remote in remotes)
+        {
+            if (FetchTargets.Of(config, remote).Overwriting is { } refspec)
+            {
+                throw new FetchOverwritesBranchesException(remote, refspec);
+            }
         }
     }
 
@@ -161,6 +203,7 @@ public static class RemoteService
     /// <exception cref="BranchChangedException">Another branch than the given one is checked out.</exception>
     /// <exception cref="UpstreamMissingException">The branch has no upstream.</exception>
     /// <exception cref="PullNotFastForwardException">Only fast-forwarding was allowed and the branches have diverged.</exception>
+    /// <exception cref="FetchOverwritesBranchesException">The configuration lets the fetch replace or delete local branches.</exception>
     /// <exception cref="RemoteAuthenticationFailedException">The remote refused or needed credentials.</exception>
     /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
     /// <exception cref="MarkedFilesChangedException">git could throw away changes of files it was told to take for unchanged.</exception>
@@ -202,6 +245,7 @@ public static class RemoteService
                 _ => ["pull", "--progress", "--no-recurse-submodules", "--ff-only"],
             };
 
+            EnsureKeepsBranches(repository, await session.ReadConfigAsync(token), [head.UpstreamRemote]);
             await NetworkAsync(session, ["fetch", "--progress", "--no-recurse-submodules", head.UpstreamRemote], new WriteInput(null, timeout, Progress: progress), token);
             await session.HoldWorkingTreeAsync(token);
             await EnsureNothingInTheWayAsync(session, head.Branch, mode, onlyFastForward: command.Contains("--ff-only"), token);

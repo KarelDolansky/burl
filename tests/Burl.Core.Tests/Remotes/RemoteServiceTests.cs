@@ -50,10 +50,24 @@ public sealed class RemoteServiceTests : IDisposable
         TestDirectory.Delete(_upstream);
     }
 
+    private static readonly string[] OwnRefs = ["refs/heads/topic", "refs/heads/only-here", "refs/heads/work", "refs/tags/own", "HEAD"];
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     /// <summary>The upstream is a repository on this machine, so both working copies are trusted.</summary>
     private static RepositoryWriter Writer => Writers.CreateTrusting();
+
+    /// <summary>A commit that is nowhere else, on branches the remote has and does not have, on the current one and under a tag.</summary>
+    private string CommitOnOwnBranches()
+    {
+        _local.Git("switch", "--quiet", "--create", "topic");
+        _local.WriteFile("own.txt", "own\n");
+        var own = _local.Commit("Own");
+        _local.Git("branch", "only-here");
+        _local.Git("switch", "--quiet", "--create", "work");
+        _local.Git("tag", "own");
+        return own;
+    }
 
     private string PushFromOther(string file, string content)
     {
@@ -124,6 +138,133 @@ public sealed class RemoteServiceTests : IDisposable
         _local.Git("rev-parse", "refs/remotes/origin/main").ShouldBe(pushed);
         _local.Git("rev-parse", "refs/remotes/second/main").ShouldBe(pushed);
         File.Exists(Path.Combine(_local.GitDirectory, "FETCH_HEAD")).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task FetchInBackgroundAsync_WritesOnlyBranchesOfTheRemote(bool prunes, bool tracks)
+    {
+        var pushed = PushFromOther("b.txt", "b\n");
+        _other.Git("tag", "new");
+        _other.Git("push", "--quiet", "origin", "new", "main:refs/heads/topic");
+        var own = CommitOnOwnBranches();
+        _local.Git("update-ref", "refs/remotes/origin/stale", own);
+        _local.Git("config", "--unset-all", "remote.origin.fetch");
+        string[] refspecs = [.. tracks ? ["+refs/heads/*:refs/remotes/origin/*"] : Array.Empty<string>(), "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"];
+        foreach (var refspec in refspecs)
+        {
+            _local.Git("config", "--add", "remote.origin.fetch", refspec);
+        }
+
+        _local.Git("config", "fetch.prune", prunes ? "true" : "false");
+        _local.Git("config", "fetch.pruneTags", "true");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+
+        (await RemoteService.FetchInBackgroundAsync(Writer, context, Timeout, Token)).ShouldBeTrue();
+
+        foreach (var branch in OwnRefs)
+        {
+            _local.Git("rev-parse", branch + "^{commit}").ShouldBe(own);
+        }
+
+        _local.Git("rev-parse", "refs/remotes/origin/main").ShouldBe(tracks ? pushed : _first);
+        _local.TryGit("rev-parse", "--verify", "--quiet", "refs/tags/new").ExitCode.ShouldBe(tracks ? 0 : 1);
+        _local.TryGit("rev-parse", "--verify", "--quiet", "refs/remotes/origin/stale").ExitCode.ShouldBe(tracks && prunes ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task FetchInBackgroundAsync_KeepsTagsOfTheUser()
+    {
+        var pushed = PushFromOther("b.txt", "b\n");
+        var own = CommitOnOwnBranches();
+        _local.Git("config", "fetch.prune", "true");
+        _local.Git("config", "fetch.pruneTags", "true");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+
+        (await RemoteService.FetchInBackgroundAsync(Writer, context, Timeout, Token)).ShouldBeTrue();
+
+        _local.Git("rev-parse", "refs/remotes/origin/main").ShouldBe(pushed);
+        _local.Git("rev-parse", "refs/tags/own^{commit}").ShouldBe(own);
+    }
+
+    [Theory]
+    [InlineData("+refs/heads/*:refs/heads/*", false)]
+    [InlineData("+refs/heads/topic:topic", false)]
+    [InlineData("refs/heads/*:refs/heads/*", true)]
+    [InlineData("+refs/*:refs/*", false)]
+    public async Task AFetchAndAPullThatCouldOverwriteLocalBranchesAreRefused(string refspec, bool prunes)
+    {
+        _other.Git("push", "--quiet", "origin", "main:refs/heads/topic");
+        var own = CommitOnOwnBranches();
+        _local.Git("branch", "--set-upstream-to=origin/main");
+        _local.Git("config", "--add", "remote.origin.fetch", refspec);
+        _local.Git("config", "remote.origin.prune", prunes ? "true" : "false");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+
+        (await Should.ThrowAsync<FetchOverwritesBranchesException>(() => RemoteService.FetchAsync(Writer, context, "origin", progress: null, Timeout, Token)))
+            .Message.ShouldContain(refspec);
+        await Should.ThrowAsync<FetchOverwritesBranchesException>(() => RemoteService.FetchAsync(Writer, context, remote: null, progress: null, Timeout, Token));
+        await Should.ThrowAsync<FetchOverwritesBranchesException>(() =>
+            RemoteService.PullAsync(Writer, context, branch: null, PullMode.Merge, progress: null, Timeout, Token));
+
+        foreach (var branch in OwnRefs)
+        {
+            _local.Git("rev-parse", branch + "^{commit}").ShouldBe(own);
+        }
+    }
+
+    [Fact]
+    public async Task AFetchThatOnlyFastForwardsALocalBranchRuns()
+    {
+        _local.Git("branch", "topic", _first);
+        var pushed = PushFromOther("b.txt", "b\n");
+        _other.Git("push", "--quiet", "origin", "main:refs/heads/topic");
+        _local.Git("config", "--add", "remote.origin.fetch", "refs/heads/topic:refs/heads/topic");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+
+        await RemoteService.FetchAsync(Writer, context, "origin", progress: null, Timeout, Token);
+
+        _local.Git("rev-parse", "refs/heads/topic").ShouldBe(pushed);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFetchOfAMirrorRunsWhileNoWorktreeHasItsBranches(bool hasWorktree)
+    {
+        var directory = Directory.CreateTempSubdirectory("burl-mirror-");
+        try
+        {
+            var mirror = Path.Combine(directory.FullName, "mirror.git");
+            GitCli.Expect(directory.FullName, null, "clone", "--quiet", "--mirror", _upstream, mirror);
+            if (hasWorktree)
+            {
+                GitCli.Expect(mirror, null, "worktree", "add", "--quiet", "-b", "work", Path.Combine(directory.FullName, "work"), "main");
+            }
+
+            var pushed = PushFromOther("b.txt", "b\n");
+            await using var context = await Infrastructure.Repositories.OpenAsync(mirror);
+
+            var fetch = RemoteService.FetchAsync(Writer, context, "origin", progress: null, Timeout, Token);
+
+            if (hasWorktree)
+            {
+                await Should.ThrowAsync<FetchOverwritesBranchesException>(() => fetch);
+            }
+            else
+            {
+                await fetch;
+            }
+
+            GitCli.Expect(mirror, null, "rev-parse", "refs/heads/main").Trim().ShouldBe(hasWorktree ? _first : pushed);
+        }
+        finally
+        {
+            TestDirectory.Delete(directory.FullName);
+        }
     }
 
     [Fact]

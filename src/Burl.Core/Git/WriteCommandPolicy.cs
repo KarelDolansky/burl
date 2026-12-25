@@ -68,7 +68,7 @@ public static class WriteCommandPolicy
 
         // Network: progress on standard error and submodules never visited (their config is not part of the trust check).
         // Fetch one remote or all of them; in the background without writing FETCH_HEAD, which a pull in a terminal may
-        // be about to read. Pull follows the user's pull.rebase/pull.ff when set, else only
+        // be about to read, and without deleting tags, optionally only with the refspecs on standard input. Pull follows the user's pull.rebase/pull.ff when set, else only
         // fast-forwards, or merges or rebases when the user chose to. Push one branch to an explicit destination
         // (porcelain status on standard output), optionally setting the upstream, and optionally replacing the remote
         // branch, but only when it is still where this repository last saw it and that commit is part of the local branch.
@@ -76,8 +76,9 @@ public static class WriteCommandPolicy
         [
             new(["--progress", "--no-recurse-submodules"], TakesPaths: false, Values: 1),
             new(["--progress", "--no-recurse-submodules", "--all"], TakesPaths: false),
-            new(["--quiet", "--no-recurse-submodules", "--no-write-fetch-head", "--all"], TakesPaths: false),
-            new(["--quiet", "--no-recurse-submodules", "--no-write-fetch-head"], TakesPaths: false, Values: 1),
+            new(["--quiet", "--no-recurse-submodules", "--no-write-fetch-head", "--no-prune-tags", "--all"], TakesPaths: false),
+            new(["--quiet", "--no-recurse-submodules", "--no-write-fetch-head", "--no-prune-tags"], TakesPaths: false, Values: 1),
+            new(["--quiet", "--no-recurse-submodules", "--no-write-fetch-head", "--no-prune-tags", "--refmap=", "--stdin"], TakesPaths: false, Values: 1),
             // The objects on standard input that a partial clone does not have.
             new(["--quiet", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--filter=blob:none", "--stdin"], TakesPaths: false, Values: 1),
         ],
