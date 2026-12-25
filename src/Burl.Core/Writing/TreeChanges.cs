@@ -10,7 +10,8 @@ internal readonly record struct WrittenFile(string Path, bool IsSubmodule);
 /// <summary>What a write puts into a file.</summary>
 /// <param name="Path">Relative to the top level.</param>
 /// <param name="ObjectId">Full id of the blob.</param>
-internal readonly record struct WrittenContent(string Path, string ObjectId);
+/// <param name="IsLink">The file is a symbolic link, and the blob its target.</param>
+internal readonly record struct WrittenContent(string Path, string ObjectId, bool IsLink);
 
 /// <summary>The files in which commits differ, as <c>--raw</c> lists them. A renamed file is one deleted and one added.</summary>
 /// <param name="Written">Added or changed files.</param>
@@ -23,10 +24,15 @@ internal sealed record TreeChanges(
     IReadOnlyList<string> Deleted,
     IReadOnlyList<WrittenContent> Contents)
 {
+    /// <summary>The commit that has the contents; null when that is the index.</summary>
+    public string? Commit { get; init; }
+
     /// <summary>The paths of all changed files. git leaves the files of a submodule alone.</summary>
     public IEnumerable<string> Files => Written.Where(file => !file.IsSubmodule).Select(file => file.Path).Concat(Deleted);
 
+    private const string LinkMode = "120000";
     private const string SubmoduleMode = "160000";
+    private const string NoFileMode = "000000";
     private static readonly IReadOnlyList<string> Format = ["--raw", "--no-abbrev", "-z", "--no-renames"];
 
     /// <summary>The files of a commit that the index does not have, or has a submodule in place of.</summary>
@@ -42,7 +48,7 @@ internal sealed record TreeChanges(
     public static async Task<TreeChanges> BetweenAsync(WriteSession session, string from, string to, CancellationToken cancellationToken)
     {
         var result = await session.ReadAsync(["diff", .. Format, from, to, "--"], cancellationToken);
-        return Parse(result.StandardOutput.Span)[0].Changes;
+        return Parse(result.StandardOutput.Span)[0].Changes with { Commit = to };
     }
 
     /// <summary>What changes from a commit to the index.</summary>
@@ -56,7 +62,7 @@ internal sealed record TreeChanges(
     public static async Task<TreeChanges> FromIndexAsync(WriteSession session, string to, CancellationToken cancellationToken)
     {
         var result = await session.ReadAsync(["diff", "--cached", "-R", .. Format, to, "--"], cancellationToken);
-        return Parse(result.StandardOutput.Span)[0].Changes;
+        return Parse(result.StandardOutput.Span)[0].Changes with { Commit = to };
     }
 
     /// <summary>What changes when the tracked files of the working tree go back to a commit, or to the index.</summary>
@@ -64,7 +70,7 @@ internal sealed record TreeChanges(
     {
         IReadOnlyList<string> commit = to is null ? [] : [to];
         var result = await session.ReadAsync(["diff", "-R", .. Format, .. commit, "--"], cancellationToken);
-        return Parse(result.StandardOutput.Span)[0].Changes;
+        return Parse(result.StandardOutput.Span)[0].Changes with { Commit = to };
     }
 
     /// <summary>The new names, by the old ones, of files that were renamed from a commit to the index.</summary>
@@ -93,7 +99,9 @@ internal sealed record TreeChanges(
                where part.Commit.Length > 0
                let ids = part.Commit.Split(' ', StringSplitOptions.RemoveEmptyEntries)
                let parent = ids.Length > 1 ? ids[1] : null
-               select reverted ? new MergeStep(ids[0], parent, part.Changes) : new MergeStep(parent, ids[0], part.Changes),
+               select reverted
+                   ? new MergeStep(ids[0], parent, part.Changes with { Commit = parent })
+                   : new MergeStep(parent, ids[0], part.Changes with { Commit = ids[0] }),
         ];
     }
 
@@ -131,9 +139,12 @@ internal sealed record TreeChanges(
 
             var isSubmodule = change[1] == SubmoduleMode;
             written.Add(new WrittenFile(path, isSubmodule));
-            if (!isSubmodule)
+
+            // A conflicted file has no content in the index; when it goes back to a commit, git prints that one as the old side.
+            var (mode, id) = change[4] == "U" ? (change[0], change[2]) : (change[1], change[3]);
+            if (mode is not (SubmoduleMode or NoFileMode))
             {
-                contents.Add(new WrittenContent(path, change[3]));
+                contents.Add(new WrittenContent(path, id, mode == LinkMode));
             }
 
             if (change[4] == "A" || (change[0] == SubmoduleMode && !isSubmodule))

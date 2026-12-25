@@ -86,6 +86,9 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             ContentsNotDownloadedException notDownloaded => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "contents-not-downloaded", "Files not downloaded", notDownloaded.Message),
                 ("output", notDownloaded.Output)),
+            FilterFailedException filterFailed => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "filter-failed", "Files not ready", filterFailed.Message),
+                ("output", filterFailed.Output)),
             FilesNotWrittenException notWritten => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "files-not-written", notWritten.IsDone ? "Done, but not all files were written" : "Stopped part way", notWritten.Message),
                 ("output", notWritten.Output)),

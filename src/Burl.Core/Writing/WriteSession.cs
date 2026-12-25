@@ -24,7 +24,10 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
     /// <summary>How the commands make sure that what they wrote is on the disk.</summary>
     internal Durability Durability { get; set; } = Durability.AsConfigured;
 
-    /// <summary>What git wrote when it could not replace or delete files of the working tree; null when it could.</summary>
+    /// <summary>The filters that must work before a command changes files.</summary>
+    internal RequiredFilters RequiredFilters { get; set; } = RequiredFilters.None;
+
+    /// <summary>What git wrote when it could not replace, delete or filter files of the working tree; null when it could.</summary>
     internal string? NotWritten { get; private set; }
 
     /// <summary>The changes that git put aside and did not bring back, because it failed; null when there are none.</summary>
@@ -75,11 +78,13 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
         GitResult? result = null;
         try
         {
-            result = await runner.RunAsync(request, cancellationToken);
+            result = input.IgnoresOutput
+                ? await runner.RunStreamingAsync(request, (output, token) => output.CopyToAsync(Stream.Null, token), cancellationToken)
+                : await runner.RunAsync(request, cancellationToken);
         }
         catch (GitCommandFailedException failed)
         {
-            NoteNotWritten(failed.StandardError);
+            NoteNotWritten(request, failed.StandardError);
             if (RepositoryLockedException.IsLockFailure(failed.StandardError))
             {
                 throw new RepositoryLockedException(failed.StandardError.Trim(), failed);
@@ -106,7 +111,7 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
             }
         }
 
-        NoteNotWritten(result.StandardError);
+        NoteNotWritten(request, result.StandardError);
 
         // A fast-forward and a rebase end with 1 at a held lock, the exit code of a stop with conflicts.
         return result.ExitCode != 0 && RepositoryLockedException.IsLockFailure(result.StandardError)
@@ -122,9 +127,9 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
     /// </summary>
     internal Task HoldWorkingTreeAsync(CancellationToken cancellationToken) => WorkingTree?.TakeAsync(cancellationToken) ?? Task.CompletedTask;
 
-    private void NoteNotWritten(string standardError)
+    private void NoteNotWritten(GitRequest request, string standardError)
     {
-        if (FilesNotWrittenException.IsReported(standardError))
+        if (FileCommands.Contains(request.Subcommand) && FilesNotWrittenException.IsReported(standardError))
         {
             NotWritten = standardError.Trim();
         }
@@ -141,6 +146,14 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
     /// <summary>Runs a read command with data on standard input.</summary>
     public Task<GitResult> ReadAsync(IReadOnlyList<string> arguments, Stream standardInput, CancellationToken cancellationToken) =>
         runner.RunAsync(new GitRequest(repository.CommandDirectory, arguments) { StandardInput = standardInput }, cancellationToken);
+
+    /// <summary>Runs a read command with data on standard input and <c>-c</c> settings of Burl's own.</summary>
+    public Task<GitResult> ReadAsync(
+        IReadOnlyList<string> arguments,
+        Stream standardInput,
+        IReadOnlyList<KeyValuePair<string, string>> configOverrides,
+        CancellationToken cancellationToken) =>
+        runner.RunAsync(new GitRequest(repository.CommandDirectory, arguments) { StandardInput = standardInput, ConfigOverrides = configOverrides }, cancellationToken);
 
     /// <summary>Reads all settings that hold in the repository.</summary>
     internal async Task<IReadOnlyList<ConfigEntry>> ReadConfigAsync(CancellationToken cancellationToken) =>
@@ -163,6 +176,7 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
 /// <param name="Paths">Paths written to git's standard input (<see cref="GitRequest.StandardInputPaths"/>).</param>
 /// <param name="Unattended">Nobody is there to answer a prompt (<see cref="GitRequest.Unattended"/>).</param>
 /// <param name="WritesManyObjects">The command writes many objects and no ref to them, so they may reach the disk together at its end.</param>
+/// <param name="IgnoresOutput">The standard output is dropped, however long it is.</param>
 public sealed record WriteInput(
     Stream? StandardInput,
     TimeSpan? Timeout,
@@ -171,7 +185,8 @@ public sealed record WriteInput(
     IReadOnlyList<KeyValuePair<string, string>>? ConfigOverrides = null,
     IReadOnlyList<string>? Paths = null,
     bool Unattended = false,
-    bool WritesManyObjects = false)
+    bool WritesManyObjects = false,
+    bool IgnoresOutput = false)
 {
     public static WriteInput None { get; } = new(null, null);
 }

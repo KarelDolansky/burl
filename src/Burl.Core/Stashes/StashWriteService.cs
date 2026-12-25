@@ -280,7 +280,7 @@ public static class StashWriteService
         var files = changed.Result.Concat(untracked.Result).Where(paths is null ? _ => true : Selection(paths)).ToList();
         await HeldFiles.EnsureNoneAsync(workingTree, files, cancellationToken);
         LongNames.EnsureNone(workingTree, files);
-        await MissingContents.DownloadForChangedAsync(session, "HEAD", paths is null ? null : Selection(paths), cancellationToken);
+        await WrittenContents.PrepareForChangedAsync(session, "HEAD", paths is null ? null : Selection(paths), cancellationToken);
     }
 
     /// <summary>Whether a file is one of the paths or below one of them.</summary>

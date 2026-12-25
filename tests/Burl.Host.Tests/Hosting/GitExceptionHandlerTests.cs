@@ -28,6 +28,7 @@ public sealed class GitExceptionHandlerTests
         { new FilesHeldException(["a.txt"]), StatusCodes.Status409Conflict, "files-held" },
         { new NamesTooLongException(["a.txt"]), StatusCodes.Status409Conflict, "names-too-long" },
         { new ContentsNotDownloadedException(2, "error", inner: null), StatusCodes.Status409Conflict, "contents-not-downloaded" },
+        { new FilterFailedException("error", new InvalidOperationException()), StatusCodes.Status409Conflict, "filter-failed" },
         { new CloneNotCheckedOutException("/clone", "error", new GitCommandFailedException("git clone", 128, "error")), StatusCodes.Status422UnprocessableEntity, "clone-not-checked-out" },
         { new ChangesPutAsideException("1234567", isListed: true, new GitTimeoutException("git merge did not finish.")), StatusCodes.Status409Conflict, "changes-put-aside" },
         { new FetchOverwritesBranchesException("origin", "+refs/heads/*:refs/heads/*"), StatusCodes.Status409Conflict, "fetch-overwrites-branches" },

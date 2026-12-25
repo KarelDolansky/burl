@@ -1,11 +1,7 @@
-using Burl.Core.Branches;
 using Burl.Core.Git;
 using Burl.Core.Operations;
 using Burl.Core.Remotes;
 using Burl.Core.Repositories;
-using Burl.Core.Staging;
-using Burl.Core.Stashes;
-using Burl.Core.Storage;
 using Burl.Core.Tests.Infrastructure;
 using Burl.Core.Writing;
 using Burl.Testing;
@@ -23,7 +19,6 @@ public sealed class PartialCloneWriteTests : IDisposable
     private static readonly Dictionary<string, string> NoLazyFetch = new() { ["GIT_NO_LAZY_FETCH"] = "1" };
     private readonly TestRepository _source = TestRepository.Create();
     private readonly TestRepository _clone = TestRepository.Create();
-    private readonly SessionTempDirectory _temp = new();
     private readonly TestBackups _backups = new();
 
     public PartialCloneWriteTests()
@@ -53,7 +48,6 @@ public sealed class PartialCloneWriteTests : IDisposable
     public void Dispose()
     {
         _backups.Dispose();
-        _temp.Dispose();
         _clone.Dispose();
         _source.Dispose();
     }
@@ -69,64 +63,7 @@ public sealed class PartialCloneWriteTests : IDisposable
 
     private bool IsHere(string revision) => GitCli.Run(_clone.Path, NoLazyFetch, "cat-file", "-e", revision).ExitCode == 0;
 
-    private async Task DoAsync(string operation, RepositoryContext context)
-    {
-        var head = _clone.Git("rev-parse", "HEAD");
-        var topic = _clone.Git("rev-parse", "topic");
-        switch (operation)
-        {
-            case "switch":
-                await BranchService.SwitchAsync(Writer, context, "topic", Token);
-                break;
-            case "detach":
-                await BranchService.DetachAsync(Writer, context, topic, Token);
-                break;
-            case "create":
-                await BranchService.CreateAsync(Writer, context, "new", "refs/heads/topic", switchTo: true, Token);
-                break;
-            case "reset":
-                await ResetService.ResetAsync(Writer, context, head, topic, ResetMode.Drop, evenIfPublished: true, Token);
-                break;
-            case "mixed reset":
-                await ResetService.ResetAsync(Writer, context, head, _clone.Git("rev-parse", "origin/main~2"), ResetMode.KeepUnstaged, evenIfPublished: true, Token);
-                break;
-            case "merge":
-                await OperationService.MergeAsync(Writer, context, "main", "refs/heads/topic", Timeout, Token);
-                break;
-            case "rebase":
-                await OperationService.RebaseAsync(Writer, context, "main", "refs/heads/topic", Timeout, Token);
-                break;
-            case "cherry-pick":
-                await OperationService.CherryPickAsync(Writer, context, "main", topic, Timeout, Token);
-                break;
-            case "revert":
-                await OperationService.RevertAsync(Writer, context, "main", _clone.Git("rev-parse", "HEAD^"), Timeout, Token);
-                break;
-            case "discard":
-                await DiscardService.DiscardAsync(Writer, _backups.Store, context, ["a.txt"], withoutBackup: false, Token);
-                break;
-            case "stash":
-                await StashWriteService.PushAsync(Writer, context, message: null, includeUntracked: false, Token);
-                break;
-            default:
-                throw new ArgumentOutOfRangeException(nameof(operation), operation, null);
-        }
-    }
-
-    /// <summary>The user's change stays in the way of nothing, except for a rebase; a discard and a stash need contents after a reset.</summary>
-    private void Prepare(string operation)
-    {
-        if (operation is "rebase")
-        {
-            _clone.Git("restore", "work.txt");
-        }
-
-        if (operation is "discard" or "stash")
-        {
-            _clone.Git("read-tree", "origin/main~2");
-            _clone.Git("update-ref", "HEAD", "origin/main~2");
-        }
-    }
+    private Task DoAsync(string operation, RepositoryContext context) => WriteOperations.RunAsync(operation, _clone, context, _backups);
 
     [Theory]
     [InlineData("switch", "topic\n")]
@@ -142,7 +79,7 @@ public sealed class PartialCloneWriteTests : IDisposable
     [InlineData("stash", "first\n")]
     public async Task Write_DownloadsTheContentsItNeeds(string operation, string expected)
     {
-        Prepare(operation);
+        WriteOperations.Prepare(operation, _clone);
         await using var context = await Infrastructure.Repositories.OpenAsync(_clone.Path);
         IsHere("topic:a.txt").ShouldBeFalse();
         IsHere("origin/main~2:a.txt").ShouldBeFalse();
@@ -167,7 +104,7 @@ public sealed class PartialCloneWriteTests : IDisposable
     [InlineData("stash")]
     public async Task Write_IsNotStartedWhenTheContentsCannotBeDownloaded(string operation)
     {
-        Prepare(operation);
+        WriteOperations.Prepare(operation, _clone);
         _clone.Git("remote", "set-url", "origin", new Uri(_clone.FullPath("no-such-repository")).AbsoluteUri);
         await using var context = await Infrastructure.Repositories.OpenAsync(_clone.Path);
         var before = State();
@@ -193,6 +130,22 @@ public sealed class PartialCloneWriteTests : IDisposable
         await Should.ThrowAsync<GitRefusedException>(() => DoAsync("mixed reset", context));
 
         State().ShouldBe(before);
+    }
+
+    [Fact]
+    public async Task AbortAsync_NeedsNoRemoteForConflictedFiles()
+    {
+        _clone.Git("restore", "work.txt");
+        _clone.WriteFile("a.txt", "ours\n").Commit("Ours");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_clone.Path);
+        await DoAsync("merge", context);
+        (await StatusService.DetectOperationAsync(context, Token)).ShouldNotBeNull();
+        _clone.Git("remote", "set-url", "origin", new Uri(_clone.FullPath("no-such-repository")).AbsoluteUri);
+
+        await OperationService.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token);
+
+        Read("a.txt").ShouldBe("ours\n");
+        (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
     }
 
     [Fact]

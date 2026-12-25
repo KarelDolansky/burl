@@ -52,11 +52,11 @@ internal static class OperationEndpoints
 
         repo.MapPost("/merge", MergeAsync)
             .WithName("Merge")
-            .WithDescription("Merges a commit into the current branch with git's message. stoppedIn is Merge when conflicts are left to resolve; 409 operation-in-progress, 409 branch-changed when the current branch is not the given one, 409 files-in-the-way, files-held, names-too-long and contents-not-downloaded like switching, also when something is in place of any tracked file, 409 local-changes-in-the-way with the paths when something is staged or the merge changes files with changes, 409 marked-files-changed with the paths when git could throw away changes that git update-index --assume-unchanged hides, 409 identity-missing when user.name or user.email is not set, 409 changes-put-aside with the stash's commit when git failed after it had put local changes aside (merge.autoStash, rebase.autoStash) and they are in the list of stashes now, 409 operation-stopped with git's output when it stopped for another reason and is still in progress.");
+            .WithDescription("Merges a commit into the current branch with git's message. stoppedIn is Merge when conflicts are left to resolve; 409 operation-in-progress, 409 branch-changed when the current branch is not the given one, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded and filter-failed like switching, also when something is in place of any tracked file, 409 local-changes-in-the-way with the paths when something is staged or the merge changes files with changes, 409 marked-files-changed with the paths when git could throw away changes that git update-index --assume-unchanged hides, 409 identity-missing when user.name or user.email is not set, 409 changes-put-aside with the stash's commit when git failed after it had put local changes aside (merge.autoStash, rebase.autoStash) and they are in the list of stashes now, 409 operation-stopped with git's output when it stopped for another reason and is still in progress.");
 
         repo.MapPost("/rebase", RebaseAsync)
             .WithName("Rebase")
-            .WithDescription("Rebases the current branch onto a commit. stoppedIn is Rebase when it stopped at a conflict; 409 branch-changed, files-in-the-way, files-held, names-too-long, contents-not-downloaded, changes-put-aside and operation-stopped like merge.");
+            .WithDescription("Rebases the current branch onto a commit. stoppedIn is Rebase when it stopped at a conflict; 409 branch-changed, files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed, changes-put-aside and operation-stopped like merge.");
 
         repo.MapGet("/history-edit", ReadHistoryAsync)
             .WithName("GetEditableHistory")
@@ -64,11 +64,11 @@ internal static class OperationEndpoints
 
         repo.MapPost("/history-edit", EditHistoryAsync)
             .WithName("EditHistory")
-            .WithDescription("Rewords, squashes, reorders and drops the last commits of the current branch (git rebase --interactive with Burl's steps). stoppedIn is Rebase when a step conflicts; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded and operation-stopped like merge. 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch has commits that change unless evenIfPublished is set.");
+            .WithDescription("Rewords, squashes, reorders and drops the last commits of the current branch (git rebase --interactive with Burl's steps). stoppedIn is Rebase when a step conflicts; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed and operation-stopped like merge. 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch has commits that change unless evenIfPublished is set.");
 
         repo.MapPost("/cherry-pick", CherryPickAsync)
             .WithName("CherryPick")
-            .WithDescription("Applies one commit on top of the current branch. stoppedIn is CherryPick when conflicts are left to resolve and commit; 409 branch-changed, files-in-the-way, files-held, names-too-long, contents-not-downloaded and operation-stopped like merge, 409 nothing-to-apply when the branch has the changes already, 422 git-refused for a merge commit.");
+            .WithDescription("Applies one commit on top of the current branch. stoppedIn is CherryPick when conflicts are left to resolve and commit; 409 branch-changed, files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed and operation-stopped like merge, 409 nothing-to-apply when the branch has the changes already, 422 git-refused for a merge commit.");
 
         repo.MapPost("/revert", RevertAsync)
             .WithName("Revert")
@@ -76,15 +76,15 @@ internal static class OperationEndpoints
 
         repo.MapPost("/operation/continue", ContinueAsync)
             .WithName("ContinueOperation")
-            .WithDescription("Continues the rebase with each commit's message, or a cherry-pick or revert of several commits with the next one. 409 conflicts-unresolved with the paths still conflicted, 409 commit-pending when the commit a cherry-pick or revert stopped at is not made yet, 409 operation-moved-on when it stopped at another commit than the given one, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded and operation-stopped like merge; the files that an automatic stash of the rebase brings back count too.");
+            .WithDescription("Continues the rebase with each commit's message, or a cherry-pick or revert of several commits with the next one. 409 conflicts-unresolved with the paths still conflicted, 409 commit-pending when the commit a cherry-pick or revert stopped at is not made yet, 409 operation-moved-on when it stopped at another commit than the given one, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed and operation-stopped like merge; the files that an automatic stash of the rebase brings back count too.");
 
         repo.MapPost("/operation/skip", SkipAsync)
             .WithName("SkipCommit")
-            .WithDescription("Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. Files whose uncommitted content git replaces are copied first and listed with the discards; 413 discard-too-large and 409 discard-files-changed like discard. 409 operation-moved-on like continue, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded and operation-stopped like merge.");
+            .WithDescription("Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. Files whose uncommitted content git replaces are copied first and listed with the discards; 413 discard-too-large and 409 discard-files-changed like discard. 409 operation-moved-on like continue, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed and operation-stopped like merge.");
 
         repo.MapPost("/operation/abort", AbortAsync)
             .WithName("AbortOperation")
-            .WithDescription("Aborts the merge, rebase, cherry-pick or revert in progress. Files are copied first like skip. 409 files-in-the-way when a folder is in place of a file or the other way round, 409 files-held, names-too-long and contents-not-downloaded like switching, 409 no-operation when there is none, 409 changes-put-aside like merge when git had not started the rebase, which is over then.");
+            .WithDescription("Aborts the merge, rebase, cherry-pick or revert in progress. Files are copied first like skip. 409 files-in-the-way when a folder is in place of a file or the other way round, 409 files-held, names-too-long, contents-not-downloaded and filter-failed like switching, 409 no-operation when there is none, 409 changes-put-aside like merge when git had not started the rebase, which is over then.");
 
         repo.MapPost("/conflicts/take", TakeSideAsync)
             .WithName("TakeConflictSide")

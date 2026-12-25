@@ -47,11 +47,7 @@ internal static class FilesInTheWay
 
         await HeldFiles.EnsureNoneAsync(session.Repository.WorkingTree!, replaced, cancellationToken);
         LongNames.EnsureNone(session.Repository.WorkingTree!, created);
-        if (session.Repository.IsPartialClone)
-        {
-            await MissingContents.DownloadAsync(session, [await TreeChanges.FromIndexAsync(session, commit, cancellationToken)], cancellationToken);
-        }
-
+        await PrepareAllAsync(session, commit, cancellationToken);
         return [.. found, .. unseen.Marked, .. unseen.Skipped];
     }
 
@@ -63,15 +59,19 @@ internal static class FilesInTheWay
     public static async Task EnsureNoneForCheckoutAsync(WriteSession session, string commit, CancellationToken cancellationToken)
     {
         var files = await TreeChanges.NotInIndexAsync(session, commit, cancellationToken);
-        if (await ExistsAsync(session, "HEAD", cancellationToken))
+        if (!await ExistsAsync(session, "HEAD", cancellationToken))
         {
-            var changes = await TreeChanges.BetweenAsync(session, "HEAD", commit, cancellationToken);
-            files.IntersectWith(changes.Written);
-            await EnsureNoneDisplacedAsync(session, changes.Written, cancellationToken);
-            await EnsureWritableAsync(session, [changes], cancellationToken);
+            await EnsureNoneAsync(session, files, renamed: null, cancellationToken);
+            await PrepareAllAsync(session, commit, cancellationToken);
+            return;
         }
 
+        var changes = await TreeChanges.BetweenAsync(session, "HEAD", commit, cancellationToken);
+        files.IntersectWith(changes.Written);
+        await EnsureNoneDisplacedAsync(session, changes.Written, cancellationToken);
+        await EnsureWritableAsync(session, [changes], cancellationToken);
         await EnsureNoneAsync(session, files, renamed: null, cancellationToken);
+        await WrittenContents.PrepareAsync(session, [changes], cancellationToken);
     }
 
     /// <summary>
@@ -95,6 +95,7 @@ internal static class FilesInTheWay
         if (!await ExistsAsync(session, "HEAD", cancellationToken))
         {
             await EnsureNoneAsync(session, files, renamed: null, cancellationToken);
+            await PrepareAllAsync(session, commit, cancellationToken);
             return;
         }
 
@@ -119,9 +120,11 @@ internal static class FilesInTheWay
         await EnsureNoneAsync(session, files, new RenamedDirectories("HEAD", steps), cancellationToken);
         var settings = await MergeSettings.ReadAsync(session, isPull, cancellationToken);
         await EnsureWritableAsync(session, steps, cancellationToken);
+        var changes = steps.Select(step => step.Changes).ToList();
         if (isAhead && !settings.PreventFastForward)
         {
             await EnsureNoneDisplacedAsync(session, steps[0].Changes.Written, cancellationToken);
+            await WrittenContents.PrepareAsync(session, changes, cancellationToken);
             return;
         }
 
@@ -135,6 +138,7 @@ internal static class FilesInTheWay
         await EnsureNoLocalChangesInTheWayAsync(session, commit, unseen, steps, mayHaveChanges: settings.HasOwnOptions || settings.Stashes, cancellationToken);
         if (!settings.HasOwnOptions && !settings.Stashes)
         {
+            await WrittenContents.PrepareAsync(session, changes, cancellationToken);
             return;
         }
 
@@ -144,6 +148,7 @@ internal static class FilesInTheWay
         }
 
         await EnsureResettableAsync(session, cancellationToken);
+        await WrittenContents.PrepareAsync(session, changes, cancellationToken);
     }
 
     /// <summary>Checks a new stash: git makes it and then resets the working tree, or the paths it is for.</summary>
@@ -207,6 +212,7 @@ internal static class FilesInTheWay
 
         // git looks at the files that the stash deletes too, and stops half way at one that cannot be there.
         LongNames.EnsureNone(session.Repository.WorkingTree!, step.Changes.Deleted);
+        await WrittenContents.PrepareAsync(session, [step.Changes], cancellationToken);
     }
 
     /// <summary>
@@ -225,6 +231,7 @@ internal static class FilesInTheWay
         ThrowIfAny([.. found.Where(path => FileType.Of(Path.Combine(session.Repository.WorkingTree!, path)) is not (FileKind.Regular or FileKind.SymbolicLink)
             || step.Changes.Written.Any(file => file.Path != path && IsAtOrBelow(file.Path, path)))]);
         await EnsureWritableAsync(session, [step], cancellationToken);
+        await WrittenContents.PrepareAsync(session, [step.Changes], cancellationToken);
         return found;
     }
 
@@ -242,6 +249,7 @@ internal static class FilesInTheWay
             await EnsureNoneAsync(session, WrittenBy(steps), new RenamedDirectories("HEAD", steps), cancellationToken);
             await EnsureNoneUnseenAsync(session, steps, cancellationToken);
             await EnsureWritableAsync(session, steps, cancellationToken);
+            await WrittenContents.PrepareAsync(session, [.. steps.Select(step => step.Changes)], cancellationToken);
         }
     }
 
@@ -256,6 +264,7 @@ internal static class FilesInTheWay
         if (!await ExistsAsync(session, "HEAD", cancellationToken))
         {
             await EnsureNoneAsync(session, await TreeChanges.NotInIndexAsync(session, onto, cancellationToken), renamed: null, cancellationToken);
+            await PrepareAllAsync(session, onto, cancellationToken);
             return;
         }
 
@@ -297,6 +306,7 @@ internal static class FilesInTheWay
         await EnsureNoneUnseenAsync(session, steps, cancellationToken);
         await EnsureWritableAsync(session, changes, cancellationToken);
         await EnsureRebaseResetsAsync(session, isPull, cancellationToken);
+        await WrittenContents.PrepareAsync(session, changes, cancellationToken);
     }
 
     /// <summary>Checks the rest of a rebase in progress, whose base is checked out already.</summary>
@@ -311,6 +321,7 @@ internal static class FilesInTheWay
         await EnsureNoneAsync(session, WrittenBy(steps), new RenamedDirectories("HEAD", steps), cancellationToken);
         await EnsureNoneUnseenAsync(session, steps, cancellationToken);
         await EnsureWritableAsync(session, steps, cancellationToken);
+        await WrittenContents.PrepareAsync(session, [.. steps.Select(step => step.Changes)], cancellationToken);
     }
 
     /// <summary>The file itself when it exists, or what stands in place of one of its directories.</summary>
@@ -388,15 +399,27 @@ internal static class FilesInTheWay
         return touched;
     }
 
-    /// <summary>Checks that git can replace, delete and create the files of changes, and has what it writes into them.</summary>
+    /// <summary>
+    /// Prepares the contents of all files that differ between the index and a commit. It is the last of the checks, as every
+    /// preparation, because it may download.
+    /// </summary>
+    /// <exception cref="ContentsNotDownloadedException">git has not all contents and could not download them.</exception>
+    /// <exception cref="FilterFailedException">A filter that git needs for them failed.</exception>
+    private static async Task PrepareAllAsync(WriteSession session, string commit, CancellationToken cancellationToken)
+    {
+        if (WrittenContents.NeedPreparation(session))
+        {
+            await WrittenContents.PrepareAsync(session, [await TreeChanges.FromIndexAsync(session, commit, cancellationToken)], cancellationToken);
+        }
+    }
+
+    /// <summary>Checks that git can replace, delete and create the files of changes.</summary>
     /// <exception cref="FilesHeldException">git could not replace or delete some of them.</exception>
     /// <exception cref="NamesTooLongException">git could not create some of them.</exception>
-    /// <exception cref="ContentsNotDownloadedException">git has not all contents and could not download them.</exception>
     private static async Task EnsureWritableAsync(WriteSession session, IReadOnlyList<TreeChanges> changes, CancellationToken cancellationToken)
     {
         await HeldFiles.EnsureNoneAsync(session.Repository.WorkingTree!, changes.SelectMany(change => change.Files), cancellationToken);
         LongNames.EnsureNone(session.Repository.WorkingTree!, changes.SelectMany(change => change.Written).Select(file => file.Path));
-        await MissingContents.DownloadAsync(session, changes, cancellationToken);
     }
 
     /// <summary>Checks the files that merges change, also under the name that the current branch gave them since.</summary>
@@ -439,7 +462,7 @@ internal static class FilesInTheWay
         var changed = await ChangedFilesAsync(session, "HEAD", cancellationToken);
         await HeldFiles.EnsureNoneAsync(session.Repository.WorkingTree!, changed, cancellationToken);
         LongNames.EnsureNone(session.Repository.WorkingTree!, changed.Concat(await TrackedFilesAsync(session, cancellationToken)));
-        await MissingContents.DownloadForChangedAsync(session, "HEAD", isConcerned: null, cancellationToken);
+        await WrittenContents.PrepareForChangedAsync(session, "HEAD", isConcerned: null, cancellationToken);
     }
 
     private static async Task<IReadOnlyList<string>> TrackedFilesAsync(WriteSession session, CancellationToken cancellationToken) =>

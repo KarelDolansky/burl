@@ -25,7 +25,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IOptions<GitOptions>
     /// <exception cref="WritesNotAllowedException">The repository defines programs and is not trusted.</exception>
     /// <exception cref="RemoteRepositoryReadOnlyException">The repository was opened over SSH.</exception>
     /// <exception cref="GitRefusedException">A git command failed and <paramref name="write"/> did not explain it better.</exception>
-    /// <exception cref="FilesNotWrittenException">git could not replace or delete files; the change is made, or it stopped part way.</exception>
+    /// <exception cref="FilesNotWrittenException">git could not replace, delete or filter files; the change is made, or it stopped part way.</exception>
     /// <exception cref="ChangesPutAsideException">git failed after it had put the local changes aside; they are in a stash.</exception>
     public Task<T> RunAsync<T>(
         RepositoryContext repository,
@@ -166,7 +166,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IOptions<GitOptions>
         }
         catch (Exception exception) when (session.NotWritten is not null && exception is GitCommandFailedException or GitRefusedException)
         {
-            throw FilesNotWrittenException.PartWay(session.NotWritten, exception);
+            throw FilesNotWrittenException.Of(session.NotWritten, exception);
         }
         catch (GitCommandFailedException failed)
         {
@@ -177,7 +177,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IOptions<GitOptions>
             writes.Release();
         }
 
-        return session.NotWritten is { } output ? throw FilesNotWrittenException.Done(output) : result;
+        return session.NotWritten is { } output ? throw FilesNotWrittenException.Of(output, failure: null) : result;
     }
 
     private RepositoryGate GateOf(RepositoryContext repository) => _gates.GetOrAdd(repository.CommonDirectory, _ => new RepositoryGate());
@@ -185,7 +185,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IOptions<GitOptions>
     private WorkingTreeHold HoldOf(RepositoryContext repository) =>
         new(_workingTrees.GetOrAdd(repository.GitDirectory, _ => new SemaphoreSlim(1, 1)));
 
-    /// <summary>Reads the config as it is now: whether it allows writes, and how they reach the disk.</summary>
+    /// <summary>Reads the config as it is now: whether it allows writes, how they reach the disk, and which filters they need.</summary>
     private async Task PrepareAsync(WriteSession session, CancellationToken cancellationToken)
     {
         var repository = session.Repository;
@@ -197,6 +197,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IOptions<GitOptions>
         }
 
         session.Durability = Durability.Of(config, repository.Capabilities, OperatingSystem.IsWindows());
+        session.RequiredFilters = RequiredFilters.Of(config);
     }
 
     private static Func<WriteSession, CancellationToken, Task<bool>> WithoutResult(Func<WriteSession, CancellationToken, Task> write)

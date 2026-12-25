@@ -31,24 +31,6 @@ internal static class MissingContents
         }
     }
 
-    /// <summary>Downloads the contents that changed files get when they go back to a commit, or to the index.</summary>
-    /// <param name="session">The write.</param>
-    /// <param name="commit">The commit; null for the index.</param>
-    /// <param name="isConcerned">Chooses the files by their path; null for all.</param>
-    /// <param name="cancellationToken">Cancels the check and the download.</param>
-    /// <exception cref="ContentsNotDownloadedException">Some of them cannot be downloaded.</exception>
-    public static async Task DownloadForChangedAsync(WriteSession session, string? commit, Func<string, bool>? isConcerned, CancellationToken cancellationToken)
-    {
-        if (session.Repository.IsPartialClone)
-        {
-            var changes = await TreeChanges.FromWorkingTreeAsync(session, commit, cancellationToken);
-            await DownloadAsync(
-                session,
-                [isConcerned is null ? changes : changes with { Contents = [.. changes.Contents.Where(content => isConcerned(content.Path))] }],
-                cancellationToken);
-        }
-    }
-
     private static async Task<IReadOnlyList<string>> FindAsync(WriteSession session, IReadOnlyList<string> objectIds, CancellationToken cancellationToken)
     {
         if (objectIds.Count == 0)

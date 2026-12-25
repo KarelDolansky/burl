@@ -298,6 +298,16 @@ for them (`SchemaReferenceIds`).
   waited for. Elsewhere only the folder has to be writable. A program can still open a file while git runs, so
   `WriteSession` reads git's messages about files it could not write, and 409 `files-not-written` says whether git went
   on to the end and what to do with the files. Discards and their undo are checked the same way.
+- **Filters that must not fail.** git runs a filter with `filter.<name>.required` file by file while it changes the working
+  tree. When one fails, for example because Git LFS cannot reach its server, is over its quota or is not installed, git
+  stops at once: files are rewritten or deleted, the branch is the old one, and all of that looks like changes of the user.
+  So `RequiredFilters` runs these filters beforehand, as the last check of a write: `cat-file --batch --filters` on the
+  contents that the write puts into files, with the attributes of their commit (`attr.tree`, git 2.43; older git takes
+  those of the working tree). When one fails, nothing is done (409 `filter-failed` with the output). Git LFS stores
+  what it downloads, so the write itself only copies it; objects that are there already are not run through the filter, except the
+  smallest one, which shows that the program works. The downloads run four at a time, slower than in a checkout, where Git
+  LFS asks for them together. A filter that fails only during the write is reported as `files-not-written`, also when git calls
+  it a success because the filter process never returned a file that it had put off.
 - **Files that git cannot create.** Most file systems take names up to 255 bytes, on Windows 255 characters, so a file
   with 90 Chinese characters in its name from a Mac or Windows does not exist on Linux. git notices it before the write
   only when the file's folder exists already. Otherwise `switch` ends with success and the file looks deleted, other

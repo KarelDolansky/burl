@@ -121,8 +121,9 @@ public sealed class FilesHeldException(IReadOnlyList<string> paths)
 }
 
 /// <summary>
-/// git could not replace or delete files while it changed the working tree. Some commands go on then and even end with
-/// success, others stop part way; the files that are not written look like changes of the user in both cases.
+/// git could not replace or delete files while it changed the working tree, or a filter that it needs for them failed. Some
+/// commands go on then and even end with success, others stop part way; the files that are not written look like changes of
+/// the user in both cases.
 /// </summary>
 public sealed partial class FilesNotWrittenException : Exception
 {
@@ -139,23 +140,52 @@ public sealed partial class FilesNotWrittenException : Exception
     /// <summary>git went on to the end; otherwise it stopped part way.</summary>
     public bool IsDone { get; }
 
-    internal static FilesNotWrittenException Done(string output) => new(
+    /// <summary>Tells what happened from what git wrote.</summary>
+    /// <param name="output">What git wrote.</param>
+    /// <param name="failure">How git failed; null when it ended as after a success or a stop with conflicts.</param>
+    internal static FilesNotWrittenException Of(string output, Exception? failure) => (FilterReport().IsMatch(output), failure) switch
+    {
+        (true, null) when !StopAtFilter().IsMatch(output) => NotFiltered(output),
+        (true, _) => StoppedAtFilter(output, failure),
+        (false, null) => Done(output),
+        (false, _) => PartWay(output, failure),
+    };
+
+    private static FilesNotWrittenException Done(string output) => new(
         "The change was made, but git could not replace or delete some files: another program has them open, or their folder is protected against changes. They have their old content and now look like changes of yours. Do not commit them: close the program, then discard them.",
         output,
         isDone: true,
         inner: null);
 
-    internal static FilesNotWrittenException PartWay(string output, Exception inner) => new(
+    private static FilesNotWrittenException PartWay(string output, Exception inner) => new(
         "git stopped part way, because it could not replace or delete some files: another program has them open, or their folder is protected against changes. Other files may have their new content already and look like changes of yours. Close the program and discard the changes you did not make, then try again.",
         output,
         isDone: false,
         inner);
 
+    private static FilesNotWrittenException NotFiltered(string output) => new(
+        "The change was made, but a filter that this repository needs for its files, such as Git LFS, did not return some of them. They are missing and look deleted now. Do not commit that: solve what the filter says, then discard these changes.",
+        output,
+        isDone: true,
+        inner: null);
+
+    private static FilesNotWrittenException StoppedAtFilter(string output, Exception? inner) => new(
+        "git stopped part way, because a filter that this repository needs for its files, such as Git LFS, failed. Other files may have their new content already, or be missing, and look like changes of yours. Solve what the filter says and discard the changes you did not make, then try again.",
+        output,
+        isDone: false,
+        inner);
+
     /// <summary>Whether git reports a file of the working tree (stable in the C locale). Those of the repository itself have an absolute path or <c>.git</c>.</summary>
-    internal static bool IsReported(string standardError) => Report().IsMatch(standardError);
+    internal static bool IsReported(string standardError) => Report().IsMatch(standardError) || FilterReport().IsMatch(standardError);
 
     [GeneratedRegex(@"(?:^|\r)(?:error|warning): unable to (?:unlink (?:old )?'|create file |create symlink |write file )(?!\.git/|/|[A-Za-z]:)", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
     private static partial Regex Report();
+
+    [GeneratedRegex(@"^(?:fatal: .+: smudge filter .+ failed|error: '.+' was not filtered properly)\r?$", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex FilterReport();
+
+    [GeneratedRegex("^fatal: ", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex StopAtFilter();
 }
 
 /// <summary>git made the change, but the repository's <c>post-checkout</c> hook failed; git ends with the hook's exit code as its own.</summary>

@@ -57,6 +57,7 @@ public sealed class WriteCommandPolicyTests
     [InlineData("reset --quiet --mixed 0123456789abcdef0123456789abcdef01234567")]
     [InlineData("reset --quiet --keep 0123456789abcdef0123456789abcdef01234567")]
     [InlineData("update-index -q --refresh")]
+    [InlineData("cat-file --batch --filters")]
     [InlineData("cherry-pick 0123456789abcdef0123456789abcdef01234567")]
     [InlineData("cherry-pick --continue")]
     [InlineData("cherry-pick --skip")]
