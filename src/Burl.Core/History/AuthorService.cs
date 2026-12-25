@@ -1,5 +1,6 @@
 using System.Text;
 using Burl.Core.Parsing;
+using Burl.Core.Refs;
 using Burl.Core.Repositories;
 
 namespace Burl.Core.History;
@@ -28,8 +29,12 @@ public static class AuthorService
         var me = await MeAsync(repository, cancellationToken);
         var revisions = await RevisionArguments.ResolveAsync(repository, [], allRefs: true, cancellationToken);
         var authors = new Dictionary<string, Author>(StringComparer.OrdinalIgnoreCase);
-        var result = await repository.Runner.RunAsync(
-            repository.Request(["log", "-z", "--format=tformat:%aN%x00%aE%x00%ae", .. revisions, "--"]),
+        var result = await UnreadableRefService.SkipUnreadableAsync(
+            repository,
+            revisions,
+            readable => repository.Runner.RunAsync(
+                repository.Request(["log", "-z", "--format=tformat:%aN%x00%aE%x00%ae", .. readable, "--"]),
+                cancellationToken),
             cancellationToken);
         var output = result.StandardOutput.Span;
         if (!output.IsEmpty)

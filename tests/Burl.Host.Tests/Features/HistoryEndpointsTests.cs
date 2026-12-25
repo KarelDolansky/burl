@@ -45,9 +45,10 @@ public sealed class HistoryEndpointsTests : IAsyncLifetime
     {
         var id = await OpenAsync();
 
-        var refs = await GetAsync<List<GitRef>>($"/api/repos/{id}/refs");
+        var list = await GetAsync<RefList>($"/api/repos/{id}/refs");
 
-        refs.Select(r => (r.Kind, r.Name, r.FullName, r.Commit, r.IsHead, r.Tip.Subject, r.Tip.AuthorName)).ShouldBe(
+        list.Unreadable.ShouldBeEmpty();
+        list.Refs.Select(r => (r.Kind, r.Name, r.FullName, r.Commit, r.IsHead, r.Tip.Subject, r.Tip.AuthorName)).ShouldBe(
         [
             (RefKind.Branch, "main", "refs/heads/main", _second, true, "Second", GitCli.AuthorName),
             (RefKind.Tag, "v1.0", "refs/tags/v1.0", _first, false, "First", GitCli.AuthorName),

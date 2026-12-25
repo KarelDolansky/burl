@@ -4,9 +4,10 @@ import { useCallback, useContext, useMemo, useRef, useState, type KeyboardEvent 
 import { useNavigate, useParams } from 'react-router';
 import { useRemeasure, useRowHeight } from '../ui/rowHeight';
 import { fetchSubmodules, fetchWorktrees, type Submodule, type Worktree } from '../api/branches';
-import { fetchRefs, fetchTracking, type GitRef } from '../api/history';
+import { fetchTracking, type GitRef } from '../api/history';
 import { queryKeys } from '../api/queryKeys';
 import { listRepositories } from '../api/repositories';
+import { useRefs, useUnreadableRefs } from '../app/useRefs';
 import { ContextMenu, type MenuAction } from '../ui/ContextMenu';
 import { useKeySet } from '../app/useKeySet';
 import { useOpenRepository } from '../app/useOpenRepository';
@@ -27,6 +28,7 @@ import { branchRows, copyTextOf, localNameOf, shortBranch, type BranchRow } from
 import { useOperationActions } from '../operations/useOperationActions';
 import { useNow } from '../ui/useNow';
 import { useViewList } from '../workspace/viewFocus';
+import { UnreadableRefsNotice } from './UnreadableRefsNotice';
 import { useBranchActions } from './useBranchActions';
 import { visibleText } from '../ui/visibleText';
 
@@ -141,7 +143,8 @@ export function BranchesView() {
   const navigate = useNavigate();
   const open = useOpenRepository();
   const access = useRepositoryAccess();
-  const refs = useQuery({ queryKey: queryKeys.refs(repoId), queryFn: () => fetchRefs(repoId) });
+  const refs = useRefs(repoId);
+  const unreadable = useUnreadableRefs(repoId).data ?? [];
   const worktrees = useQuery({
     queryKey: queryKeys.worktrees(repoId),
     queryFn: () => fetchWorktrees(repoId),
@@ -403,6 +406,7 @@ export function BranchesView() {
       {clipboard.failure !== null && (
         <DismissibleError error={clipboard.failure} onDismiss={clipboard.dismiss} />
       )}
+      {unreadable.length > 0 && <UnreadableRefsNotice refs={unreadable} />}
       {refs.data !== undefined && rows.length === 0 && (
         <p className="p-pad text-muted">{filter.trim() === '' ? 'No branches yet.' : 'Nothing matches.'}</p>
       )}

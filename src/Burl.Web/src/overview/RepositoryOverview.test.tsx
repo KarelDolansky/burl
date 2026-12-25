@@ -32,17 +32,20 @@ function api(commitId: string | null) {
     [`GET ${path}/log`]: () =>
       json({ commits: [commit], hasMore: true, suggestCommitGraph: false, graph: null }),
     [`GET ${path}/refs`]: () =>
-      json([
-        {
-          kind: 'Branch',
-          name: 'main',
-          fullName: 'refs/heads/main',
-          commit: id,
-          isHead: true,
-          upstream: 'origin/main',
-          tip: testTip,
-        },
-      ]),
+      json({
+        unreadable: [],
+        refs: [
+          {
+            kind: 'Branch',
+            name: 'main',
+            fullName: 'refs/heads/main',
+            commit: id,
+            isHead: true,
+            upstream: 'origin/main',
+            tip: testTip,
+          },
+        ],
+      }),
     [`POST ${path}/refs/tracking`]: () =>
       json([{ branch: 'refs/heads/main', upstream: 'origin/main', gone: false, ahead: 2, behind: 0 }]),
     [`GET ${path}/stashes`]: () =>

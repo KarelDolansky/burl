@@ -1,8 +1,8 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
 import { fetchLineDiff, fetchLineHistory, type PatchHunk } from '../api/files';
-import { fetchRefs } from '../api/history';
 import { queryKeys } from '../api/queryKeys';
+import { useRefs } from '../app/useRefs';
 import { CommitList } from '../history/CommitList';
 import { morePages } from '../history/morePages';
 import { refLabelsByCommit } from '../history/refLabels';
@@ -86,7 +86,7 @@ export function LineHistory({
     enabled: selectedId !== null,
     staleTime: Number.POSITIVE_INFINITY,
   });
-  const refs = useQuery({ queryKey: queryKeys.refs(repoId), queryFn: () => fetchRefs(repoId) });
+  const refs = useRefs(repoId);
   const labels = useMemo(() => refLabelsByCommit(refs.data ?? [], null), [refs.data]);
   const commits = useMemo(() => pages.data?.pages.flatMap((page) => page.commits) ?? [], [pages.data]);
   const shownEnd = pages.data?.pages[0]?.endLine ?? end;

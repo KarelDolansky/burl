@@ -1301,7 +1301,7 @@
         "tags": [
           "History"
         ],
-        "description": "Local branches (with the name of their upstream), remote-tracking branches and tags that point at commits, each sorted by name.",
+        "description": "Local branches (with the name of their upstream), remote-tracking branches and tags that point at commits, each sorted by name, and the refs git cannot read.",
         "operationId": "GetRefs",
         "parameters": [
           {
@@ -1319,10 +1319,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/GitRef"
-                  }
+                  "$ref": "#/components/schemas/RefList"
                 }
               }
             }
@@ -7379,6 +7376,30 @@
           "Tag"
         ]
       },
+      "RefList": {
+        "required": [
+          "refs",
+          "unreadable"
+        ],
+        "type": "object",
+        "properties": {
+          "refs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GitRef"
+            },
+            "description": "Local branches, then remote-tracking branches, then tags, each sorted by name."
+          },
+          "unreadable": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnreadableRef"
+            },
+            "description": "Refs left out because git cannot follow them to an object."
+          }
+        },
+        "description": "The refs of a repository."
+      },
       "RefTip": {
         "required": [
           "subject",
@@ -8623,6 +8644,31 @@
           }
         },
         "description": "The commit that was undone."
+      },
+      "UnreadableRef": {
+        "required": [
+          "fullName",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "fullName": {
+            "type": "string",
+            "description": "Full ref name, for example `refs/heads/main`."
+          },
+          "reason": {
+            "description": "What is wrong with it.",
+            "$ref": "#/components/schemas/UnreadableRefReason"
+          }
+        },
+        "description": "A ref that git cannot follow to an object."
+      },
+      "UnreadableRefReason": {
+        "enum": [
+          "Damaged",
+          "InvalidName",
+          "MissingObject"
+        ]
       },
       "UnsavedChangesReport": {
         "required": [

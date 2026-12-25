@@ -864,6 +864,12 @@ for them (`SchemaReferenceIds`).
   with many different bases is slower than separate calls, so each upstream gets its own call, four at a time. Older git counts each
   branch with `rev-list --left-right --count`. A branch at the commit of its upstream is not counted at all. An upstream that no
   longer exists is reported as gone.
+- **One damaged ref does not take the others away.** A ref file left empty by a power failure, a copy made by a sync program
+  (`main (conflicted copy)`) or a ref to a missing commit makes `git log --branches` fail for all of them, and a missing
+  object makes `for-each-ref` list nothing. When such a command fails, Burl looks for the refs that lead to no object (the
+  warnings of `for-each-ref` and `cat-file --batch-check`) and runs it once more without them: `--exclude` for a walk, the
+  names of the readable refs for a list. The check costs nothing while all refs are fine. `/refs` names the refs left out, and
+  the Branches view shows them with the reason.
 - **History view state is in the URL.** The filters (`ref`, `path`, `author`, `since`, `until`, `text` with `regex`
   and `case`), the selected commit and the file of it whose diff is shown (`file`) are query parameters of
   `/repo/{id}/history`, so `burl log` and a restored tab open the same list. Without a `ref` the view lists all
@@ -906,8 +912,9 @@ for them (`SchemaReferenceIds`).
   expression), so a comparison follows its branches. The commits listed are those whose changes make up the files:
   `a..b` for three-dot, `a...b` (both sides of the fork) for two-dot.
 
-- **Lost commits come from the reflogs.** `git log --reflog --not --all` lists what only reflogs still name. Stashes below
-  the newest one and the HEADs of other worktrees are excluded as well (`--stdin`), because `--all` does not reach them.
+- **Lost commits come from the reflogs.** `git log --reflog --not --glob=refs/*` lists what only reflogs still name. Stashes
+  below the newest one and the HEADs of all worktrees are excluded as well (`--stdin`), because no ref reaches them. It is not
+  `--all`, which fails when HEAD's own commit is missing, just when the list is needed.
   Each line of commits is shown once, by its newest commit, since a branch there brings all of them back. The reflog of
   HEAD says when and by what the commit was left. A dropped stash is not found: its reflog entry goes with it, and only
   a scan of all objects (`git fsck`) would show it. The list only reads; a commit is brought back by creating a branch.

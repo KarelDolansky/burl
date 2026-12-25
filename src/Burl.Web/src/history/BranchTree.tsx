@@ -2,8 +2,9 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { useRemeasure, useRowHeight } from '../ui/rowHeight';
-import { fetchFavourites, fetchRefs, fetchTracking, saveFavourites, type GitRef } from '../api/history';
+import { fetchFavourites, fetchTracking, saveFavourites, type GitRef } from '../api/history';
 import { queryKeys } from '../api/queryKeys';
+import { useRefs } from '../app/useRefs';
 import { useKeySet } from '../app/useKeySet';
 import { chordOf } from '../keyboard/chords';
 import { useKeymap } from '../keyboard/useCommand';
@@ -45,7 +46,7 @@ export function BranchTree({
   const scroller = useRef<HTMLDivElement>(null);
   const keymap = useKeymap();
   const clipboard = useCopyText();
-  const refs = useQuery({ queryKey: queryKeys.refs(repoId), queryFn: () => fetchRefs(repoId) });
+  const refs = useRefs(repoId);
   const favourites = useQuery({
     queryKey: queryKeys.favourites(repoId),
     queryFn: () => fetchFavourites(repoId),

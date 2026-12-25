@@ -46,7 +46,7 @@ const renamed: FileRevision = {
 function handlers(overrides: Record<string, Handler> = {}): Record<string, Handler> {
   return {
     'GET /api/settings': () => json({ preferences: defaultPreferences, recentRepositories: [] }),
-    [`GET /api/repos/${repoId}/refs`]: () => json([]),
+    [`GET /api/repos/${repoId}/refs`]: () => json({ refs: [], unreadable: [] }),
     [`GET /api/repos/${repoId}/tree`]: (_, url) => {
       const listing = listings[url.searchParams.get('path') ?? ''];
       return listing === undefined ? problem(404, 'path-not-found', 'missing') : json(listing);

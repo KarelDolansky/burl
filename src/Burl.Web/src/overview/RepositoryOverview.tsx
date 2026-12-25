@@ -2,8 +2,9 @@ import { useQuery } from '@tanstack/react-query';
 import { useId, useMemo } from 'react';
 import { Link } from 'react-router';
 import { fetchStashes } from '../api/branches';
-import { fetchLog, fetchRefs, fetchTracking } from '../api/history';
+import { fetchLog, fetchTracking } from '../api/history';
 import { queryKeys } from '../api/queryKeys';
+import { useRefs } from '../app/useRefs';
 import { useRepositoryStatus } from '../app/useRepositoryStatus';
 import { absoluteTime, relativeTime } from '../history/relativeTime';
 import { TrackingBadge } from '../history/TrackingBadge';
@@ -91,7 +92,7 @@ export function RepositoryOverview({
     queryFn: ({ signal }) => fetchLog(repoId, recentCommits, signal),
     enabled: showCommits && hasCommits,
   });
-  const refs = useQuery({ queryKey: queryKeys.refs(repoId), queryFn: () => fetchRefs(repoId) });
+  const refs = useRefs(repoId);
   const stashes = useQuery({ queryKey: queryKeys.stashes(repoId), queryFn: () => fetchStashes(repoId) });
   const branches = useMemo(() => recentBranches(refs.data ?? [], shownRows), [refs.data]);
   const tracked = useMemo(

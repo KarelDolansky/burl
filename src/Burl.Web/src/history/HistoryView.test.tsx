@@ -114,7 +114,7 @@ function detail(n: number): CommitDetail {
 function handlers(overrides: Record<string, Handler> = {}): Record<string, Handler> {
   return {
     'GET /api/settings': () => json({ preferences: defaultPreferences, recentRepositories: [] }),
-    [`GET /api/repos/${repoId}/refs`]: () => json(refs),
+    [`GET /api/repos/${repoId}/refs`]: () => json({ refs, unreadable: [] }),
     [`GET /api/repos/${repoId}/status`]: () =>
       json({
         branch: { commit: merge.id, head: 'main', upstream: null, ahead: null, behind: null },

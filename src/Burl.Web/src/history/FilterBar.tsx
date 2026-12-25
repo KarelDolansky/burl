@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
-import { fetchAuthors, fetchRefs } from '../api/history';
+import { fetchAuthors } from '../api/history';
 import { queryKeys } from '../api/queryKeys';
+import { useRefs } from '../app/useRefs';
 import { Dropdown } from '../ui/Dropdown';
 import { datePresets, filterChips, isoDate } from './filterChips';
 import type { HistoryFilters } from './historyUrl';
@@ -40,7 +41,7 @@ function CheckRow({
 
 function BranchFilter({ repoId, filters, onChange }: FilterProps) {
   const [text, setText] = useState('');
-  const refs = useQuery({ queryKey: queryKeys.refs(repoId), queryFn: () => fetchRefs(repoId) });
+  const refs = useRefs(repoId);
   const needle = text.trim().toLowerCase();
   const matches = (refs.data ?? [])
     .filter((ref) => ref.name.toLowerCase().includes(needle))

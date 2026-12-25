@@ -49,7 +49,7 @@ public sealed class CommitDateTests : IDisposable
         ShouldBeAt(detail.Author.Date, expected, offset);
         ShouldBeAt(detail.Committer.Date, expected, offset);
 
-        var refs = await RefService.ListAsync(context, Token);
+        var refs = (await RefService.ListAsync(context, Token)).Refs;
         ShouldBeAt(refs.Single(r => r.Name == "odd").Tip.CommittedAt, expected, offset);
 
         _repository.Git("update-ref", "refs/heads/main", commit);

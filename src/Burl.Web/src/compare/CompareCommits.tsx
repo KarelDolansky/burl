@@ -1,8 +1,7 @@
-import { useQuery } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
 import type { CompareMode } from '../api/branches';
-import { fetchRefs, type CommitSummary } from '../api/history';
-import { queryKeys } from '../api/queryKeys';
+import { type CommitSummary } from '../api/history';
+import { useRefs } from '../app/useRefs';
 import { CommitList } from '../history/CommitList';
 import { laneCount, maxDrawnLanes } from '../history/graphGeometry';
 import { refLabelsByCommit } from '../history/refLabels';
@@ -29,7 +28,7 @@ export function CompareCommits({
 }) {
   const query = useMemo(() => ({ ref: [commitRange(a, b, mode)] }), [a, b, mode]);
   const history = useHistory(repoId, query);
-  const refs = useQuery({ queryKey: queryKeys.refs(repoId), queryFn: () => fetchRefs(repoId) });
+  const refs = useRefs(repoId);
   const labels = useMemo(() => refLabelsByCommit(refs.data ?? [], null), [refs.data]);
   const lanes = useMemo(
     () => Math.min(maxDrawnLanes, history.graph === null ? 0 : laneCount(history.graph)),

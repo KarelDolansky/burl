@@ -108,6 +108,24 @@ public sealed partial class TestRepository : IDisposable
         return Git("hash-object", "-t", "commit", "-w", "--literally", file);
     }
 
+    /// <summary>Leaves the file of a loose object empty, as a power failure can, or deletes it.</summary>
+    public void DamageObject(string id, bool delete)
+    {
+        var file = System.IO.Path.Combine(GitDirectory, "objects", id[..2], id[2..]);
+        File.SetAttributes(file, FileAttributes.Normal);
+        if (delete)
+        {
+            File.Delete(file);
+        }
+        else
+        {
+            File.WriteAllBytes(file, []);
+        }
+    }
+
+    /// <summary>Whether git keeps each new ref in a file of its own; git 3 and a variable make it create reftable repositories.</summary>
+    public bool HasRefFiles => !Directory.Exists(System.IO.Path.Combine(GitDirectory, "reftable"));
+
     /// <summary>Runs plain git in the working tree (any command, for test setup) and returns its trimmed output.</summary>
     public string Git(params IReadOnlyList<string> arguments) => GitCli.Expect(Path, null, arguments);
 

@@ -1,7 +1,5 @@
-import { useQuery } from '@tanstack/react-query';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { fetchRefs } from '../api/history';
-import { queryKeys } from '../api/queryKeys';
+import { useRefs } from '../app/useRefs';
 import { relativeTime } from '../history/relativeTime';
 import { useCommand } from '../keyboard/useCommand';
 import { DismissibleError } from '../ui/DismissibleError';
@@ -63,7 +61,7 @@ function BranchPicker({
   const input = useRef<HTMLInputElement>(null);
   const [filter, setFilter] = useState('');
   const [active, setActive] = useState(0);
-  const refs = useQuery({ queryKey: queryKeys.refs(repoId), queryFn: () => fetchRefs(repoId) });
+  const refs = useRefs(repoId);
   const now = useNow();
   const sections = useMemo(
     () =>

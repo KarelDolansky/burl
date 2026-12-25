@@ -1,8 +1,8 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 import { streamFileHistory, type FileRevision } from '../api/files';
-import { fetchRefs } from '../api/history';
 import { queryKeys } from '../api/queryKeys';
+import { useRefs } from '../app/useRefs';
 import { ChangeDiff } from '../changes/ChangeDiff';
 import { commitFiles } from '../history/commitFiles';
 import { CommitList } from '../history/CommitList';
@@ -110,7 +110,7 @@ export function FileHistory({
   onSelect: (id: string) => void;
 }) {
   const { revisions, error, more, loadMore } = useFileHistory(repoId, commit, path);
-  const refs = useQuery({ queryKey: queryKeys.refs(repoId), queryFn: () => fetchRefs(repoId) });
+  const refs = useRefs(repoId);
   const labels = useMemo(() => refLabelsByCommit(refs.data ?? [], null), [refs.data]);
   const commits = useMemo(() => revisions.map((revision) => revision.commit), [revisions]);
   const now = useNow();

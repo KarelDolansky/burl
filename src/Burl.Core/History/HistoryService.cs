@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using Burl.Core.Parsing;
+using Burl.Core.Refs;
 using Burl.Core.Repositories;
 
 namespace Burl.Core.History;
@@ -50,35 +51,46 @@ public static class HistoryService
             return new LogPage([], HasMore: false);
         }
 
-        LogPage page;
-        if (matcher is null)
-        {
-            var key = HistoryKeyAsync(repository, query, filters, revisions, paths, cancellationToken);
-            if (query.Skip == 0)
-            {
-                // Only the pages after the first look into the cache, so git can answer both questions at once.
-                var first = ReadPageAsync(repository, query, filters, revisions, paths, key, cache, cancellationToken);
-                await Task.WhenAll(key, first);
-                page = first.Result;
-            }
-            else
-            {
-                page = await ReadPageAsync(repository, query, filters, revisions, paths, key, cache, cancellationToken);
-            }
-
-            if (!query.HasCommitFilters)
-            {
-                page = page with { Graph = await LayOutAsync(repository, query, revisions, paths, page.Commits, await key, cache, cancellationToken) };
-            }
-        }
-        else
-        {
-            page = await SearchPageAsync(repository, Arguments(filters, revisions, paths, LogParser.MessageFormat), query, matcher, cancellationToken);
-        }
+        var page = await UnreadableRefService.SkipUnreadableAsync(
+            repository,
+            revisions,
+            readable => matcher is null
+                ? ReadGraphPageAsync(repository, query, filters, readable, paths, cache, cancellationToken)
+                : SearchPageAsync(repository, Arguments(filters, readable, paths, LogParser.MessageFormat), query, matcher, cancellationToken),
+            cancellationToken);
 
         // On a server the time is mostly the line's.
         var slow = query.Skip == 0 && !repository.IsRemote && Stopwatch.GetElapsedTime(started) > options.SlowFirstPage;
         return slow && !await HasCommitGraphAsync(repository, cancellationToken) ? page with { SuggestCommitGraph = true } : page;
+    }
+
+    /// <summary>The page at the query's position, with its graph unless filters leave out commits of it.</summary>
+    private static async Task<LogPage> ReadGraphPageAsync(
+        RepositoryContext repository,
+        LogQuery query,
+        IReadOnlyList<string> filters,
+        IReadOnlyList<string> revisions,
+        IReadOnlyList<string> paths,
+        HistoryCache cache,
+        CancellationToken cancellationToken)
+    {
+        LogPage page;
+        var key = HistoryKeyAsync(repository, query, filters, revisions, paths, cancellationToken);
+        if (query.Skip == 0)
+        {
+            // Only the pages after the first look into the cache, so git can answer both questions at once.
+            var first = ReadPageAsync(repository, query, filters, revisions, paths, key, cache, cancellationToken);
+            await Task.WhenAll(key, first);
+            page = first.Result;
+        }
+        else
+        {
+            page = await ReadPageAsync(repository, query, filters, revisions, paths, key, cache, cancellationToken);
+        }
+
+        return query.HasCommitFilters
+            ? page
+            : page with { Graph = await LayOutAsync(repository, query, revisions, paths, page.Commits, await key, cache, cancellationToken) };
     }
 
     /// <summary>The <c>git log</c> options for the query's filters, without the format and paging.</summary>

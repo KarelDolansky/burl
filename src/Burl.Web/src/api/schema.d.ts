@@ -686,7 +686,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description Local branches (with the name of their upstream), remote-tracking branches and tags that point at commits, each sorted by name. */
+    /** @description Local branches (with the name of their upstream), remote-tracking branches and tags that point at commits, each sorted by name, and the refs git cannot read. */
     get: operations['GetRefs'];
     put?: never;
     post?: never;
@@ -3107,6 +3107,13 @@ export interface components {
     };
     /** @enum {unknown} */
     RefKind: 'Branch' | 'RemoteBranch' | 'Tag';
+    /** @description The refs of a repository. */
+    RefList: {
+      /** @description Local branches, then remote-tracking branches, then tags, each sorted by name. */
+      refs: components['schemas']['GitRef'][];
+      /** @description Refs left out because git cannot follow them to an object. */
+      unreadable: components['schemas']['UnreadableRef'][];
+    };
     /** @description The commit a ref points at. */
     RefTip: {
       /** @description First line of the commit message. */
@@ -3538,6 +3545,15 @@ export interface components {
       /** @description Its whole message, to commit the changes again. */
       message: string;
     };
+    /** @description A ref that git cannot follow to an object. */
+    UnreadableRef: {
+      /** @description Full ref name, for example `refs/heads/main`. */
+      fullName: string;
+      /** @description What is wrong with it. */
+      reason: components['schemas']['UnreadableRefReason'];
+    };
+    /** @enum {unknown} */
+    UnreadableRefReason: 'Damaged' | 'InvalidName' | 'MissingObject';
     UnsavedChangesReport: {
       /** @description Some edit in the UI is not saved. */
       hasUnsavedChanges: boolean;
@@ -4656,7 +4672,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['GitRef'][];
+          'application/json': components['schemas']['RefList'];
         };
       };
     };

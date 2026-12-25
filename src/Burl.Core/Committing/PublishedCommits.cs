@@ -1,4 +1,5 @@
 using System.Text;
+using Burl.Core.Refs;
 using Burl.Core.Writing;
 
 namespace Burl.Core.Committing;
@@ -20,7 +21,11 @@ internal static class PublishedCommits
             return null;
         }
 
-        var unpublished = await ListAsync(session, ["rev-list", .. range, "--not", "--remotes"], cancellationToken);
+        var unpublished = await UnreadableRefService.SkipUnreadableAsync(
+            session.Repository,
+            [.. range, "--not", "--remotes"],
+            revisions => ListAsync(session, ["rev-list", .. revisions], cancellationToken),
+            cancellationToken);
         if (lost.Except(unpublished).FirstOrDefault() is not { } published)
         {
             return null;

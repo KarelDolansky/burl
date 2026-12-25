@@ -29,7 +29,7 @@ public sealed class RefServiceTests : IDisposable
     {
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        (await RefService.ListAsync(context, Token)).ShouldBeEmpty();
+        (await RefService.ListAsync(context, Token)).Refs.ShouldBeEmpty();
     }
 
     [Fact]
@@ -47,7 +47,7 @@ public sealed class RefServiceTests : IDisposable
         GitCli.Expect(clonePath, null, "switch", "--quiet", "--create", "topic", first);
         await using var context = await Infrastructure.Repositories.OpenAsync(clonePath);
 
-        var refs = await RefService.ListAsync(context, Token);
+        var refs = (await RefService.ListAsync(context, Token)).Refs;
 
         refs.ShouldBe(
         [
@@ -73,7 +73,7 @@ public sealed class RefServiceTests : IDisposable
         _repository.Git("tag", "--annotate", "--message", "A blob", "blob-tag", "HEAD:a.txt");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var refs = await RefService.ListAsync(context, Token);
+        var refs = (await RefService.ListAsync(context, Token)).Refs;
 
         refs.ShouldBe([new GitRef(RefKind.Branch, "main", "refs/heads/main", commit, IsHead: true) { Tip = Tip(commit) }]);
     }
@@ -86,7 +86,7 @@ public sealed class RefServiceTests : IDisposable
         _repository.Git("branch", "oprava-čísel");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var refs = await RefService.ListAsync(context, Token);
+        var refs = (await RefService.ListAsync(context, Token)).Refs;
 
         refs.ShouldContain(new GitRef(RefKind.Branch, "oprava-čísel", "refs/heads/oprava-čísel", commit, IsHead: false) { Tip = Tip(commit) });
     }

@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text;
+using Burl.Core.Git;
 using Burl.Core.Parsing;
+using Burl.Core.Refs;
 using Burl.Core.Repositories;
 using Burl.Core.Stashes;
 using Burl.Core.Worktrees;
@@ -55,25 +57,64 @@ public static class LostCommitService
 
     private static async Task<IReadOnlyList<CommitSummary>> ReadLostAsync(RepositoryContext repository, CancellationToken cancellationToken)
     {
-        // --all reaches the newest stash and this worktree's HEAD only; older stashes are in the reflog of refs/stash.
-        var stashes = await StashService.ListAsync(repository, cancellationToken);
-        var worktrees = await WorktreeService.ListAsync(repository, cancellationToken);
-        var kept = stashes.Select(stash => stash.Commit.Id).Concat(worktrees.Select(worktree => worktree.Head).OfType<string>());
-        using var excluded = new MemoryStream(Encoding.ASCII.GetBytes(string.Concat(kept.Select(id => $"^{id}\n"))));
-        var result = await repository.Runner.RunAsync(
-            repository.Request(
-                "log",
-                "-z",
-                "--topo-order",
-                "--max-count=" + MaxCommits.ToString(CultureInfo.InvariantCulture),
-                "--format=" + LogParser.Format,
-                "--reflog",
-                "--stdin",
-                "--not",
-                "--all") with
-            { StandardInput = excluded },
+        // The refs lead to the newest stash only; older ones are in the reflog of refs/stash.
+        var kept = (await ReadStashedAsync(repository, cancellationToken)).Concat(await ReadCheckedOutAsync(repository, cancellationToken));
+        var excluded = Encoding.ASCII.GetBytes(string.Concat(kept.Select(id => $"^{id}\n")));
+        return await UnreadableRefService.SkipUnreadableAsync(
+            repository,
+            ["--reflog", "--stdin", "--not", UnreadableRefService.EveryRef],
+            async revisions =>
+            {
+                using var input = new MemoryStream(excluded);
+                var result = await repository.Runner.RunAsync(
+                    repository.Request(
+                    [
+                        "log",
+                        "-z",
+                        "--topo-order",
+                        "--max-count=" + MaxCommits.ToString(CultureInfo.InvariantCulture),
+                        "--format=" + LogParser.Format,
+                        .. revisions,
+                    ]) with
+                    { StandardInput = input },
+                    cancellationToken);
+                return LogParser.Parse(result.StandardOutput.Span);
+            },
             cancellationToken);
-        return LogParser.Parse(result.StandardOutput.Span);
+    }
+
+    /// <summary>The stashed commits; none when <c>refs/stash</c> is damaged, because nothing leads to them then.</summary>
+    private static async Task<IReadOnlyList<string>> ReadStashedAsync(RepositoryContext repository, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return [.. (await StashService.ListAsync(repository, cancellationToken)).Select(stash => stash.Commit.Id)];
+        }
+        catch (GitCommandFailedException)
+        {
+            var refs = await UnreadableRefService.CheckAsync(repository, cancellationToken);
+            if (!refs.Unreadable.Any(unreadable => unreadable.FullName == "refs/stash"))
+            {
+                throw;
+            }
+
+            return [];
+        }
+    }
+
+    /// <summary>The commits checked out in the worktrees, without those whose object is missing.</summary>
+    private static async Task<IReadOnlyList<string>> ReadCheckedOutAsync(RepositoryContext repository, CancellationToken cancellationToken)
+    {
+        var commits = new List<string>();
+        foreach (var head in (await WorktreeService.ListAsync(repository, cancellationToken)).Select(worktree => worktree.Head).OfType<string>().Distinct())
+        {
+            if (await repository.Objects.GetInfoAsync(head, cancellationToken) is not null)
+            {
+                commits.Add(head);
+            }
+        }
+
+        return commits;
     }
 
     private static async Task<IReadOnlyList<HeadMove>> ReadHeadMovesAsync(RepositoryContext repository, CancellationToken cancellationToken)

@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
-import { fetchRefs, type CommitSummary } from '../api/history';
+import { type CommitSummary } from '../api/history';
 import { queryKeys } from '../api/queryKeys';
 import { listRepositories } from '../api/repositories';
+import { useRefs } from '../app/useRefs';
 import { useRepositoryAccess } from '../app/repositoryAccess';
 import { useRepositoryStatus } from '../app/useRepositoryStatus';
 import { useBranchActions } from '../branches/useBranchActions';
@@ -40,7 +41,7 @@ export function HistoryView() {
   const filters = useMemo(() => readFilters(search), [search]);
   const query = useMemo(() => logQuery(filters), [filters]);
   const history = useHistory(repoId, query);
-  const refs = useQuery({ queryKey: queryKeys.refs(repoId), queryFn: () => fetchRefs(repoId) });
+  const refs = useRefs(repoId);
   const status = useRepositoryStatus(repoId);
   const [hintDismissed, setHintDismissed] = useState(false);
   const list = useRef<CommitListHandle>(null);

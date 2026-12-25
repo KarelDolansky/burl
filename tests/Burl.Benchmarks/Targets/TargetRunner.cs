@@ -156,7 +156,7 @@ public sealed class TargetRunner : IAsyncDisposable
     /// <summary>Ahead/behind of the 200 extra branches, which all track main (4.10: &lt; 1 s with git 2.41).</summary>
     private static async Task<Measurement> UpstreamTrackingAsync(RepositoryContext context, CancellationToken cancellationToken)
     {
-        var branches = (await RefService.ListAsync(context, cancellationToken))
+        var branches = (await RefService.ListAsync(context, cancellationToken)).Refs
             .Where(r => r.Kind == RefKind.Branch && r.Upstream is not null)
             .Select(r => r.FullName)
             .Take(UpstreamTrackingService.MaxBranches)

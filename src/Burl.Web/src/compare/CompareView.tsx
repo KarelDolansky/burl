@@ -2,8 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { fetchComparison } from '../api/branches';
-import { fetchRefs } from '../api/history';
 import { queryKeys } from '../api/queryKeys';
+import { useRefs } from '../app/useRefs';
 import { LayoutToggle } from '../changes/LayoutToggle';
 import { RevisionPicker } from '../changes/RevisionPicker';
 import { CommitDetail } from '../history/CommitDetail';
@@ -37,7 +37,7 @@ export function CompareView() {
     queryFn: ({ signal }) => fetchComparison(repoId, a ?? '', b ?? '', mode, signal),
     enabled: a !== null && b !== null,
   });
-  const refs = useQuery({ queryKey: queryKeys.refs(repoId), queryFn: () => fetchRefs(repoId) });
+  const refs = useRefs(repoId);
   const labels = useMemo(() => refLabelsByCommit(refs.data ?? [], null), [refs.data]);
 
   const compare = (next: CompareTarget) => {
