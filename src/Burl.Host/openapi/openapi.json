@@ -2482,7 +2482,7 @@
         "tags": [
           "Branches"
         ],
-        "description": "Deletes a tag of this repository; a pushed one stays on the remote.",
+        "description": "Deletes a tag of this repository; a pushed one stays on the remote. 409 tag-moved when it points at another commit than the given one.",
         "operationId": "DeleteTag",
         "parameters": [
           {
@@ -5194,13 +5194,18 @@
       },
       "DeleteTagRequest": {
         "required": [
-          "name"
+          "name",
+          "commit"
         ],
         "type": "object",
         "properties": {
           "name": {
             "type": "string",
             "description": "Name of the tag."
+          },
+          "commit": {
+            "type": "string",
+            "description": "Full id of the commit the user saw it at."
           }
         }
       },

@@ -94,6 +94,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             BranchMovedException moved => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "branch-moved", "Branch moved", moved.Message),
                 ("branch", moved.Branch)),
+            TagMovedException => Problem(StatusCodes.Status409Conflict, "tag-moved", "Tag moved", exception.Message),
             IdentityMissingException => Problem(StatusCodes.Status409Conflict, "identity-missing", "Name and e-mail not set", exception.Message),
             OperationInProgressException inProgress => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "operation-in-progress", "Another operation in progress", inProgress.Message),

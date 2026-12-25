@@ -141,7 +141,13 @@ public sealed class BranchWriteEndpointsTests : IAsyncLifetime
             taken.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
         }
 
-        await ExpectNoContentAsync($"/api/repos/{id}/tags/delete", new DeleteTagRequest("v1"));
+        using (var moved = await _client.PostAsJsonAsync($"/api/repos/{id}/tags/delete", new DeleteTagRequest("v1", new string('1', 40)), Ct))
+        {
+            moved.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            (await moved.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("type").GetString().ShouldEndWith("/tag-moved");
+        }
+
+        await ExpectNoContentAsync($"/api/repos/{id}/tags/delete", new DeleteTagRequest("v1", _first));
         _repository.Git("tag", "--list").ShouldBeEmpty();
     }
 

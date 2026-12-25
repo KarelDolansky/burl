@@ -310,7 +310,7 @@ export function BranchesView() {
           {
             label: 'Delete…',
             onSelect: () => {
-              actions.deleteTag(gitRef.name);
+              actions.deleteTag(gitRef.name, gitRef.commit);
             },
           },
           history,

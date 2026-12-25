@@ -63,10 +63,25 @@ public sealed class TagServiceTests : IDisposable
         _repository.Git("tag", "main", _commit);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await TagService.DeleteAsync(Writer, context, "main", Token);
+        await TagService.DeleteAsync(Writer, context, "main", _commit, Token);
 
         _repository.Git("tag", "--list").ShouldBeEmpty();
         _repository.TryGit("rev-parse", "--verify", "--quiet", "refs/heads/main").ExitCode.ShouldBe(0);
-        await Should.ThrowAsync<ArgumentException>(() => TagService.DeleteAsync(Writer, context, "main", Token));
+        await Should.ThrowAsync<ArgumentException>(() => TagService.DeleteAsync(Writer, context, "main", _commit, Token));
+    }
+
+    [Fact]
+    public async Task DeleteAsync_KeepsATagThatPointsAtAnotherCommitNow()
+    {
+        _repository.Git("tag", "--annotate", "--message", "First", "v1", _commit);
+        var later = _repository.WriteFile("later.txt", "later\n").Commit("Later");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        _repository.Git("tag", "--annotate", "--force", "--message", "Moved", "v1", later);
+
+        await Should.ThrowAsync<TagMovedException>(() => TagService.DeleteAsync(Writer, context, "v1", _commit, Token));
+        _repository.Git("rev-parse", "v1^{commit}").ShouldBe(later);
+
+        await TagService.DeleteAsync(Writer, context, "v1", later, Token);
+        _repository.Git("tag", "--list").ShouldBeEmpty();
     }
 }

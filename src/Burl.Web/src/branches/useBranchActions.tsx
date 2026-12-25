@@ -14,7 +14,7 @@ type BranchDialog =
   | { kind: 'delete'; branch: string }
   | { kind: 'reset'; branch: string | null; head: string; target: string; label: string }
   | { kind: 'create-tag'; commit: string; from: string }
-  | { kind: 'delete-tag'; tag: string };
+  | { kind: 'delete-tag'; tag: string; commit: string };
 
 /**
  * Branch actions with their dialogs, for any view: create (with "switch to it"), switch, check out a commit without a
@@ -132,9 +132,9 @@ export function useBranchActions(
           destructive
           onCancel={dialogClosed}
           onConfirm={() => {
-            const { tag } = dialog;
+            const { tag, commit } = dialog;
             dialogClosed();
-            writes.deleteTag(tag);
+            writes.deleteTag(tag, commit);
           }}
         >
           <p className="text-muted">
@@ -257,8 +257,9 @@ export function useBranchActions(
     createTag: (commit: string, from: string) => {
       setDialog({ kind: 'create-tag', commit, from });
     },
-    deleteTag: (tag: string) => {
-      setDialog({ kind: 'delete-tag', tag });
+    /** Asks before deleting a tag seen at `commit`. */
+    deleteTag: (tag: string, commit: string) => {
+      setDialog({ kind: 'delete-tag', tag, commit });
     },
     rename: (branch: string) => {
       setDialog({ kind: 'rename', branch });

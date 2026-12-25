@@ -1131,7 +1131,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Deletes a tag of this repository; a pushed one stays on the remote. */
+    /** @description Deletes a tag of this repository; a pushed one stays on the remote. 409 tag-moved when it points at another commit than the given one. */
     post: operations['DeleteTag'];
     delete?: never;
     options?: never;
@@ -2277,6 +2277,8 @@ export interface components {
     DeleteTagRequest: {
       /** @description Name of the tag. */
       name: string;
+      /** @description Full id of the commit the user saw it at. */
+      commit: string;
     };
     /**
      * @description Height and padding of rows and pane headers.

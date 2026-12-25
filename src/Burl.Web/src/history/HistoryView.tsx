@@ -144,7 +144,7 @@ export function HistoryView() {
         .map((label) => ({
           label: `Delete the tag ${label.text}…`,
           onSelect: () => {
-            branchActions.deleteTag(label.text);
+            branchActions.deleteTag(label.text, commit.id);
           },
         })),
     ];

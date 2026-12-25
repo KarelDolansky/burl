@@ -41,7 +41,7 @@ public static partial class TagService
             repository,
             async (session, token) =>
             {
-                if (!await ExistsAsync(session, commit + "^{commit}", token))
+                if (await ResolveAsync(session, commit + "^{commit}", token) is null)
                 {
                     throw new ArgumentException($"'{commit}' is not a commit of this repository.", nameof(commit));
                 }
@@ -62,24 +62,32 @@ public static partial class TagService
             cancellationToken);
     }
 
-    /// <summary>Deletes a tag of this repository; one that was pushed stays on the remote.</summary>
+    /// <summary>
+    /// Deletes a tag of this repository; one that was pushed stays on the remote. git keeps no log of tags, so only the
+    /// one the user saw is deleted.
+    /// </summary>
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">The repository.</param>
     /// <param name="name">The tag's name.</param>
+    /// <param name="commit">Full id of the commit the tag pointed at when the user agreed.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="ArgumentException">There is no such tag.</exception>
+    /// <exception cref="TagMovedException">The tag points at another commit now.</exception>
     /// <exception cref="GitRefusedException">git refused.</exception>
-    public static Task DeleteAsync(RepositoryWriter writer, RepositoryContext repository, string name, CancellationToken cancellationToken)
+    public static Task DeleteAsync(RepositoryWriter writer, RepositoryContext repository, string name, string commit, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(commit);
         RefName.ValidateTag(name);
         return writer.RunAsync(
             repository,
             async (session, token) =>
             {
-                if (!await ExistsAsync(session, "refs/tags/" + name, token))
+                var target = await ResolveAsync(session, $"refs/tags/{name}^{{commit}}", token)
+                    ?? throw new ArgumentException($"There is no tag '{name}'.", nameof(name));
+                if (target != commit)
                 {
-                    throw new ArgumentException($"There is no tag '{name}'.", nameof(name));
+                    throw new TagMovedException(name);
                 }
 
                 await RefusableAsync(session, ["tag", "--delete", name], WriteInput.None, token);
@@ -87,8 +95,11 @@ public static partial class TagService
             cancellationToken);
     }
 
-    private static async Task<bool> ExistsAsync(WriteSession session, string revision, CancellationToken cancellationToken) =>
-        (await session.ReadAsync(["rev-parse", "--verify", "--quiet", revision], VerifyExitCodes, cancellationToken)).ExitCode == 0;
+    private static async Task<string?> ResolveAsync(WriteSession session, string revision, CancellationToken cancellationToken)
+    {
+        var result = await session.ReadAsync(["rev-parse", "--verify", "--quiet", revision], VerifyExitCodes, cancellationToken);
+        return result.ExitCode == 0 ? Encoding.ASCII.GetString(result.StandardOutput.Span).Trim() : null;
+    }
 
     private static async Task RefusableAsync(WriteSession session, IReadOnlyList<string> command, WriteInput input, CancellationToken cancellationToken)
     {
@@ -105,3 +116,7 @@ public static partial class TagService
     [GeneratedRegex("^[0-9a-f]{4,64}$", RegexOptions.CultureInvariant)]
     private static partial Regex ObjectId();
 }
+
+/// <summary>The tag points at another commit than the one the user saw, so it was not deleted.</summary>
+public sealed class TagMovedException(string tag)
+    : Exception($"The tag '{tag}' points at another commit now, so it was not deleted. Look at it again first.");

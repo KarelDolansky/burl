@@ -126,8 +126,8 @@ export function useBranchWrites(repoId: string, name: string) {
       [repoId, run],
     ),
     deleteTag: useCallback(
-      (tag: string) => {
-        run(() => deleteTag(repoId, tag));
+      (tag: string, commit: string) => {
+        run(() => deleteTag(repoId, tag, commit));
       },
       [repoId, run],
     ),

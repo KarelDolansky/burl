@@ -42,7 +42,7 @@ internal static class BranchWriteEndpoints
 
         repo.MapPost("/tags/delete", DeleteTagAsync)
             .WithName("DeleteTag")
-            .WithDescription("Deletes a tag of this repository; a pushed one stays on the remote.");
+            .WithDescription("Deletes a tag of this repository; a pushed one stays on the remote. 409 tag-moved when it points at another commit than the given one.");
 
         return app;
     }
@@ -109,7 +109,7 @@ internal static class BranchWriteEndpoints
     /// <param name="cancellationToken">Request aborted.</param>
     private static async Task<NoContent> DeleteTagAsync(string repoId, DeleteTagRequest request, RepositoryRegistry registry, RepositoryWriter writer, CancellationToken cancellationToken)
     {
-        await TagService.DeleteAsync(writer, registry.Get(repoId), request.Name, cancellationToken);
+        await TagService.DeleteAsync(writer, registry.Get(repoId), request.Name, request.Commit, cancellationToken);
         return TypedResults.NoContent();
     }
 
@@ -167,4 +167,5 @@ public sealed record ResetRequest(string Head, string Target, ResetMode Mode, bo
 public sealed record CreateTagRequest(string Name, string Commit, string? Message);
 
 /// <param name="Name">Name of the tag.</param>
-public sealed record DeleteTagRequest(string Name);
+/// <param name="Commit">Full id of the commit the user saw it at.</param>
+public sealed record DeleteTagRequest(string Name, string Commit);

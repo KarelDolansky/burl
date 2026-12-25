@@ -216,7 +216,8 @@ for them (`SchemaReferenceIds`).
   was made since git stopped (HEAD is not in `sequencer/abort-safety` any more), so the question says which. Continuing before that is 409 `commit-pending`, because git
   would make the commit itself and drop the lines of its message that start with `#`.
 - **Tags** are plain (`tag --no-sign`, so `tag.gpgSign` does not ask for a message) or, with a message from standard
-  input, annotated. Deleting one never touches the remote.
+  input, annotated. Deleting one never touches the remote, and only the tag that was seen is deleted (409 `tag-moved`),
+  because git keeps no log of tags.
 - **Branches.** Switching is `switch --quiet --no-guess` (never creates a branch from a remote one by guessing) and
   checking out a commit is `switch --quiet --detach`; a dirty working tree that would be overwritten is git's to
   refuse, and its message comes back as 422 `git-refused`. Creating is `branch --no-track <name> <start>` from a

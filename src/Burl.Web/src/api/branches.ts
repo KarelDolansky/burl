@@ -152,9 +152,13 @@ export async function createTag(
   );
 }
 
-export async function deleteTag(repoId: string, name: string): Promise<void> {
+/** Deletes a tag; 409 `tag-moved` when it is not at `commit` any more. */
+export async function deleteTag(repoId: string, name: string, commit: string): Promise<void> {
   ensureOk(
     'POST /api/repos/{repoId}/tags/delete',
-    await api.POST('/api/repos/{repoId}/tags/delete', { params: { path: { repoId } }, body: { name } }),
+    await api.POST('/api/repos/{repoId}/tags/delete', {
+      params: { path: { repoId } },
+      body: { name, commit },
+    }),
   );
 }
