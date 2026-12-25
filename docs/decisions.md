@@ -393,7 +393,7 @@ for them (`SchemaReferenceIds`).
   paths only after it created the stash, so Burl first refuses (409 `path-not-stashable`) a staged deletion, a staged
   new file missing from the working tree and a path that is gone; git would leave a stash that may not apply. git
   copies what is staged in other files into such a stash too, which the dialog says.
-- **Merge and rebase** start from a branch, tag or commit as `merge --no-edit <rev>` (git's message, the user's
+- **Merge and rebase** start from a branch, tag or commit as `merge --no-edit --no-stat <rev>` (git's message, the user's
   `merge.ff`) or `rebase <rev>`, after `rev-parse --verify`; another operation in progress is 409
   `operation-in-progress`. Exit code 1 with unmerged files is a stop, not a failure: the result's `stoppedIn` names
   the operation. A stop without unmerged files (a hook failed, an untracked file is in the way, a squash leaves no
@@ -597,9 +597,17 @@ for them (`SchemaReferenceIds`).
   so without a connection they stop with those files gone. `MissingContents` takes the object ids from the changes that
   the other checks of the write read anyway, looks with `cat-file --batch-check` which are missing, and downloads them all
   with the `fetch` that git itself uses for it. When that fails, nothing is done (409 `contents-not-downloaded`). A discard,
-  a stash and an abort do the same for the contents they bring back. The write then runs without `GIT_NO_LAZY_FETCH`, because
-  a merge may need older versions too; git reads those before it changes a file. The remotes and their programs count for the
-  trust check like in every fetch.
+  a stash and an abort do the same for the contents they bring back. The remotes and their programs count for the trust
+  check like in every fetch.
+- **Old contents too.** A merge, rebase, cherry-pick, revert or stash also needs the contents before the changes, and a
+  cherry-pick and a revert read them again for the summary they print after the commit: without a connection they end with
+  an error although the commit is made. A merge and a pull print a summary of all files too, so both run with `--no-stat`,
+  which also makes a merge of 5,000 files 40 % faster.
+- **Files outside of a sparse checkout are left out**, as git does, or a switch in a large repository would download all of
+  it. `sparse-checkout check-rules` (git 2.41) tells them; with an older git everything is downloaded. A merge or rebase
+  writes them too when they conflict, and git compares contents to find renames. So such a file is left out there only when
+  our side did not touch it and has deleted nothing, and theirs did not delete a file that ours changed. Required
+  filters and what they download follow the same rule.
 
 ## Untrusted repositories
 

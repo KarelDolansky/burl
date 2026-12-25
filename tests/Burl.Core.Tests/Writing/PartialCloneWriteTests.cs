@@ -132,6 +132,115 @@ public sealed class PartialCloneWriteTests : IDisposable
         State().ShouldBe(before);
     }
 
+    /// <summary>A sparse checkout without <c>out</c>, where topic has a file that is not here, and main a change of its own.</summary>
+    private void MakeSparse(Action<TestRepository> changeMain)
+    {
+        _source.Git("switch", "--quiet", "topic");
+        _source.WriteFile("in/a.txt", "in\n").WriteFile("out/a.txt", "outside\n").Commit("Folders");
+        _source.Git("switch", "--quiet", "main");
+        changeMain(_source);
+        _source.Git("commit", "--quiet", "--allow-empty", "--message", "Own");
+        _clone.Git("fetch", "--quiet", "origin");
+        _clone.Git("update-ref", "refs/heads/topic", "origin/topic");
+        _clone.Git("restore", "work.txt");
+        _clone.Git("reset", "--quiet", "--hard", "origin/main");
+        _clone.Git("sparse-checkout", "set", "in");
+    }
+
+    [Theory]
+    [InlineData("switch")]
+    [InlineData("reset")]
+    [InlineData("merge")]
+    [InlineData("rebase")]
+    public async Task Write_LeavesOutFilesOutsideOfASparseCheckout(string operation)
+    {
+        MakeSparse(main => { });
+        await using var context = await Infrastructure.Repositories.OpenAsync(_clone.Path);
+
+        await DoAsync(operation, context);
+
+        Read("in/a.txt").ShouldBe("in\n");
+        Directory.Exists(_clone.FullPath("out")).ShouldBeFalse();
+        IsHere("topic:out/a.txt").ShouldBeFalse();
+    }
+
+    /// <summary>With conflicts such files are written too, and git reads the added files when one was renamed.</summary>
+    [Theory]
+    [InlineData("merge", "out/a.txt")]
+    [InlineData("rebase", "out/a.txt")]
+    [InlineData("merge", null)]
+    [InlineData("rebase", null)]
+    public async Task Write_IsNotStartedWithoutAFileOutsideOfASparseCheckoutThatAMergeMayNeed(string operation, string? changed)
+    {
+        MakeSparse(main =>
+        {
+            if (changed is null)
+            {
+                main.Git("rm", "--quiet", "work.txt");
+            }
+            else
+            {
+                main.WriteFile(changed, "main\n").Git("add", ".");
+            }
+        });
+        foreach (var file in (string[])["a.txt", "topic.txt", "in/a.txt"])
+        {
+            _clone.Git("cat-file", "-e", $"topic:{file}");
+        }
+
+        _clone.Git("remote", "set-url", "origin", new Uri(_clone.FullPath("no-such-repository")).AbsoluteUri);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_clone.Path);
+        var before = State();
+
+        (await Should.ThrowAsync<ContentsNotDownloadedException>(() => DoAsync(operation, context))).Message.ShouldContain("a file needed");
+
+        State().ShouldBe(before);
+        (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
+    }
+
+    /// <summary>
+    /// <c>topic</c> changes only a file outside of the sparse checkout, whose old content is not here, and there is no
+    /// connection. git needs that content for a summary after the commit, and ends with an error without it.
+    /// </summary>
+    private void MakeSparseWithoutOldContent()
+    {
+        _source.WriteFile("in/a.txt", "in\n").WriteFile("out/a.txt", "before\n").Commit("Before");
+        _source.Git("switch", "--quiet", "--create", "after");
+        _source.WriteFile("out/a.txt", "after\n").Commit("After");
+        _clone.Git("sparse-checkout", "set", "in");
+        _clone.Git("fetch", "--quiet", "origin");
+        _clone.Git("restore", "work.txt");
+        _clone.Git("reset", "--quiet", "--hard", "origin/main");
+        _clone.Git("update-ref", "refs/heads/topic", "origin/after");
+        _clone.Git("cat-file", "-e", "topic:out/a.txt");
+        _clone.Git("remote", "set-url", "origin", new Uri(_clone.FullPath("no-such-repository")).AbsoluteUri);
+        IsHere("main:out/a.txt").ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task MergeAsync_NeedsNoContentsForASummary()
+    {
+        MakeSparseWithoutOldContent();
+        await using var context = await Infrastructure.Repositories.OpenAsync(_clone.Path);
+
+        await DoAsync("merge", context);
+
+        _clone.Git("rev-parse", "main").ShouldBe(_clone.Git("rev-parse", "topic"));
+        IsHere("main~1:out/a.txt").ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task CherryPickAsync_IsNotStartedWithoutTheContentsOfItsSummary()
+    {
+        MakeSparseWithoutOldContent();
+        await using var context = await Infrastructure.Repositories.OpenAsync(_clone.Path);
+        var before = State();
+
+        await Should.ThrowAsync<ContentsNotDownloadedException>(() => DoAsync("cherry-pick", context));
+
+        State().ShouldBe(before);
+    }
+
     [Fact]
     public async Task AbortAsync_NeedsNoRemoteForConflictedFiles()
     {

@@ -239,10 +239,10 @@ public static class RemoteService
 
             string[] command = mode switch
             {
-                PullMode.Merge => ["pull", "--progress", "--no-recurse-submodules", "--no-rebase"],
-                PullMode.Rebase => ["pull", "--progress", "--no-recurse-submodules", "--rebase"],
-                _ when await HasPullConfigAsync(session, head.Branch, token) => ["pull", "--progress", "--no-recurse-submodules"],
-                _ => ["pull", "--progress", "--no-recurse-submodules", "--ff-only"],
+                PullMode.Merge => ["pull", "--progress", "--no-stat", "--no-recurse-submodules", "--no-rebase"],
+                PullMode.Rebase => ["pull", "--progress", "--no-stat", "--no-recurse-submodules", "--rebase"],
+                _ when await HasPullConfigAsync(session, head.Branch, token) => ["pull", "--progress", "--no-stat", "--no-recurse-submodules"],
+                _ => ["pull", "--progress", "--no-stat", "--no-recurse-submodules", "--ff-only"],
             };
 
             EnsureKeepsBranches(repository, await session.ReadConfigAsync(token), [head.UpstreamRemote]);

@@ -11,6 +11,7 @@ public sealed class ReadOnlyCommandPolicyTests
     [InlineData("show HEAD:a.txt")]
     [InlineData("cat-file --batch")]
     [InlineData("cat-file --batch-check")]
+    [InlineData("sparse-checkout check-rules -z")]
     [InlineData("ls-tree -z -l HEAD")]
     [InlineData("ls-files -z --others --exclude-standard")]
     [InlineData("blame --porcelain a.txt")]
@@ -67,6 +68,7 @@ public sealed class ReadOnlyCommandPolicyTests
     [InlineData("diff --ext-diff")]
     [InlineData("show --textconv HEAD:a.txt")]
     [InlineData("cat-file --filters HEAD:a.txt")]
+    [InlineData("sparse-checkout set in")]
     [InlineData("-c core.fsmonitor=x status")]
     [InlineData("--git-dir=/elsewhere status")]
     public void Validate_RejectsCommandsThatWriteOrRunPrograms(string command) =>

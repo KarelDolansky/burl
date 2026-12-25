@@ -190,7 +190,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IOptions<GitOptions>
     private WorkingTreeHold HoldOf(RepositoryContext repository) =>
         new(_workingTrees.GetOrAdd(repository.GitDirectory, _ => new SemaphoreSlim(1, 1)));
 
-    /// <summary>Reads the config as it is now: whether it allows writes, how they reach the disk, and which filters they need.</summary>
+    /// <summary>Reads the config as it is now: whether it allows writes, how they reach the disk, and which files and filters they need.</summary>
     private async Task PrepareAsync(WriteSession session, CancellationToken cancellationToken)
     {
         var repository = session.Repository;
@@ -203,6 +203,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IOptions<GitOptions>
 
         session.Durability = Durability.Of(config, repository.Capabilities, OperatingSystem.IsWindows());
         session.RequiredFilters = RequiredFilters.Of(config);
+        session.IsSparse = RepositoryConfig.IsSet(config, "core.sparsecheckout");
     }
 
     private static Func<WriteSession, CancellationToken, Task<bool>> WithoutResult(Func<WriteSession, CancellationToken, Task> write)

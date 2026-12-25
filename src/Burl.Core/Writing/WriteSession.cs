@@ -27,6 +27,9 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
     /// <summary>The filters that must work before a command changes files.</summary>
     internal RequiredFilters RequiredFilters { get; set; } = RequiredFilters.None;
 
+    /// <summary>The working tree has only the files that the rules of <c>git sparse-checkout</c> choose.</summary>
+    internal bool IsSparse { get; set; }
+
     /// <summary>What git wrote when it could not replace, delete or filter files of the working tree; null when it could.</summary>
     internal string? NotWritten { get; private set; }
 

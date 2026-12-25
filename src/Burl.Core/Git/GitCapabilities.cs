@@ -18,6 +18,9 @@ public sealed record GitCapabilities(GitVersion Version)
     /// <summary><c>core.fsync</c>: refs and the index reach the disk before a write ends, not only objects (2.36).</summary>
     public bool Fsync => Version >= new GitVersion(2, 36, 0);
 
+    /// <summary><c>sparse-checkout check-rules</c>: which files a sparse checkout has in the working tree (2.41).</summary>
+    public bool SparseCheckoutRules => Version >= new GitVersion(2, 41, 0);
+
     /// <summary><c>GIT_NO_LAZY_FETCH</c> is honoured: reading a missing object of a partial clone fails instead of fetching (2.44).</summary>
     public bool NoLazyFetch => Version >= new GitVersion(2, 44, 0);
 }

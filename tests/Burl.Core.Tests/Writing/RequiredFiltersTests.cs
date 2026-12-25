@@ -177,6 +177,25 @@ public sealed class RequiredFiltersTests : IDisposable
         _repository.Git("branch", "--show-current").ShouldBe("main");
     }
 
+    [Fact]
+    public async Task SwitchAsync_NeedsNoFilterForFilesOutsideOfASparseCheckout()
+    {
+        Assert.SkipUnless(new GitCapabilities(InstalledGit.Version).SparseCheckoutRules, "git older than 2.41 does not tell which files a sparse checkout has.");
+        _repository.WriteFile(".gitattributes", "*.bin filter=strict\n").WriteFile("in/a.txt", "a\n").WriteFile("out/a.bin", "a\n").Commit("Start");
+        _repository.Git("switch", "--quiet", "--create", "topic");
+        _repository.WriteFile("in/a.txt", "topic\n").WriteFile("out/a.bin", "topic\n").WriteFile("out/new.bin", "new\n").Commit("Topic");
+        _repository.Git("switch", "--quiet", "main");
+        _repository.Git("sparse-checkout", "set", "in");
+        _repository.Git("config", "filter.strict.required", "true");
+        SetFilter(Fails);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await DoAsync("switch", context);
+
+        Read("in/a.txt").ShouldBe("topic\n");
+        Directory.Exists(_repository.FullPath("out")).ShouldBeFalse();
+    }
+
     /// <summary>git older than 2.43 cannot tell beforehand, and stops part way.</summary>
     [Fact]
     public async Task SwitchAsync_FollowsTheAttributesOfTheOtherBranch()

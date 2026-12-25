@@ -29,6 +29,7 @@ public static class ReadOnlyCommandPolicy
     /// <summary>Subcommands allowed only with one fixed read-only action.</summary>
     private static readonly FrozenDictionary<string, string> RestrictedSubcommands = new Dictionary<string, string>(StringComparer.Ordinal)
     {
+        ["sparse-checkout"] = "check-rules",
         ["stash"] = "list",
         ["submodule"] = "status",
         ["worktree"] = "list",

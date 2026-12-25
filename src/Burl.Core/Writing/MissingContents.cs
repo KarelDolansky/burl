@@ -15,16 +15,16 @@ internal static class MissingContents
     /// <summary>The fetch that git itself starts for missing objects: the remote is told nothing about what is here.</summary>
     private static readonly KeyValuePair<string, string> NoNegotiation = new("fetch.negotiationAlgorithm", "noop");
 
-    /// <summary>Downloads the contents that changes write.</summary>
+    /// <summary>Downloads the contents that are not here.</summary>
     /// <exception cref="ContentsNotDownloadedException">Some of them cannot be downloaded.</exception>
-    public static async Task DownloadAsync(WriteSession session, IEnumerable<TreeChanges> changes, CancellationToken cancellationToken)
+    public static async Task DownloadAsync(WriteSession session, IEnumerable<WrittenContent> contents, CancellationToken cancellationToken)
     {
         if (!session.Repository.IsPartialClone)
         {
             return;
         }
 
-        var missing = await FindAsync(session, [.. changes.SelectMany(change => change.Contents).Select(content => content.ObjectId).Distinct(StringComparer.Ordinal)], cancellationToken);
+        var missing = await FindAsync(session, [.. contents.Select(content => content.ObjectId).Distinct(StringComparer.Ordinal)], cancellationToken);
         if (missing.Count > 0)
         {
             await FetchAsync(session, missing, cancellationToken);

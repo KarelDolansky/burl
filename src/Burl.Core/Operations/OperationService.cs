@@ -84,7 +84,7 @@ public static partial class OperationService
         string revision,
         TimeSpan timeout,
         CancellationToken cancellationToken) =>
-        StartAsync(writer, repository, branch, revision, "merge", ["merge", "--no-edit"], timeout, cancellationToken);
+        StartAsync(writer, repository, branch, revision, "merge", ["merge", "--no-edit", "--no-stat"], timeout, cancellationToken);
 
     /// <summary>Rebases the current branch onto a commit.</summary>
     /// <inheritdoc cref="MergeAsync"/>

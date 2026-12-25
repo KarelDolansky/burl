@@ -87,10 +87,10 @@ public static class WriteCommandPolicy
         ],
         ["pull"] =
         [
-            new(["--progress", "--no-recurse-submodules"], TakesPaths: false),
-            new(["--progress", "--no-recurse-submodules", "--ff-only"], TakesPaths: false),
-            new(["--progress", "--no-recurse-submodules", "--no-rebase"], TakesPaths: false),
-            new(["--progress", "--no-recurse-submodules", "--rebase"], TakesPaths: false),
+            new(["--progress", "--no-stat", "--no-recurse-submodules"], TakesPaths: false),
+            new(["--progress", "--no-stat", "--no-recurse-submodules", "--ff-only"], TakesPaths: false),
+            new(["--progress", "--no-stat", "--no-recurse-submodules", "--no-rebase"], TakesPaths: false),
+            new(["--progress", "--no-stat", "--no-recurse-submodules", "--rebase"], TakesPaths: false),
         ],
         ["push"] =
         [
@@ -133,7 +133,7 @@ public static class WriteCommandPolicy
         // the changes that it had put aside in the list of stashes.
         ["merge"] =
         [
-            new(["--no-edit"], TakesPaths: false, Values: 1),
+            new(["--no-edit", "--no-stat"], TakesPaths: false, Values: 1),
             new(["--abort"], TakesPaths: false),
         ],
         ["rebase"] =

@@ -7,7 +7,7 @@ namespace Burl.Core.Writing;
 /// <param name="IsSubmodule">git creates only the directory of a submodule.</param>
 internal readonly record struct WrittenFile(string Path, bool IsSubmodule);
 
-/// <summary>What a write puts into a file.</summary>
+/// <summary>What a commit has in a file.</summary>
 /// <param name="Path">Relative to the top level.</param>
 /// <param name="ObjectId">Full id of the blob.</param>
 /// <param name="IsLink">The file is a symbolic link, and the blob its target.</param>
@@ -24,6 +24,9 @@ internal sealed record TreeChanges(
     IReadOnlyList<string> Deleted,
     IReadOnlyList<WrittenContent> Contents)
 {
+    /// <summary>The contents before, of the changed and deleted files.</summary>
+    public IReadOnlyList<WrittenContent> OldContents { get; init; } = [];
+
     /// <summary>The commit that has the contents; null when that is the index.</summary>
     public string? Commit { get; init; }
 
@@ -112,8 +115,8 @@ internal sealed record TreeChanges(
     private static List<(string Commit, TreeChanges Changes)> Parse(ReadOnlySpan<byte> output)
     {
         var fields = Encoding.UTF8.GetString(output).Split('\0');
-        var (written, added, deleted, contents) = (new List<WrittenFile>(), new List<string>(), new List<string>(), new List<WrittenContent>());
-        var parts = new List<(string Commit, TreeChanges Changes)> { ("", new TreeChanges(written, added, deleted, contents)) };
+        var (written, added, deleted, contents, old) = (new List<WrittenFile>(), new List<string>(), new List<string>(), new List<WrittenContent>(), new List<WrittenContent>());
+        var parts = new List<(string Commit, TreeChanges Changes)> { ("", new TreeChanges(written, added, deleted, contents) { OldContents = old }) };
         for (var i = 0; i < fields.Length; i++)
         {
             var field = fields[i].TrimStart('\n');
@@ -124,13 +127,18 @@ internal sealed record TreeChanges(
 
             if (field[0] != ':')
             {
-                (written, added, deleted, contents) = ([], [], [], []);
-                parts.Add((field, new TreeChanges(written, added, deleted, contents)));
+                (written, added, deleted, contents, old) = ([], [], [], [], []);
+                parts.Add((field, new TreeChanges(written, added, deleted, contents) { OldContents = old }));
                 continue;
             }
 
             var change = field[1..].Split(' ');
             var path = fields[++i];
+            if (change[4] is "M" or "T" or "D" && change[0] != SubmoduleMode)
+            {
+                old.Add(new WrittenContent(path, change[2], change[0] == LinkMode));
+            }
+
             if (change[4] == "D")
             {
                 deleted.Add(path);
