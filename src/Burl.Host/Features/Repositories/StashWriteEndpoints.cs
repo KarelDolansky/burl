@@ -30,11 +30,11 @@ internal static class StashWriteEndpoints
 
         repo.MapPost(string.Empty, PushAsync)
             .WithName("PushStash")
-            .WithDescription("Saves the local changes, or those of the given paths, as a stash and cleans the working tree. created is false when there was nothing to stash; 409 path-not-stashable when a path has a staged deletion or no longer exists; 409 operation-not-stashable when all changes are to be stashed while a merge, cherry-pick or revert waits for its commit; 409 files-in-the-way when the stash would not have files that are in place of a tracked one; 409 marked-files-changed like merge, 409 files-held like switching.");
+            .WithDescription("Saves the local changes, or those of the given paths, as a stash and cleans the working tree. created is false when there was nothing to stash; 409 path-not-stashable when a path has a staged deletion or no longer exists; 409 operation-not-stashable when all changes are to be stashed while a merge, cherry-pick or revert waits for its commit; 409 files-in-the-way when the stash would not have files that are in place of a tracked one; 409 marked-files-changed like merge, 409 files-held and paths-too-long like switching.");
 
         repo.MapPost("/apply", ApplyAsync)
             .WithName("ApplyStash")
-            .WithDescription("Applies a stash, and drops it when pop is set and it applied cleanly. conflicts is true when files are left to resolve; 409 stash-index-conflict when the staged part cannot be restored; 409 stash-files-in-the-way when its untracked files exist already; 409 files-in-the-way and files-held like switching; 404 stash-not-found.");
+            .WithDescription("Applies a stash, and drops it when pop is set and it applied cleanly. conflicts is true when files are left to resolve; 409 stash-index-conflict when the staged part cannot be restored; 409 stash-files-in-the-way when its untracked files exist already; 409 files-in-the-way, files-held and paths-too-long like switching; 404 stash-not-found.");
 
         repo.MapPost("/drop", DropAsync)
             .WithName("DropStash")

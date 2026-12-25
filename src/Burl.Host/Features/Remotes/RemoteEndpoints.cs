@@ -46,7 +46,7 @@ internal static class RemoteEndpoints
 
         repo.MapPost("/pull", PullAsync)
             .WithName("Pull")
-            .WithDescription("Pulls the upstream into the current branch. 409 no-current-branch, branch-changed when it is not the given one, upstream-missing, or pull-not-fast-forward (choose merge or rebase); 409 operation-in-progress during a merge or cherry-pick; 409 files-in-the-way, files-held, local-changes-in-the-way and marked-files-changed like merge, after the fetch; conflicts return stoppedIn, another stop is 409 operation-stopped with git's output.");
+            .WithDescription("Pulls the upstream into the current branch. 409 no-current-branch, branch-changed when it is not the given one, upstream-missing, or pull-not-fast-forward (choose merge or rebase); 409 operation-in-progress during a merge or cherry-pick; 409 files-in-the-way, files-held, paths-too-long, local-changes-in-the-way and marked-files-changed like merge, after the fetch; conflicts return stoppedIn, another stop is 409 operation-stopped with git's output.");
 
         repo.MapPost("/push", PushAsync)
             .WithName("Push")

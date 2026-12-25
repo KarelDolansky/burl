@@ -80,6 +80,9 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             FilesHeldException held => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "files-held", "Files in use", held.Message),
                 ("paths", held.Paths)),
+            PathsTooLongException tooLong => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "paths-too-long", "Path too long", tooLong.Message),
+                ("paths", tooLong.Paths)),
             FilesNotWrittenException notWritten => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "files-not-written", notWritten.IsDone ? "Done, but not all files were written" : "Stopped part way", notWritten.Message),
                 ("output", notWritten.Output)),
@@ -89,6 +92,9 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 ("discarded", hookFailed.Result)),
             CheckoutHookFailedException hookFailed => WithExtensions(HookFailed(hookFailed), ("output", hookFailed.Output)),
             DirectoryNotUsableException => Problem(StatusCodes.Status409Conflict, "directory-not-usable", "Folder not usable", exception.Message),
+            CloneNotCheckedOutException notCheckedOut => WithExtensions(
+                Problem(StatusCodes.Status422UnprocessableEntity, "clone-not-checked-out", "Cloned, but not all files were written", notCheckedOut.Message),
+                ("output", notCheckedOut.Output)),
             RepositoryNotCreatedException notCreated => WithExtensions(
                 Problem(StatusCodes.Status422UnprocessableEntity, "repository-not-created", "Repository not created", RemoteConnection.HasFailed(notCreated.Output) ? RemoteConnection.Advice : notCreated.Message),
                 ("output", notCreated.Output)),

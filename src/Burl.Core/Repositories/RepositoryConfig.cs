@@ -63,6 +63,12 @@ public static class RepositoryConfig
             entry.Key == "lfs.storage" && !string.IsNullOrEmpty(entry.Value) && (isTrusted || !entry.IsRepositoryLocal))?.Value ?? "lfs";
     }
 
+    /// <summary>Whether a setting is there and true. The last entry holds.</summary>
+    /// <param name="entries">All settings, as git lists them.</param>
+    /// <param name="key">The key in lower case.</param>
+    public static bool IsSet(IReadOnlyList<ConfigEntry> entries, string key) =>
+        entries.LastOrDefault(entry => entry.Key == key) is { } setting && IsTrue(setting.Value);
+
     /// <summary>git's boolean syntax: a key without a value, <c>true</c>, <c>yes</c>, <c>on</c> or a non-zero number.</summary>
     public static bool IsTrue(string? value) =>
         value is null

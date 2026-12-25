@@ -121,7 +121,7 @@ public static class RemoteService
     /// <summary>What <c>fetch --all</c> does: every remote it does not skip, also after one that failed.</summary>
     private static async Task FetchEachAsync(WriteSession session, string[] command, WriteInput input, CancellationToken cancellationToken)
     {
-        var entries = await ReadConfigAsync(session, cancellationToken);
+        var entries = await session.ReadConfigAsync(cancellationToken);
         Exception? failure = null;
         foreach (var remote in Remotes(entries).Where(remote => !IsSkippedByFetchAll(entries, remote.Name)))
         {
@@ -334,16 +334,10 @@ public static class RemoteService
     private static async Task EnsureRemoteAsync(WriteSession session, string remote, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(remote);
-        if (!Remotes(await ReadConfigAsync(session, cancellationToken)).Any(candidate => candidate.Name == remote))
+        if (!Remotes(await session.ReadConfigAsync(cancellationToken)).Any(candidate => candidate.Name == remote))
         {
             throw new ArgumentException($"There is no remote '{remote}'.", nameof(remote));
         }
-    }
-
-    private static async Task<IReadOnlyList<ConfigEntry>> ReadConfigAsync(WriteSession session, CancellationToken cancellationToken)
-    {
-        var result = await session.ReadAsync(["config", "--list", "--show-scope", "--show-origin", "-z"], cancellationToken);
-        return ConfigListParser.Parse(result.StandardOutput.Span);
     }
 
     private static async Task<bool> HasPullConfigAsync(WriteSession session, string branch, CancellationToken cancellationToken)

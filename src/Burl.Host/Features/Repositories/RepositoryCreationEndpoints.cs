@@ -28,7 +28,7 @@ internal static class RepositoryCreationEndpoints
 
         repos.MapPost("/clone", CloneAsync)
             .WithName("CloneRepository")
-            .WithDescription("Clones a repository into a new or empty folder; submodules are not cloned. Aborting the request cancels the clone and removes what it wrote. 409 directory-not-usable when the folder is not empty, 422 with git's output when git fails.");
+            .WithDescription("Clones a repository into a new or empty folder; submodules are not cloned. Aborting the request cancels the clone and removes what it wrote. 409 directory-not-usable when the folder is not empty, 422 with git's output when git fails: clone-not-checked-out when the repository is there without all of its files.");
 
         repos.MapGet("/clone/{operationId}/progress", (
                 string operationId,

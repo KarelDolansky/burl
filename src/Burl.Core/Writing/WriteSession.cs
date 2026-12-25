@@ -1,4 +1,5 @@
 using Burl.Core.Git;
+using Burl.Core.Parsing;
 using Burl.Core.Repositories;
 
 namespace Burl.Core.Writing;
@@ -83,6 +84,10 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
     /// <summary>Runs a read command that reports some answers with exit codes (for example <c>rev-parse --verify --quiet</c>).</summary>
     public Task<GitResult> ReadAsync(IReadOnlyList<string> arguments, IReadOnlySet<int> successExitCodes, CancellationToken cancellationToken) =>
         runner.RunAsync(new GitRequest(repository.CommandDirectory, arguments) { SuccessExitCodes = successExitCodes }, cancellationToken);
+
+    /// <summary>Reads all settings that hold in the repository.</summary>
+    internal async Task<IReadOnlyList<ConfigEntry>> ReadConfigAsync(CancellationToken cancellationToken) =>
+        ConfigListParser.Parse((await ReadAsync(["config", "--list", "--show-scope", "--show-origin", "-z"], cancellationToken)).StandardOutput.Span);
 
     /// <summary>Runs a read command with <c>-c</c> settings of Burl's own.</summary>
     public Task<GitResult> ReadAsync(

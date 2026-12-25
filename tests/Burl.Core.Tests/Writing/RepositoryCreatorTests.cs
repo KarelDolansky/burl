@@ -47,6 +47,22 @@ public sealed class RepositoryCreatorTests : IDisposable
     }
 
     [Fact]
+    public async Task CloneAsync_SaysThatTheRepositoryIsThereWithoutAllFiles()
+    {
+        _source.Git("config", "user.name", "Alice Example");
+        _source.Git("config", "user.email", "alice@example.com");
+        _source.Git("update-ref", "HEAD", _source.WriteCommitWithLongPath("Long"));
+
+        var failure = await Should.ThrowAsync<CloneNotCheckedOutException>(() => Creator().CloneAsync(_source.Path, Target, progress: null, Token));
+
+        failure.Message.ShouldStartWith($"The repository is in '{Target}', but git could not write all of its files.");
+        failure.Output.ShouldContain(TestRepository.LongPath);
+        GitCli.Expect(Target, null, "rev-parse", "HEAD").ShouldBe(_source.Git("rev-parse", "HEAD"));
+        GitCli.Run(Target, null, "restore", "--source=HEAD", "--staged", "--worktree", ":/a.txt").ExitCode.ShouldBe(0);
+        GitCli.Expect(Target, null, "status", "--porcelain", "--", "a.txt").ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task CloneAsync_UsesAnEmptyDirectoryAndLeavesOneWithFilesAlone()
     {
         Directory.CreateDirectory(Target);

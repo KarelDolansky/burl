@@ -190,6 +190,7 @@ public static class DiscardService
         }
 
         HeldFiles.EnsureNone(workingTree, files.Select(file => file.Path));
+        await LongPaths.EnsureNoneAsync(session, restore, cancellationToken);
 
         // Copying large files takes seconds. A file written meanwhile has content that no copy holds.
         var stamps = files.ToDictionary(f => f.Path, f => FileStamp.Of(f.Location), StringComparer.Ordinal);

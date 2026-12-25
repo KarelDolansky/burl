@@ -265,6 +265,13 @@ for them (`SchemaReferenceIds`).
   does nothing when it is not (409 `files-held` with the paths). A program can still open a file while git runs, so
   `WriteSession` reads git's messages about files it could not write, and 409 `files-not-written` says whether git went
   on to the end and what to do with the files. Discards and their undo are checked the same way.
+- **Files that git cannot create.** A path can be too long: with the working tree over 259 characters on Windows without
+  `core.longpaths`, or a name over 255 bytes on Linux. git notices it before the write only when the file's folder exists
+  already. Otherwise `switch` ends with success and the file looks deleted, other writes stop in the middle, and an
+  automatic stash is lost because its `reset --hard` fails. `LongPaths` checks every file that a write creates, and every
+  tracked file before a write that resets the working tree or whose abort does (a rebase): 409 `paths-too-long` says what
+  to do. A clone is the exception, because its files are not known before: git leaves the repository with an empty index
+  then, so all files look deleted and the deletion staged, and 422 `clone-not-checked-out` says how to get them.
 - **A failed `post-checkout` hook is not a refusal.** git runs it after `switch`, `restore` and `checkout` have done
   their work and ends with its exit code. Burl looks whether HEAD moved to the target, or whether every file was
   written, and then reports 422 `checkout-hook-failed` ("Done, but a hook failed") with the hook's output; a discard

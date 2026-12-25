@@ -70,6 +70,20 @@ public sealed class RepositoryNotCreatedException(string output, GitCommandFaile
     public string Output => output;
 }
 
+/// <summary>
+/// git cloned a repository, but could not write all of its files. It leaves the index empty then, so that every file
+/// looks deleted, and the deletion staged.
+/// </summary>
+public sealed class CloneNotCheckedOutException(string directory, string output, GitCommandFailedException inner)
+    : Exception($"The repository is in '{directory}', but git could not write all of its files. They look deleted there: do not commit that. Solve what git says, then run 'git restore --source=HEAD --staged --worktree :/' in the folder.", inner)
+{
+    /// <summary>git's explanation (its standard error).</summary>
+    public string Output => output;
+
+    /// <summary>What git says then (stable in the C locale).</summary>
+    internal static bool IsReported(string standardError) => standardError.Contains("Clone succeeded, but checkout failed", StringComparison.Ordinal);
+}
+
 /// <summary>git refused a write and said why (for example local changes that a switch would overwrite).</summary>
 public sealed class GitRefusedException(string output, GitCommandFailedException inner)
     : Exception("git refused the change.", inner)

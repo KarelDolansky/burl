@@ -337,6 +337,7 @@ public static partial class OperationService
 
             FilesInTheWay.EnsureNoneForSide(session, checkedPaths);
             var kept = checkedPaths.Where(path => side == ConflictSide.Head ? conflicted[path].InHead : conflicted[path].InIncoming).ToList();
+            await LongPaths.EnsureNoneAsync(session, kept, token);
             var copies = await KeptCopies.MakeAsync(backups, repository.WorkingTree!, DiscardCause.TakeSide, checkedPaths, withoutBackup, token);
             CheckoutHookFailedException? hookFailure;
             string? backupId;

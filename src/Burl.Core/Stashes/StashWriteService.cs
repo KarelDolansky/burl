@@ -277,8 +277,9 @@ public static class StashWriteService
             ? ReadPathsAsync(session, ["ls-files", "--others", "--exclude-standard", "-z"], cancellationToken)
             : Task.FromResult<IReadOnlyList<string>>([]);
         await Task.WhenAll(changed, untracked);
-        var files = changed.Result.Concat(untracked.Result);
-        HeldFiles.EnsureNone(workingTree, paths is null ? files : files.Where(Selection(paths)));
+        var files = changed.Result.Concat(untracked.Result).Where(paths is null ? _ => true : Selection(paths)).ToList();
+        HeldFiles.EnsureNone(workingTree, files);
+        await LongPaths.EnsureNoneAsync(session, files, cancellationToken);
     }
 
     /// <summary>Whether a file is one of the paths or below one of them.</summary>
@@ -301,6 +302,7 @@ public static class StashWriteService
 
         var files = await ReadPathsAsync(session, ["ls-tree", "-r", "--name-only", "-z", untracked], cancellationToken);
         HeldFiles.EnsureNone(workingTree, files);
+        await LongPaths.EnsureNoneAsync(session, files, cancellationToken);
         var inTheWay = files.Select(file => FilesInTheWay.Find(workingTree, file)).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
         if (inTheWay.Count == 0)
         {

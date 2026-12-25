@@ -26,6 +26,8 @@ public sealed class GitExceptionHandlerTests
         { new DriveNotRespondingException("The drive does not answer."), StatusCodes.Status503ServiceUnavailable, "drive-not-responding" },
         { new FileNotFoundException("Could not find the file."), StatusCodes.Status500InternalServerError, "file-access-failed" },
         { new FilesHeldException(["a.txt"]), StatusCodes.Status409Conflict, "files-held" },
+        { new PathsTooLongException(["a.txt"]), StatusCodes.Status409Conflict, "paths-too-long" },
+        { new CloneNotCheckedOutException("/clone", "error", new GitCommandFailedException("git clone", 128, "error")), StatusCodes.Status422UnprocessableEntity, "clone-not-checked-out" },
         { new FilesInTheWayException(["a.txt"]), StatusCodes.Status409Conflict, "files-in-the-way" },
         { new LocalChangesInTheWayException(["a.txt"], areStaged: false), StatusCodes.Status409Conflict, "local-changes-in-the-way" },
         { new MarkedFilesChangedException(["a.txt"]), StatusCodes.Status409Conflict, "marked-files-changed" },
@@ -52,6 +54,7 @@ public sealed class GitExceptionHandlerTests
         Exception[] thrown =
         [
             new FilesHeldException(paths),
+            new PathsTooLongException(paths),
             new FilesInTheWayException(paths),
             new LocalChangesInTheWayException(paths, areStaged: true),
             new MarkedFilesChangedException(paths),

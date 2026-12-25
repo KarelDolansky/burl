@@ -30,6 +30,7 @@ public static partial class FileType
     private const int LinkType = 0xA000;
     private const int NoEntry = 2;
     private const int NotDirectory = 20;
+    private const int NameTooLong = 36;
 
     public static FileKind Of(string path)
     {
@@ -62,7 +63,7 @@ public static partial class FileType
         if (Statx(CurrentDirectory, path, NoFollow, TypeMask, buffer) != 0)
         {
             var error = Marshal.GetLastPInvokeError();
-            return error is NoEntry or NotDirectory
+            return error is NoEntry or NotDirectory or NameTooLong
                 ? FileKind.Missing
                 : throw new IOException($"Cannot read the type of '{path}' (errno {error}).");
         }

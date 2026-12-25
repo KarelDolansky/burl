@@ -26,6 +26,7 @@ public sealed class FileTypeTests : IDisposable
         FileType.Of(At("folder-link")).ShouldBe(FileKind.SymbolicLink);
         FileType.Of(At("missing")).ShouldBe(FileKind.Missing);
         FileType.Of(Path.Combine(At("file.txt"), "below")).ShouldBe(FileKind.Missing);
+        FileType.Of(At(new string('x', 300))).ShouldBe(FileKind.Missing);
     }
 
     [Fact]
