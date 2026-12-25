@@ -75,7 +75,7 @@ internal static class ChangeEndpoints
         UndoCommitService.UndoAsync(writer, registry.Get(repoId), request.Commit, request.EvenIfPublished ?? false, cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
-    /// <param name="request">The message and whether to amend.</param>
+    /// <param name="request">The message and the commit to replace.</param>
     /// <param name="registry">Open repositories.</param>
     /// <param name="writer">Runs write operations.</param>
     /// <param name="options">Time limit of hooks.</param>
@@ -87,7 +87,7 @@ internal static class ChangeEndpoints
         RepositoryWriter writer,
         IOptions<GitOptions> options,
         CancellationToken cancellationToken) =>
-        CommitService.CommitAsync(writer, registry.Get(repoId), request.Message, request.Amend ?? false, options.Value.HookTimeout, cancellationToken);
+        CommitService.CommitAsync(writer, registry.Get(repoId), request.Message, request.Amends, options.Value.HookTimeout, cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
     /// <param name="request">The paths.</param>
@@ -187,8 +187,8 @@ public sealed record PathsRequest(IReadOnlyList<string> Paths);
 public sealed record DiscardRequest(IReadOnlyList<string> Paths, bool? WithoutBackup);
 
 /// <param name="Message">The commit message as written; surrounding whitespace is removed.</param>
-/// <param name="Amend">Replace the last commit instead of adding one.</param>
-public sealed record CommitRequest(string Message, bool? Amend);
+/// <param name="Amends">Full id of the commit to replace: the one HEAD pointed to when the user asked. Null adds a commit.</param>
+public sealed record CommitRequest(string Message, string? Amends);
 
 /// <param name="Commit">Full id of the commit to undo: the one HEAD pointed to when the user asked.</param>
 /// <param name="EvenIfPublished">Undo it although a remote branch contains it.</param>

@@ -76,11 +76,7 @@ public static partial class ResetService
                     throw new OperationInProgressException(running, "reset");
                 }
 
-                if (await ResolveAsync(session, "HEAD", token) != head)
-                {
-                    throw new HeadMovedException();
-                }
-
+                await ExpectedHead.EnsureAsync(session, head, token);
                 var commit = await ResolveAsync(session, target, token)
                     ?? throw new ArgumentException($"'{target}' is not a commit of this repository.", nameof(target));
                 if (!evenIfPublished)

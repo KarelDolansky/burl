@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useRepositoryStates, useStateValue } from '../app/useRepositoryState';
 
 const stateName = 'changes.commit-draft';
@@ -35,6 +35,17 @@ export function useCommitDraft(repoId: string) {
     [change, repoId, state],
   );
 
+  /** Writes `text` into the box unless the user has written something. */
+  const fill = useCallback(
+    (text: string) => {
+      const current = state.get(stateName, sessionStorage.getItem(storageKey(repoId)));
+      if (current === null || current.trim() === '') {
+        change(text);
+      }
+    },
+    [change, repoId, state],
+  );
+
   /** Changes the draft unless it is no longer `expected`: the user went on writing meanwhile. */
   const replace = useCallback(
     (expected: string | null, text: string) => {
@@ -45,5 +56,38 @@ export function useCommitDraft(repoId: string) {
     [change, repoId, state],
   );
 
-  return useMemo(() => ({ draft, change, replace, restore }), [draft, change, replace, restore]);
+  return useMemo(() => ({ draft, change, fill, replace, restore }), [draft, change, fill, replace, restore]);
+}
+
+/** The commit that the next one replaces. */
+export interface Amendment {
+  commit: string;
+  /** Its message is still to be read and filled in, because nothing was written when the user chose to amend. */
+  fills: boolean;
+  /** The message that was filled in. */
+  message: string | null;
+}
+
+const amendmentName = 'changes.amendment';
+const amendmentKey = (repoId: string) => `burl.commit-amendment.${repoId}`;
+
+/** What the user chose to amend, or null. It is kept like the draft, which may hold the message of that commit. */
+export function useAmendment(repoId: string): [Amendment | null, (next: Amendment | null) => void] {
+  const state = useRepositoryStates().of(repoId);
+  const [stored] = useState(() => {
+    const text = sessionStorage.getItem(amendmentKey(repoId));
+    return text === null ? null : (JSON.parse(text) as Amendment);
+  });
+  const change = useCallback(
+    (next: Amendment | null) => {
+      if (next === null) {
+        sessionStorage.removeItem(amendmentKey(repoId));
+      } else {
+        sessionStorage.setItem(amendmentKey(repoId), JSON.stringify(next));
+      }
+      state.set(amendmentName, next);
+    },
+    [repoId, state],
+  );
+  return [useStateValue(state, amendmentName, stored), change];
 }

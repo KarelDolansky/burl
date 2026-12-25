@@ -27,19 +27,20 @@ public static class CommitService
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">A repository with a working tree.</param>
     /// <param name="message">The commit message; it must contain more than whitespace.</param>
-    /// <param name="amend">Replace the last commit instead of adding one.</param>
+    /// <param name="amends">Full id of the commit to replace, which must still be HEAD; null adds a commit.</param>
     /// <param name="hookTimeout">Time limit of the commit including its hooks.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="ArgumentException">The message is empty.</exception>
     /// <exception cref="UnsupportedRepositoryException">The repository is bare.</exception>
     /// <exception cref="IdentityMissingException"><c>user.name</c> or <c>user.email</c> is not set.</exception>
     /// <exception cref="CommitRefusedException">git did not commit: nothing staged, a hook failed, the commit could not be signed, the amended commit has no author name.</exception>
+    /// <exception cref="HeadMovedException">HEAD is not the commit to replace any more.</exception>
     /// <exception cref="ConflictsUnresolvedException">Conflicted files are not resolved and staged yet.</exception>
     public static Task<CommitResult> CommitAsync(
         RepositoryWriter writer,
         RepositoryContext repository,
         string message,
-        bool amend,
+        string? amends,
         TimeSpan hookTimeout,
         CancellationToken cancellationToken)
     {
@@ -51,7 +52,7 @@ public static class CommitService
             throw new ArgumentException("The commit message is empty.", nameof(message));
         }
 
-        string[] command = amend
+        string[] command = amends is not null
             ? ["commit", "--quiet", "--cleanup=whitespace", "--amend", "--file=-"]
             : ["commit", "--quiet", "--cleanup=whitespace", "--file=-"];
 
@@ -59,6 +60,11 @@ public static class CommitService
             repository,
             async (session, token) =>
             {
+                if (amends is not null)
+                {
+                    await ExpectedHead.EnsureAsync(session, amends, token);
+                }
+
                 using var input = new MemoryStream(Utf8.GetBytes(message));
                 GitResult result;
                 try

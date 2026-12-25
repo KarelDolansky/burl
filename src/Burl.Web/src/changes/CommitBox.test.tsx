@@ -1,7 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { CommitResult } from '../api/changes';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { RepositoryStates } from '../app/repositoryStates';
+import { RepositoryStatesContext } from '../app/repositoryStatesContext';
 import { RepositoryStatesProvider } from '../app/RepositoryStatesProvider';
+import { json, mockApi } from '../test/mockApi';
 import { CommitBox, type CommitOperation } from './CommitBox';
 
 const repoId = '00000000000000aa';
@@ -64,12 +67,12 @@ describe('CommitBox', () => {
     expect(screen.getByRole('checkbox').hasAttribute('disabled')).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Commit merge' }));
 
-    expect(onCommit).toHaveBeenCalledWith("Merge branch 'feature'", false, expect.any(Function));
+    expect(onCommit).toHaveBeenCalledWith("Merge branch 'feature'", null, expect.any(Function));
   });
 
   it('starts from the template, which has to be filled in, and again after the commit', () => {
     const onCommit = vi.fn(
-      (_message: string, _amend: boolean, onCommitted: (result: CommitResult) => void) => {
+      (_message: string, _amends: string | null, onCommitted: (result: CommitResult) => void) => {
         onCommitted({ id: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', summary: 'Fix' });
       },
     );
@@ -101,6 +104,112 @@ describe('CommitBox', () => {
 
     await waitFor(() => {
       expect(message().value).toBe('Add retry queue');
+    });
+  });
+
+  describe('amending', () => {
+    const first = 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1';
+    const second = 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2';
+    const messages: Record<string, string> = { [first]: 'First\n', [second]: 'Second\n' };
+
+    function renderAt(onCommit = vi.fn()) {
+      mockApi(
+        Object.fromEntries(
+          Object.entries(messages).map(([commit, text]) => [
+            `GET /api/repos/${repoId}/commit/${commit}`,
+            () => json({ message: text }),
+          ]),
+        ),
+      );
+      const states = new RepositoryStates();
+      const box = (head: string, shown = true) => (
+        <RepositoryStatesContext value={states}>
+          {shown && (
+            <CommitBox
+              repoId={repoId}
+              head={head}
+              operation={null}
+              stagedCount={1}
+              conflicts={0}
+              pending={false}
+              failure={null}
+              onDismissFailure={() => undefined}
+              onCommit={onCommit}
+              onUndoCommit={() => undefined}
+            />
+          )}
+        </RepositoryStatesContext>
+      );
+      const { rerender } = render(box(first));
+      return {
+        onCommit,
+        show: (head: string, shown?: boolean) => {
+          rerender(box(head, shown));
+        },
+      };
+    }
+
+    const checkbox = () => screen.getByRole<HTMLInputElement>('checkbox', { name: 'Amend last commit' });
+
+    const filledWith = (text: string) =>
+      waitFor(() => {
+        expect(message().value).toBe(text);
+      });
+
+    it('takes the commit just made, also before the new HEAD is read', async () => {
+      const { onCommit } = renderAt(
+        vi.fn((_message: string, _amends: string | null, onCommitted: (result: CommitResult) => void) => {
+          onCommitted({ id: second, summary: 'Second' });
+        }),
+      );
+      fireEvent.change(message(), { target: { value: 'Second' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Commit 1' }));
+
+      fireEvent.click(checkbox());
+      await filledWith('Second');
+      fireEvent.click(screen.getByRole('button', { name: 'Amend' }));
+
+      expect(onCommit).toHaveBeenLastCalledWith('Second', second, expect.any(Function));
+    });
+
+    it('stays chosen when the view is left, also before the message arrived', async () => {
+      const { onCommit, show } = renderAt();
+      fireEvent.click(checkbox());
+      show(first, false);
+      show(first);
+
+      expect(checkbox().checked).toBe(true);
+      await filledWith('First');
+      show(first, false);
+      show(first);
+      fireEvent.click(screen.getByRole('button', { name: 'Amend' }));
+
+      expect(onCommit).toHaveBeenCalledWith('First', first, expect.any(Function));
+      fireEvent.click(checkbox());
+      expect(message().value).toBe('');
+    });
+
+    it('is given up with the message it filled in when another commit became the last one', async () => {
+      const { show } = renderAt();
+      fireEvent.click(checkbox());
+      await filledWith('First');
+
+      show(second);
+
+      expect(checkbox().checked).toBe(false);
+      expect(message().value).toBe('');
+    });
+
+    it('keeps the words of the user when it is given up', async () => {
+      const { show } = renderAt();
+      fireEvent.click(checkbox());
+      await filledWith('First');
+      fireEvent.change(message(), { target: { value: 'First, better' } });
+
+      show(second);
+
+      expect(checkbox().checked).toBe(false);
+      expect(message().value).toBe('First, better');
     });
   });
 
@@ -194,7 +303,7 @@ describe('CommitBox', () => {
     const committed: CommitResult = { id: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', summary: 'First' };
     renderBox(
       null,
-      vi.fn((_message: string, _amend: boolean, onCommitted: (result: CommitResult) => void) => {
+      vi.fn((_message: string, _amends: string | null, onCommitted: (result: CommitResult) => void) => {
         onCommitted(committed);
       }),
       onUndoCommit,
@@ -214,11 +323,42 @@ describe('CommitBox', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
+  it('undoes the last commit after the branch was moved back to where the commit was made', () => {
+    const onUndoCommit = vi.fn();
+    const box = (head: string) => (
+      <RepositoryStatesProvider>
+        <CommitBox
+          repoId={repoId}
+          head={head}
+          operation={null}
+          stagedCount={1}
+          conflicts={0}
+          pending={false}
+          failure={null}
+          onDismissFailure={() => undefined}
+          onCommit={(_message, _amends, onCommitted) => {
+            onCommitted({ id: 'new', summary: 'New' });
+          }}
+          onUndoCommit={onUndoCommit}
+        />
+      </RepositoryStatesProvider>
+    );
+    const { rerender } = render(box('old'));
+    fireEvent.change(message(), { target: { value: 'New' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Commit 1' }));
+
+    rerender(box('new'));
+    rerender(box('old'));
+    fireEvent.click(screen.getByRole('button', { name: 'Undo last commit' }));
+
+    expect(onUndoCommit).toHaveBeenCalledWith('old');
+  });
+
   it('clears the message after the commit, but not one written meanwhile', () => {
     const results: ((result: CommitResult) => void)[] = [];
     renderBox(
       { kind: 'Merge', message: null, waiting: false },
-      vi.fn((_message: string, _amend: boolean, onCommitted: (result: CommitResult) => void) => {
+      vi.fn((_message: string, _amends: string | null, onCommitted: (result: CommitResult) => void) => {
         results.push(onCommitted);
       }),
     );

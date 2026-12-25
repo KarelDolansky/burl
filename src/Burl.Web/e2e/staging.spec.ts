@@ -175,6 +175,31 @@ test('commits the staged changes and amends the commit', async ({ openBurl, fixt
   expect(git(fixtureRepository, 'rev-parse', 'HEAD~1')).toBe(parent);
 });
 
+test('amends only the commit that was the last one when Amend was chosen', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  git(fixtureRepository, 'config', 'user.name', 'Alice Example');
+  git(fixtureRepository, 'config', 'user.email', 'alice@example.com');
+  const page = await openBurl([fixtureRepository]);
+  const amend = page.getByRole('checkbox', { name: 'Amend last commit' });
+  const message = page.getByRole('textbox', { name: 'Commit message' });
+  const last = git(fixtureRepository, 'log', '-1', '--format=%s').trim();
+  await amend.check();
+  await expect(message).toHaveValue(new RegExp(`^${last}`));
+
+  await page.keyboard.press('Control+2');
+  await expect(page).toHaveURL(/history/);
+  await page.keyboard.press('Control+1');
+  await expect(amend).toBeChecked();
+  await expect(message).toHaveValue(new RegExp(`^${last}`));
+
+  git(fixtureRepository, 'commit', '--quiet', '-m', 'Made in a terminal');
+
+  await expect(amend).not.toBeChecked();
+  await expect(message).toHaveValue('');
+});
+
 test('undoes the last commit, and asks first when it is pushed', async ({ openBurl, fixtureRepository }) => {
   git(fixtureRepository, 'config', 'user.name', 'Alice Example');
   git(fixtureRepository, 'config', 'user.email', 'alice@example.com');

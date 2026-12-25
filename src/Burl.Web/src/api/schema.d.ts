@@ -2126,8 +2126,8 @@ export interface components {
     CommitRequest: {
       /** @description The commit message as written; surrounding whitespace is removed. */
       message: string;
-      /** @description Replace the last commit instead of adding one. */
-      amend: null | boolean;
+      /** @description Full id of the commit to replace: the one HEAD pointed to when the user asked. Null adds a commit. */
+      amends: null | string;
     };
     /** @description The commit that was made. */
     CommitResult: {

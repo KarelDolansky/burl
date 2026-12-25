@@ -185,7 +185,7 @@ public sealed class OperationServiceTests : IDisposable
 
         await OperationService.TakeSideAsync(Writer, context, ["a.txt"], ConflictSide.Incoming, Token);
         await StagingService.StageAsync(Writer, context, ["a.txt"], Token);
-        await CommitService.CommitAsync(Writer, context, details.Message!, amend: false, Timeout, Token);
+        await CommitService.CommitAsync(Writer, context, details.Message!, amends: null, Timeout, Token);
 
         _repository.Git("log", "-1", "--format=%s|%an|%cn").ShouldBe("Topic by Bob|Bob Example|Alice Example");
         (await OperationDetails.ReadAsync(context, Token)).Operation.ShouldBeNull();
@@ -670,7 +670,7 @@ public sealed class OperationServiceTests : IDisposable
         Resolve("both\n");
         await Should.ThrowAsync<CommitPendingException>(() => OperationService.ContinueAsync(Writer, context, Timeout, Token));
 
-        await CommitService.CommitAsync(Writer, context, details.Message!, amend: false, Timeout, Token);
+        await CommitService.CommitAsync(Writer, context, details.Message!, amends: null, Timeout, Token);
         (await DetailsAsync()).ShouldBe(new OperationDetails(OperationInProgress.CherryPick, null, null, null, null, null, null, null, 2, head));
 
         (await OperationService.ContinueAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.CherryPick);
@@ -679,7 +679,7 @@ public sealed class OperationServiceTests : IDisposable
         details.Incoming.ShouldBe(_repository.Git("rev-parse", "topic"));
         details.Remaining.ShouldBe(0);
         Resolve("all\n");
-        await CommitService.CommitAsync(Writer, context, details.Message!, amend: false, Timeout, Token);
+        await CommitService.CommitAsync(Writer, context, details.Message!, amends: null, Timeout, Token);
 
         (await DetailsAsync()).Operation.ShouldBeNull();
         _repository.Git("log", "-4", "--format=%s").ShouldBe("Three\nTwo\nOne\nMain");
@@ -774,7 +774,7 @@ public sealed class OperationServiceTests : IDisposable
         StopASequence("revert");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         Resolve("both\n");
-        var commit = await CommitService.CommitAsync(Writer, context, "Revert One", amend: false, Timeout, Token);
+        var commit = await CommitService.CommitAsync(Writer, context, "Revert One", amends: null, Timeout, Token);
         (await StatusService.DetectOperationAsync(context, Token)).ShouldBe(OperationInProgress.Revert);
 
         await OperationService.AbortAsync(Writer, context, Token);

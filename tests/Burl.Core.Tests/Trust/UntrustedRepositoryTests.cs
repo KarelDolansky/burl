@@ -131,7 +131,7 @@ public sealed class UntrustedRepositoryTests : IDisposable
         plain.Git("add", "a.txt");
 
         await RefusedThenRunOnceTrustedAsync(plain, (writer, context) =>
-            CommitService.CommitAsync(writer, context, "Change", amend: false, TimeSpan.FromMinutes(1), Token));
+            CommitService.CommitAsync(writer, context, "Change", amends: null, TimeSpan.FromMinutes(1), Token));
     }
 
     [Fact]
@@ -145,7 +145,7 @@ public sealed class UntrustedRepositoryTests : IDisposable
         Directory.CreateSymbolicLink(link, plain.FullPath("dir/sub"));
 
         await RefusedThenRunOnceTrustedAsync(plain, link, (writer, context) =>
-            CommitService.CommitAsync(writer, context, "Change", amend: false, TimeSpan.FromMinutes(1), Token));
+            CommitService.CommitAsync(writer, context, "Change", amends: null, TimeSpan.FromMinutes(1), Token));
     }
 
     [Fact]
@@ -160,7 +160,7 @@ public sealed class UntrustedRepositoryTests : IDisposable
         GitCli.Expect(inner, null, "config", "core.worktree", plain.Path);
 
         await RefusedThenRunOnceTrustedAsync(plain, inner, (writer, context) =>
-            CommitService.CommitAsync(writer, context, "Change", amend: false, TimeSpan.FromMinutes(1), Token));
+            CommitService.CommitAsync(writer, context, "Change", amends: null, TimeSpan.FromMinutes(1), Token));
     }
 
     [Fact]

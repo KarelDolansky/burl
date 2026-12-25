@@ -7,7 +7,7 @@ import { operationNames, type OperationKind } from '../operations/useOperation';
 import { ContextMenu } from '../ui/ContextMenu';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { ClockIcon, UndoIcon } from '../ui/icons';
-import { useCommitDraft } from './useCommitDraft';
+import { useAmendment, useCommitDraft } from './useCommitDraft';
 
 /** The operation in progress, as the commit box needs it. */
 export interface CommitOperation {
@@ -62,7 +62,7 @@ function blocker(
 
 /**
  * The commit message box under the change list. The draft is kept per repository for the window session. Amend
- * fills in the last commit's message when the box is empty. `Ctrl+Enter` commits; a refusal (a hook failed,
+ * fills in the last commit's message when the box is empty, and is given up when another commit becomes the last one. `Ctrl+Enter` commits; a refusal (a hook failed,
  * nothing staged) shows git's output and keeps the message, and so does a message changed while the commit runs. During a merge, cherry-pick or revert it
  * commits that, starting from git's message when there is no draft; during a rebase it does not commit, because the rebase commits as it continues.
  * Without a draft the box starts with the commit template; as in git, the template alone is not a message. A message of
@@ -97,59 +97,77 @@ export function CommitBox({
   pending: boolean;
   failure: Error | null;
   onDismissFailure: () => void;
-  onCommit: (message: string, amend: boolean, onCommitted: (result: CommitResult) => void) => void;
+  onCommit: (message: string, amends: string | null, onCommitted: (result: CommitResult) => void) => void;
   onUndoCommit: (commit: string) => void;
 }) {
   const keymap = useKeymap();
-  const { draft, change: changeDraft, replace: replaceDraft } = useCommitDraft(repoId);
+  const { draft, change: changeDraft, fill: fillDraft, replace: replaceDraft } = useCommitDraft(repoId);
   const [cleared, setCleared] = useState(false);
   const initial = (operation === null ? template : operation.message) ?? '';
   const message = draft ?? (cleared ? '' : initial);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [replaced, setReplaced] = useState<string | null>(null);
-  const [amend, setAmend] = useState(false);
-  const [amendedMessage, setAmendedMessage] = useState<string | null>(null);
-  const [committed, setCommitted] = useState<{ result: CommitResult; onto: string | null } | null>(null);
+  const [committed, setCommitted] = useState<CommitResult | null>(null);
+  const [ahead, setAhead] = useState<{ commit: string; head: string | null } | null>(null);
+  if (ahead !== null && ahead.head !== head) {
+    setAhead(null);
+  }
+  // Until the status is read again, `head` is still the commit from before the one made here.
+  const last = ahead !== null && ahead.head === head ? ahead.commit : head;
+  const [amendment, setAmendment] = useAmendment(repoId);
+  const amend = amendment !== null && amendment.commit === last && operation === null;
   const [loadFailure, setLoadFailure] = useState<Error | null>(null);
   const summaryLength = [...characters.segment(firstLine(message))].length;
   const reason = blocker(message, template, stagedCount, amend, pending, operation, conflicts);
 
-  const messageRequest = useRef<AbortController | null>(null);
+  useEffect(() => {
+    if (amendment !== null && amendment.commit !== last && operation === null) {
+      setAmendment(null);
+      if (amendment.message !== null) {
+        replaceDraft(amendment.message, '');
+      }
+    }
+  }, [amendment, last, operation, replaceDraft, setAmendment]);
 
-  useEffect(
-    () => () => {
-      messageRequest.current?.abort();
-    },
-    [],
-  );
+  const filledFrom = amend && amendment.fills ? amendment.commit : null;
+  useEffect(() => {
+    if (filledFrom === null) {
+      return;
+    }
+    const request = new AbortController();
+    fetchCommit(repoId, filledFrom, request.signal).then(
+      (commit) => {
+        if (!request.signal.aborted) {
+          const previous = commit.message.replace(/\n+$/, '');
+          fillDraft(previous);
+          setAmendment({ commit: filledFrom, fills: false, message: previous });
+        }
+      },
+      (error: unknown) => {
+        if (!request.signal.aborted) {
+          setLoadFailure(error instanceof Error ? error : new Error(String(error)));
+        }
+      },
+    );
+    return () => {
+      request.abort();
+    };
+  }, [repoId, filledFrom, fillDraft, setAmendment]);
 
   const change = (next: string) => {
     changeDraft(next);
     setCleared(next === '');
   };
 
-  const toggleAmend = async (checked: boolean) => {
-    setAmend(checked);
+  const toggleAmend = (checked: boolean) => {
     setLoadFailure(null);
-    messageRequest.current?.abort();
-    const unwritten = message.trim() === '' || (draft === null && message === initial);
-    if (checked && unwritten && head !== null) {
-      const request = new AbortController();
-      messageRequest.current = request;
-      try {
-        const previous = (await fetchCommit(repoId, head, request.signal)).message.replace(/\n+$/, '');
-        if (!request.signal.aborted) {
-          setAmendedMessage(previous);
-          replaceDraft(draft, previous);
-        }
-      } catch (error) {
-        if (!request.signal.aborted) {
-          setLoadFailure(error instanceof Error ? error : new Error(String(error)));
-        }
-      }
-    } else if (!checked && message === amendedMessage) {
-      setAmendedMessage(null);
+    if (checked && last !== null) {
+      setAmendment({ commit: last, fills: draft === null || draft.trim() === '', message: null });
+      return;
+    }
+    setAmendment(null);
+    if (message === amendment?.message) {
       changeDraft('');
       setCleared(false);
     }
@@ -166,10 +184,10 @@ export function CommitBox({
       return;
     }
     setCommitted(null);
-    onCommit(message, amend, (result) => {
-      setCommitted({ result, onto: head });
-      setAmend(false);
-      setAmendedMessage(null);
+    onCommit(message, amend ? amendment.commit : null, (result) => {
+      setCommitted(result);
+      setAhead({ commit: result.id, head });
+      setAmendment(null);
       setReplaced(null);
       setCleared(operation !== null);
       replaceDraft(message, '');
@@ -177,7 +195,7 @@ export function CommitBox({
   };
 
   const undoBlocker =
-    head === null
+    last === null
       ? 'There is no commit yet.'
       : operation !== null
         ? 'Finish the operation in progress first.'
@@ -186,14 +204,12 @@ export function CommitBox({
           : null;
 
   const undoCommit = () => {
-    if (head === null || undoBlocker !== null) {
+    if (last === null || undoBlocker !== null) {
       return;
     }
     setCommitted(null);
-    setAmend(false);
-    setAmendedMessage(null);
-    // Until the status is read again, `head` is still the commit from before the one made here.
-    onUndoCommit(committed?.onto === head ? committed.result.id : head);
+    setAmendment(null);
+    onUndoCommit(last);
   };
 
   useCommand('changes.undoCommit', undoCommit, undoBlocker === null);
@@ -286,7 +302,7 @@ export function CommitBox({
         <label
           className="flex items-center gap-1"
           title={
-            head === null
+            last === null
               ? 'There is no commit yet.'
               : operation !== null
                 ? 'Finish the operation in progress first.'
@@ -296,9 +312,9 @@ export function CommitBox({
           <input
             type="checkbox"
             checked={amend}
-            disabled={head === null || pending || operation !== null}
+            disabled={last === null || pending || operation !== null}
             onChange={(event) => {
-              void toggleAmend(event.target.checked);
+              toggleAmend(event.target.checked);
             }}
           />
           Amend last commit
@@ -345,9 +361,8 @@ export function CommitBox({
         </div>
       )}
       {committed !== null && failure === null && (
-        <p role="status" className="truncate text-small text-muted" title={committed.result.summary}>
-          Committed <span className="font-mono">{committed.result.id.slice(0, 7)}</span>{' '}
-          {committed.result.summary}
+        <p role="status" className="truncate text-small text-muted" title={committed.summary}>
+          Committed <span className="font-mono">{committed.id.slice(0, 7)}</span> {committed.summary}
         </p>
       )}
     </section>

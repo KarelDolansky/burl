@@ -61,8 +61,6 @@ public static partial class HistoryEditService
     /// <summary><c>fixup -C</c> came with git 2.32.</summary>
     private static readonly GitVersion MinimumForMessages = new(2, 32, 0);
 
-    private static readonly IReadOnlySet<int> VerifyExitCodes = new HashSet<int> { 0, 1, 128 };
-
     /// <summary>Reads the commits from HEAD back to a commit.</summary>
     /// <param name="repository">The repository.</param>
     /// <param name="from">Full id of the oldest commit to edit.</param>
@@ -210,12 +208,7 @@ public static partial class HistoryEditService
         List<HistoryEditStep> steps,
         CancellationToken cancellationToken)
     {
-        var current = await session.ReadAsync(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], VerifyExitCodes, cancellationToken);
-        if (Encoding.ASCII.GetString(current.StandardOutput.Span).Trim() != head)
-        {
-            throw new HeadMovedException();
-        }
-
+        await ExpectedHead.EnsureAsync(session, head, cancellationToken);
         var result = await session.ReadAsync(LogCommand(steps.Count), cancellationToken);
         var chain = Parse(result.StandardOutput.Span);
         if (chain.Any(entry => entry.Parents.Count > 1))

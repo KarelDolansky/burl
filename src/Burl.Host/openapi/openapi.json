@@ -4776,7 +4776,7 @@
       "CommitRequest": {
         "required": [
           "message",
-          "amend"
+          "amends"
         ],
         "type": "object",
         "properties": {
@@ -4784,12 +4784,12 @@
             "type": "string",
             "description": "The commit message as written; surrounding whitespace is removed."
           },
-          "amend": {
+          "amends": {
             "type": [
               "null",
-              "boolean"
+              "string"
             ],
-            "description": "Replace the last commit instead of adding one."
+            "description": "Full id of the commit to replace: the one HEAD pointed to when the user asked. Null adds a commit."
           }
         }
       },

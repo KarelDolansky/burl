@@ -174,9 +174,9 @@ export function useWorkingTreeWrites(repoId: string) {
   );
 
   const commit = useCallback(
-    (message: string, amend: boolean, onCommitted: (result: CommitResult) => void) => {
+    (message: string, amends: string | null, onCommitted: (result: CommitResult) => void) => {
       perform(async () => {
-        onCommitted(await commitChanges(repoId, message, amend));
+        onCommitted(await commitChanges(repoId, message, amends));
       }, 'commit');
     },
     [perform, repoId],
