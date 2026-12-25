@@ -961,7 +961,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Commits what is staged, or replaces the last commit with it (amend). The repository's hooks run. 400 for an empty message, 409 identity-missing when user.name or user.email is not set, 409 conflicts-unresolved with the paths in conflict, 422 commit-refused when git does not commit (nothing staged, a hook failed) with git's or the hook's output. */
+    /** @description Commits what is staged, or replaces the last commit with it (amend). The repository's hooks run. 400 for an empty message, 409 identity-missing when user.name or user.email is not set, 409 conflicts-unresolved with the paths in conflict, 422 commit-refused when git does not commit (nothing staged, a hook failed, the commit could not be signed) with git's or the hook's output. */
     post: operations['Commit'];
     delete?: never;
     options?: never;
@@ -1422,7 +1422,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Adds a commit that takes the changes of an earlier one back. Same answers as cherry-pick, with stoppedIn Revert. */
+    /** @description Adds a commit that takes the changes of an earlier one back. Same answers as cherry-pick, with stoppedIn Revert, and 409 revert-not-committed when its changes are staged but git could not commit them. */
     post: operations['Revert'];
     delete?: never;
     options?: never;

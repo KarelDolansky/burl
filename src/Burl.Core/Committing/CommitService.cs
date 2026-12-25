@@ -20,6 +20,9 @@ public static class CommitService
     /// <summary>Exit code of <c>git commit</c> when it refuses (nothing staged, a hook failed); fatal errors exit with 128.</summary>
     private static readonly IReadOnlySet<int> RefusalExitCodes = new HashSet<int> { 0, 1 };
 
+    /// <summary>What git says when it could not write the commit, for example because signing it failed (stable in the C locale).</summary>
+    private const string NotWritten = "failed to write commit object";
+
     /// <summary>
     /// Commits what is staged with the message as written (only surrounding whitespace is removed). The repository's
     /// hooks run (it allows writes, so it is trusted or defines none) with <see cref="GitOptions.HookTimeout"/>.
@@ -33,7 +36,7 @@ public static class CommitService
     /// <exception cref="ArgumentException">The message is empty.</exception>
     /// <exception cref="UnsupportedRepositoryException">The repository is bare.</exception>
     /// <exception cref="IdentityMissingException"><c>user.name</c> or <c>user.email</c> is not set.</exception>
-    /// <exception cref="CommitRefusedException">git did not commit: nothing staged, a hook failed.</exception>
+    /// <exception cref="CommitRefusedException">git did not commit: nothing staged, a hook failed, the commit could not be signed.</exception>
     /// <exception cref="ConflictsUnresolvedException">Conflicted files are not resolved and staged yet.</exception>
     /// <exception cref="GitCommandFailedException">git failed in another way.</exception>
     public static Task<CommitResult> CommitAsync(
@@ -70,6 +73,10 @@ public static class CommitService
                 {
                     throw new IdentityMissingException(failed);
                 }
+                catch (GitCommandFailedException failed) when (failed.StandardError.Contains(NotWritten, StringComparison.Ordinal))
+                {
+                    throw new CommitRefusedException(failed.StandardError.Trim(), failed);
+                }
                 catch (GitCommandFailedException)
                 {
                     if (await ConflictedPath.ReadAllAsync(session, token) is { Count: > 0 } conflicted)
@@ -95,7 +102,7 @@ public static class CommitService
 }
 
 /// <summary>git did not commit; <see cref="Output"/> says why (git's or a hook's output).</summary>
-public sealed class CommitRefusedException(string output) : Exception("git did not commit.")
+public sealed class CommitRefusedException(string output, Exception? inner = null) : Exception("git did not commit.", inner)
 {
     public string Output => output;
 }

@@ -57,6 +57,13 @@ public sealed partial class TestRepository : IDisposable
         }
     }
 
+    /// <summary>From now on git signs every commit, with a program that does not exist.</summary>
+    public void SignWithAMissingProgram()
+    {
+        Git("config", "gpg.program", "burl-no-such-program");
+        Git("config", "commit.gpgSign", "true");
+    }
+
     public TestRepository WriteFile(string relativePath, string content) =>
         WriteFile(relativePath, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(content));
 

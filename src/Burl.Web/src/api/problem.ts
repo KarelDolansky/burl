@@ -17,7 +17,7 @@ export interface Problem {
   /** `writes-not-allowed`: the programs the repository defines. */
   commandSettings?: CommandSetting[];
   writeCommandSettings?: CommandSetting[];
-  /** `commit-refused`, `git-refused`, `checkout-hook-failed`, `operation-stopped`, `branch-not-merged`, remote failures: git's or a hook's explanation. */
+  /** `commit-refused`, `git-refused`, `checkout-hook-failed`, `operation-stopped`, `revert-not-committed`, `branch-not-merged`, remote failures: git's or a hook's explanation. */
   output?: string;
   /** `branch-not-merged`: the branch that was not deleted; `upstream-missing`: the branch to push. */
   branch?: string;

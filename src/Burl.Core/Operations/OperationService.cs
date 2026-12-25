@@ -26,7 +26,12 @@ public enum ConflictSide
 /// <summary>Starts merges, rebases, cherry-picks and reverts, continues, skips or aborts them, and resolves conflicted files with one side.</summary>
 public static partial class OperationService
 {
-    internal static readonly IReadOnlySet<int> StopExitCodes = new HashSet<int> { 0, 1, 2 };
+    /// <summary>
+    /// Exit codes after which an operation may have stopped. A merge ends with 128 when it cannot write its commit, for
+    /// example because signing it failed, and stays in progress; git ends with it also when it refuses to start.
+    /// </summary>
+    internal static readonly IReadOnlySet<int> StopExitCodes = new HashSet<int> { 0, 1, 2, 128 };
+
     private const string Continue = "--continue";
     private const string Skip = "--skip";
     private static readonly IReadOnlySet<int> DifferenceExitCodes = new HashSet<int> { 0, 1 };
@@ -99,6 +104,7 @@ public static partial class OperationService
     /// <summary>Adds a commit that takes the changes of an earlier commit back, with git's message.</summary>
     /// <inheritdoc cref="CherryPickAsync"/>
     /// <exception cref="NothingToApplyException">The current branch does not have the commit's changes any more.</exception>
+    /// <exception cref="RevertNotCommittedException">git made the changes, but could not commit them.</exception>
     /// <exception cref="IdentityMissingException"><c>user.name</c> or <c>user.email</c> is not set.</exception>
     public static Task<OperationOutcome> RevertAsync(
         RepositoryWriter writer,
@@ -295,6 +301,8 @@ public static partial class OperationService
                 await CommitterIdentity.EnsureKnownAsync(session, token);
             }
 
+            var hadStagedChanges = command[0] == "revert" && !await IndexIsHeadAsync(session, token);
+
             var target = FullRef().IsMatch(revision) ? await ShortNameAsync(session, revision, token) : revision;
             try
             {
@@ -310,6 +318,15 @@ public static partial class OperationService
             {
                 throw new NothingToApplyException(OperationInProgress.Revert);
             }
+            catch (GitRefusedException refused) when (command[0] == "revert" && !hadStagedChanges)
+            {
+                if (await IndexIsHeadAsync(session, token))
+                {
+                    throw;
+                }
+
+                throw new RevertNotCommittedException(refused.Output, refused);
+            }
             catch (OperationStoppedException stopped) when (stopped.Operation == OperationInProgress.CherryPick)
             {
                 if (!await IndexIsHeadAsync(session, token))
@@ -323,7 +340,7 @@ public static partial class OperationService
         }, cancellationToken);
     }
 
-    /// <summary>A cherry-pick stopped without a conflict because its commit would be empty.</summary>
+    /// <summary>Whether nothing is staged.</summary>
     private static async Task<bool> IndexIsHeadAsync(WriteSession session, CancellationToken cancellationToken) =>
         (await session.ReadAsync(["diff", "--cached", "--quiet"], DifferenceExitCodes, cancellationToken)).ExitCode == 0;
 
@@ -468,6 +485,16 @@ public sealed class OperationStoppedException(OperationInProgress operation, str
 {
     public OperationInProgress Operation => operation;
 
+    public string Output => output;
+}
+
+/// <summary>
+/// git staged the changes of a revert, but could not commit them, for example because signing the commit failed. Unlike
+/// after a cherry-pick, no operation is in progress then; <see cref="Output"/> says why.
+/// </summary>
+public sealed class RevertNotCommittedException(string output, Exception inner)
+    : Exception("The changes of the revert are staged, but git could not commit them. Solve what git says, then commit or discard them.", inner)
+{
     public string Output => output;
 }
 

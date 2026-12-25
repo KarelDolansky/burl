@@ -184,7 +184,8 @@ public static class RemoteService
                 _ => ["pull", "--progress", "--no-recurse-submodules", "--ff-only"],
             };
 
-            var result = await NetworkAsync(session, command, new WriteInput(null, timeout, ConfigExitCodes, progress, OperationService.KeepCommentLines), token);
+            var wasInOperation = await StatusService.DetectOperationAsync(repository, token) is not null;
+            var result = await NetworkAsync(session, command, new WriteInput(null, timeout, OperationService.StopExitCodes, progress, OperationService.KeepCommentLines), token);
 
             if (result.ExitCode == 0)
             {
@@ -198,7 +199,12 @@ public static class RemoteService
                 throw new RemoteAuthenticationFailedException(result.StandardError.Trim(), failure);
             }
 
-            if (await OperationService.StoppedAtConflictAsync(session, repository, result, token) is { } operation)
+            if (PullNotFastForwardException.IsNotFastForward(result.StandardError))
+            {
+                throw new PullNotFastForwardException(result.StandardError.Trim(), failure);
+            }
+
+            if (!wasInOperation && await OperationService.StoppedAtConflictAsync(session, repository, result, token) is { } operation)
             {
                 return new PullResult(operation);
             }
@@ -361,10 +367,6 @@ public static class RemoteService
         catch (GitCommandFailedException failed) when (RemoteAuthenticationFailedException.IsAuthenticationFailure(failed.StandardError))
         {
             throw new RemoteAuthenticationFailedException(failed.StandardError.Trim(), failed);
-        }
-        catch (GitCommandFailedException failed) when (PullNotFastForwardException.IsNotFastForward(failed.StandardError))
-        {
-            throw new PullNotFastForwardException(failed.StandardError.Trim(), failed);
         }
         catch (GitCommandFailedException failed)
         {

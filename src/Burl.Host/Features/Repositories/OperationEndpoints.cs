@@ -59,7 +59,7 @@ internal static class OperationEndpoints
 
         repo.MapPost("/revert", RevertAsync)
             .WithName("Revert")
-            .WithDescription("Adds a commit that takes the changes of an earlier one back. Same answers as cherry-pick, with stoppedIn Revert.");
+            .WithDescription("Adds a commit that takes the changes of an earlier one back. Same answers as cherry-pick, with stoppedIn Revert, and 409 revert-not-committed when its changes are staged but git could not commit them.");
 
         repo.MapPost("/operation/continue", ContinueAsync)
             .WithName("ContinueOperation")

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using Burl.Core.Committing;
 using Burl.Core.Git;
 using Burl.Core.Operations;
 using Burl.Core.Remotes;
@@ -243,6 +244,25 @@ public sealed class RemoteServiceTests : IDisposable
 
         result.StoppedIn.ShouldBe(OperationInProgress.Merge);
         File.Exists(Path.Combine(_local.GitDirectory, "MERGE_HEAD")).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task PullAsync_ReportsAMergeWhoseCommitCannotBeSigned_AndTheNextPullIsRefused()
+    {
+        PushFromOther("other.txt", "other\n");
+        _local.WriteFile("local.txt", "local\n");
+        _local.Commit("Local");
+        _local.SignWithAMissingProgram();
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+
+        var stopped = await Should.ThrowAsync<OperationStoppedException>(() =>
+            RemoteService.PullAsync(Writer, context, PullMode.Merge, progress: null, Timeout, Token));
+        var refused = await Should.ThrowAsync<GitRefusedException>(() =>
+            RemoteService.PullAsync(Writer, context, PullMode.Merge, progress: null, Timeout, Token));
+
+        stopped.Operation.ShouldBe(OperationInProgress.Merge);
+        SigningFailure.IsIn(stopped.Output).ShouldBeTrue(stopped.Output);
+        refused.Output.ShouldContain("MERGE_HEAD exists");
     }
 
     [Fact]

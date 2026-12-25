@@ -1,3 +1,4 @@
+using Burl.Core.Committing;
 using Burl.Core.Git;
 using Burl.Host.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -34,6 +35,16 @@ public sealed class GitExceptionHandlerTests
         _written.ShouldNotBeNull().ProblemDetails.Status.ShouldBe(status);
         _written.HttpContext.Response.StatusCode.ShouldBe(status);
         _written.ProblemDetails.Type.ShouldNotBeNull().ShouldEndWith("/" + kind);
+    }
+
+    [Fact]
+    public async Task A_failed_signature_comes_with_advice()
+    {
+        await HandleAsync(new CommitRefusedException("error: gpg failed to sign the data"));
+        _written.ShouldNotBeNull().ProblemDetails.Detail.ShouldNotBeNull().ShouldEndWith(SigningFailure.Advice);
+
+        await HandleAsync(new CommitRefusedException("a hook said no"));
+        _written.ShouldNotBeNull().ProblemDetails.Detail.ShouldBe("git did not commit.");
     }
 
     [Theory]

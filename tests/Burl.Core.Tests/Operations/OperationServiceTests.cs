@@ -573,6 +573,51 @@ public sealed class OperationServiceTests : IDisposable
         _repository.Git("status", "--porcelain").ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData("merge", OperationInProgress.Merge)]
+    [InlineData("rebase", OperationInProgress.Rebase)]
+    [InlineData("cherry-pick", OperationInProgress.CherryPick)]
+    public async Task AnOperationWhoseCommitCannotBeSignedIsStoppedAndCanBeAborted(string command, OperationInProgress operation)
+    {
+        Diverge("a.txt", "main\n", "b.txt", "topic\n");
+        var head = _repository.Git("rev-parse", "HEAD");
+        _repository.SignWithAMissingProgram();
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var writer = Writers.CreateTrusting();
+
+        var stopped = await Should.ThrowAsync<OperationStoppedException>(() => command switch
+        {
+            "merge" => OperationService.MergeAsync(writer, context, "refs/heads/topic", Timeout, Token),
+            "rebase" => OperationService.RebaseAsync(writer, context, "refs/heads/topic", Timeout, Token),
+            _ => OperationService.CherryPickAsync(writer, context, "refs/heads/topic", Timeout, Token),
+        });
+
+        stopped.Operation.ShouldBe(operation);
+        SigningFailure.IsIn(stopped.Output).ShouldBeTrue(stopped.Output);
+
+        await OperationService.AbortAsync(writer, context, Token);
+        _repository.Git("rev-parse", "main").ShouldBe(head);
+        _repository.Git("status", "--porcelain").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task RevertAsync_SaysThatItsChangesAreStagedWhenTheCommitCannotBeSigned()
+    {
+        _repository.WriteFile("a.txt", "changed\n");
+        var changed = _repository.Commit("Change");
+        _repository.SignWithAMissingProgram();
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var notCommitted = await Should.ThrowAsync<RevertNotCommittedException>(() =>
+            OperationService.RevertAsync(Writers.CreateTrusting(), context, changed, Timeout, Token));
+
+        SigningFailure.IsIn(notCommitted.Output).ShouldBeTrue(notCommitted.Output);
+        _repository.Git("rev-parse", "HEAD").ShouldBe(changed);
+        _repository.Git("status", "--porcelain").ShouldBe("M  a.txt");
+        await Should.ThrowAsync<GitRefusedException>(() =>
+            OperationService.RevertAsync(Writers.CreateTrusting(), context, changed, Timeout, Token));
+    }
+
     [Fact]
     public async Task SkipRebaseCommitAsync_LeavesOutTheStoppedCommit()
     {

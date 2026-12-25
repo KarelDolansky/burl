@@ -62,7 +62,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 ("commandSettings", notAllowed.Assessment.CommandSettings),
                 ("writeCommandSettings", notAllowed.Assessment.WriteCommandSettings)),
             CommitRefusedException refused => WithExtensions(
-                Problem(StatusCodes.Status422UnprocessableEntity, "commit-refused", "Not committed", refused.Message),
+                Problem(StatusCodes.Status422UnprocessableEntity, "commit-refused", "Not committed", WithAdvice(refused.Message, refused.Output)),
                 ("output", refused.Output)),
             HeadMovedException => Problem(StatusCodes.Status409Conflict, "head-moved", "The branch has moved", exception.Message),
             CommitNotUndoableException => Problem(StatusCodes.Status422UnprocessableEntity, "commit-not-undoable", "Commit cannot be undone", exception.Message),
@@ -75,7 +75,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 Problem(StatusCodes.Status409Conflict, "lines-not-applied", "Lines not staged", notApplied.Message),
                 ("standardError", notApplied.StandardError)),
             GitRefusedException refused => WithExtensions(
-                Problem(StatusCodes.Status422UnprocessableEntity, "git-refused", "git refused the change", refused.Output),
+                Problem(StatusCodes.Status422UnprocessableEntity, "git-refused", "git refused the change", SigningFailure.IsIn(refused.Output) ? SigningFailure.Advice : refused.Output),
                 ("output", refused.Output)),
             DiscardHookFailedException hookFailed => WithExtensions(
                 HookFailed(hookFailed),
@@ -95,9 +95,12 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 Problem(StatusCodes.Status409Conflict, "operation-in-progress", "Another operation in progress", inProgress.Message),
                 ("operation", inProgress.Running.ToString())),
             OperationStoppedException stopped => WithExtensions(
-                Problem(StatusCodes.Status409Conflict, "operation-stopped", "Stopped without a conflict", stopped.Message),
+                Problem(StatusCodes.Status409Conflict, "operation-stopped", "Stopped without a conflict", WithAdvice(stopped.Message, stopped.Output)),
                 ("operation", stopped.Operation.ToString()),
                 ("output", stopped.Output)),
+            RevertNotCommittedException staged => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "revert-not-committed", "Revert not committed", WithAdvice(staged.Message, staged.Output)),
+                ("output", staged.Output)),
             NoOperationInProgressException => Problem(StatusCodes.Status409Conflict, "no-operation", "No such operation in progress", exception.Message),
             CommitPendingException => Problem(StatusCodes.Status409Conflict, "commit-pending", "Commit not made yet", exception.Message),
             NothingToApplyException => Problem(StatusCodes.Status409Conflict, "nothing-to-apply", "Nothing to apply", exception.Message),
@@ -181,6 +184,9 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
         });
         return true;
     }
+
+    private static string WithAdvice(string message, string output) =>
+        SigningFailure.IsIn(output) ? $"{message} {SigningFailure.Advice}" : message;
 
     private static ProblemDetails HookFailed(CheckoutHookFailedException failure) =>
         Problem(StatusCodes.Status422UnprocessableEntity, "checkout-hook-failed", "Done, but a hook failed", failure.Message);
