@@ -143,7 +143,7 @@ public sealed class DiskSpaceTests : IDisposable
     public async Task ApplyAsync_IsNotStartedWhenTheStashDoesNotFit()
     {
         _repository.WriteFile("a.txt", LargeContent("stashed"));
-        _repository.Git("stash", "push", "--quiet", "--", "a.txt");
+        _repository.Git("stash", "push", "--quiet");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         var before = State();
         SetFree(DiskSpace.Reserve + Large);
