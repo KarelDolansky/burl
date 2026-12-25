@@ -121,8 +121,8 @@ public sealed class StashWriteServiceTests : IDisposable
     {
         _repository.WriteFile("a.txt", "mine\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
-        var lockFile = Path.Combine(_repository.GitDirectory, "refs", "stash.lock");
-        await File.WriteAllTextAsync(lockFile, string.Empty, Token);
+        var lockFile = _repository.HasRefFiles ? "refs/stash.lock" : "reftable/tables.list.lock";
+        await File.WriteAllTextAsync(Path.Combine(_repository.GitDirectory, lockFile), string.Empty, Token);
 
         var refused = await Should.ThrowAsync<Exception>(() => StashWriteService.PushAsync(Writer, context, null, includeUntracked: true, Token));
 
