@@ -269,6 +269,11 @@ for them (`SchemaReferenceIds`).
   is only `--force-with-lease --force-if-includes`: the remote branch must still be where the last fetch saw it,
   and that commit must have been part of the local branch. A forced push goes to the remote the rejected one went to
   and sets the upstream like it.
+- **The branch a question named** is sent with the answer. Pull, push, merge, rebase, cherry-pick and revert work on the
+  branch that is checked out, which may be another one by the time the user answers "Merge … into main?" or chooses
+  "Force push"; the host then does nothing and answers 409 `branch-changed`. It asks git with
+  `symbolic-ref --quiet HEAD`, the only form of that command in the read allowlist, which also names a branch without
+  commits.
 - **Stashes** are addressed by their commit id; right before the write Burl finds its `stash@{n}` in
   `stash list`, so a stash added or dropped meanwhile cannot shift the target (404 `stash-not-found` when it is
   gone). Saving is `stash push [--include-untracked] [--message <text>]`, without `--quiet`, with which git does not say

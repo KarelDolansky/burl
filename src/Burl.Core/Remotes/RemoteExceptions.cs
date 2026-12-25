@@ -53,9 +53,11 @@ public sealed class UpstreamMissingException(string branch, string? upstream)
 }
 
 /// <summary>The local branch and its upstream have both moved on: a pull that only fast-forwards cannot combine them.</summary>
-public sealed class PullNotFastForwardException(string output, GitCommandFailedException inner)
+public sealed class PullNotFastForwardException(string branch, string output, GitCommandFailedException inner)
     : Exception("Your branch and its upstream have both new commits. Merge or rebase to combine them.", inner)
 {
+    public string Branch => branch;
+
     public string Output => output;
 
     /// <summary>git's messages when a pull cannot fast-forward (stable in the C locale).</summary>
@@ -87,7 +89,7 @@ public enum PushRejection
 }
 
 /// <summary>The remote refused the push.</summary>
-public sealed class PushRejectedException(PushRejection reason, string output)
+public sealed class PushRejectedException(string branch, PushRejection reason, string output)
     : Exception(reason switch
     {
         PushRejection.FetchFirst or PushRejection.NonFastForward =>
@@ -96,6 +98,8 @@ public sealed class PushRejectedException(PushRejection reason, string output)
         _ => "The remote refused the push.",
     })
 {
+    public string Branch => branch;
+
     public PushRejection Reason => reason;
 
     /// <summary>git's report of the refused branch and its standard error.</summary>

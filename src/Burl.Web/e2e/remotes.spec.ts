@@ -44,3 +44,34 @@ test('pushes the current branch, fetches new commits and pulls them', async ({
   await expect.poll(() => git(fixtureRepository, 'log', '-1', '--format=%s')).toBe('Work elsewhere');
   await expect(page.getByRole('button', { name: 'Pull', exact: true })).toBeVisible();
 });
+
+test('forces only the branch that was rejected, not one checked out in a terminal meanwhile', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const upstream = join(dirname(fixtureRepository), 'upstream.git');
+  const other = join(dirname(fixtureRepository), 'other');
+  execFileSync('git', ['init', '--quiet', '--bare', '--initial-branch', 'main', upstream]);
+  git(fixtureRepository, 'remote', 'add', 'origin', upstream);
+  git(fixtureRepository, 'push', '--quiet', '--set-upstream', 'origin', 'main');
+  git(fixtureRepository, 'push', '--quiet', 'origin', 'main:second');
+  git(fixtureRepository, 'fetch', '--quiet');
+  git(fixtureRepository, 'commit', '--quiet', '--allow-empty', '--message', 'Local work');
+  execFileSync('git', ['clone', '--quiet', upstream, other]);
+  git(other, 'commit', '--quiet', '--allow-empty', '--message', 'Work elsewhere');
+  git(other, 'push', '--quiet', 'origin', 'main');
+  const before = git(upstream, 'rev-parse', 'main', 'second');
+
+  const page = await openBurl([fixtureRepository]);
+  await page.getByRole('button', { name: 'Push 1' }).click();
+  await page.getByRole('button', { name: 'Trust and continue' }).click();
+  const rejected = page.getByRole('alertdialog', { name: 'Push rejected' });
+  await expect(rejected).toContainText('commits main does not have');
+  git(fixtureRepository, 'switch', '--quiet', '--create', 'second');
+  git(fixtureRepository, 'branch', '--quiet', '--set-upstream-to', 'origin/second');
+  await expect(page.getByRole('button', { name: 'second', includeHidden: true })).toHaveCount(1);
+  await rejected.getByRole('button', { name: 'Force push' }).click();
+
+  await expect(page.getByRole('alert').filter({ hasText: "meant for the branch 'main'" })).toBeVisible();
+  expect(git(upstream, 'rev-parse', 'main', 'second')).toBe(before);
+});

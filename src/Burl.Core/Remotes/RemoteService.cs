@@ -148,11 +148,13 @@ public static class RemoteService
     /// <summary>Pulls the upstream of the current branch into it.</summary>
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">A repository with a working tree.</param>
+    /// <param name="branch">The branch the user saw as the current one; null for whichever is.</param>
     /// <param name="mode">How to combine the commits.</param>
     /// <param name="progress">Receives git's progress lines.</param>
     /// <param name="timeout">Time limit of the transfer and the merge or rebase, hooks included.</param>
     /// <param name="cancellationToken">Cancels the pull.</param>
     /// <exception cref="NoCurrentBranchException">HEAD is not on a branch with commits.</exception>
+    /// <exception cref="BranchChangedException">Another branch than the given one is checked out.</exception>
     /// <exception cref="UpstreamMissingException">The branch has no upstream.</exception>
     /// <exception cref="PullNotFastForwardException">Only fast-forwarding was allowed and the branches have diverged.</exception>
     /// <exception cref="RemoteAuthenticationFailedException">The remote refused or needed credentials.</exception>
@@ -161,6 +163,7 @@ public static class RemoteService
     public static Task<PullResult> PullAsync(
         RepositoryWriter writer,
         RepositoryContext repository,
+        string? branch,
         PullMode mode,
         IProgress<string>? progress,
         TimeSpan timeout,
@@ -170,7 +173,7 @@ public static class RemoteService
         StagingService.EnsureWorkingTree(repository);
         return writer.RunNetworkAsync(repository, async (session, token) =>
         {
-            var head = await ReadHeadAsync(session, token) ?? throw new NoCurrentBranchException();
+            var head = await RequireHeadAsync(session, branch, token);
             if (head.UpstreamRemote is null)
             {
                 throw new UpstreamMissingException(head.Branch, upstream: null);
@@ -201,7 +204,7 @@ public static class RemoteService
 
             if (PullNotFastForwardException.IsNotFastForward(result.StandardError))
             {
-                throw new PullNotFastForwardException(result.StandardError.Trim(), failure);
+                throw new PullNotFastForwardException(head.Branch, result.StandardError.Trim(), failure);
             }
 
             if (!wasInOperation && await OperationService.StoppedAtConflictAsync(session, repository, result, token) is { } operation)
@@ -219,6 +222,7 @@ public static class RemoteService
     /// </summary>
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">The repository.</param>
+    /// <param name="branch">The branch the user saw as the current one; null for whichever is.</param>
     /// <param name="remote">A configured remote for a branch without a matching upstream; null to push to the upstream.</param>
     /// <param name="forceWithLease">Replace the remote branch, but only if it is still where this repository last fetched it and that commit is part of the local branch.</param>
     /// <param name="progress">Receives git's progress lines.</param>
@@ -226,6 +230,7 @@ public static class RemoteService
     /// <param name="cancellationToken">Cancels the push.</param>
     /// <exception cref="ArgumentException">The remote is not configured.</exception>
     /// <exception cref="NoCurrentBranchException">HEAD is not on a branch with commits.</exception>
+    /// <exception cref="BranchChangedException">Another branch than the given one is checked out.</exception>
     /// <exception cref="UpstreamMissingException">No remote was given and the branch has no upstream of the same name.</exception>
     /// <exception cref="PushRejectedException">The remote refused the branch.</exception>
     /// <exception cref="RemoteAuthenticationFailedException">The remote refused or needed credentials.</exception>
@@ -233,6 +238,7 @@ public static class RemoteService
     public static Task<PushResult> PushAsync(
         RepositoryWriter writer,
         RepositoryContext repository,
+        string? branch,
         string? remote,
         bool forceWithLease,
         IProgress<string>? progress,
@@ -242,7 +248,7 @@ public static class RemoteService
         ArgumentNullException.ThrowIfNull(writer);
         return writer.RunNetworkAsync(repository, async (session, token) =>
         {
-            var head = await ReadHeadAsync(session, token) ?? throw new NoCurrentBranchException();
+            var head = await RequireHeadAsync(session, branch, token);
             RefName.ValidateBranch(head.Branch);
             var source = "refs/heads/" + head.Branch;
             var refspec = source + ":" + source;
@@ -276,7 +282,7 @@ public static class RemoteService
             var statuses = PushStatus.Parse(result.StandardOutput.Span);
             if (statuses.FirstOrDefault(status => status.Flag == '!') is { } rejected)
             {
-                throw new PushRejectedException(rejected.Rejection, result.Messages());
+                throw new PushRejectedException(head.Branch, rejected.Rejection, result.Messages());
             }
 
             if (result.ExitCode != 0)
@@ -335,6 +341,17 @@ public static class RemoteService
         }
 
         return false;
+    }
+
+    private static async Task<HeadBranch> RequireHeadAsync(WriteSession session, string? expected, CancellationToken cancellationToken)
+    {
+        var head = await ReadHeadAsync(session, cancellationToken) ?? throw new NoCurrentBranchException();
+        if (expected is not null)
+        {
+            ExpectedBranch.Ensure(expected, head.Branch);
+        }
+
+        return head;
     }
 
     private static async Task<HeadBranch?> ReadHeadAsync(WriteSession session, CancellationToken cancellationToken)

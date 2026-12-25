@@ -114,7 +114,7 @@ public sealed class LocalGitRunnerEnvironmentTests : IDisposable
         var writer = Writers.Create();
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        (await OperationService.RebaseAsync(writer, context, "refs/heads/main", TimeSpan.FromMinutes(1), Token)).StoppedIn.ShouldBe(OperationInProgress.Rebase);
+        (await OperationService.RebaseAsync(writer, context, "topic", "refs/heads/main", TimeSpan.FromMinutes(1), Token)).StoppedIn.ShouldBe(OperationInProgress.Rebase);
         _repository.WriteFile("a.txt", "resolved\n");
         _repository.Git("add", "a.txt");
         var finished = await OperationService.ContinueAsync(writer, context, TimeSpan.FromMinutes(1), Token);

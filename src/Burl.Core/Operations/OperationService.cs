@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using Burl.Core.Branches;
 using Burl.Core.Committing;
 using Burl.Core.Content;
 using Burl.Core.Git;
@@ -62,29 +63,33 @@ public static partial class OperationService
     /// <summary>Merges a commit into the current branch with git's message, as the user's <c>merge.ff</c> says.</summary>
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">A repository with a working tree.</param>
+    /// <param name="branch">The branch the user saw as the current one.</param>
     /// <param name="revision">A commit id or a full ref name.</param>
     /// <param name="timeout">Time limit, the repository's hooks included.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="ArgumentException">The revision is not a commit of the repository.</exception>
+    /// <exception cref="BranchChangedException">Another branch is checked out, or none.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because local changes would be overwritten.</exception>
     /// <exception cref="OperationStoppedException">It stopped, but not at a conflict.</exception>
     public static Task<OperationOutcome> MergeAsync(
         RepositoryWriter writer,
         RepositoryContext repository,
+        string branch,
         string revision,
         TimeSpan timeout,
         CancellationToken cancellationToken) =>
-        StartAsync(writer, repository, revision, "merge", ["merge", "--no-edit"], timeout, cancellationToken);
+        StartAsync(writer, repository, branch, revision, "merge", ["merge", "--no-edit"], timeout, cancellationToken);
 
     /// <summary>Rebases the current branch onto a commit.</summary>
     /// <inheritdoc cref="MergeAsync"/>
     public static Task<OperationOutcome> RebaseAsync(
         RepositoryWriter writer,
         RepositoryContext repository,
+        string branch,
         string revision,
         TimeSpan timeout,
         CancellationToken cancellationToken) =>
-        StartAsync(writer, repository, revision, "rebase", ["rebase"], timeout, cancellationToken);
+        StartAsync(writer, repository, branch, revision, "rebase", ["rebase"], timeout, cancellationToken);
 
     /// <summary>
     /// Applies one commit on top of the current branch with its message and author. One that stopped with conflicts is
@@ -96,10 +101,11 @@ public static partial class OperationService
     public static Task<OperationOutcome> CherryPickAsync(
         RepositoryWriter writer,
         RepositoryContext repository,
+        string branch,
         string revision,
         TimeSpan timeout,
         CancellationToken cancellationToken) =>
-        StartAsync(writer, repository, revision, "cherry-pick", ["cherry-pick"], timeout, cancellationToken);
+        StartAsync(writer, repository, branch, revision, "cherry-pick", ["cherry-pick"], timeout, cancellationToken);
 
     /// <summary>Adds a commit that takes the changes of an earlier commit back, with git's message.</summary>
     /// <inheritdoc cref="CherryPickAsync"/>
@@ -109,10 +115,11 @@ public static partial class OperationService
     public static Task<OperationOutcome> RevertAsync(
         RepositoryWriter writer,
         RepositoryContext repository,
+        string branch,
         string revision,
         TimeSpan timeout,
         CancellationToken cancellationToken) =>
-        StartAsync(writer, repository, revision, "revert", ["revert", "--no-edit"], timeout, cancellationToken);
+        StartAsync(writer, repository, branch, revision, "revert", ["revert", "--no-edit"], timeout, cancellationToken);
 
     /// <summary>
     /// Continues the rebase that stopped, keeping each commit's message, or applies the remaining commits of a cherry-pick or
@@ -269,6 +276,7 @@ public static partial class OperationService
     private static async Task<OperationOutcome> StartAsync(
         RepositoryWriter writer,
         RepositoryContext repository,
+        string branch,
         string revision,
         string name,
         IReadOnlyList<string> command,
@@ -276,6 +284,7 @@ public static partial class OperationService
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(branch);
         ArgumentNullException.ThrowIfNull(revision);
         StagingService.EnsureWorkingTree(repository);
         if (!ObjectId().IsMatch(revision) && !FullRef().IsMatch(revision))
@@ -296,6 +305,7 @@ public static partial class OperationService
                 throw new OperationInProgressException(running, name);
             }
 
+            await ExpectedBranch.EnsureAsync(session, branch, token);
             if (command[0] is "cherry-pick" or "revert")
             {
                 await CommitterIdentity.EnsureKnownAsync(session, token);

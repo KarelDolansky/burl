@@ -43,11 +43,24 @@ public sealed class OperationEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_merge_meant_for_a_branch_that_is_not_checked_out_any_more_is_refused()
+    {
+        var id = await OpenAsync();
+
+        using var refused = await _client.PostAsJsonAsync($"/api/repos/{id}/merge", new StartOperationRequest("left", "refs/heads/topic"), Ct);
+
+        refused.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        problem.GetProperty("type").GetString().ShouldEndWith("/branch-changed");
+        problem.GetProperty("detail").GetString().ShouldNotBeNull().ShouldContain("'left'");
+    }
+
+    [Fact]
     public async Task A_conflicted_merge_is_resolved_with_one_side_and_committed()
     {
         var id = await OpenAsync();
 
-        var outcome = await PostAsync<OperationOutcome>($"/api/repos/{id}/merge", new StartOperationRequest("refs/heads/topic"));
+        var outcome = await PostAsync<OperationOutcome>($"/api/repos/{id}/merge", new StartOperationRequest("main", "refs/heads/topic"));
         outcome.StoppedIn.ShouldBe(OperationInProgress.Merge);
 
         var details = await _client.GetFromJsonAsync<OperationDetails>($"/api/repos/{id}/operation", Json, Ct);
@@ -83,7 +96,7 @@ public sealed class OperationEndpointsTests : IAsyncLifetime
         var topic = _repository.Git("rev-parse", "HEAD");
         var id = await OpenAsync();
 
-        (await PostAsync<OperationOutcome>($"/api/repos/{id}/rebase", new StartOperationRequest("refs/heads/main"))).StoppedIn.ShouldBe(OperationInProgress.Rebase);
+        (await PostAsync<OperationOutcome>($"/api/repos/{id}/rebase", new StartOperationRequest("topic", "refs/heads/main"))).StoppedIn.ShouldBe(OperationInProgress.Rebase);
 
         using (var unresolved = await _client.PostAsync($"/api/repos/{id}/operation/continue", null, Ct))
         {
@@ -140,15 +153,15 @@ public sealed class OperationEndpointsTests : IAsyncLifetime
         var topic = _repository.Git("rev-parse", "topic");
         var id = await OpenAsync();
 
-        (await PostAsync<OperationOutcome>($"/api/repos/{id}/cherry-pick", new StartOperationRequest(topic))).StoppedIn.ShouldBe(OperationInProgress.CherryPick);
+        (await PostAsync<OperationOutcome>($"/api/repos/{id}/cherry-pick", new StartOperationRequest("main", topic))).StoppedIn.ShouldBe(OperationInProgress.CherryPick);
         (await _client.GetFromJsonAsync<OperationDetails>($"/api/repos/{id}/operation", Json, Ct))!.Incoming.ShouldBe(topic);
         using (var abort = await _client.PostAsync($"/api/repos/{id}/operation/abort", null, Ct))
         {
             abort.StatusCode.ShouldBe(HttpStatusCode.NoContent);
         }
 
-        (await PostAsync<OperationOutcome>($"/api/repos/{id}/revert", new StartOperationRequest(_repository.Git("rev-parse", "HEAD")))).StoppedIn.ShouldBeNull();
-        using var nothing = await _client.PostAsJsonAsync($"/api/repos/{id}/revert", new StartOperationRequest(_repository.Git("rev-parse", "HEAD~1")), Ct);
+        (await PostAsync<OperationOutcome>($"/api/repos/{id}/revert", new StartOperationRequest("main", _repository.Git("rev-parse", "HEAD")))).StoppedIn.ShouldBeNull();
+        using var nothing = await _client.PostAsJsonAsync($"/api/repos/{id}/revert", new StartOperationRequest("main", _repository.Git("rev-parse", "HEAD~1")), Ct);
         nothing.StatusCode.ShouldBe(HttpStatusCode.Conflict);
         (await nothing.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("type").GetString().ShouldEndWith("/nothing-to-apply");
     }

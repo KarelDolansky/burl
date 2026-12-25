@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using Burl.Core.Branches;
 using Burl.Core.Committing;
 using Burl.Core.Git;
 using Burl.Core.Operations;
@@ -167,7 +168,7 @@ public sealed class RemoteServiceTests : IDisposable
         var pushed = PushFromOther("b.txt", "b\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
 
-        var result = await RemoteService.PullAsync(Writer, context, PullMode.Default, progress: null, Timeout, Token);
+        var result = await RemoteService.PullAsync(Writer, context, branch: null, PullMode.Default, progress: null, Timeout, Token);
 
         result.StoppedIn.ShouldBeNull();
         _local.Git("rev-parse", "HEAD").ShouldBe(pushed);
@@ -183,11 +184,11 @@ public sealed class RemoteServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
 
         var refused = await Should.ThrowAsync<PullNotFastForwardException>(() =>
-            RemoteService.PullAsync(Writer, context, PullMode.Default, progress: null, Timeout, Token));
+            RemoteService.PullAsync(Writer, context, branch: null, PullMode.Default, progress: null, Timeout, Token));
         refused.Output.ShouldContain("fast-forward");
         _local.Git("rev-parse", "HEAD").ShouldBe(local);
 
-        var result = await RemoteService.PullAsync(Writer, context, PullMode.Merge, progress: null, Timeout, Token);
+        var result = await RemoteService.PullAsync(Writer, context, branch: null, PullMode.Merge, progress: null, Timeout, Token);
 
         result.StoppedIn.ShouldBeNull();
         _local.Git("rev-parse", "HEAD^1").ShouldBe(local);
@@ -202,7 +203,7 @@ public sealed class RemoteServiceTests : IDisposable
         _local.Commit("Local");
         await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
 
-        await RemoteService.PullAsync(Writer, context, PullMode.Rebase, progress: null, Timeout, Token);
+        await RemoteService.PullAsync(Writer, context, branch: null, PullMode.Rebase, progress: null, Timeout, Token);
 
         _local.Git("rev-parse", "HEAD~1").ShouldBe(pushed);
         _local.Git("log", "-1", "--format=%s").ShouldBe("Local");
@@ -210,7 +211,7 @@ public sealed class RemoteServiceTests : IDisposable
         var second = PushFromOther("d.txt", "d\n");
         _local.Git("config", "pull.rebase", "true");
 
-        await RemoteService.PullAsync(Writer, context, PullMode.Default, progress: null, Timeout, Token);
+        await RemoteService.PullAsync(Writer, context, branch: null, PullMode.Default, progress: null, Timeout, Token);
 
         _local.Git("rev-parse", "HEAD~1").ShouldBe(second);
         _local.Git("rev-list", "--merges", "--count", "HEAD").ShouldBe("0");
@@ -224,7 +225,7 @@ public sealed class RemoteServiceTests : IDisposable
         _local.Commit("#12 Ours");
         await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
 
-        (await RemoteService.PullAsync(Writer, context, PullMode.Rebase, progress: null, Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.Rebase);
+        (await RemoteService.PullAsync(Writer, context, branch: null, PullMode.Rebase, progress: null, Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.Rebase);
         _local.WriteFile("a.txt", "both\n");
         _local.Git("add", "a.txt");
         await OperationService.ContinueAsync(Writer, context, Timeout, Token);
@@ -240,7 +241,7 @@ public sealed class RemoteServiceTests : IDisposable
         _local.Commit("Ours");
         await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
 
-        var result = await RemoteService.PullAsync(Writer, context, PullMode.Merge, progress: null, Timeout, Token);
+        var result = await RemoteService.PullAsync(Writer, context, branch: null, PullMode.Merge, progress: null, Timeout, Token);
 
         result.StoppedIn.ShouldBe(OperationInProgress.Merge);
         File.Exists(Path.Combine(_local.GitDirectory, "MERGE_HEAD")).ShouldBeTrue();
@@ -256,9 +257,9 @@ public sealed class RemoteServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
 
         var stopped = await Should.ThrowAsync<OperationStoppedException>(() =>
-            RemoteService.PullAsync(Writer, context, PullMode.Merge, progress: null, Timeout, Token));
+            RemoteService.PullAsync(Writer, context, branch: null, PullMode.Merge, progress: null, Timeout, Token));
         var refused = await Should.ThrowAsync<GitRefusedException>(() =>
-            RemoteService.PullAsync(Writer, context, PullMode.Merge, progress: null, Timeout, Token));
+            RemoteService.PullAsync(Writer, context, branch: null, PullMode.Merge, progress: null, Timeout, Token));
 
         stopped.Operation.ShouldBe(OperationInProgress.Merge);
         SigningFailure.IsIn(stopped.Output).ShouldBeTrue(stopped.Output);
@@ -272,13 +273,13 @@ public sealed class RemoteServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
 
         var missing = await Should.ThrowAsync<UpstreamMissingException>(() =>
-            RemoteService.PullAsync(Writer, context, PullMode.Default, progress: null, Timeout, Token));
+            RemoteService.PullAsync(Writer, context, branch: null, PullMode.Default, progress: null, Timeout, Token));
         missing.Branch.ShouldBe("topic");
         missing.Message.ShouldBe("The branch 'topic' has no upstream. Push it to a remote to give it one.");
 
         _local.Git("switch", "--quiet", "--detach", "HEAD");
         await Should.ThrowAsync<NoCurrentBranchException>(() =>
-            RemoteService.PullAsync(Writer, context, PullMode.Default, progress: null, Timeout, Token));
+            RemoteService.PullAsync(Writer, context, branch: null, PullMode.Default, progress: null, Timeout, Token));
     }
 
     [Fact]
@@ -289,13 +290,13 @@ public sealed class RemoteServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
         var progress = new ProgressLines();
 
-        var result = await RemoteService.PushAsync(Writer, context, remote: null, forceWithLease: false, progress, Timeout, Token);
+        var result = await RemoteService.PushAsync(Writer, context, branch: null, remote: null, forceWithLease: false, progress, Timeout, Token);
 
         result.ShouldBe(new PushResult("origin", "main", UpToDate: false));
         GitCli.Expect(_upstream, null, "rev-parse", "refs/heads/main").ShouldBe(local);
         progress.Lines.ShouldNotBeEmpty();
 
-        var again = await RemoteService.PushAsync(Writer, context, remote: null, forceWithLease: false, progress: null, Timeout, Token);
+        var again = await RemoteService.PushAsync(Writer, context, branch: null, remote: null, forceWithLease: false, progress: null, Timeout, Token);
 
         again.UpToDate.ShouldBeTrue();
     }
@@ -309,12 +310,12 @@ public sealed class RemoteServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
 
         var missing = await Should.ThrowAsync<UpstreamMissingException>(() =>
-            RemoteService.PushAsync(Writer, context, remote: null, forceWithLease: false, progress: null, Timeout, Token));
+            RemoteService.PushAsync(Writer, context, branch: null, remote: null, forceWithLease: false, progress: null, Timeout, Token));
         missing.Upstream.ShouldBeNull();
         await Should.ThrowAsync<ArgumentException>(() =>
-            RemoteService.PushAsync(Writer, context, "missing", forceWithLease: false, progress: null, Timeout, Token));
+            RemoteService.PushAsync(Writer, context, branch: null, "missing", forceWithLease: false, progress: null, Timeout, Token));
 
-        await RemoteService.PushAsync(Writer, context, "origin", forceWithLease: false, progress: null, Timeout, Token);
+        await RemoteService.PushAsync(Writer, context, branch: null, "origin", forceWithLease: false, progress: null, Timeout, Token);
 
         GitCli.Expect(_upstream, null, "rev-parse", "refs/heads/topic").ShouldBe(local);
         _local.Git("rev-parse", "--abbrev-ref", "topic@{upstream}").ShouldBe("origin/topic");
@@ -329,7 +330,7 @@ public sealed class RemoteServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
 
         var missing = await Should.ThrowAsync<UpstreamMissingException>(() =>
-            RemoteService.PushAsync(Writer, context, remote: null, forceWithLease: false, progress: null, Timeout, Token));
+            RemoteService.PushAsync(Writer, context, branch: null, remote: null, forceWithLease: false, progress: null, Timeout, Token));
 
         missing.Upstream.ShouldBe("origin/main");
         GitCli.Expect(_upstream, null, "rev-parse", "refs/heads/main").ShouldBe(_first);
@@ -344,30 +345,54 @@ public sealed class RemoteServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
 
         var rejected = await Should.ThrowAsync<PushRejectedException>(() =>
-            RemoteService.PushAsync(Writer, context, remote: null, forceWithLease: false, progress: null, Timeout, Token));
+            RemoteService.PushAsync(Writer, context, branch: null, remote: null, forceWithLease: false, progress: null, Timeout, Token));
         rejected.Reason.ShouldBe(PushRejection.FetchFirst);
         rejected.Output.ShouldContain("refs/heads/main");
 
         var stale = await Should.ThrowAsync<PushRejectedException>(() =>
-            RemoteService.PushAsync(Writer, context, remote: null, forceWithLease: true, progress: null, Timeout, Token));
+            RemoteService.PushAsync(Writer, context, branch: null, remote: null, forceWithLease: true, progress: null, Timeout, Token));
         stale.Reason.ShouldBe(PushRejection.StaleInfo);
 
         await RemoteService.FetchAsync(Writer, context, "origin", progress: null, Timeout, Token);
         var notIntegrated = await Should.ThrowAsync<PushRejectedException>(() =>
-            RemoteService.PushAsync(Writer, context, remote: null, forceWithLease: true, progress: null, Timeout, Token));
+            RemoteService.PushAsync(Writer, context, branch: null, remote: null, forceWithLease: true, progress: null, Timeout, Token));
         notIntegrated.Reason.ShouldBe(PushRejection.StaleInfo);
 
         var nonFastForward = await Should.ThrowAsync<PushRejectedException>(() =>
-            RemoteService.PushAsync(Writer, context, remote: null, forceWithLease: false, progress: null, Timeout, Token));
+            RemoteService.PushAsync(Writer, context, branch: null, remote: null, forceWithLease: false, progress: null, Timeout, Token));
         nonFastForward.Reason.ShouldBe(PushRejection.NonFastForward);
 
         _local.Git("merge", "--quiet", "--strategy=ours", "--no-edit", "origin/main");
         _local.Git("reset", "--quiet", "--hard", local);
 
-        await RemoteService.PushAsync(Writer, context, remote: null, forceWithLease: true, progress: null, Timeout, Token);
+        await RemoteService.PushAsync(Writer, context, branch: null, remote: null, forceWithLease: true, progress: null, Timeout, Token);
 
         GitCli.Expect(_upstream, null, "rev-parse", "refs/heads/main").ShouldBe(local);
         GitCli.Expect(_upstream, null, "cat-file", "-t", pushed).ShouldBe("commit");
+    }
+
+    [Fact]
+    public async Task PushAndPull_LeaveAnotherBranchAloneWhenTheBranchTheUserSawIsNotCheckedOutAnyMore()
+    {
+        PushFromOther("b.txt", "b\n");
+        _local.WriteFile("c.txt", "c\n");
+        _local.Commit("Local");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+        var rejected = await Should.ThrowAsync<PushRejectedException>(() =>
+            RemoteService.PushAsync(Writer, context, "main", remote: null, forceWithLease: false, progress: null, Timeout, Token));
+        rejected.Branch.ShouldBe("main");
+        _local.Git("switch", "--quiet", "--create", "topic");
+        var topic = _local.Git("rev-parse", "HEAD");
+
+        var push = await Should.ThrowAsync<BranchChangedException>(() =>
+            RemoteService.PushAsync(Writer, context, rejected.Branch, "origin", forceWithLease: true, progress: null, Timeout, Token));
+        await Should.ThrowAsync<BranchChangedException>(() =>
+            RemoteService.PullAsync(Writer, context, rejected.Branch, PullMode.Merge, progress: null, Timeout, Token));
+
+        push.Message.ShouldContain("'main'");
+        push.Message.ShouldContain("'topic'");
+        GitCli.Expect(_upstream, null, "for-each-ref", "--format=%(refname)", "refs/heads/topic").ShouldBeEmpty();
+        _local.Git("rev-parse", "HEAD").ShouldBe(topic);
     }
 
     [Fact]
@@ -382,8 +407,8 @@ public sealed class RemoteServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
 
         await Should.ThrowAsync<PushRejectedException>(() =>
-            RemoteService.PushAsync(Writer, context, "origin", forceWithLease: false, progress: null, Timeout, Token));
-        await RemoteService.PushAsync(Writer, context, "origin", forceWithLease: true, progress: null, Timeout, Token);
+            RemoteService.PushAsync(Writer, context, branch: null, "origin", forceWithLease: false, progress: null, Timeout, Token));
+        await RemoteService.PushAsync(Writer, context, branch: null, "origin", forceWithLease: true, progress: null, Timeout, Token);
 
         amended.ShouldNotBe(pushed);
         GitCli.Expect(_upstream, null, "rev-parse", "refs/heads/topic").ShouldBe(amended);
@@ -405,7 +430,7 @@ public sealed class RemoteServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
 
         var rejected = await Should.ThrowAsync<PushRejectedException>(() =>
-            RemoteService.PushAsync(Writer, context, remote: null, forceWithLease: false, progress: null, Timeout, Token));
+            RemoteService.PushAsync(Writer, context, branch: null, remote: null, forceWithLease: false, progress: null, Timeout, Token));
 
         rejected.Reason.ShouldBe(PushRejection.RemoteRejected);
         rejected.Output.ShouldContain("main is protected");
@@ -464,7 +489,7 @@ public sealed class RemoteServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
 
         var refused = await Should.ThrowAsync<GitRefusedException>(() =>
-            RemoteService.PushAsync(Writer, context, remote: null, forceWithLease: false, progress: null, Timeout, Token));
+            RemoteService.PushAsync(Writer, context, branch: null, remote: null, forceWithLease: false, progress: null, Timeout, Token));
 
         refused.Output.ShouldContain("Connection refused");
         RemoteConnection.HasFailed(refused.Output).ShouldBeFalse();
@@ -478,7 +503,7 @@ public sealed class RemoteServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
 
         var failed = await Should.ThrowAsync<RemoteAuthenticationFailedException>(() =>
-            RemoteService.PullAsync(Writer, context, PullMode.Default, progress: null, Timeout, Token));
+            RemoteService.PullAsync(Writer, context, branch: null, PullMode.Default, progress: null, Timeout, Token));
 
         failed.Output.ShouldContain("terminal prompts disabled");
     }

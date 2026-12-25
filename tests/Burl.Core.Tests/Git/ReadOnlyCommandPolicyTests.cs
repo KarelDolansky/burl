@@ -27,6 +27,7 @@ public sealed class ReadOnlyCommandPolicyTests
     [InlineData("config --get --type=path -z commit.template")]
     [InlineData("config --list --show-origin -z")]
     [InlineData("var GIT_COMMITTER_IDENT")]
+    [InlineData("symbolic-ref --quiet HEAD")]
     [InlineData("version")]
     [InlineData("diff -- --output=file-named-like-an-option")]
     public void Validate_AllowsReadOnlyCommands(string command) =>
@@ -48,6 +49,10 @@ public sealed class ReadOnlyCommandPolicyTests
     [InlineData("worktree add ../other")]
     [InlineData("var")]
     [InlineData("var -l")]
+    [InlineData("symbolic-ref HEAD")]
+    [InlineData("symbolic-ref HEAD refs/heads/other")]
+    [InlineData("symbolic-ref --quiet HEAD refs/heads/other")]
+    [InlineData("symbolic-ref --delete HEAD")]
     [InlineData("config user.name x")]
     [InlineData("config --add x.y z")]
     [InlineData("config --unset x.y")]

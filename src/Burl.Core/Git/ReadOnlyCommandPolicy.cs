@@ -35,6 +35,9 @@ public static class ReadOnlyCommandPolicy
         ["var"] = "GIT_COMMITTER_IDENT",
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
+    /// <summary>Reads which branch HEAD is on. The only form of <c>symbolic-ref</c> allowed, because others move HEAD.</summary>
+    private static readonly string[] CurrentBranch = ["symbolic-ref", "--quiet", "HEAD"];
+
     /// <summary>Options that write files or run programs, rejected in any allowed command (before <c>--</c>).</summary>
     private static readonly string[] ForbiddenOptionPrefixes = ["--output", "--ext-diff", "--textconv", "--filters", "--exec", "--ignore-submodules"];
 
@@ -95,6 +98,16 @@ public static class ReadOnlyCommandPolicy
             }
 
             RejectForbiddenOptions(request);
+            return;
+        }
+
+        if (subcommand == CurrentBranch[0])
+        {
+            if (!arguments.SequenceEqual(CurrentBranch, StringComparer.Ordinal))
+            {
+                throw NotAllowed(request, $"only 'git {string.Join(' ', CurrentBranch)}' is allowed");
+            }
+
             return;
         }
 

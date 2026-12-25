@@ -2623,7 +2623,7 @@
         "tags": [
           "Remotes"
         ],
-        "description": "Pulls the upstream into the current branch. 409 no-current-branch, upstream-missing, or pull-not-fast-forward (choose merge or rebase); conflicts return stoppedIn, another stop is 409 operation-stopped with git's output.",
+        "description": "Pulls the upstream into the current branch. 409 no-current-branch, branch-changed when it is not the given one, upstream-missing, or pull-not-fast-forward (choose merge or rebase); conflicts return stoppedIn, another stop is 409 operation-stopped with git's output.",
         "operationId": "Pull",
         "parameters": [
           {
@@ -2664,7 +2664,7 @@
         "tags": [
           "Remotes"
         ],
-        "description": "Pushes the current branch to its upstream of the same name, or to the given remote and tracks it. 409 upstream-missing or push-rejected with the reason.",
+        "description": "Pushes the current branch to its upstream of the same name, or to the given remote and tracks it. 409 branch-changed when it is not the given one, upstream-missing, or push-rejected with the reason.",
         "operationId": "Push",
         "parameters": [
           {
@@ -2977,7 +2977,7 @@
         "tags": [
           "Operations"
         ],
-        "description": "Merges a commit into the current branch with git's message. stoppedIn is Merge when conflicts are left to resolve; 409 operation-in-progress, 409 operation-stopped with git's output when it stopped for another reason and is still in progress.",
+        "description": "Merges a commit into the current branch with git's message. stoppedIn is Merge when conflicts are left to resolve; 409 operation-in-progress, 409 branch-changed when the current branch is not the given one, 409 operation-stopped with git's output when it stopped for another reason and is still in progress.",
         "operationId": "Merge",
         "parameters": [
           {
@@ -3018,7 +3018,7 @@
         "tags": [
           "Operations"
         ],
-        "description": "Rebases the current branch onto a commit. stoppedIn is Rebase when it stopped at a conflict; 409 operation-stopped like merge.",
+        "description": "Rebases the current branch onto a commit. stoppedIn is Rebase when it stopped at a conflict; 409 branch-changed and operation-stopped like merge.",
         "operationId": "Rebase",
         "parameters": [
           {
@@ -3137,7 +3137,7 @@
         "tags": [
           "Operations"
         ],
-        "description": "Applies one commit on top of the current branch. stoppedIn is CherryPick when conflicts are left to resolve and commit; 409 operation-stopped like merge, 409 nothing-to-apply when the branch has the changes already, 422 git-refused for a merge commit.",
+        "description": "Applies one commit on top of the current branch. stoppedIn is CherryPick when conflicts are left to resolve and commit; 409 branch-changed and operation-stopped like merge, 409 nothing-to-apply when the branch has the changes already, 422 git-refused for a merge commit.",
         "operationId": "CherryPick",
         "parameters": [
           {
@@ -7044,11 +7044,19 @@
       },
       "PullRequest": {
         "required": [
+          "branch",
           "mode",
           "operationId"
         ],
         "type": "object",
         "properties": {
+          "branch": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The branch the user saw as the current one; omit for whichever is."
+          },
           "mode": {
             "oneOf": [
               {
@@ -7294,12 +7302,20 @@
       },
       "PushRequest": {
         "required": [
+          "branch",
           "remote",
           "forceWithLease",
           "operationId"
         ],
         "type": "object",
         "properties": {
+          "branch": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The branch the user saw as the current one; omit for whichever is."
+          },
           "remote": {
             "type": [
               "null",
@@ -7943,10 +7959,15 @@
       },
       "StartOperationRequest": {
         "required": [
+          "branch",
           "revision"
         ],
         "type": "object",
         "properties": {
+          "branch": {
+            "type": "string",
+            "description": "The branch the user saw as the current one."
+          },
           "revision": {
             "type": "string",
             "description": "A commit id or a full ref name."

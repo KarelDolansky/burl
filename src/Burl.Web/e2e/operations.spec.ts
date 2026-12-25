@@ -70,6 +70,30 @@ test('merges a branch, resolves the conflict with the incoming version and commi
   expect(git(repository, 'show', 'HEAD:notes.txt')).toBe('feature line');
 });
 
+test('merges nothing when another branch was checked out while the question was open', async ({
+  openBurl,
+  workDirectory,
+}) => {
+  const repository = conflictingRepository(workDirectory, 'main');
+  git(repository, 'branch', 'other');
+  const page = await openBurl([repository]);
+  await expect(page.getByText('No changes. The working tree matches HEAD.')).toBeVisible();
+  await page.keyboard.press('Control+4');
+  const list = page.getByRole('listbox', { name: 'Branches, tags, worktrees and submodules' });
+  await list.getByRole('option', { name: 'feature', exact: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Merge feature into main…' }).click();
+  const question = page.getByRole('alertdialog', { name: 'Merge feature into main?' });
+  await expect(question).toBeVisible();
+  const before = git(repository, 'rev-parse', 'main', 'other');
+
+  git(repository, 'switch', '--quiet', 'other');
+  await question.getByRole('button', { name: 'Merge' }).click();
+
+  await expect(page.getByRole('alert').filter({ hasText: "meant for the branch 'main'" })).toBeVisible();
+  expect(git(repository, 'rev-parse', 'main', 'other')).toBe(before);
+  expect(git(repository, 'status', '--porcelain')).toBe('');
+});
+
 test('rebases a branch, asks about conflict markers left and continues once resolved', async ({
   openBurl,
   workDirectory,

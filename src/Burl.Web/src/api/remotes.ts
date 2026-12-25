@@ -32,9 +32,10 @@ export async function fetchRemote(
   );
 }
 
-/** Pulls the upstream into the current branch. */
+/** Pulls the upstream into the current branch; 409 `branch-changed` when that is not `branch` (null: any). */
 export async function pull(
   repoId: string,
+  branch: string | null,
   mode: PullMode,
   operationId: string,
   signal: AbortSignal,
@@ -43,15 +44,19 @@ export async function pull(
     'POST /api/repos/{repoId}/pull',
     await api.POST('/api/repos/{repoId}/pull', {
       params: { path: { repoId } },
-      body: { mode, operationId },
+      body: { branch, mode, operationId },
       signal,
     }),
   );
 }
 
-/** Pushes the current branch to its upstream, or to `remote` (which becomes the upstream). */
+/**
+ * Pushes the current branch to its upstream, or to `remote` (which becomes the upstream); 409 `branch-changed` when
+ * the current branch is not `branch` (null: any).
+ */
 export async function push(
   repoId: string,
+  branch: string | null,
   remote: string | null,
   forceWithLease: boolean,
   operationId: string,
@@ -61,7 +66,7 @@ export async function push(
     'POST /api/repos/{repoId}/push',
     await api.POST('/api/repos/{repoId}/push', {
       params: { path: { repoId } },
-      body: { remote, forceWithLease, operationId },
+      body: { branch, remote, forceWithLease, operationId },
       signal,
     }),
   );

@@ -127,6 +127,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             RemoteAuthenticationFailedException authentication => WithExtensions(
                 Problem(StatusCodes.Status422UnprocessableEntity, "remote-authentication-failed", authentication.IsHostKeyUnknown ? "Server not known" : "Remote refused the credentials", authentication.Message),
                 ("output", authentication.Output)),
+            BranchChangedException => Problem(StatusCodes.Status409Conflict, "branch-changed", "Another branch is checked out", exception.Message),
             NoCurrentBranchException => Problem(StatusCodes.Status409Conflict, "no-current-branch", "Not on a branch", exception.Message),
             UpstreamMissingException upstream => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "upstream-missing", "No upstream", upstream.Message),
@@ -134,9 +135,11 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 ("upstream", upstream.Upstream)),
             PullNotFastForwardException notFastForward => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "pull-not-fast-forward", "Branches have diverged", notFastForward.Message),
+                ("branch", notFastForward.Branch),
                 ("output", notFastForward.Output)),
             PushRejectedException rejected => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "push-rejected", "Push rejected", rejected.Message),
+                ("branch", rejected.Branch),
                 ("reason", Kebab(rejected.Reason)),
                 ("output", rejected.Output)),
             RepositoryLockedException => Problem(StatusCodes.Status409Conflict, "repository-locked", "Repository locked by another git process", exception.Message),

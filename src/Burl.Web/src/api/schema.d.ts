@@ -1199,7 +1199,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Pulls the upstream into the current branch. 409 no-current-branch, upstream-missing, or pull-not-fast-forward (choose merge or rebase); conflicts return stoppedIn, another stop is 409 operation-stopped with git's output. */
+    /** @description Pulls the upstream into the current branch. 409 no-current-branch, branch-changed when it is not the given one, upstream-missing, or pull-not-fast-forward (choose merge or rebase); conflicts return stoppedIn, another stop is 409 operation-stopped with git's output. */
     post: operations['Pull'];
     delete?: never;
     options?: never;
@@ -1216,7 +1216,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Pushes the current branch to its upstream of the same name, or to the given remote and tracks it. 409 upstream-missing or push-rejected with the reason. */
+    /** @description Pushes the current branch to its upstream of the same name, or to the given remote and tracks it. 409 branch-changed when it is not the given one, upstream-missing, or push-rejected with the reason. */
     post: operations['Push'];
     delete?: never;
     options?: never;
@@ -1353,7 +1353,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Merges a commit into the current branch with git's message. stoppedIn is Merge when conflicts are left to resolve; 409 operation-in-progress, 409 operation-stopped with git's output when it stopped for another reason and is still in progress. */
+    /** @description Merges a commit into the current branch with git's message. stoppedIn is Merge when conflicts are left to resolve; 409 operation-in-progress, 409 branch-changed when the current branch is not the given one, 409 operation-stopped with git's output when it stopped for another reason and is still in progress. */
     post: operations['Merge'];
     delete?: never;
     options?: never;
@@ -1370,7 +1370,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Rebases the current branch onto a commit. stoppedIn is Rebase when it stopped at a conflict; 409 operation-stopped like merge. */
+    /** @description Rebases the current branch onto a commit. stoppedIn is Rebase when it stopped at a conflict; 409 branch-changed and operation-stopped like merge. */
     post: operations['Rebase'];
     delete?: never;
     options?: never;
@@ -1405,7 +1405,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Applies one commit on top of the current branch. stoppedIn is CherryPick when conflicts are left to resolve and commit; 409 operation-stopped like merge, 409 nothing-to-apply when the branch has the changes already, 422 git-refused for a merge commit. */
+    /** @description Applies one commit on top of the current branch. stoppedIn is CherryPick when conflicts are left to resolve and commit; 409 branch-changed and operation-stopped like merge, 409 nothing-to-apply when the branch has the changes already, 422 git-refused for a merge commit. */
     post: operations['CherryPick'];
     delete?: never;
     options?: never;
@@ -2997,6 +2997,8 @@ export interface components {
     /** @enum {unknown} */
     PullMode: 'Default' | 'Merge' | 'Rebase' | null;
     PullRequest: {
+      /** @description The branch the user saw as the current one; omit for whichever is. */
+      branch: null | string;
       mode: null | components['schemas']['PullMode'];
       /** @description Id the client subscribed to for progress. */
       operationId: null | string;
@@ -3080,6 +3082,8 @@ export interface components {
       stoppedIn: null | components['schemas']['OperationInProgress'];
     };
     PushRequest: {
+      /** @description The branch the user saw as the current one; omit for whichever is. */
+      branch: null | string;
       /** @description Remote for a branch without an upstream of the same name; it becomes the upstream. Omit to push to the upstream. */
       remote: null | string;
       /** @description Replace the remote branch if it is still where this repository last fetched it and that commit is part of the branch. */
@@ -3310,6 +3314,8 @@ export interface components {
       reconnectionInterval?: null | string;
     };
     StartOperationRequest: {
+      /** @description The branch the user saw as the current one. */
+      branch: string;
       /** @description A commit id or a full ref name. */
       revision: string;
     };

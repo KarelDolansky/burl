@@ -17,40 +17,50 @@ export async function fetchOperation(repoId: string, signal: AbortSignal): Promi
   );
 }
 
-/** Merges `revision` (a commit id or full ref name) into the current branch. */
-export async function merge(repoId: string, revision: string): Promise<OperationOutcome> {
+/**
+ * Merges `revision` (a commit id or full ref name) into `branch`. This and the other operations are 409
+ * `branch-changed` when `branch` is not the current one any more.
+ */
+export async function merge(repoId: string, branch: string, revision: string): Promise<OperationOutcome> {
   return unwrap(
     'POST /api/repos/{repoId}/merge',
-    await api.POST('/api/repos/{repoId}/merge', { params: { path: { repoId } }, body: { revision } }),
+    await api.POST('/api/repos/{repoId}/merge', { params: { path: { repoId } }, body: { branch, revision } }),
   );
 }
 
-/** Rebases the current branch onto `revision` (a commit id or full ref name). */
-export async function rebase(repoId: string, revision: string): Promise<OperationOutcome> {
+/** Rebases `branch`, the current one, onto `revision` (a commit id or full ref name). */
+export async function rebase(repoId: string, branch: string, revision: string): Promise<OperationOutcome> {
   return unwrap(
     'POST /api/repos/{repoId}/rebase',
-    await api.POST('/api/repos/{repoId}/rebase', { params: { path: { repoId } }, body: { revision } }),
-  );
-}
-
-/** Applies `commit` on top of the current branch; 409 `nothing-to-apply` when the branch has its changes already. */
-export async function cherryPick(repoId: string, commit: string): Promise<OperationOutcome> {
-  return unwrap(
-    'POST /api/repos/{repoId}/cherry-pick',
-    await api.POST('/api/repos/{repoId}/cherry-pick', {
+    await api.POST('/api/repos/{repoId}/rebase', {
       params: { path: { repoId } },
-      body: { revision: commit },
+      body: { branch, revision },
     }),
   );
 }
 
-/** Adds a commit that takes the changes of `commit` back; 409 `nothing-to-apply` when they are gone already. */
-export async function revertCommit(repoId: string, commit: string): Promise<OperationOutcome> {
+/** Applies `commit` on top of `branch`, the current one; 409 `nothing-to-apply` when the branch has its changes already. */
+export async function cherryPick(repoId: string, branch: string, commit: string): Promise<OperationOutcome> {
+  return unwrap(
+    'POST /api/repos/{repoId}/cherry-pick',
+    await api.POST('/api/repos/{repoId}/cherry-pick', {
+      params: { path: { repoId } },
+      body: { branch, revision: commit },
+    }),
+  );
+}
+
+/** Adds a commit to `branch`, the current one, that takes the changes of `commit` back; 409 `nothing-to-apply` when they are gone already. */
+export async function revertCommit(
+  repoId: string,
+  branch: string,
+  commit: string,
+): Promise<OperationOutcome> {
   return unwrap(
     'POST /api/repos/{repoId}/revert',
     await api.POST('/api/repos/{repoId}/revert', {
       params: { path: { repoId } },
-      body: { revision: commit },
+      body: { branch, revision: commit },
     }),
   );
 }

@@ -19,7 +19,7 @@ export interface Problem {
   writeCommandSettings?: CommandSetting[];
   /** `commit-refused`, `git-refused`, `checkout-hook-failed`, `operation-stopped`, `revert-not-committed`, `branch-not-merged`, remote failures: git's or a hook's explanation. */
   output?: string;
-  /** `branch-not-merged`: the branch that was not deleted; `upstream-missing`: the branch to push. */
+  /** `branch-not-merged`: the branch that was not deleted; `upstream-missing`, `push-rejected`, `pull-not-fast-forward`: the branch to push or pull. */
   branch?: string;
   /** `upstream-missing`: the upstream with another name (`remote/branch`), or null when there is none. */
   upstream?: string | null;

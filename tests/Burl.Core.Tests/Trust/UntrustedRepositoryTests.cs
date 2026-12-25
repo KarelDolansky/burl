@@ -185,7 +185,7 @@ public sealed class UntrustedRepositoryTests : IDisposable
         plain.Git("remote", "add", "origin", "./inner.git");
 
         await RefusedThenRunOnceTrustedAsync(plain, (writer, context) =>
-            RemoteService.PushAsync(writer, context, "origin", forceWithLease: false, progress: null, TimeSpan.FromMinutes(1), Token));
+            RemoteService.PushAsync(writer, context, branch: null, "origin", forceWithLease: false, progress: null, TimeSpan.FromMinutes(1), Token));
     }
 
     [Fact]
