@@ -751,14 +751,4 @@ public sealed class DiscardServiceTests : IDisposable
 
     private string[] Status() =>
         _repository.Git("status", "--porcelain", "--untracked-files=all").Split('\n', StringSplitOptions.RemoveEmptyEntries);
-
-    /// <summary>The store asks for the time right before it copies the files.</summary>
-    private sealed class WritingTimeProvider(Action write) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow()
-        {
-            write();
-            return DateTimeOffset.UtcNow;
-        }
-    }
 }

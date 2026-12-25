@@ -130,7 +130,7 @@ describe('OperationBanner', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Skip commit' }));
     const dialog = screen.getByRole('alertdialog', { name: 'Leave out commit c3c3c3c?' });
-    expect(dialog.textContent).toContain('Conflicts resolved so far are lost.');
+    expect(dialog.textContent).toContain('Conflicts resolved so far are taken back. Burl keeps a copy');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(bodies).toEqual([]);
@@ -142,14 +142,14 @@ describe('OperationBanner', () => {
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Skip commit' }));
 
     await waitFor(() => {
-      expect(bodies).toEqual([{ stoppedAt: rebase.stoppedAt }]);
+      expect(bodies).toEqual([{ stoppedAt: rebase.stoppedAt, withoutBackup: false }]);
     });
   });
 
   it.each([
-    ['Rebase', 'Skip commit', /changes of one\.txt, two\.txt\. Commit or copy/],
-    ['Rebase', 'Abort rebase', /changes of one\.txt, two\.txt\. Commit or copy/],
-    ['CherryPick', 'Abort cherry-pick', /Conflicts resolved so far are lost\.$/],
+    ['Rebase', 'Skip commit', /changes of one\.txt, two\.txt\. Burl keeps a copy/],
+    ['Rebase', 'Abort rebase', /changes of one\.txt, two\.txt\. Burl keeps a copy/],
+    ['CherryPick', 'Abort cherry-pick', /Conflicts resolved so far are taken back\. Burl/],
   ] as const)('names the other files whose changes a %s takes away (%s)', async (kind, button, text) => {
     mockApi({
       [`GET /api/repos/${repoId}/status`]: () =>
@@ -170,6 +170,48 @@ describe('OperationBanner', () => {
     fireEvent.click(await screen.findByRole('button', { name: button }));
 
     expect(screen.getByRole('alertdialog').querySelector('p')?.textContent).toMatch(text);
+  });
+
+  it.each([
+    ['Skip commit', 'skip', 'Skip'],
+    ['Abort rebase', 'abort', 'Abort'],
+  ])('%s asks again when the files are too large to copy', async (button, step, verb) => {
+    const bodies: { withoutBackup: boolean }[] = [];
+    let stoppedAt = rebase.stoppedAt;
+    mockApi({
+      [`GET /api/repos/${repoId}/status`]: () => json(status('Rebase', 1)),
+      [`GET /api/repos/${repoId}/operation`]: () => json({ ...rebase, stoppedAt }),
+      [`POST /api/repos/${repoId}/operation/${step}`]: async (request) => {
+        const body = (await request.json()) as { withoutBackup: boolean };
+        bodies.push(body);
+        return body.withoutBackup
+          ? json({ stoppedIn: null })
+          : problem(413, 'discard-too-large', 'Too large.', { totalBytes: 3 << 20, maxBytes: 1 << 20 });
+      },
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderBanner(client);
+    await screen.findByText('Stopped at c3c3c3c.');
+
+    fireEvent.click(screen.getByRole('button', { name: button }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: new RegExp(verb) }));
+
+    const question = await screen.findByRole('alertdialog', { name: `${verb} without undo?` });
+    expect(question.textContent).toContain('3.0 MB, the limit is 1.0 MB');
+    expect(screen.queryByRole('alert')).toBeNull();
+    stoppedAt = ontoId;
+    await client.invalidateQueries();
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+    stoppedAt = rebase.stoppedAt;
+    await client.invalidateQueries();
+    fireEvent.click(await screen.findByRole('button', { name: `${verb} without undo` }));
+
+    await waitFor(() => {
+      expect(bodies.map(({ withoutBackup }) => withoutBackup)).toEqual([false, true]);
+    });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
   it("shows git's refusal to continue", async () => {

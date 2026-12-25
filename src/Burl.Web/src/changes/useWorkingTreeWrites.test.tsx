@@ -11,8 +11,8 @@ import { useWorkingTreeWrites } from './useWorkingTreeWrites';
 
 const discarded = { backupId: 'b1', paths: ['a.txt'] };
 
-function setup(discard: Handler) {
-  mockApi({ 'POST /api/repos/r1/discard': discard });
+function setup(discard: Handler, takeSide: Handler = discard) {
+  mockApi({ 'POST /api/repos/r1/discard': discard, 'POST /api/repos/r1/conflicts/take': takeSide });
   const client = new QueryClient();
   const states = new RepositoryStates();
   const buffers = new EditBuffers();
@@ -42,10 +42,62 @@ describe('useWorkingTreeWrites', () => {
     });
 
     await waitFor(() => {
-      expect(result.current.undoable).toEqual(discarded);
+      expect(result.current.undoable).toEqual({ ...discarded, cause: 'Discard' });
     });
     expect(buffers.dirtyPaths('r1').size).toBe(0);
     expect(result.current.failure).toBeNull();
+  });
+
+  it('offers to undo taking one side of a conflict', async () => {
+    const { result, buffers } = setup(() => json(discarded));
+
+    act(() => {
+      result.current.takeSide(['a.txt'], 'Head');
+    });
+
+    await waitFor(() => {
+      expect(result.current.undoable).toEqual({ ...discarded, cause: 'TakeSide' });
+    });
+    expect(buffers.dirtyPaths('r1').size).toBe(0);
+  });
+
+  it('asks before it replaces files that are too large to copy', async () => {
+    const bodies: unknown[] = [];
+    const { result, buffers } = setup(async (request) => {
+      const body = (await request.json()) as { withoutBackup: boolean };
+      bodies.push(body);
+      return body.withoutBackup
+        ? json({ ...discarded, backupId: null })
+        : problem(413, 'discard-too-large', 'Too large.', { totalBytes: 20, maxBytes: 10 });
+    });
+
+    act(() => {
+      result.current.takeSide(['a.txt'], 'Incoming');
+    });
+
+    await waitFor(() => {
+      expect(result.current.oversized).toEqual({
+        paths: ['a.txt'],
+        side: 'Incoming',
+        totalBytes: 20,
+        maxBytes: 10,
+      });
+    });
+    expect(result.current.failure).toBeNull();
+    expect(buffers.dirtyPaths('r1')).toEqual(new Set(['a.txt']));
+
+    act(() => {
+      result.current.takeSide(['a.txt'], 'Incoming', true);
+    });
+
+    await waitFor(() => {
+      expect(buffers.dirtyPaths('r1').size).toBe(0);
+    });
+    expect(bodies).toEqual([
+      { paths: ['a.txt'], side: 'Incoming', withoutBackup: false },
+      { paths: ['a.txt'], side: 'Incoming', withoutBackup: true },
+    ]);
+    expect(result.current.undoable).toBeNull();
   });
 
   it('does the same when only a hook failed, and shows its failure', async () => {
@@ -60,7 +112,7 @@ describe('useWorkingTreeWrites', () => {
     await waitFor(() => {
       expect(result.current.failure?.error.message).toBe('The change was made.');
     });
-    expect(result.current.undoable).toEqual(discarded);
+    expect(result.current.undoable).toEqual({ ...discarded, cause: 'Discard' });
     expect(buffers.dirtyPaths('r1').size).toBe(0);
   });
 

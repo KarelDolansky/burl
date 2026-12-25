@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Burl.Core.Operations;
 using Burl.Core.Repositories;
+using Burl.Core.Staging;
 using Burl.Host.Features.Repositories;
 using Burl.Host.Tests.Infrastructure;
 using Burl.Testing;
@@ -69,10 +70,10 @@ public sealed class OperationEndpointsTests : IAsyncLifetime
         var markers = await PostAsync<ConflictMarkersResponse>($"/api/repos/{id}/conflicts/markers", new ConflictMarkersRequest(["a.txt"]));
         markers.Paths.ShouldBe(["a.txt"]);
 
-        using (var take = await _client.PostAsJsonAsync($"/api/repos/{id}/conflicts/take", new TakeSideRequest(["a.txt"], ConflictSide.Incoming), Json, Ct))
-        {
-            take.StatusCode.ShouldBe(HttpStatusCode.NoContent, await take.Content.ReadAsStringAsync(Ct));
-        }
+        var taken = await PostAsync<DiscardResult>($"/api/repos/{id}/conflicts/take", new TakeSideRequest(["a.txt"], ConflictSide.Incoming, null));
+        taken.Paths.ShouldBe(["a.txt"]);
+        (await _client.GetFromJsonAsync<IReadOnlyList<UndoableDiscard>>($"/api/repos/{id}/discard", Json, Ct))!
+            .ShouldHaveSingleItem().ShouldSatisfyAllConditions(kept => kept.BackupId.ShouldBe(taken.BackupId), kept => kept.Cause.ShouldBe(DiscardCause.TakeSide));
 
         using (var stage = await _client.PostAsJsonAsync($"/api/repos/{id}/stage", new PathsRequest(["a.txt"]), Ct))
         {
@@ -106,13 +107,13 @@ public sealed class OperationEndpointsTests : IAsyncLifetime
             problem.GetProperty("paths")[0].GetString().ShouldBe("a.txt");
         }
 
-        using (var abort = await _client.PostAsync($"/api/repos/{id}/operation/abort", null, Ct))
+        using (var abort = await _client.PostAsJsonAsync($"/api/repos/{id}/operation/abort", new AbortOperationRequest(null), Ct))
         {
             abort.StatusCode.ShouldBe(HttpStatusCode.NoContent);
         }
 
         _repository.Git("rev-parse", "HEAD").ShouldBe(topic);
-        using var none = await _client.PostAsync($"/api/repos/{id}/operation/abort", null, Ct);
+        using var none = await _client.PostAsJsonAsync($"/api/repos/{id}/operation/abort", new AbortOperationRequest(null), Ct);
         none.StatusCode.ShouldBe(HttpStatusCode.Conflict);
     }
 
@@ -155,7 +156,7 @@ public sealed class OperationEndpointsTests : IAsyncLifetime
 
         (await PostAsync<OperationOutcome>($"/api/repos/{id}/cherry-pick", new StartOperationRequest("main", topic))).StoppedIn.ShouldBe(OperationInProgress.CherryPick);
         (await _client.GetFromJsonAsync<OperationDetails>($"/api/repos/{id}/operation", Json, Ct))!.Incoming.ShouldBe(topic);
-        using (var abort = await _client.PostAsync($"/api/repos/{id}/operation/abort", null, Ct))
+        using (var abort = await _client.PostAsJsonAsync($"/api/repos/{id}/operation/abort", new AbortOperationRequest(null), Ct))
         {
             abort.StatusCode.ShouldBe(HttpStatusCode.NoContent);
         }

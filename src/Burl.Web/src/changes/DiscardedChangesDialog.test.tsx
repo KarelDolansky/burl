@@ -33,12 +33,18 @@ describe('DiscardedChangesDialog', () => {
 
   it('names the files of each discard and restores one', async () => {
     const { onRestore } = renderDialog([
-      { backupId: 'second', created: '2026-01-03T10:00:00+00:00', paths: ['a.txt', 'b.txt', 'c.txt'] },
-      { backupId: 'first', created: '2026-01-02T10:00:00+00:00', paths: ['notes.md'] },
+      {
+        backupId: 'second',
+        created: '2026-01-03T10:00:00+00:00',
+        paths: ['a.txt', 'b.txt', 'c.txt'],
+        cause: 'Abort',
+      },
+      { backupId: 'first', created: '2026-01-02T10:00:00+00:00', paths: ['notes.md'], cause: 'Discard' },
     ]);
 
     const row = await screen.findByRole('listitem', { name: 'a.txt' });
     expect(row.textContent).toContain('and 2 other files');
+    expect(row.textContent).toContain('replaced when an operation was aborted');
     expect(screen.getByRole('listitem', { name: 'notes.md' }).textContent).not.toContain('other');
 
     fireEvent.click(within(row).getByRole('button', { name: 'Restore' }));

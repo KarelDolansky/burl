@@ -3,7 +3,10 @@ import { Link } from 'react-router';
 import { abortOperation, continueOperation, skipCommit } from '../api/operations';
 import type { StatusEntry } from '../api/repositories';
 import { useRepositoryAccess } from '../app/repositoryAccess';
+import { useRepositoryState } from '../app/useRepositoryState';
 import { useWriteRunner } from '../app/useWriteRunner';
+import { oversizedOf, type Oversized } from '../changes/oversized';
+import { TooLargeToCopy } from '../changes/TooLargeToCopy';
 import { WriteTrustDialog } from '../changes/WriteTrustDialog';
 import { useWorkingTreeGuard } from '../edit/useWorkingTreeGuard';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -62,6 +65,15 @@ function filesHaveConflicts(count: number): string {
   return `${String(count)} ${count === 1 ? 'file has' : 'files have'} conflicts`;
 }
 
+type Step = { kind: 'skip'; commit: string | null } | { kind: 'abort' };
+
+/** A step whose files are too large to copy; the user may take it without undo. */
+interface OversizedStep extends Oversized {
+  step: Step;
+  /** The operation it was asked about, and where that had stopped. */
+  at: string;
+}
+
 const namedFiles = 5;
 
 /**
@@ -76,12 +88,14 @@ function losses(operation: CurrentOperation, entries: readonly StatusEntry[]): s
             (kind === 'Changed' || kind === 'RenamedOrCopied') && worktree !== 'Unmodified',
         )
       : [];
+  const undo =
+    'Burl keeps a copy of the replaced files: the command “Restore discarded changes…” puts them back.';
   if (others.length === 0) {
-    return 'Conflicts resolved so far are lost.';
+    return `Conflicts resolved so far are taken back. ${undo}`;
   }
   const names = others.slice(0, namedFiles).map(({ path }) => visibleText(path));
   const more = others.length - names.length;
-  return `Conflicts resolved so far are lost, and so are your uncommitted changes of ${names.join(', ')}${more > 0 ? ` and ${String(more)} more ${more === 1 ? 'file' : 'files'}` : ''}. Commit or copy what you want to keep first.`;
+  return `Conflicts resolved so far are taken back, and so are your uncommitted changes of ${names.join(', ')}${more > 0 ? ` and ${String(more)} more ${more === 1 ? 'file' : 'files'}` : ''}. ${undo}`;
 }
 
 function ChangesLink({ repoId }: { repoId: string }) {
@@ -126,6 +140,11 @@ export function OperationBanner({ repoId }: { repoId: string }) {
   const workingTree = useWorkingTreeGuard(repoId);
   const [confirmAbort, setConfirmAbort] = useState(false);
   const [skipping, setSkipping] = useState<{ commit: string | null } | null>(null);
+  const [oversized, setOversized] = useRepositoryState<OversizedStep | null>(
+    repoId,
+    'operation.oversized',
+    null,
+  );
   const { writable, server } = useRepositoryAccess();
 
   if (status === undefined) {
@@ -144,6 +163,7 @@ export function OperationBanner({ repoId }: { repoId: string }) {
   const waiting = waitsToContinue(operation);
   const keepsCommits = abortKeepsCommits(operation, status.branch.commit);
   const stoppedAt = operation.details?.stoppedAt ?? operation.details?.incoming ?? null;
+  const at = `${operation.kind} ${stoppedAt ?? ''}`;
   const canContinue = operation.kind === 'Rebase' || waiting;
   const canSkip = operation.kind === 'Rebase' || (!waiting && (operation.details?.remaining ?? 0) > 0);
   const run = (action: string, write: () => Promise<unknown>) => {
@@ -151,6 +171,21 @@ export function OperationBanner({ repoId }: { repoId: string }) {
       runner.perform('operation', async () => {
         await write();
       });
+    });
+  };
+  const runStep = (step: Step, withoutBackup = false) => {
+    run(step.kind === 'skip' ? 'Skip the commit' : 'Abort', async () => {
+      try {
+        await (step.kind === 'skip'
+          ? skipCommit(repoId, step.commit, withoutBackup)
+          : abortOperation(repoId, withoutBackup));
+      } catch (error) {
+        const size = oversizedOf(error);
+        if (size === null) {
+          throw error;
+        }
+        setOversized({ ...size, step, at });
+      }
     });
   };
   const conflictText =
@@ -236,7 +271,7 @@ export function OperationBanner({ repoId }: { repoId: string }) {
           }}
           onConfirm={() => {
             setSkipping(null);
-            run('Skip the commit', () => skipCommit(repoId, skipping.commit));
+            runStep({ kind: 'skip', commit: skipping.commit });
           }}
         >
           <p className="text-muted">
@@ -254,7 +289,7 @@ export function OperationBanner({ repoId }: { repoId: string }) {
           }}
           onConfirm={() => {
             setConfirmAbort(false);
-            run('Abort', () => abortOperation(repoId));
+            runStep({ kind: 'abort' });
           }}
         >
           <p className="text-muted">
@@ -262,6 +297,22 @@ export function OperationBanner({ repoId }: { repoId: string }) {
               ? 'The commits made so far stay on the branch; the remaining ones are not applied.'
               : `The branch, the index and the working tree go back to how they were before it started. ${losses(operation, status.entries)}`}
           </p>
+        </ConfirmDialog>
+      )}
+      {oversized?.at === at && (
+        <ConfirmDialog
+          title={oversized.step.kind === 'skip' ? 'Skip without undo?' : 'Abort without undo?'}
+          confirmLabel={oversized.step.kind === 'skip' ? 'Skip without undo' : 'Abort without undo'}
+          destructive
+          onCancel={() => {
+            setOversized(null);
+          }}
+          onConfirm={() => {
+            setOversized(null);
+            runStep(oversized.step, true);
+          }}
+        >
+          <TooLargeToCopy size={oversized} />
         </ConfirmDialog>
       )}
       {workingTree.dialog}

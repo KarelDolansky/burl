@@ -311,6 +311,12 @@ for them (`SchemaReferenceIds`).
 - **Skip and Abort ask first**, because they take away what is not committed: the conflicts resolved so far and, in a
   rebase, which resets every tracked file, also changes of files without a conflict. The question names those files. A merge,
   cherry-pick and revert leave them alone.
+- **What they replace is copied first**, and so is a conflicted file before it is replaced with one side: into the same
+  store as discarded files, with the same limits, undo and list (**Restore discarded changes…**). The copies are of all
+  tracked files with a conflict or a change; when git is done, those of the files it left alone are deleted again. A file
+  staged exactly as in the commit being applied is not copied: git staged it, and the commit has it. A merge of
+  thousands of files would otherwise push the copies of real work out of the store. When the copies would be too large,
+  nothing is done and the user is asked to go on without undo.
 - **Continue and skip name the commit** the banner showed, and the host does nothing when the operation has stopped at
   another one since (409 `operation-moved-on`). The buttons work again before the new state is read, so a second click
   could leave out a commit nobody saw. The second click of a double click is ignored there and at "Undo last commit":

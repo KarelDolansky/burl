@@ -1,3 +1,4 @@
+import type { DiscardResult } from './changes';
 import { api } from './client';
 import { ensureOk, unwrap } from './problem';
 import type { components } from './schema';
@@ -79,35 +80,50 @@ export async function continueOperation(repoId: string, stoppedAt: string | null
   );
 }
 
-/** Leaves out the commit the operation stopped at; 409 `operation-moved-on` like {@link continueOperation}. */
-export async function skipCommit(repoId: string, stoppedAt: string | null): Promise<OperationOutcome> {
+/**
+ * Leaves out the commit the operation stopped at; 409 `operation-moved-on` like {@link continueOperation}. The files it
+ * replaces are copied first unless `withoutBackup` (413 when they are too large).
+ */
+export async function skipCommit(
+  repoId: string,
+  stoppedAt: string | null,
+  withoutBackup: boolean,
+): Promise<OperationOutcome> {
   return unwrap(
     'POST /api/repos/{repoId}/operation/skip',
     await api.POST('/api/repos/{repoId}/operation/skip', {
       params: { path: { repoId } },
-      body: { stoppedAt },
+      body: { stoppedAt, withoutBackup },
     }),
   );
 }
 
-export async function abortOperation(repoId: string): Promise<void> {
+/** Aborts the operation in progress; files are copied like {@link skipCommit}. */
+export async function abortOperation(repoId: string, withoutBackup: boolean): Promise<void> {
   ensureOk(
     'POST /api/repos/{repoId}/operation/abort',
-    await api.POST('/api/repos/{repoId}/operation/abort', { params: { path: { repoId } } }),
+    await api.POST('/api/repos/{repoId}/operation/abort', {
+      params: { path: { repoId } },
+      body: { withoutBackup },
+    }),
   );
 }
 
-/** Replaces conflicted files with HEAD's or the incoming version; they stay conflicted until staged. */
+/**
+ * Replaces conflicted files with HEAD's or the incoming version; they stay conflicted until staged. The files are copied
+ * first unless `withoutBackup` (413 when they are too large).
+ */
 export async function takeConflictSide(
   repoId: string,
   paths: readonly string[],
   side: ConflictSide,
-): Promise<void> {
-  ensureOk(
+  withoutBackup: boolean,
+): Promise<DiscardResult> {
+  return unwrap(
     'POST /api/repos/{repoId}/conflicts/take',
     await api.POST('/api/repos/{repoId}/conflicts/take', {
       params: { path: { repoId } },
-      body: { paths: [...paths], side },
+      body: { paths: [...paths], side, withoutBackup },
     }),
   );
 }

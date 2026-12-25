@@ -17,19 +17,20 @@ import { publishedOn, type PublishedOn } from '../app/publishedOn';
 import { useRepositoryState } from '../app/useRepositoryState';
 import { useWriteRunner } from '../app/useWriteRunner';
 import { useEditBuffers } from '../edit/useEditBuffers';
+import { oversizedOf, type Oversized } from './oversized';
 import { useCommitDraft } from './useCommitDraft';
 
-/** The last discard, offered to undo until another one or until it is dismissed. */
+/** The last discard or conflicted files replaced with one side, offered to undo until another one or until it is dismissed. */
 export interface LastDiscard {
   backupId: string;
   paths: string[];
+  cause: 'Discard' | 'TakeSide';
 }
 
-/** A discard whose files are too large to copy; the user may discard them without undo. */
-export interface OversizedDiscard {
+/** Files too large to copy that were to be discarded, or replaced with `side`; the user may do it without undo. */
+export interface OversizedDiscard extends Oversized {
   paths: string[];
-  totalBytes: number;
-  maxBytes: number;
+  side: ConflictSide | null;
 }
 
 /** A commit to undo that a remote branch contains already; the user may undo it all the same. */
@@ -44,8 +45,8 @@ export interface MarkedConflicts {
 }
 
 /**
- * Stages, unstages, discards and commits changes of a repository through {@link useWriteRunner}. A discard too large
- * to copy becomes an {@link OversizedDiscard}; a commit's failure is kept apart from the others, to show it at the
+ * Stages, unstages, discards and commits changes of a repository through {@link useWriteRunner}. Files too large to
+ * copy before they are discarded or replaced become an {@link OversizedDiscard}; a commit's failure is kept apart from the others, to show it at the
  * message box. Marking conflicts as resolved stages them, after asking about files that still have conflict markers
  * ({@link MarkedConflicts}). Undoing the last commit puts its message back into the message box, after asking when the
  * commit is pushed ({@link PublishedCommit}).
@@ -94,27 +95,33 @@ export function useWorkingTreeWrites(repoId: string) {
     [perform, repoId],
   );
 
-  const discard = useCallback(
-    (paths: readonly string[], withoutBackup = false) => {
+  /** Runs a write that takes files away: their unsaved edits go too, and the write can be undone. */
+  const takeAway = useCallback(
+    (paths: readonly string[], side: ConflictSide | null, run: () => Promise<DiscardResult>) => {
       const finish = (result: DiscardResult) => {
         for (const path of result.paths) {
           buffers.discard(repoId, path);
         }
-        setUndoable(result.backupId === null ? null : { backupId: result.backupId, paths: result.paths });
+        setUndoable(
+          result.backupId === null
+            ? null
+            : {
+                backupId: result.backupId,
+                paths: result.paths,
+                cause: side === null ? 'Discard' : 'TakeSide',
+              },
+        );
       };
       const write = async () => {
         try {
-          finish(await discardPaths(repoId, paths, withoutBackup));
+          finish(await run());
         } catch (error) {
           if (error instanceof ApiError && error.problem?.discarded !== undefined) {
             finish(error.problem.discarded);
           }
-          if (error instanceof ApiError && error.kind === 'discard-too-large') {
-            setOversized({
-              paths: [...paths],
-              totalBytes: error.problem?.totalBytes ?? 0,
-              maxBytes: error.problem?.maxBytes ?? 0,
-            });
+          const oversizedFiles = oversizedOf(error);
+          if (oversizedFiles !== null) {
+            setOversized({ ...oversizedFiles, paths: [...paths], side });
             return;
           }
           throw error;
@@ -123,6 +130,13 @@ export function useWorkingTreeWrites(repoId: string) {
       perform(write);
     },
     [buffers, perform, repoId, setOversized, setUndoable],
+  );
+
+  const discard = useCallback(
+    (paths: readonly string[], withoutBackup = false) => {
+      takeAway(paths, null, () => discardPaths(repoId, paths, withoutBackup));
+    },
+    [repoId, takeAway],
   );
 
   const undo = useCallback(() => {
@@ -162,15 +176,10 @@ export function useWorkingTreeWrites(repoId: string) {
   );
 
   const takeSide = useCallback(
-    (paths: readonly string[], side: ConflictSide) => {
-      perform(async () => {
-        await takeConflictSide(repoId, paths, side);
-        for (const path of paths) {
-          buffers.discard(repoId, path);
-        }
-      });
+    (paths: readonly string[], side: ConflictSide, withoutBackup = false) => {
+      takeAway(paths, side, () => takeConflictSide(repoId, paths, side, withoutBackup));
     },
-    [buffers, perform, repoId],
+    [repoId, takeAway],
   );
 
   const commit = useCallback(

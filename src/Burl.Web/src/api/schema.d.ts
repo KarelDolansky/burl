@@ -1456,7 +1456,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. 409 operation-moved-on like continue, 409 operation-stopped like merge. */
+    /** @description Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. Files whose uncommitted content git replaces are copied first and listed with the discards; 413 discard-too-large and 409 discard-files-changed like discard. 409 operation-moved-on like continue, 409 operation-stopped like merge. */
     post: operations['SkipCommit'];
     delete?: never;
     options?: never;
@@ -1473,7 +1473,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Aborts the merge, rebase, cherry-pick or revert in progress. 409 no-operation when there is none. */
+    /** @description Aborts the merge, rebase, cherry-pick or revert in progress. Files are copied first like skip. 409 no-operation when there is none. */
     post: operations['AbortOperation'];
     delete?: never;
     options?: never;
@@ -1490,7 +1490,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Replaces conflicted files with HEAD's or the incoming version, or deletes them when that side has none; they stay conflicted until staged. 400 for a path that is not conflicted or is a submodule. */
+    /** @description Replaces conflicted files with HEAD's or the incoming version, or deletes them when that side has none; they stay conflicted until staged. The files are copied first, and backupId undoes it like a discard; 413 discard-too-large and 409 discard-files-changed like discard. 400 for a path that is not conflicted or is a submodule. */
     post: operations['TakeConflictSide'];
     delete?: never;
     options?: never;
@@ -1846,6 +1846,10 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    AbortOperationRequest: {
+      /** @description Abort even if the files are too large to copy. */
+      withoutBackup: null | boolean;
+    };
     /**
      * @description The colour of focus, selection and primary buttons in the standard-contrast themes.
      * @enum {unknown}
@@ -2303,6 +2307,11 @@ export interface components {
       hunks: components['schemas']['Hunk'][];
       lineEndings: null | components['schemas']['LineEndingChange'];
     };
+    /**
+     * @description What took the files away.
+     * @enum {unknown}
+     */
+    DiscardCause: 'Discard' | 'TakeSide' | 'SkipCommit' | 'Abort';
     DiscardRequest: {
       /** @description Repository-relative files or directories; a directory may end with `/`. */
       paths: string[];
@@ -3287,6 +3296,12 @@ export interface components {
       | 'GoodRevokedKey'
       | 'Bad'
       | 'CannotCheck';
+    SkipCommitRequest: {
+      /** @description Full id of the commit the operation was shown to have stopped at; omit when none was. */
+      stoppedAt: null | string;
+      /** @description Skip even if the files are too large to copy. */
+      withoutBackup: null | boolean;
+    };
     /** @description A tab of the last session that could not be opened again. */
     SkippedTab: {
       /** @description Directory the repository was opened from. */
@@ -3476,6 +3491,8 @@ export interface components {
       paths: string[];
       /** @description The version to keep. */
       side: components['schemas']['ConflictSide'];
+      /** @description Replace the files even if they are too large to copy. */
+      withoutBackup: null | boolean;
     };
     TerminalInfo: {
       /** @description Terminal name. */
@@ -3555,6 +3572,8 @@ export interface components {
       created: string;
       /** @description The files that were set back or deleted. */
       paths: string[];
+      /** @description What took them away. */
+      cause: components['schemas']['DiscardCause'];
     };
     /** @description The commit that was undone. */
     UndoneCommit: {
@@ -5868,7 +5887,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        'application/json': components['schemas']['OperationStepRequest'];
+        'application/json': components['schemas']['SkipCommitRequest'];
       };
     };
     responses: {
@@ -5892,7 +5911,11 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AbortOperationRequest'];
+      };
+    };
     responses: {
       /** @description No Content */
       204: {
@@ -5918,12 +5941,14 @@ export interface operations {
       };
     };
     responses: {
-      /** @description No Content */
-      204: {
+      /** @description OK */
+      200: {
         headers: {
           [name: string]: unknown;
         };
-        content?: never;
+        content: {
+          'application/json': components['schemas']['DiscardResult'];
+        };
       };
     };
   };

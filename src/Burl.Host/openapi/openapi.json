@@ -3260,7 +3260,7 @@
         "tags": [
           "Operations"
         ],
-        "description": "Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. 409 operation-moved-on like continue, 409 operation-stopped like merge.",
+        "description": "Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. Files whose uncommitted content git replaces are copied first and listed with the discards; 413 discard-too-large and 409 discard-files-changed like discard. 409 operation-moved-on like continue, 409 operation-stopped like merge.",
         "operationId": "SkipCommit",
         "parameters": [
           {
@@ -3276,7 +3276,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/OperationStepRequest"
+                "$ref": "#/components/schemas/SkipCommitRequest"
               }
             }
           },
@@ -3301,7 +3301,7 @@
         "tags": [
           "Operations"
         ],
-        "description": "Aborts the merge, rebase, cherry-pick or revert in progress. 409 no-operation when there is none.",
+        "description": "Aborts the merge, rebase, cherry-pick or revert in progress. Files are copied first like skip. 409 no-operation when there is none.",
         "operationId": "AbortOperation",
         "parameters": [
           {
@@ -3313,6 +3313,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AbortOperationRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "204": {
             "description": "No Content"
@@ -3325,7 +3335,7 @@
         "tags": [
           "Operations"
         ],
-        "description": "Replaces conflicted files with HEAD's or the incoming version, or deletes them when that side has none; they stay conflicted until staged. 400 for a path that is not conflicted or is a submodule.",
+        "description": "Replaces conflicted files with HEAD's or the incoming version, or deletes them when that side has none; they stay conflicted until staged. The files are copied first, and backupId undoes it like a discard; 413 discard-too-large and 409 discard-files-changed like discard. 400 for a path that is not conflicted or is a submodule.",
         "operationId": "TakeConflictSide",
         "parameters": [
           {
@@ -3348,8 +3358,15 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscardResult"
+                }
+              }
+            }
           }
         }
       }
@@ -4096,6 +4113,21 @@
   },
   "components": {
     "schemas": {
+      "AbortOperationRequest": {
+        "required": [
+          "withoutBackup"
+        ],
+        "type": "object",
+        "properties": {
+          "withoutBackup": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Abort even if the files are too large to copy."
+          }
+        }
+      },
       "AccentColor": {
         "enum": [
           "Blue",
@@ -5249,6 +5281,15 @@
             ]
           }
         }
+      },
+      "DiscardCause": {
+        "enum": [
+          "Discard",
+          "TakeSide",
+          "SkipCommit",
+          "Abort"
+        ],
+        "description": "What took the files away."
       },
       "DiscardRequest": {
         "required": [
@@ -7885,6 +7926,29 @@
         ],
         "description": "The result of verifying a commit signature (`%G?`)."
       },
+      "SkipCommitRequest": {
+        "required": [
+          "stoppedAt",
+          "withoutBackup"
+        ],
+        "type": "object",
+        "properties": {
+          "stoppedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Full id of the commit the operation was shown to have stopped at; omit when none was."
+          },
+          "withoutBackup": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Skip even if the files are too large to copy."
+          }
+        }
+      },
       "SkippedTab": {
         "required": [
           "path",
@@ -8453,7 +8517,8 @@
       "TakeSideRequest": {
         "required": [
           "paths",
-          "side"
+          "side",
+          "withoutBackup"
         ],
         "type": "object",
         "properties": {
@@ -8467,6 +8532,13 @@
           "side": {
             "description": "The version to keep.",
             "$ref": "#/components/schemas/ConflictSide"
+          },
+          "withoutBackup": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Replace the files even if they are too large to copy."
           }
         }
       },
@@ -8666,7 +8738,8 @@
         "required": [
           "backupId",
           "created",
-          "paths"
+          "paths",
+          "cause"
         ],
         "type": "object",
         "properties": {
@@ -8685,6 +8758,10 @@
               "type": "string"
             },
             "description": "The files that were set back or deleted."
+          },
+          "cause": {
+            "description": "What took them away.",
+            "$ref": "#/components/schemas/DiscardCause"
           }
         },
         "description": "A discard that can be undone."

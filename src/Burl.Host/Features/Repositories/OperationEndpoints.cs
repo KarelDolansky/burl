@@ -1,6 +1,7 @@
 using Burl.Core.Git;
 using Burl.Core.Operations;
 using Burl.Core.Repositories;
+using Burl.Core.Staging;
 using Burl.Core.Storage;
 using Burl.Core.Writing;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -15,6 +16,13 @@ public sealed record StartOperationRequest(string Branch, string Revision);
 /// <param name="StoppedAt">Full id of the commit the operation was shown to have stopped at; omit when none was.</param>
 public sealed record OperationStepRequest(string? StoppedAt);
 
+/// <param name="StoppedAt">Full id of the commit the operation was shown to have stopped at; omit when none was.</param>
+/// <param name="WithoutBackup">Skip even if the files are too large to copy.</param>
+public sealed record SkipCommitRequest(string? StoppedAt, bool? WithoutBackup);
+
+/// <param name="WithoutBackup">Abort even if the files are too large to copy.</param>
+public sealed record AbortOperationRequest(bool? WithoutBackup);
+
 /// <param name="Head">Full id of the commit shown as HEAD.</param>
 /// <param name="Steps">Every commit from the oldest one to edit to HEAD, each once, in the new order, oldest first.</param>
 /// <param name="EvenIfPublished">Edit commits although a remote branch contains them.</param>
@@ -22,7 +30,8 @@ public sealed record EditHistoryRequest(string Head, IReadOnlyList<HistoryEditSt
 
 /// <param name="Paths">Conflicted paths, relative to the top level.</param>
 /// <param name="Side">The version to keep.</param>
-public sealed record TakeSideRequest(IReadOnlyList<string> Paths, ConflictSide Side);
+/// <param name="WithoutBackup">Replace the files even if they are too large to copy.</param>
+public sealed record TakeSideRequest(IReadOnlyList<string> Paths, ConflictSide Side, bool? WithoutBackup);
 
 /// <param name="Paths">Conflicted paths about to be marked as resolved, relative to the top level.</param>
 public sealed record ConflictMarkersRequest(IReadOnlyList<string> Paths);
@@ -71,15 +80,15 @@ internal static class OperationEndpoints
 
         repo.MapPost("/operation/skip", SkipAsync)
             .WithName("SkipCommit")
-            .WithDescription("Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. 409 operation-moved-on like continue, 409 operation-stopped like merge.");
+            .WithDescription("Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. Files whose uncommitted content git replaces are copied first and listed with the discards; 413 discard-too-large and 409 discard-files-changed like discard. 409 operation-moved-on like continue, 409 operation-stopped like merge.");
 
         repo.MapPost("/operation/abort", AbortAsync)
             .WithName("AbortOperation")
-            .WithDescription("Aborts the merge, rebase, cherry-pick or revert in progress. 409 no-operation when there is none.");
+            .WithDescription("Aborts the merge, rebase, cherry-pick or revert in progress. Files are copied first like skip. 409 no-operation when there is none.");
 
         repo.MapPost("/conflicts/take", TakeSideAsync)
             .WithName("TakeConflictSide")
-            .WithDescription("Replaces conflicted files with HEAD's or the incoming version, or deletes them when that side has none; they stay conflicted until staged. 400 for a path that is not conflicted or is a submodule.");
+            .WithDescription("Replaces conflicted files with HEAD's or the incoming version, or deletes them when that side has none; they stay conflicted until staged. The files are copied first, and backupId undoes it like a discard; 413 discard-too-large and 409 discard-files-changed like discard. 400 for a path that is not conflicted or is a submodule.");
 
         repo.MapPost("/conflicts/markers", MarkersAsync)
             .WithName("GetConflictMarkers")
@@ -154,18 +163,21 @@ internal static class OperationEndpoints
     /// <param name="request">The commit it was shown at.</param>
     /// <param name="registry">Open repositories.</param>
     /// <param name="writer">Runs write operations.</param>
+    /// <param name="backups">Keeps the copies.</param>
     /// <param name="options">The hook time limit.</param>
     /// <param name="cancellationToken">Request aborted.</param>
-    private static Task<OperationOutcome> SkipAsync(string repoId, OperationStepRequest request, RepositoryRegistry registry, RepositoryWriter writer, IOptions<GitOptions> options, CancellationToken cancellationToken) =>
-        OperationService.SkipAsync(writer, registry.Get(repoId), request.StoppedAt, options.Value.HookTimeout, cancellationToken);
+    private static Task<OperationOutcome> SkipAsync(string repoId, SkipCommitRequest request, RepositoryRegistry registry, RepositoryWriter writer, DiscardBackupStore backups, IOptions<GitOptions> options, CancellationToken cancellationToken) =>
+        OperationService.SkipAsync(writer, backups, registry.Get(repoId), request.StoppedAt, request.WithoutBackup ?? false, options.Value.HookTimeout, cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
+    /// <param name="request">Whether to do without copies.</param>
     /// <param name="registry">Open repositories.</param>
     /// <param name="writer">Runs write operations.</param>
+    /// <param name="backups">Keeps the copies.</param>
     /// <param name="cancellationToken">Request aborted.</param>
-    private static async Task<NoContent> AbortAsync(string repoId, RepositoryRegistry registry, RepositoryWriter writer, CancellationToken cancellationToken)
+    private static async Task<NoContent> AbortAsync(string repoId, AbortOperationRequest request, RepositoryRegistry registry, RepositoryWriter writer, DiscardBackupStore backups, CancellationToken cancellationToken)
     {
-        await OperationService.AbortAsync(writer, registry.Get(repoId), cancellationToken);
+        await OperationService.AbortAsync(writer, backups, registry.Get(repoId), request.WithoutBackup ?? false, cancellationToken);
         return TypedResults.NoContent();
     }
 
@@ -173,12 +185,10 @@ internal static class OperationEndpoints
     /// <param name="request">The paths and the side.</param>
     /// <param name="registry">Open repositories.</param>
     /// <param name="writer">Runs write operations.</param>
+    /// <param name="backups">Keeps the copies.</param>
     /// <param name="cancellationToken">Request aborted.</param>
-    private static async Task<NoContent> TakeSideAsync(string repoId, TakeSideRequest request, RepositoryRegistry registry, RepositoryWriter writer, CancellationToken cancellationToken)
-    {
-        await OperationService.TakeSideAsync(writer, registry.Get(repoId), request.Paths, request.Side, cancellationToken);
-        return TypedResults.NoContent();
-    }
+    private static Task<DiscardResult> TakeSideAsync(string repoId, TakeSideRequest request, RepositoryRegistry registry, RepositoryWriter writer, DiscardBackupStore backups, CancellationToken cancellationToken) =>
+        OperationService.TakeSideAsync(writer, backups, registry.Get(repoId), request.Paths, request.Side, request.WithoutBackup ?? false, cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
     /// <param name="request">Conflicted paths about to be marked as resolved.</param>

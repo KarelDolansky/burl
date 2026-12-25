@@ -29,6 +29,22 @@ public sealed class DiscardBackupOptions
 [OptionsValidator]
 public sealed partial class DiscardBackupOptionsValidator : IValidateOptions<DiscardBackupOptions>;
 
+/// <summary>What took the files away.</summary>
+public enum DiscardCause
+{
+    /// <summary>The user discarded them.</summary>
+    Discard,
+
+    /// <summary>Conflicted files were replaced with the version of one side.</summary>
+    TakeSide,
+
+    /// <summary>A rebase, cherry-pick or revert left out the commit it stopped at.</summary>
+    SkipCommit,
+
+    /// <summary>A merge, rebase, cherry-pick or revert was aborted.</summary>
+    Abort,
+}
+
 /// <summary>What a discard does to one path.</summary>
 public enum DiscardKind
 {
@@ -54,7 +70,8 @@ public sealed record DiscardedFile(string Path, DiscardKind Kind, string? Backup
 /// <param name="Created">When the discard happened.</param>
 /// <param name="Complete">The discard finished and <see cref="DiscardedFile.After"/> is recorded.</param>
 /// <param name="Files">The files.</param>
-public sealed record DiscardBackup(string Id, string Repository, DateTimeOffset Created, bool Complete, IReadOnlyList<DiscardedFile> Files);
+/// <param name="Cause">What took the files away; copies that do not say so are of a discard.</param>
+public sealed record DiscardBackup(string Id, string Repository, DateTimeOffset Created, bool Complete, IReadOnlyList<DiscardedFile> Files, DiscardCause Cause = DiscardCause.Discard);
 
 /// <summary>
 /// Copies of discarded files in Burl's state directory, kept for <see cref="DiscardBackupOptions.Retention"/> and
@@ -83,11 +100,13 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
 
     /// <summary>Copies the files as they are now. Backups that are too old or do not fit are removed first.</summary>
     /// <param name="repository">Working tree the files belong to.</param>
+    /// <param name="cause">What takes the files away.</param>
     /// <param name="files">Repository-relative path, absolute location and what the discard will do.</param>
     /// <param name="cancellationToken">Cancels the copy.</param>
     /// <exception cref="DiscardBackupTooLargeException">The files are larger than <see cref="DiscardBackupOptions.MaxBytes"/>.</exception>
     public async Task<DiscardBackup> CreateAsync(
         string repository,
+        DiscardCause cause,
         IReadOnlyList<(string Path, string Location, DiscardKind Kind)> files,
         CancellationToken cancellationToken)
     {
@@ -103,7 +122,7 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
         var directory = Directory.CreateDirectory(Path.Combine(options.Value.Directory, id));
         try
         {
-            var backup = new DiscardBackup(id, repository, now, Complete: false, Copy(files, directory.FullName, cancellationToken));
+            var backup = new DiscardBackup(id, repository, now, Complete: false, Copy(files, directory.FullName, cancellationToken), cause);
             await WriteManifestAsync(backup, cancellationToken);
             return backup;
         }
@@ -319,9 +338,9 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
 /// <summary>No complete backup has the id: it is unknown, expired or already undone.</summary>
 public sealed class DiscardBackupNotFoundException(string id) : Exception($"There is no discard '{id}' to undo; it may have expired or been undone already.");
 
-/// <summary>The files are too large to copy before discarding them.</summary>
+/// <summary>The files are too large to copy before they are discarded or replaced.</summary>
 public sealed class DiscardBackupTooLargeException(long totalBytes, long maxBytes)
-    : Exception($"The files to discard take {totalBytes} bytes, more than the {maxBytes} bytes Burl copies for undo.")
+    : Exception($"The files that would be lost take {totalBytes} bytes, more than the {maxBytes} bytes Burl copies for undo.")
 {
     public long TotalBytes => totalBytes;
 

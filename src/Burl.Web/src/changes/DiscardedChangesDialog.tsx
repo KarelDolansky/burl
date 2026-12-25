@@ -8,6 +8,13 @@ import { ErrorMessage } from '../ui/ErrorMessage';
 import { Modal } from '../ui/Modal';
 import { useNow } from '../ui/useNow';
 
+const causes: Record<UndoableDiscard['cause'], string> = {
+  Discard: 'discarded',
+  TakeSide: 'replaced with one side of a conflict',
+  SkipCommit: 'replaced when a commit was skipped',
+  Abort: 'replaced when an operation was aborted',
+};
+
 const buttonClass =
   'h-6 shrink-0 rounded-ui border border-border px-2 text-small hover:bg-hover disabled:opacity-60';
 
@@ -39,7 +46,7 @@ function DiscardRow({
           )}
         </div>
         <div className="text-small text-muted" title={absoluteTime(created)}>
-          {relativeTime(created, now)}
+          {relativeTime(created, now)}, {causes[discard.cause]}
         </div>
       </div>
       <button type="button" className={buttonClass} disabled={pending} onClick={onRestore}>
@@ -49,7 +56,7 @@ function DiscardRow({
   );
 }
 
-/** Lists the discards whose copies are still kept, to put their files back. */
+/** Lists the discards whose copies are still kept, and what operations replaced, to put their files back. */
 export function DiscardedChangesDialog({
   repoId,
   pending,
@@ -83,8 +90,9 @@ export function DiscardedChangesDialog({
         Discarded changes
       </h2>
       <p className="text-small text-muted">
-        Burl keeps a copy of discarded files for 7 days, or until newer copies need the space. Restoring puts
-        them back unless one of them changed since.
+        Burl keeps a copy of files that were discarded, or replaced by an abort, a skipped commit or one side
+        of a conflict, for 7 days, or until newer copies need the space. Restoring puts them back unless one
+        of them changed since.
       </p>
       {failure !== null && <DismissibleError error={failure} onDismiss={onDismissFailure} />}
       {discards.error !== null ? (

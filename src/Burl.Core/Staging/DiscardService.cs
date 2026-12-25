@@ -13,7 +13,7 @@ namespace Burl.Core.Staging;
 /// <param name="Paths">The files that were set back or deleted.</param>
 public sealed record DiscardResult(string? BackupId, IReadOnlyList<string> Paths);
 
-/// <summary>The files were discarded, but the repository's <c>post-checkout</c> hook failed.</summary>
+/// <summary>The files were discarded or replaced, but the repository's <c>post-checkout</c> hook failed.</summary>
 public sealed class DiscardHookFailedException(DiscardResult result, CheckoutHookFailedException failure)
     : CheckoutHookFailedException(failure.Output, failure)
 {
@@ -24,7 +24,8 @@ public sealed class DiscardHookFailedException(DiscardResult result, CheckoutHoo
 /// <param name="BackupId">Id of the copies that undo it.</param>
 /// <param name="Created">When it happened.</param>
 /// <param name="Paths">The files that were set back or deleted.</param>
-public sealed record UndoableDiscard(string BackupId, DateTimeOffset Created, IReadOnlyList<string> Paths);
+/// <param name="Cause">What took them away.</param>
+public sealed record UndoableDiscard(string BackupId, DateTimeOffset Created, IReadOnlyList<string> Paths, DiscardCause Cause);
 
 /// <summary>
 /// Discards unstaged changes: tracked files go back to their index version, untracked files and those only marked for
@@ -70,7 +71,7 @@ public static class DiscardService
         ArgumentNullException.ThrowIfNull(repository);
         return repository.IsRemote || repository.WorkingTree is not { } workingTree
             ? []
-            : [.. (await backups.ListAsync(workingTree, cancellationToken)).Select(backup => new UndoableDiscard(backup.Id, backup.Created, [.. backup.Files.Select(file => file.Path)]))];
+            : [.. (await backups.ListAsync(workingTree, cancellationToken)).Select(backup => new UndoableDiscard(backup.Id, backup.Created, [.. backup.Files.Select(file => file.Path)], backup.Cause))];
     }
 
     /// <summary>
@@ -190,7 +191,7 @@ public static class DiscardService
         // Copying large files takes seconds. A file written meanwhile has content that no copy holds.
         var stamps = files.ToDictionary(f => f.Path, f => FileStamp.Of(f.Location), StringComparer.Ordinal);
         bool IsChanged((string Path, string Location, DiscardKind Kind) file) => FileStamp.Of(file.Location) != stamps[file.Path];
-        var backup = withoutBackup || files.Count == 0 ? null : await backups.CreateAsync(workingTree, files, cancellationToken);
+        var backup = withoutBackup || files.Count == 0 ? null : await backups.CreateAsync(workingTree, DiscardCause.Discard, files, cancellationToken);
         if (files.Where(IsChanged).Select(f => f.Path).ToList() is { Count: > 0 } written)
         {
             if (backup is not null)
@@ -375,14 +376,14 @@ public static class DiscardService
 
 /// <summary>Files changed after the discard, so putting the copies back would lose those changes.</summary>
 public sealed class DiscardUndoConflictException(IReadOnlyList<string> paths)
-    : Exception($"These files changed after the discard, so it cannot be undone: {string.Join(", ", paths)}.")
+    : Exception($"These files changed since, so the copies cannot be put back: {string.Join(", ", paths)}.")
 {
     public IReadOnlyList<string> Paths => paths;
 }
 
-/// <summary>Another program wrote files while they were being discarded, so their new content stays.</summary>
+/// <summary>Another program wrote files while they were being discarded or copied, so their new content stays.</summary>
 public sealed class DiscardFilesChangedException(IReadOnlyList<string> paths)
-    : Exception($"These files changed while they were being discarded and were left as they are: {string.Join(", ", paths)}.")
+    : Exception($"Another program changed these files at the same moment, so they were left as they are: {string.Join(", ", paths)}.")
 {
     public IReadOnlyList<string> Paths => paths;
 }

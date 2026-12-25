@@ -1,11 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { Modal } from '../ui/Modal';
+import type { Oversized } from './oversized';
+import { TooLargeToCopy } from './TooLargeToCopy';
 
 const buttonClass = 'h-7 rounded-ui border border-border px-3 hover:bg-hover disabled:text-muted';
-
-function megabytes(bytes: number): string {
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 /**
  * Confirms a discard. Without `oversized` it says the discard can be undone; with it, that the files are too large
@@ -22,7 +20,7 @@ export function DiscardDialog({
   paths: readonly string[];
   /** Files with unsaved edits in Burl, which are dropped too. */
   dirtyPaths: ReadonlySet<string>;
-  oversized?: { totalBytes: number; maxBytes: number };
+  oversized?: Oversized;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -53,10 +51,7 @@ export function DiscardDialog({
         {oversized === undefined ? (
           <p className="text-muted">You can undo this.</p>
         ) : (
-          <p>
-            The files are too large to keep a copy ({megabytes(oversized.totalBytes)}, the limit is{' '}
-            {megabytes(oversized.maxBytes)}). This cannot be undone.
-          </p>
+          <TooLargeToCopy size={oversized} />
         )}
         {unsaved && <p>Unsaved edits of these files are lost too.</p>}
       </div>

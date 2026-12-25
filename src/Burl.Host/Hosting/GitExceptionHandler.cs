@@ -150,10 +150,10 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             RepositoryLockedException => Problem(StatusCodes.Status409Conflict, "repository-locked", "Repository locked by another git process", exception.Message),
             DiscardBackupNotFoundException => Problem(StatusCodes.Status404NotFound, "discard-not-found", "Nothing to undo", exception.Message),
             DiscardUndoConflictException conflict => WithExtensions(
-                Problem(StatusCodes.Status409Conflict, "discard-undo-conflict", "Files changed after the discard", conflict.Message),
+                Problem(StatusCodes.Status409Conflict, "discard-undo-conflict", "Files changed since", conflict.Message),
                 ("paths", conflict.Paths)),
             DiscardFilesChangedException changed => WithExtensions(
-                Problem(StatusCodes.Status409Conflict, "discard-files-changed", "Files changed during the discard", changed.Message),
+                Problem(StatusCodes.Status409Conflict, "discard-files-changed", "Files changed at the same moment", changed.Message),
                 ("paths", changed.Paths)),
             DiscardBackupTooLargeException tooLarge => WithExtensions(
                 Problem(StatusCodes.Status413PayloadTooLarge, "discard-too-large", "Too large to keep a copy", tooLarge.Message),
