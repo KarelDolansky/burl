@@ -19,7 +19,13 @@ public sealed record LogQuery
     /// <summary>Only commits that change one of these repository-relative paths (files or directories).</summary>
     public IReadOnlyList<string> Paths { get; init; } = [];
 
-    /// <summary>Only commits by one of these author e-mail addresses (case-insensitive).</summary>
+    /// <summary>What follows the name in <see cref="Authors"/> when the author has no e-mail. No e-mail can contain <c>&gt;</c>.</summary>
+    internal const string NoEmail = " <>";
+
+    /// <summary>
+    /// Only commits by one of these authors (case-insensitive): e-mail addresses, or <c>name &lt;&gt;</c> for an author
+    /// without one, as <see cref="Author.Id"/> has it.
+    /// </summary>
     public IReadOnlyList<string> Authors { get; init; } = [];
 
     /// <summary>Only commits committed at or after this time.</summary>

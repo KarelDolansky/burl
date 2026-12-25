@@ -818,7 +818,8 @@ for them (`SchemaReferenceIds`).
   at that position comes from them. Every fifth page reads again.
 - **People are who `.mailmap` says**, as in `git log` and `git blame`: the lists, the details of a commit, the list of
   authors and the author filter (`--use-mailmap`, so `log.mailmap` does not make the filter differ from the list).
-- **Filters stay in git where git has them.** Authors are e-mails, matched literally (`--author=<escaped>`,
+- **Filters stay in git where git has them.** Authors are e-mails (or `name <>`, for commits converted
+  from a system without e-mails), matched literally (`--author=<escaped>`,
   `--basic-regexp --regexp-ignore-case`, so the repository's `grep.patternType` does not change them); dates are
   `--max-age`/`--min-age` (the committer date, as `--since`/`--until`); paths are pathspecs. `--parents` turns on
   parent rewriting, so a path-limited history keeps its merges and forks and can be drawn as a graph. Author, date

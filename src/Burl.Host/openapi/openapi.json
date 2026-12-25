@@ -4110,12 +4110,17 @@
       },
       "Author": {
         "required": [
+          "id",
           "name",
           "email",
           "commits"
         ],
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string",
+            "description": "What a log query takes for the author: the e-mail, or `name &lt;&gt;` without one."
+          },
           "name": {
             "type": "string",
             "description": "The name of the author's newest commit."
@@ -4126,11 +4131,11 @@
           },
           "commits": {
             "type": "integer",
-            "description": "Commits by this e-mail on all refs.",
+            "description": "Commits by this author on all refs.",
             "format": "int32"
           }
         },
-        "description": "An author of commits, identified by e-mail."
+        "description": "An author of commits, identified by e-mail, or by name when the commits have none."
       },
       "Authors": {
         "required": [

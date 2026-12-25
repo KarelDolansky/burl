@@ -54,7 +54,7 @@ internal static class HistoryEndpoints
     /// <param name="cache">Graph state and commits read ahead between pages.</param>
     /// <param name="ref">Where the history starts: revisions, <c>^rev</c> exclusions and <c>a..b</c> / <c>a...b</c> ranges; <c>HEAD</c> when absent.</param>
     /// <param name="path">Only commits that change one of these repository-relative paths.</param>
-    /// <param name="author">Only commits by one of these author e-mails.</param>
+    /// <param name="author">Only commits by one of these authors: an e-mail, or <c>name &lt;&gt;</c> for an author without one.</param>
     /// <param name="cancellationToken">Request aborted.</param>
     private static Task<LogPage> GetLogAsync(
         string repoId,

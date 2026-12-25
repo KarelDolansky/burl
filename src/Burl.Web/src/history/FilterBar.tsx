@@ -146,12 +146,12 @@ function UserFilter({ repoId, filters, onChange }: FilterProps) {
         )}
         {matches.map((author) => (
           <CheckRow
-            key={author.email}
+            key={author.id}
             label={`${author.name} <${author.email}>`}
             detail={String(author.commits)}
-            checked={filters.authors.includes(author.email)}
+            checked={filters.authors.includes(author.id)}
             onToggle={() => {
-              onChange({ ...filters, authors: toggle(filters.authors, author.email) });
+              onChange({ ...filters, authors: toggle(filters.authors, author.id) });
             }}
           />
         ))}

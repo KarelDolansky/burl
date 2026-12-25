@@ -317,7 +317,7 @@ public static partial class HistoryEditService
         "--first-parent",
         "--encoding=UTF-8",
         string.Create(CultureInfo.InvariantCulture, $"--max-count={count}"),
-        "--format=%H%x00%P%x00%aN%x00%aI%x00%B",
+        "--format=%H%x00%P%x00%aN%x00%ad%x00%B",
         "HEAD",
         "--",
     ];
@@ -333,7 +333,7 @@ public static partial class HistoryEditService
         return
         [
             .. fields.SkipLast(1).Chunk(FieldsPerCommit).Select(commit => (
-                new EditableCommit(commit[0], commit[4].TrimEnd('\n'), commit[2], DateTimeOffset.Parse(commit[3], CultureInfo.InvariantCulture)),
+                new EditableCommit(commit[0], commit[4].TrimEnd('\n'), IdentityText.Parse(commit[2]), CommitDate.Parse(commit[3])),
                 (IReadOnlyList<string>)commit[1].Split(' ', StringSplitOptions.RemoveEmptyEntries))),
         ];
     }

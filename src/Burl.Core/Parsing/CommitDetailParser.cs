@@ -41,8 +41,8 @@ public static class CommitDetailParser
         return new CommitDetail(
             fields[0],
             fields[1].Split(' ', StringSplitOptions.RemoveEmptyEntries),
-            new Identity(fields[2], fields[3], CommitDate.Parse(fields[4])),
-            new Identity(fields[5], fields[6], CommitDate.Parse(fields[7])),
+            new Identity(IdentityText.Parse(fields[2]), IdentityText.Parse(fields[3]), CommitDate.Parse(fields[4])),
+            new Identity(IdentityText.Parse(fields[5]), IdentityText.Parse(fields[6]), CommitDate.Parse(fields[7])),
             fields[10],
             new CommitSignature(ParseStatus(fields[8]), fields[9].Length == 0 ? null : fields[9]),
             FileChangeCounts.Parse(output.IsEmpty ? output : output[1..]));

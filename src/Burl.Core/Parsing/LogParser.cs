@@ -109,8 +109,8 @@ public static class LogParser
         new(
             fields[0],
             fields[1].Split(' ', StringSplitOptions.RemoveEmptyEntries),
-            fields[2],
-            fields[3],
+            IdentityText.Parse(fields[2]),
+            IdentityText.Parse(fields[3]),
             CommitDate.Parse(fields[4]),
             fields[5]);
 }

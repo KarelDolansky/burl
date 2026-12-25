@@ -165,7 +165,7 @@ public sealed class HistoryEndpointsTests : IAsyncLifetime
 
         var authors = await GetAsync<Authors>($"/api/repos/{id}/authors");
 
-        authors.All.ShouldBe([new Author(GitCli.AuthorName, GitCli.AuthorEmail, 2)]);
+        authors.All.ShouldBe([new Author(GitCli.AuthorEmail, GitCli.AuthorName, GitCli.AuthorEmail, 2)]);
     }
 
     [Fact]

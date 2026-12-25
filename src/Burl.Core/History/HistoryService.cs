@@ -89,15 +89,10 @@ public static class HistoryService
         var arguments = new List<string>();
         if (query.Authors.Count > 0)
         {
-            if (query.Authors.Any(email => email.Length == 0 || email.Any(c => char.IsControl(c) || c is '<' or '>')))
-            {
-                throw new ArgumentException("An author e-mail is empty or contains '<', '>' or a control character.", nameof(query));
-            }
-
             arguments.Add("--use-mailmap");
             arguments.Add("--basic-regexp");
             arguments.Add("--regexp-ignore-case");
-            arguments.AddRange(query.Authors.Select(email => "--author=<" + EscapeBasicRegex(email) + ">"));
+            arguments.AddRange(query.Authors.Select(AuthorArgument));
         }
 
         if (query.Since is { } since)
@@ -111,6 +106,17 @@ public static class HistoryService
         }
 
         return arguments;
+    }
+
+    private static string AuthorArgument(string author)
+    {
+        var name = author.EndsWith(LogQuery.NoEmail, StringComparison.Ordinal) ? author[..^LogQuery.NoEmail.Length] : null;
+        if (author.Length == 0 || author.Any(char.IsControl) || (name is null && author.Contains('>', StringComparison.Ordinal)))
+        {
+            throw new ArgumentException("An author e-mail is empty or contains '>' or a control character.", nameof(author));
+        }
+
+        return name is null ? "--author=<" + EscapeBasicRegex(author) + ">" : "--author=^" + EscapeBasicRegex(name) + " *<>$";
     }
 
     private static List<string> Arguments(

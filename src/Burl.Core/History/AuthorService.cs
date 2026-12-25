@@ -1,13 +1,15 @@
 using System.Text;
+using Burl.Core.Parsing;
 using Burl.Core.Repositories;
 
 namespace Burl.Core.History;
 
-/// <summary>An author of commits, identified by e-mail.</summary>
+/// <summary>An author of commits, identified by e-mail, or by name when the commits have none.</summary>
+/// <param name="Id">What a log query takes for the author: the e-mail, or <c>name &lt;&gt;</c> without one.</param>
 /// <param name="Name">The name of the author's newest commit.</param>
 /// <param name="Email">E-mail, as <c>.mailmap</c> maps it.</param>
-/// <param name="Commits">Commits by this e-mail on all refs.</param>
-public sealed record Author(string Name, string Email, int Commits);
+/// <param name="Commits">Commits by this author on all refs.</param>
+public sealed record Author(string Id, string Name, string Email, int Commits);
 
 /// <summary>The authors of a repository and the user's own e-mail.</summary>
 /// <param name="All">Authors, most commits first.</param>
@@ -25,7 +27,7 @@ public static class AuthorService
         ArgumentNullException.ThrowIfNull(repository);
         var me = await MeAsync(repository, cancellationToken);
         var revisions = await RevisionArguments.ResolveAsync(repository, [], allRefs: true, cancellationToken);
-        var authors = new Dictionary<string, (string Name, int Commits)>(StringComparer.OrdinalIgnoreCase);
+        var authors = new Dictionary<string, Author>(StringComparer.OrdinalIgnoreCase);
         var result = await repository.Runner.RunAsync(
             repository.Request(["log", "-z", "--format=tformat:%aN%x00%aE%x00%ae", .. revisions, "--"]),
             cancellationToken);
@@ -36,10 +38,12 @@ public static class AuthorService
             string? mapped = null;
             for (var i = 0; i + 2 < fields.Length; i += 3)
             {
-                var email = fields[i + 1];
-                authors[email] = authors.TryGetValue(email, out var known)
-                    ? (known.Name, known.Commits + 1)
-                    : (fields[i], 1);
+                var name = IdentityText.Parse(fields[i]);
+                var email = IdentityText.Parse(fields[i + 1]);
+                var id = email.Length > 0 ? email : name + LogQuery.NoEmail;
+                authors[id] = authors.TryGetValue(id, out var known)
+                    ? known with { Commits = known.Commits + 1 }
+                    : new Author(id, name, email, 1);
                 if (mapped is null && string.Equals(fields[i + 2], me, StringComparison.OrdinalIgnoreCase))
                 {
                     mapped = email;
@@ -50,8 +54,7 @@ public static class AuthorService
         }
 
         return new Authors(
-            [.. authors
-                .Select(a => new Author(a.Value.Name, a.Key, a.Value.Commits))
+            [.. authors.Values
                 .OrderByDescending(a => a.Commits)
                 .ThenBy(a => a.Name, StringComparer.OrdinalIgnoreCase)],
             me);

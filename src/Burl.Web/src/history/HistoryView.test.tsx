@@ -127,8 +127,10 @@ function handlers(overrides: Record<string, Handler> = {}): Record<string, Handl
       json({
         me: 'alice@example.com',
         all: [
-          { name: 'Alice Example', email: 'alice@example.com', commits: 2 },
-          { name: 'Bob Example', email: 'bob@example.com', commits: 2 },
+          { id: 'alice@example.com', name: 'Alice Example', email: 'alice@example.com', commits: 2 },
+          { id: 'bob@example.com', name: 'Bob Example', email: 'bob@example.com', commits: 2 },
+          { id: 'fred <>', name: 'fred', email: '', commits: 1 },
+          { id: 'joe <>', name: 'joe', email: '', commits: 1 },
         ],
       }),
     [`GET /api/repos/${repoId}/favourites`]: () => json([]),
@@ -549,5 +551,18 @@ describe('HistoryView', () => {
     });
     expect(await screen.findByText('User: me (alice@example.com)')).toBeDefined();
     expect(calls.filter((call) => call === authors)).toHaveLength(1);
+  });
+
+  it('tells authors without an e-mail apart', async () => {
+    mockApi(handlers());
+    renderHistory();
+    await screen.findByRole('listbox', { name: 'Commits' });
+
+    fireEvent.click(screen.getByRole('button', { name: /User/ }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: /^joe <>/ }));
+
+    expect(await screen.findByText('User: joe <>')).toBeDefined();
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: /^joe <>/ }).checked).toBe(true);
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: /^fred <>/ }).checked).toBe(false);
   });
 });

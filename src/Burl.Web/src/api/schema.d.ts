@@ -1858,15 +1858,17 @@ export interface components {
       /** @description A native folder dialog is available (window mode). */
       canPickFolder: boolean;
     };
-    /** @description An author of commits, identified by e-mail. */
+    /** @description An author of commits, identified by e-mail, or by name when the commits have none. */
     Author: {
+      /** @description What a log query takes for the author: the e-mail, or `name &lt;&gt;` without one. */
+      id: string;
       /** @description The name of the author's newest commit. */
       name: string;
       /** @description E-mail, as `.mailmap` maps it. */
       email: string;
       /**
        * Format: int32
-       * @description Commits by this e-mail on all refs.
+       * @description Commits by this author on all refs.
        */
       commits: number;
     };
