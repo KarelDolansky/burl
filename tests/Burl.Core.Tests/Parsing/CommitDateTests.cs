@@ -38,7 +38,7 @@ public sealed class CommitDateTests : IDisposable
     public async Task EveryViewShowsACommitWithAnyDate(string date, DateTimeOffset expected, TimeSpan offset, DateTimeOffset? blamed)
     {
         _repository.WriteFile("a.txt", "one\n").Commit("Initial");
-        var commit = CommitDated(date);
+        var commit = _repository.WriteCommitBy($"{GitCli.AuthorName} <{GitCli.AuthorEmail}> {date}");
         _repository.Git("update-ref", "refs/heads/odd", commit);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
@@ -71,7 +71,7 @@ public sealed class CommitDateTests : IDisposable
     public async Task ACommitWhoseAuthorCannotBeReadHasNoName(string identity)
     {
         _repository.WriteFile("a.txt", "one\n").Commit("Initial");
-        var commit = CommitBy(identity);
+        var commit = _repository.WriteCommitBy(identity);
         _repository.Git("update-ref", "refs/heads/main", commit);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
@@ -91,14 +91,5 @@ public sealed class CommitDateTests : IDisposable
     {
         actual.ShouldBe(expected);
         actual.Offset.ShouldBe(offset);
-    }
-
-    private string CommitDated(string date) => CommitBy($"{GitCli.AuthorName} <{GitCli.AuthorEmail}> {date}");
-
-    private string CommitBy(string identity)
-    {
-        var file = Path.Combine(_repository.GitDirectory, "commit-object");
-        File.WriteAllText(file, $"tree {_repository.Git("rev-parse", "HEAD^{tree}")}\nauthor {identity}\ncommitter {identity}\n\nOdd date\n");
-        return _repository.Git("hash-object", "-t", "commit", "-w", "--literally", file);
     }
 }

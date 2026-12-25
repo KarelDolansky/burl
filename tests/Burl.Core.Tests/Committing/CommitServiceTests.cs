@@ -118,6 +118,22 @@ public sealed class CommitServiceTests : IDisposable
         _repository.Git("show", "--name-only", "--format=%s", "HEAD").ShouldBe("Second, with c\n\nb.txt\nc.txt");
     }
 
+    [Theory]
+    [InlineData("<alice@example.com> 1700000000 +0000", "empty ident name")]
+    [InlineData("Alice Example alice@example.com 1700000000 +0000", "malformed author line")]
+    public async Task CommitAsync_SaysWhyACommitCannotBeAmended(string identity, string reason)
+    {
+        var odd = _repository.WriteCommitBy(identity);
+        _repository.Git("reset", "--quiet", odd);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var refused = await Should.ThrowAsync<CommitRefusedException>(() =>
+            CommitService.CommitAsync(Writer, context, "Fix", amend: true, HookTimeout, Token));
+
+        refused.Output.ShouldContain(reason);
+        _repository.Git("rev-parse", "HEAD").ShouldBe(odd);
+    }
+
     [Fact]
     public async Task CommitAsync_WithNothingStagedIsRefusedWithGitsReason()
     {

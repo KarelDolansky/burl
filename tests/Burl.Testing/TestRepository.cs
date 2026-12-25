@@ -100,6 +100,14 @@ public sealed partial class TestRepository : IDisposable
     [GeneratedRegex(@"^\[.*? (?<id>[0-9a-f]{40,64})\] ")]
     private static partial Regex CommitSummary { get; }
 
+    /// <summary>Writes a commit of HEAD's files with this author and committer line, whatever it says. No ref points to it.</summary>
+    public string WriteCommitBy(string identity)
+    {
+        var file = System.IO.Path.Combine(GitDirectory, "commit-object");
+        File.WriteAllText(file, $"tree {Git("rev-parse", "HEAD^{tree}")}\nauthor {identity}\ncommitter {identity}\n\nOdd commit\n");
+        return Git("hash-object", "-t", "commit", "-w", "--literally", file);
+    }
+
     /// <summary>Runs plain git in the working tree (any command, for test setup) and returns its trimmed output.</summary>
     public string Git(params IReadOnlyList<string> arguments) => GitCli.Expect(Path, null, arguments);
 
