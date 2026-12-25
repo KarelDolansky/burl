@@ -132,6 +132,7 @@ public sealed class OperationServiceTests : IDisposable
     [InlineData("auto")]
     public async Task TheMessageOfAStoppedOperationHasNoneOfGitsComments(string commentCharacter)
     {
+        Assert.SkipWhen(commentCharacter == "auto" && InstalledGit.Version >= new GitVersion(3, 0, 0), "git 3.0 knows no 'auto'.");
         const string Subject = "Topic; Conflicts:";
         _repository.Git("config", "core.commentChar", commentCharacter);
         Diverge("a.txt", "main\n", "a.txt", "topic\n");
@@ -693,8 +694,7 @@ public sealed class OperationServiceTests : IDisposable
     [InlineData("merge", OperationInProgress.Merge)]
     public async Task AStoppedOperationIsSeenInALinkedWorktreeWithTheReftableFormat(string command, OperationInProgress operation)
     {
-        GitVersion.TryParse(_repository.Git("version"), out var git).ShouldBeTrue();
-        Assert.SkipUnless(git >= new GitVersion(2, 45, 0), "Older git has no reftable format.");
+        Assert.SkipUnless(InstalledGit.Version >= new GitVersion(2, 45, 0), "Older git has no reftable format.");
         using var main = TestRepository.Create();
         TestDirectory.Delete(main.GitDirectory);
         main.Git("init", "--quiet", "--ref-format=reftable", "--initial-branch=main");

@@ -5,7 +5,10 @@ import { expect, test } from './burl';
 function git(directory: string, ...args: string[]): string {
   return execFileSync(
     'git',
-    ['-C', directory, '-c', 'user.name=Alice Example', '-c', 'user.email=alice@example.com', ...args],
+    [
+      ...['-C', directory, '-c', 'safe.bareRepository=all'],
+      ...['-c', 'user.name=Alice Example', '-c', 'user.email=alice@example.com', ...args],
+    ],
     { encoding: 'utf8' },
   ).trim();
 }

@@ -1,4 +1,5 @@
 using Burl.Core.Committing;
+using Burl.Core.Git;
 using Burl.Core.Tests.Infrastructure;
 using Burl.Testing;
 
@@ -54,6 +55,7 @@ public sealed class CommitMessageServiceTests : IDisposable
     [InlineData(null, "# only comments\n", null)]
     public async Task ReadAsync_ReadsTheTemplateOfTheRepositoryWithoutComments(string? commentChar, string content, string? expected)
     {
+        Assert.SkipWhen(commentChar == "auto" && InstalledGit.Version >= new GitVersion(3, 0, 0), "git 3.0 knows no 'auto'.");
         _repository.WriteFile("docs/template.txt", content);
         _repository.Git("config", "commit.template", "docs/template.txt");
         if (commentChar is not null)

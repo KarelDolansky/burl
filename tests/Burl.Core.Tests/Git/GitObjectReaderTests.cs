@@ -99,8 +99,7 @@ public sealed class GitObjectReaderTests : IAsyncDisposable
         var read = await reader.ReadAsync("HEAD:libs/library", Token);
         var after = await reader.ReadAsync("HEAD:a.txt", Token);
 
-        GitVersion.TryParse(_repository.Git("version"), out var git).ShouldBeTrue();
-        if (git >= new GitVersion(2, 51, 0))
+        if (InstalledGit.Version >= new GitVersion(2, 51, 0))
         {
             info.ShouldBe(new GitObjectInfo(commit, GitObjectInfo.SubmoduleType, 0));
             info.ShouldNotBeNull().IsSubmodule.ShouldBeTrue();
