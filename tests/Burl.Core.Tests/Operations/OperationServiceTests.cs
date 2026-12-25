@@ -553,14 +553,14 @@ public sealed class OperationServiceTests : IDisposable
         (await OperationService.RebaseAsync(Writer, context, "topic", "refs/heads/main", Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.Rebase);
         _repository.WriteFile("a.txt", "resolved\n");
         _repository.Git("add", "a.txt");
-        _repository.WriteFile("c.txt", "in the way\n");
+        _repository.WriteHook("post-commit", "#!/bin/sh\necho 'in the way' > c.txt\n");
 
-        var stopped = await Should.ThrowAsync<OperationStoppedException>(() => OperationService.ContinueAsync(Writer, context, stoppedAt: null, Timeout, Token));
+        var stopped = await Should.ThrowAsync<OperationStoppedException>(() => OperationService.ContinueAsync(Writers.CreateTrusting(), context, stoppedAt: null, Timeout, Token));
 
         stopped.Operation.ShouldBe(OperationInProgress.Rebase);
         stopped.Output.ShouldContain("c.txt");
         stopped.Output.ShouldNotContain("Rebasing (");
-        File.Delete(_repository.FullPath("c.txt"));
+        _repository.DeleteFile(".git/hooks/post-commit").DeleteFile("c.txt");
         (await OperationService.ContinueAsync(Writer, context, stoppedAt: null, Timeout, Token)).StoppedIn.ShouldBeNull();
         _repository.Git("log", "--format=%s", "main..topic").ShouldBe("Topic second\nTopic");
     }

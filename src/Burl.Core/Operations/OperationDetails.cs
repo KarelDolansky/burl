@@ -90,6 +90,28 @@ public sealed record OperationDetails(
     internal static Task<string?> StoppedAtAsync(RepositoryContext repository, OperationInProgress operation, CancellationToken cancellationToken) =>
         OperationHead.ReadAsync(repository, HeadOf(operation), cancellationToken);
 
+    /// <summary>The commit that aborting goes back to: the branch before the rebase, or before a cherry-pick or revert of several commits.</summary>
+    /// <returns><see langword="null"/> for a merge and for one commit, which HEAD did not move for.</returns>
+    internal static async Task<string?> StartAsync(RepositoryContext repository, OperationInProgress operation, CancellationToken cancellationToken)
+    {
+        string[][] places = operation switch
+        {
+            OperationInProgress.Rebase => [["rebase-merge", "orig-head"], ["rebase-apply", "orig-head"]],
+            OperationInProgress.CherryPick or OperationInProgress.Revert => [["sequencer", "head"]],
+            _ => [],
+        };
+        foreach (var place in places)
+        {
+            var file = await repository.Files.ReadAsync(repository.Files.Combine(repository.GitDirectory, place), MaxStateFileBytes, cancellationToken);
+            if (file.Content is { } content && FirstLineOf(Encoding.UTF8.GetString(content)) is { Length: > 0 } commit)
+            {
+                return commit;
+            }
+        }
+
+        return null;
+    }
+
     private static string HeadOf(OperationInProgress operation) => operation switch
     {
         OperationInProgress.CherryPick => OperationHead.CherryPick,

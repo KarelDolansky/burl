@@ -123,6 +123,9 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             OperationNotStashableException notStashable => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "operation-not-stashable", "Changes not stashed", notStashable.Message),
                 ("operation", notStashable.Running.ToString())),
+            FilesInTheWayException inTheWay => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "files-in-the-way", "Files would be overwritten", inTheWay.Message),
+                ("paths", inTheWay.Paths)),
             StashFilesInTheWayException inTheWay => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "stash-files-in-the-way", "Stash not applied", inTheWay.Message),
                 ("paths", inTheWay.Paths)),

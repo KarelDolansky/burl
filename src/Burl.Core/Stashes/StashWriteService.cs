@@ -133,6 +133,7 @@ public static class StashWriteService
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="StashNotFoundException">No stash has this commit.</exception>
     /// <exception cref="StashFilesInTheWayException">Untracked files of the stash exist in the working tree already.</exception>
+    /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
     /// <exception cref="StashIndexConflictException">The staged part cannot be restored; applying without it may work.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because local changes would be overwritten.</exception>
     public static Task<StashApplyResult> ApplyAsync(
@@ -149,6 +150,7 @@ public static class StashWriteService
         {
             var name = await ResolveAsync(session, commit, token);
             await EnsureUntrackedFilesFitAsync(session, repository.WorkingTree!, commit, token);
+            await FilesInTheWay.EnsureNoneForStashAsync(session, commit, token);
             var wasUnmerged = await HasUnmergedFilesAsync(session, token);
             List<string> command = ["stash", pop ? "pop" : "apply", "--quiet"];
             if (restoreIndex)
@@ -297,7 +299,7 @@ public static class StashWriteService
         }
 
         var files = await ReadPathsAsync(session, ["ls-tree", "-r", "--name-only", "-z", untracked], cancellationToken);
-        var inTheWay = files.Select(file => FindInTheWay(workingTree, file)).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+        var inTheWay = files.Select(file => FilesInTheWay.Find(workingTree, file)).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
         if (inTheWay.Count == 0)
         {
             return;
@@ -314,25 +316,6 @@ public static class StashWriteService
         {
             throw new StashFilesInTheWayException(inTheWay);
         }
-    }
-
-    /// <summary>The file itself when it exists, or what stands in place of one of its directories.</summary>
-    private static string? FindInTheWay(string workingTree, string file)
-    {
-        for (var end = file.IndexOf('/', StringComparison.Ordinal); end >= 0; end = file.IndexOf('/', end + 1))
-        {
-            switch (FileType.Of(Path.Combine(workingTree, file[..end])))
-            {
-                case FileKind.Missing:
-                    return null;
-                case FileKind.Directory:
-                    break;
-                default:
-                    return file[..end];
-            }
-        }
-
-        return FileType.Of(Path.Combine(workingTree, file)) == FileKind.Missing ? null : file;
     }
 
     private static async Task<IReadOnlyList<string>> ReadPathsAsync(WriteSession session, IReadOnlyList<string> command, CancellationToken cancellationToken)

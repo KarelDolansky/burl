@@ -231,6 +231,19 @@ for them (`SchemaReferenceIds`).
   Names are checked with the rules of `git check-ref-format --branch` before git runs (tests compare both), and
   every name or start point is checked with `rev-parse --verify --quiet` first. `--end-of-options` is not used
   because git 2.30 lacks it; values that start with `-` are refused by the policy instead.
+- **Ignored files in the way.** git refuses to overwrite an untracked file, but overwrites an ignored one without a
+  word (`switch`, `reset --keep`, `merge`, `rebase`, `cherry-pick`, `revert`, `stash apply`, `pull`), and deletes it
+  when the branch is left again. That file is often the only copy, like a `.env` that was tracked once.
+  `--no-overwrite-ignore` exists only for `switch` and a fast-forward, so `FilesInTheWay` finds out before each of these
+  writes which paths git will create (`diff` and `log --raw` against the index), and 409 `files-in-the-way` names those
+  that exist and are not tracked. Nothing is done then, not even for untracked files that git would refuse itself, so a
+  rebase does not stop in the middle because of one. A merge can also move an added file into a directory that the other
+  side renamed, a path no commit has: `RenamedDirectories` goes through every merge a write consists of (each commit of a
+  rebase, a history edit or a cherry-pick of several) and counts every directory whose files changed as the new one,
+  because the choice is git's. It may refuse a write that git would have done without a loss, never the other way round.
+  `--abort` and `--skip` overwrite ignored files too, but they are the way out of an operation: Burl copies such a file
+  with the others it copies then, and refuses only a folder in place of a file or the other way round. A pull fetches
+  first to see the new commits, so it connects twice; commits pushed between the two are not checked.
 - **A failed `post-checkout` hook is not a refusal.** git runs it after `switch`, `restore` and `checkout` have done
   their work and ends with its exit code. Burl looks whether HEAD moved to the target, or whether every file was
   written, and then reports 422 `checkout-hook-failed` ("Done, but a hook failed") with the hook's output; a discard

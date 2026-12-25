@@ -1012,7 +1012,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Switches the working tree to a local branch; local changes stay. 422 git-refused with git's explanation when they would be overwritten. */
+    /** @description Switches the working tree to a local branch; local changes stay. 422 git-refused with git's explanation when they would be overwritten, 409 files-in-the-way with the paths when ignored or other untracked files would be. */
     post: operations['SwitchBranch'];
     delete?: never;
     options?: never;
@@ -1029,7 +1029,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Checks out a commit without a branch (detached HEAD). 422 git-refused when local changes would be overwritten. */
+    /** @description Checks out a commit without a branch (detached HEAD). 422 git-refused when local changes would be overwritten, 409 files-in-the-way like switching. */
     post: operations['DetachHead'];
     delete?: never;
     options?: never;
@@ -1046,7 +1046,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Creates a local branch at a commit id or full ref name, optionally switching to it. A branch created from refs/remotes/… tracks it. 422 git-refused when the name exists. */
+    /** @description Creates a local branch at a commit id or full ref name, optionally switching to it. A branch created from refs/remotes/… tracks it. 422 git-refused when the name exists, 409 files-in-the-way like switching. */
     post: operations['CreateBranch'];
     delete?: never;
     options?: never;
@@ -1097,7 +1097,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Moves the current branch to a commit. The changes of the commits that leave it stay staged, stay unstaged, or go away (git reset --soft, --mixed or --keep, never --hard). 409 head-moved when HEAD is not the given commit, 409 commit-published when a remote branch contains a commit that leaves unless evenIfPublished is set, 409 operation-in-progress, 422 git-refused when local changes would be lost. */
+    /** @description Moves the current branch to a commit. The changes of the commits that leave it stay staged, stay unstaged, or go away (git reset --soft, --mixed or --keep, never --hard). 409 head-moved when HEAD is not the given commit, 409 commit-published when a remote branch contains a commit that leaves unless evenIfPublished is set, 409 operation-in-progress, 409 files-in-the-way like switching, 422 git-refused when local changes would be lost. */
     post: operations['ResetBranch'];
     delete?: never;
     options?: never;
@@ -1199,7 +1199,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Pulls the upstream into the current branch. 409 no-current-branch, branch-changed when it is not the given one, upstream-missing, or pull-not-fast-forward (choose merge or rebase); conflicts return stoppedIn, another stop is 409 operation-stopped with git's output. */
+    /** @description Pulls the upstream into the current branch. 409 no-current-branch, branch-changed when it is not the given one, upstream-missing, or pull-not-fast-forward (choose merge or rebase); 409 files-in-the-way like switching, after the fetch; conflicts return stoppedIn, another stop is 409 operation-stopped with git's output. */
     post: operations['Pull'];
     delete?: never;
     options?: never;
@@ -1302,7 +1302,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Applies a stash, and drops it when pop is set and it applied cleanly. conflicts is true when files are left to resolve; 409 stash-index-conflict when the staged part cannot be restored; 409 stash-files-in-the-way when its untracked files exist already; 404 stash-not-found. */
+    /** @description Applies a stash, and drops it when pop is set and it applied cleanly. conflicts is true when files are left to resolve; 409 stash-index-conflict when the staged part cannot be restored; 409 stash-files-in-the-way when its untracked files exist already; 409 files-in-the-way like switching; 404 stash-not-found. */
     post: operations['ApplyStash'];
     delete?: never;
     options?: never;
@@ -1353,7 +1353,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Merges a commit into the current branch with git's message. stoppedIn is Merge when conflicts are left to resolve; 409 operation-in-progress, 409 branch-changed when the current branch is not the given one, 409 operation-stopped with git's output when it stopped for another reason and is still in progress. */
+    /** @description Merges a commit into the current branch with git's message. stoppedIn is Merge when conflicts are left to resolve; 409 operation-in-progress, 409 branch-changed when the current branch is not the given one, 409 files-in-the-way like switching, 409 operation-stopped with git's output when it stopped for another reason and is still in progress. */
     post: operations['Merge'];
     delete?: never;
     options?: never;
@@ -1370,7 +1370,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Rebases the current branch onto a commit. stoppedIn is Rebase when it stopped at a conflict; 409 branch-changed and operation-stopped like merge. */
+    /** @description Rebases the current branch onto a commit. stoppedIn is Rebase when it stopped at a conflict; 409 branch-changed, files-in-the-way and operation-stopped like merge. */
     post: operations['Rebase'];
     delete?: never;
     options?: never;
@@ -1388,7 +1388,7 @@ export interface paths {
     /** @description The commits from HEAD back to a commit, newest first with their messages, to edit. 422 history-not-editable when a merge is among them or the commit is not among the last commits of the current branch. */
     get: operations['GetEditableHistory'];
     put?: never;
-    /** @description Rewords, squashes, reorders and drops the last commits of the current branch (git rebase --interactive with Burl's steps). stoppedIn is Rebase when a step conflicts; 409 operation-stopped like merge. 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch has commits that change unless evenIfPublished is set. */
+    /** @description Rewords, squashes, reorders and drops the last commits of the current branch (git rebase --interactive with Burl's steps). stoppedIn is Rebase when a step conflicts; 409 files-in-the-way and operation-stopped like merge. 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch has commits that change unless evenIfPublished is set. */
     post: operations['EditHistory'];
     delete?: never;
     options?: never;
@@ -1405,7 +1405,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Applies one commit on top of the current branch. stoppedIn is CherryPick when conflicts are left to resolve and commit; 409 branch-changed and operation-stopped like merge, 409 nothing-to-apply when the branch has the changes already, 422 git-refused for a merge commit. */
+    /** @description Applies one commit on top of the current branch. stoppedIn is CherryPick when conflicts are left to resolve and commit; 409 branch-changed, files-in-the-way and operation-stopped like merge, 409 nothing-to-apply when the branch has the changes already, 422 git-refused for a merge commit. */
     post: operations['CherryPick'];
     delete?: never;
     options?: never;
@@ -1439,7 +1439,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Continues the rebase with each commit's message, or a cherry-pick or revert of several commits with the next one. 409 conflicts-unresolved with the paths still conflicted, 409 commit-pending when the commit a cherry-pick or revert stopped at is not made yet, 409 operation-moved-on when it stopped at another commit than the given one, 409 operation-stopped like merge. */
+    /** @description Continues the rebase with each commit's message, or a cherry-pick or revert of several commits with the next one. 409 conflicts-unresolved with the paths still conflicted, 409 commit-pending when the commit a cherry-pick or revert stopped at is not made yet, 409 operation-moved-on when it stopped at another commit than the given one, 409 files-in-the-way and operation-stopped like merge. */
     post: operations['ContinueOperation'];
     delete?: never;
     options?: never;
@@ -1456,7 +1456,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. Files whose uncommitted content git replaces are copied first and listed with the discards; 413 discard-too-large and 409 discard-files-changed like discard. 409 operation-moved-on like continue, 409 operation-stopped like merge. */
+    /** @description Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. Files whose uncommitted content git replaces are copied first and listed with the discards; 413 discard-too-large and 409 discard-files-changed like discard. 409 operation-moved-on like continue, 409 files-in-the-way and operation-stopped like merge. */
     post: operations['SkipCommit'];
     delete?: never;
     options?: never;
@@ -1473,7 +1473,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Aborts the merge, rebase, cherry-pick or revert in progress. Files are copied first like skip. 409 no-operation when there is none. */
+    /** @description Aborts the merge, rebase, cherry-pick or revert in progress. Files are copied first like skip. 409 files-in-the-way when a folder is in place of a file or the other way round, 409 no-operation when there is none. */
     post: operations['AbortOperation'];
     delete?: never;
     options?: never;

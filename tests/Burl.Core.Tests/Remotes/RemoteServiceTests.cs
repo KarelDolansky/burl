@@ -555,4 +555,48 @@ public sealed class RemoteServiceTests : IDisposable
             }
         }
     }
+
+    [Theory]
+    [InlineData(PullMode.Default, null)]
+    [InlineData(PullMode.Default, "true")]
+    [InlineData(PullMode.Merge, null)]
+    [InlineData(PullMode.Rebase, null)]
+    public async Task PullAsync_WhenAnIgnoredFileWouldBeOverwritten_IsRefusedAfterTheFetch(PullMode mode, string? rebases)
+    {
+        if (rebases is not null)
+        {
+            _local.Git("config", "pull.rebase", rebases);
+        }
+
+        _local.WriteFile(".git/info/exclude", ".env\n").WriteFile(".env", "mine\n");
+        var pushed = PushFromOther(".env", "other\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+
+        var refused = await Should.ThrowAsync<FilesInTheWayException>(() =>
+            RemoteService.PullAsync(Writer, context, branch: null, mode, progress: null, Timeout, Token));
+
+        refused.Paths.ShouldBe([".env"]);
+        File.ReadAllText(_local.FullPath(".env")).ShouldBe("mine\n");
+        _local.Git("rev-parse", "HEAD").ShouldBe(_first);
+        _local.Git("rev-parse", "origin/main").ShouldBe(pushed);
+    }
+
+    [Theory]
+    [InlineData("true")]
+    [InlineData("false")]
+    public async Task PullAsync_WithNothingNew_LeavesAFileAloneThatIsNotTrackedAnyMore(string rebases)
+    {
+        _local.Git("config", "pull.rebase", rebases);
+        _local.WriteFile(".env", "old\n").Commit("Settings");
+        _local.Git("push", "--quiet", "origin", "main");
+        _local.Git("rm", "--quiet", "--cached", ".env");
+        var commit = _local.WriteFile(".gitignore", ".env\n").Commit("Stop tracking the settings");
+        _local.WriteFile(".env", "mine\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+
+        await RemoteService.PullAsync(Writer, context, branch: null, PullMode.Default, progress: null, Timeout, Token);
+
+        _local.Git("rev-parse", "HEAD").ShouldBe(commit);
+        File.ReadAllText(_local.FullPath(".env")).ShouldBe("mine\n");
+    }
 }

@@ -1,0 +1,96 @@
+using System.Text;
+
+namespace Burl.Core.Writing;
+
+/// <summary>A path that a write creates or replaces.</summary>
+/// <param name="Path">Relative to the top level.</param>
+/// <param name="IsSubmodule">git creates only the directory of a submodule.</param>
+internal readonly record struct WrittenFile(string Path, bool IsSubmodule);
+
+/// <summary>The files in which commits differ, as <c>--raw</c> lists them. A renamed file is one deleted and one added.</summary>
+/// <param name="Written">Added or changed files.</param>
+/// <param name="Added">The paths of the added ones.</param>
+/// <param name="Deleted">The paths of deleted files.</param>
+internal sealed record TreeChanges(IReadOnlyList<WrittenFile> Written, IReadOnlyList<string> Added, IReadOnlyList<string> Deleted)
+{
+    private const string SubmoduleMode = "160000";
+    private static readonly IReadOnlyList<string> Format = ["--raw", "--no-abbrev", "-z", "--no-renames"];
+
+    /// <summary>The files of a commit that the index does not have.</summary>
+    public static async Task<HashSet<WrittenFile>> NotInIndexAsync(WriteSession session, string commit, CancellationToken cancellationToken)
+    {
+        var result = await session.ReadAsync(["diff", "--cached", "-R", .. Format, "--diff-filter=A", commit, "--"], cancellationToken);
+        return [.. Parse(result.StandardOutput.Span)[0].Changes.Written];
+    }
+
+    /// <summary>What changes from one commit to another.</summary>
+    public static async Task<TreeChanges> BetweenAsync(WriteSession session, string from, string to, CancellationToken cancellationToken)
+    {
+        var result = await session.ReadAsync(["diff", .. Format, from, to, "--"], cancellationToken);
+        return Parse(result.StandardOutput.Span)[0].Changes;
+    }
+
+    /// <summary>What each commit of a range changes. A merge changes nothing itself, like in a rebase.</summary>
+    public static Task<IReadOnlyList<MergeStep>> OfRangeAsync(WriteSession session, string range, CancellationToken cancellationToken) =>
+        StepsAsync(session, [range], reverted: false, cancellationToken);
+
+    /// <summary>What each of the commits changes when it is applied, or taken back.</summary>
+    public static Task<IReadOnlyList<MergeStep>> OfAsync(WriteSession session, IReadOnlyList<string> commits, bool reverted, CancellationToken cancellationToken) =>
+        StepsAsync(session, ["--no-walk", "-m", "--first-parent", .. commits], reverted, cancellationToken);
+
+    private static async Task<IReadOnlyList<MergeStep>> StepsAsync(WriteSession session, IReadOnlyList<string> revisions, bool reverted, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<string> direction = reverted ? ["-R"] : [];
+        var result = await session.ReadAsync(["log", "--format=%H %P", .. direction, .. Format, .. revisions, "--"], cancellationToken);
+        return
+        [
+            .. from part in Parse(result.StandardOutput.Span)
+               where part.Commit.Length > 0
+               let ids = part.Commit.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+               let parent = ids.Length > 1 ? ids[1] : null
+               select reverted ? new MergeStep(ids[0], parent, part.Changes) : new MergeStep(parent, ids[0], part.Changes),
+        ];
+    }
+
+    /// <summary>
+    /// Reads <c>:&lt;old mode&gt; &lt;new mode&gt; &lt;old id&gt; &lt;new id&gt; &lt;status&gt;</c> and the path, each ended by NUL. In a log the line of
+    /// the commit comes before its files; the first part is what stands before any commit.
+    /// </summary>
+    private static List<(string Commit, TreeChanges Changes)> Parse(ReadOnlySpan<byte> output)
+    {
+        var fields = Encoding.UTF8.GetString(output).Split('\0');
+        var (written, added, deleted) = (new List<WrittenFile>(), new List<string>(), new List<string>());
+        var parts = new List<(string Commit, TreeChanges Changes)> { ("", new TreeChanges(written, added, deleted)) };
+        for (var i = 0; i < fields.Length; i++)
+        {
+            var field = fields[i].TrimStart('\n');
+            if (field.Length == 0)
+            {
+                continue;
+            }
+
+            if (field[0] != ':')
+            {
+                (written, added, deleted) = ([], [], []);
+                parts.Add((field, new TreeChanges(written, added, deleted)));
+                continue;
+            }
+
+            var change = field[1..].Split(' ');
+            var path = fields[++i];
+            if (change[4] == "D")
+            {
+                deleted.Add(path);
+                continue;
+            }
+
+            written.Add(new WrittenFile(path, change[1] == SubmoduleMode));
+            if (change[4] == "A")
+            {
+                added.Add(path);
+            }
+        }
+
+        return parts;
+    }
+}

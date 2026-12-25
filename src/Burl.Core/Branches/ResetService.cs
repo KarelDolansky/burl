@@ -42,6 +42,7 @@ public static partial class ResetService
     /// <exception cref="HeadMovedException">HEAD is another commit now.</exception>
     /// <exception cref="CommitPublishedException">A remote branch contains commits that leave the branch and <paramref name="evenIfPublished"/> is false.</exception>
     /// <exception cref="OperationInProgressException">A merge, rebase or another operation waits for the user.</exception>
+    /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
     /// <exception cref="GitRefusedException">git refused because local changes would be lost.</exception>
     public static Task ResetAsync(
         RepositoryWriter writer,
@@ -86,6 +87,7 @@ public static partial class ResetService
 
                 if (mode == ResetMode.Drop)
                 {
+                    await FilesInTheWay.EnsureNoneForCheckoutAsync(session, commit, token);
                     await session.RunAsync(["update-index", "-q", "--refresh"], WriteInput.None with { SuccessExitCodes = RefreshExitCodes }, token);
                 }
 

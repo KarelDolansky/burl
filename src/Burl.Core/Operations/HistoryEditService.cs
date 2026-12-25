@@ -109,6 +109,7 @@ public static partial class HistoryEditService
     /// <exception cref="CommitPublishedException">A remote branch contains commits that change and <see cref="HistoryEdit.EvenIfPublished"/> is false.</exception>
     /// <exception cref="OperationInProgressException">A merge, rebase or another operation waits for the user.</exception>
     /// <exception cref="IdentityMissingException"><c>user.name</c> or <c>user.email</c> is not set.</exception>
+    /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because of local changes.</exception>
     public static Task<OperationOutcome> EditAsync(
         RepositoryWriter writer,
@@ -147,6 +148,7 @@ public static partial class HistoryEditService
                 }
 
                 await CommitterIdentity.EnsureKnownAsync(session, token);
+                await FilesInTheWay.EnsureNoneForHistoryEditAsync(session, onto, edit.Head, token);
                 var list = await TodoListAsync(session, steps.Skip(unchanged), token);
                 using var scratch = temp.CreateScratch();
                 var file = Path.Combine(scratch.Path, "steps");

@@ -19,6 +19,7 @@ public static partial class BranchService
     /// <param name="branch">Name of an existing local branch (without <c>refs/heads/</c>).</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="ArgumentException">The branch does not exist or the name is not valid.</exception>
+    /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because local changes would be overwritten.</exception>
     /// <exception cref="CheckoutHookFailedException">It switched, but the repository's hook failed.</exception>
     public static Task SwitchAsync(RepositoryWriter writer, RepositoryContext repository, string branch, CancellationToken cancellationToken)
@@ -27,7 +28,7 @@ public static partial class BranchService
         RefName.ValidateBranch(branch);
         return RunAsync(writer, repository, async (session, token) =>
         {
-            await EnsureBranchAsync(session, branch, token);
+            await FilesInTheWay.EnsureNoneForCheckoutAsync(session, await EnsureBranchAsync(session, branch, token), token);
             await SwitchToAsync(session, branch, token);
         }, cancellationToken);
     }
@@ -38,6 +39,7 @@ public static partial class BranchService
     /// <param name="commit">Full or abbreviated object id of a commit.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="ArgumentException">The id is not a commit id of this repository.</exception>
+    /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because local changes would be overwritten.</exception>
     /// <exception cref="CheckoutHookFailedException">It switched, but the repository's hook failed.</exception>
     public static Task DetachAsync(RepositoryWriter writer, RepositoryContext repository, string commit, CancellationToken cancellationToken)
@@ -52,6 +54,7 @@ public static partial class BranchService
         return RunAsync(writer, repository, async (session, token) =>
         {
             var id = await ResolveCommitAsync(session, commit, token);
+            await FilesInTheWay.EnsureNoneForCheckoutAsync(session, id, token);
             await CheckOutAsync(session, ["switch", "--quiet", "--detach", id], id, token);
         }, cancellationToken);
     }
@@ -65,6 +68,7 @@ public static partial class BranchService
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <remarks>A branch created from <c>refs/remotes/…</c> tracks it (pull and push go there); any other start point is not tracked.</remarks>
     /// <exception cref="ArgumentException">The name or the start point is not valid.</exception>
+    /// <exception cref="FilesInTheWayException">Switching would overwrite files that git does not track; there is no new branch.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because the branch exists or, when switching, because local changes would be overwritten; there is no new branch then.</exception>
     /// <exception cref="CheckoutHookFailedException">It created the branch and switched to it, but the repository's hook failed.</exception>
     public static Task CreateAsync(
@@ -91,7 +95,12 @@ public static partial class BranchService
 
         return RunAsync(writer, repository, async (session, token) =>
         {
-            await ResolveCommitAsync(session, startPoint, token);
+            var commit = await ResolveCommitAsync(session, startPoint, token);
+            if (switchTo)
+            {
+                await FilesInTheWay.EnsureNoneForCheckoutAsync(session, commit, token);
+            }
+
             if (switchTo && await HeadAsync(session, token) is null)
             {
                 // Before the first commit HEAD may name this very branch, which would then exist without its files.

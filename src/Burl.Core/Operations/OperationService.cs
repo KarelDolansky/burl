@@ -72,6 +72,7 @@ public static partial class OperationService
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="ArgumentException">The revision is not a commit of the repository.</exception>
     /// <exception cref="BranchChangedException">Another branch is checked out, or none.</exception>
+    /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because local changes would be overwritten.</exception>
     /// <exception cref="OperationStoppedException">It stopped, but not at a conflict.</exception>
     public static Task<OperationOutcome> MergeAsync(
@@ -133,6 +134,7 @@ public static partial class OperationService
     /// <param name="stoppedAt">The commit the user saw it stopped at; null when none was named.</param>
     /// <param name="timeout">Time limit, the repository's hooks included.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
+    /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because conflicts are not resolved yet.</exception>
     /// <exception cref="ConflictsUnresolvedException">Conflicted files are not resolved and staged yet.</exception>
     /// <exception cref="CommitPendingException">The commit a cherry-pick or revert stopped at is not made yet.</exception>
@@ -171,7 +173,7 @@ public static partial class OperationService
             repository,
             Skip,
             stoppedAt,
-            (session, operation, token) => KeepUncommittedAsync(session, backups, operation, DiscardCause.SkipCommit, withoutBackup, token),
+            (session, operation, token) => KeepUncommittedAsync(session, backups, operation, "HEAD", DiscardCause.SkipCommit, withoutBackup, token),
             timeout,
             cancellationToken);
     }
@@ -188,6 +190,7 @@ public static partial class OperationService
     /// <exception cref="NoOperationInProgressException">Nothing that can be aborted is in progress.</exception>
     /// <exception cref="DiscardBackupTooLargeException">The files are too large to copy; nothing was aborted.</exception>
     /// <exception cref="DiscardFilesChangedException">Another program wrote files meanwhile; nothing was aborted.</exception>
+    /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
     /// <exception cref="GitRefusedException">git refused.</exception>
     public static Task AbortAsync(
         RepositoryWriter writer,
@@ -207,7 +210,8 @@ public static partial class OperationService
                 throw new NoOperationInProgressException();
             }
 
-            var copies = await KeepUncommittedAsync(session, backups, operation, DiscardCause.Abort, withoutBackup, token);
+            var start = await OperationDetails.StartAsync(repository, operation, token) ?? "HEAD";
+            var copies = await KeepUncommittedAsync(session, backups, operation, start, DiscardCause.Abort, withoutBackup, token);
             try
             {
                 await RefusableAsync(session, [OperationNames.Of(operation), "--abort"], WriteInput.None, token);
@@ -219,21 +223,43 @@ public static partial class OperationService
         }, cancellationToken);
     }
 
-    /// <summary>Copies the files whose content <c>--abort</c> and <c>--skip</c> may replace and no commit has.</summary>
+    /// <summary>Checks the commits that a continue or skip still applies.</summary>
+    /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
+    private static async Task EnsureNothingInTheWayOfRestAsync(WriteSession session, OperationInProgress operation, CancellationToken cancellationToken)
+    {
+        var repository = session.Repository;
+        if (operation != OperationInProgress.Rebase)
+        {
+            var rest = await SequencerTodo.ReadRestAsync(repository.Files, repository.GitDirectory, cancellationToken);
+            await FilesInTheWay.EnsureNoneForCommitsAsync(session, rest, reverted: operation == OperationInProgress.Revert, cancellationToken);
+        }
+        else if (await OperationDetails.ReadAsync(repository, cancellationToken) is { Onto: { } onto }
+            && await OperationDetails.StartAsync(repository, operation, cancellationToken) is { } tip)
+        {
+            await FilesInTheWay.EnsureNoneForRestOfRebaseAsync(session, onto, tip, cancellationToken);
+        }
+    }
+
+    /// <summary>Copies the files whose content <c>--abort</c> and <c>--skip</c> may replace and no commit has, also those that git does not track.</summary>
+    /// <exception cref="FilesInTheWayException">A directory is in place of a file, or a file in place of a directory.</exception>
     private static async Task<KeptCopies> KeepUncommittedAsync(
         WriteSession session,
         DiscardBackupStore backups,
         OperationInProgress operation,
+        string target,
         DiscardCause cause,
         bool withoutBackup,
-        CancellationToken cancellationToken) =>
-        await KeptCopies.MakeAsync(
+        CancellationToken cancellationToken)
+    {
+        var untracked = await FilesInTheWay.OfResetAsync(session, target, cancellationToken);
+        return await KeptCopies.MakeAsync(
             backups,
             session.Repository.WorkingTree!,
             cause,
-            withoutBackup ? [] : await UncommittedFilesAsync(session.Repository, operation, cancellationToken),
+            withoutBackup ? [] : [.. await UncommittedFilesAsync(session.Repository, operation, cancellationToken), .. untracked],
             withoutBackup,
             cancellationToken);
+    }
 
     /// <summary>
     /// The tracked files with conflicts or changes. One that is staged exactly as in the commit being applied is left out:
@@ -423,6 +449,7 @@ public static partial class OperationService
                 await CommitterIdentity.EnsureKnownAsync(session, token);
             }
 
+            await EnsureNothingInTheWayAsync(session, command[0], Encoding.ASCII.GetString(verified.StandardOutput.Span).Trim(), token);
             var hadStagedChanges = command[0] == "revert" && !await IndexIsHeadAsync(session, token);
 
             var target = FullRef().IsMatch(revision) ? await ShortNameAsync(session, revision, token) : revision;
@@ -460,6 +487,23 @@ public static partial class OperationService
                 throw new NothingToApplyException(OperationInProgress.CherryPick);
             }
         }, cancellationToken);
+    }
+
+    /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
+    private static async Task EnsureNothingInTheWayAsync(WriteSession session, string command, string commit, CancellationToken cancellationToken)
+    {
+        switch (command)
+        {
+            case "merge":
+                await FilesInTheWay.EnsureNoneForMergeAsync(session, commit, cancellationToken);
+                break;
+            case "rebase":
+                await FilesInTheWay.EnsureNoneForRebaseAsync(session, commit, cancellationToken);
+                break;
+            default:
+                await FilesInTheWay.EnsureNoneForCommitsAsync(session, [commit], reverted: command == "revert", cancellationToken);
+                break;
+        }
     }
 
     /// <summary>Whether nothing is staged.</summary>
@@ -501,6 +545,7 @@ public static partial class OperationService
                 throw new CommitPendingException(operation);
             }
 
+            await EnsureNothingInTheWayOfRestAsync(session, operation, token);
             var overrides = operation == OperationInProgress.Rebase ? await CleanupOfRebaseAsync(session, token) : UsualRevertTitle;
             var copies = keepCopies is null ? null : await keepCopies(session, operation, token);
             try
