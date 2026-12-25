@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 using Burl.Core.Git;
 
 namespace Burl.Core.Tests.Git;
@@ -38,23 +37,18 @@ public sealed class ProcessTreeTests
         info.ArgumentList.Add("-c");
         info.ArgumentList.Add("sleep 60 & echo $!; sh -c 'sleep 60 & echo $!; echo $$; wait' & wait");
         using var process = Process.Start(info) ?? throw new InvalidOperationException("sh did not start.");
-        var descendants = new List<Process>();
-        for (var i = 0; i < 3; i++)
+        for (var started = 0; started < 3; started++)
         {
-            var line = await process.StandardOutput.ReadLineAsync(TestContext.Current.CancellationToken);
-            descendants.Add(Process.GetProcessById(int.Parse(line.ShouldNotBeNull(), CultureInfo.InvariantCulture)));
+            (await process.StandardOutput.ReadLineAsync(TestContext.Current.CancellationToken)).ShouldNotBeNullOrEmpty();
         }
 
         await ProcessTree.KillAsync(process);
 
         process.HasExited.ShouldBeTrue();
-        foreach (var descendant in descendants)
-        {
-            using (descendant)
-            {
-                descendant.WaitForExit(TimeSpan.FromSeconds(10)).ShouldBeTrue();
-            }
-        }
+
+        // The output ends with the last process that holds it. A process id says less: it stays until somebody reaps the process.
+        (await process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken))
+            .ShouldBeEmpty();
     }
 
     [Fact]
