@@ -21,6 +21,9 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
     /// <summary>The turn to change files; null for a write that changes none.</summary>
     internal WorkingTreeHold? WorkingTree { get; init; }
 
+    /// <summary>How the commands make sure that what they wrote is on the disk.</summary>
+    internal Durability Durability { get; set; } = Durability.AsConfigured;
+
     /// <summary>What git wrote when it could not replace or delete files of the working tree; null when it could.</summary>
     internal string? NotWritten { get; private set; }
 
@@ -34,14 +37,23 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
     /// <summary>Runs a write command on paths, which git reads from its standard input.</summary>
     /// <exception cref="RepositoryLockedException">Another git process holds a lock of the repository.</exception>
     public Task<GitResult> RunOnPathsAsync(IReadOnlyList<string> command, IReadOnlyList<string> paths, CancellationToken cancellationToken) =>
-        RunAsync([.. command, .. WriteCommandPolicy.PathArguments], WriteInput.None with { Paths = paths }, cancellationToken);
+        RunOnPathsAsync(command, paths, WriteInput.None, cancellationToken);
+
+    /// <inheritdoc cref="RunOnPathsAsync(IReadOnlyList{string}, IReadOnlyList{string}, CancellationToken)"/>
+    public Task<GitResult> RunOnPathsAsync(IReadOnlyList<string> command, IReadOnlyList<string> paths, WriteInput input, CancellationToken cancellationToken) =>
+        RunAsync([.. command, .. WriteCommandPolicy.PathArguments], input with { Paths = paths }, cancellationToken);
 
     /// <summary>Runs a write command with data on standard input or its own time limit.</summary>
     /// <exception cref="RepositoryLockedException">Another git process holds a lock of the repository.</exception>
     public async Task<GitResult> RunAsync(IReadOnlyList<string> arguments, WriteInput input, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(input);
-        var overrides = input.ConfigOverrides ?? [];
+        IReadOnlyList<KeyValuePair<string, string>> overrides =
+        [
+            .. repository.IsBare ? [GitCommandLine.AnyBareRepository] : Array.Empty<KeyValuePair<string, string>>(),
+            .. input.WritesManyObjects ? Durability.SettingsForMany : Durability.Settings,
+            .. input.ConfigOverrides ?? [],
+        ];
         var request = new GitRequest(repository.CommandDirectory, arguments)
         {
             Writes = true,
@@ -50,7 +62,7 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
             Timeout = input.Timeout,
             SuccessExitCodes = input.SuccessExitCodes ?? GitRequest.DefaultSuccessExitCodes,
             StandardErrorProgress = input.Progress,
-            ConfigOverrides = repository.IsBare ? [GitCommandLine.AnyBareRepository, .. overrides] : overrides,
+            ConfigOverrides = overrides,
             Unattended = input.Unattended,
         };
         if (FileCommands.Contains(request.Subcommand))
@@ -86,6 +98,11 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
             if (autoStash is not null && result?.ExitCode != 0)
             {
                 PutAside ??= await autoStash.KeepAsync();
+            }
+
+            if (input.WritesManyObjects)
+            {
+                Durability.FlushMany(repository.CommonDirectory);
             }
         }
 
@@ -145,6 +162,7 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
 /// <param name="ConfigOverrides"><c>-c</c> settings of Burl's own for this command (for example an editor that keeps the message).</param>
 /// <param name="Paths">Paths written to git's standard input (<see cref="GitRequest.StandardInputPaths"/>).</param>
 /// <param name="Unattended">Nobody is there to answer a prompt (<see cref="GitRequest.Unattended"/>).</param>
+/// <param name="WritesManyObjects">The command writes many objects and no ref to them, so they may reach the disk together at its end.</param>
 public sealed record WriteInput(
     Stream? StandardInput,
     TimeSpan? Timeout,
@@ -152,7 +170,8 @@ public sealed record WriteInput(
     IProgress<string>? Progress = null,
     IReadOnlyList<KeyValuePair<string, string>>? ConfigOverrides = null,
     IReadOnlyList<string>? Paths = null,
-    bool Unattended = false)
+    bool Unattended = false,
+    bool WritesManyObjects = false)
 {
     public static WriteInput None { get; } = new(null, null);
 }

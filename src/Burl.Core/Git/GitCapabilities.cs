@@ -15,6 +15,9 @@ public sealed record GitCapabilities(GitVersion Version)
     /// <summary><c>worktree list --porcelain -z</c>: paths and lock reasons may contain line breaks (2.36).</summary>
     public bool WorktreeListNul => Version >= new GitVersion(2, 36, 0);
 
+    /// <summary><c>core.fsync</c>: refs and the index reach the disk before a write ends, not only objects (2.36).</summary>
+    public bool Fsync => Version >= new GitVersion(2, 36, 0);
+
     /// <summary><c>GIT_NO_LAZY_FETCH</c> is honoured: reading a missing object of a partial clone fails instead of fetching (2.44).</summary>
     public bool NoLazyFetch => Version >= new GitVersion(2, 44, 0);
 }

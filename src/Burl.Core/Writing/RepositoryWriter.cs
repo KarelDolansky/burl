@@ -88,8 +88,9 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IOptions<GitOptions>
 
         try
         {
-            await EnsureWritesAllowedAsync(repository, run.Token);
-            await write(new WriteSession(repository, trust.BaseRunner, options.Value.IndexLockWait), run.Token);
+            var session = new WriteSession(repository, trust.BaseRunner, options.Value.IndexLockWait);
+            await PrepareAsync(session, run.Token);
+            await write(session, run.Token);
             return true;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && run.Token.IsCancellationRequested)
@@ -156,7 +157,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IOptions<GitOptions>
                 await files.TakeAsync(untilStarted);
             }
 
-            await EnsureWritesAllowedAsync(repository, untilStarted);
+            await PrepareAsync(session, untilStarted);
             result = await write(session, whileRunning);
         }
         catch (Exception exception) when (session.PutAside is not null)
@@ -184,13 +185,18 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IOptions<GitOptions>
     private WorkingTreeHold HoldOf(RepositoryContext repository) =>
         new(_workingTrees.GetOrAdd(repository.GitDirectory, _ => new SemaphoreSlim(1, 1)));
 
-    private async Task EnsureWritesAllowedAsync(RepositoryContext repository, CancellationToken cancellationToken)
+    /// <summary>Reads the config as it is now: whether it allows writes, and how they reach the disk.</summary>
+    private async Task PrepareAsync(WriteSession session, CancellationToken cancellationToken)
     {
-        var assessment = await trust.AssessAsync(repository.CommandDirectory, repository.GitDirectory, repository.CommonDirectory, cancellationToken);
+        var repository = session.Repository;
+        var config = await RepositoryConfig.ReadAsync(trust.BaseRunner, repository.CommandDirectory, cancellationToken);
+        var assessment = await trust.AssessAsync(repository.CommandDirectory, repository.GitDirectory, repository.CommonDirectory, config, cancellationToken);
         if (!assessment.AllowsWrites)
         {
             throw new WritesNotAllowedException(assessment);
         }
+
+        session.Durability = Durability.Of(config, repository.Capabilities, OperatingSystem.IsWindows());
     }
 
     private static Func<WriteSession, CancellationToken, Task<bool>> WithoutResult(Func<WriteSession, CancellationToken, Task> write)

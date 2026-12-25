@@ -4,6 +4,7 @@ using Burl.Core.Git;
 using Burl.Core.Models;
 using Burl.Core.Parsing;
 using Burl.Core.Repositories;
+using Burl.Core.Storage;
 using Burl.Core.Writing;
 
 namespace Burl.Core.Staging;
@@ -136,6 +137,10 @@ public static class DiscardService
                     PutBack(backups, backup, file, RepositoryPath.ResolveInWorkingTree(workingTree, file.Path));
                 }
 
+                // The copies go only once the files are on the disk.
+                await DiskFlush.FilesAsync(
+                    [.. returning.Where(file => file.Backup is not null).Select(file => RepositoryPath.ResolveInWorkingTree(workingTree, file.Path))],
+                    token);
                 backups.Delete(backup);
             },
             cancellationToken);

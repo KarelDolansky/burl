@@ -130,6 +130,15 @@ for them (`SchemaReferenceIds`).
   then changes files like in a merge, so it runs to its end and the UI offers no Cancel. When Burl ends, the process waits
   for a running write after the window has closed; it gives up the instance lock first, so a new launch meanwhile
   starts its own instance.
+- **What a write made is on the disk when it ends.** By default git waits for the disk only with packs (on Windows with
+  all objects). After a power cut or a crash of the system a branch may then name a commit whose file is empty: git
+  reports a corrupt repository, and does not write the object again, because a file of that name exists. So every
+  write runs with `core.fsync=all` (`Durability`), which its hooks inherit; git before 2.36 gets
+  `core.fsyncObjectFiles=true`, which covers objects but no refs. A `core.fsync` or `core.fsyncMethod` of the user's
+  own stays. A commit takes about 20 ms instead of 6, a rebase of 50 commits 1.2 s instead of 0.2. Staging 5,000 files
+  would take 15 s instead of 0.4, so from 50 files on `add` uses `core.fsyncMethod=batch`, and Burl then flushes the
+  whole file system once (`syncfs`, about 0.1 s): with btrfs `batch` alone is not enough, and no ref names the objects
+  yet. The copies of discarded files are flushed before the files go, and the restored files before the copies go.
 - **A write ends with git, not with its output.** A program that a hook leaves in the background holds git's output
   open, so waiting for the end of the output kept a commit running for as long as that program did. Half a second
   after git has exited its output counts as complete; the rest is read and dropped, as a closed pipe would end the

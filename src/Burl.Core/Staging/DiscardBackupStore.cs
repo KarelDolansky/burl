@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Burl.Core.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -123,6 +124,7 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
         try
         {
             var backup = new DiscardBackup(id, repository, now, Complete: false, Copy(files, directory.FullName, cancellationToken), cause);
+            await DiskFlush.FilesAsync([.. backup.Files.Where(file => file.Backup is not null).Select(file => CopyOf(backup, file))], cancellationToken);
             await WriteManifestAsync(backup, cancellationToken);
             return backup;
         }
@@ -323,9 +325,12 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
         await using (var stream = File.Create(temporary))
         {
             await JsonSerializer.SerializeAsync(stream, backup, Json, cancellationToken);
+            stream.Flush(flushToDisk: true);
         }
 
-        File.Move(temporary, Path.Combine(directory, ManifestName), overwrite: true);
+        var manifest = Path.Combine(directory, ManifestName);
+        File.Move(temporary, manifest, overwrite: true);
+        await DiskFlush.FilesAsync([manifest], cancellationToken);
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Removing the discard backup {Id} failed")]

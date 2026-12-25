@@ -1,6 +1,7 @@
 using System.Text;
 using Burl.Core.Git;
 using Burl.Core.Repositories;
+using Burl.Core.Storage;
 using Burl.Core.Submodules;
 using Burl.Core.Writing;
 
@@ -89,11 +90,12 @@ public static class StagingService
     /// </summary>
     private static async Task StageExistingAsync(WriteSession session, IReadOnlyList<string> paths, CancellationToken cancellationToken)
     {
+        var input = WriteInput.None with { WritesManyObjects = paths.Count >= DiskFlush.ManyFiles };
         if (await EveryChange.StageCommandAsync(session.Repository, paths, cancellationToken) is { } stageEverything)
         {
             try
             {
-                await session.RunOnPathsAsync(stageEverything, EveryChange.Paths, cancellationToken);
+                await session.RunOnPathsAsync(stageEverything, EveryChange.Paths, input, cancellationToken);
                 return;
             }
             catch (GitCommandFailedException)
@@ -107,7 +109,7 @@ public static class StagingService
         {
             try
             {
-                await session.RunOnPathsAsync(command, paths, cancellationToken);
+                await session.RunOnPathsAsync(command, paths, input, cancellationToken);
                 return;
             }
             catch (GitCommandFailedException failed) when (command.Count == 2 && failed.StandardError.Contains(OutsideSparseCheckout, StringComparison.Ordinal))
