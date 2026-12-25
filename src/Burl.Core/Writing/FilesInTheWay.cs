@@ -14,7 +14,6 @@ namespace Burl.Core.Writing;
 internal static class FilesInTheWay
 {
     private static readonly IReadOnlySet<int> NoneExitCodes = new HashSet<int> { 0, 1 };
-    private static readonly IReadOnlySet<int> VerifyExitCodes = new HashSet<int> { 0, 1, 128 };
 
     /// <summary>
     /// Finds the files that abort and skip replace: they make the index and working tree match a commit whatever these
@@ -567,7 +566,7 @@ internal static class FilesInTheWay
     }
 
     private static async Task<bool> ExistsAsync(WriteSession session, string revision, CancellationToken cancellationToken) =>
-        (await session.ReadAsync(["rev-parse", "--verify", "--quiet", revision + "^{commit}"], VerifyExitCodes, cancellationToken)).ExitCode == 0;
+        await session.ResolveAsync(revision + "^{commit}", cancellationToken) is not null;
 
     private static async Task EnsureNoneAsync(WriteSession session, IEnumerable<WrittenFile> written, RenamedDirectories? renamed, CancellationToken cancellationToken) =>
         ThrowIfAny(await FindAsync(session, written, renamed, cancellationToken));

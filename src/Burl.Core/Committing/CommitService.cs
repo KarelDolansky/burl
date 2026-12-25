@@ -66,7 +66,7 @@ public static class CommitService
                     await ExpectedHead.EnsureAsync(session, amends, token);
                 }
 
-                if (await OperationDetails.AutoStashAsync(repository, OperationInProgress.Merge, token) is { } stash)
+                if (await OperationDetails.AutoStashAsync(session, OperationInProgress.Merge, token) is { } stash)
                 {
                     await FilesInTheWay.EnsureNoneForStashAsync(session, stash, token);
                 }

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Burl.Core.Repositories;
+using Burl.Core.Writing;
 
 namespace Burl.Core.Operations;
 
@@ -111,10 +112,9 @@ public sealed record OperationDetails(
     /// <see langword="null"/> when there is none, also when <c>git gc</c> deleted it in the meantime: git then says so at the
     /// end of the operation and writes no file.
     /// </returns>
-    internal static async Task<string?> AutoStashAsync(RepositoryContext repository, OperationInProgress operation, CancellationToken cancellationToken) =>
-        await NamedAutoStashAsync(repository, operation, cancellationToken) is { } stash
-        && await repository.Objects.GetInfoAsync(stash, cancellationToken) is not null
-            ? stash
+    internal static async Task<string?> AutoStashAsync(WriteSession session, OperationInProgress operation, CancellationToken cancellationToken) =>
+        await NamedAutoStashAsync(session.Repository, operation, cancellationToken) is { } stash
+            ? await session.ResolveAsync(stash + "^{commit}", cancellationToken)
             : null;
 
     private static Task<string?> NamedAutoStashAsync(RepositoryContext repository, OperationInProgress operation, CancellationToken cancellationToken) => operation switch

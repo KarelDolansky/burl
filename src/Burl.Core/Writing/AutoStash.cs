@@ -56,10 +56,23 @@ internal sealed partial class AutoStash
     /// ref does not keep them from <c>git gc</c>, which deletes them after two weeks (<c>gc.pruneExpire</c>).
     /// </summary>
     /// <returns><see langword="null"/> when there are none, or no longer.</returns>
-    public static async Task<string?> LeftBehindAsync(RepositoryContext repository, CancellationToken cancellationToken) =>
+    /// <exception cref="GitCommandFailedException">git could not tell whether they are still there.</exception>
+    public static async Task<string?> LeftBehindAsync(WriteSession session, CancellationToken cancellationToken) =>
+        await NamedLeftBehindAsync(session.Repository, cancellationToken) is { } stash
+            ? await session.ResolveAsync(stash + "^{commit}", cancellationToken)
+            : null;
+
+    /// <summary>The same for the status, which also has to work when git cannot read the changes.</summary>
+    /// <returns><see langword="null"/> when there are none, or git finds none.</returns>
+    public static async Task<string?> ReadLeftBehindAsync(RepositoryContext repository, CancellationToken cancellationToken) =>
+        await NamedLeftBehindAsync(repository, cancellationToken) is { } stash
+        && await repository.Objects.GetInfoAsync(stash, cancellationToken) is not null
+            ? stash
+            : null;
+
+    private static async Task<string?> NamedLeftBehindAsync(RepositoryContext repository, CancellationToken cancellationToken) =>
         await OperationHead.ReadAsync(repository, Ref, cancellationToken) is { } stash
         && await OperationHead.ReadAsync(repository, OperationHead.Merge, cancellationToken) is null
-        && await ExistsAsync(repository, stash, cancellationToken)
             ? stash
             : null;
 
@@ -75,7 +88,7 @@ internal sealed partial class AutoStash
             return null;
         }
 
-        if (StartedOnlyWithoutLeftovers.Contains(command[0]) && await LeftBehindAsync(session.Repository, cancellationToken) is { } left)
+        if (StartedOnlyWithoutLeftovers.Contains(command[0]) && await LeftBehindAsync(session, cancellationToken) is { } left)
         {
             await KeepLeftBehindAsync(session, left);
         }
@@ -172,11 +185,17 @@ internal sealed partial class AutoStash
     [GeneratedRegex(@"^error: cannot store (?<commit>[0-9a-f]{40,64})\r?$", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
     private static partial Regex NotStored();
 
-    private static async Task<bool> ExistsAsync(RepositoryContext repository, string stash, CancellationToken cancellationToken) =>
-        await repository.Objects.GetInfoAsync(stash, cancellationToken) is not null;
-
-    private static async Task<ChangesPutAside> NotStoredAsync(WriteSession session, string stash) =>
-        new(stash, await ExistsAsync(session.Repository, stash, CancellationToken.None) ? StashPlace.Commit : StashPlace.Deleted);
+    private static async Task<ChangesPutAside> NotStoredAsync(WriteSession session, string stash)
+    {
+        try
+        {
+            return new ChangesPutAside(stash, await session.ResolveAsync(stash + "^{commit}", CancellationToken.None) is null ? StashPlace.Deleted : StashPlace.Commit);
+        }
+        catch (Exception exception) when (IsFailureOfGit(exception))
+        {
+            return new ChangesPutAside(stash, StashPlace.Commit);
+        }
+    }
 
     private static async Task StoreAsync(WriteSession session, string stash, bool isInRef)
     {
@@ -197,7 +216,7 @@ internal sealed partial class AutoStash
     private static Task<string?> ReadAsync(WriteSession session, string name, CancellationToken cancellationToken) =>
         OperationHead.ReadAsync(session.Repository, name, cancellationToken);
 
-    /// <returns>Empty before the first commit.</returns>
+    /// <returns>Empty before the first commit, and when git cannot tell: the changes then go to the list of stashes.</returns>
     private static async Task<string> HeadAsync(WriteSession session) =>
         Encoding.ASCII.GetString((await session.ReadAsync(["rev-parse", "--verify", "--quiet", "HEAD"], VerifyExitCodes, CancellationToken.None)).StandardOutput.Span).Trim();
 }

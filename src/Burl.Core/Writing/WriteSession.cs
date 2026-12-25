@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Text;
 using Burl.Core.Git;
 using Burl.Core.Parsing;
 using Burl.Core.Repositories;
@@ -13,6 +14,8 @@ namespace Burl.Core.Writing;
 /// </summary>
 public sealed class WriteSession(RepositoryContext repository, IGitRunner runner, IFreeSpace? freeSpace, TimeSpan indexLockWait)
 {
+    private static readonly IReadOnlySet<int> ResolveExitCodes = new HashSet<int> { 0, 1 };
+
     /// <summary>The commands that write files of the working tree, and leave some of them written when they are stopped.</summary>
     private static readonly FrozenSet<string> FileCommands = FrozenSet.Create(
         StringComparer.Ordinal, "checkout", "cherry-pick", "merge", "pull", "rebase", "reset", "restore", "revert", "stash", "switch");
@@ -152,6 +155,18 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
         {
             NotWritten = standardError.Trim();
         }
+    }
+
+    /// <summary>Finds the object that a revision names.</summary>
+    /// <returns><see langword="null"/> when there is none.</returns>
+    /// <exception cref="GitCommandFailedException">
+    /// git could not tell, for example because it could not read a file or ran out of memory. That must not pass for a missing
+    /// object: without a HEAD, for example, a write needs fewer checks.
+    /// </exception>
+    public async Task<string?> ResolveAsync(string revision, CancellationToken cancellationToken)
+    {
+        var result = await ReadAsync(["rev-parse", "--verify", "--quiet", revision], ResolveExitCodes, cancellationToken);
+        return result.ExitCode == 0 ? Encoding.ASCII.GetString(result.StandardOutput.Span).Trim() : null;
     }
 
     /// <summary>Runs a read command (checked by <see cref="ReadOnlyCommandPolicy"/>) as part of the write, for example to report its result.</summary>

@@ -11,7 +11,6 @@ namespace Burl.Core.Branches;
 public static partial class BranchService
 {
     private const string Heads = "refs/heads/";
-    private static readonly IReadOnlySet<int> RevParseExitCodes = new HashSet<int> { 0, 1, 128 };
 
     /// <summary>Switches the working tree to a local branch. Local changes stay; git refuses when they would be lost.</summary>
     /// <param name="writer">Runs the write.</param>
@@ -232,20 +231,15 @@ public static partial class BranchService
     /// <summary>The full name of the checked-out branch, or the commit id without one; <see langword="null"/> before the first commit.</summary>
     private static async Task<string?> HeadAsync(WriteSession session, CancellationToken cancellationToken)
     {
-        var commit = await RevParseAsync(session, ["--verify", "--quiet", "HEAD^{commit}"], cancellationToken);
+        var commit = await session.ResolveAsync("HEAD^{commit}", cancellationToken);
         if (commit is null)
         {
             return null;
         }
 
-        var name = await RevParseAsync(session, ["--symbolic-full-name", "HEAD"], cancellationToken);
-        return name is not null && name.StartsWith(Heads, StringComparison.Ordinal) ? name : commit;
-    }
-
-    private static async Task<string?> RevParseAsync(WriteSession session, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
-    {
-        var result = await session.ReadAsync(["rev-parse", .. arguments], RevParseExitCodes, cancellationToken);
-        return result.ExitCode == 0 ? Encoding.UTF8.GetString(result.StandardOutput.Span).Trim() : null;
+        var result = await session.ReadAsync(["rev-parse", "--symbolic-full-name", "HEAD"], cancellationToken);
+        var name = Encoding.UTF8.GetString(result.StandardOutput.Span).Trim();
+        return name.StartsWith(Heads, StringComparison.Ordinal) ? name : commit;
     }
 
     private static async Task RefusableAsync(WriteSession session, IReadOnlyList<string> command, CancellationToken cancellationToken)
@@ -262,7 +256,7 @@ public static partial class BranchService
 
     /// <returns>The id of the branch's last commit.</returns>
     private static async Task<string> EnsureBranchAsync(WriteSession session, string branch, CancellationToken cancellationToken) =>
-        await RevParseAsync(session, ["--verify", "--quiet", Heads + branch], cancellationToken)
+        await session.ResolveAsync(Heads + branch, cancellationToken)
             ?? throw new ArgumentException($"There is no local branch '{branch}'.", nameof(branch));
 
     /// <summary>Whether a branch has exactly this name; <c>rev-parse</c> also finds one in other letter case where file names ignore it.</summary>
@@ -273,7 +267,7 @@ public static partial class BranchService
     }
 
     private static async Task<string> ResolveCommitAsync(WriteSession session, string revision, CancellationToken cancellationToken) =>
-        await RevParseAsync(session, ["--verify", "--quiet", revision + "^{commit}"], cancellationToken)
+        await session.ResolveAsync(revision + "^{commit}", cancellationToken)
             ?? throw new ArgumentException($"'{revision}' is not a commit of this repository.", nameof(revision));
 
     [GeneratedRegex("^[0-9a-f]{4,64}$", RegexOptions.CultureInvariant)]

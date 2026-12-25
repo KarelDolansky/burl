@@ -43,7 +43,6 @@ public static partial class OperationService
     /// <summary>What git says when a revert changes nothing (stable in the C locale); unlike a cherry-pick, it leaves nothing in progress.</summary>
     private static readonly IReadOnlyList<string> NothingToCommit = ["nothing to commit", "nothing added to commit", "no changes added to commit"];
 
-    private static readonly IReadOnlySet<int> VerifyExitCodes = new HashSet<int> { 0, 1, 128 };
     private static readonly IReadOnlySet<int> CompareExitCodes = new HashSet<int> { 0, 128 };
 
     /// <summary>Burl's editor for commands that would open one: <c>true</c> exits at once and keeps git's message.</summary>
@@ -248,7 +247,7 @@ public static partial class OperationService
             await FilesInTheWay.EnsureNoneForRestOfRebaseAsync(session, onto, tip, cancellationToken);
         }
 
-        if (await OperationDetails.AutoStashAsync(repository, operation, cancellationToken) is { } stash)
+        if (await OperationDetails.AutoStashAsync(session, operation, cancellationToken) is { } stash)
         {
             await FilesInTheWay.EnsureNoneForStashAsync(session, stash, cancellationToken);
         }
@@ -266,7 +265,7 @@ public static partial class OperationService
         CancellationToken cancellationToken)
     {
         var untracked = await FilesInTheWay.OfResetAsync(session, target, onlyDifferences: operation != OperationInProgress.Rebase, cancellationToken);
-        if (cause == DiscardCause.Abort && await OperationDetails.AutoStashAsync(session.Repository, operation, cancellationToken) is { } stash)
+        if (cause == DiscardCause.Abort && await OperationDetails.AutoStashAsync(session, operation, cancellationToken) is { } stash)
         {
             untracked = [.. untracked, .. await FilesInTheWay.OfStashAsync(session, stash, target, cancellationToken)];
         }
@@ -460,8 +459,7 @@ public static partial class OperationService
 
         return await writer.RunAsync(repository, async (session, token) =>
         {
-            var verified = await session.ReadAsync(["rev-parse", "--verify", "--quiet", revision + "^{commit}"], VerifyExitCodes, token);
-            if (verified.ExitCode != 0)
+            if (await session.ResolveAsync(revision + "^{commit}", token) is not { } commit)
             {
                 throw new ArgumentException($"'{revision}' is not a commit of this repository.", nameof(revision));
             }
@@ -477,7 +475,7 @@ public static partial class OperationService
                 await CommitterIdentity.EnsureKnownAsync(session, token);
             }
 
-            await EnsureNothingInTheWayAsync(session, command[0], Encoding.ASCII.GetString(verified.StandardOutput.Span).Trim(), token);
+            await EnsureNothingInTheWayAsync(session, command[0], commit, token);
             var hadStagedChanges = command[0] == "revert" && !await IndexIsHeadAsync(session, token);
 
             var target = FullRef().IsMatch(revision) ? await ShortNameAsync(session, revision, token) : revision;

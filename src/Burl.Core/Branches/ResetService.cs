@@ -25,7 +25,6 @@ public enum ResetMode
 /// <summary>Moves the current branch to another commit.</summary>
 public static partial class ResetService
 {
-    private static readonly IReadOnlySet<int> VerifyExitCodes = new HashSet<int> { 0, 1, 128 };
 
     /// <summary>Exit code 1: some files have changes, which stay as they are.</summary>
     private static readonly IReadOnlySet<int> RefreshExitCodes = new HashSet<int> { 0, 1 };
@@ -78,7 +77,7 @@ public static partial class ResetService
                 }
 
                 await ExpectedHead.EnsureAsync(session, head, token);
-                var commit = await ResolveAsync(session, target, token)
+                var commit = await session.ResolveAsync(target + "^{commit}", token)
                     ?? throw new ArgumentException($"'{target}' is not a commit of this repository.", nameof(target));
                 if (!evenIfPublished)
                 {
@@ -94,12 +93,6 @@ public static partial class ResetService
                 await session.RunAsync(["reset", "--quiet", option, commit], token);
             },
             cancellationToken);
-    }
-
-    private static async Task<string?> ResolveAsync(WriteSession session, string revision, CancellationToken cancellationToken)
-    {
-        var result = await session.ReadAsync(["rev-parse", "--verify", "--quiet", revision + "^{commit}"], VerifyExitCodes, cancellationToken);
-        return result.ExitCode == 0 ? Encoding.ASCII.GetString(result.StandardOutput.Span).Trim() : null;
     }
 
     [GeneratedRegex("^[0-9a-f]{4,64}$", RegexOptions.CultureInvariant)]

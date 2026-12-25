@@ -410,6 +410,42 @@ public sealed class AutomaticStashTests : IDisposable
     [InlineData("merge", "commit")]
     [InlineData("merge", "abort")]
     [InlineData("rebase", "continue")]
+    public async Task AnOperationIsNotEndedWhileGitCannotReadItsStash(string operation, string step)
+    {
+        Stop(operation, "settings.txt");
+        var stash = operation == "merge" ? Ref().ShouldNotBeNull() : Read(".git/rebase-merge/autostash").Trim();
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        using (HeldFile.HideContent(_repository.FullPath($".git/objects/{stash[..2]}/{stash[2..]}")))
+        {
+            (await Should.ThrowAsync<GitRefusedException>(() => EndAsync(step, context))).Output.ShouldContain(stash);
+            (await StatusService.DetectOperationAsync(context, Token)).ShouldNotBeNull();
+        }
+
+        await EndAsync(step, context);
+
+        Read("settings.txt").ShouldBe(Stashed);
+    }
+
+    [Fact]
+    public async Task MergeAsync_DoesNotStartWhileGitCannotReadTheChangesThatAnEarlierOneLeftBehind()
+    {
+        PrepareCleanMerge();
+        var stash = LeaveBehind();
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        using (HeldFile.HideContent(_repository.FullPath($".git/objects/{stash[..2]}/{stash[2..]}")))
+        {
+            await Should.ThrowAsync<GitRefusedException>(() => MergeAsync(context, Timeout));
+            (await StatusService.GetStatusAsync(context, Token)).LeftStash.ShouldBeNull();
+        }
+
+        Ref().ShouldBe(stash);
+        (await StatusService.GetStatusAsync(context, Token)).LeftStash.ShouldBe(stash);
+    }
+
+    [Theory]
+    [InlineData("merge", "commit")]
+    [InlineData("merge", "abort")]
+    [InlineData("rebase", "continue")]
     [InlineData("rebase", "skip")]
     [InlineData("rebase", "abort")]
     public async Task AnOperationEndsAlsoWhenGitDeletedItsStash(string operation, string step)

@@ -9,7 +9,6 @@ namespace Burl.Core.Branches;
 /// <summary>Creates and deletes tags.</summary>
 public static partial class TagService
 {
-    private static readonly IReadOnlySet<int> VerifyExitCodes = new HashSet<int> { 0, 1, 128 };
 
     /// <summary>Tags a commit: with a message as an annotated tag, which has an author and a date, else as a plain name.</summary>
     /// <param name="writer">Runs the write.</param>
@@ -41,7 +40,7 @@ public static partial class TagService
             repository,
             async (session, token) =>
             {
-                if (await ResolveAsync(session, commit + "^{commit}", token) is null)
+                if (await session.ResolveAsync(commit + "^{commit}", token) is null)
                 {
                     throw new ArgumentException($"'{commit}' is not a commit of this repository.", nameof(commit));
                 }
@@ -83,7 +82,7 @@ public static partial class TagService
             repository,
             async (session, token) =>
             {
-                var target = await ResolveAsync(session, $"refs/tags/{name}^{{commit}}", token)
+                var target = await session.ResolveAsync($"refs/tags/{name}^{{commit}}", token)
                     ?? throw new ArgumentException($"There is no tag '{name}'.", nameof(name));
                 if (target != commit)
                 {
@@ -93,12 +92,6 @@ public static partial class TagService
                 await RefusableAsync(session, ["tag", "--delete", name], WriteInput.None, token);
             },
             cancellationToken);
-    }
-
-    private static async Task<string?> ResolveAsync(WriteSession session, string revision, CancellationToken cancellationToken)
-    {
-        var result = await session.ReadAsync(["rev-parse", "--verify", "--quiet", revision], VerifyExitCodes, cancellationToken);
-        return result.ExitCode == 0 ? Encoding.ASCII.GetString(result.StandardOutput.Span).Trim() : null;
     }
 
     private static async Task RefusableAsync(WriteSession session, IReadOnlyList<string> command, WriteInput input, CancellationToken cancellationToken)

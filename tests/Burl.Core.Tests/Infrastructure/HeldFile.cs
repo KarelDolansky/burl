@@ -17,7 +17,19 @@ internal static class HeldFile
         }
 
         Assert.SkipWhen(Environment.IsPrivilegedProcess, "Permissions do not stop root.");
-        return new ReadOnlyDirectory(Path.GetDirectoryName(path)!);
+        return new ChangedMode(Path.GetDirectoryName(path)!, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+    }
+
+    /// <summary>Until disposed, nobody can read the file, like one that a virus scanner looks at on Windows.</summary>
+    public static IDisposable HideContent(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        }
+
+        Assert.SkipWhen(Environment.IsPrivilegedProcess, "Permissions do not stop root.");
+        return new ChangedMode(path, UnixFileMode.None);
     }
 
     /// <summary>Until disposed, the user may not delete the file.</summary>
@@ -42,7 +54,7 @@ internal static class HeldFile
         var directory = Path.GetDirectoryName(repository.FullPath(path))!;
         repository.WriteFile(".git/info/attributes", trigger + " filter=hold\n");
         repository.Git("config", "filter.hold.smudge", $"chmod 555 '{directory}'; cat");
-        return new ReadOnlyDirectory(directory, isReadOnly: false);
+        return new ChangedMode(directory, mode: null);
     }
 
     /// <summary>Either right, that of the file or that of its folder, is enough to delete it.</summary>
@@ -76,19 +88,22 @@ internal static class HeldFile
         }
     }
 
+    /// <summary>Has its own mode back once disposed.</summary>
     [UnsupportedOSPlatform("windows")]
-    private sealed class ReadOnlyDirectory : IDisposable
+    private sealed class ChangedMode : IDisposable
     {
         private readonly string _path;
         private readonly UnixFileMode _mode;
 
-        public ReadOnlyDirectory(string path, bool isReadOnly = true)
+        /// <param name="path">A file or folder.</param>
+        /// <param name="mode">The mode until then; null to let something else change it.</param>
+        public ChangedMode(string path, UnixFileMode? mode)
         {
             _path = path;
             _mode = File.GetUnixFileMode(path);
-            if (isReadOnly)
+            if (mode is { } changed)
             {
-                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+                File.SetUnixFileMode(path, changed);
             }
         }
 

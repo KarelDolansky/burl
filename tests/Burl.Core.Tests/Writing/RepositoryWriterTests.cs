@@ -1,5 +1,6 @@
 using Burl.Core.Branches;
 using Burl.Core.Git;
+using Burl.Core.Repositories;
 using Burl.Core.Staging;
 using Burl.Core.Tests.Infrastructure;
 using Burl.Core.Trust;
@@ -170,4 +171,34 @@ public sealed class RepositoryWriterTests : IDisposable
         File.ReadAllText(filter.File).ShouldBe("content\n");
         await write;
     }
+
+    [Fact]
+    public async Task ResolveAsync_FindsNothingBeforeTheFirstCommit()
+    {
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await ResolveAsync(context, "HEAD^{commit}")).ShouldBeNull();
+
+        var commit = _repository.WriteFile("a.txt", "a\n").Commit("First");
+        (await ResolveAsync(context, "HEAD^{commit}")).ShouldBe(commit);
+        (await ResolveAsync(context, "HEAD^^{commit}")).ShouldBeNull();
+        (await ResolveAsync(context, "refs/stash")).ShouldBeNull();
+        (await ResolveAsync(context, new string('1', 40) + "^{commit}")).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ResolveAsync_DoesNotTakeACommitThatGitCannotReadForAMissingOne()
+    {
+        var commit = _repository.WriteFile("a.txt", "a\n").Commit("First");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        using (HeldFile.HideContent(Path.Combine(_repository.GitDirectory, "objects", commit[..2], commit[2..])))
+        {
+            (await Should.ThrowAsync<GitRefusedException>(() => ResolveAsync(context, "HEAD^{commit}"))).Output.ShouldContain(commit);
+        }
+
+        (await ResolveAsync(context, "HEAD^{commit}")).ShouldBe(commit);
+    }
+
+    private Task<string?> ResolveAsync(RepositoryContext context, string revision) =>
+        _writer.RunAsync(context, (session, token) => session.ResolveAsync(revision, token), Token);
 }

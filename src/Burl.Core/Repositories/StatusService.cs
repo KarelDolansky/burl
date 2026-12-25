@@ -70,7 +70,7 @@ public static class StatusService
         var operation = await DetectOperationAsync(repository, existing, cancellationToken);
         var mayHaveStash = existing.Contains(MarkerOf(repository, OperationHead.MergeAutoStash))
             || existing.Contains(OperationHead.TablesIn(repository.Files, repository.GitDirectory));
-        return (operation, mayHaveStash ? await AutoStash.LeftBehindAsync(repository, cancellationToken) : null);
+        return (operation, mayHaveStash ? await AutoStash.ReadLeftBehindAsync(repository, cancellationToken) : null);
     }
 
     private static string MarkerOf(RepositoryContext repository, params string[] path) => repository.Files.Combine(repository.GitDirectory, path);

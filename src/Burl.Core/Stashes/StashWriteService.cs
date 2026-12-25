@@ -16,7 +16,6 @@ public sealed record StashApplyResult(bool Conflicts);
 public static class StashWriteService
 {
     private static readonly IReadOnlySet<int> RefusableExitCodes = new HashSet<int> { 0, 1 };
-    private static readonly IReadOnlySet<int> VerifyExitCodes = new HashSet<int> { 0, 1, 128 };
 
     /// <summary>Saves the staged and unstaged changes (and untracked files when asked) and cleans the working tree.</summary>
     /// <param name="writer">Runs the write.</param>
@@ -225,7 +224,7 @@ public static class StashWriteService
         ArgumentException.ThrowIfNullOrEmpty(commit);
         return writer.RunAsync(repository, async (session, token) =>
         {
-            if (await AutoStash.LeftBehindAsync(repository, token) is not { } left || left != commit)
+            if (await AutoStash.LeftBehindAsync(session, token) is not { } left || left != commit)
             {
                 throw new StashNotFoundException(commit);
             }
@@ -244,13 +243,7 @@ public static class StashWriteService
     }
 
     private static Task<string?> StashTipAsync(WriteSession session, CancellationToken cancellationToken) =>
-        ResolveRevisionAsync(session, "refs/stash", cancellationToken);
-
-    private static async Task<string?> ResolveRevisionAsync(WriteSession session, string revision, CancellationToken cancellationToken)
-    {
-        var result = await session.ReadAsync(["rev-parse", "--verify", "--quiet", revision], VerifyExitCodes, cancellationToken);
-        return result.ExitCode == 0 ? Encoding.ASCII.GetString(result.StandardOutput.Span).Trim() : null;
-    }
+        session.ResolveAsync("refs/stash", cancellationToken);
 
     /// <summary>
     /// git checks the paths of a stash with untracked files only after it created the stash: a path missing from the
@@ -291,7 +284,7 @@ public static class StashWriteService
         bool includeUntracked,
         CancellationToken cancellationToken)
     {
-        if (await ResolveRevisionAsync(session, "HEAD", cancellationToken) is null)
+        if (await session.ResolveAsync("HEAD", cancellationToken) is null)
         {
             return;
         }
@@ -326,7 +319,7 @@ public static class StashWriteService
     /// </summary>
     private static async Task EnsureUntrackedFilesFitAsync(WriteSession session, string workingTree, string commit, CancellationToken cancellationToken)
     {
-        if (await ResolveRevisionAsync(session, commit + "^3", cancellationToken) is not { } untracked)
+        if (await session.ResolveAsync(commit + "^3", cancellationToken) is not { } untracked)
         {
             return;
         }
