@@ -74,8 +74,8 @@ export class EditBuffers {
 
   /**
    * Takes a fresh read of the file. A buffer without unsaved changes follows the disk (also a new encoding). With
-   * unsaved changes, the same bytes only update how they are decoded; other bytes are kept aside as
-   * {@link EditBuffer.changedOnDisk} for the user to decide.
+   * unsaved changes, the same bytes only update how they are decoded, and a file that now holds the edit leaves
+   * nothing unsaved; other bytes are kept aside as {@link EditBuffer.changedOnDisk} for the user to decide.
    */
   sync(repoId: string, path: string, disk: DiskVersion): void {
     const current = this.get(repoId, path);
@@ -95,6 +95,8 @@ export class EditBuffers {
       if (!sameVersion(current.base, disk) || current.changedOnDisk !== null) {
         this.set({ ...current, base: disk, changedOnDisk: null });
       }
+    } else if (sameContent(disk.text, current.text)) {
+      this.set({ ...current, base: disk, changedOnDisk: null });
     } else if (current.changedOnDisk === null || !sameVersion(current.changedOnDisk, disk)) {
       this.set({ ...current, changedOnDisk: disk });
     }
