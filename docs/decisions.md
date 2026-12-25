@@ -261,8 +261,13 @@ for them (`SchemaReferenceIds`).
   and sets the upstream like it.
 - **Stashes** are addressed by their commit id; right before the write Burl finds its `stash@{n}` in
   `stash list`, so a stash added or dropped meanwhile cannot shift the target (404 `stash-not-found` when it is
-  gone). Saving is `stash push --quiet [--include-untracked] [--message <text>]`; the message follows `--message`,
-  so the policy allows it to start with `-`. Applying and popping restore the staged part (`--index`) unless the user
+  gone). Saving is `stash push [--include-untracked] [--message <text>]`, without `--quiet`, with which git does not say
+  why it could not save; the message follows `--message`, so the policy allows it to start with `-`. git makes the
+  stash first and then cleans the working tree, and stops there at a file that it cannot remove or replace: some files
+  are still changed then, and others are deleted. Burl looks first whether another program has one of the files open or
+  their directory is protected, and stashes nothing then (409 `stash-files-held`). When git stops nevertheless (a
+  program uses an untracked directory), Burl says that the stash was made (409 `stash-incomplete`) and not that git
+  refused. Applying and popping restore the staged part (`--index`) unless the user
   chose otherwise after 409 `stash-index-conflict`; conflicts leave unmerged files and keep a popped stash
   (`conflicts: true`). Without paths `stash` runs without `--literal-pathspecs`, because it hands its own `:/`
   pathspec to the commands it runs, which literal pathspecs would turn into a file name. git ends a merge, cherry-pick

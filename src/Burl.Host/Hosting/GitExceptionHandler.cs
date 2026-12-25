@@ -107,6 +107,12 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 ("paths", unresolved.Paths)),
             StashNotFoundException => Problem(StatusCodes.Status404NotFound, "stash-not-found", "Stash not found", exception.Message),
             PathNotStashableException => Problem(StatusCodes.Status409Conflict, "path-not-stashable", "File not stashed", exception.Message),
+            StashFilesHeldException held => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "stash-files-held", "Files in use", held.Message),
+                ("paths", held.Paths)),
+            StashIncompleteException incomplete => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "stash-incomplete", "Stashed, but not everything was cleaned up", incomplete.Message),
+                ("output", incomplete.Output)),
             OperationNotStashableException notStashable => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "operation-not-stashable", "Changes not stashed", notStashable.Message),
                 ("operation", notStashable.Running.ToString())),
@@ -189,6 +195,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
         {
             _ when RemoteConnection.HasFailed(output) => ("Remote not reachable", RemoteConnection.Advice),
             _ when SigningFailure.IsIn(output) => ("git refused the change", SigningFailure.Advice),
+            "" => ("git refused the change", "git did not say why."),
             _ => ("git refused the change", output),
         };
         return Problem(StatusCodes.Status422UnprocessableEntity, "git-refused", title, detail);

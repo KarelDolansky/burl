@@ -21,6 +21,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IOptions<GitOptions>
     /// </summary>
     /// <exception cref="WritesNotAllowedException">The repository defines programs and is not trusted.</exception>
     /// <exception cref="RemoteRepositoryReadOnlyException">The repository was opened over SSH.</exception>
+    /// <exception cref="GitRefusedException">A git command failed and <paramref name="write"/> did not explain it better.</exception>
     public Task<T> RunAsync<T>(
         RepositoryContext repository,
         Func<WriteSession, CancellationToken, Task<T>> write,
@@ -115,6 +116,10 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IOptions<GitOptions>
         {
             await EnsureWritesAllowedAsync(repository, untilStarted);
             return await write(new WriteSession(repository, trust.BaseRunner, options.Value.IndexLockWait), whileRunning);
+        }
+        catch (GitCommandFailedException failed)
+        {
+            throw new GitRefusedException(failed.StandardError.Trim(), failed);
         }
         finally
         {

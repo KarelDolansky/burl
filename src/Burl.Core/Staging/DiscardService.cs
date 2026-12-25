@@ -43,7 +43,7 @@ public static class DiscardService
     /// <exception cref="ArgumentException">A path is in conflict, holds another repository, or its old version would replace a file that is not discarded.</exception>
     /// <exception cref="DiscardBackupTooLargeException">The files are too large to copy.</exception>
     /// <exception cref="DiscardHookFailedException">The files were discarded, but the repository's hook failed.</exception>
-    /// <exception cref="GitCommandFailedException">git could not write a file; what was discarded until then can be undone.</exception>
+    /// <exception cref="GitRefusedException">git could not write a file; what was discarded until then can be undone.</exception>
     public static Task<DiscardResult> DiscardAsync(
         RepositoryWriter writer,
         DiscardBackupStore backups,

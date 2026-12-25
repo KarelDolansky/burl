@@ -90,9 +90,9 @@ public sealed class StagingServiceTests : IDisposable
         _repository.WriteFile(".gitignore", "*.log\n").WriteFile("ignored.log", "log\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var failed = await Should.ThrowAsync<GitCommandFailedException>(() => StagingService.StageAsync(Writer, context, ["gone.txt", "ignored.log"], Token));
+        var failed = await Should.ThrowAsync<GitRefusedException>(() => StagingService.StageAsync(Writer, context, ["gone.txt", "ignored.log"], Token));
 
-        failed.StandardError.ShouldContain("ignored.log");
+        failed.Output.ShouldContain("ignored.log");
     }
 
     [Fact]

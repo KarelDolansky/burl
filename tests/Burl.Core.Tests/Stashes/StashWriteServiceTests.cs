@@ -59,6 +59,78 @@ public sealed class StashWriteServiceTests : IDisposable
     }
 
     [Theory]
+    [InlineData("dir/held.txt", false)]
+    [InlineData("dir/held.txt", true)]
+    [InlineData("dir/tracked.txt", false)]
+    [InlineData("dir/tracked.txt", true)]
+    public async Task PushAsync_ChangesNothingWhenAFileCannotBeRemoved(string held, bool chosen)
+    {
+        _repository.WriteFile("dir/tracked.txt", "tracked\n");
+        _repository.Commit("Add a folder");
+        _repository.WriteFile(held, "mine\n").WriteFile("a.txt", "mine too\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var before = _repository.Git("status", "--porcelain", "--untracked-files=all");
+
+        using (HeldFile.Hold(_repository.FullPath(held)))
+        {
+            var failure = await Should.ThrowAsync<StashFilesHeldException>(() => chosen
+                ? StashWriteService.PushPathsAsync(Writer, context, null, ["a.txt", "dir/"], Token)
+                : StashWriteService.PushAsync(Writer, context, null, includeUntracked: true, Token));
+            failure.Paths.ShouldBe([held]);
+        }
+
+        _repository.Git("stash", "list").ShouldBeEmpty();
+        _repository.Git("status", "--porcelain", "--untracked-files=all").ShouldBe(before);
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("mine too\n");
+    }
+
+    [Fact]
+    public async Task PushPathsAsync_LeavesAHeldFileOutOfTheWayThatIsNotChosen()
+    {
+        _repository.WriteFile("dir/held.txt", "mine\n").WriteFile("a.txt", "mine too\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        using (HeldFile.Hold(_repository.FullPath("dir/held.txt")))
+        {
+            (await StashWriteService.PushPathsAsync(Writer, context, null, ["a.txt"], Token)).ShouldBeTrue();
+        }
+
+        _repository.Git("status", "--porcelain").ShouldBe("?? dir/");
+    }
+
+    [Fact]
+    public async Task PushAsync_SaysThatTheStashWasMadeWhenTheWorkingTreeIsNotCleaned()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows() || Environment.IsPrivilegedProcess, "Uses the permissions of a folder.");
+        _repository.WriteFile("outer/inner/new.txt", "mine\n").WriteFile("a.txt", "mine too\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        StashIncompleteException failure;
+        using (HeldFile.Hold(_repository.FullPath("outer/inner")))
+        {
+            failure = await Should.ThrowAsync<StashIncompleteException>(() => StashWriteService.PushAsync(Writer, context, null, includeUntracked: true, Token));
+        }
+
+        failure.Output.ShouldContain("outer/inner");
+        _repository.Git("stash", "show", "--include-untracked", "--name-only", "stash@{0}").ShouldBe("a.txt\nouter/inner/new.txt");
+    }
+
+    [Fact]
+    public async Task PushAsync_PassesOnWhyThereIsNoStash()
+    {
+        _repository.WriteFile("a.txt", "mine\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var lockFile = Path.Combine(_repository.GitDirectory, "refs", "stash.lock");
+        await File.WriteAllTextAsync(lockFile, string.Empty, Token);
+
+        var refused = await Should.ThrowAsync<Exception>(() => StashWriteService.PushAsync(Writer, context, null, includeUntracked: true, Token));
+
+        refused.ToString().ShouldContain("Cannot save the current status");
+        _repository.Git("status", "--porcelain").ShouldBe(" M a.txt");
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("-only these")]
     public async Task PushPathsAsync_SavesAndCleansOnlyThePathsAndTakesThemLiterally(string? message)

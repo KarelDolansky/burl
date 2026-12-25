@@ -12,7 +12,11 @@ export function ErrorMessage({ error }: { error: Error }) {
       className="flex flex-col gap-1 rounded-ui border border-del-strong bg-del-bg p-2 text-text"
     >
       <p className="font-semibold">{problem?.title ?? 'Something went wrong'}</p>
-      <p>{error.message}</p>
+      {problem?.command === undefined ? (
+        <p>{error.message}</p>
+      ) : (
+        <p>It ended with exit code {problem.exitCode}.</p>
+      )}
       {problem?.command !== undefined && (
         <pre className="overflow-x-auto font-mono text-small whitespace-pre-wrap">
           {problem.command}

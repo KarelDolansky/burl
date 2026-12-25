@@ -99,12 +99,12 @@ public static class WriteCommandPolicy
         // are named stash@{n}, resolved from their commit id right before the write.
         ["stash"] =
         [
-            new(["push", "--quiet"], TakesPaths: false),
-            new(["push", "--quiet", "--include-untracked"], TakesPaths: false),
-            new(["push", "--quiet", "--message"], TakesPaths: false, Values: 1, FirstValueIsOptionArgument: true),
-            new(["push", "--quiet", "--include-untracked", "--message"], TakesPaths: false, Values: 1, FirstValueIsOptionArgument: true),
-            new(["push", "--quiet", "--include-untracked"], TakesPaths: true),
-            new(["push", "--quiet", "--include-untracked", "--message"], TakesPaths: true, Values: 1, FirstValueIsOptionArgument: true),
+            new(["push"], TakesPaths: false),
+            new(["push", "--include-untracked"], TakesPaths: false),
+            new(["push", "--message"], TakesPaths: false, Values: 1, FirstValueIsOptionArgument: true),
+            new(["push", "--include-untracked", "--message"], TakesPaths: false, Values: 1, FirstValueIsOptionArgument: true),
+            new(["push", "--include-untracked"], TakesPaths: true),
+            new(["push", "--include-untracked", "--message"], TakesPaths: true, Values: 1, FirstValueIsOptionArgument: true),
             new(["apply", "--quiet", "--index"], TakesPaths: false, Values: 1),
             new(["apply", "--quiet"], TakesPaths: false, Values: 1),
             new(["pop", "--quiet", "--index"], TakesPaths: false, Values: 1),

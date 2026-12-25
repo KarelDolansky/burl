@@ -26,6 +26,8 @@ public static class StashWriteService
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <returns>False when there was nothing to stash.</returns>
     /// <exception cref="OperationNotStashableException">A merge, cherry-pick or revert waits for its commit.</exception>
+    /// <exception cref="StashFilesHeldException">git could not remove or replace a changed file; nothing was stashed.</exception>
+    /// <exception cref="StashIncompleteException">The stash was made, but the working tree was not cleaned.</exception>
     /// <exception cref="GitRefusedException">git refused, for example before the first commit.</exception>
     public static Task<bool> PushAsync(
         RepositoryWriter writer,
@@ -47,6 +49,8 @@ public static class StashWriteService
     /// <returns>False when there was nothing to stash.</returns>
     /// <exception cref="InvalidRepositoryPathException">A path is not allowed.</exception>
     /// <exception cref="PathNotStashableException">A path has a staged deletion, or it does not exist any more.</exception>
+    /// <exception cref="StashFilesHeldException">git could not remove or replace one of the files; nothing was stashed.</exception>
+    /// <exception cref="StashIncompleteException">The stash was made, but the working tree was not cleaned.</exception>
     /// <exception cref="GitRefusedException">git refused.</exception>
     public static Task<bool> PushPathsAsync(
         RepositoryWriter writer,
@@ -78,8 +82,11 @@ public static class StashWriteService
                 throw new OperationNotStashableException(running);
             }
 
+            await EnsureNotHeldAsync(session, repository.WorkingTree!, paths, includeUntracked, token);
             var before = await StashTipAsync(session, token);
-            List<string> command = ["stash", "push", "--quiet"];
+
+            // With --quiet git keeps to itself why it could not stash.
+            List<string> command = ["stash", "push"];
             if (includeUntracked)
             {
                 command.Add("--include-untracked");
@@ -90,7 +97,20 @@ public static class StashWriteService
                 command.AddRange(["--message", text]);
             }
 
-            await RefusableAsync(() => paths is null ? session.RunAsync(command, token) : session.RunOnPathsAsync(command, paths, token));
+            try
+            {
+                await (paths is null ? session.RunAsync(command, token) : session.RunOnPathsAsync(command, paths, token));
+            }
+            catch (GitCommandFailedException failed)
+            {
+                if (await StashTipAsync(session, token) != before)
+                {
+                    throw new StashIncompleteException(failed);
+                }
+
+                throw;
+            }
+
             return await StashTipAsync(session, token) != before;
         }, cancellationToken);
     }
@@ -137,10 +157,6 @@ public static class StashWriteService
             {
                 throw new StashIndexConflictException(failed.StandardError.Trim(), failed);
             }
-            catch (GitCommandFailedException failed)
-            {
-                throw new GitRefusedException(failed.StandardError.Trim(), failed);
-            }
 
             if (result.ExitCode == 0)
             {
@@ -175,7 +191,7 @@ public static class StashWriteService
         return writer.RunAsync(repository, async (session, token) =>
         {
             var name = await ResolveAsync(session, commit, token);
-            await RefusableAsync(() => session.RunAsync(["stash", "drop", "--quiet", name], token));
+            await session.RunAsync(["stash", "drop", "--quiet", name], token);
         }, cancellationToken);
     }
 
@@ -205,11 +221,10 @@ public static class StashWriteService
     {
         bool IsMissing(string path) => FileType.Of(RepositoryPath.ResolveInWorkingTree(workingTree, path)) == FileKind.Missing;
 
-        bool IsSelected(string path) => paths.Any(selected => path == selected || path.StartsWith(selected + "/", StringComparison.Ordinal));
-
+        var isSelected = Selection(paths);
         var removed = await ReadPathsAsync(session, ["diff", "--cached", "--name-only", "--no-renames", "--diff-filter=D", "-z"], cancellationToken);
         var added = await ReadPathsAsync(session, ["diff", "--cached", "--name-only", "--no-renames", "--diff-filter=A", "-z"], cancellationToken);
-        if (removed.Concat(added.Where(IsMissing)).FirstOrDefault(IsSelected) is { } halfStaged)
+        if (removed.Concat(added.Where(IsMissing)).FirstOrDefault(isSelected) is { } halfStaged)
         {
             throw new PathNotStashableException(halfStaged, "a staged deletion, or a staged new file that was deleted, cannot be stashed on its own. Unstage it first.");
         }
@@ -224,6 +239,41 @@ public static class StashWriteService
                 throw new PathNotStashableException(gone, "it does not exist any more.");
             }
         }
+    }
+
+    /// <summary>
+    /// git makes the stash first. With a file that it then cannot take out of the working tree it stops: the stash is there,
+    /// and some files are still changed, others deleted.
+    /// </summary>
+    private static async Task EnsureNotHeldAsync(
+        WriteSession session,
+        string workingTree,
+        IReadOnlyList<string>? paths,
+        bool includeUntracked,
+        CancellationToken cancellationToken)
+    {
+        if (await ResolveRevisionAsync(session, "HEAD", cancellationToken) is null)
+        {
+            return;
+        }
+
+        var changed = ReadPathsAsync(session, ["diff", "--name-only", "--no-renames", "-z", "HEAD", "--"], cancellationToken);
+        var untracked = includeUntracked
+            ? ReadPathsAsync(session, ["ls-files", "--others", "--exclude-standard", "-z"], cancellationToken)
+            : Task.FromResult<IReadOnlyList<string>>([]);
+        await Task.WhenAll(changed, untracked);
+        var files = changed.Result.Concat(untracked.Result);
+        if (HeldFiles.Among(workingTree, paths is null ? files : files.Where(Selection(paths))) is { Count: > 0 } held)
+        {
+            throw new StashFilesHeldException(held);
+        }
+    }
+
+    /// <summary>Whether a file is one of the paths or below one of them.</summary>
+    private static Func<string, bool> Selection(IReadOnlyList<string> paths)
+    {
+        var selected = paths.ToHashSet(StringComparer.Ordinal);
+        return file => selected.Contains(file) || RepositoryPath.DirectoriesOf(file).Any(selected.Contains);
     }
 
     /// <summary>
@@ -288,18 +338,6 @@ public static class StashWriteService
         return !result.StandardOutput.IsEmpty;
     }
 
-    private static async Task RefusableAsync(Func<Task> write)
-    {
-        try
-        {
-            await write();
-        }
-        catch (GitCommandFailedException failed)
-        {
-            throw new GitRefusedException(failed.StandardError.Trim(), failed);
-        }
-    }
-
     private static string OutputOf(GitResult result)
     {
         var output = Encoding.UTF8.GetString(result.StandardOutput.Span).Trim();
@@ -314,6 +352,21 @@ public sealed class StashNotFoundException(string commit)
 
 /// <summary>The changes of a path cannot be stashed on their own.</summary>
 public sealed class PathNotStashableException(string path, string reason) : Exception($"Cannot stash {path}: {reason}");
+
+/// <summary>git could not remove or replace files that would leave the working tree; nothing was stashed.</summary>
+public sealed class StashFilesHeldException(IReadOnlyList<string> paths)
+    : Exception("Another program has these files open, or their folder is protected against changes. Nothing was stashed: git could not take them out of the working tree.")
+{
+    public IReadOnlyList<string> Paths => paths;
+}
+
+/// <summary>git saved the changes as a stash and then could not take all of them out of the working tree.</summary>
+public sealed class StashIncompleteException(GitCommandFailedException inner)
+    : Exception("The stash holds all of the changes, but git could not finish cleaning the working tree: a program has a file or folder open, or it is protected against changes. Close the program and discard what is left; the stash brings the changes back.", inner)
+{
+    /// <summary>git's explanation (its standard error).</summary>
+    public string Output { get; } = inner.StandardError.Trim();
+}
 
 /// <summary>git ends the operation when it cleans the whole working tree, and no stash keeps it: its commit would lose what it was made from.</summary>
 public sealed class OperationNotStashableException(OperationInProgress running)

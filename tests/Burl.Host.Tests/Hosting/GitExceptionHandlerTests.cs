@@ -53,6 +53,7 @@ public sealed class GitExceptionHandlerTests
     [InlineData("ssh: Could not resolve hostname server.example: Name or service not known", "Remote not reachable", RemoteConnection.Advice)]
     [InlineData("error: unable to sign: gpg failed to sign the data", "git refused the change", SigningFailure.Advice)]
     [InlineData("fatal: something else", "git refused the change", "fatal: something else")]
+    [InlineData("", "git refused the change", "git did not say why.")]
     public async Task A_refusal_explains_what_git_leaves_out(string output, string title, string detail)
     {
         await HandleAsync(new GitRefusedException(output, new GitCommandFailedException("git fetch", 128, output)));

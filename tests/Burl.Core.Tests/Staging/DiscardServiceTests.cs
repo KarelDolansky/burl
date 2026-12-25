@@ -499,7 +499,7 @@ public sealed class DiscardServiceTests : IDisposable
 
         using (HeldFile.Hold(_repository.FullPath("dir/c.txt")))
         {
-            await Should.ThrowAsync<GitCommandFailedException>(() =>
+            await Should.ThrowAsync<GitRefusedException>(() =>
                 DiscardService.DiscardAsync(_writer, backups, context, ["a.txt", "dir/c.txt"], withoutBackup: false, Token));
         }
 

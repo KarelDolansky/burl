@@ -93,14 +93,7 @@ public static partial class ResetService
                     await session.RunAsync(["update-index", "-q", "--refresh"], WriteInput.None with { SuccessExitCodes = RefreshExitCodes }, token);
                 }
 
-                try
-                {
-                    await session.RunAsync(["reset", "--quiet", option, commit], token);
-                }
-                catch (GitCommandFailedException failed)
-                {
-                    throw new GitRefusedException(failed.StandardError.Trim(), failed);
-                }
+                await session.RunAsync(["reset", "--quiet", option, commit], token);
             },
             cancellationToken);
     }
