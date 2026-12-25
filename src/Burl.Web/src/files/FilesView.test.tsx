@@ -4,6 +4,8 @@ import { createMemoryRouter, RouterProvider, useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { removeClipboard, stubClipboard } from '../test/clipboard';
 import type { FileRevision, TreeEntry, TreeListing } from '../api/files';
+import { RepositoryStates } from '../app/repositoryStates';
+import { RepositoryStatesProvider } from '../app/RepositoryStatesProvider';
 import { json, mockApi, problem, type Handler } from '../test/mockApi';
 import { defaultPreferences } from '../test/preferences';
 import { FilesView } from './FilesView';
@@ -77,7 +79,7 @@ function search(): URLSearchParams {
   return new URLSearchParams(screen.getByTestId('location').textContent);
 }
 
-function renderFiles(query = '') {
+function renderFiles(query = '', states = new RepositoryStates()) {
   const router = createMemoryRouter(
     [
       {
@@ -94,7 +96,9 @@ function renderFiles(query = '') {
   );
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <RouterProvider router={router} />
+      <RepositoryStatesProvider store={states}>
+        <RouterProvider router={router} />
+      </RepositoryStatesProvider>
     </QueryClientProvider>,
   );
 }
@@ -127,6 +131,21 @@ describe('FilesView', () => {
       expect(treeItems()).toEqual(['src', 'src/lib', 'src/main.ts', 'README.md']);
     });
     expect(calls).toContain(`GET /api/repos/${repoId}/tree?path=src`);
+  });
+
+  it('keeps the directories expanded when the view is left and opened again', async () => {
+    mockApi(handlers());
+    const states = new RepositoryStates();
+    const { unmount } = renderFiles('', states);
+    fireEvent.click(await screen.findByRole('treeitem', { name: /src/ }));
+    await screen.findByRole('treeitem', { name: /main\.ts/ });
+
+    unmount();
+    renderFiles('', states);
+
+    await waitFor(() => {
+      expect(treeItems()).toEqual(['src', 'src/lib', 'src/main.ts', 'README.md']);
+    });
   });
 
   it('opens a file from the URL with its directories expanded', async () => {

@@ -52,6 +52,7 @@ export function ChangeList({
   onToggleSelection,
   onOpen,
   onToggleDirectory,
+  onToggleUntracked,
   onContextMenu,
   onCopy,
   onToggleStage,
@@ -83,6 +84,8 @@ export function ChangeList({
   onOpen?: (item: ChangeItem) => void;
   /** Collapses or expands a directory of the tree, by row key. */
   onToggleDirectory: (key: string) => void;
+  /** Lists the files of an untracked directory or hides them, by its path (a click, Enter, Right and Left). */
+  onToggleUntracked?: (path: string) => void;
   /** Opens the context menu of a path at a viewport position. */
   onContextMenu?: (item: ChangeItem, position: { x: number; y: number }) => void;
   /** Copies the selected path (`Ctrl+C`). */
@@ -171,6 +174,25 @@ export function ChangeList({
         event.preventDefault();
         const bounds = row.getBoundingClientRect();
         onContextMenu(item, { x: bounds.left + 24, y: bounds.bottom });
+      }
+      return;
+    }
+    if (chord === 'Right' || chord === 'Left' || chord === 'Enter') {
+      const item = items[current];
+      if (item?.isDirectory === true) {
+        event.preventDefault();
+        const open = expanded.has(item.path);
+        if (chord === 'Right' && open) {
+          move(items[current + 1], false);
+        } else if (chord !== 'Left' || open) {
+          onToggleUntracked?.(item.path);
+        }
+      } else if (chord === 'Left' && item?.parent !== undefined) {
+        event.preventDefault();
+        move(
+          items.find((candidate) => candidate.path === item.parent),
+          false,
+        );
       }
       return;
     }
@@ -292,6 +314,9 @@ export function ChangeList({
                     onToggleSelection(item);
                   } else {
                     onSelect(item);
+                    if (item.isDirectory) {
+                      onToggleUntracked?.(item.path);
+                    }
                   }
                 }}
                 onDoubleClick={

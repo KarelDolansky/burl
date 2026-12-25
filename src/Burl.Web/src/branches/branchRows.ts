@@ -30,7 +30,7 @@ function section<T>(
   id: BranchSectionId,
   label: string,
   items: readonly T[],
-  collapsed: ReadonlySet<BranchSectionId>,
+  collapsed: ReadonlySet<string>,
   row: (item: T) => BranchRow,
 ): BranchRow[] {
   if (items.length === 0) {
@@ -53,7 +53,7 @@ export function branchRows(
   worktrees: readonly Worktree[],
   submodules: readonly Submodule[],
   filter: string,
-  collapsed: ReadonlySet<BranchSectionId>,
+  collapsed: ReadonlySet<string>,
 ): BranchRow[] {
   const text = filter.trim().toLowerCase();
   const matches = (...values: (string | null | undefined)[]) =>

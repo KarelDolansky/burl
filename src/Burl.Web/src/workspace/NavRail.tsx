@@ -1,7 +1,8 @@
-import type { RefObject } from 'react';
+import { useLayoutEffect, type RefObject } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router';
 import type { CommandId } from '../keyboard/commands';
 import { useCommand, useKeymap } from '../keyboard/useCommand';
+import { useRepositoryState } from '../app/useRepositoryState';
 import { useGitHub } from '../github/useGitHub';
 import {
   BranchesIcon,
@@ -38,9 +39,15 @@ const pullRequestsView: View = {
   icon: <PullRequestIcon />,
 };
 
+/** The query string each view was left with. */
+type LeftViews = Readonly<Record<string, string>>;
+
+const noViews: LeftViews = {};
+
 /**
  * Icon rail of the repository views; their shortcuts (`Ctrl+1` … by default) switch between them and move the focus
- * into the view. Pull requests appear for a repository on GitHub.
+ * into the view. A view comes back as it was left, with its filters and selection; the icon of the open view clears
+ * them. Pull requests appear for a repository on GitHub.
  */
 export function NavRail({
   repoId,
@@ -51,12 +58,19 @@ export function NavRail({
   main: RefObject<HTMLElement | null>;
 }) {
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  const [left, setLeft] = useRepositoryState(repoId, 'views.left', noViews);
+  const prefix = `/repo/${repoId}/`;
+  const open = pathname.startsWith(prefix) ? pathname.slice(prefix.length) : null;
+  useLayoutEffect(() => {
+    if (open !== null) {
+      setLeft((current) => (current[open] === search ? current : { ...current, [open]: search }));
+    }
+  }, [open, search, setLeft]);
   const keymap = useKeymap();
   const openView = (path: string) => {
-    const target = `/repo/${repoId}/${path}`;
-    if (pathname !== target) {
-      void navigate(target, { state: focusViewState });
+    if (path !== open) {
+      void navigate(`${prefix}${path}${left[path] ?? ''}`, { state: focusViewState });
     } else if (main.current !== null) {
       focusView(main.current);
     }
@@ -92,7 +106,7 @@ export function NavRail({
       {(onGitHub ? [...views, pullRequestsView] : views).map((view) => (
         <NavLink
           key={view.path}
-          to={`/repo/${repoId}/${view.path}`}
+          to={`${prefix}${view.path}${view.path === open ? '' : (left[view.path] ?? '')}`}
           aria-label={view.label}
           title={keymap.describe(view.label, view.command)}
           className={({ isActive }) =>

@@ -1,8 +1,9 @@
 import { useQueries } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { fetchTree, type TreeEntry, type TreeListing } from '../api/files';
 import { queryKeys } from '../api/queryKeys';
+import { useRepositoryStates } from '../app/useRepositoryState';
 import { RevisionPicker, type ChosenRevision } from '../changes/RevisionPicker';
 import { useCommand } from '../keyboard/useCommand';
 import { ErrorMessage } from '../ui/ErrorMessage';
@@ -39,6 +40,9 @@ interface AnnotateTrail {
 
 const emptyTrail: AnnotateTrail = { back: [], forward: [] };
 
+const expandedName = 'files.expanded';
+const noDirectories: ReadonlySet<string> = new Set();
+
 /** The revision to keep in the URL for a choice: a name follows its ref, a picked commit stays that commit. */
 function revisionOf(choice: ChosenRevision): string {
   return choice.label === choice.commit.slice(0, choice.label.length) ? choice.commit : choice.label;
@@ -57,9 +61,17 @@ export function FilesView() {
   const { repoId = '' } = useParams();
   const [search, setSearch] = useSearchParams();
   const location = useMemo(() => readFilesLocation(search), [search]);
+  const state = useRepositoryStates().of(repoId);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(
-    () => new Set(location.path === null ? [] : parentDirectories(location.path)),
+    () =>
+      new Set([
+        ...state.get(expandedName, noDirectories),
+        ...(location.path === null ? [] : parentDirectories(location.path)),
+      ]),
   );
+  useEffect(() => {
+    state.set(expandedName, expanded);
+  }, [state, expanded]);
   const [cursor, setCursor] = useState<string | null>(location.path);
   const [picking, setPicking] = useState(false);
   const [trail, setTrail] = useState<AnnotateTrail>(emptyTrail);

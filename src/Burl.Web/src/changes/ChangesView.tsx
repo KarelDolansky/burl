@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { queryKeys } from '../api/queryKeys';
 import { fetchChangedFiles, fetchUntracked, listRepositories } from '../api/repositories';
 import { useItemActions } from '../app/useItemActions';
+import { useKeySet } from '../app/useKeySet';
 import { useRepositoryAccess } from '../app/repositoryAccess';
 import { usePreferences } from '../app/usePreferences';
 import type { Direction } from '../diff/navigation';
@@ -126,8 +127,8 @@ function ScopeBar({ repoId, scope }: { repoId: string; scope: ChangesScope }) {
 export function ChangesView() {
   const { repoId = '' } = useParams();
   const [search, setSearch] = useSearchParams();
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const [expanded, toggleUntracked] = useKeySet(repoId, 'changes.expanded');
+  const [collapsed, toggleDirectory] = useKeySet(repoId, 'changes.collapsed');
   const { preferences } = usePreferences();
   const tree = preferences?.changeListLayout === 'Tree';
   const [entry, setEntry] = useState<{ key: string; at: 'first' | 'last' } | null>(null);
@@ -162,15 +163,22 @@ export function ChangesView() {
     queryFn: ({ signal }) => fetchChangedFiles(repoId, scope.rev ?? '', 'worktree', scope.paths, signal),
     enabled: scope.rev !== null,
   });
+  const openDirectories = useMemo(
+    () =>
+      (status.data?.entries ?? [])
+        .filter((entry) => entry.isDirectory === true && expanded.has(entry.path))
+        .map((entry) => entry.path),
+    [status.data, expanded],
+  );
   const untracked = useQueries({
-    queries: [...expanded].map((dir) => ({
+    queries: openDirectories.map((dir) => ({
       queryKey: queryKeys.untracked(repoId, dir),
       queryFn: ({ signal }) => fetchUntracked(repoId, dir, signal),
     })),
   });
   const untrackedFiles = useMemo(
-    () => new Map([...expanded].map((dir, index) => [dir, untracked[index]?.data ?? []])),
-    [expanded, untracked],
+    () => new Map(openDirectories.map((dir, index) => [dir, untracked[index]?.data ?? []])),
+    [openDirectories, untracked],
   );
   const groups = useMemo(
     () =>
@@ -227,26 +235,6 @@ export function ChangesView() {
     setEntry(at === null ? null : { key: item.key, at });
     setMulti(several);
     move(item.key);
-  };
-
-  const toggleDirectory = (item: ChangeItem) => {
-    setExpanded((current) => {
-      const next = new Set(current);
-      if (!next.delete(item.path)) {
-        next.add(item.path);
-      }
-      return next;
-    });
-  };
-
-  const toggleTreeDirectory = (key: string) => {
-    setCollapsed((current) => {
-      const next = new Set(current);
-      if (!next.delete(key)) {
-        next.add(key);
-      }
-      return next;
-    });
   };
 
   const writable = access.writable && scope.rev === null;
@@ -523,7 +511,7 @@ export function ChangesView() {
               expanded={expanded}
               dirtyPaths={dirtyPaths}
               ref={list}
-              onToggleDirectory={toggleTreeDirectory}
+              onToggleDirectory={toggleDirectory}
               onContextMenu={(item, position) => {
                 setMenu({ item, ...position });
               }}
@@ -550,11 +538,9 @@ export function ChangesView() {
                 select({ key: next.active }, null, next);
               }}
               onSelect={(item) => {
-                if (item.isDirectory) {
-                  toggleDirectory(item);
-                }
                 select(item);
               }}
+              onToggleUntracked={toggleUntracked}
             />
           )}
           {menu !== null && (

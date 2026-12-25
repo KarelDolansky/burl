@@ -264,8 +264,8 @@ The window talks to a local server that listens only on `127.0.0.1` and requires
 | `Ctrl+W`, `Ctrl+Shift+T`     | Close a tab, reopen a closed tab                                                                        |
 | `Ctrl+,`                     | Settings                                                                                                |
 
-Lists move with the arrows, `J`/`K`, `PageUp`/`PageDown`, `Home` and `End`; the context menu key or `Shift+F10`
-opens an item's menu. Every shortcut can be changed in Settings.
+Lists move with the arrows, `J`/`K`, `PageUp`/`PageDown`, `Home` and `End`; Right and Left open and close a folder; the
+context menu key or `Shift+F10` opens an item's menu. Every shortcut can be changed in Settings.
 
 ## Building from source
 

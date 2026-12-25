@@ -4,6 +4,7 @@ import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from '
 import { useRemeasure, useRowHeight } from '../ui/rowHeight';
 import { fetchFavourites, fetchRefs, fetchTracking, saveFavourites, type GitRef } from '../api/history';
 import { queryKeys } from '../api/queryKeys';
+import { useKeySet } from '../app/useKeySet';
 import { chordOf } from '../keyboard/chords';
 import { useKeymap } from '../keyboard/useCommand';
 import { DismissibleError } from '../ui/DismissibleError';
@@ -39,7 +40,7 @@ export function BranchTree({
 }) {
   const queryClient = useQueryClient();
   const [filter, setFilter] = useState('');
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(initiallyCollapsed);
+  const [collapsed, toggleSection] = useKeySet(repoId, 'history.refs-collapsed', initiallyCollapsed);
   const [active, setActive] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const keymap = useKeymap();
@@ -122,16 +123,6 @@ export function BranchTree({
       ? selection.filter((name) => name !== fullName)
       : [...selection.filter((name) => name !== 'HEAD'), fullName];
     onSelect(next);
-  };
-
-  const toggleSection = (key: string) => {
-    setCollapsed((current) => {
-      const next = new Set(current);
-      if (!next.delete(key)) {
-        next.add(key);
-      }
-      return next;
-    });
   };
 
   const refRows = rows.filter((row): row is Extract<BranchTreeRow, { kind: 'ref' }> => row.kind === 'ref');

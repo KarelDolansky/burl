@@ -8,6 +8,7 @@ import { fetchRefs, fetchTracking, type GitRef } from '../api/history';
 import { queryKeys } from '../api/queryKeys';
 import { listRepositories } from '../api/repositories';
 import { ContextMenu, type MenuAction } from '../ui/ContextMenu';
+import { useKeySet } from '../app/useKeySet';
 import { useOpenRepository } from '../app/useOpenRepository';
 import { useRepositoryAccess } from '../app/repositoryAccess';
 import { useRepositoryStatus } from '../app/useRepositoryStatus';
@@ -22,14 +23,7 @@ import { listMoveTarget } from '../ui/listKeys';
 import { useCopyText } from '../ui/useCopyText';
 import { PaneHeader } from '../ui/PaneHeader';
 import { useDebouncedValue } from '../ui/useDebouncedValue';
-import {
-  branchRows,
-  copyTextOf,
-  localNameOf,
-  shortBranch,
-  type BranchRow,
-  type BranchSectionId,
-} from './branchRows';
+import { branchRows, copyTextOf, localNameOf, shortBranch, type BranchRow } from './branchRows';
 import { useOperationActions } from '../operations/useOperationActions';
 import { useNow } from '../ui/useNow';
 import { useViewList } from '../workspace/viewFocus';
@@ -159,7 +153,7 @@ export function BranchesView() {
   const repositories = useQuery({ queryKey: queryKeys.repositories, queryFn: listRepositories });
   const workingTree = repositories.data?.find((repository) => repository.id === repoId)?.workingTree ?? null;
   const [filter, setFilter] = useState('');
-  const [collapsed, setCollapsed] = useState<ReadonlySet<BranchSectionId>>(new Set());
+  const [collapsed, toggleSection] = useKeySet(repoId, 'branches.collapsed');
   const [active, setActive] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ gitRef: GitRef; x: number; y: number } | null>(null);
   const focusList = useCallback(() => {
@@ -222,13 +216,7 @@ export function BranchesView() {
   const activate = (row: BranchRow) => {
     switch (row.kind) {
       case 'section':
-        setCollapsed((current) => {
-          const next = new Set(current);
-          if (!next.delete(row.id)) {
-            next.add(row.id);
-          }
-          return next;
-        });
+        toggleSection(row.id);
         return;
       case 'ref':
         void navigate(`/repo/${repoId}/history?${new URLSearchParams({ ref: row.ref.fullName }).toString()}`);

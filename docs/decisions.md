@@ -613,6 +613,10 @@ for them (`SchemaReferenceIds`).
 - **A view shortcut moves the focus into the view.** The main list of the view (`data-view-list`) gets it; until the
   list is loaded the focus waits on `<main>`. The shortcut of the view that is already open only moves the focus, so
   its filters and selection stay. A click on the navigation rail does not move the focus.
+- **A view comes back as it was left.** The rail and the view shortcuts open a view with the query it was left with
+  (filters, selected commit or file), and folded groups and open directories stay (`useKeySet`). Both belong to the
+  repository tab and end with it. The icon of the view that is already open clears its filters and selection; links
+  inside the views, such as "All commits", open them without any.
 - **A held key moves only the selection.** The details of a list and the address follow a single move at once, but
   not the moves of a held key: the last one is shown when they pause for 120 ms (`useSelectionAhead`). Each row passed
   would cost up to four git processes, and WebKit throws once the address has changed 100 times in 10 seconds, which
@@ -926,7 +930,7 @@ for them (`SchemaReferenceIds`).
   there too, and Annotate shows no authors for it: git knows who changed the pointer, not the lines on the page.
 - **Files view state is in the URL.** `/files?rev=&path=&tab=&line=&commit=`: the tree's revision (HEAD when
   absent; a picked branch name follows the branch), the open file, the tab (Preview, Annotate, History), the line kept
-  in view and the commit selected in the file's history. Expanded directories are view state, not URL state.
+  in view and the commit selected in the file's history. Expanded directories are state of the tab, not URL state.
 - **Annotate reads the blame stream as it arrives.** The client parses the JSON array incrementally
   (`JsonArrayReader`) and fills the gutter batch by batch; the text comes from `GET /file`. The gutter is a React
   column beside a read-only Monaco editor, positioned from the editor's line tops, so it can show several columns,
