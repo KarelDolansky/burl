@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using System.Text;
+using System.Text.RegularExpressions;
 using Burl.Core.Git;
 using Burl.Core.Operations;
 using Burl.Core.Repositories;
@@ -12,7 +13,7 @@ namespace Burl.Core.Writing;
 /// it stops before the operation is in progress, or before it applied them after the commit of a merge, and deletes the
 /// ref before it finds out that it cannot abort the merge. The changes are in no file and in no stash then.
 /// </summary>
-internal sealed class AutoStash
+internal sealed partial class AutoStash
 {
     private const string Ref = OperationHead.MergeAutoStash;
     private static readonly FrozenSet<string> Commands = FrozenSet.Create(StringComparer.Ordinal, "merge", "pull", "commit", "rebase");
@@ -73,7 +74,7 @@ internal sealed class AutoStash
         try
         {
             await session.RunAsync(["rebase", "--quit"], CancellationToken.None);
-            return new ChangesPutAside(stash, IsListed: true);
+            return session.PutAside ?? new ChangesPutAside(stash, IsListed: true);
         }
         catch (Exception exception) when (IsFailureOfGit(exception))
         {
@@ -113,6 +114,36 @@ internal sealed class AutoStash
             return new ChangesPutAside(stash, IsListed: false);
         }
     }
+
+    /// <summary>
+    /// Adds changes to the list of stashes that git could neither bring back nor add there. git names them only in a message
+    /// then, and often ends with success. A command that ends a merge that never got its commit, like a switch, adds them too.
+    /// </summary>
+    /// <param name="session">The write.</param>
+    /// <param name="standardError">What git wrote.</param>
+    /// <returns><see langword="null"/> when there are none.</returns>
+    public static async Task<ChangesPutAside?> KeepNamedAsync(WriteSession session, string standardError)
+    {
+        if (NotStored().Match(standardError) is not { Success: true } message)
+        {
+            return null;
+        }
+
+        var stash = message.Groups["commit"].Value;
+        try
+        {
+            await StoreAsync(session, stash, isInRef: false);
+            return new ChangesPutAside(stash, IsListed: true);
+        }
+        catch (Exception exception) when (IsFailureOfGit(exception))
+        {
+            return new ChangesPutAside(stash, IsListed: false);
+        }
+    }
+
+    /// <summary>Stable in the C locale.</summary>
+    [GeneratedRegex(@"^error: cannot store (?<commit>[0-9a-f]{40,64})\r?$", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex NotStored();
 
     private static async Task StoreAsync(WriteSession session, string stash, bool isInRef)
     {

@@ -92,10 +92,10 @@ public sealed class GitRefusedException(string output, GitCommandFailedException
     public string Output => output;
 }
 
-/// <summary>git failed after it had put the local changes aside (<c>merge.autoStash</c>, <c>rebase.autoStash</c>), and did not bring them back.</summary>
+/// <summary>git put the local changes aside (<c>merge.autoStash</c>, <c>rebase.autoStash</c>) and did not bring them back.</summary>
 public sealed class ChangesPutAsideException(string commit, bool isListed, Exception? inner)
     : Exception(
-        "git stopped after it had put your changes aside. " + (isListed
+        "git put your changes aside and did not bring them back. " + (isListed
             ? "They are safe in the newest stash, 'autostash'. Look at what git did, then apply the stash."
             : $"They are safe in the commit {commit}, but not in the list of stashes. Run 'git stash store {commit}', then look at what git did and apply the stash."),
         inner)

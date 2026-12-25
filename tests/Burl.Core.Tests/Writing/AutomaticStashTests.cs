@@ -243,7 +243,7 @@ public sealed class AutomaticStashTests : IDisposable
         var failure = await Should.ThrowAsync<ChangesPutAsideException>(() => MergeAsync(context, TimeSpan.FromSeconds(3)));
 
         failure.InnerException.ShouldBeOfType<GitTimeoutException>();
-        failure.Message.ShouldBe("git stopped after it had put your changes aside. They are safe in the newest stash, 'autostash'. Look at what git did, then apply the stash.");
+        failure.Message.ShouldBe("git put your changes aside and did not bring them back. They are safe in the newest stash, 'autostash'. Look at what git did, then apply the stash.");
         Read("settings.txt").ShouldBe("settings\n");
         Ref().ShouldBeNull();
         Stashes().ShouldBe($"{failure.Commit} autostash");
@@ -360,5 +360,62 @@ public sealed class AutomaticStashTests : IDisposable
 
         Stashes().ShouldBe($"{stash} autostash");
         (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
+    }
+
+    /// <summary>A hook that refuses changes of the list of stashes, as a full disk or a held lock does.</summary>
+    /// <param name="always">Otherwise only the first time.</param>
+    private void RefuseStashes(bool always) => _repository.WriteHook("reference-transaction", $"""
+        #!/bin/sh
+        [ "$1" = prepared ] || exit 0
+        while read -r old new ref; do
+          [ "$ref" = refs/stash ] || continue
+          {(always ? string.Empty : "[ -e \".git/refused\" ] && continue")}
+          : > ".git/refused"
+          exit 1
+        done
+        exit 0
+        """ + "\n");
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RebaseAsync_SaysWhereTheChangesAreThatGitCouldNeitherBringBackNorStash(bool always)
+    {
+        PrepareCleanMerge();
+        _repository.Git("restore", "settings.txt");
+        _repository.Git("switch", "--quiet", "adds");
+        _repository.Git("config", "rebase.autoStash", "true");
+        _repository.WriteFile("a.txt", Mine);
+        RefuseStashes(always);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var failure = await Should.ThrowAsync<ChangesPutAsideException>(() =>
+            OperationService.RebaseAsync(Writers.CreateTrusting(), context, "adds", "refs/heads/topic", Timeout, Token));
+
+        failure.InnerException.ShouldBeNull();
+        _repository.Git("show", $"{failure.Commit}:a.txt").ShouldBe(Mine.TrimEnd());
+        Stashes().ShouldBe(always ? string.Empty : $"{failure.Commit} autostash");
+        failure.Message.ShouldContain(always ? $"git stash store {failure.Commit}" : "newest stash");
+        (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AbortAsync_SaysWhereTheChangesOfARebaseAreThatNeverStarted(bool always)
+    {
+        _repository.WriteFile("settings.txt", Stashed);
+        var stash = _repository.Git("stash", "create");
+        _repository.Git("checkout", "--", "settings.txt");
+        _repository.WriteFile(".git/rebase-merge/autostash", stash + "\n");
+        RefuseStashes(always);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var failure = await Should.ThrowAsync<ChangesPutAsideException>(() =>
+            OperationService.AbortAsync(Writers.CreateTrusting(), _backups.Store, context, withoutBackup: false, Token));
+
+        failure.Commit.ShouldBe(stash);
+        failure.Message.ShouldContain(always ? $"git stash store {stash}" : "newest stash");
+        Stashes().ShouldBe(always ? string.Empty : $"{stash} autostash");
     }
 }

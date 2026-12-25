@@ -285,7 +285,10 @@ for them (`SchemaReferenceIds`).
   `merge --abort` deletes the ref before it finds out that it cannot reset the files, a merge without a name and e-mail
   or a killed one leaves the ref behind without a merge in progress, and before git 2.47 so does a rebase that a hook
   refuses. After a `merge`, `pull`, `rebase` or `commit` that failed, `AutoStash` puts the ref back while the merge is in
-  progress, and otherwise moves the changes to the list of stashes and says so (409 `changes-put-aside`). `pull.autoStash`
+  progress, and otherwise moves the changes to the list of stashes and says so (409 `changes-put-aside`). When git can neither apply
+  the changes nor add them to that list, for example on a full disk, it only prints `cannot store <commit>`, and a rebase
+  still ends with success. `AutoStash` reads that message after every write, adds the stash to the list, and names the
+  commit when that fails again. `pull.autoStash`
   (git 2.51) takes the place of both settings in a pull.
 - **Files that git cannot replace.** One file that another program has open on Windows, or that is in a protected folder,
   stops git in the middle: a fast-forward, reset, cherry-pick or rebase leaves the files written so far as if the user had

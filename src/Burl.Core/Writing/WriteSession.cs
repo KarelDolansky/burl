@@ -30,7 +30,7 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
     /// <summary>What git wrote when it could not replace, delete or filter files of the working tree; null when it could.</summary>
     internal string? NotWritten { get; private set; }
 
-    /// <summary>The changes that git put aside and did not bring back, because it failed; null when there are none.</summary>
+    /// <summary>The changes that git put aside and did not bring back; null when there are none.</summary>
     internal ChangesPutAside? PutAside { get; private set; }
 
     /// <exception cref="RepositoryLockedException">Another git process holds a lock of the repository.</exception>
@@ -76,14 +76,17 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
         await IndexLock.WaitAsync(repository.GitDirectory, request.Subcommand, indexLockWait, cancellationToken);
         var autoStash = await AutoStash.BeforeAsync(this, arguments, cancellationToken);
         GitResult? result = null;
+        var errors = string.Empty;
         try
         {
             result = input.IgnoresOutput
                 ? await runner.RunStreamingAsync(request, (output, token) => output.CopyToAsync(Stream.Null, token), cancellationToken)
                 : await runner.RunAsync(request, cancellationToken);
+            errors = result.StandardError;
         }
         catch (GitCommandFailedException failed)
         {
+            errors = failed.StandardError;
             NoteNotWritten(request, failed.StandardError);
             if (RepositoryLockedException.IsLockFailure(failed.StandardError))
             {
@@ -100,10 +103,13 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
         }
         finally
         {
-            if (autoStash is not null && result?.ExitCode != 0)
+            var aside = await AutoStash.KeepNamedAsync(this, errors);
+            if (aside is null && autoStash is not null && result?.ExitCode != 0)
             {
-                PutAside ??= await autoStash.KeepAsync();
+                aside = await autoStash.KeepAsync();
             }
+
+            PutAside ??= aside;
 
             if (input.WritesManyObjects)
             {
