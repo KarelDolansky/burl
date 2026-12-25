@@ -1,3 +1,4 @@
+using System.Globalization;
 using Burl.Core.Repositories;
 using Burl.Core.Watching;
 using Burl.Testing;
@@ -14,6 +15,7 @@ public sealed class RepositoryWatchersTests : IAsyncLifetime
 
     private readonly TestRepository _repository = TestRepository.Create();
     private readonly RepositoryRegistry _registry = new(Infrastructure.Repositories.CreateOpener());
+    private readonly LimitedWatching _directories = new();
     private RepositoryWatchers _watchers = null!;
     private string _repoId = null!;
 
@@ -25,6 +27,7 @@ public sealed class RepositoryWatchersTests : IAsyncLifetime
         _repository.Commit("Initial");
         _watchers = new RepositoryWatchers(
             _registry,
+            _directories,
             Options.Create(new WatcherOptions { Debounce = TimeSpan.FromMilliseconds(50), MaxDelay = TimeSpan.FromMilliseconds(250), PollInterval = TimeSpan.FromMilliseconds(100), WarmUp = TimeSpan.FromMilliseconds(500) }),
             TimeProvider.System,
             NullLoggerFactory.Instance);
@@ -237,6 +240,61 @@ public sealed class RepositoryWatchersTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ARepositoryIsWatchedAgainOnceAnInstanceIsFree()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Only Linux limits the number of watchers.");
+        _directories.Error = LimitedWatching.InstanceLimit;
+        await using var subscription = _watchers.Subscribe(_repoId);
+        (await NextAsync(subscription)).Failure.ShouldNotBeNull().Kind.ShouldBe(WatchFailureKind.InstanceLimit);
+        subscription.ReportsEveryChange.ShouldBeFalse();
+
+        _directories.Error = null;
+
+        await WaitForAsync(subscription, RepositoryChanges.Reopened | RepositoryChanges.All);
+        subscription.ReportsEveryChange.ShouldBeTrue();
+        _repository.WriteFile("src/app.txt", "two\n");
+        await WaitForAsync(subscription, RepositoryChanges.Status);
+    }
+
+    [Fact]
+    public async Task ARepositoryIsWatchedAgainOnceTheWatchLimitWasRaised()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Only Linux limits the number of watched directories.");
+        _directories.Error = LimitedWatching.WatchLimit;
+        await using var subscription = _watchers.Subscribe(_repoId);
+        (await NextAsync(subscription)).Failure.ShouldNotBeNull().CurrentLimit.ShouldBe(LimitedWatching.Limit);
+
+        _directories.Error = null;
+        await Task.Delay(QuietPeriod, Token);
+        subscription.Events.TryRead(out _).ShouldBeFalse();
+        _directories.Setting = 2 * LimitedWatching.Limit;
+
+        await WaitForAsync(subscription, RepositoryChanges.Reopened | RepositoryChanges.All);
+        _repository.WriteFile("src/app.txt", "two\n");
+        await WaitForAsync(subscription, RepositoryChanges.Status);
+    }
+
+    [Fact]
+    public async Task ARepositoryOpenedAgainStillReportsThatItIsNotWatched()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Only Linux limits the number of watched directories.");
+        _directories.Error = LimitedWatching.WatchLimit;
+        await using var subscription = _watchers.Subscribe(_repoId);
+        await NextAsync(subscription);
+
+        _repository.Git("config", "core.fsmonitor", "hook-command");
+
+        RepositoryEvent repositoryEvent;
+        do
+        {
+            repositoryEvent = await NextAsync(subscription);
+        }
+        while (!repositoryEvent.Changes.HasFlag(RepositoryChanges.Reopened));
+
+        repositoryEvent.Failure.ShouldNotBeNull().Kind.ShouldBe(WatchFailureKind.WatchLimit);
+    }
+
+    [Fact]
     public async Task StoppingARepositoryEndsItsSubscriptions()
     {
         await using var subscription = _watchers.Subscribe(_repoId);
@@ -249,6 +307,9 @@ public sealed class RepositoryWatchersTests : IAsyncLifetime
     [Fact]
     public void SubscribingToAnUnknownRepositoryThrows() =>
         Should.Throw<RepositoryNotFoundException>(() => _watchers.Subscribe("0000000000000000"));
+
+    private static async Task<RepositoryEvent> NextAsync(RepositorySubscription subscription) =>
+        await subscription.Events.ReadAsync(Token).AsTask().WaitAsync(EventTimeout, Token);
 
     /// <summary>Whether a new subscriber finds the repository already watched.</summary>
     private async Task<bool> IsWatchedAsync()
@@ -287,5 +348,25 @@ public sealed class RepositoryWatchersTests : IAsyncLifetime
         {
             throw new ShouldAssertException($"Expected {expected} within {EventTimeout.TotalSeconds} s; saw {seen}.");
         }
+    }
+
+    /// <summary>The events of the operating system, until a limit is reached.</summary>
+    private sealed class LimitedWatching : IDirectoryWatching
+    {
+        public const int WatchLimit = 28;
+        public const int InstanceLimit = 24;
+        public const long Limit = 8192;
+
+        private readonly SystemDirectoryWatching _system = new();
+
+        /// <summary>The errno of the limit that is reached.</summary>
+        public int? Error { get; set; }
+
+        public long Setting { get; set; } = Limit;
+
+        public FileSystemWatcher Create(string directory) =>
+            Error is { } error ? throw new IOException("limit reached", error) : _system.Create(directory);
+
+        public string ReadKernelSetting(string setting) => Setting.ToString(CultureInfo.InvariantCulture);
     }
 }

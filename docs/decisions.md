@@ -1022,7 +1022,11 @@ for them (`SchemaReferenceIds`).
   `git status` more than once after every change, which is what takes longest in a large working tree.
 - **Watch limits.** On Linux the runtime reports an exhausted inotify limit as an `IOException` whose HResult is the
   errno (ENOSPC for watches, EMFILE for instances). The `watch-failed` event carries the setting, its current value
-  and the `sysctl` commands; the UI shows them and refreshes the repository whenever the window regains focus.
+  and the `sysctl` commands; the UI shows them and refreshes the repository whenever the window regains focus. The
+  repository is opened again, and so watched again, once the limit no longer stands in the way: every
+  `Burl:Watcher:PollInterval` the watcher tries whether it gets an inotify instance, or reads whether the limit of
+  watches was raised. It does not try the watches out, because an attempt would take all that are left from the other
+  programs.
 
 ## Command line
 

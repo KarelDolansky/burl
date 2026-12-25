@@ -22,7 +22,7 @@ export function WatchNotice({ failure }: { failure: WatchFailure }) {
       <p>Live updates are off: {cause(failure)}. Burl refreshes when the window regains focus.</p>
       {failure.command !== null && (
         <>
-          <p>To raise the limit, run:</p>
+          <p>To raise the limit, run this. Live updates then start again on their own.</p>
           <pre className="overflow-x-auto font-mono select-all">{failure.command}</pre>
         </>
       )}

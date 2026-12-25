@@ -58,23 +58,19 @@ public sealed record WatchFailure(WatchFailureKind Kind, string Message, string?
         return new WatchFailure(WatchFailureKind.Unavailable, exception.Message, null, null, null);
     }
 
-    /// <summary>Reads a kernel setting from <c>/proc/sys</c>; <see langword="null"/> when it cannot be read.</summary>
-    public static string? ReadKernelSetting(string setting)
+    /// <summary>Whether the limit is higher now than when watching failed.</summary>
+    public bool IsLimitRaised(Func<string, string?> readSetting)
     {
-        ArgumentNullException.ThrowIfNull(setting);
-        try
-        {
-            return File.ReadAllText("/proc/sys/" + setting.Replace('.', '/')).Trim();
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
+        ArgumentNullException.ThrowIfNull(readSetting);
+        return Setting is not null && ReadLimit(Setting, readSetting) > CurrentLimit;
     }
+
+    private static long? ReadLimit(string setting, Func<string, string?> readSetting) =>
+        long.TryParse(readSetting(setting), NumberStyles.None, CultureInfo.InvariantCulture, out var value) ? value : null;
 
     private static WatchFailure Limit(WatchFailureKind kind, string message, string setting, Func<string, string?> readSetting, long recommended)
     {
-        long? current = long.TryParse(readSetting(setting), NumberStyles.None, CultureInfo.InvariantCulture, out var value) ? value : null;
+        var current = ReadLimit(setting, readSetting);
         var suggested = Math.Max(recommended, (current ?? 0) * 2);
         return new WatchFailure(kind, message, setting, current, suggested);
     }

@@ -53,6 +53,7 @@ internal static class GitServiceRegistration
         services.AddSingleton<RepositoryTrust>();
         services.AddSingleton<RepositoryOpener>();
         services.AddSingleton<RepositoryRegistry>();
+        services.AddSingleton<IDirectoryWatching, SystemDirectoryWatching>();
         services.AddSingleton<RepositoryWatchers>();
         services.AddSingleton<RepositoryWriter>();
         services.AddSingleton<RepositoryCreator>();

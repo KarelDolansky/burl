@@ -147,6 +147,22 @@ describe('useRepositoryEvents', () => {
     expect(unreported()).toBe(true);
   });
 
+  it('forgets a failure that is not reported again after a lost connection', () => {
+    const { hook, source } = setup();
+    act(() => {
+      source().emit('ready', info({ reportsEveryChange: false }));
+      source().emit('watch-failed', failed);
+    });
+    expect(hook.result.current).toEqual(failure);
+
+    act(() => {
+      source().fail();
+      source().emit('ready', info());
+    });
+
+    expect(hook.result.current).toBeNull();
+  });
+
   it('forgets the failure of the previous repository', () => {
     const { hook, source } = setup();
     act(() => {

@@ -38,6 +38,7 @@ public sealed class RepositorySubscription(
 public sealed class RepositoryWatchers : IAsyncDisposable
 {
     private readonly RepositoryRegistry _registry;
+    private readonly IDirectoryWatching _directories;
     private readonly WatcherOptions _options;
     private readonly TimeProvider _timeProvider;
     private readonly ILoggerFactory _loggers;
@@ -46,13 +47,15 @@ public sealed class RepositoryWatchers : IAsyncDisposable
     private readonly CancellationTokenSource _disposing = new();
     private Task _warmUps = Task.CompletedTask;
 
-    public RepositoryWatchers(RepositoryRegistry registry, IOptions<WatcherOptions> options, TimeProvider timeProvider, ILoggerFactory loggers)
+    public RepositoryWatchers(RepositoryRegistry registry, IDirectoryWatching directories, IOptions<WatcherOptions> options, TimeProvider timeProvider, ILoggerFactory loggers)
     {
         ArgumentNullException.ThrowIfNull(registry);
+        ArgumentNullException.ThrowIfNull(directories);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(loggers);
         _registry = registry;
+        _directories = directories;
         _options = options.Value;
         _timeProvider = timeProvider;
         _loggers = loggers;
@@ -206,7 +209,13 @@ public sealed class RepositoryWatchers : IAsyncDisposable
         await before;
         next.Start();
         var watching = await next.Watching;
-        Publish(entry, next, new RepositoryEvent(RepositoryChanges.Reopened | RepositoryChanges.All, watching));
+        WatchFailure? failure;
+        lock (_lock)
+        {
+            failure = entry.Failure;
+        }
+
+        Publish(entry, next, new RepositoryEvent(RepositoryChanges.Reopened | RepositoryChanges.All, watching, failure));
         await previous.DisposeAsync();
     }
 
@@ -226,6 +235,7 @@ public sealed class RepositoryWatchers : IAsyncDisposable
                 token => _registry.GetCurrentAsync(repoId, token),
                 token => _registry.ReopenAsync(repoId, token),
                 e => Publish(entry, watcher, e),
+                _directories,
                 _options,
                 _timeProvider,
                 _loggers.CreateLogger<RepositoryWatcher>());

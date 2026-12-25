@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Burl.Core.Watching;
 using Burl.Host.Features.Repositories;
 using Burl.Host.Tests.Infrastructure;
 using Burl.Testing;
@@ -63,6 +64,25 @@ public sealed class EventsEndpointsTests : IAsyncLifetime
         _repository.Git("switch", "--quiet", "-c", "topic");
 
         await ReadUntilAsync(reader, "event: head-changed");
+    }
+
+    [Fact]
+    public async Task Events_say_after_a_repository_was_opened_again_that_it_is_still_not_watched()
+    {
+        await using var host = await TestBurlHost.StartAsync(
+            new Dictionary<string, string?> { ["Burl:Watcher:PollInterval"] = "00:00:00.050" },
+            services: services => services.AddSingleton<IDirectoryWatching, NoWatching>());
+        using var client = host.CreateAuthenticatedClient();
+        using var opened = await client.PostAsJsonAsync("/api/repos/open", new OpenRepositoryRequest(_repository.Path), Ct);
+        var repository = await opened.Content.ReadFromJsonAsync<RepositoryInfo>(Json, Ct);
+        using var response = await client.GetAsync(new Uri($"/api/repos/{repository!.Id}/events", UriKind.Relative), HttpCompletionOption.ResponseHeadersRead, Ct);
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(Ct));
+        await ReadUntilAsync(reader, "event: watch-failed");
+
+        _repository.Git("config", "core.fsmonitor", "hook-command");
+
+        await ReadUntilAsync(reader, "event: repository-reopened");
+        await ReadUntilAsync(reader, "event: watch-failed");
     }
 
     [Fact]
@@ -142,5 +162,13 @@ public sealed class EventsEndpointsTests : IAsyncLifetime
         }
 
         throw new ShouldAssertException($"The event stream ended before '{expectedLine}'.");
+    }
+
+    /// <summary>A system without file-system events.</summary>
+    private sealed class NoWatching : IDirectoryWatching
+    {
+        public FileSystemWatcher Create(string directory) => throw new IOException("no events here");
+
+        public string? ReadKernelSetting(string setting) => null;
     }
 }

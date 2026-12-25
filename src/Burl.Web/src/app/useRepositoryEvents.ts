@@ -16,8 +16,8 @@ import { setUnreportedChanges } from '../api/unreportedChanges';
  * for after the change stays. Changes before `ready` are not reported, neither the first time nor after a lost
  * connection, so it refreshes everything that was read before, also what the list of open repositories says about it
  * (its trust). So does `repository-reopened`: its config changed or another
- * repository took its place, and the host watches it anew. When the host cannot watch the repository, the repository is
- * refreshed whenever the window regains focus.
+ * repository took its place, and the host watches it anew. When the host cannot watch the repository, which it says after
+ * either of the two, the repository is refreshed whenever the window regains focus.
  * Returns the watch failure, if any.
  */
 export function useRepositoryEvents(repoId: string): WatchFailure | null {
@@ -34,6 +34,7 @@ export function useRepositoryEvents(repoId: string): WatchFailure | null {
       });
     };
     on('ready', (changedAt) => {
+      setFailure(null);
       void queryClient.invalidateQueries({ queryKey: queryKeys.repositories });
       void refreshRepository(queryClient, repoId, { changedAt, running: 'finish' });
     });

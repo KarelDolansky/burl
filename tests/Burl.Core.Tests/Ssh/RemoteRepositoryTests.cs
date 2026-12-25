@@ -277,6 +277,7 @@ public sealed class RemoteRepositoryTests : IAsyncDisposable
         await using var _ = registry;
         await using var watchers = new RepositoryWatchers(
             registry,
+            new SystemDirectoryWatching(),
             Options.Create(new WatcherOptions { PollInterval = TimeSpan.FromMilliseconds(50) }),
             TimeProvider.System,
             NullLoggerFactory.Instance);
@@ -303,6 +304,7 @@ public sealed class RemoteRepositoryTests : IAsyncDisposable
         await using var registry = new RepositoryRegistry(Infrastructure.Repositories.CreateOpener(_store));
         await using var watchers = new RepositoryWatchers(
             registry,
+            new SystemDirectoryWatching(),
             Options.Create(new WatcherOptions { PollInterval = TimeSpan.FromMilliseconds(50) }),
             TimeProvider.System,
             NullLoggerFactory.Instance);
@@ -326,6 +328,7 @@ public sealed class RemoteRepositoryTests : IAsyncDisposable
         using var failedPoll = new WarningSignal();
         await using var watchers = new RepositoryWatchers(
             registry,
+            new SystemDirectoryWatching(),
             Options.Create(new WatcherOptions { PollInterval = TimeSpan.FromMilliseconds(50) }),
             TimeProvider.System,
             failedPoll);
@@ -350,6 +353,7 @@ public sealed class RemoteRepositoryTests : IAsyncDisposable
         using var failedPoll = new WarningSignal();
         await using var watchers = new RepositoryWatchers(
             registry,
+            new SystemDirectoryWatching(),
             Options.Create(new WatcherOptions { PollInterval = TimeSpan.FromMilliseconds(50) }),
             TimeProvider.System,
             failedPoll);
