@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { subscribeAppEvent, takeLaunchRequests, type LaunchRequest } from '../api/appInfo';
 import { ApiError } from '../api/problem';
@@ -36,14 +36,13 @@ function launchRoute(id: string, request: LaunchRequest): string {
  * request (the current directory of a launch without a path) that is not a repository is dropped silently.
  * A `burl diff` target becomes the query string of the Changes view, a `burl log` or `burl show` target that of
  * the History view, a `burl blame` or `burl log -L` target that of the Files view, a `burl diff a..b` target that of
- * the Compare view. A request that fails does not stop the others. At the start of the window, a launch that opened no
+ * the Compare view. A request that fails does not stop the others; the tab session keeps why. At the start of the window, a launch that opened no
  * repository restores the tabs of the last session instead: first those that open at once, then the ones on servers and
  * slow drives, which keep neither the first ones nor a later launch waiting.
  */
-export function useLaunchRequests(): { errors: readonly Error[]; dismiss: (error: Error) => void } {
+export function useLaunchRequests(): void {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const [errors, setErrors] = useState<readonly Error[]>([]);
   const started = useRef(false);
   const startPage = useRef(useLocation().pathname);
   const queue = useRef(Promise.resolve());
@@ -52,7 +51,7 @@ export function useLaunchRequests(): { errors: readonly Error[]; dismiss: (error
 
   useEffect(() => {
     const report = (failure: unknown) => {
-      setErrors((current) => [...current, asError(failure)]);
+      session.addOpenFailure(asError(failure));
     };
     const openAll = async (): Promise<string | null> => {
       let lastRoute: string | null = null;
@@ -127,9 +126,4 @@ export function useLaunchRequests(): { errors: readonly Error[]; dismiss: (error
       });
     };
   }, [navigate, queryClient, restoreTabs, session]);
-
-  const dismiss = useCallback((error: Error) => {
-    setErrors((current) => current.filter((other) => other !== error));
-  }, []);
-  return { errors, dismiss };
 }

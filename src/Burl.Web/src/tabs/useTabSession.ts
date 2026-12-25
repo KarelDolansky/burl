@@ -22,6 +22,11 @@ export function useSkippedTabs(): readonly SkippedTab[] {
   return useSyncExternalStore(store.subscribe, store.skipped);
 }
 
+export function useOpenFailures(): readonly Error[] {
+  const store = useTabSession();
+  return useSyncExternalStore(store.subscribe, store.openFailures);
+}
+
 export function useStartupSettled(): boolean {
   const store = useTabSession();
   return useSyncExternalStore(store.subscribe, store.isStartupSettled);

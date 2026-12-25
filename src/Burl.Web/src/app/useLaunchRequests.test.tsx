@@ -53,28 +53,29 @@ describe('useLaunchRequests', () => {
       </QueryClientProvider>
     );
     const { result } = renderHook(
-      () => ({ launch: useLaunchRequests(), path: useLocation().pathname, navigate: useNavigate() }),
+      () => {
+        useLaunchRequests();
+        return { path: useLocation().pathname, navigate: useNavigate() };
+      },
       { wrapper },
     );
     return { result, session };
   }
 
   it('opens the other repositories when some cannot be opened, and lets each failure be dismissed', async () => {
-    const { result } = launch([request('/gone/a'), request('/work/r1'), request('/gone/b')]);
+    const { result, session } = launch([request('/gone/a'), request('/work/r1'), request('/gone/b')]);
 
     await waitFor(() => {
       expect(result.current.path).toBe('/repo/r1/changes');
     });
-    expect(result.current.launch.errors.map((error) => error.message)).toEqual([
+    expect(session.openFailures().map((error) => error.message)).toEqual([
       "'/gone/a' is not inside a git repository.",
       "'/gone/b' is not inside a git repository.",
     ]);
 
-    const [first] = result.current.launch.errors;
-    act(() => {
-      result.current.launch.dismiss(first as Error);
-    });
-    expect(result.current.launch.errors.map((error) => error.message)).toEqual([
+    const [first] = session.openFailures();
+    session.dismissOpenFailure(first as Error);
+    expect(session.openFailures().map((error) => error.message)).toEqual([
       "'/gone/b' is not inside a git repository.",
     ]);
   });
@@ -221,11 +222,11 @@ describe('useLaunchRequests', () => {
   });
 
   it('says nothing about a current directory outside a repository', async () => {
-    const { result } = launch([request('/home/example', false), request('/work/r1')]);
+    const { result, session } = launch([request('/home/example', false), request('/work/r1')]);
 
     await waitFor(() => {
       expect(result.current.path).toBe('/repo/r1/changes');
     });
-    expect(result.current.launch.errors).toEqual([]);
+    expect(session.openFailures()).toEqual([]);
   });
 });

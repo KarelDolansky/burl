@@ -42,11 +42,13 @@ export interface ClosedTab {
 
 /**
  * The window's tab state that is not server data: the view each repository tab last showed, so switching tabs and
- * the next start return to it, the tab groups, and the tabs of the last session that could not be restored.
+ * the next start return to it, the tab groups, the tabs of the last session that could not be restored, and why others
+ * did not open.
  */
 export class TabSession {
   private views = new Map<string, string>();
   private skippedTabs: readonly SkippedTab[] = noSkipped;
+  private failures: readonly Error[] = [];
   private startupSettled = false;
   private restoring = false;
   private tabLayout: TabLayout = emptyLayout;
@@ -168,6 +170,19 @@ export class TabSession {
 
   setSkipped(tabs: readonly SkippedTab[]): void {
     this.skippedTabs = tabs.length === 0 ? noSkipped : tabs;
+    this.emit();
+  }
+
+  /** Why repositories did not open, where no page shows it; each until it is dismissed. */
+  openFailures = (): readonly Error[] => this.failures;
+
+  addOpenFailure(error: Error): void {
+    this.failures = [...this.failures, error];
+    this.emit();
+  }
+
+  dismissOpenFailure(error: Error): void {
+    this.failures = this.failures.filter((other) => other !== error);
     this.emit();
   }
 

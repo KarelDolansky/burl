@@ -14,6 +14,7 @@ import { TitleBar } from '../shell/TitleBar';
 import { UpdateBanner } from '../shell/UpdateBanner';
 import { RestoreNotice } from '../tabs/RestoreNotice';
 import { useTabPersistence } from '../tabs/useTabPersistence';
+import { useOpenFailures, useTabSession } from '../tabs/useTabSession';
 import { DismissibleError } from '../ui/DismissibleError';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { preloadEditorViews, whenIdle } from './editorViews';
@@ -26,7 +27,9 @@ const editorPreloadTimeoutMs = 2000;
 export function AppLayout() {
   const info = useQuery({ queryKey: queryKeys.appInfo, queryFn: fetchAppInfo });
   const settings = useQuery({ queryKey: queryKeys.settings, queryFn: fetchSettings });
-  const launch = useLaunchRequests();
+  useLaunchRequests();
+  const session = useTabSession();
+  const openFailures = useOpenFailures();
   const { overrides } = useShortcutOverrides();
   useTabPersistence();
   const loaded = info.isSuccess;
@@ -58,12 +61,12 @@ export function AppLayout() {
         <UpdateBanner />
         <DamagedFilesNotice />
         <RestoreNotice />
-        {launch.errors.map((error, index) => (
+        {openFailures.map((error, index) => (
           <DismissibleError
             key={index}
             error={error}
             onDismiss={() => {
-              launch.dismiss(error);
+              session.dismissOpenFailure(error);
             }}
           />
         ))}

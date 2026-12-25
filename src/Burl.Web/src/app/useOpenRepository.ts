@@ -16,7 +16,7 @@ export interface OpenRequest {
 
 /**
  * Opens a repository, refreshes the tabs and recent list, and shows the requested view. When the user went to another
- * page meanwhile, the repository is only a new tab, which keeps that view.
+ * page meanwhile, the repository is only a new tab, which keeps that view, and a failure is shown above that page.
  */
 export function useOpenRepository() {
   const queryClient = useQueryClient();
@@ -36,6 +36,11 @@ export function useOpenRepository() {
         await navigate(`/repo/${repository.id}/${requested ?? 'changes'}`, { replace });
       } else if (requested !== null && session.view(repository.id) === undefined) {
         session.setView(repository.id, requested);
+      }
+    },
+    onError: (error, _request, context) => {
+      if (shown.current !== context?.from) {
+        session.addOpenFailure(error);
       }
     },
   });
