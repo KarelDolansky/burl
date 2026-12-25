@@ -1,4 +1,5 @@
 using Burl.Core.Content;
+using Burl.Core.Files;
 using Burl.Core.Git;
 using Burl.Core.Repositories;
 using Burl.Testing;
@@ -62,6 +63,18 @@ public sealed class PartialCloneTests : IDisposable
         // Control: plain git downloads it from the promisor remote, so the assertion above is meaningful.
         GitCli.Run(_clone, null, "cat-file", "-e", _oldBlob).ExitCode.ShouldBe(0);
         IsPresentInClone(_oldBlob).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task ListsTheFilesOfACommitWhoseBlobsAreNotHere()
+    {
+        await using var context = await Infrastructure.Repositories.OpenAsync(_clone);
+
+        var old = await TreeService.ListAsync(context, "HEAD~1", "", Token);
+        var file = await TreeService.ResolveFileAsync(context, "HEAD~1", "a.txt", Token);
+
+        old.Entries.ShouldBe([new TreeEntry("a.txt", "a.txt", TreeEntryKind.File, _oldBlob, Size: null)]);
+        file.Entry.ObjectId.ShouldBe(_oldBlob);
     }
 
     [Fact]

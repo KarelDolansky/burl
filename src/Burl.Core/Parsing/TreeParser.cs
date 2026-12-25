@@ -6,7 +6,8 @@ namespace Burl.Core.Parsing;
 
 /// <summary>
 /// Parses <c>git ls-tree -z -l</c>: <c>&lt;mode&gt; SP &lt;type&gt; SP &lt;id&gt; SP+ &lt;size&gt; TAB &lt;path&gt; NUL</c>, where
-/// the size is <c>-</c> for trees and submodules. Paths are not quoted.
+/// the size is <c>-</c> for trees and submodules and <c>BAD</c> for a blob that a partial clone never downloaded. Paths
+/// are not quoted.
 /// </summary>
 public static class TreeParser
 {
@@ -58,7 +59,7 @@ public static class TreeParser
         };
 
         long? size = null;
-        if (fields[3] != "-")
+        if (fields[3] is not ("-" or "BAD"))
         {
             size = long.TryParse(fields[3], NumberStyles.None, CultureInfo.InvariantCulture, out var value)
                 ? value
