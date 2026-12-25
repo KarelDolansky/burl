@@ -202,10 +202,14 @@ public sealed class RepositoryWatchers : IAsyncDisposable
         }
     }
 
-    /// <summary>Starts the new watcher in the background, reports what may have changed before, and ends the previous one.</summary>
+    /// <summary>
+    /// Starts the new watcher in the background and reports what may have changed before. The previous one ends at once,
+    /// also when its own start still waits for a drive or a server: its events do not count any more.
+    /// </summary>
     private async Task ReplaceAsync(Task before, Entry entry, IRepositoryWatcher previous, IRepositoryWatcher next)
     {
         await Task.Yield();
+        var ended = previous.DisposeAsync();
         await before;
         next.Start();
         var watching = await next.Watching;
@@ -216,7 +220,7 @@ public sealed class RepositoryWatchers : IAsyncDisposable
         }
 
         Publish(entry, next, new RepositoryEvent(RepositoryChanges.Reopened | RepositoryChanges.All, watching, failure));
-        await previous.DisposeAsync();
+        await ended;
     }
 
     private IRepositoryWatcher CreateWatcher(Entry entry, string repoId, RepositoryContext repository)

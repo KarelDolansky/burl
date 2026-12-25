@@ -325,6 +325,27 @@ public sealed class RepositoryWatchersTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ARepositoryOpenedAgainTwiceEndsAlthoughItsDriveStoppedAnswering()
+    {
+        using var answers = new ManualResetEventSlim(initialState: false);
+        await using var subscription = await SubscribeAsync();
+        _directories.Answers = answers;
+        try
+        {
+            await _registry.ReopenAsync(_repoId, Token);
+            await _registry.ReopenAsync(_repoId, Token);
+
+            await _watchers.StopAsync(_repoId).WaitAsync(EventTimeout, Token);
+        }
+        finally
+        {
+            answers.Set();
+        }
+
+        await WaitUntilAsync(() => Task.FromResult(_directories.Created == _directories.Disposed));
+    }
+
+    [Fact]
     public void SubscribingToAnUnknownRepositoryThrows() =>
         Should.Throw<RepositoryNotFoundException>(() => _watchers.Subscribe("0000000000000000"));
 
