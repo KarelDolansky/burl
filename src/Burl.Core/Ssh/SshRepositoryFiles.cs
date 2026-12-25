@@ -91,13 +91,15 @@ public sealed class SshRepositoryFiles(SshDestination destination, SshConnection
         var ending = new Lazy<Task>(() => ProcessTree.KillAsync(process));
         using var endOnStop = stop.Token.UnsafeRegister(static state => _ = ((Lazy<Task>)state!).Value, ending);
         process.StandardInput.Close();
+        using var stdout = process.StandardOutput.BaseStream;
+        using var errorReader = process.StandardError;
         using var output = new MemoryStream();
-        var stderr = process.StandardError.ReadToEndAsync(stop.Token);
+        var stderr = errorReader.ReadToEndAsync(stop.Token);
         try
         {
             var buffer = new byte[81920];
             int read;
-            while ((read = await process.StandardOutput.BaseStream.ReadAsync(buffer, stop.Token)) > 0)
+            while ((read = await stdout.ReadAsync(buffer, stop.Token)) > 0)
             {
                 if (output.Length + read > maxOutput)
                 {

@@ -247,6 +247,8 @@ internal sealed class SshReadyConnections(Func<SshDestination, string, Process> 
     private static async Task EndAsync(Process process)
     {
         using (process)
+        using (process.StandardInput.BaseStream)
+        using (process.StandardOutput.BaseStream)
         {
             await ProcessTree.KillAsync(process);
         }

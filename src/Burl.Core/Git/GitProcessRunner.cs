@@ -86,19 +86,19 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
         var started = Stopwatch.GetTimestamp();
         using var process = Start(request);
 
+        // Process.Dispose leaves the streams that were used open until the next garbage collection.
+        using var stdin = process.StandardInput.BaseStream;
+
         // The end of git closes its pipes, which ends every pending read and write.
         var ending = new Lazy<Task>(() => request.Writes ? ProcessTree.StopAsync(process, WriteStopGrace) : ProcessTree.KillAsync(process));
         using var endOnStop = stop.Token.UnsafeRegister(static state => _ = ((Lazy<Task>)state!).Value, ending);
 
         // Only writes run hooks, which can leave a program behind that keeps the pipes open.
         var exited = request.Writes ? ProcessTree.WaitForExitAsync(process, stop.Token) : null;
-        var stdout = process.StandardOutput.BaseStream;
-        var errors = process.StandardError;
-        if (exited is not null)
-        {
-            stdout = new ProcessOutputStream(stdout, exited);
-            errors = new StreamReader(new ProcessOutputStream(errors.BaseStream, exited), errors.CurrentEncoding);
-        }
+        using var stdout = exited is null ? process.StandardOutput.BaseStream : new ProcessOutputStream(process.StandardOutput.BaseStream, exited);
+        using var errors = exited is null
+            ? process.StandardError
+            : new StreamReader(new ProcessOutputStream(process.StandardError.BaseStream, exited), process.StandardError.CurrentEncoding);
 
         // The first I/O failure stops git, so the other pipes cannot block while nobody reads them.
         ExceptionDispatchInfo? failure = null;

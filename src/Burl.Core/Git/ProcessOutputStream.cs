@@ -14,6 +14,7 @@ internal sealed class ProcessOutputStream(Stream pipe, Task exited) : Stream
     private int _offset;
     private int _count;
     private bool _ended;
+    private bool _dropping;
 
     public override bool CanRead => true;
 
@@ -56,6 +57,16 @@ internal sealed class ProcessOutputStream(Stream pipe, Task exited) : Stream
 
     public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing && !_dropping)
+        {
+            pipe.Dispose();
+        }
+
+        base.Dispose(disposing);
+    }
+
     private static async Task EndAsync(Task exited)
     {
         await exited;
@@ -74,6 +85,7 @@ internal sealed class ProcessOutputStream(Stream pipe, Task exited) : Stream
             if (!read.IsCompleted)
             {
                 _ended = true;
+                _dropping = true;
                 _ = DropRestAsync(read);
             }
         }
