@@ -17,7 +17,7 @@ public static class WriteCommandPolicy
     private static readonly FrozenDictionary<string, WriteCommandShape[]> Shapes = new Dictionary<string, WriteCommandShape[]>(StringComparer.Ordinal)
     {
         // Stage paths as they are in the working tree, deletions included.
-        ["add"] = [new(["--all"], TakesPaths: true), new(["--all", "--sparse"], TakesPaths: true)],
+        ["add"] = [new(["--all"], TakesPaths: true), new(["--all", "--sparse"], TakesPaths: true), new(["--update"], TakesPaths: true)],
 
         // Unstage paths: the index entries go back to HEAD (removed before the first commit). HEAD does not move.
         // Move the branch to a commit: the index and the working tree stay (--soft), or only the working tree (--mixed),

@@ -144,6 +144,68 @@ public sealed class StagingServiceTests : IDisposable
         Directory.Exists(_repository.FullPath(directory)).ShouldBeFalse();
     }
 
+    [Theory]
+    [InlineData("nothing else")]
+    [InlineData("untracked file")]
+    [InlineData("untracked file selected")]
+    [InlineData("change not selected")]
+    [InlineData("conflict")]
+    public async Task AThousandPathsAreStagedAndUnstagedLikeOne(string besides)
+    {
+        var paths = Enumerable.Range(0, 1_000).Select(number => $"many/{number:D4}.txt").ToList();
+        paths.ForEach(path => _repository.WriteFile(path, "1\n"));
+        _repository.Commit("Many");
+        if (besides == "conflict")
+        {
+            _repository.Git("switch", "--quiet", "--create", "topic");
+            _repository.WriteFile("a.txt", "theirs\n").Commit("Theirs");
+            _repository.Git("switch", "--quiet", "main");
+            _repository.WriteFile("a.txt", "ours\n").Commit("Ours");
+            _repository.TryGit("merge", "topic").ExitCode.ShouldNotBe(0);
+        }
+
+        paths.ForEach(path => _repository.WriteFile(path, "2\n"));
+        _repository.DeleteFile(paths[7]);
+        string[] rest = besides switch
+        {
+            "untracked file" or "untracked file selected" => ["?? new.txt"],
+            "change not selected" => [" M a.txt"],
+            "conflict" => ["UU a.txt"],
+            _ => [],
+        };
+        if (rest is ["?? new.txt"])
+        {
+            _repository.WriteFile("new.txt", "new\n");
+        }
+        else if (rest is [" M a.txt"])
+        {
+            _repository.WriteFile("a.txt", "changed\n");
+        }
+
+        IReadOnlyList<string> selected = besides == "untracked file selected" ? [.. paths, "new.txt"] : paths;
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        IReadOnlyList<string>? command = besides switch
+        {
+            "nothing else" or "untracked file" => ["add", "--update"],
+            "untracked file selected" => ["add", "--all"],
+            _ => null,
+        };
+        (await EveryChange.StageCommandAsync(context, selected, Token)).ShouldBe(command);
+        await StagingService.StageAsync(Writer, context, selected, Token);
+        var staged = Status();
+        staged.Count(line => line.StartsWith("M  many/", StringComparison.Ordinal)).ShouldBe(999);
+        staged.ShouldContain("D  many/0007.txt");
+        staged.Where(line => !line.Contains("many/", StringComparison.Ordinal)).ShouldBe(selected == paths ? rest : ["A  new.txt"]);
+
+        (await EveryChange.IsStagedAsync(context, selected, Token)).ShouldBe(besides != "conflict");
+        await StagingService.UnstageAsync(Writer, context, selected, Token);
+        var unstaged = Status();
+        unstaged.Count(line => line.StartsWith(" M many/", StringComparison.Ordinal)).ShouldBe(999);
+        unstaged.ShouldContain(" D many/0007.txt");
+        unstaged.Where(line => !line.Contains("many/", StringComparison.Ordinal)).ShouldBe(rest);
+    }
+
     [Fact]
     public async Task UnstageAsync_PutsTheIndexBackToHeadAndKeepsTheWorkingTree()
     {

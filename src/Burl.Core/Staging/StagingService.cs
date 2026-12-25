@@ -27,7 +27,7 @@ public static class StagingService
     /// <summary>Puts the index entries of the paths back to HEAD (removes them before the first commit); HEAD stays.</summary>
     /// <inheritdoc cref="StageAsync"/>
     public static Task UnstageAsync(RepositoryWriter writer, RepositoryContext repository, IReadOnlyList<string> paths, CancellationToken cancellationToken) =>
-        RunAsync(writer, repository, paths, (session, validated, token) => session.RunOnPathsAsync(["reset", "--quiet"], validated, token), cancellationToken);
+        RunAsync(writer, repository, paths, UnstageAsync, cancellationToken);
 
     /// <summary>Validated paths for a command: at least one, a directory's trailing slash dropped.</summary>
     /// <exception cref="InvalidRepositoryPathException">A path is not allowed.</exception>
@@ -66,6 +66,12 @@ public static class StagingService
         return writer.RunAsync(repository, (session, token) => write(session, validated, token), cancellationToken);
     }
 
+    private static async Task UnstageAsync(WriteSession session, IReadOnlyList<string> paths, CancellationToken cancellationToken) =>
+        await session.RunOnPathsAsync(
+            ["reset", "--quiet"],
+            await EveryChange.IsStagedAsync(session.Repository, paths, cancellationToken) ? EveryChange.Paths : paths,
+            cancellationToken);
+
     /// <summary>
     /// git stages none of the paths when one of them is gone, so it runs again with those that are left. It refuses files
     /// outside of a sparse checkout, because it may remove them later; the user chose the files that the status shows, and
@@ -73,6 +79,19 @@ public static class StagingService
     /// </summary>
     private static async Task StageExistingAsync(WriteSession session, IReadOnlyList<string> paths, CancellationToken cancellationToken)
     {
+        if (await EveryChange.StageCommandAsync(session.Repository, paths, cancellationToken) is { } stageEverything)
+        {
+            try
+            {
+                await session.RunOnPathsAsync(stageEverything, EveryChange.Paths, cancellationToken);
+                return;
+            }
+            catch (GitCommandFailedException)
+            {
+                // The paths one by one say which of them git does not take.
+            }
+        }
+
         IReadOnlyList<string> command = ["add", "--all"];
         while (paths.Count > 0)
         {

@@ -103,7 +103,7 @@ for them (`SchemaReferenceIds`).
 ## Write operations
 
 - **One shape per operation.** `WriteCommandPolicy` allows each write as one exact command: fixed options, then
-  `--pathspec-from-file=- --pathspec-file-nul` where the operation takes paths (`add --all`, `reset --quiet`,
+  `--pathspec-from-file=- --pathspec-file-nul` where the operation takes paths (`add --all`, `add --update`, `reset --quiet`,
   `restore --worktree`, `checkout --ours|--theirs`). A request that differs in any option is refused before git starts,
   and so is one without a path, which git would apply to all files. git reads the paths from standard input, because a
   Windows command line holds only 32,767 characters. `status` and `diff` take paths only as arguments, so these reads
@@ -141,6 +141,10 @@ for them (`SchemaReferenceIds`).
 - **Staging** is `add --all` with paths. git stages none of them when one is gone meanwhile, and refuses those outside of a
   sparse checkout, also a conflicted one. The user chose them from the list, so Burl runs it again without the missing
   ones, or with `--sparse`.
+- **A thousand paths or more.** git compares every path with every index entry: 9 s to stage and 7 s to unstage 30,000
+  files. When the paths are all changes of the status, and there is no conflict and no sparse checkout, the command gets
+  the single path `.` instead (`add --update`, `add --all` or `reset --quiet`), which takes 0.5 s. Discarding never does:
+  a file changed meanwhile would be lost without a copy.
 - **Discarding keeps a copy.** Before `restore --worktree` or deleting untracked files, Burl copies every file it
   will change (content, Unix mode, symlink target) to `discarded/<id>` in its state directory, with a manifest of the
   state each file has afterwards. Undo puts the files back only when none of them has other content by then (409
