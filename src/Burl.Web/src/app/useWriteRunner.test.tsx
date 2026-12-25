@@ -3,6 +3,9 @@ import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../api/problem';
+import { EditBuffers } from '../edit/editBuffers';
+import { EditBuffersProvider } from '../edit/EditBuffersProvider';
+import { answerLater } from '../test/answerLater';
 import { RepositoryStates } from './repositoryStates';
 import { RepositoryStatesContext } from './repositoryStatesContext';
 import { useWriteRunner } from './useWriteRunner';
@@ -13,9 +16,12 @@ function setup() {
   const ends = new Map<string, (error?: Error) => void>();
   const client = new QueryClient();
   const states = new RepositoryStates();
+  const buffers = new EditBuffers();
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>
-      <RepositoryStatesContext value={states}>{children}</RepositoryStatesContext>
+      <RepositoryStatesContext value={states}>
+        <EditBuffersProvider store={buffers}>{children}</EditBuffersProvider>
+      </RepositoryStatesContext>
     </QueryClientProvider>
   );
   const { result } = renderHook(() => useWriteRunner<'change'>('r1', 'changes'), { wrapper });
@@ -40,10 +46,38 @@ function setup() {
       ends.get(name)?.(error);
       await Promise.resolve();
     });
-  return { result, started, start, end };
+  return { result, started, start, end, buffers };
 }
 
 describe('useWriteRunner', () => {
+  it('waits for a file of the repository that is being saved, also when the save fails', async () => {
+    const { started, start, end, buffers } = setup();
+    const { released, release } = answerLater();
+    const save = buffers.save('r1', 'a.txt', async () => {
+      await released;
+      throw new Error('read-only');
+    });
+    start('stage');
+    expect(started).toEqual([]);
+
+    release();
+    await act(async () => {
+      await expect(save).rejects.toThrow('read-only');
+    });
+
+    expect(started).toEqual(['stage']);
+    await end('stage');
+  });
+
+  it('does not wait for a save in another repository', () => {
+    const { started, start, buffers } = setup();
+    void buffers.save('r2', 'a.txt', () => new Promise(() => undefined));
+
+    start('stage');
+
+    expect(started).toEqual(['stage']);
+  });
+
   it('runs a write started during another one after it', async () => {
     const { result, started, start, end } = setup();
     start('first');

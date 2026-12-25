@@ -15,6 +15,12 @@ export function useEditBuffer(repoId: string, path: string): EditBuffer | undefi
   return useSyncExternalStore(store.subscribe, () => store.get(repoId, path));
 }
 
+/** Whether a save of the file is running. */
+export function useIsSaving(repoId: string, path: string): boolean {
+  const store = useEditBuffers();
+  return useSyncExternalStore(store.subscribe, () => store.isSaving(repoId, path));
+}
+
 /** Paths of the repository with unsaved changes. */
 export function useDirtyPaths(repoId: string): ReadonlySet<string> {
   const store = useEditBuffers();

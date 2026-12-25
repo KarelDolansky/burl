@@ -231,9 +231,7 @@ export function ConflictView({
   const blocker =
     conflicts.length > 0
       ? `${String(conflicts.length)} ${conflicts.length === 1 ? 'conflict is' : 'conflicts are'} left in the file.`
-      : saving
-        ? 'The file is being saved.'
-        : resolveBlocker;
+      : resolveBlocker;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" role="region" aria-label={`Conflicts of ${path}`}>
@@ -260,7 +258,7 @@ export function ConflictView({
             key={choice}
             type="button"
             className={buttonClass}
-            disabled={active === null || saving}
+            disabled={active === null}
             title={title}
             onClick={() => {
               take(choice);
@@ -348,7 +346,6 @@ export function ConflictView({
         result={text}
         resultLabel="Working tree"
         initialLine={initialLine}
-        readOnly={saving}
         preferences={preferences}
         onResultChange={onChange}
         onCursorLine={setLine}

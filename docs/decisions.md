@@ -814,6 +814,11 @@ for them (`SchemaReferenceIds`).
   the save, so a change on disk between the banner and the save is still refused. A buffer that differs from its
   file only in line breaks is clean: the editor joins mixed line breaks into one kind as it loads a file, so a
   typed and deleted character would otherwise hold the old text against later changes on disk.
+- **While a save runs** typing goes on, and `Ctrl+S` saves again after it; saves of one file never overlap. The git
+  writes of the repository wait for the saves that are running, so staging right after `Ctrl+S` takes the new text. The
+  questions about unsaved edits wait too, for a second at most (`EditBuffers.afterSaves`). A read of the file that was
+  asked for before the save ended holds the text it replaced and is ignored, also when the file is opened again before
+  it was read once more.
 - **Quitting with unsaved edits.** The UI reports to the host whether it holds unsaved edits
   (`PUT /api/app/unsaved-changes`). While it does, closing the window sends `close-requested` on the app event
   stream instead; the UI asks to save all, discard or cancel (listing the files of every repository) and closes the

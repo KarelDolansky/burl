@@ -96,7 +96,7 @@ export function MergePanes({
   result,
   resultLabel,
   initialLine,
-  readOnly,
+  readOnly = false,
   preferences,
   onResultChange,
   onCursorLine,
@@ -110,7 +110,7 @@ export function MergePanes({
   /** Where the result opens. */
   initialLine?: number;
   /** The result takes no input now, for example while it is saved. */
-  readOnly: boolean;
+  readOnly?: boolean;
   preferences: Preferences;
   onResultChange: (text: string) => void;
   onCursorLine?: (line: number) => void;

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { answerLater } from '../test/answerLater';
 import { EditBuffers, isDirty, sameContent, type DiskVersion } from './editBuffers';
 
 const repoId = 'r1';
@@ -124,6 +125,69 @@ describe('EditBuffers', () => {
     expect(buffer?.base.hash).toBe('h3');
     expect(buffer?.base.text).toBe('saved\n');
     expect(isDirty(buffer)).toBe(true);
+  });
+
+  it('ignores a read that was asked for before the save', () => {
+    const store = opened();
+    const before = performance.now();
+    store.edit(repoId, 'a.txt', 'saved\n');
+    store.saved(repoId, 'a.txt', 'saved\n', 'h3');
+
+    store.sync(repoId, 'a.txt', disk, before);
+    expect(store.get(repoId, 'a.txt')?.text).toBe('saved\n');
+
+    store.edit(repoId, 'a.txt', 'saved and more\n');
+    store.sync(repoId, 'a.txt', disk, before);
+    expect(store.get(repoId, 'a.txt')?.text).toBe('saved and more\n');
+    expect(store.get(repoId, 'a.txt')?.changedOnDisk).toBeNull();
+
+    store.sync(repoId, 'a.txt', disk, performance.now() + 1);
+    expect(store.get(repoId, 'a.txt')?.changedOnDisk).toEqual(disk);
+  });
+
+  it('keeps a saved buffer after its view closed until the file is read again', () => {
+    const store = opened();
+    store.edit(repoId, 'a.txt', 'saved\n');
+    store.saved(repoId, 'a.txt', 'saved\n', 'h3');
+
+    store.release(repoId, 'a.txt');
+    expect(store.get(repoId, 'a.txt')?.text).toBe('saved\n');
+
+    store.sync(repoId, 'a.txt', { ...disk, text: 'saved\n', hash: 'h3' }, performance.now() + 1);
+    store.release(repoId, 'a.txt');
+    expect(store.get(repoId, 'a.txt')).toBeUndefined();
+  });
+
+  it('asks about unsaved changes after the running saves, but not later than in a second', async () => {
+    vi.useFakeTimers();
+    try {
+      const store = opened();
+      const ask = vi.fn();
+      store.afterSaves(ask);
+      expect(ask).toHaveBeenCalledTimes(1);
+
+      const { released, release } = answerLater();
+      const save = store.save(repoId, 'a.txt', () => released);
+      expect(store.isSaving(repoId, 'a.txt')).toBe(true);
+      store.afterSaves(ask, 'r2');
+      expect(ask).toHaveBeenCalledTimes(2);
+      store.afterSaves(ask, repoId);
+      expect(ask).toHaveBeenCalledTimes(2);
+      release();
+      await save;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(store.isSaving(repoId, 'a.txt')).toBe(false);
+      expect(ask).toHaveBeenCalledTimes(3);
+
+      void store.save(repoId, 'a.txt', () => new Promise(() => undefined));
+      store.afterSaves(ask);
+      await vi.advanceTimersByTimeAsync(900);
+      expect(ask).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(ask).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('releases only clean buffers and forgets a closed repository', () => {

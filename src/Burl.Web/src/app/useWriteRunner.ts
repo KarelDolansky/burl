@@ -3,6 +3,7 @@ import { useCallback } from 'react';
 import type { CommandSetting } from '../api/changes';
 import { ApiError } from '../api/problem';
 import { refreshRepository } from '../api/refreshRepository';
+import { useEditBuffers } from '../edit/useEditBuffers';
 import { useRepositoryStates, useStateValue } from './useRepositoryState';
 
 /** A write refused because the repository defines programs the user has not trusted; `retry` runs it again. */
@@ -40,12 +41,15 @@ function asError(error: unknown): Error {
 
 /**
  * Runs writes to a repository one at a time; one started meanwhile waits for its turn and is given up when a write
- * before it fails. After each write every query of the repository is refetched, because it may have changed anything. A write refused for trust becomes a {@link TrustRequest} that can run it again;
- * other failures are kept until dismissed or the next write. All of it belongs to the repository and to `name`, so it
- * stays when the view or the tab is left; views shown at the same time use different names.
+ * before it fails. A write waits for the files that are being saved: staging right after `Ctrl+S` takes the new text.
+ * After each write every query of the repository is refetched, because it may have changed anything. A write refused
+ * for trust becomes a {@link TrustRequest} that can run it again; other failures are kept until dismissed or the next
+ * write. All of it belongs to the repository and to `name`, so it stays when the view or the tab is left; views shown
+ * at the same time use different names.
  */
 export function useWriteRunner<Kind extends string>(repoId: string, name: string) {
   const queryClient = useQueryClient();
+  const buffers = useEditBuffers();
   const repository = useRepositoryStates().of(repoId);
   const stateName = `writer.${name}`;
   const state = useStateValue<WriterState<Kind>>(repository, stateName, idle);
@@ -61,6 +65,10 @@ export function useWriteRunner<Kind extends string>(repoId: string, name: string
   const attempt = useCallback(
     async ({ kind, write, retry }: Attempt<Kind>): Promise<boolean> => {
       try {
+        const saves = buffers.runningSaves(repoId);
+        if (saves !== null) {
+          await saves;
+        }
         await write();
         return true;
       } catch (error) {
@@ -80,7 +88,7 @@ export function useWriteRunner<Kind extends string>(repoId: string, name: string
         return false;
       }
     },
-    [update],
+    [buffers, repoId, update],
   );
 
   const run = useCallback(

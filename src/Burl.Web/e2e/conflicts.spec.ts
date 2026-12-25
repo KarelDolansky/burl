@@ -104,6 +104,29 @@ test('takes a clean change back, undoes a resolution and shows the file against 
   await expect(view.getByText('Conflict 1 of 2')).toBeVisible();
 });
 
+test('typing goes on while the file is being saved', async ({ openBurl, workDirectory }) => {
+  const repository = stoppedMerge(workDirectory);
+  const page = await openBurl([repository]);
+  const view = await openConflict(page);
+  await page.route(/\/file\?/, async (route) => {
+    if (route.request().method() === 'PUT') {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+    }
+    await route.fallback();
+  });
+
+  await view.getByTestId('merge-result').locator('.view-lines').click();
+  await page.keyboard.press('ControlOrMeta+Home');
+  await page.keyboard.type('one ');
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect(view.getByRole('button', { name: 'Saving…' })).toBeVisible();
+  await page.keyboard.type('two ');
+  await page.keyboard.press('ControlOrMeta+s');
+
+  await expect.poll(() => readFileSync(join(repository, 'notes.txt'), 'utf8')).toMatch(/^one two line 1\n/);
+  await expect(page.getByLabel('Unsaved changes')).toHaveCount(0);
+});
+
 test('says that a side deleted the file, deletes it on request and shows what the other side changed', async ({
   openBurl,
   workDirectory,

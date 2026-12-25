@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { answerLater } from '../src/test/answerLater';
 import { expect, test } from './burl';
 
 test('edits the working-tree side, follows the edit with hunks and saves it with Ctrl+S', async ({
@@ -97,6 +98,84 @@ test('keeps unsaved edits when the file changes on disk and reloads on request',
   await expect(editor).toContainText('# Changed elsewhere');
   await expect(editor).not.toContainText('Mine.');
   await expect(page.getByLabel('Unsaved changes')).toHaveCount(0);
+});
+
+test('takes up a saved file where it was left, before the file is read again', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const page = await openBurl([fixtureRepository]);
+  const list = page.getByRole('listbox', { name: 'Changed files' });
+  const editor = page.getByTestId('diff-new');
+  await list.getByRole('option', { name: /README\.md/ }).click();
+  await expect(editor).toHaveAttribute('data-editable', 'true');
+  await editor.locator('.view-lines').click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.type('saved ');
+  const { released, release } = answerLater();
+  await page.route(/\/file\?/, async (route) => {
+    if (route.request().method() === 'GET') {
+      await released;
+    }
+    await route.fallback();
+  });
+
+  await page.keyboard.press('Control+s');
+  await expect(page.getByLabel('Unsaved changes')).toHaveCount(0);
+  await list
+    .getByRole('option', { name: /app\.ts/ })
+    .first()
+    .click();
+  await expect(editor).toHaveCount(0);
+  await list.getByRole('option', { name: /README\.md/ }).click();
+
+  await expect(editor).toContainText('saved ');
+  await editor.locator('.view-lines').click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.type('again ');
+  release();
+  await page.keyboard.press('Control+s');
+
+  await expect
+    .poll(() => readFile(path.join(fixtureRepository, 'README.md'), 'utf8'))
+    .toMatch(/^again saved /);
+  await expect(page.getByLabel('Unsaved changes')).toHaveCount(0);
+  await expect(page.getByRole('alert').filter({ hasText: 'changed on disk' })).toHaveCount(0);
+});
+
+test('saves what is typed during a save, and stages only when the file is saved', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const page = await openBurl([fixtureRepository]);
+  const list = page.getByRole('listbox', { name: 'Changed files' });
+  const editor = page.getByTestId('diff-new');
+  await list.getByRole('option', { name: /README\.md/ }).click();
+  await expect(editor).toHaveAttribute('data-editable', 'true');
+  await editor.locator('.view-lines').click();
+  await page.keyboard.press('Control+Home');
+  const { released, release } = answerLater();
+  await page.route(/\/file\?/, async (route) => {
+    if (route.request().method() === 'PUT') {
+      await released;
+    }
+    await route.fallback();
+  });
+
+  await page.keyboard.type('one ');
+  await page.keyboard.press('Control+s');
+  await expect(page.getByRole('button', { name: 'Saving…' })).toBeVisible();
+  await page.keyboard.type('two ');
+  await page.keyboard.press('Control+s');
+  await list.getByRole('option', { name: /README\.md/ }).hover();
+  await list.getByRole('button', { name: 'Stage README.md' }).click();
+  release();
+
+  await expect
+    .poll(() => execFileSync('git', ['-C', fixtureRepository, 'show', ':README.md'], { encoding: 'utf8' }))
+    .toMatch(/^one two /);
+  await expect(page.getByLabel('Unsaved changes')).toHaveCount(0);
+  await expect(page.getByRole('alert').filter({ hasText: 'changed on disk' })).toHaveCount(0);
 });
 
 test('asks before closing a repository with unsaved changes', async ({ openBurl, fixtureRepository }) => {

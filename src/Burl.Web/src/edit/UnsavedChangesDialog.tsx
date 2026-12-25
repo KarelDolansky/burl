@@ -1,4 +1,6 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
+import { refreshRepository } from '../api/refreshRepository';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { Modal } from '../ui/Modal';
 import { saveBuffer } from './saveBuffer';
@@ -29,6 +31,7 @@ export function UnsavedChangesDialog({
   onProceed: () => void;
   onCancel: () => void;
 }) {
+  const queryClient = useQueryClient();
   const buffers = useEditBuffers();
   const first = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
@@ -38,13 +41,21 @@ export function UnsavedChangesDialog({
     first.current?.focus();
   }, []);
 
+  /** Says why not every file was saved. The ones that were are read again, as after any other save. */
+  const stop = (error: Error) => {
+    setProblem(error);
+    for (const repoId of new Set(files.map((file) => file.repoId))) {
+      void refreshRepository(queryClient, repoId);
+    }
+  };
+
   const saveAll = async () => {
     setBusy(true);
     setProblem(null);
     try {
       for (const file of files) {
         if ((await saveBuffer(buffers, file.repoId, file.path)) === 'changed-on-disk') {
-          setProblem(
+          stop(
             new Error(
               `${file.label} changed on disk while you were editing. Open it to decide what to keep.`,
             ),
@@ -54,7 +65,7 @@ export function UnsavedChangesDialog({
       }
       onProceed();
     } catch (error) {
-      setProblem(error instanceof Error ? error : new Error(String(error)));
+      stop(error instanceof Error ? error : new Error(String(error)));
     } finally {
       setBusy(false);
     }

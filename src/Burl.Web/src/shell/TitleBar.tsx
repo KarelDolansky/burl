@@ -228,11 +228,13 @@ export function TitleBar() {
   });
 
   const requestClose = (repoIds: string[], action: string) => {
-    if (repoIds.some((repoId) => buffers.dirtyPaths(repoId).size > 0)) {
-      setClosing({ ids: repoIds, action });
-    } else {
-      close.mutate(repoIds);
-    }
+    buffers.afterSaves(() => {
+      if (repoIds.some((repoId) => buffers.dirtyPaths(repoId).size > 0)) {
+        setClosing({ ids: repoIds, action });
+      } else {
+        close.mutate(repoIds);
+      }
+    });
   };
 
   const nameOf = (repository: RepositoryInfo) => repositoryTitle(repository);
