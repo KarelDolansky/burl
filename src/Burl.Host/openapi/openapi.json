@@ -2065,7 +2065,7 @@
         "tags": [
           "Changes"
         ],
-        "description": "The discards of the working tree that can still be undone, newest first. Their copies are kept for 7 days, or until newer ones need the space.",
+        "description": "The discards of the working tree that can still be undone, newest first. Their copies are kept for 7 days, or until newer ones need the space. One that is interrupted did not run to its end, because Burl or the computer stopped or the end could not be recorded; its paths are the files that are not as they were before.",
         "operationId": "GetDiscards",
         "parameters": [
           {
@@ -2099,7 +2099,7 @@
         "tags": [
           "Changes"
         ],
-        "description": "Puts the files of a discard back. 409 discard-undo-conflict when one of them changed since, 409 files-held and disk-full like switching a branch (nothing is put back then), 404 when the discard is unknown, expired or already undone.",
+        "description": "Puts the files of a discard back. 409 discard-undo-conflict when one of them changed since, or was left by an interrupted discard with content that git does not have, 409 files-held and disk-full like switching a branch (nothing is put back then), 404 when the discard is unknown, expired or already undone.",
         "operationId": "UndoDiscard",
         "parameters": [
           {
@@ -8749,7 +8749,8 @@
           "backupId",
           "created",
           "paths",
-          "cause"
+          "cause",
+          "interrupted"
         ],
         "type": "object",
         "properties": {
@@ -8772,6 +8773,10 @@
           "cause": {
             "description": "What took them away.",
             "$ref": "#/components/schemas/DiscardCause"
+          },
+          "interrupted": {
+            "type": "boolean",
+            "description": "Burl or the computer stopped before the end, or the end could not be recorded. Paths are then the\nfiles that are not as they were before."
           }
         },
         "description": "A discard that can be undone."

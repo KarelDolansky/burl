@@ -1,19 +1,11 @@
-import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
-import { fetchDiscards, type UndoableDiscard } from '../api/changes';
-import { queryKeys } from '../api/queryKeys';
+import type { UndoableDiscard } from '../api/changes';
 import { absoluteTime, relativeTime } from '../history/relativeTime';
 import { DismissibleError } from '../ui/DismissibleError';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { Modal } from '../ui/Modal';
 import { useNow } from '../ui/useNow';
-
-const causes: Record<UndoableDiscard['cause'], string> = {
-  Discard: 'discarded',
-  TakeSide: 'replaced with one side of a conflict',
-  SkipCommit: 'replaced when a commit was skipped',
-  Abort: 'replaced when an operation was aborted',
-};
+import { discardCauses, useDiscards } from './useDiscards';
 
 const buttonClass =
   'h-6 shrink-0 rounded-ui border border-border px-2 text-small hover:bg-hover disabled:opacity-60';
@@ -46,7 +38,8 @@ function DiscardRow({
           )}
         </div>
         <div className="text-small text-muted" title={absoluteTime(created)}>
-          {relativeTime(created, now)}, {causes[discard.cause]}
+          {relativeTime(created, now)}, {discardCauses[discard.cause]}
+          {discard.interrupted && ' (interrupted)'}
         </div>
       </div>
       <button type="button" className={buttonClass} disabled={pending} onClick={onRestore}>
@@ -73,11 +66,7 @@ export function DiscardedChangesDialog({
   onClose: () => void;
 }) {
   const closeButton = useRef<HTMLButtonElement>(null);
-  const discards = useQuery({
-    queryKey: queryKeys.discards(repoId),
-    queryFn: ({ signal }) => fetchDiscards(repoId, signal),
-    staleTime: 0,
-  });
+  const discards = useDiscards(repoId);
   const now = useNow();
 
   useEffect(() => {

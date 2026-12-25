@@ -31,7 +31,8 @@ internal static class MissingContents
         }
     }
 
-    private static async Task<IReadOnlyList<string>> FindAsync(WriteSession session, IReadOnlyList<string> objectIds, CancellationToken cancellationToken)
+    /// <summary>The objects that are not in the repository, by <c>cat-file --batch-check</c>.</summary>
+    public static async Task<IReadOnlyList<string>> FindAsync(WriteSession session, IReadOnlyList<string> objectIds, CancellationToken cancellationToken)
     {
         if (objectIds.Count == 0)
         {

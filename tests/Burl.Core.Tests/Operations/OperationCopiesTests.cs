@@ -43,7 +43,7 @@ public sealed class OperationCopiesTests : IDisposable
 
     private Task AbortAsync(RepositoryContext context) => OperationService.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token);
 
-    private Task<IReadOnlyList<UndoableDiscard>> KeptAsync(RepositoryContext context) => DiscardService.ListAsync(_backups.Store, context, Token);
+    private Task<IReadOnlyList<UndoableDiscard>> KeptAsync(RepositoryContext context) => DiscardService.ListAsync(Writer, _backups.Store, context, Token);
 
     private Task RestoreAsync(RepositoryContext context, UndoableDiscard kept) => DiscardService.UndoAsync(Writer, _backups.Store, context, kept.BackupId, Token);
 

@@ -4,10 +4,11 @@ import { useRepositoryState } from '../app/useRepositoryState';
 import { useWriteRunner } from '../app/useWriteRunner';
 import { useCommand } from '../keyboard/useCommand';
 import { DiscardedChangesDialog } from './DiscardedChangesDialog';
+import { InterruptedDiscardNotice } from './InterruptedDiscardNotice';
 import type { LastDiscard } from './useWorkingTreeWrites';
 import { WriteTrustDialog } from './WriteTrustDialog';
 
-/** "Restore discarded changes…" of a repository tab, in any view. */
+/** "Restore discarded changes…" of a repository tab, in any view, and the notice about an interrupted discard. */
 export function DiscardedChangesCommand({ repoId }: { repoId: string }) {
   const [open, setOpen] = useState(false);
   const runner = useWriteRunner<'restore'>(repoId, 'discarded-changes');
@@ -18,6 +19,12 @@ export function DiscardedChangesCommand({ repoId }: { repoId: string }) {
 
   return (
     <>
+      <InterruptedDiscardNotice
+        repoId={repoId}
+        onShow={() => {
+          setOpen(true);
+        }}
+      />
       {open && (
         <DiscardedChangesDialog
           repoId={repoId}

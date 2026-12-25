@@ -125,6 +125,13 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
         return await change(cancellationToken);
     }
 
+    /// <summary>Whether a write or a save of this application is changing files of the working tree now.</summary>
+    public bool IsChangingFiles(RepositoryContext repository)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        return _workingTrees.TryGetValue(repository.GitDirectory, out var turn) && turn.CurrentCount == 0;
+    }
+
     /// <summary>
     /// Waits for the running writes and saves and lets no other start in their repositories. For the end of the
     /// application, once it takes no more requests.

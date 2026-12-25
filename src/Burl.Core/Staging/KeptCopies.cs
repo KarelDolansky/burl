@@ -40,7 +40,7 @@ internal sealed class KeptCopies
         CancellationToken cancellationToken)
     {
         var files = withoutBackup ? [] : paths.Distinct(StringComparer.Ordinal)
-            .Where(path => IsInItsDirectory(workingTree, path))
+            .Where(path => WorkingTreeFile.IsInItsDirectory(workingTree, path))
             .Select(path => (Path: path, Location: RepositoryPath.ResolveInWorkingTree(workingTree, path), Kind: DiscardKind.Restored))
             .Where(file => FileType.Of(file.Location) is FileKind.Regular or FileKind.SymbolicLink)
             .ToList();
@@ -73,7 +73,7 @@ internal sealed class KeptCopies
         var replaced = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var file in _backup.Files)
         {
-            var isInItsDirectory = IsInItsDirectory(_workingTree, file.Path);
+            var isInItsDirectory = WorkingTreeFile.IsInItsDirectory(_workingTree, file.Path);
             var location = isInItsDirectory ? RepositoryPath.ResolveInWorkingTree(_workingTree, file.Path) : null;
             var state = location is null ? DiscardBackupStore.Missing : DiscardBackupStore.StateOf(location);
             if (location is null || FileStamp.Of(location) != _stamps[file.Path] || state != _backups.OriginalStateOf(_backup, file))
@@ -85,8 +85,4 @@ internal sealed class KeptCopies
         await _backups.CompletePartlyAsync(_backup, replaced, CancellationToken.None);
         return replaced.Count == 0 ? null : _backup.Id;
     }
-
-    /// <summary>Whether every directory of the path is one: behind a link the path names a file that git does not track.</summary>
-    private static bool IsInItsDirectory(string workingTree, string path) =>
-        RepositoryPath.DirectoriesOf(path).All(directory => FileType.Of(RepositoryPath.ResolveInWorkingTree(workingTree, directory)) == FileKind.Directory);
 }

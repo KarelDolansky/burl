@@ -36,14 +36,14 @@ internal static class ChangeEndpoints
             .WithName("DiscardChanges")
             .WithDescription("Discards unstaged changes: tracked files go back to their index version, untracked files are deleted; ignored files, staged changes and submodules stay. The files are copied first, so the discard can be undone; 413 when they are too large to copy, unless withoutBackup is set. 409 files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching a branch. 400 for a conflicted path or a nested repository.");
 
-        repo.MapGet("/discard", (string repoId, RepositoryRegistry registry, DiscardBackupStore backups, CancellationToken cancellationToken) =>
-                DiscardService.ListAsync(backups, registry.Get(repoId), cancellationToken))
+        repo.MapGet("/discard", (string repoId, RepositoryRegistry registry, RepositoryWriter writer, DiscardBackupStore backups, CancellationToken cancellationToken) =>
+                DiscardService.ListAsync(writer, backups, registry.Get(repoId), cancellationToken))
             .WithName("GetDiscards")
-            .WithDescription("The discards of the working tree that can still be undone, newest first. Their copies are kept for 7 days, or until newer ones need the space.");
+            .WithDescription("The discards of the working tree that can still be undone, newest first. Their copies are kept for 7 days, or until newer ones need the space. One that is interrupted did not run to its end, because Burl or the computer stopped or the end could not be recorded; its paths are the files that are not as they were before.");
 
         repo.MapPost("/discard/{backupId}/undo", UndoDiscardAsync)
             .WithName("UndoDiscard")
-            .WithDescription("Puts the files of a discard back. 409 discard-undo-conflict when one of them changed since, 409 files-held and disk-full like switching a branch (nothing is put back then), 404 when the discard is unknown, expired or already undone.");
+            .WithDescription("Puts the files of a discard back. 409 discard-undo-conflict when one of them changed since, or was left by an interrupted discard with content that git does not have, 409 files-held and disk-full like switching a branch (nothing is put back then), 404 when the discard is unknown, expired or already undone.");
 
         repo.MapPost("/commit", CommitAsync)
             .WithName("Commit")

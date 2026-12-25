@@ -456,7 +456,7 @@ public sealed class UnseenFilesTests : IDisposable
 
         if (Read("settings.txt") != Mine)
         {
-            var kept = (await DiscardService.ListAsync(_backups.Store, context, Token)).ShouldHaveSingleItem();
+            var kept = (await DiscardService.ListAsync(Writer, _backups.Store, context, Token)).ShouldHaveSingleItem();
             await DiscardService.UndoAsync(Writer, _backups.Store, context, kept.BackupId, Token);
         }
 

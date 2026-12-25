@@ -145,7 +145,7 @@ public sealed class AutomaticStashTests : IDisposable
         }
 
         Read(file).ShouldBe(Stashed);
-        var kept = (await DiscardService.ListAsync(_backups.Store, context, Token)).ShouldHaveSingleItem();
+        var kept = (await DiscardService.ListAsync(Writer, _backups.Store, context, Token)).ShouldHaveSingleItem();
         kept.Paths.ShouldContain(file);
         await DiscardService.UndoAsync(Writer, _backups.Store, context, kept.BackupId, Token);
         Read(file).ShouldBe(Mine);

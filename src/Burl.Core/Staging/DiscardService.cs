@@ -26,7 +26,11 @@ public sealed class DiscardHookFailedException(DiscardResult result, CheckoutHoo
 /// <param name="Created">When it happened.</param>
 /// <param name="Paths">The files that were set back or deleted.</param>
 /// <param name="Cause">What took them away.</param>
-public sealed record UndoableDiscard(string BackupId, DateTimeOffset Created, IReadOnlyList<string> Paths, DiscardCause Cause);
+/// <param name="Interrupted">
+/// Burl or the computer stopped before the end, or the end could not be recorded. <paramref name="Paths"/> are then the
+/// files that are not as they were before.
+/// </param>
+public sealed record UndoableDiscard(string BackupId, DateTimeOffset Created, IReadOnlyList<string> Paths, DiscardCause Cause, bool Interrupted);
 
 /// <summary>
 /// Discards unstaged changes: tracked files go back to their index version, untracked files and those only marked for
@@ -63,22 +67,80 @@ public static class DiscardService
     }
 
     /// <summary>The discards of the working tree whose copies are still kept, newest first.</summary>
+    /// <param name="writer">Knows whether a discard is running, which is not complete either.</param>
     /// <param name="backups">Keeps the copies.</param>
     /// <param name="repository">The repository; one without a working tree or on a server has none.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
-    public static async Task<IReadOnlyList<UndoableDiscard>> ListAsync(DiscardBackupStore backups, RepositoryContext repository, CancellationToken cancellationToken)
+    public static async Task<IReadOnlyList<UndoableDiscard>> ListAsync(
+        RepositoryWriter writer,
+        DiscardBackupStore backups,
+        RepositoryContext repository,
+        CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(backups);
         ArgumentNullException.ThrowIfNull(repository);
-        return repository.IsRemote || repository.WorkingTree is not { } workingTree
-            ? []
-            : [.. (await backups.ListAsync(workingTree, cancellationToken)).Select(backup => new UndoableDiscard(backup.Id, backup.Created, [.. backup.Files.Select(file => file.Path)], backup.Cause))];
+        var discards = new List<UndoableDiscard>();
+        if (repository.IsRemote || repository.WorkingTree is not { } workingTree)
+        {
+            return discards;
+        }
+
+        foreach (var backup in await backups.ListAsync(workingTree, cancellationToken))
+        {
+            if (backup.Complete)
+            {
+                discards.Add(Describe(backup, backup.Files, interrupted: false));
+            }
+            else if (!writer.IsChangingFiles(repository) && await ReadAgainAsync(backup) is { } ended)
+            {
+                var files = ended.Complete ? ended.Files : [.. ended.Files.Where(file => !IsAsBefore(backups, ended, file, workingTree))];
+                if (files.Count > 0)
+                {
+                    discards.Add(Describe(ended, files, interrupted: !ended.Complete));
+                }
+            }
+        }
+
+        return discards;
+
+        static UndoableDiscard Describe(DiscardBackup backup, IReadOnlyList<DiscardedFile> files, bool interrupted) =>
+            new(backup.Id, backup.Created, [.. files.Select(file => file.Path)], backup.Cause, interrupted);
+
+        // The discard may have ended after the first read.
+        async Task<DiscardBackup?> ReadAgainAsync(DiscardBackup backup)
+        {
+            try
+            {
+                return await backups.ReadAsync(backup.Id, cancellationToken);
+            }
+            catch (DiscardBackupNotFoundException)
+            {
+                return null;
+            }
+        }
+    }
+
+    /// <summary>A file that cannot be read now may have changed.</summary>
+    private static bool IsAsBefore(DiscardBackupStore backups, DiscardBackup backup, DiscardedFile file, string workingTree)
+    {
+        try
+        {
+            return WorkingTreeFile.IsInItsDirectory(workingTree, file.Path)
+                ? backups.IsAsBefore(backup, file, RepositoryPath.ResolveInWorkingTree(workingTree, file.Path))
+                : file is { Backup: null, LinkTarget: null };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidRepositoryPathException)
+        {
+            return false;
+        }
     }
 
     /// <summary>
     /// Puts the files of a discard back, if none of them has other content now. A file that is missing or already back
     /// is no obstacle, so an undo that failed at a file another program holds can be repeated. All files are written
-    /// beside their places first, so nothing is changed when one of them cannot be written.
+    /// beside their places first, so nothing is changed when one of them cannot be written. Nobody knows what an
+    /// interrupted discard left in a file, so it is replaced only when git has its content.
     /// </summary>
     /// <exception cref="DiscardBackupNotFoundException">The backup is unknown, expired, undone or of another repository.</exception>
     /// <exception cref="DiscardUndoConflictException">A file changed after the discard; nothing is put back.</exception>
@@ -105,16 +167,21 @@ public static class DiscardService
                 }
 
                 var paths = backup.Files.Select(file => file.Path).ToHashSet(StringComparer.Ordinal);
-                var restored = backup.Files.Where(file => file.Kind == DiscardKind.Restored).Select(file => file.Path).ToHashSet(StringComparer.Ordinal);
-                var present = backup.Files.Where(file => !IsBelow(file.Path, restored))
+                var present = backup.Files.Where(file => WorkingTreeFile.IsInItsDirectory(workingTree, file.Path))
                     .Select(file => (File: file, Location: RepositoryPath.ResolveInWorkingTree(workingTree, file.Path)))
                     .ToList();
                 var returning = backup.Files.Where(file => file.Backup is not null || file.LinkTarget is not null).ToList();
                 var stamps = present.ToDictionary(f => f.File.Path, f => FileStamp.Of(f.Location), StringComparer.Ordinal);
                 var states = present.ToDictionary(f => f.File.Path, f => DiscardBackupStore.StateOf(f.Location), StringComparer.Ordinal);
+                var stored = await StoredInGitAsync(
+                    session,
+                    [.. present.Where(f => f.File.After is null && FileType.Of(f.Location) == FileKind.Regular && !IsBack(f.File)).Select(f => f.File.Path)],
+                    token);
                 bool IsBack(DiscardedFile file) => states.TryGetValue(file.Path, out var state) && state != file.After && state == backups.OriginalStateOf(backup, file);
 
-                var changed = present.Where(f => states[f.File.Path] != f.File.After && states[f.File.Path] != DiscardBackupStore.Missing && !IsBack(f.File)).Select(f => f.File.Path)
+                bool IsAsLeft(DiscardedFile file) => file.After is { } after ? states[file.Path] == after : stored.Contains(file.Path);
+
+                var changed = present.Where(f => !IsAsLeft(f.File) && states[f.File.Path] != DiscardBackupStore.Missing && !IsBack(f.File)).Select(f => f.File.Path)
                     .Concat(returning.SelectMany(file => InTheWayOf(workingTree, file.Path)).Where(path => !paths.Contains(path)))
                     .Distinct(StringComparer.Ordinal)
                     .ToList();
@@ -280,6 +347,23 @@ public static class DiscardService
 
         var result = new DiscardResult(backup?.Id, [.. files.Select(f => f.Path), .. deletedMarks]);
         return hookFailure is null ? result : throw new DiscardHookFailedException(result, hookFailure);
+    }
+
+    /// <summary>The files whose content is an object of the repository, as git would store it, so replacing them loses nothing.</summary>
+    /// <param name="session">The write.</param>
+    /// <param name="paths">Regular files.</param>
+    /// <param name="cancellationToken">Cancels the reading.</param>
+    private static async Task<IReadOnlySet<string>> StoredInGitAsync(WriteSession session, IReadOnlyList<string> paths, CancellationToken cancellationToken)
+    {
+        var objects = new List<(string Path, string ObjectId)>(paths.Count);
+        foreach (var batch in PathBatches.Split(paths))
+        {
+            var hashed = await session.ReadAsync(["hash-object", "--", .. batch], cancellationToken);
+            objects.AddRange(batch.Zip(Encoding.ASCII.GetString(hashed.StandardOutput.Span).Split('\n', StringSplitOptions.RemoveEmptyEntries)));
+        }
+
+        var missing = await MissingContents.FindAsync(session, [.. objects.Select(file => file.ObjectId)], cancellationToken);
+        return objects.Where(file => !missing.Contains(file.ObjectId)).Select(file => file.Path).ToHashSet(StringComparer.Ordinal);
     }
 
     /// <summary>The files that are missing in the working tree, also those under a new name there.</summary>

@@ -270,7 +270,7 @@ public sealed class HeldFilesTests : IDisposable
         Prepare("discard");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         await DoAsync("discard", context);
-        var id = (await DiscardService.ListAsync(_backups.Store, context, Token)).ShouldHaveSingleItem().BackupId;
+        var id = (await DiscardService.ListAsync(Writer, _backups.Store, context, Token)).ShouldHaveSingleItem().BackupId;
 
         using (HeldFile.Hold(_repository.FullPath("changed/f.txt")))
         {

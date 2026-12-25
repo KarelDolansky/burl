@@ -494,7 +494,7 @@ public sealed class FilesInTheWayTests : IDisposable
 
         Read(".env").ShouldBe("changed\n");
         (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
-        var kept = (await DiscardService.ListAsync(_backups.Store, context, Token)).ShouldHaveSingleItem();
+        var kept = (await DiscardService.ListAsync(Writer, _backups.Store, context, Token)).ShouldHaveSingleItem();
         kept.Paths.ShouldContain(".env");
         await DiscardService.UndoAsync(Writer, _backups.Store, context, kept.BackupId, Token);
         Read(".env").ShouldBe(Mine);

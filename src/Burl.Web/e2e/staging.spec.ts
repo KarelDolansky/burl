@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { expect, test } from './burl';
 
 function status(repository: string): string[] {
@@ -99,6 +99,45 @@ test('restores an earlier discard, but not over a later change', async ({ openBu
   git(fixtureRepository, 'restore', 'README.md');
   await row.getByRole('button', { name: 'Restore' }).click();
   await expect(dialog.getByText('There are no discarded changes to restore.')).toBeVisible();
+  expect(readFileSync(readme, 'utf8')).toBe(edited);
+});
+
+/** Makes the records of all discards look like those of a Burl that was killed in the middle. */
+function interruptDiscards(state: string): void {
+  const discards = join(state, 'discarded');
+  for (const id of readdirSync(discards)) {
+    const path = join(discards, id, 'manifest.json');
+    const manifest = JSON.parse(readFileSync(path, 'utf8')) as { files: object[] };
+    const files = manifest.files.map((file) => ({ ...file, after: null }));
+    writeFileSync(path, JSON.stringify({ ...manifest, complete: false, files }));
+  }
+}
+
+test('offers the files of an interrupted discard', async ({ openBurl, fixtureRepository }) => {
+  const readme = join(fixtureRepository, 'README.md');
+  const edited = readFileSync(readme, 'utf8');
+  const page = await openBurl([fixtureRepository]);
+  await page.getByRole('option', { name: /README\.md/ }).click();
+  await page.keyboard.press('Delete');
+  await page
+    .getByRole('alertdialog', { name: 'Discard changes?' })
+    .getByRole('button', { name: 'Discard' })
+    .click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Discarded the changes of 1 file.' }),
+  ).toBeVisible();
+  const notice = page.getByRole('region', { name: 'Interrupted discard' });
+  await expect(notice).toBeHidden();
+  interruptDiscards(join(dirname(fixtureRepository), 'state'));
+  await page.reload();
+
+  await expect(notice).toContainText('stopped while changes were being discarded. One file is not as before');
+  await notice.getByRole('button', { name: 'Restore…' }).click();
+  const row = page.getByRole('dialog', { name: 'Discarded changes' }).getByRole('listitem');
+  await expect(row).toContainText('README.md');
+  await expect(row).toContainText('(interrupted)');
+  await row.getByRole('button', { name: 'Restore' }).click();
+  await expect(notice).toBeHidden();
   expect(readFileSync(readme, 'utf8')).toBe(edited);
 });
 
