@@ -148,7 +148,7 @@ public static partial class HistoryEditService
                 }
 
                 await CommitterIdentity.EnsureKnownAsync(session, token);
-                await FilesInTheWay.EnsureNoneForHistoryEditAsync(session, onto, edit.Head, token);
+                await FilesInTheWay.EnsureNoneForHistoryEditAsync(session, onto, edit.Head, isPull: false, token);
                 var list = await TodoListAsync(session, steps.Skip(unchanged), token);
                 using var scratch = temp.CreateScratch();
                 var file = Path.Combine(scratch.Path, "steps");

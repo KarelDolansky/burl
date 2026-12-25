@@ -92,14 +92,42 @@ public sealed record OperationDetails(
 
     /// <summary>The commit that aborting goes back to: the branch before the rebase, or before a cherry-pick or revert of several commits.</summary>
     /// <returns><see langword="null"/> for a merge and for one commit, which HEAD did not move for.</returns>
-    internal static async Task<string?> StartAsync(RepositoryContext repository, OperationInProgress operation, CancellationToken cancellationToken)
+    internal static Task<string?> StartAsync(RepositoryContext repository, OperationInProgress operation, CancellationToken cancellationToken) =>
+        ReadFirstAsync(
+            repository,
+            operation switch
+            {
+                OperationInProgress.Rebase => [["rebase-merge", "orig-head"], ["rebase-apply", "orig-head"]],
+                OperationInProgress.CherryPick or OperationInProgress.Revert => [["sequencer", "head"]],
+                _ => [],
+            },
+            cancellationToken);
+
+    /// <summary>
+    /// The stash with the changes that git put aside when the operation started (<c>rebase.autoStash</c>,
+    /// <c>merge.autoStash</c>) and applies when it ends, also when it is aborted. It is not in the list of stashes.
+    /// </summary>
+    /// <returns><see langword="null"/> when there is none.</returns>
+    internal static Task<string?> AutoStashAsync(RepositoryContext repository, OperationInProgress operation, CancellationToken cancellationToken) => operation switch
     {
-        string[][] places = operation switch
-        {
-            OperationInProgress.Rebase => [["rebase-merge", "orig-head"], ["rebase-apply", "orig-head"]],
-            OperationInProgress.CherryPick or OperationInProgress.Revert => [["sequencer", "head"]],
-            _ => [],
-        };
+        OperationInProgress.Merge => OperationHead.ReadAsync(repository, OperationHead.MergeAutoStash, cancellationToken),
+        OperationInProgress.Rebase => ReadFirstAsync(repository, [["rebase-merge", "autostash"], ["rebase-apply", "autostash"]], cancellationToken),
+        _ => Task.FromResult<string?>(null),
+    };
+
+    /// <summary>
+    /// The automatic stash of a rebase that git did not start (before git 2.47 when a hook refuses it, and when it is
+    /// stopped then): the stash is all there is of the rebase, so git can neither continue nor abort it.
+    /// </summary>
+    /// <returns><see langword="null"/> when there is none.</returns>
+    internal static async Task<string?> StashOfUnstartedRebaseAsync(RepositoryContext repository, CancellationToken cancellationToken) =>
+        await AutoStashAsync(repository, OperationInProgress.Rebase, cancellationToken) is { } stash
+        && await ReadFirstAsync(repository, [["rebase-merge", "head-name"], ["rebase-apply", "head-name"]], cancellationToken) is null
+            ? stash
+            : null;
+
+    private static async Task<string?> ReadFirstAsync(RepositoryContext repository, string[][] places, CancellationToken cancellationToken)
+    {
         foreach (var place in places)
         {
             var file = await repository.Files.ReadAsync(repository.Files.Combine(repository.GitDirectory, place), MaxStateFileBytes, cancellationToken);

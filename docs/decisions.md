@@ -256,6 +256,15 @@ for them (`SchemaReferenceIds`).
   such a file is refused with `marked-files-changed` too. Commands that only write the files of commits otherwise lose
   nothing but a link in place of a folder, so they are refused only when they write below it. Abort and skip copy marked
   files like the others.
+- **Changes that git puts aside.** With `merge.autoStash` and `rebase.autoStash` git stashes the local changes, but in no
+  list: until the operation ends only the ref `MERGE_AUTOSTASH` or the file `autostash` of the rebase names them. When the
+  operation ends git applies them and overwrites ignored files that were made meanwhile, so continue, skip and the commit
+  that ends a merge look for those first (409 `files-in-the-way`), and abort copies them. git also forgets the changes:
+  `merge --abort` deletes the ref before it finds out that it cannot reset the files, a merge without a name and e-mail
+  or a killed one leaves the ref behind without a merge in progress, and before git 2.47 so does a rebase that a hook
+  refuses. After a `merge`, `pull`, `rebase` or `commit` that failed, `AutoStash` puts the ref back while the merge is in
+  progress, and otherwise moves the changes to the list of stashes and says so (409 `changes-put-aside`). `pull.autoStash`
+  (git 2.51) takes the place of both settings in a pull.
 - **Files that git cannot replace.** One file that another program has open on Windows, or that is in a protected folder,
   stops git in the middle: a fast-forward, reset, cherry-pick or rebase leaves the files written so far as if the user had
   changed them, `switch` even ends with success, and the old content of the file then looks like a change that takes back

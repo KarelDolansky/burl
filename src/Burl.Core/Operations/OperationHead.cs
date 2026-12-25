@@ -15,6 +15,9 @@ internal static class OperationHead
     public const string Revert = "REVERT_HEAD";
     public const string Rebase = "REBASE_HEAD";
 
+    /// <summary>The stash with the changes that a merge put aside (<c>merge.autoStash</c>).</summary>
+    public const string MergeAutoStash = "MERGE_AUTOSTASH";
+
     private const long MaxBytes = 1024 * 1024;
 
     /// <summary>The directory that is there only with the reftable format; a linked worktree has its own.</summary>

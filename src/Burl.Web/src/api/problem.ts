@@ -17,11 +17,11 @@ export interface Problem {
   /** `writes-not-allowed`: the programs the repository defines. */
   commandSettings?: CommandSetting[];
   writeCommandSettings?: CommandSetting[];
-  /** `commit-refused`, `git-refused`, `files-not-written`, `checkout-hook-failed`, `operation-stopped`, `revert-not-committed`, `branch-not-merged`, remote failures: git's or a hook's explanation. */
+  /** `commit-refused`, `git-refused`, `files-not-written`, `changes-put-aside`, `checkout-hook-failed`, `operation-stopped`, `revert-not-committed`, `branch-not-merged`, remote failures: git's or a hook's explanation. */
   output?: string;
   /** `branch-not-merged`: the branch that was not deleted; `upstream-missing`, `push-rejected`, `pull-not-fast-forward`: the branch to push or pull. */
   branch?: string;
-  /** `branch-not-merged`: the last commit of the branch. */
+  /** `branch-not-merged`: the last commit of the branch; `changes-put-aside`: the stash with the changes. */
   commit?: string;
   /** `upstream-missing`: the upstream with another name (`remote/branch`), or null when there is none. */
   upstream?: string | null;

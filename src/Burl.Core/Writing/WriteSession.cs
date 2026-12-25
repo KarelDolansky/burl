@@ -16,6 +16,9 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
     /// <summary>What git wrote when it could not replace or delete files of the working tree; null when it could.</summary>
     internal string? NotWritten { get; private set; }
 
+    /// <summary>The changes that git put aside and did not bring back, because it failed; null when there are none.</summary>
+    internal ChangesPutAside? PutAside { get; private set; }
+
     /// <exception cref="RepositoryLockedException">Another git process holds a lock of the repository.</exception>
     public Task<GitResult> RunAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken) =>
         RunAsync(arguments, WriteInput.None, cancellationToken);
@@ -43,7 +46,8 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
             Unattended = input.Unattended,
         };
         await IndexLock.WaitAsync(repository.GitDirectory, request.Subcommand, indexLockWait, cancellationToken);
-        GitResult result;
+        var autoStash = await AutoStash.BeforeAsync(this, arguments, cancellationToken);
+        GitResult? result = null;
         try
         {
             result = await runner.RunAsync(request, cancellationToken);
@@ -57,6 +61,13 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
             }
 
             throw;
+        }
+        finally
+        {
+            if (autoStash is not null && result?.ExitCode != 0)
+            {
+                PutAside ??= await autoStash.KeepAsync();
+            }
         }
 
         NoteNotWritten(result.StandardError);

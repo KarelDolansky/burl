@@ -193,6 +193,7 @@ public static partial class OperationService
     /// <exception cref="DiscardBackupTooLargeException">The files are too large to copy; nothing was aborted.</exception>
     /// <exception cref="DiscardFilesChangedException">Another program wrote files meanwhile; nothing was aborted.</exception>
     /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
+    /// <exception cref="ChangesPutAsideException">The rebase had not started. It is over now, and the changes that git had put aside are in a stash.</exception>
     /// <exception cref="GitRefusedException">git refused.</exception>
     public static Task AbortAsync(
         RepositoryWriter writer,
@@ -212,6 +213,11 @@ public static partial class OperationService
                 throw new NoOperationInProgressException();
             }
 
+            if (operation == OperationInProgress.Rebase && await AutoStash.EndUnstartedRebaseAsync(session) is { } aside)
+            {
+                throw new ChangesPutAsideException(aside.Commit, aside.IsListed, inner: null);
+            }
+
             var start = await OperationDetails.StartAsync(repository, operation, token) ?? "HEAD";
             var copies = await KeepUncommittedAsync(session, backups, operation, start, DiscardCause.Abort, withoutBackup, token);
             try
@@ -225,7 +231,7 @@ public static partial class OperationService
         }, cancellationToken);
     }
 
-    /// <summary>Checks the commits that a continue or skip still applies.</summary>
+    /// <summary>Checks the commits that a continue or skip still applies, and the automatic stash after them.</summary>
     /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
     private static async Task EnsureNothingInTheWayOfRestAsync(WriteSession session, OperationInProgress operation, CancellationToken cancellationToken)
     {
@@ -239,6 +245,11 @@ public static partial class OperationService
             && await OperationDetails.StartAsync(repository, operation, cancellationToken) is { } tip)
         {
             await FilesInTheWay.EnsureNoneForRestOfRebaseAsync(session, onto, tip, cancellationToken);
+        }
+
+        if (await OperationDetails.AutoStashAsync(repository, operation, cancellationToken) is { } stash)
+        {
+            await FilesInTheWay.EnsureNoneForStashAsync(session, stash, cancellationToken);
         }
     }
 
@@ -254,6 +265,11 @@ public static partial class OperationService
         CancellationToken cancellationToken)
     {
         var untracked = await FilesInTheWay.OfResetAsync(session, target, onlyDifferences: operation != OperationInProgress.Rebase, cancellationToken);
+        if (cause == DiscardCause.Abort && await OperationDetails.AutoStashAsync(session.Repository, operation, cancellationToken) is { } stash)
+        {
+            untracked = [.. untracked, .. await FilesInTheWay.OfStashAsync(session, stash, target, cancellationToken)];
+        }
+
         return await KeptCopies.MakeAsync(
             backups,
             session.Repository.WorkingTree!,
@@ -500,10 +516,10 @@ public static partial class OperationService
         switch (command)
         {
             case "merge":
-                await FilesInTheWay.EnsureNoneForMergeAsync(session, commit, onlyFastForward: false, cancellationToken);
+                await FilesInTheWay.EnsureNoneForMergeAsync(session, commit, onlyFastForward: false, isPull: false, cancellationToken);
                 break;
             case "rebase":
-                await FilesInTheWay.EnsureNoneForRebaseAsync(session, commit, cancellationToken);
+                await FilesInTheWay.EnsureNoneForRebaseAsync(session, commit, isPull: false, cancellationToken);
                 break;
             default:
                 await FilesInTheWay.EnsureNoneForCommitsAsync(session, [commit], reverted: command == "revert", cancellationToken);

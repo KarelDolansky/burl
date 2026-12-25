@@ -92,6 +92,27 @@ public sealed class GitRefusedException(string output, GitCommandFailedException
     public string Output => output;
 }
 
+/// <summary>git failed after it had put the local changes aside (<c>merge.autoStash</c>, <c>rebase.autoStash</c>), and did not bring them back.</summary>
+public sealed class ChangesPutAsideException(string commit, bool isListed, Exception? inner)
+    : Exception(
+        "git stopped after it had put your changes aside. " + (isListed
+            ? "They are safe in the newest stash, 'autostash'. Look at what git did, then apply the stash."
+            : $"They are safe in the commit {commit}, but not in the list of stashes. Run 'git stash store {commit}', then look at what git did and apply the stash."),
+        inner)
+{
+    /// <summary>The stash with the changes.</summary>
+    public string Commit => commit;
+
+    /// <summary>Why git stopped; empty when that was before Burl started.</summary>
+    public string Output => InnerException switch
+    {
+        null => string.Empty,
+        GitRefusedException refused => refused.Output,
+        GitCommandFailedException failed => failed.StandardError.Trim(),
+        var other => other.Message,
+    };
+}
+
 /// <summary>git could not replace or delete files that the write has to change; nothing was done.</summary>
 public sealed class FilesHeldException(IReadOnlyList<string> paths)
     : Exception($"Nothing was done: another program has {FilesInTheWayException.Name(paths)} open, or the folder is protected against changes. Close the program, then try again.")

@@ -96,7 +96,7 @@ public static class WriteCommandPolicy
 
         // Stashes: save the local changes (with untracked files when asked), or those of the given paths, under an optional
         // message, which follows --message and so may start with '-'; apply or pop one (restoring what was staged, or not), drop one. Stashes
-        // are named stash@{n}, resolved from their commit id right before the write.
+        // are named stash@{n}, resolved from their commit id right before the write. Add a stash that git made to the list.
         ["stash"] =
         [
             new(["push"], TakesPaths: false),
@@ -110,10 +110,21 @@ public static class WriteCommandPolicy
             new(["pop", "--quiet", "--index"], TakesPaths: false, Values: 1),
             new(["pop", "--quiet"], TakesPaths: false, Values: 1),
             new(["drop", "--quiet"], TakesPaths: false, Values: 1),
+            new(["store", "--quiet", "--message", "autostash"], TakesPaths: false, Values: 1),
+        ],
+
+        // Keep the changes that git puts aside for a merge (merge.autoStash) when it fails: bring back the ref that names
+        // them, or delete it once they are in the list of stashes. No other ref is written.
+        ["update-ref"] =
+        [
+            new(["MERGE_AUTOSTASH"], TakesPaths: false, Values: 1),
+            new(["-d", "MERGE_AUTOSTASH"], TakesPaths: false, Values: 1),
         ],
 
         // Merge a commit into the current branch with git's own message (no editor), rebase the current branch onto a
-        // commit, rewrite its last commits by a list of steps (Burl's sequence.editor puts it in place), and continue, skip or abort what stopped. A merge that stopped is concluded by a commit.
+        // commit, rewrite its last commits by a list of steps (Burl's sequence.editor puts it in place), and continue, skip or
+        // abort what stopped. A merge that stopped is concluded by a commit. Quitting a rebase that git did not start puts
+        // the changes that it had put aside in the list of stashes.
         ["merge"] =
         [
             new(["--no-edit"], TakesPaths: false, Values: 1),
@@ -129,6 +140,7 @@ public static class WriteCommandPolicy
             new(["--continue"], TakesPaths: false),
             new(["--skip"], TakesPaths: false),
             new(["--abort"], TakesPaths: false),
+            new(["--quit"], TakesPaths: false),
         ],
 
         // A commit object with the message from standard input on top of a commit and with a tree; no ref moves.

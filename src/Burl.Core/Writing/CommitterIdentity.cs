@@ -1,7 +1,6 @@
 using Burl.Core.Git;
-using Burl.Core.Writing;
 
-namespace Burl.Core.Committing;
+namespace Burl.Core.Writing;
 
 /// <summary>
 /// Checks before an operation that makes commits that git knows who the committer is. Without it git finds out only when

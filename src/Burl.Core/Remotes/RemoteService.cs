@@ -362,11 +362,11 @@ public static class RemoteService
         {
             if (rebases)
             {
-                await FilesInTheWay.EnsureNoneForRebaseAsync(session, commit, cancellationToken);
+                await FilesInTheWay.EnsureNoneForRebaseAsync(session, commit, isPull: true, cancellationToken);
             }
             else
             {
-                await FilesInTheWay.EnsureNoneForMergeAsync(session, commit, onlyFastForward, cancellationToken);
+                await FilesInTheWay.EnsureNoneForMergeAsync(session, commit, onlyFastForward, isPull: true, cancellationToken);
             }
         }
     }

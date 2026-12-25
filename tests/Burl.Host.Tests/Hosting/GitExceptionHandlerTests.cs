@@ -28,6 +28,7 @@ public sealed class GitExceptionHandlerTests
         { new FilesHeldException(["a.txt"]), StatusCodes.Status409Conflict, "files-held" },
         { new NamesTooLongException(["a.txt"]), StatusCodes.Status409Conflict, "names-too-long" },
         { new CloneNotCheckedOutException("/clone", "error", new GitCommandFailedException("git clone", 128, "error")), StatusCodes.Status422UnprocessableEntity, "clone-not-checked-out" },
+        { new ChangesPutAsideException("1234567", isListed: true, new GitTimeoutException("git merge did not finish.")), StatusCodes.Status409Conflict, "changes-put-aside" },
         { new FilesInTheWayException(["a.txt"]), StatusCodes.Status409Conflict, "files-in-the-way" },
         { new LocalChangesInTheWayException(["a.txt"], areStaged: false), StatusCodes.Status409Conflict, "local-changes-in-the-way" },
         { new MarkedFilesChangedException(["a.txt"]), StatusCodes.Status409Conflict, "marked-files-changed" },

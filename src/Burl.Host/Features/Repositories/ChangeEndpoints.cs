@@ -47,7 +47,7 @@ internal static class ChangeEndpoints
 
         repo.MapPost("/commit", CommitAsync)
             .WithName("Commit")
-            .WithDescription("Commits what is staged, or replaces the last commit with it (amend). The repository's hooks run. 400 for an empty message, 409 identity-missing when user.name or user.email is not set, 409 conflicts-unresolved with the paths in conflict, 422 commit-refused when git does not commit (nothing staged, a hook failed, the commit could not be signed) with git's or the hook's output.");
+            .WithDescription("Commits what is staged, or replaces the last commit with it (amend). The repository's hooks run. 400 for an empty message, 409 identity-missing when user.name or user.email is not set, 409 conflicts-unresolved with the paths in conflict, 409 files-in-the-way when the commit ends a merge whose automatic stash (merge.autoStash) would overwrite files that git does not track, 409 changes-put-aside like merge when git was stopped before it brought them back, 422 commit-refused when git does not commit (nothing staged, a hook failed, the commit could not be signed) with git's or the hook's output.");
 
         repo.MapGet("/commit-message", (string repoId, RepositoryRegistry registry, CancellationToken cancellationToken) =>
                 CommitMessageService.ReadAsync(registry.Get(repoId), cancellationToken))

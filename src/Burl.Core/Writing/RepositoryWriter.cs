@@ -23,6 +23,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IOptions<GitOptions>
     /// <exception cref="RemoteRepositoryReadOnlyException">The repository was opened over SSH.</exception>
     /// <exception cref="GitRefusedException">A git command failed and <paramref name="write"/> did not explain it better.</exception>
     /// <exception cref="FilesNotWrittenException">git could not replace or delete files; the change is made, or it stopped part way.</exception>
+    /// <exception cref="ChangesPutAsideException">git failed after it had put the local changes aside; they are in a stash.</exception>
     public Task<T> RunAsync<T>(
         RepositoryContext repository,
         Func<WriteSession, CancellationToken, Task<T>> write,
@@ -119,6 +120,10 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IOptions<GitOptions>
         {
             await EnsureWritesAllowedAsync(repository, untilStarted);
             result = await write(session, whileRunning);
+        }
+        catch (Exception exception) when (session.PutAside is not null)
+        {
+            throw new ChangesPutAsideException(session.PutAside.Commit, session.PutAside.IsListed, exception);
         }
         catch (Exception exception) when (session.NotWritten is not null && exception is GitCommandFailedException or GitRefusedException)
         {

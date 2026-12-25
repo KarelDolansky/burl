@@ -36,6 +36,7 @@ public static class CommitService
     /// <exception cref="CommitRefusedException">git did not commit: nothing staged, a hook failed, the commit could not be signed, the amended commit has no author name.</exception>
     /// <exception cref="HeadMovedException">HEAD is not the commit to replace any more.</exception>
     /// <exception cref="ConflictsUnresolvedException">Conflicted files are not resolved and staged yet.</exception>
+    /// <exception cref="FilesInTheWayException">The commit ends a merge, and the changes that git stashed before it would overwrite files that git does not track.</exception>
     public static Task<CommitResult> CommitAsync(
         RepositoryWriter writer,
         RepositoryContext repository,
@@ -63,6 +64,11 @@ public static class CommitService
                 if (amends is not null)
                 {
                     await ExpectedHead.EnsureAsync(session, amends, token);
+                }
+
+                if (await OperationDetails.AutoStashAsync(repository, OperationInProgress.Merge, token) is { } stash)
+                {
+                    await FilesInTheWay.EnsureNoneForStashAsync(session, stash, token);
                 }
 
                 using var input = new MemoryStream(Utf8.GetBytes(message));
