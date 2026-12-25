@@ -9,7 +9,7 @@ export function ErrorMessage({ error }: { error: Error }) {
   return (
     <div
       role="alert"
-      className="flex flex-col gap-1 rounded-ui border border-del-strong bg-del-bg p-2 text-text"
+      className="flex flex-col gap-1 rounded-ui border border-del-strong bg-del-bg p-2 wrap-anywhere text-text"
     >
       <p className="font-semibold">{problem?.title ?? 'Something went wrong'}</p>
       {problem?.command === undefined ? (
