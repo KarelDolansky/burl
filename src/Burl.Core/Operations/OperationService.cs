@@ -33,10 +33,11 @@ public static partial class OperationService
     /// Exit codes after which an operation may have stopped. A merge ends with 128 when it cannot write its commit, for
     /// example because signing it failed, and stays in progress; git ends with it also when it refuses to start.
     /// </summary>
-    internal static readonly IReadOnlySet<int> StopExitCodes = new HashSet<int> { 0, 1, 2, 128 };
+    internal static readonly IReadOnlySet<int> StopExitCodes = new HashSet<int> { 0, 1, 2, GaveUp };
 
     private const string Continue = "--continue";
     private const string Skip = "--skip";
+    private const int GaveUp = 128;
     private static readonly IReadOnlySet<int> DifferenceExitCodes = new HashSet<int> { 0, 1 };
 
     /// <summary>What git says when a revert changes nothing (stable in the C locale); unlike a cherry-pick, it leaves nothing in progress.</summary>
@@ -547,6 +548,7 @@ public static partial class OperationService
 
             await EnsureNothingInTheWayOfRestAsync(session, operation, token);
             var overrides = operation == OperationInProgress.Rebase ? await CleanupOfRebaseAsync(session, token) : UsualRevertTitle;
+            var skipped = step == Skip ? await OperationDetails.StoppedAtAsync(repository, operation, token) : null;
             var copies = keepCopies is null ? null : await keepCopies(session, operation, token);
             try
             {
@@ -555,7 +557,8 @@ public static partial class OperationService
                     repository,
                     [OperationNames.Of(operation), step],
                     new WriteInput(null, timeout, StopExitCodes, ConfigOverrides: [.. KeepMessage, .. overrides]),
-                    token);
+                    token,
+                    skipped);
             }
             finally
             {
@@ -577,14 +580,18 @@ public static partial class OperationService
     private static async Task<bool> HasCleanupAsync(WriteSession session, CancellationToken cancellationToken) =>
         (await session.ReadAsync(["config", "--get", "commit.cleanup"], DifferenceExitCodes, cancellationToken)).ExitCode == 0;
 
-    /// <summary>Runs a command that may stop for the user; an exit code of a stop without an operation in progress is a refusal.</summary>
+    /// <summary>
+    /// Runs a command that may stop for the user; an exit code of a stop without an operation in progress is a refusal, and so
+    /// is a skip that git gave up while it is still at the commit to skip.
+    /// </summary>
     /// <exception cref="OperationStoppedException">It stopped, but not at a conflict.</exception>
     internal static async Task<OperationOutcome> RunStoppableAsync(
         WriteSession session,
         RepositoryContext repository,
         IReadOnlyList<string> command,
         WriteInput input,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? skipped = null)
     {
         var result = await RefusableAsync(session, command, input, cancellationToken);
         if (result.ExitCode == 0)
@@ -592,7 +599,11 @@ public static partial class OperationService
             return new OperationOutcome(await StatusService.DetectOperationAsync(repository, cancellationToken));
         }
 
-        return await StoppedAtConflictAsync(session, repository, result, cancellationToken) is { } stopped
+        var isStillThere = skipped is not null
+            && result.ExitCode == GaveUp
+            && await StatusService.DetectOperationAsync(repository, cancellationToken) is { } operation
+            && await OperationDetails.StoppedAtAsync(repository, operation, cancellationToken) == skipped;
+        return !isStillThere && await StoppedAtConflictAsync(session, repository, result, cancellationToken) is { } stopped
             ? new OperationOutcome(stopped)
             : throw new GitRefusedException(result.Messages(), new GitCommandFailedException(string.Join(' ', command), result.ExitCode, result.StandardError));
     }

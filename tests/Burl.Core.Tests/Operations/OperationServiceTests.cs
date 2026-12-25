@@ -745,6 +745,46 @@ public sealed class OperationServiceTests : IDisposable
     }
 
     [Theory]
+    [InlineData("rebase", true)]
+    [InlineData("rebase", false)]
+    [InlineData("cherry-pick", true)]
+    [InlineData("cherry-pick", false)]
+    [InlineData("revert", true)]
+    [InlineData("revert", false)]
+    [InlineData("merge", false)]
+    public async Task SkipAndAbort_AreRefusedWhileAnotherProgramHoldsAFile(string command, bool skip)
+    {
+        _repository.WriteFile("dir/a.txt", "base\n").Commit("Folder");
+        _repository.Git("switch", "--quiet", "--create", "topic");
+        _repository.WriteFile("dir/a.txt", "topic\n").Commit("Topic");
+        var topic = _repository.Git("rev-parse", "HEAD");
+        _repository.WriteFile("dir/a.txt", "again\n").Commit("Again");
+        if (command != "revert")
+        {
+            _repository.Git("switch", "--quiet", "main");
+            _repository.WriteFile("dir/a.txt", "main\n").Commit("Main");
+        }
+
+        _repository.TryGit(command, command == "rebase" ? "topic" : topic).ExitCode.ShouldBe(1);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var before = await OperationDetails.ReadAsync(context, Token);
+        var status = _repository.Git("status", "--porcelain=v2");
+        Task LeaveAsync() => skip
+            ? OperationService.SkipAsync(Writer, _backups.Store, context, stoppedAt: null, withoutBackup: false, Timeout, Token)
+            : OperationService.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token);
+
+        using (HeldFile.Hold(_repository.FullPath("dir/a.txt")))
+        {
+            await Should.ThrowAsync<GitRefusedException>(LeaveAsync);
+        }
+
+        (await OperationDetails.ReadAsync(context, Token)).ShouldBe(before);
+        _repository.Git("status", "--porcelain=v2").ShouldBe(status);
+        await LeaveAsync();
+        (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
+    }
+
+    [Theory]
     [InlineData("cherry-pick", OperationInProgress.CherryPick)]
     [InlineData("revert", OperationInProgress.Revert)]
     public async Task AbortAsync_TakesTheOthersBackWhenTheCommitWasLeftOutElsewhere(string command, OperationInProgress operation)
