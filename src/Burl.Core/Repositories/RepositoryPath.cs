@@ -61,6 +61,15 @@ public static partial class RepositoryPath
         return Validate(path.EndsWith('/') || (OperatingSystem.IsWindows() && path.EndsWith('\\')) ? path[..^1] : path);
     }
 
+    /// <summary>The directories of a repository-relative path, outermost first.</summary>
+    internal static IEnumerable<string> DirectoriesOf(string path)
+    {
+        for (var slash = path.IndexOf('/', StringComparison.Ordinal); slash >= 0; slash = path.IndexOf('/', slash + 1))
+        {
+            yield return path[..slash];
+        }
+    }
+
     /// <summary>
     /// The absolute location of a working-tree path, after checking that no directory on the way is a symlink that
     /// leads outside the working tree or into a <c>.git</c> directory. The file itself may be a symlink: git shows a

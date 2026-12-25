@@ -279,22 +279,13 @@ public static class DiscardService
         return [.. entries.DistinctBy(e => (e.Kind, e.Path))];
     }
 
-    /// <summary>The directories of a repository-relative path, outermost first.</summary>
-    private static IEnumerable<string> DirectoriesOf(string path)
-    {
-        for (var slash = path.IndexOf('/', StringComparison.Ordinal); slash >= 0; slash = path.IndexOf('/', slash + 1))
-        {
-            yield return path[..slash];
-        }
-    }
-
     /// <summary>Whether one of the files has the name of a directory of <paramref name="path"/>, so only one of them can exist.</summary>
-    private static bool IsBelow(string path, HashSet<string> files) => DirectoriesOf(path).Any(files.Contains);
+    private static bool IsBelow(string path, HashSet<string> files) => RepositoryPath.DirectoriesOf(path).Any(files.Contains);
 
     /// <summary>The files that writing <paramref name="path"/> removes: one with the name of its directory, or all in a directory with its name.</summary>
     private static IEnumerable<string> InTheWayOf(string workingTree, string path)
     {
-        foreach (var directory in DirectoriesOf(path))
+        foreach (var directory in RepositoryPath.DirectoriesOf(path))
         {
             if (FileType.Of(RepositoryPath.ResolveInWorkingTree(workingTree, directory)) is not (FileKind.Directory or FileKind.Missing))
             {

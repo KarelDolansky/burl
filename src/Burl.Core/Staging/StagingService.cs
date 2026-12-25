@@ -1,3 +1,5 @@
+using System.Text;
+using Burl.Core.Git;
 using Burl.Core.Repositories;
 using Burl.Core.Writing;
 
@@ -6,7 +8,10 @@ namespace Burl.Core.Staging;
 /// <summary>Stages and unstages whole paths.</summary>
 public static class StagingService
 {
-    /// <summary>Stages the paths as they are in the working tree, including deletions and both sides of a rename.</summary>
+    /// <summary>
+    /// Stages the paths as they are in the working tree, including deletions and both sides of a rename. A path that is
+    /// neither in the working tree nor in the index any more is left out: there is nothing of it to stage.
+    /// </summary>
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">A repository with a working tree.</param>
     /// <param name="paths">Repository-relative files or directories (a trailing <c>/</c> names a directory).</param>
@@ -14,12 +19,12 @@ public static class StagingService
     /// <exception cref="InvalidRepositoryPathException">A path is not allowed.</exception>
     /// <exception cref="UnsupportedRepositoryException">The repository is bare.</exception>
     public static Task StageAsync(RepositoryWriter writer, RepositoryContext repository, IReadOnlyList<string> paths, CancellationToken cancellationToken) =>
-        RunAsync(writer, repository, ["add", "--all"], paths, cancellationToken);
+        RunAsync(writer, repository, paths, StageExistingAsync, cancellationToken);
 
     /// <summary>Puts the index entries of the paths back to HEAD (removes them before the first commit); HEAD stays.</summary>
     /// <inheritdoc cref="StageAsync"/>
     public static Task UnstageAsync(RepositoryWriter writer, RepositoryContext repository, IReadOnlyList<string> paths, CancellationToken cancellationToken) =>
-        RunAsync(writer, repository, ["reset", "--quiet"], paths, cancellationToken);
+        RunAsync(writer, repository, paths, (session, validated, token) => session.RunOnPathsAsync(["reset", "--quiet"], validated, token), cancellationToken);
 
     /// <summary>Validated paths for a command: at least one, a directory's trailing slash dropped.</summary>
     /// <exception cref="InvalidRepositoryPathException">A path is not allowed.</exception>
@@ -48,19 +53,53 @@ public static class StagingService
     private static Task RunAsync(
         RepositoryWriter writer,
         RepositoryContext repository,
-        IReadOnlyList<string> command,
         IReadOnlyList<string> paths,
+        Func<WriteSession, IReadOnlyList<string>, CancellationToken, Task> write,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(writer);
         EnsureWorkingTree(repository);
         var validated = ValidatePaths(paths);
-        return writer.RunAsync(
-            repository,
-            async (session, token) =>
+        return writer.RunAsync(repository, (session, token) => write(session, validated, token), cancellationToken);
+    }
+
+    /// <summary>git stages none of the paths when one of them is gone, so it runs again with those that are left.</summary>
+    private static async Task StageExistingAsync(WriteSession session, IReadOnlyList<string> paths, CancellationToken cancellationToken)
+    {
+        while (paths.Count > 0)
+        {
+            try
             {
-                await session.RunOnPathsAsync(command, validated, token);
-            },
-            cancellationToken);
+                await session.RunOnPathsAsync(["add", "--all"], paths, cancellationToken);
+                return;
+            }
+            catch (GitCommandFailedException)
+            {
+                var existing = await ReadExistingAsync(session, paths, cancellationToken);
+                if (existing.Count == paths.Count)
+                {
+                    throw;
+                }
+
+                paths = existing;
+            }
+        }
+    }
+
+    /// <summary>Those of the paths that name something in the index or in the working tree.</summary>
+    private static async Task<IReadOnlyList<string>> ReadExistingAsync(WriteSession session, IReadOnlyList<string> paths, CancellationToken cancellationToken)
+    {
+        var found = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var batch in PathBatches.Split(paths))
+        {
+            var files = await session.ReadAsync(["ls-files", "--cached", "--others", "-z", "--", .. batch], cancellationToken);
+            foreach (var file in Encoding.UTF8.GetString(files.StandardOutput.Span).Split('\0', StringSplitOptions.RemoveEmptyEntries))
+            {
+                found.Add(file);
+                found.UnionWith(RepositoryPath.DirectoriesOf(file));
+            }
+        }
+
+        return [.. paths.Where(found.Contains)];
     }
 }

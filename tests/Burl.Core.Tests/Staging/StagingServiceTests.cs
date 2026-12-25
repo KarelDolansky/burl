@@ -1,3 +1,4 @@
+using Burl.Core.Git;
 using Burl.Core.Repositories;
 using Burl.Core.Staging;
 using Burl.Core.Tests.Infrastructure;
@@ -59,6 +60,39 @@ public sealed class StagingServiceTests : IDisposable
         await StagingService.StageAsync(Writer, context, ["[a].txt"], Token);
 
         Status().ShouldBe(["A  [a].txt", " M a.txt"]);
+    }
+
+    [Fact]
+    public async Task StageAsync_LeavesOutPathsThatAreGone()
+    {
+        _repository.WriteFile("a.txt", "changed\n").DeleteFile("b.txt").WriteFile("new/one.txt", "1\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await StagingService.StageAsync(Writer, context, ["gone.txt", "a.txt", "b.txt", "gone/", "new/", "a.txt.orig"], Token);
+
+        Status().ShouldBe(["M  a.txt", "D  b.txt", "A  new/one.txt"]);
+    }
+
+    [Fact]
+    public async Task StageAsync_DoesNothingWhenAllPathsAreGone()
+    {
+        _repository.WriteFile("a.txt", "changed\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await StagingService.StageAsync(Writer, context, ["gone.txt"], Token);
+
+        Status().ShouldBe([" M a.txt"]);
+    }
+
+    [Fact]
+    public async Task StageAsync_ReportsAFailureThatIsNotAboutAPathThatIsGone()
+    {
+        _repository.WriteFile(".gitignore", "*.log\n").WriteFile("ignored.log", "log\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var failed = await Should.ThrowAsync<GitCommandFailedException>(() => StagingService.StageAsync(Writer, context, ["gone.txt", "ignored.log"], Token));
+
+        failed.StandardError.ShouldContain("ignored.log");
     }
 
     [Fact]
