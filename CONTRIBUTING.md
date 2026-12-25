@@ -64,7 +64,8 @@ container (Docker).
 
 ## Releasing
 
-1. On a branch, run `pnpm changelog vX.Y.Z`, review `CHANGELOG.md` and merge it through a pull request.
+1. On a branch, run `pnpm changelog vX.Y.Z`, review the new section of `CHANGELOG.md`, add what one line does not say
+   about a large pull request, and merge it through a pull request.
 2. Wait until CI of `main` has passed on the merge commit, then tag it and push the tag:
    `git tag vX.Y.Z && git push origin vX.Y.Z`.
 3. `release.yml` checks that CI of `main` passed on the tagged commit, packs both platforms and publishes the GitHub
