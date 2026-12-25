@@ -165,7 +165,7 @@ export function AnnotateView({
     ];
   };
 
-  const error = content.error ?? blame.error;
+  const error = content.error ?? (text === null ? null : blame.error);
   return (
     <section aria-label="Annotate" className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-panel-2 px-pad py-1">

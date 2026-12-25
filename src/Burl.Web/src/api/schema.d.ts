@@ -2212,7 +2212,15 @@ export interface components {
      */
     ConflictSide: 'Head' | 'Incoming';
     /** @enum {unknown} */
-    ContentKind: 'Text' | 'Binary' | 'Image' | 'TooLarge' | 'LfsObjectMissing' | 'Missing' | 'NotDownloaded';
+    ContentKind:
+      | 'Text'
+      | 'Binary'
+      | 'Image'
+      | 'TooLarge'
+      | 'LfsObjectMissing'
+      | 'Missing'
+      | 'NotDownloaded'
+      | 'Submodule';
     /**
      * @description Whether the UI uses the high-contrast colours.
      * @enum {unknown}
@@ -2438,6 +2446,8 @@ export interface components {
        * @default false
        */
       isLossy: boolean;
+      /** @description The commit of a submodule: the recorded one, or in the working tree the one that is checked out. */
+      submoduleCommit?: null | string;
     };
     /** @description Hunks of one file. Binary files have none; git only reports that they differ. */
     FileHunks: {
@@ -3470,7 +3480,7 @@ export interface components {
       objectId: string;
       /**
        * Format: int64
-       * @description Size in bytes of a blob; `null` for directories and submodules.
+       * @description Size in bytes of a blob; `null` for directories, submodules and blobs that are not here (partial clone).
        */
       size: null | number;
     };

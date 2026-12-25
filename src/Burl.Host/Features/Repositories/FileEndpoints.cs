@@ -81,7 +81,7 @@ internal static class FileEndpoints
         CancellationToken cancellationToken)
     {
         var repository = registry.Get(repoId);
-        var file = await TreeService.ResolveFileAsync(repository, rev, path, cancellationToken);
+        var file = await TreeService.ResolveFileOrSubmoduleAsync(repository, rev, path, cancellationToken);
         return FileHistoryService.StreamFileHistoryAsync(repository, file, skip ?? 0, take ?? LogQuery.DefaultTake, cancellationToken);
     }
 

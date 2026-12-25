@@ -3,6 +3,7 @@ import type { FileContent, Hunk, LineEndingChange, ModeChange } from '../api/rep
 import { usePreferences } from '../app/usePreferences';
 import { useCommand, useKeymap } from '../keyboard/useCommand';
 import { ChangeNote } from './ChangeNote';
+import { isShownAsText } from './contentDescription';
 import { ContentNotice, ImageCompare } from './ContentNotice';
 import { DiffToolbar } from './DiffToolbar';
 import { EncodingNote, EncodingPicker } from './EncodingPicker';
@@ -78,10 +79,6 @@ function entryIndex(entry: 'first' | 'last' | null, total: number): number | nul
     return null;
   }
   return entry === 'first' ? 0 : total - 1;
-}
-
-function isText(side: DiffSideContent | null): boolean {
-  return side === null || side.content.kind === 'Text' || side.content.kind === 'Missing';
 }
 
 /** The diff viewer (4.9): toolbar, then the side-by-side or unified editors, or a notice for non-text content. */
@@ -213,7 +210,7 @@ export function DiffView({
   const labels: [string, string] = [old?.label ?? 'Old', current?.label ?? 'New'];
   const detail = `${labels[0]} → ${labels[1]}${old !== null && current !== null && old.path !== current.path ? ` · renamed from ${old.path}` : ''}`;
   const images = old?.content.kind === 'Image' || current?.content.kind === 'Image';
-  const text = !isBinary && isText(old) && isText(current);
+  const text = !isBinary && isShownAsText(old?.content) && isShownAsText(current?.content);
   const editorProps = {
     fileKey,
     path: current?.path ?? old?.path ?? title,

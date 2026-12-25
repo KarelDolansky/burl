@@ -17,6 +17,9 @@ public enum ContentKind
 
     /// <summary>The blob exists in history but not locally: a partial clone that never downloaded it.</summary>
     NotDownloaded,
+
+    /// <summary>A submodule: git keeps only the commit that belongs there.</summary>
+    Submodule,
 }
 
 /// <summary>A Git LFS pointer (<c>version https://git-lfs.github.com/spec/v1</c>).</summary>
@@ -39,6 +42,7 @@ public sealed record LfsPointer(string Oid, long Size);
 /// For working-tree text: saving it in this encoding would change bytes the user did not touch, because some are not
 /// valid in it. Such a file cannot be saved; another encoding may represent it.
 /// </param>
+/// <param name="SubmoduleCommit">The commit of a submodule: the recorded one, or in the working tree the one that is checked out.</param>
 public sealed record FileContent(
     ContentKind Kind,
     long Size,
@@ -50,7 +54,8 @@ public sealed record FileContent(
     string? MediaType = null,
     LfsPointer? Lfs = null,
     string? ContentHash = null,
-    bool IsLossy = false);
+    bool IsLossy = false,
+    string? SubmoduleCommit = null);
 
 public enum EncodingSource
 {

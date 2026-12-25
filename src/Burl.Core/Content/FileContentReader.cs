@@ -46,7 +46,7 @@ public sealed class FileContentReader(IOptions<ContentOptions> contentOptions, I
         var declared = repository.IsRemote ? ReadDeclaredEncodingAsync() : null;
         var read = side.Kind == FileSideKind.WorkingTree
             ? ReadWorkingTreeAsync(repository, path, limit, cancellationToken)
-            : ReadObjectAsync(repository, side.ObjectName(path), limit, cancellationToken);
+            : ReadObjectAsync(repository, side, path, limit, cancellationToken);
         await Task.WhenAll(read, declared ?? Task.CompletedTask);
         var raw = read.Result;
         if (raw.Content is not { } bytes)
@@ -146,19 +146,33 @@ public sealed class FileContentReader(IOptions<ContentOptions> contentOptions, I
 
             // Opening a FIFO would block; git does not track such files either.
             WorkingTreeEntryKind.Other => throw new InvalidRepositoryPathException($"The path '{path}' is not allowed: it is not a regular file."),
-            _ => new RawContent(null, new FileContent(ContentKind.Missing, 0)),
+            _ => new RawContent(
+                null,
+                await RecordedEntry.CheckedOutCommitAsync(repository, path, cancellationToken) is { } commit ? SubmoduleAt(commit) : new FileContent(ContentKind.Missing, 0)),
         };
     }
 
-    private static async Task<RawContent> ReadObjectAsync(RepositoryContext repository, string objectName, int limit, CancellationToken cancellationToken)
+    private static FileContent SubmoduleAt(string commit) => new(ContentKind.Submodule, 0, SubmoduleCommit: commit);
+
+    private static async Task<RawContent> ReadObjectAsync(RepositoryContext repository, FileSide side, string path, int limit, CancellationToken cancellationToken)
     {
-        var info = await repository.Objects.GetInfoAsync(objectName, cancellationToken);
-        if (info is null && repository.IsPartialClone && await NamesAnObjectAsync(repository, objectName, cancellationToken))
+        var info = await repository.Objects.GetInfoAsync(side.ObjectName(path), cancellationToken);
+        if (info is null)
         {
-            return new RawContent(null, new FileContent(ContentKind.NotDownloaded, 0));
+            // An entry whose object is not here belongs to a submodule, or to a partial clone that never downloaded it.
+            var entry = await RecordedEntry.FindAsync(repository, side, path, cancellationToken);
+            return new RawContent(
+                null,
+                entry is { IsSubmodule: true } ? SubmoduleAt(entry.ObjectId)
+                    : new FileContent(entry is not null && repository.IsPartialClone ? ContentKind.NotDownloaded : ContentKind.Missing, 0));
         }
 
-        if (info is null || !info.IsBlob)
+        if (info.IsSubmodule)
+        {
+            return new RawContent(null, SubmoduleAt(info.ObjectId));
+        }
+
+        if (!info.IsBlob)
         {
             return new RawContent(null, new FileContent(ContentKind.Missing, 0));
         }
@@ -172,15 +186,6 @@ public sealed class FileContentReader(IOptions<ContentOptions> contentOptions, I
         return blob is null
             ? new RawContent(null, new FileContent(ContentKind.Missing, 0))
             : new RawContent(blob.Content.ToArray(), null);
-    }
-
-    /// <summary>The name resolves through trees that are present, so only the object itself is missing locally.</summary>
-    private static async Task<bool> NamesAnObjectAsync(RepositoryContext repository, string objectName, CancellationToken cancellationToken)
-    {
-        var result = await repository.Runner.RunAsync(
-            repository.Request("rev-parse", "--verify", "--quiet", objectName) with { SuccessExitCodes = new HashSet<int> { 0, 1, 128 } },
-            cancellationToken);
-        return result.ExitCode == 0;
     }
 
     private static async Task<Encoding?> GetWorkingTreeEncodingAsync(RepositoryContext repository, string path, CancellationToken cancellationToken)

@@ -9,6 +9,7 @@ import { usePreferences } from '../app/usePreferences';
 import { useRepositoryState } from '../app/useRepositoryState';
 import type { LinesSelection } from '../api/changes';
 import type { ConflictSide } from '../api/operations';
+import { isShownAsText } from '../diff/contentDescription';
 import { DiffView, type DiffStaging } from '../diff/DiffView';
 import { editorHunks, gitSelection } from '../diff/gitLines';
 import { isDirty, sameContent, type DiskVersion } from '../edit/editBuffers';
@@ -342,14 +343,17 @@ export function ChangeDiff({
 
   const inWorkingTree = spec.new !== null && (spec.new.rev === 'worktree' || spec.new.rev === 'index');
   const editorFailure = editor.failure?.path === item.path ? editor.failure.error : null;
-  const staging = stagingOf(item, lineStaging, {
-    whitespace,
-    bufferActive,
-    hunks: hunks.isPlaceholderData ? undefined : hunks.data?.hunks,
-    isConverted,
-    oldText,
-    newText,
-  });
+  const staging =
+    isShownAsText(old.data) && isShownAsText(current.data)
+      ? stagingOf(item, lineStaging, {
+          whitespace,
+          bufferActive,
+          hunks: hunks.isPlaceholderData ? undefined : hunks.data?.hunks,
+          isConverted,
+          oldText,
+          newText,
+        })
+      : undefined;
   const saveMergeOf = async (disk: DiskVersion, result: string) => {
     const outcome = await save(() => saveMerge(buffers, repoId, item.path, disk, result));
     if (outcome === 'saved' || outcome === 'unchanged') {

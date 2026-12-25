@@ -5003,7 +5003,8 @@
           "TooLarge",
           "LfsObjectMissing",
           "Missing",
-          "NotDownloaded"
+          "NotDownloaded",
+          "Submodule"
         ]
       },
       "ContrastPreference": {
@@ -5632,6 +5633,13 @@
             "type": "boolean",
             "description": "For working-tree text: saving it in this encoding would change bytes the user did not touch, because some are not\nvalid in it. Such a file cannot be saved; another encoding may represent it.",
             "default": false
+          },
+          "submoduleCommit": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The commit of a submodule: the recorded one, or in the working tree the one that is checked out."
           }
         },
         "description": "Content of one side of a diff, decoded for display."
@@ -8462,7 +8470,7 @@
               "null",
               "integer"
             ],
-            "description": "Size in bytes of a blob; `null` for directories and submodules.",
+            "description": "Size in bytes of a blob; `null` for directories, submodules and blobs that are not here (partial clone).",
             "format": "int64"
           }
         },

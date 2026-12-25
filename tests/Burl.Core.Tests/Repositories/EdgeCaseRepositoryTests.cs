@@ -64,7 +64,7 @@ public sealed class EdgeCaseRepositoryTests : IDisposable
 
         Directory.EnumerateFileSystemEntries(Path.Combine(super, "libs", "library")).ShouldBeEmpty();
         status.Entries.ShouldBeEmpty();
-        gitlink.Kind.ShouldBe(ContentKind.Missing);
+        gitlink.ShouldBe(new FileContent(ContentKind.Submodule, 0, SubmoduleCommit: library.Git("rev-parse", "HEAD")));
     }
 
     [Fact]

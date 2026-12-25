@@ -651,6 +651,10 @@ for them (`SchemaReferenceIds`).
 - **Images** are files with the name of an image and its first bytes (`ImageSignature`), so a symbolic link or a
   pointer named `logo.png` is shown as the text that it is. SVG files are text. The browser decodes the picture; the
   page says when it cannot.
+- **Submodules** are shown as the commit they stand at, on every side, because git keeps nothing else of them. What a
+  path is comes from `ls-tree` and `ls-files --stage` (`RecordedEntry`): `cat-file` reports a submodule like a missing
+  path before git 2.51. The checked out commit is the one that `git diff` names, so no git runs inside the submodule for
+  it. A submodule has no lines to stage or annotate, but it has a history.
 - **Monaco import set.** `monaco-editor/editor`, the basic language tokenizers and only the editor features a
   viewer needs (find, folding, clipboard, selection, word and line operations, bracket matching). No language
   services, suggestions, hovers or code actions, so only the plain editor worker is bundled.
