@@ -88,7 +88,8 @@ public sealed class SshRepositoryFiles(SshDestination destination, SshConnection
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         stop.CancelAfter(timeout);
         using var process = connections.Start(destination, "LC_ALL=C; export LC_ALL; " + script);
-        using var kill = stop.Token.Register(() => ProcessTree.Kill(process));
+        var ending = new Lazy<Task>(() => ProcessTree.KillAsync(process));
+        using var endOnStop = stop.Token.UnsafeRegister(static state => _ = ((Lazy<Task>)state!).Value, ending);
         process.StandardInput.Close();
         using var output = new MemoryStream();
         var stderr = process.StandardError.ReadToEndAsync(stop.Token);
@@ -110,13 +111,13 @@ public sealed class SshRepositoryFiles(SshDestination destination, SshConnection
         }
         catch (Exception) when (stop.IsCancellationRequested)
         {
-            await ProcessTree.KillAsync(process);
+            await ending.Value;
             cancellationToken.ThrowIfCancellationRequested();
             throw new GitTimeoutException($"Reading files on {destination} did not finish within {timeout.TotalSeconds:0.#} s and was stopped.");
         }
         catch
         {
-            await ProcessTree.KillAsync(process);
+            await ending.Value;
             throw;
         }
 

@@ -344,7 +344,9 @@ for them (`SchemaReferenceIds`).
   pipe; the first failure is reported, not the follow-up errors of the other pipes. A read is killed at once. A write
   first gets SIGTERM, on which git removes its lock files, and whatever still runs after 5 s is killed; the processes
   are found through `/proc` and named by id and start time. Windows has no such signal for a process without a
-  console, so there a stopped write is killed at once and can leave `index.lock`.
+  console, so there a stopped write is killed at once and can leave `index.lock`. `Process.Kill(entireProcessTree)`
+  is only the fallback: it reads every process of the computer and took 110 ms of processor time for each cancelled
+  request. On Linux the children come from `/proc/<pid>/task/<tid>/children`, on Windows from a process snapshot.
 - **Tests isolate git from the machine.** An assembly fixture points `GIT_CONFIG_GLOBAL` at an empty file and sets
   `GIT_CONFIG_NOSYSTEM=1`, so the developer's or the CI image's config (identity, signing, `core.autocrlf`) does not
   change results. `tests/Burl.Testing` builds repositories with plain git and a fictional identity.
