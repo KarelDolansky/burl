@@ -84,12 +84,17 @@ public sealed record OperationDetails(
 
     /// <summary>Whether the commit a cherry-pick or revert stopped at is not made yet.</summary>
     internal static async Task<bool> IsAtCommitAsync(RepositoryContext repository, OperationInProgress operation, CancellationToken cancellationToken) =>
-        await OperationHead.ReadAsync(repository, HeadOf(operation), cancellationToken) is not null;
+        await StoppedAtAsync(repository, operation, cancellationToken) is not null;
+
+    /// <summary>The commit that a rebase, cherry-pick or revert stopped at: <see cref="StoppedAt"/> or <see cref="Incoming"/>.</summary>
+    internal static Task<string?> StoppedAtAsync(RepositoryContext repository, OperationInProgress operation, CancellationToken cancellationToken) =>
+        OperationHead.ReadAsync(repository, HeadOf(operation), cancellationToken);
 
     private static string HeadOf(OperationInProgress operation) => operation switch
     {
         OperationInProgress.CherryPick => OperationHead.CherryPick,
         OperationInProgress.Revert => OperationHead.Revert,
+        OperationInProgress.Rebase => OperationHead.Rebase,
         _ => OperationHead.Merge,
     };
 

@@ -306,6 +306,10 @@ for them (`SchemaReferenceIds`).
   (`rebase --skip`) or aborts; a merge aborts with `merge --abort`. Continuing passes `-c core.editor=true`, so each
   commit keeps its message and no editor starts, and the runner removes inherited `GIT_EDITOR`/`GIT_SEQUENCE_EDITOR`,
   which would override it.
+- **Continue and skip name the commit** the banner showed, and the host does nothing when the operation has stopped at
+  another one since (409 `operation-moved-on`). The buttons work again before the new state is read, so a second click
+  could leave out a commit nobody saw. The second click of a double click is ignored there and at "Undo last commit":
+  these buttons act on the next commit each time.
 - **Repository formats.** With the reftable format, the default from git 3.0 on, `CHERRY_PICK_HEAD`, `REVERT_HEAD` and
   `REBASE_HEAD` are refs in tables instead of files. A `reftable` directory in the git directory tells, and Burl then
   asks the running `cat-file` for them. Everything else reads refs through git anyway. CI runs the .NET tests a second

@@ -102,6 +102,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 Problem(StatusCodes.Status409Conflict, "revert-not-committed", "Revert not committed", WithAdvice(staged.Message, staged.Output)),
                 ("output", staged.Output)),
             NoOperationInProgressException => Problem(StatusCodes.Status409Conflict, "no-operation", "No such operation in progress", exception.Message),
+            OperationMovedOnException => Problem(StatusCodes.Status409Conflict, "operation-moved-on", "Stopped at another commit", exception.Message),
             CommitPendingException => Problem(StatusCodes.Status409Conflict, "commit-pending", "Commit not made yet", exception.Message),
             NothingToApplyException => Problem(StatusCodes.Status409Conflict, "nothing-to-apply", "Nothing to apply", exception.Message),
             ConflictsUnresolvedException unresolved => WithExtensions(

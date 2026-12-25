@@ -12,6 +12,9 @@ namespace Burl.Host.Features.Repositories;
 /// <param name="Revision">A commit id or a full ref name.</param>
 public sealed record StartOperationRequest(string Branch, string Revision);
 
+/// <param name="StoppedAt">Full id of the commit the operation was shown to have stopped at; omit when none was.</param>
+public sealed record OperationStepRequest(string? StoppedAt);
+
 /// <param name="Head">Full id of the commit shown as HEAD.</param>
 /// <param name="Steps">Every commit from the oldest one to edit to HEAD, each once, in the new order, oldest first.</param>
 /// <param name="EvenIfPublished">Edit commits although a remote branch contains them.</param>
@@ -64,11 +67,11 @@ internal static class OperationEndpoints
 
         repo.MapPost("/operation/continue", ContinueAsync)
             .WithName("ContinueOperation")
-            .WithDescription("Continues the rebase with each commit's message, or a cherry-pick or revert of several commits with the next one. 409 conflicts-unresolved with the paths still conflicted, 409 commit-pending when the commit a cherry-pick or revert stopped at is not made yet, 409 operation-stopped like merge.");
+            .WithDescription("Continues the rebase with each commit's message, or a cherry-pick or revert of several commits with the next one. 409 conflicts-unresolved with the paths still conflicted, 409 commit-pending when the commit a cherry-pick or revert stopped at is not made yet, 409 operation-moved-on when it stopped at another commit than the given one, 409 operation-stopped like merge.");
 
         repo.MapPost("/operation/skip", SkipAsync)
             .WithName("SkipCommit")
-            .WithDescription("Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. 409 operation-stopped like merge.");
+            .WithDescription("Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. 409 operation-moved-on like continue, 409 operation-stopped like merge.");
 
         repo.MapPost("/operation/abort", AbortAsync)
             .WithName("AbortOperation")
@@ -139,20 +142,22 @@ internal static class OperationEndpoints
         OperationService.RevertAsync(writer, registry.Get(repoId), request.Branch, request.Revision, options.Value.HookTimeout, cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
+    /// <param name="request">The commit it was shown at.</param>
     /// <param name="registry">Open repositories.</param>
     /// <param name="writer">Runs write operations.</param>
     /// <param name="options">The hook time limit.</param>
     /// <param name="cancellationToken">Request aborted.</param>
-    private static Task<OperationOutcome> ContinueAsync(string repoId, RepositoryRegistry registry, RepositoryWriter writer, IOptions<GitOptions> options, CancellationToken cancellationToken) =>
-        OperationService.ContinueAsync(writer, registry.Get(repoId), options.Value.HookTimeout, cancellationToken);
+    private static Task<OperationOutcome> ContinueAsync(string repoId, OperationStepRequest request, RepositoryRegistry registry, RepositoryWriter writer, IOptions<GitOptions> options, CancellationToken cancellationToken) =>
+        OperationService.ContinueAsync(writer, registry.Get(repoId), request.StoppedAt, options.Value.HookTimeout, cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
+    /// <param name="request">The commit it was shown at.</param>
     /// <param name="registry">Open repositories.</param>
     /// <param name="writer">Runs write operations.</param>
     /// <param name="options">The hook time limit.</param>
     /// <param name="cancellationToken">Request aborted.</param>
-    private static Task<OperationOutcome> SkipAsync(string repoId, RepositoryRegistry registry, RepositoryWriter writer, IOptions<GitOptions> options, CancellationToken cancellationToken) =>
-        OperationService.SkipAsync(writer, registry.Get(repoId), options.Value.HookTimeout, cancellationToken);
+    private static Task<OperationOutcome> SkipAsync(string repoId, OperationStepRequest request, RepositoryRegistry registry, RepositoryWriter writer, IOptions<GitOptions> options, CancellationToken cancellationToken) =>
+        OperationService.SkipAsync(writer, registry.Get(repoId), request.StoppedAt, options.Value.HookTimeout, cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
     /// <param name="registry">Open repositories.</param>

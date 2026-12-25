@@ -228,7 +228,7 @@ public sealed class RemoteServiceTests : IDisposable
         (await RemoteService.PullAsync(Writer, context, branch: null, PullMode.Rebase, progress: null, Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.Rebase);
         _local.WriteFile("a.txt", "both\n");
         _local.Git("add", "a.txt");
-        await OperationService.ContinueAsync(Writer, context, Timeout, Token);
+        await OperationService.ContinueAsync(Writer, context, stoppedAt: null, Timeout, Token);
 
         _local.Git("log", "-1", "--format=%s").ShouldBe("#12 Ours");
     }

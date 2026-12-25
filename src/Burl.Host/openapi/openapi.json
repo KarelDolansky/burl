@@ -3219,7 +3219,7 @@
         "tags": [
           "Operations"
         ],
-        "description": "Continues the rebase with each commit's message, or a cherry-pick or revert of several commits with the next one. 409 conflicts-unresolved with the paths still conflicted, 409 commit-pending when the commit a cherry-pick or revert stopped at is not made yet, 409 operation-stopped like merge.",
+        "description": "Continues the rebase with each commit's message, or a cherry-pick or revert of several commits with the next one. 409 conflicts-unresolved with the paths still conflicted, 409 commit-pending when the commit a cherry-pick or revert stopped at is not made yet, 409 operation-moved-on when it stopped at another commit than the given one, 409 operation-stopped like merge.",
         "operationId": "ContinueOperation",
         "parameters": [
           {
@@ -3231,6 +3231,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OperationStepRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "OK",
@@ -3250,7 +3260,7 @@
         "tags": [
           "Operations"
         ],
-        "description": "Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. 409 operation-stopped like merge.",
+        "description": "Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. 409 operation-moved-on like continue, 409 operation-stopped like merge.",
         "operationId": "SkipCommit",
         "parameters": [
           {
@@ -3262,6 +3272,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OperationStepRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "OK",
@@ -6807,6 +6827,21 @@
           }
         },
         "description": "A merge, rebase, cherry-pick, revert, continue or skip that finished or stopped."
+      },
+      "OperationStepRequest": {
+        "required": [
+          "stoppedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "stoppedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Full id of the commit the operation was shown to have stopped at; omit when none was."
+          }
+        }
       },
       "PatchHunk": {
         "required": [

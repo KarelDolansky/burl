@@ -173,7 +173,7 @@ public sealed class UntrustedRepositoryTests : IDisposable
         File.AppendAllText(plain.FullPath(".git/rebase-merge/git-rebase-todo"), $"exec {_marker.ShellCommand} x\n");
 
         await RefusedThenRunOnceTrustedAsync(plain, (writer, context) =>
-            OperationService.ContinueAsync(writer, context, TimeSpan.FromMinutes(1), Token));
+            OperationService.ContinueAsync(writer, context, stoppedAt: null, TimeSpan.FromMinutes(1), Token));
     }
 
     [Fact]

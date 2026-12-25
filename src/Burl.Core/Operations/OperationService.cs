@@ -127,20 +127,22 @@ public static partial class OperationService
     /// </summary>
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">A repository with a working tree.</param>
+    /// <param name="stoppedAt">The commit the user saw it stopped at; null when none was named.</param>
     /// <param name="timeout">Time limit, the repository's hooks included.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="GitRefusedException">git refused, for example because conflicts are not resolved yet.</exception>
     /// <exception cref="ConflictsUnresolvedException">Conflicted files are not resolved and staged yet.</exception>
     /// <exception cref="CommitPendingException">The commit a cherry-pick or revert stopped at is not made yet.</exception>
+    /// <exception cref="OperationMovedOnException">It stopped at another commit since.</exception>
     /// <exception cref="NoOperationInProgressException">Nothing that can continue is in progress.</exception>
     /// <exception cref="OperationStoppedException">It stopped again, but not at a conflict.</exception>
-    public static Task<OperationOutcome> ContinueAsync(RepositoryWriter writer, RepositoryContext repository, TimeSpan timeout, CancellationToken cancellationToken) =>
-        StepAsync(writer, repository, Continue, timeout, cancellationToken);
+    public static Task<OperationOutcome> ContinueAsync(RepositoryWriter writer, RepositoryContext repository, string? stoppedAt, TimeSpan timeout, CancellationToken cancellationToken) =>
+        StepAsync(writer, repository, Continue, stoppedAt, timeout, cancellationToken);
 
     /// <summary>Leaves out the commit the rebase, cherry-pick or revert stopped at and continues with the next one.</summary>
     /// <inheritdoc cref="ContinueAsync"/>
-    public static Task<OperationOutcome> SkipAsync(RepositoryWriter writer, RepositoryContext repository, TimeSpan timeout, CancellationToken cancellationToken) =>
-        StepAsync(writer, repository, Skip, timeout, cancellationToken);
+    public static Task<OperationOutcome> SkipAsync(RepositoryWriter writer, RepositoryContext repository, string? stoppedAt, TimeSpan timeout, CancellationToken cancellationToken) =>
+        StepAsync(writer, repository, Skip, stoppedAt, timeout, cancellationToken);
 
     /// <summary>Stops the merge, rebase, cherry-pick or revert in progress and puts the branch and working tree back as they were before it.</summary>
     /// <param name="writer">Runs the write.</param>
@@ -358,6 +360,7 @@ public static partial class OperationService
         RepositoryWriter writer,
         RepositoryContext repository,
         string step,
+        string? stoppedAt,
         TimeSpan timeout,
         CancellationToken cancellationToken)
     {
@@ -369,6 +372,11 @@ public static partial class OperationService
                 || operation is not (OperationInProgress.Rebase or OperationInProgress.CherryPick or OperationInProgress.Revert))
             {
                 throw new NoOperationInProgressException();
+            }
+
+            if (stoppedAt is not null && await OperationDetails.StoppedAtAsync(repository, operation, token) != stoppedAt)
+            {
+                throw new OperationMovedOnException(operation);
             }
 
             if (step == Continue && await ConflictedPath.ReadAllAsync(session, token) is { Count: > 0 } conflicted)
@@ -524,6 +532,10 @@ public sealed class NothingToApplyException(OperationInProgress operation)
 /// <summary>The commit a cherry-pick or revert of several commits stopped at must be made before the others are applied.</summary>
 public sealed class CommitPendingException(OperationInProgress operation)
     : Exception($"Commit the {OperationNames.Of(operation)} before you continue it, or skip the commit.");
+
+/// <summary>The operation is not at the commit the user saw any more, so continuing or skipping would concern another one.</summary>
+public sealed class OperationMovedOnException(OperationInProgress operation)
+    : Exception($"Nothing was done: the {OperationNames.Of(operation)} has moved on since. Look at the commit it stopped at now first.");
 
 /// <summary>Nothing that Burl can continue or abort is in progress (for continue and skip: a merge).</summary>
 public sealed class NoOperationInProgressException()

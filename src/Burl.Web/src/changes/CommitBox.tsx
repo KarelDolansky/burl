@@ -7,6 +7,7 @@ import { operationNames, type OperationKind } from '../operations/useOperation';
 import { ContextMenu } from '../ui/ContextMenu';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { ClockIcon, UndoIcon } from '../ui/icons';
+import { onSingleClick } from '../ui/singleClick';
 import { useAmendment, useCommitDraft } from './useCommitDraft';
 
 /** The operation in progress, as the commit box needs it. */
@@ -325,7 +326,7 @@ export function CommitBox({
           title={undoBlocker ?? 'Undo the last commit: its changes stay staged'}
           disabled={undoBlocker !== null}
           className="ml-auto flex size-6 shrink-0 items-center justify-center rounded-ui border border-border text-muted enabled:hover:bg-hover enabled:hover:text-text disabled:opacity-60"
-          onClick={undoCommit}
+          onClick={onSingleClick(undoCommit)}
         >
           <UndoIcon />
         </button>

@@ -113,6 +113,34 @@ describe('OperationBanner', () => {
     });
   });
 
+  it('leaves out only the commit that was shown, once for a double click', async () => {
+    const bodies: unknown[] = [];
+    mockApi({
+      [`GET /api/repos/${repoId}/status`]: () => json(status('Rebase', 1)),
+      [`GET /api/repos/${repoId}/operation`]: () => json(rebase),
+      [`POST /api/repos/${repoId}/operation/skip`]: async (request) => {
+        bodies.push(await request.json());
+        return json({ stoppedIn: 'Rebase' });
+      },
+    });
+    renderBanner();
+    await screen.findByText('Stopped at c3c3c3c.');
+    const skip = screen.getByRole<HTMLButtonElement>('button', { name: 'Skip commit' });
+
+    fireEvent.click(skip, { detail: 1 });
+    await waitFor(() => {
+      expect(bodies).toEqual([{ stoppedAt: rebase.stoppedAt }]);
+      expect(skip.disabled).toBe(false);
+    });
+    fireEvent.click(skip, { detail: 2 });
+    expect(skip.disabled).toBe(false);
+
+    fireEvent.click(skip, { detail: 1 });
+    await waitFor(() => {
+      expect(bodies).toHaveLength(2);
+    });
+  });
+
   it("shows git's refusal to continue", async () => {
     mockApi({
       [`GET /api/repos/${repoId}/status`]: () => json(status('Rebase', 0)),

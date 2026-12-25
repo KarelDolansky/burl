@@ -7,6 +7,7 @@ import { WriteTrustDialog } from '../changes/WriteTrustDialog';
 import { useWorkingTreeGuard } from '../edit/useWorkingTreeGuard';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { ErrorMessage } from '../ui/ErrorMessage';
+import { onSingleClick } from '../ui/singleClick';
 import {
   abortKeepsCommits,
   operationNames,
@@ -117,6 +118,7 @@ export function OperationBanner({ repoId }: { repoId: string }) {
   const name = operationNames[operation.kind];
   const waiting = waitsToContinue(operation);
   const keepsCommits = abortKeepsCommits(operation, status.branch.commit);
+  const stoppedAt = operation.details?.stoppedAt ?? operation.details?.incoming ?? null;
   const canContinue = operation.kind === 'Rebase' || waiting;
   const canSkip = operation.kind === 'Rebase' || (!waiting && (operation.details?.remaining ?? 0) > 0);
   const run = (action: string, write: () => Promise<unknown>) => {
@@ -152,9 +154,9 @@ export function OperationBanner({ repoId }: { repoId: string }) {
             className={buttonClass}
             disabled={runner.pending || conflicts > 0}
             title={conflicts > 0 ? 'Mark the conflicts as resolved first.' : undefined}
-            onClick={() => {
-              run(`Continue the ${name}`, () => continueOperation(repoId));
-            }}
+            onClick={onSingleClick(() => {
+              run(`Continue the ${name}`, () => continueOperation(repoId, stoppedAt));
+            })}
           >
             Continue
           </button>
@@ -165,9 +167,9 @@ export function OperationBanner({ repoId }: { repoId: string }) {
             className={buttonClass}
             disabled={runner.pending}
             title={`Leave out the commit the ${name} stopped at`}
-            onClick={() => {
-              run('Skip the commit', () => skipCommit(repoId));
-            }}
+            onClick={onSingleClick(() => {
+              run('Skip the commit', () => skipCommit(repoId, stoppedAt));
+            })}
           >
             Skip commit
           </button>
@@ -185,11 +187,9 @@ export function OperationBanner({ repoId }: { repoId: string }) {
           </button>
         )}
       </div>
-      {operation.kind === 'Rebase' &&
-        operation.details?.stoppedAt !== null &&
-        operation.details?.stoppedAt !== undefined && (
-          <p className="text-small text-muted">Stopped at {short(operation.details.stoppedAt)}.</p>
-        )}
+      {operation.kind === 'Rebase' && stoppedAt !== null && (
+        <p className="text-small text-muted">Stopped at {short(stoppedAt)}.</p>
+      )}
       {error !== null && <ErrorMessage error={error} />}
       {runner.failure !== null && (
         <div className="mt-1 flex items-start gap-2">

@@ -65,19 +65,28 @@ export async function revertCommit(
   );
 }
 
-/** Continues a rebase, or a cherry-pick or revert of several commits once the one it stopped at is committed. */
-export async function continueOperation(repoId: string): Promise<OperationOutcome> {
+/**
+ * Continues a rebase, or a cherry-pick or revert of several commits once the one it stopped at is committed; 409
+ * `operation-moved-on` when it is not at `stoppedAt` any more (null: no commit was shown).
+ */
+export async function continueOperation(repoId: string, stoppedAt: string | null): Promise<OperationOutcome> {
   return unwrap(
     'POST /api/repos/{repoId}/operation/continue',
-    await api.POST('/api/repos/{repoId}/operation/continue', { params: { path: { repoId } } }),
+    await api.POST('/api/repos/{repoId}/operation/continue', {
+      params: { path: { repoId } },
+      body: { stoppedAt },
+    }),
   );
 }
 
-/** Leaves out the commit the operation stopped at. */
-export async function skipCommit(repoId: string): Promise<OperationOutcome> {
+/** Leaves out the commit the operation stopped at; 409 `operation-moved-on` like {@link continueOperation}. */
+export async function skipCommit(repoId: string, stoppedAt: string | null): Promise<OperationOutcome> {
   return unwrap(
     'POST /api/repos/{repoId}/operation/skip',
-    await api.POST('/api/repos/{repoId}/operation/skip', { params: { path: { repoId } } }),
+    await api.POST('/api/repos/{repoId}/operation/skip', {
+      params: { path: { repoId } },
+      body: { stoppedAt },
+    }),
   );
 }
 

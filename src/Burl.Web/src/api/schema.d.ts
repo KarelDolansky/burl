@@ -1439,7 +1439,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Continues the rebase with each commit's message, or a cherry-pick or revert of several commits with the next one. 409 conflicts-unresolved with the paths still conflicted, 409 commit-pending when the commit a cherry-pick or revert stopped at is not made yet, 409 operation-stopped like merge. */
+    /** @description Continues the rebase with each commit's message, or a cherry-pick or revert of several commits with the next one. 409 conflicts-unresolved with the paths still conflicted, 409 commit-pending when the commit a cherry-pick or revert stopped at is not made yet, 409 operation-moved-on when it stopped at another commit than the given one, 409 operation-stopped like merge. */
     post: operations['ContinueOperation'];
     delete?: never;
     options?: never;
@@ -1456,7 +1456,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. 409 operation-stopped like merge. */
+    /** @description Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. 409 operation-moved-on like continue, 409 operation-stopped like merge. */
     post: operations['SkipCommit'];
     delete?: never;
     options?: never;
@@ -2893,6 +2893,10 @@ export interface components {
     /** @description A merge, rebase, cherry-pick, revert, continue or skip that finished or stopped. */
     OperationOutcome: {
       stoppedIn: null | components['schemas']['OperationInProgress'];
+    };
+    OperationStepRequest: {
+      /** @description Full id of the commit the operation was shown to have stopped at; omit when none was. */
+      stoppedAt: null | string;
     };
     /** @description A hunk of a patch with its lines, in git's numbering. */
     PatchHunk: {
@@ -5836,7 +5840,11 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['OperationStepRequest'];
+      };
+    };
     responses: {
       /** @description OK */
       200: {
@@ -5858,7 +5866,11 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['OperationStepRequest'];
+      };
+    };
     responses: {
       /** @description OK */
       200: {

@@ -98,7 +98,7 @@ public sealed class OperationEndpointsTests : IAsyncLifetime
 
         (await PostAsync<OperationOutcome>($"/api/repos/{id}/rebase", new StartOperationRequest("topic", "refs/heads/main"))).StoppedIn.ShouldBe(OperationInProgress.Rebase);
 
-        using (var unresolved = await _client.PostAsync($"/api/repos/{id}/operation/continue", null, Ct))
+        using (var unresolved = await _client.PostAsJsonAsync($"/api/repos/{id}/operation/continue", new OperationStepRequest(null), Ct))
         {
             unresolved.StatusCode.ShouldBe(HttpStatusCode.Conflict);
             var problem = await unresolved.Content.ReadFromJsonAsync<JsonElement>(Ct);
