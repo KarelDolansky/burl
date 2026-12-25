@@ -172,12 +172,14 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
         }
 
         httpContext.Response.StatusCode = problem.Status!.Value;
-        return await problemDetails.TryWriteAsync(new ProblemDetailsContext
+        // A client that takes no JSON, such as an event stream, gets the status alone.
+        await problemDetails.TryWriteAsync(new ProblemDetailsContext
         {
             HttpContext = httpContext,
             ProblemDetails = problem,
             Exception = exception,
         });
+        return true;
     }
 
     private static ProblemDetails HookFailed(CheckoutHookFailedException failure) =>

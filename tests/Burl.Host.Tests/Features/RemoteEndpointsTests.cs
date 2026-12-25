@@ -116,6 +116,17 @@ public sealed class RemoteEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Progress_of_a_closed_repository_is_not_found_also_for_an_event_stream()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/repos/closed/operations/fetch-1/progress");
+        request.Headers.Accept.ParseAdd("text/event-stream");
+
+        using var response = await _client.SendAsync(request, Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
     public async Task Pull_and_push_report_why_they_cannot_continue()
     {
         _repository.WriteFile("c.txt", "c\n");
