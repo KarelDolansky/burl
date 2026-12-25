@@ -49,17 +49,12 @@ internal sealed class SshReadyConnections(Func<SshDestination, string, Process> 
             var line = Encoding.UTF8.GetBytes(command + "\n");
             while (Take(destination) is { } process)
             {
-                try
+                if (TrySend(process, line))
                 {
-                    process.StandardInput.BaseStream.Write(line);
-                    process.StandardInput.BaseStream.Flush();
                     return process;
                 }
-                catch (IOException)
-                {
-                    // The connection was lost while it waited.
-                    Track(EndAsync(process));
-                }
+
+                Track(EndAsync(process));
             }
 
             return null;
@@ -98,6 +93,26 @@ internal sealed class SshReadyConnections(Func<SshDestination, string, Process> 
         }
 
         _disposing.Dispose();
+    }
+
+    /// <summary>False when the connection was lost while it waited. On Windows, writing to a process that has ended can succeed.</summary>
+    private static bool TrySend(Process process, byte[] line)
+    {
+        if (process.HasExited)
+        {
+            return false;
+        }
+
+        try
+        {
+            process.StandardInput.BaseStream.Write(line);
+            process.StandardInput.BaseStream.Flush();
+            return true;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
     }
 
     private Process? Take(SshDestination destination)
