@@ -43,6 +43,21 @@ public sealed class BranchServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ABranchOfABareRepositoryIsCreatedRenamedAndDeleted()
+    {
+        var bare = Path.Combine(_repository.Path, "bare.git");
+        _repository.Git("clone", "--quiet", "--bare", ".", bare);
+        await using var context = await Infrastructure.Repositories.OpenAsync(bare);
+
+        await BranchService.CreateAsync(TrustingWriter, context, "topic", _second, switchTo: false, Token);
+        await BranchService.RenameAsync(TrustingWriter, context, "topic", "renamed", Token);
+        GitCli.Expect(bare, null, "rev-parse", "refs/heads/renamed").ShouldBe(_second);
+
+        await BranchService.DeleteAsync(TrustingWriter, context, "renamed", force: false, Token);
+        GitCli.Expect(bare, null, "branch", "--format=%(refname:short)").ShouldBe("main");
+    }
+
+    [Fact]
     public async Task CreateAsync_ARefusedSwitchLeavesNoBranch()
     {
         _repository.WriteFile("a.txt", "edited\n");

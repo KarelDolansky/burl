@@ -42,7 +42,7 @@ public static class GitCli
             StandardErrorEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
         };
 
-        foreach (var argument in arguments)
+        foreach (var argument in (IEnumerable<string>)["-c", "safe.bareRepository=all", .. arguments])
         {
             info.ArgumentList.Add(argument);
         }

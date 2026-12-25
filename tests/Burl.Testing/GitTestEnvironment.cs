@@ -2,8 +2,9 @@ namespace Burl.Testing;
 
 /// <summary>
 /// Isolates every git process of a test run from the machine's global and system config (identity, signing,
-/// <c>core.autocrlf</c> on Windows, aliases), so results do not depend on the developer's setup. Test assemblies
-/// apply it once as an assembly fixture, before any test starts a process.
+/// <c>core.autocrlf</c> on Windows, aliases), so results do not depend on the developer's setup. The only setting is the
+/// stricter default of git 3.0 for bare repositories. Test assemblies apply it once as an assembly fixture, before any
+/// test starts a process.
 /// </summary>
 public sealed class GitTestEnvironment : IDisposable
 {
@@ -13,7 +14,7 @@ public sealed class GitTestEnvironment : IDisposable
     {
         _directory = Directory.CreateTempSubdirectory("burl-git-env-");
         var globalConfig = Path.Combine(_directory.FullName, "gitconfig");
-        File.WriteAllText(globalConfig, string.Empty);
+        File.WriteAllText(globalConfig, "[safe]\n\tbareRepository = explicit\n");
 
         Environment.SetEnvironmentVariable("GIT_CONFIG_GLOBAL", globalConfig);
         Environment.SetEnvironmentVariable("GIT_CONFIG_NOSYSTEM", "1");
