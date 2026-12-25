@@ -230,6 +230,8 @@ export const test = base.extend<
       return page;
     });
     await closeRepositories(page);
+    // Left first, so that it does not load a part of itself from a Burl that is ending.
+    await page.goto('about:blank');
     await Promise.all(burlProcesses.map(stop));
   },
   restartBurl: async ({ page, workDirectory, burlProcesses }, use) => {
