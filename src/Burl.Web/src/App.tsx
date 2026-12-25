@@ -12,7 +12,7 @@ export function App() {
     <EditBuffersProvider>
       <RepositoryStatesProvider>
         <TabSessionProvider>
-          <RouterProvider router={router} />
+          <RouterProvider router={router} useTransitions={false} />
         </TabSessionProvider>
       </RepositoryStatesProvider>
     </EditBuffersProvider>

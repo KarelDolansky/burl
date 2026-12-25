@@ -637,6 +637,9 @@ for them (`SchemaReferenceIds`).
   (filters, selected commit or file), and folded groups and open directories stay (`useKeySet`). Both belong to the
   repository tab and end with it. The icon of the view that is already open clears its filters and selection; links
   inside the views, such as "All commits", open them without any.
+- **A new address is rendered at once.** React Router renders it as a transition by default, which later input may
+  overtake: `Ctrl+W` right after a click on a tab closed the tab shown before. `useTransitions={false}` renders it
+  before the next key or click; switching views and tabs became faster too, because the first frame already shows them.
 - **An action that ends late does not take the user away.** A repository that opens slowly after the user went to
   another page is only added as a tab (`useShownPath`), closing a tab changes the page only when that tab is still
   shown, and a dialog that was closed gives up what it asked for.
