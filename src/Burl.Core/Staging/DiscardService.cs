@@ -42,6 +42,7 @@ public static class DiscardService
     /// <exception cref="InvalidRepositoryPathException">A path is not allowed.</exception>
     /// <exception cref="ArgumentException">A path is in conflict, holds another repository, or its old version would replace a file that is not discarded.</exception>
     /// <exception cref="DiscardBackupTooLargeException">The files are too large to copy.</exception>
+    /// <exception cref="DiscardFilesChangedException">Another program wrote files meanwhile; these stay as they are now.</exception>
     /// <exception cref="DiscardHookFailedException">The files were discarded, but the repository's hook failed.</exception>
     /// <exception cref="GitRefusedException">git could not write a file; what was discarded until then can be undone.</exception>
     public static Task<DiscardResult> DiscardAsync(
@@ -105,6 +106,7 @@ public static class DiscardService
                     .Select(file => (File: file, Location: RepositoryPath.ResolveInWorkingTree(workingTree, file.Path)))
                     .ToList();
                 var returning = backup.Files.Where(file => file.Backup is not null || file.LinkTarget is not null).ToList();
+                var stamps = present.ToDictionary(f => f.File.Path, f => FileStamp.Of(f.Location), StringComparer.Ordinal);
                 var states = present.ToDictionary(f => f.File.Path, f => DiscardBackupStore.StateOf(f.Location), StringComparer.Ordinal);
                 bool IsBack(DiscardedFile file) => states.TryGetValue(file.Path, out var state) && state != file.After && state == backups.OriginalStateOf(backup, file);
 
@@ -117,8 +119,13 @@ public static class DiscardService
                     throw new DiscardUndoConflictException(changed);
                 }
 
-                foreach (var (_, location) in present.Where(f => !IsBack(f.File) && FileType.Of(f.Location) is not (FileKind.Missing or FileKind.Directory)))
+                foreach (var (file, location) in present.Where(f => !IsBack(f.File) && FileType.Of(f.Location) is not (FileKind.Missing or FileKind.Directory)))
                 {
+                    if (FileStamp.Of(location) != stamps[file.Path])
+                    {
+                        throw new DiscardUndoConflictException([file.Path]);
+                    }
+
                     WorkingTreeFile.Delete(location);
                 }
 
@@ -180,8 +187,21 @@ public static class DiscardService
             return new DiscardResult(BackupId: null, []);
         }
 
-        var backup = withoutBackup || files.Count == 0 ? null : await backups.CreateAsync(workingTree, files, cancellationToken);
+        // Copying large files takes seconds. A file written meanwhile has content that no copy holds.
         var stamps = files.ToDictionary(f => f.Path, f => FileStamp.Of(f.Location), StringComparer.Ordinal);
+        bool IsChanged((string Path, string Location, DiscardKind Kind) file) => FileStamp.Of(file.Location) != stamps[file.Path];
+        var backup = withoutBackup || files.Count == 0 ? null : await backups.CreateAsync(workingTree, files, cancellationToken);
+        if (files.Where(IsChanged).Select(f => f.Path).ToList() is { Count: > 0 } written)
+        {
+            if (backup is not null)
+            {
+                backups.Delete(backup);
+            }
+
+            throw new DiscardFilesChangedException(written);
+        }
+
+        var kept = new HashSet<string>(StringComparer.Ordinal);
         string StateAfter(string path, string location) => IsBelow(path, restored) ? DiscardBackupStore.Missing : DiscardBackupStore.StateOf(location);
 
         CheckoutHookFailedException? hookFailure = null;
@@ -199,14 +219,26 @@ public static class DiscardService
 
             foreach (var file in files.Where(f => f.Kind == DiscardKind.Deleted && !IsBelow(f.Path, restored) && FileType.Of(f.Location) != FileKind.Directory))
             {
-                WorkingTreeFile.Delete(workingTree, file.Location);
+                if (IsChanged(file) && FileType.Of(file.Location) != FileKind.Missing)
+                {
+                    kept.Add(file.Path);
+                }
+                else
+                {
+                    WorkingTreeFile.Delete(workingTree, file.Location);
+                }
+            }
+
+            if (kept.Count > 0)
+            {
+                throw new DiscardFilesChangedException([.. kept]);
             }
         }
         catch
         {
             if (backup is not null)
             {
-                var discarded = files.Where(f => FileStamp.Of(f.Location) != stamps[f.Path]).ToDictionary(f => f.Path, f => StateAfter(f.Path, f.Location), StringComparer.Ordinal);
+                var discarded = files.Where(f => IsChanged(f) && !kept.Contains(f.Path)).ToDictionary(f => f.Path, f => StateAfter(f.Path, f.Location), StringComparer.Ordinal);
                 await backups.CompletePartlyAsync(backup, discarded, CancellationToken.None);
             }
 
@@ -344,6 +376,13 @@ public static class DiscardService
 /// <summary>Files changed after the discard, so putting the copies back would lose those changes.</summary>
 public sealed class DiscardUndoConflictException(IReadOnlyList<string> paths)
     : Exception($"These files changed after the discard, so it cannot be undone: {string.Join(", ", paths)}.")
+{
+    public IReadOnlyList<string> Paths => paths;
+}
+
+/// <summary>Another program wrote files while they were being discarded, so their new content stays.</summary>
+public sealed class DiscardFilesChangedException(IReadOnlyList<string> paths)
+    : Exception($"These files changed while they were being discarded and were left as they are: {string.Join(", ", paths)}.")
 {
     public IReadOnlyList<string> Paths => paths;
 }

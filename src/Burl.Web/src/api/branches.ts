@@ -86,13 +86,20 @@ export async function createBranch(
   );
 }
 
-/** Deletes a local branch; 409 `branch-not-merged` unless `force`. */
-export async function deleteBranch(repoId: string, branch: string, force: boolean): Promise<void> {
+/**
+ * Deletes a local branch; 409 `branch-not-merged` when it has unmerged commits, unless `unmergedCommit` is the last one of
+ * them, which the user agreed to lose.
+ */
+export async function deleteBranch(
+  repoId: string,
+  branch: string,
+  unmergedCommit: string | null,
+): Promise<void> {
   ensureOk(
     'POST /api/repos/{repoId}/branches/delete',
     await api.POST('/api/repos/{repoId}/branches/delete', {
       params: { path: { repoId } },
-      body: { branch, force },
+      body: { branch, unmergedCommit },
     }),
   );
 }

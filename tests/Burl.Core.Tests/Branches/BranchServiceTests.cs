@@ -53,7 +53,7 @@ public sealed class BranchServiceTests : IDisposable
         await BranchService.RenameAsync(TrustingWriter, context, "topic", "renamed", Token);
         GitCli.Expect(bare, null, "rev-parse", "refs/heads/renamed").ShouldBe(_second);
 
-        await BranchService.DeleteAsync(TrustingWriter, context, "renamed", force: false, Token);
+        await BranchService.DeleteAsync(TrustingWriter, context, "renamed", unmergedCommit: null, Token);
         GitCli.Expect(bare, null, "branch", "--format=%(refname:short)").ShouldBe("main");
     }
 
@@ -217,7 +217,7 @@ public sealed class BranchServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task DeleteAsync_RefusesAnUnmergedBranchUnlessForced()
+    public async Task DeleteAsync_RefusesAnUnmergedBranchUnlessTheUserAgreed()
     {
         _repository.Git("switch", "--quiet", "-c", "topic");
         _repository.WriteFile("c.txt", "c\n");
@@ -226,15 +226,32 @@ public sealed class BranchServiceTests : IDisposable
         _repository.Git("branch", "merged", _first);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await BranchService.DeleteAsync(Writer, context, "merged", force: false, Token);
+        await BranchService.DeleteAsync(Writer, context, "merged", unmergedCommit: null, Token);
         var notMerged = await Should.ThrowAsync<BranchNotMergedException>(() =>
-            BranchService.DeleteAsync(Writer, context, "topic", force: false, Token));
+            BranchService.DeleteAsync(Writer, context, "topic", unmergedCommit: null, Token));
         notMerged.Branch.ShouldBe("topic");
-        _repository.TryGit("rev-parse", "--verify", "topic").ExitCode.ShouldBe(0);
+        notMerged.Commit.ShouldBe(_repository.Git("rev-parse", "topic"));
 
-        await BranchService.DeleteAsync(Writer, context, "topic", force: true, Token);
+        await BranchService.DeleteAsync(Writer, context, "topic", notMerged.Commit, Token);
 
         _repository.Git("branch", "--format=%(refname:short)").ShouldBe("main");
+    }
+
+    [Fact]
+    public async Task DeleteAsync_KeepsAnUnmergedBranchThatGotCommitsAfterTheQuestion()
+    {
+        _repository.Git("switch", "--quiet", "-c", "topic");
+        _repository.WriteFile("c.txt", "c\n").Commit("Topic work");
+        var agreed = _repository.Git("rev-parse", "HEAD");
+        _repository.WriteFile("d.txt", "d\n").Commit("More topic work");
+        var latest = _repository.Git("rev-parse", "HEAD");
+        _repository.Git("switch", "--quiet", "main");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var moved = await Should.ThrowAsync<BranchMovedException>(() => BranchService.DeleteAsync(Writer, context, "topic", agreed, Token));
+
+        moved.Branch.ShouldBe("topic");
+        _repository.Git("rev-parse", "topic").ShouldBe(latest);
     }
 
     [Fact]
@@ -242,7 +259,7 @@ public sealed class BranchServiceTests : IDisposable
     {
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await Should.ThrowAsync<GitRefusedException>(() => BranchService.DeleteAsync(Writer, context, "main", force: true, Token));
+        await Should.ThrowAsync<GitRefusedException>(() => BranchService.DeleteAsync(Writer, context, "main", unmergedCommit: _repository.Git("rev-parse", "main"), Token));
     }
 
     [Fact]

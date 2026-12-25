@@ -89,7 +89,11 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             BranchNotMergedException notMerged => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "branch-not-merged", "Branch not merged", notMerged.Message),
                 ("branch", notMerged.Branch),
+                ("commit", notMerged.Commit),
                 ("output", notMerged.Output)),
+            BranchMovedException moved => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "branch-moved", "Branch moved", moved.Message),
+                ("branch", moved.Branch)),
             IdentityMissingException => Problem(StatusCodes.Status409Conflict, "identity-missing", "Name and e-mail not set", exception.Message),
             OperationInProgressException inProgress => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "operation-in-progress", "Another operation in progress", inProgress.Message),
@@ -148,6 +152,9 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             DiscardUndoConflictException conflict => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "discard-undo-conflict", "Files changed after the discard", conflict.Message),
                 ("paths", conflict.Paths)),
+            DiscardFilesChangedException changed => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "discard-files-changed", "Files changed during the discard", changed.Message),
+                ("paths", changed.Paths)),
             DiscardBackupTooLargeException tooLarge => WithExtensions(
                 Problem(StatusCodes.Status413PayloadTooLarge, "discard-too-large", "Too large to keep a copy", tooLarge.Message),
                 ("totalBytes", tooLarge.TotalBytes),

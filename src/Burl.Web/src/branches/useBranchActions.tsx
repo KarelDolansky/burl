@@ -87,7 +87,7 @@ export function useBranchActions(
           onConfirm={() => {
             const { branch } = dialog;
             dialogClosed();
-            writes.remove(branch, false);
+            writes.remove(branch, null);
           }}
         >
           <p className="text-muted">
@@ -190,15 +190,18 @@ export function useBranchActions(
             onDone();
           }}
           onConfirm={() => {
-            const { branch } = writes.unmerged ?? { branch: '' };
+            const { unmerged } = writes;
             writes.dismissUnmerged();
-            writes.remove(branch, true);
+            if (unmerged !== null) {
+              writes.remove(unmerged.branch, unmerged.commit);
+            }
             onDone();
           }}
         >
           <p>
-            Its commits are merged neither into the current branch nor into its upstream. Without the branch,
-            only git&apos;s reflog still finds them, for a limited time.
+            Its commits are merged neither into the current branch nor into its upstream. A new branch at its
+            last commit, {writes.unmerged.commit.slice(0, 7)}, brings them back for a limited time, until git
+            removes them.
           </p>
         </ConfirmDialog>
       )}

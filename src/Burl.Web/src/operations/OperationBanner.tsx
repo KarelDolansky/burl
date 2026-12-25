@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { abortOperation, continueOperation, skipCommit } from '../api/operations';
+import type { StatusEntry } from '../api/repositories';
 import { useRepositoryAccess } from '../app/repositoryAccess';
 import { useWriteRunner } from '../app/useWriteRunner';
 import { WriteTrustDialog } from '../changes/WriteTrustDialog';
@@ -8,6 +9,7 @@ import { useWorkingTreeGuard } from '../edit/useWorkingTreeGuard';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { onSingleClick } from '../ui/singleClick';
+import { visibleText } from '../ui/visibleText';
 import {
   abortKeepsCommits,
   operationNames,
@@ -60,6 +62,28 @@ function filesHaveConflicts(count: number): string {
   return `${String(count)} ${count === 1 ? 'file has' : 'files have'} conflicts`;
 }
 
+const namedFiles = 5;
+
+/**
+ * What skipping or aborting takes away. git sets every tracked file back in a rebase, also those without a conflict; a
+ * merge, cherry-pick and revert leave the changes of other files alone.
+ */
+function losses(operation: CurrentOperation, entries: readonly StatusEntry[]): string {
+  const others =
+    operation.kind === 'Rebase'
+      ? entries.filter(
+          ({ kind, worktree = 'Unmodified' }) =>
+            (kind === 'Changed' || kind === 'RenamedOrCopied') && worktree !== 'Unmodified',
+        )
+      : [];
+  if (others.length === 0) {
+    return 'Conflicts resolved so far are lost.';
+  }
+  const names = others.slice(0, namedFiles).map(({ path }) => visibleText(path));
+  const more = others.length - names.length;
+  return `Conflicts resolved so far are lost, and so are your uncommitted changes of ${names.join(', ')}${more > 0 ? ` and ${String(more)} more ${more === 1 ? 'file' : 'files'}` : ''}. Commit or copy what you want to keep first.`;
+}
+
 function ChangesLink({ repoId }: { repoId: string }) {
   return (
     <Link to={`/repo/${repoId}/changes`} className="text-accent underline">
@@ -93,7 +117,7 @@ function StashConflicts({
 /**
  * Shown while an operation is in progress: what it does, how many conflicts are left, and its actions. A merge,
  * cherry-pick or revert ends with a commit in Changes or with Abort; one of several commits then continues with the next
- * one. A rebase continues once the conflicts are staged, skips the commit it stopped at, or aborts. Abort asks first.
+ * one. A rebase continues once the conflicts are staged, skips the commit it stopped at, or aborts. Skip and Abort ask first.
  * Conflicts without an operation are named too, because nothing else says so outside Changes.
  */
 export function OperationBanner({ repoId }: { repoId: string }) {
@@ -101,6 +125,7 @@ export function OperationBanner({ repoId }: { repoId: string }) {
   const runner = useWriteRunner<'operation'>(repoId, 'operation-banner');
   const workingTree = useWorkingTreeGuard(repoId);
   const [confirmAbort, setConfirmAbort] = useState(false);
+  const [skipping, setSkipping] = useState<{ commit: string | null } | null>(null);
   const { writable, server } = useRepositoryAccess();
 
   if (status === undefined) {
@@ -167,9 +192,9 @@ export function OperationBanner({ repoId }: { repoId: string }) {
             className={buttonClass}
             disabled={runner.pending}
             title={`Leave out the commit the ${name} stopped at`}
-            onClick={onSingleClick(() => {
-              run('Skip the commit', () => skipCommit(repoId, stoppedAt));
-            })}
+            onClick={() => {
+              setSkipping({ commit: stoppedAt });
+            }}
           >
             Skip commit
           </button>
@@ -201,6 +226,24 @@ export function OperationBanner({ repoId }: { repoId: string }) {
           </button>
         </div>
       )}
+      {skipping !== null && (
+        <ConfirmDialog
+          title={`Leave out commit ${short(skipping.commit)}?`}
+          confirmLabel="Skip commit"
+          destructive
+          onCancel={() => {
+            setSkipping(null);
+          }}
+          onConfirm={() => {
+            setSkipping(null);
+            run('Skip the commit', () => skipCommit(repoId, skipping.commit));
+          }}
+        >
+          <p className="text-muted">
+            The {name} goes on without its changes. {losses(operation, status.entries)}
+          </p>
+        </ConfirmDialog>
+      )}
       {confirmAbort && (
         <ConfirmDialog
           title={`Abort the ${name}?`}
@@ -217,7 +260,7 @@ export function OperationBanner({ repoId }: { repoId: string }) {
           <p className="text-muted">
             {keepsCommits
               ? 'The commits made so far stay on the branch; the remaining ones are not applied.'
-              : 'The branch, the index and the working tree go back to how they were before it started; conflicts resolved so far are lost.'}
+              : `The branch, the index and the working tree go back to how they were before it started. ${losses(operation, status.entries)}`}
           </p>
         </ConfirmDialog>
       )}

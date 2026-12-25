@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OperationDetails } from '../api/operations';
@@ -113,32 +113,63 @@ describe('OperationBanner', () => {
     });
   });
 
-  it('leaves out only the commit that was shown, once for a double click', async () => {
+  it('asks before it leaves out a commit, and leaves out only the one it named', async () => {
     const bodies: unknown[] = [];
+    let stoppedAt = rebase.stoppedAt;
     mockApi({
       [`GET /api/repos/${repoId}/status`]: () => json(status('Rebase', 1)),
-      [`GET /api/repos/${repoId}/operation`]: () => json(rebase),
+      [`GET /api/repos/${repoId}/operation`]: () => json({ ...rebase, stoppedAt }),
       [`POST /api/repos/${repoId}/operation/skip`]: async (request) => {
         bodies.push(await request.json());
         return json({ stoppedIn: 'Rebase' });
       },
     });
-    renderBanner();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderBanner(client);
     await screen.findByText('Stopped at c3c3c3c.');
-    const skip = screen.getByRole<HTMLButtonElement>('button', { name: 'Skip commit' });
 
-    fireEvent.click(skip, { detail: 1 });
+    fireEvent.click(screen.getByRole('button', { name: 'Skip commit' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Leave out commit c3c3c3c?' });
+    expect(dialog.textContent).toContain('Conflicts resolved so far are lost.');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(bodies).toEqual([]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Skip commit' }));
+    stoppedAt = ontoId;
+    await client.invalidateQueries();
+    await screen.findByText('Stopped at b2b2b2b.');
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Skip commit' }));
+
     await waitFor(() => {
       expect(bodies).toEqual([{ stoppedAt: rebase.stoppedAt }]);
-      expect(skip.disabled).toBe(false);
     });
-    fireEvent.click(skip, { detail: 2 });
-    expect(skip.disabled).toBe(false);
+  });
 
-    fireEvent.click(skip, { detail: 1 });
-    await waitFor(() => {
-      expect(bodies).toHaveLength(2);
+  it.each([
+    ['Rebase', 'Skip commit', /changes of one\.txt, two\.txt\. Commit or copy/],
+    ['Rebase', 'Abort rebase', /changes of one\.txt, two\.txt\. Commit or copy/],
+    ['CherryPick', 'Abort cherry-pick', /Conflicts resolved so far are lost\.$/],
+  ] as const)('names the other files whose changes a %s takes away (%s)', async (kind, button, text) => {
+    mockApi({
+      [`GET /api/repos/${repoId}/status`]: () =>
+        json({
+          ...status(kind, 1),
+          entries: [
+            { kind: 'Unmerged', path: 'conflict.txt', index: 'Unmerged', worktree: 'Unmerged' },
+            { kind: 'Changed', path: 'one.txt', worktree: 'Modified' },
+            { kind: 'Changed', path: 'two.txt', index: 'Modified', worktree: 'Modified' },
+            { kind: 'Changed', path: 'applied.txt', index: 'Modified' },
+            { kind: 'Untracked', path: 'untracked.txt' },
+          ],
+        }),
+      [`GET /api/repos/${repoId}/operation`]: () => json({ ...rebase, operation: kind }),
     });
+    renderBanner();
+
+    fireEvent.click(await screen.findByRole('button', { name: button }));
+
+    expect(screen.getByRole('alertdialog').querySelector('p')?.textContent).toMatch(text);
   });
 
   it("shows git's refusal to continue", async () => {

@@ -158,7 +158,8 @@ for them (`SchemaReferenceIds`).
   it, so an undo that failed at a file another program holds can be repeated. On Windows a read-only file is
   discarded like any other, as git does it. A copy that cannot be removed loses its manifest, goes when it expires, and
   stops neither the discard nor the undo. A discard that fails halfway keeps the copies of the files it discarded until
-  then. **Restore discarded changes…** lists the discards of the working tree that still have a copy. Copies expire
+  then. A file that another program writes while the copies are made stops the discard before it starts, and one written
+  before it would be deleted stays (409 `discard-files-changed`): no copy has its new content. **Restore discarded changes…** lists the discards of the working tree that still have a copy. Copies expire
   after 7 days, or sooner when all of them take more than 2 GB: the oldest go first, at the next discard, at the start
   of Burl and once a day. One discard may copy at most 512 MB (`Burl:DiscardBackups`); above that the user is asked to
   discard without undo (413 `discard-too-large`). Ignored files, staged changes, submodules and nested repositories are
@@ -223,8 +224,9 @@ for them (`SchemaReferenceIds`).
   switches to it and deletes it again when the switch is refused: `switch --create` writes the files and the index
   before it finds out that the name cannot be created (`feat/x` beside `feat`) and leaves them so. Only before the
   first commit it is that one command, because HEAD may name the new branch already. Deleting is
-  `branch --delete`; git's "not fully merged" becomes 409 `branch-not-merged` and only a second, explicit
-  confirmation sends `--delete --force`. Renaming is `branch --move`; `--force` is added only for a change of
+  `branch --delete`; git's "not fully merged" becomes 409 `branch-not-merged` with the branch's last commit, and only a
+  second, explicit confirmation of that commit sends `--delete --force`. A branch that has moved since is kept (409
+  `branch-moved`): git deletes its reflog with it, so newer commits would be hard to find. Renaming is `branch --move`; `--force` is added only for a change of
   letter case, which git on Windows would refuse because it takes the branch itself for one with the new name.
   Names are checked with the rules of `git check-ref-format --branch` before git runs (tests compare both), and
   every name or start point is checked with `rev-parse --verify --quiet` first. `--end-of-options` is not used
@@ -306,6 +308,9 @@ for them (`SchemaReferenceIds`).
   (`rebase --skip`) or aborts; a merge aborts with `merge --abort`. Continuing passes `-c core.editor=true`, so each
   commit keeps its message and no editor starts, and the runner removes inherited `GIT_EDITOR`/`GIT_SEQUENCE_EDITOR`,
   which would override it.
+- **Skip and Abort ask first**, because they take away what is not committed: the conflicts resolved so far and, in a
+  rebase, which resets every tracked file, also changes of files without a conflict. The question names those files. A merge,
+  cherry-pick and revert leave them alone.
 - **Continue and skip name the commit** the banner showed, and the host does nothing when the operation has stopped at
   another one since (409 `operation-moved-on`). The buttons work again before the new state is read, so a second click
   could leave out a commit nobody saw. The second click of a double click is ignored there and at "Undo last commit":

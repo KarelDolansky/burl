@@ -26,7 +26,7 @@ internal static class BranchWriteEndpoints
 
         repo.MapPost("/branches/delete", DeleteAsync)
             .WithName("DeleteBranch")
-            .WithDescription("Deletes a local branch. 409 branch-not-merged when it has unmerged commits and force is not set; 422 git-refused for the checked-out branch.");
+            .WithDescription("Deletes a local branch. 409 branch-not-merged when it has unmerged commits and none is named, branch-moved when it is at another commit; 422 git-refused for the checked-out branch.");
 
         repo.MapPost("/branches/rename", RenameAsync)
             .WithName("RenameBranch")
@@ -120,7 +120,7 @@ internal static class BranchWriteEndpoints
     /// <param name="cancellationToken">Request aborted.</param>
     private static async Task<NoContent> DeleteAsync(string repoId, DeleteBranchRequest request, RepositoryRegistry registry, RepositoryWriter writer, CancellationToken cancellationToken)
     {
-        await BranchService.DeleteAsync(writer, registry.Get(repoId), request.Branch, request.Force ?? false, cancellationToken);
+        await BranchService.DeleteAsync(writer, registry.Get(repoId), request.Branch, request.UnmergedCommit, cancellationToken);
         return TypedResults.NoContent();
     }
 
@@ -148,8 +148,8 @@ public sealed record DetachRequest(string Commit);
 public sealed record CreateBranchRequest(string Name, string StartPoint, bool? SwitchTo);
 
 /// <param name="Branch">Local branch name without <c>refs/heads/</c>.</param>
-/// <param name="Force">Delete it even when its commits are not merged.</param>
-public sealed record DeleteBranchRequest(string Branch, bool? Force);
+/// <param name="UnmergedCommit">The commit that 409 branch-not-merged named: delete the branch although it is not merged, if it is still there.</param>
+public sealed record DeleteBranchRequest(string Branch, string? UnmergedCommit);
 
 /// <param name="Branch">Local branch name without <c>refs/heads/</c>.</param>
 /// <param name="NewName">The new name.</param>

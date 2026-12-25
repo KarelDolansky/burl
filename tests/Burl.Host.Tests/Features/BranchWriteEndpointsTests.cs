@@ -65,6 +65,13 @@ public sealed class BranchWriteEndpointsTests : IAsyncLifetime
             var problem = await notMerged.Content.ReadFromJsonAsync<JsonElement>(Ct);
             problem.GetProperty("type").GetString().ShouldEndWith("/branch-not-merged");
             problem.GetProperty("branch").GetString().ShouldBe("topic");
+            problem.GetProperty("commit").GetString().ShouldBe(_repository.Git("rev-parse", "topic"));
+        }
+
+        using (var moved = await _client.PostAsJsonAsync($"/api/repos/{id}/branches/delete", new DeleteBranchRequest("topic", _first), Ct))
+        {
+            moved.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            (await moved.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("type").GetString().ShouldEndWith("/branch-moved");
         }
 
         using (var refused = await _client.PostAsJsonAsync($"/api/repos/{id}/branches/switch", new SwitchBranchRequest("older"), Ct))

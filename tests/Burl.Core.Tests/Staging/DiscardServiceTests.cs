@@ -527,6 +527,47 @@ public sealed class DiscardServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task DiscardAsync_AFileWrittenWhileItIsCopiedStays()
+    {
+        _repository.WriteFile("a.txt", "mine\n").WriteFile("new.txt", "new\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var backups = new DiscardBackupStore(
+            Options.Create(new DiscardBackupOptions { Directory = _state.FullName }),
+            new WritingTimeProvider(() => _repository.WriteFile("a.txt", "written meanwhile\n")),
+            NullLogger<DiscardBackupStore>.Instance);
+
+        var changed = await Should.ThrowAsync<DiscardFilesChangedException>(() =>
+            DiscardService.DiscardAsync(_writer, backups, context, ["a.txt", "new.txt"], withoutBackup: false, Token));
+
+        changed.Paths.ShouldBe(["a.txt"]);
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("written meanwhile\n");
+        File.ReadAllText(_repository.FullPath("new.txt")).ShouldBe("new\n");
+        _state.EnumerateDirectories().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task DiscardAsync_AFileWrittenBeforeItWouldBeDeletedStays()
+    {
+        _repository.WriteHook("post-checkout", "#!/bin/sh\necho 'written by a hook' > new.txt\n");
+        _repository.WriteFile("a.txt", "mine\n").WriteFile("new.txt", "new\n").WriteFile("other.txt", "other\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        _trust.IsTrustedAsync(context.WorkingTree!, Arg.Any<CancellationToken>()).Returns(true);
+        var backups = Backups();
+
+        var changed = await Should.ThrowAsync<DiscardFilesChangedException>(() =>
+            DiscardService.DiscardAsync(_writer, backups, context, ["a.txt", "new.txt", "other.txt"], withoutBackup: false, Token));
+
+        changed.Paths.ShouldBe(["new.txt"]);
+        File.ReadAllText(_repository.FullPath("new.txt")).ShouldBe("written by a hook\n");
+        var undoable = (await DiscardService.ListAsync(backups, context, Token)).ShouldHaveSingleItem();
+        undoable.Paths.ShouldBe(["a.txt", "other.txt"], ignoreOrder: true);
+        await DiscardService.UndoAsync(_writer, backups, context, undoable.BackupId, Token);
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("mine\n");
+        File.ReadAllText(_repository.FullPath("new.txt")).ShouldBe("written by a hook\n");
+        File.ReadAllText(_repository.FullPath("other.txt")).ShouldBe("other\n");
+    }
+
+    [Fact]
     public async Task DiscardAsync_AFileThatCannotBeCopiedStaysAndLeavesNoBackup()
     {
         _repository.WriteFile("a.txt", "mine\n").WriteFile("dir/c.txt", "mine too\n");
@@ -710,4 +751,14 @@ public sealed class DiscardServiceTests : IDisposable
 
     private string[] Status() =>
         _repository.Git("status", "--porcelain", "--untracked-files=all").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+
+    /// <summary>The store asks for the time right before it copies the files.</summary>
+    private sealed class WritingTimeProvider(Action write) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow()
+        {
+            write();
+            return DateTimeOffset.UtcNow;
+        }
+    }
 }

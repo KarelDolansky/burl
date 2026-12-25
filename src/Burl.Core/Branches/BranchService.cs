@@ -129,30 +129,39 @@ public static partial class BranchService
         }
     }
 
-    /// <summary>Deletes a local branch. Without <paramref name="force"/> git refuses a branch whose commits are not merged.</summary>
+    /// <summary>
+    /// Deletes a local branch. git refuses one whose commits are not merged, unless the user agreed to lose them: git deletes
+    /// the branch's reflog too, so commits made after the question must not go with it.
+    /// </summary>
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">The repository.</param>
     /// <param name="branch">Name of the local branch.</param>
-    /// <param name="force">Delete it even when its commits are not merged (they stay reachable through the reflog for a while).</param>
+    /// <param name="unmergedCommit">Full id of the last commit when the user agreed to delete the branch unmerged; null to delete only a merged one.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="ArgumentException">The branch does not exist or the name is not valid.</exception>
-    /// <exception cref="BranchNotMergedException">The branch has commits that are not merged and <paramref name="force"/> is false.</exception>
+    /// <exception cref="BranchNotMergedException">The branch has commits that are not merged and <paramref name="unmergedCommit"/> is null.</exception>
+    /// <exception cref="BranchMovedException">The branch is not at <paramref name="unmergedCommit"/> any more.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because the branch is checked out.</exception>
-    public static Task DeleteAsync(RepositoryWriter writer, RepositoryContext repository, string branch, bool force, CancellationToken cancellationToken)
+    public static Task DeleteAsync(RepositoryWriter writer, RepositoryContext repository, string branch, string? unmergedCommit, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repository);
         RefName.ValidateBranch(branch);
         return RunAsync(writer, repository, async (session, token) =>
         {
-            await EnsureBranchAsync(session, branch, token);
-            string[] command = force ? ["branch", "--delete", "--force", branch] : ["branch", "--delete", branch];
+            var commit = await EnsureBranchAsync(session, branch, token);
+            if (unmergedCommit is not null && commit != unmergedCommit)
+            {
+                throw new BranchMovedException(branch);
+            }
+
+            string[] command = unmergedCommit is null ? ["branch", "--delete", branch] : ["branch", "--delete", "--force", branch];
             try
             {
                 await RefusableAsync(session, command, token);
             }
             catch (GitRefusedException refused) when (refused.Output.Contains("is not fully merged", StringComparison.Ordinal))
             {
-                throw new BranchNotMergedException(branch, refused.Output);
+                throw new BranchNotMergedException(branch, commit, refused.Output);
             }
         }, cancellationToken);
     }
@@ -242,13 +251,10 @@ public static partial class BranchService
         }
     }
 
-    private static async Task EnsureBranchAsync(WriteSession session, string branch, CancellationToken cancellationToken)
-    {
-        if (await RevParseAsync(session, ["--verify", "--quiet", Heads + branch], cancellationToken) is null)
-        {
-            throw new ArgumentException($"There is no local branch '{branch}'.", nameof(branch));
-        }
-    }
+    /// <returns>The id of the branch's last commit.</returns>
+    private static async Task<string> EnsureBranchAsync(WriteSession session, string branch, CancellationToken cancellationToken) =>
+        await RevParseAsync(session, ["--verify", "--quiet", Heads + branch], cancellationToken)
+            ?? throw new ArgumentException($"There is no local branch '{branch}'.", nameof(branch));
 
     /// <summary>Whether a branch has exactly this name; <c>rev-parse</c> also finds one in other letter case where file names ignore it.</summary>
     private static async Task<bool> IsListedAsync(WriteSession session, string branch, CancellationToken cancellationToken)
@@ -269,10 +275,20 @@ public static partial class BranchService
 }
 
 /// <summary>The branch has commits that are merged neither into HEAD nor into its upstream.</summary>
-public sealed class BranchNotMergedException(string branch, string output)
+public sealed class BranchNotMergedException(string branch, string commit, string output)
     : Exception($"The branch '{branch}' has commits that are not merged. Delete it anyway only if you no longer need them.")
 {
     public string Branch => branch;
 
+    /// <summary>Full id of the branch's last commit.</summary>
+    public string Commit => commit;
+
     public string Output => output;
+}
+
+/// <summary>The branch got or lost commits after the user agreed to delete it.</summary>
+public sealed class BranchMovedException(string branch)
+    : Exception($"The branch '{branch}' has moved to another commit since, so it was not deleted. Look at it again first.")
+{
+    public string Branch => branch;
 }

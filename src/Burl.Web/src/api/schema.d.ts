@@ -1063,7 +1063,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Deletes a local branch. 409 branch-not-merged when it has unmerged commits and force is not set; 422 git-refused for the checked-out branch. */
+    /** @description Deletes a local branch. 409 branch-not-merged when it has unmerged commits and none is named, branch-moved when it is at another commit; 422 git-refused for the checked-out branch. */
     post: operations['DeleteBranch'];
     delete?: never;
     options?: never;
@@ -2267,8 +2267,8 @@ export interface components {
     DeleteBranchRequest: {
       /** @description Local branch name without `refs/heads/`. */
       branch: string;
-      /** @description Delete it even when its commits are not merged. */
-      force: null | boolean;
+      /** @description The commit that 409 branch-not-merged named: delete the branch although it is not merged, if it is still there. */
+      unmergedCommit: null | string;
     };
     DeleteTagRequest: {
       /** @description Name of the tag. */
