@@ -1,6 +1,7 @@
 using System.Text;
 using Burl.Core.Git;
 using Burl.Core.Repositories;
+using Burl.Core.Submodules;
 using Burl.Core.Writing;
 
 namespace Burl.Core.Staging;
@@ -22,7 +23,16 @@ public static class StagingService
     /// <exception cref="InvalidRepositoryPathException">A path is not allowed.</exception>
     /// <exception cref="UnsupportedRepositoryException">The repository is bare.</exception>
     public static Task StageAsync(RepositoryWriter writer, RepositoryContext repository, IReadOnlyList<string> paths, CancellationToken cancellationToken) =>
-        RunAsync(writer, repository, paths, StageExistingAsync, cancellationToken);
+        RunAsync(
+            writer,
+            repository,
+            paths,
+            async (session, validated, token) =>
+            {
+                await StageExistingAsync(session, validated, token);
+                await StageSubmodulesAsync(session, validated, token);
+            },
+            cancellationToken);
 
     /// <summary>Puts the index entries of the paths back to HEAD (removes them before the first commit); HEAD stays.</summary>
     /// <inheritdoc cref="StageAsync"/>
@@ -114,6 +124,32 @@ public static class StagingService
 
                 paths = existing;
             }
+        }
+    }
+
+    /// <summary>
+    /// Since 2.54 git leaves out submodules with <c>ignore = all</c> in <c>.gitmodules</c>, with no more than a hint, unless
+    /// it is forced; the user chose them, because the status shows them. Only submodules are forced: ignored files would
+    /// be added too.
+    /// </summary>
+    private static async Task StageSubmodulesAsync(WriteSession session, IReadOnlyList<string> paths, CancellationToken cancellationToken)
+    {
+        var workingTree = session.Repository.CommandDirectory;
+        if (!File.Exists(Path.Combine(workingTree, ".gitmodules")))
+        {
+            return;
+        }
+
+        var submodules = new List<string>();
+        foreach (var batch in PathBatches.Split([.. paths.Where(path => Directory.Exists(Path.Combine(workingTree, path)))]))
+        {
+            var entries = await session.ReadAsync(["ls-files", "--stage", "-z", "--", .. batch], cancellationToken);
+            submodules.AddRange(SubmoduleService.ParseSubmodules(entries.StandardOutput.Span).Select(submodule => submodule.Path));
+        }
+
+        if (submodules.Count > 0)
+        {
+            await session.RunOnPathsAsync(["add", "--all", "--force"], submodules, cancellationToken);
         }
     }
 

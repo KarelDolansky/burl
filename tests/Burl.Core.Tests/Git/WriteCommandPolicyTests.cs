@@ -181,6 +181,7 @@ public sealed class WriteCommandPolicyTests
     [Theory]
     [InlineData("add --all")]
     [InlineData("add --all --sparse")]
+    [InlineData("add --all --force")]
     [InlineData("add --update")]
     [InlineData("reset --quiet")]
     [InlineData("rm --quiet --cached")]

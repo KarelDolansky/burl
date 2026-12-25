@@ -40,7 +40,7 @@ internal static class EveryChange
     /// </summary>
     public static async Task<bool> IsStagedAsync(RepositoryContext repository, IReadOnlyList<string> paths, CancellationToken cancellationToken) =>
         await ReadChangesAsync(repository, paths, cancellationToken) is { } changes
-        && !changes.Any(change => change.Worktree == FileChange.Added)
+        && !changes.Any(change => change.Worktree is FileChange.Added or FileChange.Renamed or FileChange.Copied)
         && paths.ToHashSet(StringComparer.Ordinal).SetEquals(
             changes.Where(change => change.Index != FileChange.Unmodified).SelectMany(PathsOf));
 

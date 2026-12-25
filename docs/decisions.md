@@ -142,7 +142,8 @@ for them (`SchemaReferenceIds`).
   has no HEAD to restore from; with paths, `reset` never moves HEAD.
 - **Staging** is `add --all` with paths. git stages none of them when one is gone meanwhile, and refuses those outside of a
   sparse checkout, also a conflicted one. The user chose them from the list, so Burl runs it again without the missing
-  ones, or with `--sparse`.
+  ones, or with `--sparse`. Since 2.54 git leaves out submodules with `ignore = all` without an error, so in a repository
+  with `.gitmodules` those among the paths are staged once more with `--force`.
 - **A thousand paths or more.** git compares every path with every index entry: 9 s to stage and 7 s to unstage 30,000
   files. When the paths are all changes of the status, and there is no conflict and no sparse checkout, the command gets
   the single path `.` instead (`add --update`, `add --all` or `reset --quiet`), which takes 0.5 s. Discarding never does:
@@ -192,7 +193,8 @@ for them (`SchemaReferenceIds`).
 - **Undoing the last commit** is `reset --quiet --soft <parent>`: only the branch moves, and the commit's message goes
   back into the message box. The client sends the commit it showed (409 `head-moved` when HEAD is another one). The
   first commit and merges are refused (422 `commit-not-undoable`), and a commit that a remote-tracking branch contains
-  is 409 `commit-published` until the user confirms it.
+  is 409 `commit-published` until the user confirms it. A remote-tracking branch that git cannot read may contain it, so
+  it asks the same question with `isUnreadable`.
 - **Resetting the branch** to a commit is `reset --quiet` with `--soft`, `--mixed` or `--keep`, as the user chooses what
   happens to the changes of the commits that leave it. `--hard` is not in the allowlist: `--keep` drops the same
   changes but refuses when that would lose an uncommitted one. `--keep` compares only the times and sizes in the index, so

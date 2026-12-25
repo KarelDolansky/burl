@@ -150,6 +150,7 @@ public sealed class StagingServiceTests : IDisposable
     [InlineData("untracked file selected")]
     [InlineData("change not selected")]
     [InlineData("file to be added")]
+    [InlineData("file renamed and to be added")]
     [InlineData("conflict")]
     public async Task AThousandPathsAreStagedAndUnstagedLikeOne(string besides)
     {
@@ -172,6 +173,7 @@ public sealed class StagingServiceTests : IDisposable
             "untracked file" or "untracked file selected" => ["?? new.txt"],
             "change not selected" => [" M a.txt"],
             "file to be added" => [" A new.txt"],
+            "file renamed and to be added" => [" R a.txt -> renamed.txt"],
             "conflict" => ["UU a.txt"],
             _ => [],
         };
@@ -186,6 +188,11 @@ public sealed class StagingServiceTests : IDisposable
         else if (rest is [" A new.txt"])
         {
             _repository.WriteFile("new.txt", "new\n").Git("add", "--intent-to-add", "new.txt");
+        }
+        else if (rest is [" R a.txt -> renamed.txt"])
+        {
+            File.Move(_repository.FullPath("a.txt"), _repository.FullPath("renamed.txt"));
+            _repository.Git("add", "--intent-to-add", "renamed.txt");
         }
 
         IReadOnlyList<string> selected = besides == "untracked file selected" ? [.. paths, "new.txt"] : paths;
@@ -204,12 +211,29 @@ public sealed class StagingServiceTests : IDisposable
         staged.ShouldContain("D  many/0007.txt");
         staged.Where(line => !line.Contains("many/", StringComparison.Ordinal)).ShouldBe(selected == paths ? rest : ["A  new.txt"]);
 
-        (await EveryChange.IsStagedAsync(context, selected, Token)).ShouldBe(besides is not ("conflict" or "file to be added"));
+        (await EveryChange.IsStagedAsync(context, selected, Token)).ShouldBe(besides is not ("conflict" or "file to be added" or "file renamed and to be added"));
         await StagingService.UnstageAsync(Writer, context, selected, Token);
         var unstaged = Status();
         unstaged.Count(line => line.StartsWith(" M many/", StringComparison.Ordinal)).ShouldBe(999);
         unstaged.ShouldContain(" D many/0007.txt");
         unstaged.Where(line => !line.Contains("many/", StringComparison.Ordinal)).ShouldBe(rest);
+    }
+
+    [Fact]
+    public async Task StageAsync_StagesASubmoduleThatGitIgnoresButNoIgnoredFiles()
+    {
+        using var library = TestRepository.Create();
+        library.WriteFile("lib.txt", "one\n").Commit("Library");
+        _repository.Git("-c", "protocol.file.allow=always", "submodule", "add", "--quiet", library.Path, "lib");
+        _repository.Git("config", "--file", ".gitmodules", "submodule.lib.ignore", "all");
+        _repository.WriteFile(".gitignore", "*.log\n").Commit("Add the library");
+        GitCli.Expect(_repository.FullPath("lib"), null, "commit", "--quiet", "--allow-empty", "--message", "Two");
+        _repository.WriteFile("new/a.txt", "a\n").WriteFile("new/a.log", "log\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await StagingService.StageAsync(Writer, context, ["lib", "new"], Token);
+
+        _repository.Git("diff", "--cached", "--name-only", "--ignore-submodules=none").Split('\n').ShouldBe(["lib", "new/a.txt"]);
     }
 
     [Fact]
