@@ -23,7 +23,7 @@ test('creates, switches, renames and deletes branches', async ({ openBurl, fixtu
   await create.getByRole('textbox', { name: 'Branch name' }).fill('feature/new');
   await create.getByRole('button', { name: 'Create' }).click();
   await expect(list.getByRole('option', { name: 'feature/new', exact: true })).toBeVisible();
-  expect(git(fixtureRepository, 'symbolic-ref', '--short', 'HEAD')).toBe('feature/new');
+  await expect.poll(() => git(fixtureRepository, 'symbolic-ref', '--short', 'HEAD')).toBe('feature/new');
 
   await list.getByRole('option', { name: 'main', exact: true }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Switch to main' }).click();
