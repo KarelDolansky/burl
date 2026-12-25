@@ -26,8 +26,7 @@ internal static class RepositoryEndpoints
 
         var repo = repos.MapGroup("/{repoId}");
 
-        repo.MapGet("/status", (string repoId, RepositoryRegistry registry, CancellationToken cancellationToken) =>
-                StatusService.GetStatusAsync(registry.Get(repoId), cancellationToken))
+        repo.MapGet("/status", GetStatusAsync)
             .WithName("GetRepositoryStatus")
             .WithDescription("Branch, operation in progress and changes. A bare repository has no changes.");
 
@@ -88,6 +87,18 @@ internal static class RepositoryEndpoints
         watchers.WarmUp(opened.Id);
         await settings.AddRecentAsync(opened.Context.Location, cancellationToken);
         return TypedResults.Ok(RepositoryInfo.From(opened.Id, opened.Context));
+    }
+
+    /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
+    /// <param name="registry">Open repositories.</param>
+    /// <param name="writer">Tells a merge that runs now, which brings the changes back itself, from one that was stopped.</param>
+    /// <param name="cancellationToken">Request aborted.</param>
+    private static async Task<RepositoryStatus> GetStatusAsync(string repoId, RepositoryRegistry registry, RepositoryWriter writer, CancellationToken cancellationToken)
+    {
+        var repository = registry.Get(repoId);
+        var isMerging = writer.IsChangingFiles(repository);
+        var status = await StatusService.GetStatusAsync(repository, cancellationToken);
+        return isMerging || writer.IsChangingFiles(repository) ? status with { LeftStash = null } : status;
     }
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>

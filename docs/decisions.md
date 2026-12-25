@@ -287,14 +287,19 @@ for them (`SchemaReferenceIds`).
   list: until the operation ends only the ref `MERGE_AUTOSTASH` or the file `autostash` of the rebase names them. When the
   operation ends git applies them and overwrites ignored files that were made meanwhile, so continue, skip and the commit
   that ends a merge look for those first (409 `files-in-the-way`), and abort copies them. git also forgets the changes:
-  `merge --abort` deletes the ref before it finds out that it cannot reset the files, a merge without a name and e-mail
-  or a killed one leaves the ref behind without a merge in progress, and before git 2.47 so does a rebase that a hook
+  `merge --abort` deletes the ref before it finds out that it cannot reset the files, a merge without a name and e-mail or
+  a killed one leaves the ref behind without a merge in progress, and before git 2.47 so does a rebase that a hook
   refuses. After a `merge`, `pull`, `rebase` or `commit` that failed, `AutoStash` puts the ref back while the merge is in
-  progress, and otherwise moves the changes to the list of stashes and says so (409 `changes-put-aside`). When git can neither apply
-  the changes nor add them to that list, for example on a full disk, it only prints `cannot store <commit>`, and a rebase
-  still ends with success. `AutoStash` reads that message after every write, adds the stash to the list, and names the
-  commit when that fails again. `pull.autoStash`
-  (git 2.51) takes the place of both settings in a pull.
+  progress, and otherwise moves the changes to the list of stashes and says so (409 `changes-put-aside`). When Burl or the
+  computer stops as well, or git runs on the command line, nobody does that. The ref does not keep the commit from `git
+gc`, which deletes it after two weeks, and the next merge overwrites the ref (git 2.36) or is refused with `reference
+already exists` (git 2.56). So the status names such a commit (`leftStash`: the ref is there and `MERGE_HEAD` is not,
+  which is also so after `merge --squash`, until the commit), a notice offers to add it to the stashes, and a merge, pull,
+  rebase, cherry-pick or revert in Burl adds it first, because git would apply it in the middle of the commits of the last
+  three. When git can neither apply the changes nor add them to that list, for example on a full disk, it only prints
+  `cannot store <commit>`, and a rebase still ends with success. `AutoStash` reads that message after every write, adds
+  the stash to the list, and names the commit when that fails again. `pull.autoStash` (git 2.51) takes the place of both
+  settings in a pull.
 - **Files that git cannot replace.** One file that another program has open on Windows, or that is in a protected folder,
   stops git in the middle: a fast-forward, reset, cherry-pick or rebase leaves the files written so far as if the user had
   changed them, `switch` even ends with success, and the old content of the file then looks like a change that takes back

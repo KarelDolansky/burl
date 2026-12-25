@@ -170,7 +170,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
         }
         catch (Exception exception) when (session.PutAside is not null)
         {
-            throw new ChangesPutAsideException(session.PutAside.Commit, session.PutAside.IsListed, exception);
+            throw new ChangesPutAsideException(session.PutAside.Commit, session.PutAside.Place, exception);
         }
         catch (Exception exception) when (session.NotWritten is not null && exception is GitCommandFailedException or GitRefusedException)
         {
@@ -187,7 +187,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
 
         if (session.PutAside is { } changes)
         {
-            throw new ChangesPutAsideException(changes.Commit, changes.IsListed, inner: null);
+            throw new ChangesPutAsideException(changes.Commit, changes.Place, inner: null);
         }
 
         return session.NotWritten is { } output ? throw FilesNotWrittenException.Of(output, failure: null) : result;

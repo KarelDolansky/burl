@@ -92,16 +92,34 @@ public sealed class GitRefusedException(string output, GitCommandFailedException
     public string Output => output;
 }
 
+/// <summary>Where the changes are that git put aside.</summary>
+public enum StashPlace
+{
+    /// <summary>The newest one in the list of stashes.</summary>
+    List,
+
+    /// <summary>Only a commit, which git could not add to the list.</summary>
+    Commit,
+
+    /// <summary>Nowhere: the commit is not in the repository any more.</summary>
+    Deleted,
+}
+
 /// <summary>git put the local changes aside (<c>merge.autoStash</c>, <c>rebase.autoStash</c>) and did not bring them back.</summary>
-public sealed class ChangesPutAsideException(string commit, bool isListed, Exception? inner)
+public sealed class ChangesPutAsideException(string commit, StashPlace place, Exception? inner)
     : Exception(
-        "git put your changes aside and did not bring them back. " + (isListed
-            ? "They are safe in the newest stash, 'autostash'. Look at what git did, then apply the stash."
-            : $"They are safe in the commit {commit}, but not in the list of stashes. Run 'git stash store {commit}', then look at what git did and apply the stash."),
+        "git put your changes aside and did not bring them back. " + place switch
+        {
+            StashPlace.List => "They are safe in the newest stash, 'autostash'. Look at what git did, then apply the stash.",
+            StashPlace.Commit => $"They are safe in the commit {commit}, but not in the list of stashes. Run 'git stash store {commit}', then look at what git did and apply the stash.",
+            _ => $"That was some time ago: their commit {commit} is not in the repository any more, because git deletes such commits after two weeks. When git refuses to merge because of them, run 'git update-ref -d MERGE_AUTOSTASH'.",
+        },
         inner)
 {
     /// <summary>The stash with the changes.</summary>
     public string Commit => commit;
+
+    public StashPlace Place => place;
 
     /// <summary>Why git stopped; empty when that was before Burl started.</summary>
     public string Output => InnerException switch

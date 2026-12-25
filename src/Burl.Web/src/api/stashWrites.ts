@@ -40,6 +40,14 @@ export async function applyStash(
   );
 }
 
+/** Adds the changes that git put aside for a merge and did not bring back (`leftStash` of the status) to the stashes. */
+export async function keepLeftStash(repoId: string, commit: string): Promise<void> {
+  ensureOk(
+    'POST /api/repos/{repoId}/stashes/keep',
+    await api.POST('/api/repos/{repoId}/stashes/keep', { params: { path: { repoId } }, body: { commit } }),
+  );
+}
+
 export async function dropStash(repoId: string, commit: string): Promise<void> {
   ensureOk(
     'POST /api/repos/{repoId}/stashes/drop',

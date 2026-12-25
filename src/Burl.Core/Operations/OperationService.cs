@@ -215,7 +215,7 @@ public static partial class OperationService
 
             if (operation == OperationInProgress.Rebase && await AutoStash.EndUnstartedRebaseAsync(session) is { } aside)
             {
-                throw new ChangesPutAsideException(aside.Commit, aside.IsListed, inner: null);
+                throw new ChangesPutAsideException(aside.Commit, aside.Place, inner: null);
             }
 
             var start = await OperationDetails.StartAsync(repository, operation, token) ?? "HEAD";

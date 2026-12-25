@@ -3,6 +3,7 @@ using Burl.Core.Git;
 using Burl.Core.Operations;
 using Burl.Core.Repositories;
 using Burl.Core.Staging;
+using Burl.Core.Stashes;
 using Burl.Core.Storage;
 using Burl.Core.Tests.Infrastructure;
 using Burl.Core.Writing;
@@ -305,6 +306,153 @@ public sealed class AutomaticStashTests : IDisposable
         Read("settings.txt").ShouldBe(Stashed);
         Ref().ShouldBeNull();
         Stashes().ShouldBe($"{earlier} autostash");
+    }
+
+    /// <summary>What a merge leaves that was stopped before it was in progress: changes of <c>settings.txt</c> only in the ref.</summary>
+    private string LeaveBehind()
+    {
+        _repository.WriteFile("settings.txt", Stashed);
+        var stash = _repository.Git("stash", "create");
+        _repository.Git("update-ref", "MERGE_AUTOSTASH", stash);
+        _repository.Git("checkout", "--", "settings.txt");
+        return stash;
+    }
+
+    [Theory]
+    [InlineData("files")]
+    [InlineData("reftable")]
+    public async Task KeepLeftAsync_AddsTheChangesThatAMergeLeftBehindToTheListOfStashes(string refs)
+    {
+        if (refs == "reftable")
+        {
+            Assert.SkipUnless(InstalledGit.Version >= new GitVersion(2, 46, 0), "Older git cannot change the format.");
+            _repository.Git("refs", "migrate", "--ref-format=reftable");
+        }
+
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        (await StatusService.GetStatusAsync(context, Token)).LeftStash.ShouldBeNull();
+        var stash = LeaveBehind();
+        (await StatusService.GetStatusAsync(context, Token)).LeftStash.ShouldBe(stash);
+
+        await StashWriteService.KeepLeftAsync(Writer, context, stash, Token);
+
+        Ref().ShouldBeNull();
+        Stashes().ShouldBe($"{stash} autostash");
+        Read("settings.txt").ShouldBe("settings\n");
+        (await StatusService.GetStatusAsync(context, Token)).LeftStash.ShouldBeNull();
+        await Should.ThrowAsync<StashNotFoundException>(() => StashWriteService.KeepLeftAsync(Writer, context, stash, Token));
+        Stashes().ShouldBe($"{stash} autostash");
+    }
+
+    [Fact]
+    public async Task KeepLeftAsync_LeavesOtherChangesAlone()
+    {
+        var seen = LeaveBehind();
+        _repository.WriteFile("a.txt", Mine);
+        var newer = _repository.Git("stash", "create");
+        _repository.Git("update-ref", "MERGE_AUTOSTASH", newer);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await Should.ThrowAsync<StashNotFoundException>(() => StashWriteService.KeepLeftAsync(Writer, context, seen, Token));
+
+        Ref().ShouldBe(newer);
+        Stashes().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task KeepLeftAsync_LeavesTheChangesToAMergeInProgress()
+    {
+        Stop("merge", "settings.txt");
+        var stash = Ref().ShouldNotBeNull();
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await StatusService.GetStatusAsync(context, Token)).LeftStash.ShouldBeNull();
+        await Should.ThrowAsync<StashNotFoundException>(() => StashWriteService.KeepLeftAsync(Writer, context, stash, Token));
+
+        Ref().ShouldBe(stash);
+        Stashes().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task CommitAsync_SaysThatGitDeletedTheChangesThatAMergeLeftBehind()
+    {
+        var deleted = new string('1', 40);
+        _repository.WriteFile(".git/MERGE_AUTOSTASH", deleted + "\n");
+        _repository.WriteFile("a.txt", Mine).Git("add", "a.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        (await StatusService.GetStatusAsync(context, Token)).LeftStash.ShouldBeNull();
+
+        var failure = await Should.ThrowAsync<ChangesPutAsideException>(() => EndAsync("commit", context));
+
+        failure.Commit.ShouldBe(deleted);
+        failure.Place.ShouldBe(StashPlace.Deleted);
+        failure.Message.ShouldContain("not in the repository any more");
+        _repository.Git("log", "-1", "--format=%s").ShouldBe("Merge");
+        Stashes().ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("merge", "commit")]
+    [InlineData("merge", "abort")]
+    [InlineData("rebase", "continue")]
+    [InlineData("rebase", "skip")]
+    [InlineData("rebase", "abort")]
+    public async Task AnOperationEndsAlsoWhenGitDeletedItsStash(string operation, string step)
+    {
+        Stop(operation, "settings.txt");
+        var deleted = new string('1', 40);
+        _repository.WriteFile(operation == "merge" ? ".git/MERGE_AUTOSTASH" : ".git/rebase-merge/autostash", deleted + "\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var failure = await Should.ThrowAsync<ChangesPutAsideException>(() => EndAsync(step, context));
+
+        failure.Commit.ShouldBe(deleted);
+        failure.Place.ShouldBe(StashPlace.Deleted);
+        (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
+        Stashes().ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("rebase")]
+    [InlineData("cherry-pick")]
+    [InlineData("revert")]
+    public async Task ContinueAsync_DoesNotMixTheChangesThatAMergeLeftBehindWithTheCommits(string operation)
+    {
+        _repository.WriteFile("a.txt", "topic 2\n").Commit("Topic 2");
+        if (operation == "revert")
+        {
+            _repository.WriteFile("a.txt", "topic 3\n").Commit("Topic 3");
+        }
+        else if (operation == "cherry-pick")
+        {
+            _repository.Git("switch", "--quiet", "--create", "picks", "main~1");
+            _repository.WriteFile("a.txt", "picks\n").Commit("Picks");
+        }
+
+        string[] arguments = operation switch
+        {
+            "rebase" => ["rebase", "main"],
+            "cherry-pick" => ["cherry-pick", "topic~1", "topic"],
+            _ => ["revert", "--no-edit", "HEAD~1", "HEAD~2"],
+        };
+        _repository.TryGit(arguments).ExitCode.ShouldNotBe(0);
+        _repository.WriteFile("a.txt", "resolved\n").Git("add", "a.txt");
+        if (operation != "rebase")
+        {
+            _repository.Git("commit", "--quiet", "--no-edit");
+        }
+
+        _repository.WriteFile("other.txt", "other\n").Git("add", "other.txt");
+        var stash = _repository.Git("stash", "create");
+        _repository.Git("rm", "--quiet", "--force", "other.txt");
+        _repository.Git("update-ref", "MERGE_AUTOSTASH", stash);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await OperationService.ContinueAsync(Writer, context, stoppedAt: null, Timeout, Token);
+
+        File.Exists(_repository.FullPath("other.txt")).ShouldBeFalse();
+        Ref().ShouldBeNull();
+        Stashes().ShouldBe($"{stash} autostash");
     }
 
     [Fact]

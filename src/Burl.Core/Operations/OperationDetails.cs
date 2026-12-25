@@ -107,8 +107,17 @@ public sealed record OperationDetails(
     /// The stash with the changes that git put aside when the operation started (<c>rebase.autoStash</c>,
     /// <c>merge.autoStash</c>) and applies when it ends, also when it is aborted. It is not in the list of stashes.
     /// </summary>
-    /// <returns><see langword="null"/> when there is none.</returns>
-    internal static Task<string?> AutoStashAsync(RepositoryContext repository, OperationInProgress operation, CancellationToken cancellationToken) => operation switch
+    /// <returns>
+    /// <see langword="null"/> when there is none, also when <c>git gc</c> deleted it in the meantime: git then says so at the
+    /// end of the operation and writes no file.
+    /// </returns>
+    internal static async Task<string?> AutoStashAsync(RepositoryContext repository, OperationInProgress operation, CancellationToken cancellationToken) =>
+        await NamedAutoStashAsync(repository, operation, cancellationToken) is { } stash
+        && await repository.Objects.GetInfoAsync(stash, cancellationToken) is not null
+            ? stash
+            : null;
+
+    private static Task<string?> NamedAutoStashAsync(RepositoryContext repository, OperationInProgress operation, CancellationToken cancellationToken) => operation switch
     {
         OperationInProgress.Merge => OperationHead.ReadAsync(repository, OperationHead.MergeAutoStash, cancellationToken),
         OperationInProgress.Rebase => ReadFirstAsync(repository, [["rebase-merge", "autostash"], ["rebase-apply", "autostash"]], cancellationToken),
@@ -121,7 +130,7 @@ public sealed record OperationDetails(
     /// </summary>
     /// <returns><see langword="null"/> when there is none.</returns>
     internal static async Task<string?> StashOfUnstartedRebaseAsync(RepositoryContext repository, CancellationToken cancellationToken) =>
-        await AutoStashAsync(repository, OperationInProgress.Rebase, cancellationToken) is { } stash
+        await NamedAutoStashAsync(repository, OperationInProgress.Rebase, cancellationToken) is { } stash
         && await ReadFirstAsync(repository, [["rebase-merge", "head-name"], ["rebase-apply", "head-name"]], cancellationToken) is null
             ? stash
             : null;

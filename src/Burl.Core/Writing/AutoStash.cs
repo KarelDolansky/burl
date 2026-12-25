@@ -17,6 +17,14 @@ internal sealed partial class AutoStash
 {
     private const string Ref = OperationHead.MergeAutoStash;
     private static readonly FrozenSet<string> Commands = FrozenSet.Create(StringComparer.Ordinal, "merge", "pull", "commit", "rebase");
+
+    /// <summary>
+    /// A merge overwrites the ref of an earlier one (newer git refuses to start), and the others apply its changes in the
+    /// middle of their commits. A commit is not one of them: it ends a merge, also one with <c>--squash</c>, and then brings
+    /// the changes back.
+    /// </summary>
+    private static readonly FrozenSet<string> StartedOnlyWithoutLeftovers = FrozenSet.Create(StringComparer.Ordinal, "merge", "pull", "rebase", "cherry-pick", "revert");
+
     private static readonly IReadOnlySet<int> VerifyExitCodes = new HashSet<int> { 0, 1, 128 };
     private static readonly GitVersion FirstWithPullSetting = new(2, 51, 0);
     private readonly WriteSession _session;
@@ -43,22 +51,41 @@ internal sealed partial class AutoStash
             : RepositoryConfig.IsSet(entries, command + ".autostash");
     }
 
-    /// <summary>Call it before a command. Changes that an earlier merge left behind go to the list of stashes before another merge.</summary>
+    /// <summary>
+    /// The changes that a merge left behind: it is not in progress, so git brings them back only after the next commit. The
+    /// ref does not keep them from <c>git gc</c>, which deletes them after two weeks (<c>gc.pruneExpire</c>).
+    /// </summary>
+    /// <returns><see langword="null"/> when there are none, or no longer.</returns>
+    public static async Task<string?> LeftBehindAsync(RepositoryContext repository, CancellationToken cancellationToken) =>
+        await OperationHead.ReadAsync(repository, Ref, cancellationToken) is { } stash
+        && await OperationHead.ReadAsync(repository, OperationHead.Merge, cancellationToken) is null
+        && await ExistsAsync(repository, stash, cancellationToken)
+            ? stash
+            : null;
+
+    /// <summary>Moves the changes that a merge left behind to the list of stashes.</summary>
+    public static Task KeepLeftBehindAsync(WriteSession session, string stash) => StoreAsync(session, stash, isInRef: true);
+
+    /// <summary>Call it before a command. Changes that an earlier merge left behind go to the list of stashes before another operation.</summary>
     /// <returns><see langword="null"/> for a command that puts nothing aside and brings nothing back.</returns>
     public static async Task<AutoStash?> BeforeAsync(WriteSession session, IReadOnlyList<string> command, CancellationToken cancellationToken)
     {
-        if (!Commands.Contains(command[0]) || command is ["rebase", "--quit"])
+        if (command is ["rebase", "--quit"])
+        {
+            return null;
+        }
+
+        if (StartedOnlyWithoutLeftovers.Contains(command[0]) && await LeftBehindAsync(session.Repository, cancellationToken) is { } left)
+        {
+            await KeepLeftBehindAsync(session, left);
+        }
+
+        if (!Commands.Contains(command[0]))
         {
             return null;
         }
 
         var stash = await ReadAsync(session, Ref, cancellationToken);
-        if (stash is not null && command[0] is "merge" or "pull" && await ReadAsync(session, OperationHead.Merge, cancellationToken) is null)
-        {
-            await StoreAsync(session, stash, isInRef: true);
-            stash = null;
-        }
-
         return new AutoStash(session, stash, stash is not null && command[0] == "commit" ? await HeadAsync(session) : null);
     }
 
@@ -74,11 +101,11 @@ internal sealed partial class AutoStash
         try
         {
             await session.RunAsync(["rebase", "--quit"], CancellationToken.None);
-            return session.PutAside ?? new ChangesPutAside(stash, IsListed: true);
+            return session.PutAside ?? new ChangesPutAside(stash, StashPlace.List);
         }
         catch (Exception exception) when (IsFailureOfGit(exception))
         {
-            return new ChangesPutAside(stash, IsListed: false);
+            return await NotStoredAsync(session, stash);
         }
     }
 
@@ -107,11 +134,11 @@ internal sealed partial class AutoStash
             }
 
             await StoreAsync(_session, stash, isInRef: left is not null);
-            return new ChangesPutAside(stash, IsListed: true);
+            return new ChangesPutAside(stash, StashPlace.List);
         }
         catch (Exception exception) when (IsFailureOfGit(exception))
         {
-            return new ChangesPutAside(stash, IsListed: false);
+            return await NotStoredAsync(_session, stash);
         }
     }
 
@@ -133,17 +160,23 @@ internal sealed partial class AutoStash
         try
         {
             await StoreAsync(session, stash, isInRef: false);
-            return new ChangesPutAside(stash, IsListed: true);
+            return new ChangesPutAside(stash, StashPlace.List);
         }
         catch (Exception exception) when (IsFailureOfGit(exception))
         {
-            return new ChangesPutAside(stash, IsListed: false);
+            return await NotStoredAsync(session, stash);
         }
     }
 
     /// <summary>Stable in the C locale.</summary>
     [GeneratedRegex(@"^error: cannot store (?<commit>[0-9a-f]{40,64})\r?$", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
     private static partial Regex NotStored();
+
+    private static async Task<bool> ExistsAsync(RepositoryContext repository, string stash, CancellationToken cancellationToken) =>
+        await repository.Objects.GetInfoAsync(stash, cancellationToken) is not null;
+
+    private static async Task<ChangesPutAside> NotStoredAsync(WriteSession session, string stash) =>
+        new(stash, await ExistsAsync(session.Repository, stash, CancellationToken.None) ? StashPlace.Commit : StashPlace.Deleted);
 
     private static async Task StoreAsync(WriteSession session, string stash, bool isInRef)
     {
@@ -171,5 +204,5 @@ internal sealed partial class AutoStash
 
 /// <summary>Changes of the user that git put aside and did not bring back.</summary>
 /// <param name="Commit">The stash.</param>
-/// <param name="IsListed">It is in the list of stashes; otherwise git could not add it there.</param>
-internal sealed record ChangesPutAside(string Commit, bool IsListed);
+/// <param name="Place">Where the stash is.</param>
+internal sealed record ChangesPutAside(string Commit, StashPlace Place);

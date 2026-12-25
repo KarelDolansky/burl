@@ -1327,6 +1327,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/{repoId}/stashes/keep': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Adds the changes that git put aside for a merge and did not bring back (leftStash of the status) to the list of stashes. No file changes. 404 stash-not-found when git has none or others put aside now, or a merge in progress brings them back. */
+    post: operations['KeepLeftStash'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos/{repoId}/operation': {
     parameters: {
       query?: never;
@@ -3203,9 +3220,17 @@ export interface components {
     };
     /** @description HEAD, branch, upstream, operation in progress and changes of a repository. A bare repository has no changes. */
     RepositoryStatus: {
+      /** @description HEAD, its branch and the upstream. */
       branch: components['schemas']['BranchStatus'];
       operation: null | components['schemas']['OperationInProgress'];
+      /**
+       * @description The commit with changes that git put aside for a merge (`merge.autoStash`) and did not bring back, because it was
+       *     stopped or the merge was a squash. They are not in the list of stashes. Null for none, and while the merge is in progress.
+       */
+      leftStash: null | string;
+      /** @description Numbers of the changes. */
       changes: components['schemas']['ChangeCounts'];
+      /** @description The changed paths. */
       entries: components['schemas']['StatusEntry'][];
     };
     /**
@@ -3376,6 +3401,11 @@ export interface components {
       untrackedCommit: null | string;
       /** @description Full id of the commit the stash was made on. */
       baseCommit?: null | string;
+    };
+    /** @description Changes that git put aside and did not bring back. */
+    StashKeepRequest: {
+      /** @description The `leftStash` of `GET /status`. */
+      commit: string;
     };
     StashPushRequest: {
       /** @description The stash message; omit or leave blank for git's own. */
@@ -5669,6 +5699,30 @@ export interface operations {
     requestBody: {
       content: {
         'application/json': components['schemas']['StashDropRequest'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  KeepLeftStash: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['StashKeepRequest'];
       };
     };
     responses: {

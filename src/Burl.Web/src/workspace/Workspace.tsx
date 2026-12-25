@@ -14,6 +14,7 @@ import { useRemoteOperations } from '../remotes/useRemoteOperations';
 import { OperationBanner } from '../operations/OperationBanner';
 import { LostCommitsCommand } from '../branches/LostCommitsCommand';
 import { DiscardedChangesCommand } from '../changes/DiscardedChangesCommand';
+import { LeftStashNotice } from '../stashes/LeftStashNotice';
 import { StashChangesCommand } from '../stashes/StashChangesCommand';
 import { NavRail } from './NavRail';
 import { SharedIndexNotice } from './SharedIndexNotice';
@@ -101,6 +102,7 @@ function OpenWorkspace({ repository }: { repository: RepositoryInfo }) {
           />
         )}
         <OperationBanner repoId={repoId} />
+        <LeftStashNotice repoId={repoId} />
         {writable && <StashChangesCommand repoId={repoId} hasWorkingTree={hasWorkingTree} />}
         {writable && hasWorkingTree && <DiscardedChangesCommand repoId={repoId} />}
         <LostCommitsCommand repoId={repoId} writable={writable} hasWorkingTree={hasWorkingTree} />

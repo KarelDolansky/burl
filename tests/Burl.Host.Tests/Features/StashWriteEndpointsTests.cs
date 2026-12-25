@@ -66,6 +66,28 @@ public sealed class StashWriteEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Changes_that_a_merge_left_aside_are_added_to_the_stashes()
+    {
+        _repository.WriteFile("a.txt", "changed\n");
+        var left = _repository.Git("stash", "create");
+        _repository.Git("update-ref", "MERGE_AUTOSTASH", left);
+        var id = await OpenAsync();
+        (await _client.GetFromJsonAsync<JsonElement>($"/api/repos/{id}/status", Ct)).GetProperty("leftStash").GetString().ShouldBe(left);
+
+        using (var keep = await _client.PostAsJsonAsync($"/api/repos/{id}/stashes/keep", new StashKeepRequest(left), Ct))
+        {
+            keep.StatusCode.ShouldBe(HttpStatusCode.NoContent, await keep.Content.ReadAsStringAsync(Ct));
+        }
+
+        _repository.Git("stash", "list", "--format=%H").ShouldBe(left);
+        (await _client.GetFromJsonAsync<JsonElement>($"/api/repos/{id}/status", Ct)).GetProperty("leftStash").ValueKind.ShouldBe(JsonValueKind.Null);
+
+        using var gone = await _client.PostAsJsonAsync($"/api/repos/{id}/stashes/keep", new StashKeepRequest(left), Ct);
+        gone.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await gone.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("type").GetString().ShouldEndWith("/stash-not-found");
+    }
+
+    [Fact]
     public async Task Stash_of_paths_leaves_the_other_changes()
     {
         _repository.WriteFile("a.txt", "changed\n");

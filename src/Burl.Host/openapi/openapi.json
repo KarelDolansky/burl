@@ -2941,6 +2941,40 @@
         }
       }
     },
+    "/api/repos/{repoId}/stashes/keep": {
+      "post": {
+        "tags": [
+          "Stashes"
+        ],
+        "description": "Adds the changes that git put aside for a merge and did not bring back (leftStash of the status) to the list of stashes. No file changes. 404 stash-not-found when git has none or others put aside now, or a merge in progress brings them back.",
+        "operationId": "KeepLeftStash",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StashKeepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
     "/api/repos/{repoId}/operation": {
       "get": {
         "tags": [
@@ -7677,12 +7711,14 @@
         "required": [
           "branch",
           "operation",
+          "leftStash",
           "changes",
           "entries"
         ],
         "type": "object",
         "properties": {
           "branch": {
+            "description": "HEAD, its branch and the upstream.",
             "$ref": "#/components/schemas/BranchStatus"
           },
           "operation": {
@@ -7691,18 +7727,28 @@
                 "type": "null"
               },
               {
+                "description": "The operation in progress, or null.",
                 "$ref": "#/components/schemas/OperationInProgress"
               }
             ]
           },
+          "leftStash": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The commit with changes that git put aside for a merge (`merge.autoStash`) and did not bring back, because it was\nstopped or the merge was a squash. They are not in the list of stashes. Null for none, and while the merge is in progress."
+          },
           "changes": {
+            "description": "Numbers of the changes.",
             "$ref": "#/components/schemas/ChangeCounts"
           },
           "entries": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/StatusEntry"
-            }
+            },
+            "description": "The changed paths."
           }
         },
         "description": "HEAD, branch, upstream, operation in progress and changes of a repository. A bare repository has no changes."
@@ -8180,6 +8226,19 @@
           }
         },
         "description": "One stash, newest first in `git stash list`."
+      },
+      "StashKeepRequest": {
+        "required": [
+          "commit"
+        ],
+        "type": "object",
+        "properties": {
+          "commit": {
+            "type": "string",
+            "description": "The `leftStash` of `GET /status`."
+          }
+        },
+        "description": "Changes that git put aside and did not bring back."
       },
       "StashPushRequest": {
         "required": [

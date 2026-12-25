@@ -210,6 +210,30 @@ public static class StashWriteService
         }, cancellationToken);
     }
 
+    /// <summary>
+    /// Adds the changes that git put aside for a merge and did not bring back (<see cref="RepositoryStatus.LeftStash"/>) to
+    /// the list of stashes. No file changes.
+    /// </summary>
+    /// <param name="writer">Runs the write.</param>
+    /// <param name="repository">The repository.</param>
+    /// <param name="commit">The commit with the changes.</param>
+    /// <param name="cancellationToken">Cancels the write until it starts.</param>
+    /// <exception cref="StashNotFoundException">git has other changes put aside now, or none, or a merge in progress brings them back.</exception>
+    public static Task KeepLeftAsync(RepositoryWriter writer, RepositoryContext repository, string commit, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentException.ThrowIfNullOrEmpty(commit);
+        return writer.RunAsync(repository, async (session, token) =>
+        {
+            if (await AutoStash.LeftBehindAsync(repository, token) is not { } left || left != commit)
+            {
+                throw new StashNotFoundException(commit);
+            }
+
+            await AutoStash.KeepLeftBehindAsync(session, left);
+        }, cancellationToken);
+    }
+
     private static async Task<string> ResolveAsync(WriteSession session, string commit, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(commit);

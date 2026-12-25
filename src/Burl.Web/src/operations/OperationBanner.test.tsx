@@ -24,6 +24,7 @@ function status(operation: RepositoryStatus['operation'], conflicted: number): R
       isUpstreamGone: false,
     },
     operation,
+    leftStash: null,
     changes: { staged: 0, unstaged: 0, untracked: 0, conflicted },
     entries: [],
   };

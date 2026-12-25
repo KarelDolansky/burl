@@ -97,7 +97,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 Problem(StatusCodes.Status409Conflict, "files-not-written", notWritten.IsDone ? "Done, but not all files were written" : "Stopped part way", notWritten.Message),
                 ("output", notWritten.Output)),
             ChangesPutAsideException putAside => WithExtensions(
-                Problem(StatusCodes.Status409Conflict, "changes-put-aside", "Stopped, your changes are in a stash", putAside.Message),
+                Problem(StatusCodes.Status409Conflict, "changes-put-aside", putAside.Place == StashPlace.List ? "Stopped, your changes are in a stash" : "Stopped, your changes were put aside", putAside.Message),
                 ("commit", putAside.Commit),
                 ("output", putAside.Output)),
             DiscardHookFailedException hookFailed => WithExtensions(
