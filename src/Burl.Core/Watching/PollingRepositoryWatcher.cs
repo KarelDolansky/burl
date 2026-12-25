@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Burl.Core.Git;
 using Burl.Core.Repositories;
+using Burl.Core.Ssh;
 using Microsoft.Extensions.Logging;
 
 namespace Burl.Core.Watching;
@@ -92,20 +93,24 @@ public sealed partial class PollingRepositoryWatcher : IRepositoryWatcher
         _stopping.Dispose();
     }
 
-    /// <summary>A pause is never shorter than the poll before it, so a slow server works for Burl at most half of the time.</summary>
+    /// <summary>
+    /// A pause is never shorter than the poll before it, so a slow server works for Burl at most half of the time. One
+    /// that did not answer did not work.
+    /// </summary>
     private async Task RunAsync(CancellationToken cancellationToken)
     {
         while (true)
         {
             var started = _timeProvider.GetTimestamp();
-            await PollAsync(cancellationToken);
+            var answered = await PollAsync(cancellationToken);
             _watching.TrySetResult(_timeProvider.GetTimestamp());
             var took = _timeProvider.GetElapsedTime(started);
-            await Task.Delay(took > _interval ? took : _interval, _timeProvider, cancellationToken);
+            await Task.Delay(answered && took > _interval ? took : _interval, _timeProvider, cancellationToken);
         }
     }
 
-    private async Task PollAsync(CancellationToken cancellationToken)
+    /// <returns>False when the server could not be reached.</returns>
+    private async Task<bool> PollAsync(CancellationToken cancellationToken)
     {
         RepositoryContext? repository = null;
         Snapshot current;
@@ -116,11 +121,11 @@ public sealed partial class PollingRepositoryWatcher : IRepositoryWatcher
         }
         catch (RepositoryNotFoundException)
         {
-            return;
+            return true;
         }
         catch (Exception) when (cancellationToken.IsCancellationRequested)
         {
-            return;
+            return true;
         }
         catch (Exception ex)
         {
@@ -130,7 +135,7 @@ public sealed partial class PollingRepositoryWatcher : IRepositoryWatcher
             }
 
             _failed = true;
-            return;
+            return ex is not SshConnectionException;
         }
 
         var changes = _failed ? RepositoryChanges.All : _last is { } last ? current.ChangesSince(last) : RepositoryChanges.None;
@@ -140,6 +145,8 @@ public sealed partial class PollingRepositoryWatcher : IRepositoryWatcher
         {
             _publish(new RepositoryEvent(changes, _timeProvider.GetTimestamp()));
         }
+
+        return true;
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Polling the repository {Repository} failed")]

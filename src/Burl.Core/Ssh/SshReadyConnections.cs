@@ -65,9 +65,30 @@ internal sealed class SshReadyConnections(Func<SshDestination, string, Process> 
         }
     }
 
-    public async ValueTask DisposeAsync()
+    /// <summary>Ends the waiting connections, and those that are being made as soon as they are there; the next command starts new ones.</summary>
+    public void Renew()
     {
         List<Waiting> waiting;
+        lock (_lock)
+        {
+            waiting = [.. _servers.Values.SelectMany(server => server.Ready)];
+            foreach (var server in _servers.Values)
+            {
+                server.Ready.Clear();
+            }
+
+            _servers.Clear();
+        }
+
+        foreach (var connection in waiting)
+        {
+            connection.Dispose();
+            Track(EndAsync(connection.Process));
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
         lock (_lock)
         {
             if (_disposed)
@@ -76,17 +97,10 @@ internal sealed class SshReadyConnections(Func<SshDestination, string, Process> 
             }
 
             _disposed = true;
-            waiting = [.. _servers.Values.SelectMany(server => server.Ready)];
-            _servers.Clear();
         }
 
         await _disposing.CancelAsync();
-        foreach (var connection in waiting)
-        {
-            connection.Dispose();
-            Track(EndAsync(connection.Process));
-        }
-
+        Renew();
         while (Pending() is { Length: > 0 } pending)
         {
             await Task.WhenAll(pending);
@@ -178,7 +192,7 @@ internal sealed class SshReadyConnections(Func<SshDestination, string, Process> 
             server.Starting--;
             server.Accepts = ready;
             server.FailedAt = ready ? null : timeProvider.GetTimestamp();
-            if (ready && !_disposed)
+            if (ready && _servers.GetValueOrDefault(destination) == server)
             {
                 waiting = new Waiting(process!);
                 server.Ready.AddLast(waiting);

@@ -50,7 +50,7 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
             cancellationToken);
     }
 
-    public Task<GitResult> RunInteractiveAsync(
+    public virtual Task<GitResult> RunInteractiveAsync(
         GitRequest request,
         Func<Stream, Stream, CancellationToken, Task> session,
         CancellationToken cancellationToken)

@@ -7,6 +7,7 @@ using Burl.Core.Tests.Infrastructure;
 using Burl.Testing;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Burl.Core.Tests.Ssh;
 
@@ -204,6 +205,43 @@ public sealed class SshGitRunnerTests : IDisposable
                 runner.RunAsync(new GitRequest(Path.Combine(_scratch.FullName, "missing"), "status"), Token));
             exception.Message.ShouldContain("does not exist on server.test");
         });
+    }
+
+    [Fact]
+    public async Task SharedConnection_IsReplacedAfterTheComputerSlept()
+    {
+        var time = new FakeTimeProvider();
+        var request = new GitRequest(_repository.Path, "rev-parse", "HEAD");
+        await using (var connections = Connections(share: true, ready: 1, time))
+        {
+            var runner = Runner(new SshDestination(null, "server.test", null), connections);
+            await RunOnReadyConnectionAsync(() => runner.RunAsync(request, Token));
+            var before = Directory.GetFiles(SocketDirectory).ShouldHaveSingleItem();
+
+            time.AdjustTime(time.GetUtcNow() + TimeSpan.FromMinutes(10));
+            await runner.RunAsync(request, Token);
+
+            await WaitUntilAsync(() => Directory.GetFiles(SocketDirectory) is [var after] && after != before);
+            await RunOnReadyConnectionAsync(() => runner.RunAsync(request, Token));
+            Invocations().Where(i => i.Options.Contains("-O stop")).ShouldHaveSingleItem().Options.ShouldContain("-o ControlPath=" + before);
+        }
+
+        Directory.GetFiles(SocketDirectory).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task RunInteractiveAsync_EndsTheSessionAfterTheComputerSlept()
+    {
+        var time = new FakeTimeProvider();
+        await using var connections = Connections(timeProvider: time);
+        await using var objects = ObjectReaders.Create(Runner(new SshDestination(null, "server.test", null), connections), _repository.Path);
+        (await objects.ReadAsync("HEAD:a.txt", Token)).ShouldNotBeNull();
+
+        time.AdjustTime(time.GetUtcNow() + TimeSpan.FromMinutes(10));
+        time.Advance(TimeSpan.FromSeconds(2));
+
+        (await objects.ReadAsync("HEAD^{tree}", Token)).ShouldNotBeNull();
+        Invocations().Count.ShouldBe(2);
     }
 
     [Fact]

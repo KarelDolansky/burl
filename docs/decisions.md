@@ -393,6 +393,10 @@ for them (`SchemaReferenceIds`).
   fails, and a shared one would block every later command. ssh asks a silent server for a sign of life every
   `Burl:Ssh:KeepAliveInterval` (5 s) and gives up after three questions; the next command connects again, and the next
   successful poll refreshes the views.
+- **After sleep** no command waits for those questions: when the time of day moved on by more than 15 s between two ticks
+  of a timer (`SleepWatch`), the connections that wait for a command and the `cat-file` sessions end, and the shared
+  connection is told to end after its last command (`-O stop`), because a command that still runs may finish. The clocks of
+  the operating systems differ in whether they count sleep, so only the time of day tells.
 - **Few round trips.** On a server a command costs at least a round trip, so questions that do not depend on each other
   are asked at once: the location and the config at opening, the status and the operation in progress, both parts of a
   poll, the refs and the first page of the history, a working-tree file and its encoding attribute. The polls compare
@@ -409,7 +413,8 @@ for them (`SchemaReferenceIds`).
 - **Live updates by polling.** A server sends no file-system events, so `PollingRepositoryWatcher` runs `git status`
   and `git for-each-ref` while a view of the repository is subscribed, and reports the parts whose output changed. The
   pause between two polls is `Burl:Watcher:PollInterval` (3 s), or as long as the last poll took when that is more: a
-  server whose `git status` is slow would otherwise run it without a break. A failed poll never ends the watching: the
+  server whose `git status` is slow would otherwise run it without a break. After a connection that failed it is always
+  the interval, because the server did no work. A failed poll never ends the watching: the
   first of an outage is logged, and the next successful one reports everything.
 - **Tests** run ssh's stand-in `tests/Burl.FakeSsh`, which records the arguments and runs the remote command with a
   local POSIX sh (Git for Windows' sh on Windows), so quoting is tested through a real shell. The tests that open a

@@ -14,7 +14,9 @@ namespace Burl.Core.Ssh;
 /// there and connect on their own otherwise (<c>ControlMaster=no</c>). Commands never start the master themselves: a
 /// persisting master keeps the standard error of the process that started it open, so reading a command's errors to
 /// their end would wait for the master to exit. The masters Burl started are closed when it exits. Commands run on
-/// connections that already wait for one (<see cref="SshReadyConnections"/>), shared or not.
+/// connections that already wait for one (<see cref="SshReadyConnections"/>), shared or not. After the computer slept no
+/// command starts on a connection from before: the server or a router may have forgotten it, which ssh would notice only
+/// after <see cref="KeepAliveAttempts"/> questions.
 /// </summary>
 public sealed partial class SshConnections : IAsyncDisposable
 {
@@ -32,8 +34,12 @@ public sealed partial class SshConnections : IAsyncDisposable
     private readonly ILogger<SshConnections> _logger;
     private readonly SshOptions _options;
     private readonly SshReadyConnections? _ready;
+    private readonly SleepWatch _sleep;
     private readonly Lock _lock = new();
     private readonly Dictionary<string, (SshDestination Destination, DateTimeOffset Started)> _masters = new(StringComparer.Ordinal);
+    private readonly List<Task> _leaving = [];
+    private int _wakes;
+    private CancellationTokenSource _untilSleep = new();
     private string? _directory;
     private bool _ownsDirectory;
     private bool _reportedLongPath;
@@ -47,6 +53,20 @@ public sealed partial class SshConnections : IAsyncDisposable
         _ready = _options.ReadyConnections > 0
             ? new SshReadyConnections(Connect, _options.ReadyConnections, _options.ConnectionPersist, timeProvider)
             : null;
+        _sleep = new SleepWatch(_options.KeepAliveInterval * KeepAliveAttempts, LeaveConnections, timeProvider);
+    }
+
+    /// <summary>Cancelled after the computer slept, for a connection that waits: the server or a router may have forgotten it.</summary>
+    public CancellationToken UntilSleep
+    {
+        get
+        {
+            _sleep.Check();
+            lock (_lock)
+            {
+                return _untilSleep.Token;
+            }
+        }
     }
 
     /// <summary>
@@ -59,6 +79,8 @@ public sealed partial class SshConnections : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(destination);
         ArgumentNullException.ThrowIfNull(command);
+
+        _sleep.Check();
 
         // Until the shared connection is there, every connection that is made ready would be a login of its own.
         var ready = SharedSocket(destination) is not { } socket || File.Exists(socket) ? _ready : null;
@@ -116,19 +138,42 @@ public sealed partial class SshConnections : IAsyncDisposable
         return socket;
     }
 
+    /// <summary>
+    /// Commands that run go on, in case their connection is still there: <c>-O stop</c> ends a shared connection after
+    /// its last command. The next one gets another socket.
+    /// </summary>
+    private void LeaveConnections()
+    {
+        _ready?.Renew();
+        lock (_lock)
+        {
+            _wakes++;
+            _leaving.RemoveAll(task => task.IsCompleted);
+            _leaving.Add(_untilSleep.CancelAsync());
+            _untilSleep = new CancellationTokenSource();
+            _leaving.AddRange(_masters.Where(master => File.Exists(master.Key)).Select(master => ControlAsync("stop", master.Value.Destination, master.Key)));
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
+        _sleep.Dispose();
         if (_ready is not null)
         {
             await _ready.DisposeAsync().ConfigureAwait(false);
         }
 
         KeyValuePair<string, (SshDestination Destination, DateTimeOffset Started)>[] started;
+        Task[] leaving;
         lock (_lock)
         {
             started = [.. _masters];
             _masters.Clear();
+            leaving = [.. _leaving];
         }
+
+        await Task.WhenAll(leaving).ConfigureAwait(false);
+        _untilSleep.Dispose();
 
         foreach (var (socket, (destination, _)) in started)
         {
@@ -137,7 +182,7 @@ public sealed partial class SshConnections : IAsyncDisposable
                 continue;
             }
 
-            await StopMasterAsync(destination, socket).ConfigureAwait(false);
+            await ControlAsync("exit", destination, socket).ConfigureAwait(false);
         }
 
         if (_ownsDirectory && System.IO.Directory.Exists(_directory))
@@ -146,9 +191,10 @@ public sealed partial class SshConnections : IAsyncDisposable
         }
     }
 
-    private async Task StopMasterAsync(SshDestination destination, string socket)
+    /// <summary>Sends <paramref name="command"/> to a shared connection.</summary>
+    private async Task ControlAsync(string command, SshDestination destination, string socket)
     {
-        using var process = Process.Start(StartInfo(["-o", $"ControlPath={socket}", "-O", "exit", .. PortArguments(destination), "--", destination.Target]));
+        using var process = Process.Start(StartInfo(["-o", $"ControlPath={socket}", "-O", command, .. PortArguments(destination), "--", destination.Target]));
         if (process is null)
         {
             return;
@@ -241,7 +287,8 @@ public sealed partial class SshConnections : IAsyncDisposable
     private string SocketPath(SshDestination destination)
     {
         var name = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(destination.ToString())))[..16];
-        return Path.Combine(Directory(), name);
+        var wakes = Volatile.Read(ref _wakes);
+        return Path.Combine(Directory(), wakes == 0 ? name : string.Create(CultureInfo.InvariantCulture, $"{name}-{wakes}"));
     }
 
     private string Directory()

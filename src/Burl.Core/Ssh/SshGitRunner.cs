@@ -34,6 +34,13 @@ public sealed class SshGitRunner(SshDestination destination, SshConnections conn
         return command.Append("; else echo ").Append(PosixShell.Quote(NoDirectoryMessage)).Append(" >&2; exit 2; fi").ToString();
     }
 
+    /// <summary>A session waits for requests most of the time, so it ends when the computer slept, like every other waiting connection.</summary>
+    public override async Task<GitResult> RunInteractiveAsync(GitRequest request, Func<Stream, Stream, CancellationToken, Task> session, CancellationToken cancellationToken)
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, connections.UntilSleep);
+        return await base.RunInteractiveAsync(request, session, stop.Token);
+    }
+
     protected override Process Start(GitRequest request) => connections.Start(Destination, RemoteCommand(request));
 
     /// <summary>ssh's own failures end with 255; a shell that cannot find git ends with 127; a missing directory with 2 and Burl's message.</summary>

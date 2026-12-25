@@ -119,6 +119,34 @@ public sealed class SshReadyConnectionsTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Renew_ReplacesTheWaitingConnections()
+    {
+        await using var ready = Ready(count: 2);
+        ready.TryRun(Destination, "true").ShouldBeNull();
+        await WaitUntilAsync(() => _started.Count == 2);
+
+        ready.Renew();
+
+        await WaitUntilAsync(() => _started.All(started => started.HasEnded));
+        ready.TryRun(Destination, "true").ShouldBeNull();
+        using var process = await RunAsync(ready, "true");
+        _started.Count.ShouldBeGreaterThan(2);
+    }
+
+    [Fact]
+    public async Task Renew_EndsAConnectionThatIsReadyOnlyAfterwards()
+    {
+        await using var ready = Ready(count: 1, command: _ => "sleep 0.3; printf 'burl-ready\\n'; cat");
+        ready.TryRun(Destination, "true").ShouldBeNull();
+        await WaitUntilAsync(() => _started.Count == 1);
+
+        ready.Renew();
+
+        await WaitUntilAsync(() => _started.All(started => started.HasEnded));
+        _started.Count.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task DisposeAsync_EndsTheWaitingConnections()
     {
         await using var ready = Ready(count: 3);
