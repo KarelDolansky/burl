@@ -123,7 +123,8 @@ for them (`SchemaReferenceIds`).
   a third to none. A command that failed is never run again: a `stash push` may already have made its stash.
 - **A local write runs to its end.** Once it has the repository, neither a closed tab nor an aborted request stops it:
   a git stopped halfway leaves `index.lock` and half of the files behind. Only `Burl:Git:HookTimeout` (10 minutes, as
-  hooks and filters may be slow) limits it. A fetch, pull or push stays cancellable. When Burl ends, the process waits
+  hooks and filters may be slow) limits it. A fetch or push stays cancellable, and a pull until its commits are here: git
+  then changes files like in a merge, so it runs to its end and the UI offers no Cancel. When Burl ends, the process waits
   for a running write after the window has closed; it gives up the instance lock first, so a new launch meanwhile
   starts its own instance.
 - **A write ends with git, not with its output.** A program that a hook leaves in the background holds git's output
@@ -292,7 +293,8 @@ for them (`SchemaReferenceIds`).
   returns and newlines and reports every line (`GitRequest.StandardErrorProgress`), and keeps only newline-ended
   lines as the error text. The client picks an operation id, subscribes to
   `GET …/operations/{id}/progress` (server-sent events: `ready`, then the latest `progress`), and sends the id with
-  the request, so the request itself keeps plain problem details; cancelling aborts the request, which stops git.
+  the request, so the request itself keeps plain problem details; cancelling aborts the request, which stops git, and
+  `canCancel` in the progress says when it no longer does.
   Ended ids are remembered for a minute, so a subscriber that comes late gets the end instead of waiting for it.
   `Burl:Git:NetworkTimeout` (30 minutes) limits the time without progress, not the whole transfer: a large repository
   can take hours on a slow line, and a stopped clone is removed.

@@ -156,7 +156,7 @@ public static class RemoteService
     /// <param name="mode">How to combine the commits.</param>
     /// <param name="progress">Receives git's progress lines.</param>
     /// <param name="timeout">Time limit of the transfer and the merge or rebase, hooks included.</param>
-    /// <param name="cancellationToken">Cancels the pull.</param>
+    /// <param name="cancellationToken">Cancels the pull until it changes files.</param>
     /// <exception cref="NoCurrentBranchException">HEAD is not on a branch with commits.</exception>
     /// <exception cref="BranchChangedException">Another branch than the given one is checked out.</exception>
     /// <exception cref="UpstreamMissingException">The branch has no upstream.</exception>
@@ -174,7 +174,7 @@ public static class RemoteService
         RepositoryContext repository,
         string? branch,
         PullMode mode,
-        IProgress<string>? progress,
+        IPullProgress? progress,
         TimeSpan timeout,
         CancellationToken cancellationToken)
     {
@@ -205,6 +205,10 @@ public static class RemoteService
             await NetworkAsync(session, ["fetch", "--progress", "--no-recurse-submodules", head.UpstreamRemote], new WriteInput(null, timeout, Progress: progress), token);
             await EnsureNothingInTheWayAsync(session, head.Branch, mode, onlyFastForward: command.Contains("--ff-only"), token);
 
+            // git connects again, but then changes files, and stopped at that it would leave half of them behind.
+            token.ThrowIfCancellationRequested();
+            token = CancellationToken.None;
+            progress?.StartWriting();
             var result = await NetworkAsync(session, command, new WriteInput(null, timeout, OperationService.StopExitCodes, progress, OperationService.KeepCommentLines), token);
 
             if (result.ExitCode == 0)

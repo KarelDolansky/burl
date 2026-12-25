@@ -1199,7 +1199,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Pulls the upstream into the current branch. 409 no-current-branch, branch-changed when it is not the given one, upstream-missing, or pull-not-fast-forward (choose merge or rebase); 409 operation-in-progress during a merge or cherry-pick; 409 files-in-the-way, files-held, names-too-long, local-changes-in-the-way, marked-files-changed, identity-missing and changes-put-aside like merge, after the fetch; conflicts return stoppedIn, another stop is 409 operation-stopped with git's output. */
+    /** @description Pulls the upstream into the current branch. 409 no-current-branch, branch-changed when it is not the given one, upstream-missing, or pull-not-fast-forward (choose merge or rebase); 409 operation-in-progress during a merge or cherry-pick; 409 files-in-the-way, files-held, names-too-long, local-changes-in-the-way, marked-files-changed, identity-missing and changes-put-aside like merge, after the fetch; conflicts return stoppedIn, another stop is 409 operation-stopped with git's output. Aborting the request stops git only until it changes files, which the progress says with canCancel. */
     post: operations['Pull'];
     delete?: never;
     options?: never;
@@ -3159,6 +3159,8 @@ export interface components {
        * @description The percentage of the current phase, when the line has one.
        */
       percent: null | number;
+      /** @description Cancelling still stops the operation. */
+      canCancel: boolean;
     };
     RenameBranchRequest: {
       /** @description Local branch name without `refs/heads/`. */

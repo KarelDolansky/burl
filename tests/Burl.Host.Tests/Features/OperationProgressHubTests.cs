@@ -1,3 +1,4 @@
+using Burl.Core.Remotes;
 using Burl.Host.Features.Remotes;
 using Microsoft.Extensions.Time.Testing;
 
@@ -45,5 +46,19 @@ public sealed class OperationProgressHubTests
         using var subscription = _hub.Subscribe(Repository, Operation);
 
         subscription.Progress.Completion.IsCompleted.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Progress_says_when_a_pull_cannot_be_cancelled_any_more()
+    {
+        using var subscription = _hub.Subscribe("repo", "pull-1");
+        using var publisher = _hub.Publish("repo", "pull-1");
+
+        publisher.Report("Receiving objects:  45% (9/20)");
+        (await subscription.Progress.ReadAsync(TestContext.Current.CancellationToken)).ShouldBe(new RemoteProgress("Receiving objects:  45% (9/20)", 45, CanCancel: true));
+        publisher.StartWriting();
+        (await subscription.Progress.ReadAsync(TestContext.Current.CancellationToken)).ShouldBe(new RemoteProgress("Updating files", null, CanCancel: false));
+        publisher.Report("Updating files:  50% (1/2)");
+        (await subscription.Progress.ReadAsync(TestContext.Current.CancellationToken)).ShouldBe(new RemoteProgress("Updating files:  50% (1/2)", 50, CanCancel: false));
     }
 }

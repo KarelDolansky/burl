@@ -88,7 +88,10 @@ describe('CloneDialog', () => {
     renderDialog(untilAborted);
     const stream = await startClone('https://example.com/project.git');
     stream.emit('ready');
-    stream.emit('progress', JSON.stringify({ text: 'Receiving objects:  45% (9/20)', percent: 45 }));
+    stream.emit(
+      'progress',
+      JSON.stringify({ text: 'Receiving objects:  45% (9/20)', percent: 45, canCancel: true }),
+    );
 
     expect(await screen.findByText(/Receiving objects/)).toBeDefined();
     expect(screen.getByRole('progressbar', { name: 'Cloning' }).getAttribute('value')).toBe('45');

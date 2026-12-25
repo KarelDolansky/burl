@@ -56,9 +56,11 @@ export function RemoteButtons({
           {progress !== null && (progress.percent !== null ? `${String(progress.percent)}% ` : '')}
           {progress?.text.split(':')[0]}
         </span>
-        <button type="button" className={buttonClass} onClick={cancel}>
-          Cancel
-        </button>
+        {progress?.canCancel !== false && (
+          <button type="button" className={buttonClass} onClick={cancel}>
+            Cancel
+          </button>
+        )}
       </span>
     );
   }

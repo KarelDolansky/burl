@@ -106,7 +106,10 @@ describe('RemoteControls', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Push 1' }));
     const stream = await progressStream();
     stream.emit('ready');
-    stream.emit('progress', JSON.stringify({ text: 'Writing objects:  45% (9/20)', percent: 45 }));
+    stream.emit(
+      'progress',
+      JSON.stringify({ text: 'Writing objects:  45% (9/20)', percent: 45, canCancel: true }),
+    );
 
     const dialog = await screen.findByRole('alertdialog', { name: 'Push rejected' });
     expect(dialog.textContent).toContain('[rejected] (fetch first)');
@@ -208,7 +211,10 @@ describe('RemoteControls', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Fetch' }));
     const stream = await progressStream();
     stream.emit('ready');
-    stream.emit('progress', JSON.stringify({ text: 'Receiving objects:  45% (9/20)', percent: 45 }));
+    stream.emit(
+      'progress',
+      JSON.stringify({ text: 'Receiving objects:  45% (9/20)', percent: 45, canCancel: true }),
+    );
 
     await waitFor(() => {
       expect(screen.getByRole('status').textContent).toContain('Fetching… 45% Receiving objects');
@@ -218,6 +224,25 @@ describe('RemoteControls', () => {
     await screen.findByRole('button', { name: 'Fetch' });
     expect(aborted).toBe(true);
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('offers no Cancel once a pull changes files', async () => {
+    mockApi({
+      [`GET /api/repos/${repoId}/status`]: () => json(status('main', 'origin/main', 0, 2)),
+      [`POST /api/repos/${repoId}/pull`]: () => new Promise<Response>(() => undefined),
+    });
+    renderControls();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Pull 2' }));
+    const stream = await progressStream();
+    stream.emit('ready');
+    screen.getByRole('button', { name: 'Cancel' });
+    stream.emit('progress', JSON.stringify({ text: 'Updating files', percent: null, canCancel: false }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    });
+    expect(screen.getByRole('status').textContent).toContain('Pulling… Updating files');
   });
 
   it('asks whether to merge or rebase when the pull cannot fast-forward', async () => {

@@ -649,4 +649,64 @@ public sealed class RemoteServiceTests : IDisposable
         _local.Git("rev-parse", "HEAD").ShouldBe(commit);
         File.ReadAllText(_local.FullPath(".env")).ShouldBe("mine\n");
     }
+
+    [Theory]
+    [InlineData(PullMode.Default)]
+    [InlineData(PullMode.Merge)]
+    [InlineData(PullMode.Rebase)]
+    public async Task PullAsync_CancelledWhileItWritesFiles_RunsToItsEnd(PullMode mode)
+    {
+        _other.WriteFile(".gitattributes", "*.dat filter=slow\n").WriteFile("slow.dat", "slow\n").WriteFile("z.txt", "z\n");
+        var pushed = _other.Commit("Slow file");
+        _other.Git("push", "--quiet", "origin", "main");
+        if (mode != PullMode.Default)
+        {
+            _local.WriteFile("local.txt", "local\n").Commit("Local");
+        }
+
+        SlowFilter.Define(_local, "sleep 1");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
+
+        var pull = RemoteService.PullAsync(Writer, context, branch: null, mode, progress: null, Timeout, cancel.Token);
+        await SlowFilter.StartedAsync(_local, Token);
+        await cancel.CancelAsync();
+        (await pull).StoppedIn.ShouldBeNull();
+
+        File.ReadAllText(_local.FullPath("z.txt")).ShouldBe("z\n");
+        _local.Git("merge-base", "HEAD", pushed).ShouldBe(pushed);
+        _local.Git("status", "--porcelain").ShouldBeEmpty();
+        File.Exists(_local.FullPath(".git/index.lock")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task PullAsync_CancelledBeforeItWritesFiles_ChangesNoBranch()
+    {
+        var pushed = PushFromOther("other.txt", "other\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var progress = new CancellingProgress(cancel);
+
+        await Should.ThrowAsync<OperationCanceledException>(() =>
+            RemoteService.PullAsync(Writer, context, branch: null, PullMode.Default, progress, Timeout, cancel.Token));
+
+        progress.IsWriting.ShouldBeFalse();
+        _local.Git("rev-parse", "HEAD").ShouldBe(_first);
+        _local.Git("status", "--porcelain").ShouldBeEmpty();
+
+        await RemoteService.PullAsync(Writer, context, branch: null, PullMode.Default, progress, Timeout, Token);
+
+        progress.IsWriting.ShouldBeTrue();
+        _local.Git("rev-parse", "HEAD").ShouldBe(pushed);
+    }
+
+    /// <summary>Cancels at the first line of the fetch.</summary>
+    private sealed class CancellingProgress(CancellationTokenSource cancel) : IPullProgress
+    {
+        public bool IsWriting { get; private set; }
+
+        public void Report(string value) => cancel.Cancel();
+
+        public void StartWriting() => IsWriting = true;
+    }
 }
