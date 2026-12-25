@@ -42,13 +42,17 @@ internal static class TextComparer
             likelyAlgorithm,
             async algorithm =>
             {
-                string[] arguments =
-                [
-                    "diff", "--no-index", "-U0", "--no-color", "--diff-algorithm=" + algorithm,
-                    .. DiffService.WhitespaceArguments(whitespace), "--", oldFile, newFile,
-                ];
-                var result = await runner.RunAsync(
-                    new GitRequest(directory, arguments) { SuccessExitCodes = new HashSet<int> { 0, 1 } },
+                var result = await HistogramLimit.RunAsync(
+                    algorithm,
+                    (used, token) =>
+                    {
+                        string[] arguments =
+                        [
+                            "diff", "--no-index", "-U0", "--no-color", "--diff-algorithm=" + used,
+                            .. DiffService.WhitespaceArguments(whitespace), "--", oldFile, newFile,
+                        ];
+                        return runner.RunAsync(new GitRequest(directory, arguments) { SuccessExitCodes = new HashSet<int> { 0, 1 } }, token);
+                    },
                     cancellationToken);
                 return HunkParser.Parse(result.StandardOutput.Span);
             },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hunkParts, intralineRanges } from './intraline';
+import { intralineRanges, partsOfPairs } from './intraline';
 
 describe('intralineRanges', () => {
   it('finds changed words with 1-based, end-exclusive columns', () => {
@@ -53,31 +53,16 @@ describe('long lines', () => {
   });
 });
 
-describe('hunkParts', () => {
-  const hunks = [
-    { oldStart: 1, oldCount: 2, newStart: 1, newCount: 2 },
-    { oldStart: 4, oldCount: 1, newStart: 4, newCount: 1 },
-  ];
-  const oldLines = ['a 1', 'b 1', 'same', 'c 1'];
-  const newLines = ['a 2', 'b 2', 'same', 'c 2'];
+describe('partsOfPairs', () => {
+  it('finds the changed parts of the lines asked for', () => {
+    const partsOf = partsOfPairs(['a 1', 'gone', 'b 1'], ['a 2', 'b 2'], 'words');
 
-  it('pairs the lines of every hunk', () => {
-    const parts = hunkParts(hunks, oldLines, newLines, 'words');
-
-    expect(parts.map((hunk) => hunk.map((pair) => [pair.oldLine, pair.newLine]))).toEqual([
-      [
-        [1, 1],
-        [2, 2],
-      ],
-      [[4, 4]],
-    ]);
-    expect(parts[1]?.[0]?.new).toEqual([{ start: 3, end: 4 }]);
+    expect(partsOf(3, 2)).toEqual({ old: [{ start: 3, end: 4 }], new: [{ start: 3, end: 4 }] });
   });
 
-  it('stops when its time is over', () => {
-    let time = 0;
-    const parts = hunkParts(hunks, oldLines, newLines, 'words', () => (time += 100));
+  it('compares a pair once', () => {
+    const partsOf = partsOfPairs(['a 1'], ['a 2'], 'words');
 
-    expect(parts.map((hunk) => hunk.length)).toEqual([2, 0]);
+    expect(partsOf(1, 1)).toBe(partsOf(1, 1));
   });
 });

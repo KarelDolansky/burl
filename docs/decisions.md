@@ -768,8 +768,13 @@ for them (`SchemaReferenceIds`).
   ranges (binary search, O(log n) per scroll event). Ribbons between the editors are SVG paths drawn for the visible
   range only.
 - **Intra-line highlighting** (words, characters, whole lines or none) is computed in the browser with `diff`
-  (jsdiff) for changed line pairs. A pair with more than 200 edits is highlighted whole, and so are the pairs left
-  after 250 ms, so a long line or a huge change does not block the window.
+  (jsdiff) for changed line pairs, but only for the visible lines and 50 lines around them, so it does not matter how
+  much changed in the file. A pair with more than 200 edits is highlighted whole. While the user types, the decorations
+  move with the text and are made again when git's hunks of that text arrive.
+- **Files with very many changes.** git's `histogram` looks through the rest of the file again after every change, so
+  20,000 changes in 140,000 lines take it 8 s. When it takes longer than 250 ms, git also compares with `patience`, from
+  which histogram is derived; if the changes times the lines are more than 150 million, that result is used
+  (`HistogramLimit`). The size decides, not the time, so staging lines finds the same changes as the diff shows.
 - **Navigation.** F7 / Shift+F7 move between changes; at the last change the first press shows a hint and the second
   press opens the next file, as in the change list order.
 - **Preferences** (layout, highlighting, whitespace mode, collapsing and context lines, synchronised scrolling,

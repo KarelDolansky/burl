@@ -53,14 +53,11 @@ public static class LineStagingService
             async (session, token) =>
             {
                 var algorithm = await DiffService.GetAlgorithmAsync(repository, token);
-                List<string> diff = ["diff", "-U0", "--no-color", "--diff-algorithm=" + algorithm, "--no-renames"];
-                if (direction == LineStagingDirection.Unstage)
-                {
-                    diff.Add("--cached");
-                }
-
-                diff.AddRange(["--", path]);
-                var output = await session.ReadAsync(diff, token);
+                string[] sides = direction == LineStagingDirection.Unstage ? ["--cached"] : [];
+                var output = await HistogramLimit.RunAsync(
+                    algorithm,
+                    (used, stop) => session.ReadAsync(["diff", "-U0", "--no-color", "--diff-algorithm=" + used, "--no-renames", .. sides, "--", path], stop),
+                    token);
                 if (LfsPointerParser.IsInDiff(output.StandardOutput.Span))
                 {
                     throw new ArgumentException($"'{path}' is stored by Git LFS, so only the whole file can be staged.");

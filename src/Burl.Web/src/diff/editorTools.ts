@@ -1,6 +1,6 @@
 import type { IntralineHighlight } from '../api/settings';
 import { hunkKind, hunkRanges, noConflicts, type ConflictHunks, type DiffSide, type Hunk } from './hunks';
-import type { HighlightMode, PairParts } from './intraline';
+import type { HighlightMode, PartsOfPair } from './intraline';
 import { monaco } from './monaco';
 import type { UnifiedDocument } from './unified';
 
@@ -145,92 +145,114 @@ function wholeLines(
   ];
 }
 
-function inline(line: number, start: number, end: number, className: string): Decoration {
-  return { range: new monaco.Range(line, start, line, end), options: { inlineClassName: className } };
+/** The decorations of a diff in one editor. */
+export interface ChangeDecorations {
+  /** The changed lines. */
+  lines: Decoration[];
+  /** The changed parts of the lines from `first` to `last`. */
+  partsWithin: (first: number, last: number) => Decoration[];
+}
+
+/** Lines of an editor that are paired with the lines of the other side: the n-th one is in the n-th pair of a hunk. */
+interface PairedLines {
+  start: number;
+  count: number;
+  hunk: Hunk;
+  side: DiffSide;
+  className: string;
+}
+
+function pairedLines(start: number, hunk: Hunk, side: DiffSide, className: string): PairedLines[] {
+  const count = Math.min(hunk.oldCount, hunk.newCount);
+  return count === 0 ? [] : [{ start, count, hunk, side, className }];
+}
+
+/** Finds the changed parts in `blocks`, which are in the order of their lines. */
+function partsWithin(blocks: readonly PairedLines[], partsOf: PartsOfPair): ChangeDecorations['partsWithin'] {
+  return (first, last) => {
+    let low = 0;
+    let high = blocks.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      const block = blocks[middle];
+      if (block !== undefined && block.start + block.count <= first) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    const decorations: Decoration[] = [];
+    for (let index = low; index < blocks.length; index += 1) {
+      const block = blocks[index];
+      if (block === undefined || block.start > last) {
+        break;
+      }
+      const { start, count, hunk, side, className } = block;
+      const end = Math.min(start + count - 1, last);
+      for (let line = Math.max(start, first); line <= end; line += 1) {
+        const pair = line - start;
+        for (const part of partsOf(hunk.oldStart + pair, hunk.newStart + pair)[side]) {
+          decorations.push({
+            range: new monaco.Range(line, part.start, line, part.end),
+            options: { inlineClassName: className },
+          });
+        }
+      }
+    }
+    return decorations;
+  };
 }
 
 /** Line and intra-line decorations of one side of the side-by-side view. */
 export function sideDecorations(
   side: DiffSide,
   hunks: readonly Hunk[],
-  parts: readonly PairParts[][],
+  partsOf: PartsOfPair,
   mode: HighlightMode,
   conflicts: ConflictHunks = noConflicts,
-): Decoration[] {
-  const decorations: Decoration[] = [];
+): ChangeDecorations {
+  const lines: Decoration[] = [];
+  const paired: PairedLines[] = [];
   for (const [index, hunk] of hunks.entries()) {
     const kind = hunkKind(hunk);
     const ranges = hunkRanges(hunk);
+    const start = side === 'old' ? ranges.oldStart : ranges.newStart;
+    const end = side === 'old' ? ranges.oldEnd : ranges.newEnd;
     if (conflicts.has(index)) {
-      decorations.push(
-        ...(side === 'old'
-          ? wholeLines(ranges.oldStart, ranges.oldEnd, mode, 'conflict')
-          : wholeLines(ranges.newStart, ranges.newEnd, mode, 'conflict')),
-      );
+      lines.push(...wholeLines(start, end, mode, 'conflict'));
       continue;
     }
-    if (side === 'old') {
-      decorations.push(
-        ...wholeLines(ranges.oldStart, ranges.oldEnd, mode, kind === 'deleted' ? 'deleted' : 'modified'),
-      );
-    } else {
-      decorations.push(
-        ...wholeLines(ranges.newStart, ranges.newEnd, mode, kind === 'added' ? 'added' : 'modified'),
-      );
-    }
-    for (const pair of parts[index] ?? []) {
-      const line = side === 'old' ? pair.oldLine : pair.newLine;
-      for (const part of side === 'old' ? pair.old : pair.new) {
-        decorations.push(inline(line, part.start, part.end, 'burl-inline-modified'));
-      }
-    }
+    lines.push(...wholeLines(start, end, mode, kind));
+    paired.push(...pairedLines(start, hunk, side, 'burl-inline-modified'));
   }
-  return decorations;
+  return { lines, partsWithin: partsWithin(paired, partsOf) };
 }
 
 /** Decorations of the unified view: deleted and added lines, and the changed parts of paired lines. */
 export function unifiedDecorations(
   document: UnifiedDocument,
   hunks: readonly Hunk[],
-  parts: readonly PairParts[][],
+  partsOf: PartsOfPair,
   mode: HighlightMode,
-): Decoration[] {
-  const decorations: Decoration[] = [];
+): ChangeDecorations {
+  const lines: Decoration[] = [];
+  const paired: PairedLines[] = [];
   for (const unifiedHunk of document.hunks) {
     const hunk = hunks[unifiedHunk.index];
     if (hunk === undefined) {
       continue;
     }
+    const isModified = hunkKind(hunk) === 'modified';
     const deletedStart = unifiedHunk.start;
     const addedStart = deletedStart + hunk.oldCount;
-    decorations.push(
-      ...wholeLines(
-        deletedStart,
-        addedStart,
-        mode,
-        'deleted',
-        hunkKind(hunk) === 'modified' ? 'modified' : 'deleted',
-      ),
+    lines.push(
+      ...wholeLines(deletedStart, addedStart, mode, 'deleted', isModified ? 'modified' : 'deleted'),
+      ...wholeLines(addedStart, addedStart + hunk.newCount, mode, 'added', isModified ? 'modified' : 'added'),
     );
-    decorations.push(
-      ...wholeLines(
-        addedStart,
-        addedStart + hunk.newCount,
-        mode,
-        'added',
-        hunkKind(hunk) === 'modified' ? 'modified' : 'added',
-      ),
+    paired.push(
+      ...pairedLines(deletedStart, hunk, 'old', 'burl-inline-deleted'),
+      ...pairedLines(addedStart, hunk, 'new', 'burl-inline-added'),
     );
-    for (const pair of parts[unifiedHunk.index] ?? []) {
-      for (const part of pair.old) {
-        const line = deletedStart + pair.oldLine - hunk.oldStart;
-        decorations.push(inline(line, part.start, part.end, 'burl-inline-deleted'));
-      }
-      for (const part of pair.new) {
-        const line = addedStart + pair.newLine - hunk.newStart;
-        decorations.push(inline(line, part.start, part.end, 'burl-inline-added'));
-      }
-    }
   }
-  return decorations;
+  return { lines, partsWithin: partsWithin(paired, partsOf) };
 }

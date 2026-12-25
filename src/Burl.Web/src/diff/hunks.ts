@@ -79,17 +79,6 @@ export function mapLine(ranges: readonly HunkRanges[], position: number, from: D
   return position - fromEnd + toEnd;
 }
 
-/** Pairs the lines of a modified hunk for intra-line highlighting: the i-th old line with the i-th new line. */
-export function pairLines(hunk: Hunk): { oldLine: number; newLine: number }[] {
-  if (hunkKind(hunk) !== 'modified') {
-    return [];
-  }
-  return Array.from({ length: Math.min(hunk.oldCount, hunk.newCount) }, (_, index) => ({
-    oldLine: hunk.oldStart + index,
-    newLine: hunk.newStart + index,
-  }));
-}
-
 /** An unchanged stretch of lines that can be collapsed, in old- and new-side line numbers (inclusive). */
 export interface UnchangedRegion {
   oldStart: number;

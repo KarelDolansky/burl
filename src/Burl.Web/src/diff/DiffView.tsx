@@ -303,7 +303,7 @@ export function DiffView({
             : {
                 onChange: editing.onChange,
                 collapseHunks: editing.collapseHunks,
-                revertable: editing.hunksCurrent,
+                hunksCurrent: editing.hunksCurrent,
               })}
           {...(hunkStaging === undefined ? {} : { hunkStaging })}
         />

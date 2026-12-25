@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hunkKind, hunkRanges, mapLine, pairLines, unchangedRegions, type Hunk } from './hunks';
+import { hunkKind, hunkRanges, mapLine, unchangedRegions, type Hunk } from './hunks';
 
 const hunk = (oldStart: number, oldCount: number, newStart: number, newCount: number): Hunk => ({
   oldStart,
@@ -47,16 +47,6 @@ describe('mapLine', () => {
 
   it('is the identity without hunks', () => {
     expect(mapLine([], 7.5, 'new')).toBe(7.5);
-  });
-});
-
-describe('pairLines', () => {
-  it('pairs the i-th lines of a modified hunk and nothing else', () => {
-    expect(pairLines(hunk(4, 3, 4, 2))).toEqual([
-      { oldLine: 4, newLine: 4 },
-      { oldLine: 5, newLine: 5 },
-    ]);
-    expect(pairLines(hunk(4, 0, 5, 2))).toEqual([]);
   });
 });
 

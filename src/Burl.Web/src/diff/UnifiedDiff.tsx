@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useMonacoTheme } from './useMonacoTheme';
+import { useChangeHighlight } from './changeHighlight';
 import { applyCollapsedRegions } from './collapsedRegions';
 import { highlightMode, unifiedDecorations } from './editorTools';
-import { hunkParts } from './intraline';
+import { partsOfPairs } from './intraline';
 import { keepView, restoreView, type KeptView } from './keptView';
 import { createDiffModel, forgetModel, monaco } from './monaco';
 import type { DiffEditorsProps } from './SideBySideDiff';
@@ -23,6 +24,7 @@ export function UnifiedDiff({
 }: DiffEditorsProps) {
   useMonacoTheme();
   const [editor, ref] = useDiffEditor();
+  const changes = useChangeHighlight(editor);
   const model = useRef<monaco.editor.ITextModel | null>(null);
   const keptView = useRef<KeptView | null>(null);
   const oldLines = useMemo(() => splitLines(oldText), [oldText]);
@@ -90,13 +92,8 @@ export function UnifiedDiff({
       return;
     }
     const mode = highlightMode(highlight);
-    const decorations = editor.createDecorationsCollection(
-      unifiedDecorations(document, hunks, hunkParts(hunks, oldLines, newLines, mode), mode),
-    );
-    return () => {
-      decorations.clear();
-    };
-  }, [editor, document, path, fileKey, syntaxHighlighting, hunks, oldLines, newLines, highlight]);
+    changes.current?.show(unifiedDecorations(document, hunks, partsOfPairs(oldLines, newLines, mode), mode));
+  }, [editor, changes, document, path, fileKey, syntaxHighlighting, hunks, oldLines, newLines, highlight]);
 
   useEffect(() => {
     if (editor === null || model.current === null) {

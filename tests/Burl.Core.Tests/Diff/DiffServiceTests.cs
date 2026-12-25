@@ -275,6 +275,22 @@ public sealed partial class DiffServiceTests : IAsyncDisposable
         diffs[^1].Arguments.ShouldContain("--diff-algorithm=" + configured);
     }
 
+    [Fact]
+    public async Task GetHunksAsync_DoesNotWaitForHistogramWithManyChangesInALongFile()
+    {
+        const int Lines = 50_000;
+        _repository.WriteFile("data.txt", string.Concat(Enumerable.Range(0, Lines).Select(line => $"row {line}\n"))).Commit("Initial");
+        _repository.WriteFile("data.txt", string.Concat(Enumerable.Range(0, Lines).Select(line => line % 2 == 0 ? $"row {line}\n" : $"changed {line}\n")));
+        _context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        using var runner = new ObservedGitRunner(_context.Runner);
+
+        var hunks = await DiffService.GetHunksAsync(
+            _context with { Runner = runner }, FileSide.Index, FileSide.WorkingTree, "data.txt", null, WhitespaceMode.None, TestContext.Current.CancellationToken);
+
+        hunks.Hunks.ShouldBe(Enumerable.Range(1, Lines / 2).Select(change => new Hunk(2 * change, 1, 2 * change, 1)));
+        runner.Requests.Last(request => request.Subcommand == "diff").Arguments.ShouldContain("--diff-algorithm=patience");
+    }
+
     [Theory]
     [InlineData("worktree", "worktree")]
     [InlineData("index", "index")]

@@ -445,3 +445,50 @@ test('lets the browser ask before a tab with unsaved changes closes', async ({
   await prompt.dismiss();
   expect(page.isClosed()).toBe(false);
 });
+
+test('keeps the highlighted words in place while lines are typed above them', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const file = path.join(fixtureRepository, 'values.txt');
+  const text = (changed: string) =>
+    Array.from({ length: 400 }, (_, index) =>
+      index % 100 === 10 || index >= 300 ? `value ${String(index)} ${changed}` : `value ${String(index)}`,
+    ).join('\n') + '\n';
+  await writeFile(file, text('old'));
+  execFileSync('git', ['-C', fixtureRepository, 'add', 'values.txt']);
+  await writeFile(file, text('new'));
+  const page = await openBurl([fixtureRepository]);
+  await page
+    .getByRole('listbox', { name: 'Changed files' })
+    .getByRole('option', { name: /values\.txt/ })
+    .last()
+    .click();
+  const editor = page.getByTestId('diff-new');
+  const words = editor.locator('.burl-inline-modified');
+  await expect(editor).toHaveAttribute('data-editable', 'true');
+  await expect(words.first()).toHaveText('new');
+  await editor.locator('.view-lines').click();
+  await page.keyboard.press('Control+End');
+  await expect.poll(() => words.count()).toBeGreaterThan(5);
+  expect(new Set(await words.allTextContents())).toEqual(new Set(['new']));
+  await page.keyboard.press('Control+Home');
+  await expect(editor.locator('.view-line').first()).toHaveText('value 0');
+  await expect(words.first()).toHaveText('new');
+  const { released, release } = answerLater();
+  await page.route(/\/diff\/hunks-for-buffer/, async (route) => {
+    await released;
+    await route.fallback();
+  });
+  const asked = page.waitForRequest(/\/diff\/hunks-for-buffer/);
+
+  await page.keyboard.type('first\nsecond\n');
+  await asked;
+
+  await expect(editor.locator('.view-line').first()).toHaveText('first');
+  expect(new Set(await words.allTextContents())).toEqual(new Set(['new']));
+  release();
+  await expect(editor.locator('.burl-line-added')).toHaveCount(2);
+  await expect(words.first()).toHaveText('new');
+  expect(new Set(await words.allTextContents())).toEqual(new Set(['new']));
+});

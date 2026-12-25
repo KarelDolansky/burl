@@ -43,6 +43,22 @@ public sealed class LineStagingServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task StageLinesAsync_FindsTheShownChangeAmongVeryManyInALongFile()
+    {
+        const int Lines = 40_000;
+        string Text(Func<int, bool> isChanged) => string.Concat(Enumerable.Range(1, Lines).Select(line => isChanged(line) ? $"changed {line}\n" : $"row {line}\n"));
+        _repository.WriteFile("data.txt", Text(_ => false)).Commit("Data");
+        _repository.WriteFile("data.txt", Text(line => line % 2 == 0));
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var hunks = (await DiffService.GetHunksAsync(context, FileSide.Index, FileSide.WorkingTree, "data.txt", null, WhitespaceMode.None, Token)).Hunks;
+        hunks.Count.ShouldBe(Lines / 2);
+
+        await LineStagingService.StageLinesAsync(Writer, context, "data.txt", Whole(hunks, 4999), Token);
+
+        _repository.Git("show", ":data.txt").ShouldBe(Text(line => line == 10_000).TrimEnd());
+    }
+
+    [Fact]
     public async Task StageLinesAsync_StagesOnlyTheSelectedLinesOfAChange()
     {
         _repository.WriteFile("a.txt", "one\nTWO\nTHREE\nfour\nfive\nsix\nseven\neight\nnine\n");

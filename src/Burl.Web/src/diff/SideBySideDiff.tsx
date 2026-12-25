@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMonacoTheme } from './useMonacoTheme';
 import type { Preferences } from '../api/settings';
+import { useChangeHighlight } from './changeHighlight';
 import { applyCollapsedRegions } from './collapsedRegions';
 import {
   highlightMode,
@@ -10,7 +11,7 @@ import {
   trySetScrollTop,
 } from './editorTools';
 import { hunkRanges, mapLine, unchangedRegions, type DiffSide, type Hunk } from './hunks';
-import { hunkParts } from './intraline';
+import { partsOfPairs } from './intraline';
 import { keepView, restoreView, type KeptView } from './keptView';
 import { selectedLineRange, selectionOnSide, stagingSymbol, type LineSelection } from './lineSelection';
 import { createDiffModel, forgetModel, monaco } from './monaco';
@@ -37,8 +38,8 @@ export interface DiffEditorsProps {
   onChange?: (text: string) => void;
   /** Hunks that define the collapsed regions, when they differ from `hunks` (an edit in progress); null: not known yet. */
   collapseHunks?: Hunk[] | null;
-  /** `hunks` describe the new side's current text, so each ribbon offers an arrow that reverts its hunk. */
-  revertable?: boolean;
+  /** `hunks` describe the new side's current text; while it is edited, each ribbon then offers to revert its hunk. */
+  hunksCurrent?: boolean;
   /** Receives the changed lines the user selects; null when nothing is selected. */
   onSelectLines?: (selection: LineSelection | null) => void;
   /** Each ribbon offers a button that stages or unstages its hunk. */
@@ -71,7 +72,7 @@ export function SideBySideDiff({
   editable = false,
   onChange,
   collapseHunks = hunks,
-  revertable = false,
+  hunksCurrent = true,
   onSelectLines,
   hunkStaging,
 }: DiffEditorsProps) {
@@ -91,6 +92,8 @@ export function SideBySideDiff({
   const newModelKey = editable ? null : newText;
   const [oldEditor, oldRef] = useDiffEditor();
   const [newEditor, newRef] = useDiffEditor();
+  const oldChanges = useChangeHighlight(oldEditor);
+  const newChanges = useChangeHighlight(newEditor);
 
   useEffect(() => {
     const subscriptions = (
@@ -210,8 +213,10 @@ export function SideBySideDiff({
     externalText.current?.();
   }, [newText]);
 
+  // Between an edit and its hunks, the decorations shown before move with the text.
   useEffect(() => {
     if (
+      !hunksCurrent ||
       oldEditor === null ||
       newEditor === null ||
       models.current.old === null ||
@@ -220,16 +225,14 @@ export function SideBySideDiff({
       return;
     }
     const mode = highlightMode(highlight);
-    const parts = hunkParts(hunks, oldLines, newLines, mode);
-    const oldDecorations = oldEditor.createDecorationsCollection(sideDecorations('old', hunks, parts, mode));
-    const newDecorations = newEditor.createDecorationsCollection(sideDecorations('new', hunks, parts, mode));
-    return () => {
-      oldDecorations.clear();
-      newDecorations.clear();
-    };
+    const partsOf = partsOfPairs(oldLines, newLines, mode);
+    oldChanges.current?.show(sideDecorations('old', hunks, partsOf, mode));
+    newChanges.current?.show(sideDecorations('new', hunks, partsOf, mode));
   }, [
     oldEditor,
     newEditor,
+    oldChanges,
+    newChanges,
     oldText,
     newText,
     path,
@@ -237,6 +240,7 @@ export function SideBySideDiff({
     fileKey,
     syntaxHighlighting,
     hunks,
+    hunksCurrent,
     oldLines,
     newLines,
     highlight,
@@ -389,7 +393,7 @@ export function SideBySideDiff({
         hunkCount={hunks.length}
         height={gutterHeight}
         actions={[
-          ...(revertable
+          ...(editable && hunksCurrent
             ? [
                 {
                   side: 'old' as const,
