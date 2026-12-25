@@ -107,6 +107,10 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
     public Task<GitResult> ReadAsync(IReadOnlyList<string> arguments, IReadOnlySet<int> successExitCodes, CancellationToken cancellationToken) =>
         runner.RunAsync(new GitRequest(repository.CommandDirectory, arguments) { SuccessExitCodes = successExitCodes }, cancellationToken);
 
+    /// <summary>Runs a read command with data on standard input.</summary>
+    public Task<GitResult> ReadAsync(IReadOnlyList<string> arguments, Stream standardInput, CancellationToken cancellationToken) =>
+        runner.RunAsync(new GitRequest(repository.CommandDirectory, arguments) { StandardInput = standardInput }, cancellationToken);
+
     /// <summary>Reads all settings that hold in the repository.</summary>
     internal async Task<IReadOnlyList<ConfigEntry>> ReadConfigAsync(CancellationToken cancellationToken) =>
         ConfigListParser.Parse((await ReadAsync(["config", "--list", "--show-scope", "--show-origin", "-z"], cancellationToken)).StandardOutput.Span);

@@ -78,6 +78,8 @@ public static class WriteCommandPolicy
             new(["--progress", "--no-recurse-submodules", "--all"], TakesPaths: false),
             new(["--quiet", "--no-recurse-submodules", "--no-write-fetch-head", "--all"], TakesPaths: false),
             new(["--quiet", "--no-recurse-submodules", "--no-write-fetch-head"], TakesPaths: false, Values: 1),
+            // The objects on standard input that a partial clone does not have.
+            new(["--quiet", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--filter=blob:none", "--stdin"], TakesPaths: false, Values: 1),
         ],
         ["pull"] =
         [

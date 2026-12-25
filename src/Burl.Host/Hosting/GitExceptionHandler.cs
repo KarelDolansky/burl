@@ -83,6 +83,9 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             NamesTooLongException tooLong => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "names-too-long", "Name too long", tooLong.Message),
                 ("paths", tooLong.Paths)),
+            ContentsNotDownloadedException notDownloaded => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "contents-not-downloaded", "Files not downloaded", notDownloaded.Message),
+                ("output", notDownloaded.Output)),
             FilesNotWrittenException notWritten => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "files-not-written", notWritten.IsDone ? "Done, but not all files were written" : "Stopped part way", notWritten.Message),
                 ("output", notWritten.Output)),

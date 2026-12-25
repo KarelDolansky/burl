@@ -561,6 +561,14 @@ for them (`SchemaReferenceIds`).
   object downloads it, `cat-file --batch-check` included, and `-c remote.<name>.promisor=false` does not prevent that.
   Only `GIT_NO_LAZY_FETCH=1` (git 2.44) makes reads fail instead. With an older git, Burl refuses to open a partial
   clone rather than risk writing to it; missing blobs are shown as "not downloaded".
+- **Writes download what they need, before they start.** Without the contents of the other commit a write cannot work,
+  and git asks for them late: `switch`, `reset --keep` and `rebase` delete the files that the target does not have first,
+  so without a connection they stop with those files gone. `MissingContents` takes the object ids from the changes that
+  the other checks of the write read anyway, looks with `cat-file --batch-check` which are missing, and downloads them all
+  with the `fetch` that git itself uses for it. When that fails, nothing is done (409 `contents-not-downloaded`). A discard,
+  a stash and an abort do the same for the contents they bring back. The write then runs without `GIT_NO_LAZY_FETCH`, because
+  a merge may need older versions too; git reads those before it changes a file. The remotes and their programs count for the
+  trust check like in every fetch.
 
 ## Untrusted repositories
 

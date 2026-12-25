@@ -7,11 +7,21 @@ namespace Burl.Core.Writing;
 /// <param name="IsSubmodule">git creates only the directory of a submodule.</param>
 internal readonly record struct WrittenFile(string Path, bool IsSubmodule);
 
+/// <summary>What a write puts into a file.</summary>
+/// <param name="Path">Relative to the top level.</param>
+/// <param name="ObjectId">Full id of the blob.</param>
+internal readonly record struct WrittenContent(string Path, string ObjectId);
+
 /// <summary>The files in which commits differ, as <c>--raw</c> lists them. A renamed file is one deleted and one added.</summary>
 /// <param name="Written">Added or changed files.</param>
 /// <param name="Added">The paths of the added ones, also of files that replace a submodule.</param>
 /// <param name="Deleted">The paths of deleted files.</param>
-internal sealed record TreeChanges(IReadOnlyList<WrittenFile> Written, IReadOnlyList<string> Added, IReadOnlyList<string> Deleted)
+/// <param name="Contents">The contents of the added and changed files; submodules have none.</param>
+internal sealed record TreeChanges(
+    IReadOnlyList<WrittenFile> Written,
+    IReadOnlyList<string> Added,
+    IReadOnlyList<string> Deleted,
+    IReadOnlyList<WrittenContent> Contents)
 {
     /// <summary>The paths of all changed files. git leaves the files of a submodule alone.</summary>
     public IEnumerable<string> Files => Written.Where(file => !file.IsSubmodule).Select(file => file.Path).Concat(Deleted);
@@ -39,6 +49,21 @@ internal sealed record TreeChanges(IReadOnlyList<WrittenFile> Written, IReadOnly
     public static async Task<TreeChanges> ToIndexAsync(WriteSession session, string from, CancellationToken cancellationToken)
     {
         var result = await session.ReadAsync(["diff", "--cached", .. Format, from, "--"], cancellationToken);
+        return Parse(result.StandardOutput.Span)[0].Changes;
+    }
+
+    /// <summary>What changes when the index goes back to a commit.</summary>
+    public static async Task<TreeChanges> FromIndexAsync(WriteSession session, string to, CancellationToken cancellationToken)
+    {
+        var result = await session.ReadAsync(["diff", "--cached", "-R", .. Format, to, "--"], cancellationToken);
+        return Parse(result.StandardOutput.Span)[0].Changes;
+    }
+
+    /// <summary>What changes when the tracked files of the working tree go back to a commit, or to the index.</summary>
+    public static async Task<TreeChanges> FromWorkingTreeAsync(WriteSession session, string? to, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<string> commit = to is null ? [] : [to];
+        var result = await session.ReadAsync(["diff", "-R", .. Format, .. commit, "--"], cancellationToken);
         return Parse(result.StandardOutput.Span)[0].Changes;
     }
 
@@ -79,8 +104,8 @@ internal sealed record TreeChanges(IReadOnlyList<WrittenFile> Written, IReadOnly
     private static List<(string Commit, TreeChanges Changes)> Parse(ReadOnlySpan<byte> output)
     {
         var fields = Encoding.UTF8.GetString(output).Split('\0');
-        var (written, added, deleted) = (new List<WrittenFile>(), new List<string>(), new List<string>());
-        var parts = new List<(string Commit, TreeChanges Changes)> { ("", new TreeChanges(written, added, deleted)) };
+        var (written, added, deleted, contents) = (new List<WrittenFile>(), new List<string>(), new List<string>(), new List<WrittenContent>());
+        var parts = new List<(string Commit, TreeChanges Changes)> { ("", new TreeChanges(written, added, deleted, contents)) };
         for (var i = 0; i < fields.Length; i++)
         {
             var field = fields[i].TrimStart('\n');
@@ -91,8 +116,8 @@ internal sealed record TreeChanges(IReadOnlyList<WrittenFile> Written, IReadOnly
 
             if (field[0] != ':')
             {
-                (written, added, deleted) = ([], [], []);
-                parts.Add((field, new TreeChanges(written, added, deleted)));
+                (written, added, deleted, contents) = ([], [], [], []);
+                parts.Add((field, new TreeChanges(written, added, deleted, contents)));
                 continue;
             }
 
@@ -106,6 +131,11 @@ internal sealed record TreeChanges(IReadOnlyList<WrittenFile> Written, IReadOnly
 
             var isSubmodule = change[1] == SubmoduleMode;
             written.Add(new WrittenFile(path, isSubmodule));
+            if (!isSubmodule)
+            {
+                contents.Add(new WrittenContent(path, change[3]));
+            }
+
             if (change[4] == "A" || (change[0] == SubmoduleMode && !isSubmodule))
             {
                 added.Add(path);

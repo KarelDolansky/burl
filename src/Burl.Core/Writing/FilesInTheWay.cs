@@ -47,6 +47,11 @@ internal static class FilesInTheWay
 
         await HeldFiles.EnsureNoneAsync(session.Repository.WorkingTree!, replaced, cancellationToken);
         LongNames.EnsureNone(session.Repository.WorkingTree!, created);
+        if (session.Repository.IsPartialClone)
+        {
+            await MissingContents.DownloadAsync(session, [await TreeChanges.FromIndexAsync(session, commit, cancellationToken)], cancellationToken);
+        }
+
         return [.. found, .. unseen.Marked, .. unseen.Skipped];
     }
 
@@ -383,13 +388,15 @@ internal static class FilesInTheWay
         return touched;
     }
 
-    /// <summary>Checks that git can replace, delete and create the files of changes.</summary>
+    /// <summary>Checks that git can replace, delete and create the files of changes, and has what it writes into them.</summary>
     /// <exception cref="FilesHeldException">git could not replace or delete some of them.</exception>
     /// <exception cref="NamesTooLongException">git could not create some of them.</exception>
+    /// <exception cref="ContentsNotDownloadedException">git has not all contents and could not download them.</exception>
     private static async Task EnsureWritableAsync(WriteSession session, IReadOnlyList<TreeChanges> changes, CancellationToken cancellationToken)
     {
         await HeldFiles.EnsureNoneAsync(session.Repository.WorkingTree!, changes.SelectMany(change => change.Files), cancellationToken);
         LongNames.EnsureNone(session.Repository.WorkingTree!, changes.SelectMany(change => change.Written).Select(file => file.Path));
+        await MissingContents.DownloadAsync(session, changes, cancellationToken);
     }
 
     /// <summary>Checks the files that merges change, also under the name that the current branch gave them since.</summary>
@@ -432,6 +439,7 @@ internal static class FilesInTheWay
         var changed = await ChangedFilesAsync(session, "HEAD", cancellationToken);
         await HeldFiles.EnsureNoneAsync(session.Repository.WorkingTree!, changed, cancellationToken);
         LongNames.EnsureNone(session.Repository.WorkingTree!, changed.Concat(await TrackedFilesAsync(session, cancellationToken)));
+        await MissingContents.DownloadForChangedAsync(session, "HEAD", isConcerned: null, cancellationToken);
     }
 
     private static async Task<IReadOnlyList<string>> TrackedFilesAsync(WriteSession session, CancellationToken cancellationToken) =>

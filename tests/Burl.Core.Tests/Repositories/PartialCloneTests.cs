@@ -104,6 +104,21 @@ public sealed class PartialCloneTests : IDisposable
     }
 
     [Fact]
+    public async Task PromisorRemotes_AreInTheOrderGitAsksThem()
+    {
+        foreach (var remote in new[] { "backup", "off", "mirror.example" })
+        {
+            GitCli.Expect(_clone, null, "config", $"remote.{remote}.promisor", remote == "off" ? "false" : "true");
+        }
+
+        GitCli.Expect(_clone, null, "config", "extensions.partialClone", "origin");
+
+        var config = await RepositoryConfig.ReadAsync(Infrastructure.Runners.Create(), _clone, Token);
+
+        RepositoryConfig.PromisorRemotes(config).ShouldBe(["backup", "mirror.example", "origin"]);
+    }
+
+    [Fact]
     public void GitWithoutNoLazyFetchCannotReadAPartialClone()
     {
         Should.Throw<UnsupportedRepositoryException>(() => RepositoryOpener.EnsureReadable(true, new GitCapabilities(new GitVersion(2, 43, 0))))

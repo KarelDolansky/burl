@@ -10,7 +10,7 @@ namespace Burl.Core.Repositories;
 /// <param name="WorkingTree">Top-level directory of the working tree; <see langword="null"/> for a bare repository.</param>
 /// <param name="GitDirectory">Absolute git directory of this working tree.</param>
 /// <param name="CommonDirectory">Absolute directory shared by all worktrees (objects, refs).</param>
-/// <param name="IsPartialClone">Objects may be missing locally; git never downloads them (<c>GIT_NO_LAZY_FETCH</c>).</param>
+/// <param name="IsPartialClone">Objects may be missing locally; git downloads them only for a write (<c>GIT_NO_LAZY_FETCH</c>).</param>
 /// <param name="Capabilities">Features of the installed git.</param>
 /// <param name="Trust">The trust decision every invocation follows.</param>
 /// <param name="Runner">Runs git in this repository with the trust overrides.</param>

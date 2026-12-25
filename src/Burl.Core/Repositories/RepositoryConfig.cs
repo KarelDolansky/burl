@@ -1,5 +1,6 @@
 using Burl.Core.Git;
 using Burl.Core.Parsing;
+using Burl.Core.Trust;
 
 namespace Burl.Core.Repositories;
 
@@ -36,6 +37,39 @@ public static class RepositoryConfig
             || (setting.Key.StartsWith("remote.", StringComparison.Ordinal)
                 && setting.Key.EndsWith(".promisor", StringComparison.Ordinal)
                 && IsTrue(setting.Value)));
+    }
+
+    /// <summary>The remotes that a partial clone downloads missing objects from, in the order git asks them.</summary>
+    public static IReadOnlyList<string> PromisorRemotes(IReadOnlyList<ConfigEntry> config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        var remotes = new List<string>();
+        string? last = null;
+        foreach (var entry in config)
+        {
+            switch (ConfigKey.Split(entry.Key))
+            {
+                case ("remote", { } remote, "promisor"):
+                    remotes.Remove(remote);
+                    if (IsTrue(entry.Value))
+                    {
+                        remotes.Add(remote);
+                    }
+
+                    break;
+                case ("extensions", null, "partialclone"):
+                    last = entry.Value;
+                    break;
+            }
+        }
+
+        if (!string.IsNullOrEmpty(last))
+        {
+            remotes.Remove(last);
+            remotes.Add(last);
+        }
+
+        return remotes;
     }
 
     /// <summary>
