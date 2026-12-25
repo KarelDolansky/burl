@@ -149,6 +149,7 @@ public sealed class StagingServiceTests : IDisposable
     [InlineData("untracked file")]
     [InlineData("untracked file selected")]
     [InlineData("change not selected")]
+    [InlineData("file to be added")]
     [InlineData("conflict")]
     public async Task AThousandPathsAreStagedAndUnstagedLikeOne(string besides)
     {
@@ -170,6 +171,7 @@ public sealed class StagingServiceTests : IDisposable
         {
             "untracked file" or "untracked file selected" => ["?? new.txt"],
             "change not selected" => [" M a.txt"],
+            "file to be added" => [" A new.txt"],
             "conflict" => ["UU a.txt"],
             _ => [],
         };
@@ -180,6 +182,10 @@ public sealed class StagingServiceTests : IDisposable
         else if (rest is [" M a.txt"])
         {
             _repository.WriteFile("a.txt", "changed\n");
+        }
+        else if (rest is [" A new.txt"])
+        {
+            _repository.WriteFile("new.txt", "new\n").Git("add", "--intent-to-add", "new.txt");
         }
 
         IReadOnlyList<string> selected = besides == "untracked file selected" ? [.. paths, "new.txt"] : paths;
@@ -198,7 +204,7 @@ public sealed class StagingServiceTests : IDisposable
         staged.ShouldContain("D  many/0007.txt");
         staged.Where(line => !line.Contains("many/", StringComparison.Ordinal)).ShouldBe(selected == paths ? rest : ["A  new.txt"]);
 
-        (await EveryChange.IsStagedAsync(context, selected, Token)).ShouldBe(besides != "conflict");
+        (await EveryChange.IsStagedAsync(context, selected, Token)).ShouldBe(besides is not ("conflict" or "file to be added"));
         await StagingService.UnstageAsync(Writer, context, selected, Token);
         var unstaged = Status();
         unstaged.Count(line => line.StartsWith(" M many/", StringComparison.Ordinal)).ShouldBe(999);

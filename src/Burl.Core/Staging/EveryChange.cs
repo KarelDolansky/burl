@@ -34,9 +34,13 @@ internal static class EveryChange
         return selected.SetEquals(unstaged.Concat(untracked)) ? ["add", "--all"] : null;
     }
 
-    /// <summary>Whether <paramref name="paths"/> are all that is staged.</summary>
+    /// <summary>
+    /// Whether <paramref name="paths"/> are all that is staged. Files that are only marked to be added
+    /// (<c>git add --intent-to-add</c>) are not staged, but unstaging everything would drop their marks.
+    /// </summary>
     public static async Task<bool> IsStagedAsync(RepositoryContext repository, IReadOnlyList<string> paths, CancellationToken cancellationToken) =>
         await ReadChangesAsync(repository, paths, cancellationToken) is { } changes
+        && !changes.Any(change => change.Worktree == FileChange.Added)
         && paths.ToHashSet(StringComparer.Ordinal).SetEquals(
             changes.Where(change => change.Index != FileChange.Unmodified).SelectMany(PathsOf));
 
