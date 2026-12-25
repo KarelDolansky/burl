@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text;
 using Burl.Core.Diff;
+using Burl.Core.Files;
 using Burl.Core.Git;
 using Burl.Core.Ssh;
 using Burl.Core.Trust;
@@ -19,11 +20,13 @@ public sealed class RepositoryOpener(
     GitObjectCache cache,
     IOptions<GitOptions> options,
     SshGitRunners sshRunners,
+    IPathProbe probe,
     TimeProvider time)
 {
     private readonly ConcurrentDictionary<SshDestination, GitEnvironment> _remoteEnvironments = new();
 
     /// <exception cref="NotARepositoryException">The path is not inside a repository.</exception>
+    /// <exception cref="DriveNotRespondingException">The drive of the path does not answer.</exception>
     /// <exception cref="DubiousOwnershipException">git refuses the repository because another user owns it.</exception>
     /// <exception cref="GitUnavailableException">git is missing or older than the minimum version.</exception>
     /// <exception cref="UnsupportedRepositoryException">A partial clone and a git that cannot read it without downloading.</exception>
@@ -37,14 +40,15 @@ public sealed class RepositoryOpener(
 
         var capabilities = await environment.GetCapabilitiesAsync(cancellationToken);
         var directory = Path.GetFullPath(path);
-        if (File.Exists(directory))
+        switch (await probe.LookAsync(directory, options.Value.DriveTimeout, cancellationToken))
         {
-            directory = Path.GetDirectoryName(directory)!;
-        }
-
-        if (!Directory.Exists(directory))
-        {
-            throw new NotARepositoryException($"'{path}' does not exist.");
+            case PathKind.File:
+                directory = Path.GetDirectoryName(directory)!;
+                break;
+            case PathKind.Missing:
+                throw new NotARepositoryException($"'{path}' does not exist.");
+            case PathKind.DriveMissing:
+                throw new NotARepositoryException($"The drive of '{path}' is not connected.");
         }
 
         var (topLevel, locations) = await LocateAsync(runner, directory, ["--absolute-git-dir", "--git-common-dir"], cancellationToken);
@@ -53,7 +57,7 @@ public sealed class RepositoryOpener(
         var commonDirectory = Path.GetFullPath(Path.Combine(directory, locations[1]));
 
         var commandDirectory = workingTree ?? gitDirectory;
-        var stamp = RepositoryStamp.Of(workingTree, gitDirectory, commonDirectory);
+        var stamp = await RepositoryStamp.OfAsync(workingTree, gitDirectory, commonDirectory, options.Value.DriveTimeout, time, cancellationToken);
         var config = await RepositoryConfig.ReadAsync(runner, commandDirectory, cancellationToken);
         var isPartialClone = RepositoryConfig.IsPartialClone(config);
         EnsureReadable(isPartialClone, capabilities);

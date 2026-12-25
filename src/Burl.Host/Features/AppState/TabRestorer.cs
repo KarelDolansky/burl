@@ -1,7 +1,9 @@
+using Burl.Core.Files;
 using Burl.Core.Git;
 using Burl.Core.Repositories;
 using Burl.Core.Ssh;
 using Burl.Core.Watching;
+using Microsoft.Extensions.Options;
 
 namespace Burl.Host.Features.AppState;
 
@@ -15,14 +17,15 @@ public sealed record RestoredTab(string RepoId, string? View, string? GroupId);
 /// <param name="Path">Directory the repository was opened from.</param>
 /// <param name="Reason">Why it was not opened.</param>
 /// <param name="CanRetry">
-/// Its server could not be reached: the tab stays among the previous tabs, for another try now or at the next start.
+/// Its server or its drive could not be reached: the tab stays among the previous tabs, for another try now or at the
+/// next start.
 /// </param>
 public sealed record SkippedTab(string Path, string Reason, bool CanRetry);
 
 /// <summary>The result of restoring the last session's tabs.</summary>
 /// <param name="Tabs">The opened tabs, in the saved order.</param>
 /// <param name="ActiveRepoId">The tab to show: the saved active tab, or else the last opened one.</param>
-/// <param name="Skipped">Tabs whose repository is gone, cannot be opened or is on a server that was not reached.</param>
+/// <param name="Skipped">Tabs whose repository is gone, cannot be opened or is on a server or a drive that was not reached.</param>
 /// <param name="Groups">The groups of the opened tabs.</param>
 public sealed record RestoredTabs(IReadOnlyList<RestoredTab> Tabs, string? ActiveRepoId, IReadOnlyList<SkippedTab> Skipped, IReadOnlyList<SavedTabGroup> Groups)
 {
@@ -30,7 +33,12 @@ public sealed record RestoredTabs(IReadOnlyList<RestoredTab> Tabs, string? Activ
 }
 
 /// <summary>Opens the repositories of the last session's tabs again, each under its own trust decision.</summary>
-internal sealed class TabRestorer(AppStateStore store, RepositoryRegistry registry, RepositoryWatchers watchers)
+internal sealed class TabRestorer(
+    AppStateStore store,
+    RepositoryRegistry registry,
+    RepositoryWatchers watchers,
+    IPathProbe probe,
+    IOptions<GitOptions> options)
 {
     private static readonly StringComparer PathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
@@ -43,23 +51,34 @@ internal sealed class TabRestorer(AppStateStore store, RepositoryRegistry regist
         var unavailable = new List<SavedTab>();
         var unreached = new Dictionary<SshDestination, string>();
         string? activeRepoId = null;
+
+        void Skip(SavedTab tab, string reason, bool canRetry)
+        {
+            skipped.Add(new SkippedTab(tab.Path, reason, canRetry));
+            if (canRetry)
+            {
+                unavailable.Add(tab);
+            }
+        }
+
         try
         {
+            var kinds = new Queue<Task<PathKind>?>(previous.Tabs.Select(tab => LookAsync(tab.Path, cancellationToken)));
             while (waiting.TryPeek(out var tab))
             {
-                var isRemote = SshLocation.TryParse(tab.Path, out var remote);
-                if (isRemote && unreached.TryGetValue(remote!.Destination, out var reason))
+                var kind = kinds.Dequeue();
+                try
                 {
-                    unavailable.Add(tab);
-                    skipped.Add(new SkippedTab(tab.Path, reason, CanRetry: true));
-                }
-                else if (!isRemote && !Directory.Exists(tab.Path))
-                {
-                    skipped.Add(new SkippedTab(tab.Path, "The folder no longer exists.", CanRetry: false));
-                }
-                else
-                {
-                    try
+                    if (SshLocation.TryParse(tab.Path, out var remote) && unreached.TryGetValue(remote.Destination, out var reason))
+                    {
+                        Skip(tab, reason, canRetry: true);
+                    }
+                    else if (kind is not null && await kind is not PathKind.Directory)
+                    {
+                        var isDriveMissing = await kind is PathKind.DriveMissing;
+                        Skip(tab, isDriveMissing ? "The drive is not connected." : "The folder no longer exists.", isDriveMissing);
+                    }
+                    else
                     {
                         var opened = await registry.OpenAsync(tab.Path, cancellationToken);
                         tabs.Add(new RestoredTab(opened.Id, tab.View, tab.GroupId));
@@ -68,16 +87,19 @@ internal sealed class TabRestorer(AppStateStore store, RepositoryRegistry regist
                             activeRepoId = opened.Id;
                         }
                     }
-                    catch (SshConnectionException ex)
-                    {
-                        unreached[ex.Destination] = ex.Message;
-                        unavailable.Add(tab);
-                        skipped.Add(new SkippedTab(tab.Path, ex.Message, CanRetry: true));
-                    }
-                    catch (Exception ex) when (ex is GitException or InvalidRepositoryPathException or IOException or UnauthorizedAccessException)
-                    {
-                        skipped.Add(new SkippedTab(tab.Path, ex.Message, CanRetry: false));
-                    }
+                }
+                catch (SshConnectionException ex)
+                {
+                    unreached[ex.Destination] = ex.Message;
+                    Skip(tab, ex.Message, canRetry: true);
+                }
+                catch (DriveNotRespondingException)
+                {
+                    Skip(tab, "The drive does not answer.", canRetry: true);
+                }
+                catch (Exception ex) when (ex is GitException or InvalidRepositoryPathException or IOException or UnauthorizedAccessException)
+                {
+                    Skip(tab, ex.Message, canRetry: false);
                 }
 
                 waiting.Dequeue();
@@ -101,4 +123,8 @@ internal sealed class TabRestorer(AppStateStore store, RepositoryRegistry regist
 
         return new RestoredTabs(tabs, activeRepoId, skipped, [.. previous.Groups.Where(group => used.Contains(group.Id))]);
     }
+
+    /// <summary>Asks for all local tabs at once, so that the start waits for a drive that does not answer only once.</summary>
+    private Task<PathKind>? LookAsync(string path, CancellationToken cancellationToken) =>
+        SshLocation.TryParse(path, out _) ? null : probe.LookAsync(path, options.Value.DriveTimeout, cancellationToken);
 }

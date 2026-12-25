@@ -1,5 +1,6 @@
 using Burl.Core.Content;
 using Burl.Core.Diff;
+using Burl.Core.Files;
 using Burl.Core.Git;
 using Burl.Core.History;
 using Burl.Core.Processes;
@@ -51,6 +52,7 @@ internal static class GitServiceRegistration
         services.AddSingleton<GitObjectCache>();
         services.AddSingleton<IRepositoryTrustStore, JsonRepositoryTrustStore>();
         services.AddSingleton<RepositoryTrust>();
+        services.AddSingleton<IPathProbe, PathProbe>();
         services.AddSingleton<RepositoryOpener>();
         services.AddSingleton<RepositoryRegistry>();
         services.AddSingleton<IDirectoryWatching, SystemDirectoryWatching>();

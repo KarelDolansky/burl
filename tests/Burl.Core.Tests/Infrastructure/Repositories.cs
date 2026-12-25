@@ -1,3 +1,4 @@
+using Burl.Core.Files;
 using Burl.Core.Git;
 using Burl.Core.Repositories;
 using Burl.Core.Trust;
@@ -19,6 +20,7 @@ internal static class Repositories
             new GitObjectCache(options),
             options,
             FakeSsh.Runners(),
+            new PathProbe(TimeProvider.System),
             TimeProvider.System);
     }
 

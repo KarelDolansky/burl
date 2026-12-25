@@ -15,6 +15,7 @@ import {
 import { serverOf } from '../app/paths';
 import { useOpenRepository } from '../app/useOpenRepository';
 import { useRestoreTabs } from '../tabs/useRestoreTabs';
+import { useStartupSettled } from '../tabs/useTabSession';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { CloseIcon, FolderIcon } from '../ui/icons';
 import { CloneDialog } from './CloneDialog';
@@ -205,6 +206,7 @@ function LastSession({ disabled }: { disabled: boolean }) {
   const previous = useQuery({ queryKey: queryKeys.previousTabs, queryFn: fetchPreviousTabs });
   const restoreTabs = useRestoreTabs();
   const restore = useMutation({ mutationFn: () => restoreTabs(restorePreviousTabs) });
+  const reopening = !useStartupSettled() || restore.isPending;
   const tabs = previous.data?.tabs ?? [];
 
   if (tabs.length === 0) {
@@ -222,13 +224,14 @@ function LastSession({ disabled }: { disabled: boolean }) {
       <button
         type="button"
         className={`${buttonClass} self-start`}
-        disabled={disabled || restore.isPending}
+        disabled={disabled || reopening}
         title={tabs.map((tab) => tab.path).join('\n')}
         onClick={() => {
           restore.mutate();
         }}
       >
-        {tabs.length === 1 ? 'Reopen 1 tab' : `Reopen ${String(tabs.length)} tabs`}
+        {reopening ? 'Reopening' : 'Reopen'} {tabs.length === 1 ? '1 tab' : `${String(tabs.length)} tabs`}
+        {reopening && '…'}
       </button>
       <p className="truncate text-muted">{tabs.map((tab) => tab.name).join(', ')}</p>
       {restore.error !== null && <ErrorMessage error={restore.error} />}

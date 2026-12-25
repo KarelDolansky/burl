@@ -2,11 +2,15 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Burl.Core.Files;
 using Burl.Host.Features.AppState;
 using Burl.Host.Features.Repositories;
 using Burl.Host.Hosting;
 using Burl.Host.Tests.Infrastructure;
 using Burl.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Burl.Host.Tests.Features.AppState;
 
@@ -137,6 +141,42 @@ public sealed class AppStateEndpointsTests : IAsyncLifetime
             skipped.CanRetry.ShouldBeFalse();
             restored.Tabs.Count.ShouldBe(1);
             restored.ActiveRepoId.ShouldBe(restored.Tabs[0].RepoId);
+        });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_tab_on_a_drive_that_is_not_there_yet_is_kept_and_opens_later(bool isConnected)
+    {
+        await RunSessionAsync(async client =>
+        {
+            var first = await OpenAsync(client, _first.Path);
+            var second = await OpenAsync(client, _second.Path);
+            await SaveTabsAsync(client, new TabsRequest([new TabEntry(first, "history", null), new TabEntry(second, null, null)], first, null));
+        });
+
+        var probe = Substitute.For<IPathProbe>();
+        probe.LookAsync(_second.Path, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(PathKind.Directory);
+        var away = probe.LookAsync(_first.Path, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>());
+        _ = isConnected ? away.ThrowsAsync(new DriveNotRespondingException()) : away.Returns(PathKind.DriveMissing);
+        await RunSessionAsync(
+            async client =>
+            {
+                var restored = await RestoreAtStartupAsync(client);
+
+                restored.Tabs.Count.ShouldBe(1);
+                var skipped = restored.Skipped.ShouldHaveSingleItem();
+                skipped.ShouldBe(new SkippedTab(_first.Path, isConnected ? "The drive does not answer." : "The drive is not connected.", CanRetry: true));
+            },
+            probe);
+
+        await RunSessionAsync(async client =>
+        {
+            var restored = await RestoreAtStartupAsync(client);
+
+            restored.Skipped.ShouldBeEmpty();
+            restored.Tabs.Select(tab => tab.View).ShouldContain("history");
         });
     }
 
@@ -283,9 +323,12 @@ public sealed class AppStateEndpointsTests : IAsyncLifetime
         });
     }
 
-    private async Task RunSessionAsync(Func<HttpClient, Task> session)
+    private async Task RunSessionAsync(Func<HttpClient, Task> session, IPathProbe? probe = null)
     {
-        await using var host = await TestBurlHost.StartAsync(Configuration, deleteStateDirectory: false);
+        await using var host = await TestBurlHost.StartAsync(
+            Configuration,
+            deleteStateDirectory: false,
+            services: services => _ = probe is null ? services : services.AddSingleton(probe));
         using var client = host.CreateAuthenticatedClient();
         await session(client);
     }

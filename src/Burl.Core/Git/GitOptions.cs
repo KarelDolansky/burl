@@ -35,6 +35,13 @@ public sealed class GitOptions
     [Range(typeof(TimeSpan), "00:00:01", "1.00:00:00")]
     public TimeSpan NetworkTimeout { get; set; } = TimeSpan.FromMinutes(30);
 
+    /// <summary>
+    /// Longest wait for the drive of a repository to say whether its files changed, or whether it is there at all. A disk
+    /// that sleeps needs seconds to start; a network drive without a connection may not answer for minutes.
+    /// </summary>
+    [Range(typeof(TimeSpan), "00:00:01", "01:00:00")]
+    public TimeSpan DriveTimeout { get; set; } = TimeSpan.FromSeconds(10);
+
     /// <summary>How long a <c>git cat-file</c> process of a local repository waits for the next object before it ends.</summary>
     [Range(typeof(TimeSpan), "00:00:01", "01:00:00")]
     public TimeSpan ObjectReaderIdleLimit { get; set; } = TimeSpan.FromSeconds(15);

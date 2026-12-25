@@ -3,11 +3,15 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Burl.Core.Diff;
+using Burl.Core.Files;
 using Burl.Host.Features.Repositories;
 using Burl.Host.Features.Settings;
 using Burl.Host.Hosting;
 using Burl.Host.Tests.Infrastructure;
 using Burl.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Burl.Host.Tests.Features;
 
@@ -242,6 +246,20 @@ public sealed class SettingsEndpointsTests : IAsyncLifetime
 
         before.Single(repository => repository.Path == removedPath).Exists.ShouldBeFalse();
         after.ShouldHaveSingleItem().Path.ShouldBe(removedPath);
+    }
+
+    [Fact]
+    public async Task Repositories_on_a_drive_that_does_not_answer_are_not_marked_as_missing()
+    {
+        var probe = Substitute.For<IPathProbe>();
+        probe.LookAsync(Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).ThrowsAsync(new DriveNotRespondingException());
+        await using var host = await TestBurlHost.StartAsync(services: services => services.AddSingleton(probe));
+        using var client = host.CreateAuthenticatedClient();
+        var path = Path.Combine(Path.GetTempPath(), "on-a-drive");
+
+        using var response = await client.PutAsJsonAsync("/api/settings/saved", new SaveRepositoryRequest(path), Ct);
+
+        (await response.Content.ReadFromJsonAsync<SettingsResponse>(Json, Ct))!.SavedRepositories.ShouldHaveSingleItem().Exists.ShouldBeTrue();
     }
 
     [Fact]

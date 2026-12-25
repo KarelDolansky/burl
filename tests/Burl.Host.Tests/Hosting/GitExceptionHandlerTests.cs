@@ -1,4 +1,5 @@
 using Burl.Core.Committing;
+using Burl.Core.Files;
 using Burl.Core.Git;
 using Burl.Core.Remotes;
 using Burl.Core.Writing;
@@ -22,6 +23,7 @@ public sealed class GitExceptionHandlerTests
         { new ObjectDisposedException(typeof(GitObjectReader).FullName), StatusCodes.Status409Conflict, "repository-closed" },
         { new UnauthorizedAccessException("Access to the path is denied."), StatusCodes.Status403Forbidden, "access-denied" },
         { new IOException("The disk is full."), StatusCodes.Status500InternalServerError, "file-access-failed" },
+        { new DriveNotRespondingException("The drive does not answer."), StatusCodes.Status503ServiceUnavailable, "drive-not-responding" },
         { new FileNotFoundException("Could not find the file."), StatusCodes.Status500InternalServerError, "file-access-failed" },
     };
 

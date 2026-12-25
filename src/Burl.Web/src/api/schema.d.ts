@@ -437,7 +437,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Opens the repositories of the last session's tabs again; afterwards only tabs whose server was not reached are previous tabs. */
+    /** @description Opens the repositories of the last session's tabs again; afterwards only tabs whose server or drive was not reached are previous tabs. */
     post: operations['RestorePreviousTabs'];
     delete?: never;
     options?: never;
@@ -3102,7 +3102,7 @@ export interface components {
       path: string;
       /** @description Last segment of the path, and the host for a repository on a server. */
       name: string;
-      /** @description The directory still exists; always true on a server, which is not asked. */
+      /** @description The directory still exists; always true on a server, which is not asked, and on a drive that does not answer. */
       exists: boolean;
     };
     /** @enum {unknown} */
@@ -3215,7 +3215,7 @@ export interface components {
       tabs: components['schemas']['RestoredTab'][];
       /** @description The tab to show: the saved active tab, or else the last opened one. */
       activeRepoId: null | string;
-      /** @description Tabs whose repository is gone, cannot be opened or is on a server that was not reached. */
+      /** @description Tabs whose repository is gone, cannot be opened or is on a server or a drive that was not reached. */
       skipped: components['schemas']['SkippedTab'][];
       /** @description The groups of the opened tabs. */
       groups: components['schemas']['SavedTabGroup'][];
@@ -3280,7 +3280,10 @@ export interface components {
       path: string;
       /** @description Why it was not opened. */
       reason: string;
-      /** @description Its server could not be reached: the tab stays among the previous tabs, for another try now or at the next start. */
+      /**
+       * @description Its server or its drive could not be reached: the tab stays among the previous tabs, for another try now or at the
+       *     next start.
+       */
       canRetry: boolean;
     };
     SseItemOfRemoteProgress: {

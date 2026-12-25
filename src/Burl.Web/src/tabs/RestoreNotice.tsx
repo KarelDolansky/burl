@@ -8,8 +8,8 @@ import { useSkippedTabs, useTabSession } from './useTabSession';
 const buttonClass = 'h-6 rounded-ui border border-border bg-panel-2 px-2 hover:bg-hover disabled:opacity-50';
 
 /**
- * Lists the tabs of the last session that could not be opened again, until dismissed. Tabs on a server that was not
- * reached are kept for the next start; they can be tried again or closed.
+ * Lists the tabs of the last session that could not be opened again, until dismissed. Tabs on a server or a drive that
+ * was not reached are kept for the next start; they can be tried again or closed.
  */
 export function RestoreNotice() {
   const queryClient = useQueryClient();
@@ -83,7 +83,7 @@ export function RestoreNotice() {
           disabled={pending}
           title={
             unavailable > 0
-              ? 'Hide this notice; tabs on a server are tried again at the next start'
+              ? 'Hide this notice; tabs whose server or drive was not reached are tried again at the next start'
               : undefined
           }
           onClick={() => {

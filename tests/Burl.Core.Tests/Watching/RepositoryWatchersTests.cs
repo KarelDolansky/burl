@@ -44,7 +44,7 @@ public sealed class RepositoryWatchersTests : IAsyncLifetime
     [Fact]
     public async Task ChangingATrackedFileReportsAStatusChange()
     {
-        await using var subscription = _watchers.Subscribe(_repoId);
+        await using var subscription = await SubscribeAsync();
 
         _repository.WriteFile("src/app.txt", "two\n");
 
@@ -54,7 +54,7 @@ public sealed class RepositoryWatchersTests : IAsyncLifetime
     [Fact]
     public async Task CreatingAnUntrackedFileReportsAStatusChange()
     {
-        await using var subscription = _watchers.Subscribe(_repoId);
+        await using var subscription = await SubscribeAsync();
 
         _repository.WriteFile("notes/new.txt", "new\n");
 
@@ -64,7 +64,7 @@ public sealed class RepositoryWatchersTests : IAsyncLifetime
     [Fact]
     public async Task ChangesToIgnoredFilesReportNothing()
     {
-        await using var subscription = _watchers.Subscribe(_repoId);
+        await using var subscription = await SubscribeAsync();
 
         _repository.WriteFile("build/out.bin", "binary\n").WriteFile("debug.log", "log\n");
 
@@ -75,7 +75,7 @@ public sealed class RepositoryWatchersTests : IAsyncLifetime
     [Fact]
     public async Task CommittingReportsRefsAndStatus()
     {
-        await using var subscription = _watchers.Subscribe(_repoId);
+        await using var subscription = await SubscribeAsync();
 
         _repository.WriteFile("src/app.txt", "two\n");
         _repository.Commit("Second");
@@ -86,7 +86,7 @@ public sealed class RepositoryWatchersTests : IAsyncLifetime
     [Fact]
     public async Task SwitchingBranchesReportsAHeadChange()
     {
-        await using var subscription = _watchers.Subscribe(_repoId);
+        await using var subscription = await SubscribeAsync();
 
         _repository.Git("switch", "--quiet", "-c", "topic");
 
@@ -103,7 +103,7 @@ public sealed class RepositoryWatchersTests : IAsyncLifetime
             "git before 2.45 has no reftable.");
         repository.WriteFile("a.txt", "one\n").Commit("Initial");
         var repoId = (await _registry.OpenAsync(repository.Path, Token)).Id;
-        await using var subscription = _watchers.Subscribe(repoId);
+        await using var subscription = await SubscribeAsync(repoId);
 
         repository.Git("branch", "topic");
 
@@ -115,8 +115,8 @@ public sealed class RepositoryWatchersTests : IAsyncLifetime
     [Fact]
     public async Task EverySubscriberReceivesTheChanges()
     {
-        await using var first = _watchers.Subscribe(_repoId);
-        await using var second = _watchers.Subscribe(_repoId);
+        await using var first = await SubscribeAsync();
+        await using var second = await SubscribeAsync();
 
         _repository.WriteFile("src/app.txt", "two\n");
 
@@ -131,7 +131,7 @@ public sealed class RepositoryWatchersTests : IAsyncLifetime
         await first.DisposeAsync();
         await first.Events.Completion.WaitAsync(EventTimeout, Token);
 
-        await using var second = _watchers.Subscribe(_repoId);
+        await using var second = await SubscribeAsync();
         _repository.WriteFile("src/app.txt", "two\n");
 
         await WaitForAsync(second, RepositoryChanges.Status);
@@ -153,7 +153,7 @@ public sealed class RepositoryWatchersTests : IAsyncLifetime
     [Fact]
     public async Task ALaterSubscriberKnowsWhatItMissed()
     {
-        await using var first = _watchers.Subscribe(_repoId);
+        await using var first = await SubscribeAsync();
         _repository.Git("tag", "v1");
         var changed = await first.Events.ReadAsync(Token);
 
@@ -194,7 +194,7 @@ public sealed class RepositoryWatchersTests : IAsyncLifetime
     [Fact]
     public async Task ARepositoryCreatedAgainIsWatched()
     {
-        await using var subscription = _watchers.Subscribe(_repoId);
+        await using var subscription = await SubscribeAsync();
 
         _repository.Recreate();
         await WaitForAsync(subscription, RepositoryChanges.Reopened | RepositoryChanges.All);
@@ -207,7 +207,7 @@ public sealed class RepositoryWatchersTests : IAsyncLifetime
     public async Task ARepositoryMovedAwayAndReplacedIsWatched()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows does not move a directory that is being watched.");
-        await using var subscription = _watchers.Subscribe(_repoId);
+        await using var subscription = await SubscribeAsync();
         using var other = TestRepository.Create();
         other.Git("config", "user.name", "Another Example");
         var moved = _repository.Path + "-moved";
@@ -231,7 +231,7 @@ public sealed class RepositoryWatchersTests : IAsyncLifetime
     [Fact]
     public async Task AChangedConfigReportsThatTheRepositoryWasOpenedAgain()
     {
-        await using var subscription = _watchers.Subscribe(_repoId);
+        await using var subscription = await SubscribeAsync();
 
         _repository.Git("config", "core.fsmonitor", "hook-command");
 
@@ -305,8 +305,36 @@ public sealed class RepositoryWatchersTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ADriveThatDoesNotAnswerBlocksNeitherSubscribingNorTheEnd()
+    {
+        using var answers = new ManualResetEventSlim(initialState: false);
+        _directories.Answers = answers;
+        var subscription = _watchers.Subscribe(_repoId);
+        try
+        {
+            subscription.Watching.IsCompleted.ShouldBeFalse();
+            await _watchers.StopAsync(_repoId).WaitAsync(EventTimeout, Token);
+            await subscription.Events.Completion.WaitAsync(EventTimeout, Token);
+        }
+        finally
+        {
+            answers.Set();
+        }
+
+        await WaitUntilAsync(() => Task.FromResult(_directories.Created > 0 && _directories.Created == _directories.Disposed));
+    }
+
+    [Fact]
     public void SubscribingToAnUnknownRepositoryThrows() =>
         Should.Throw<RepositoryNotFoundException>(() => _watchers.Subscribe("0000000000000000"));
+
+    /// <summary>A subscription that reports every change made from now on.</summary>
+    private async Task<RepositorySubscription> SubscribeAsync(string? repoId = null)
+    {
+        var subscription = _watchers.Subscribe(repoId ?? _repoId);
+        await subscription.Watching.WaitAsync(EventTimeout, Token);
+        return subscription;
+    }
 
     private static async Task<RepositoryEvent> NextAsync(RepositorySubscription subscription) =>
         await subscription.Events.ReadAsync(Token).AsTask().WaitAsync(EventTimeout, Token);
@@ -358,14 +386,29 @@ public sealed class RepositoryWatchersTests : IAsyncLifetime
         public const long Limit = 8192;
 
         private readonly SystemDirectoryWatching _system = new();
+        private int _created;
+        private int _disposed;
 
         /// <summary>The errno of the limit that is reached.</summary>
         public int? Error { get; set; }
 
         public long Setting { get; set; } = Limit;
 
-        public FileSystemWatcher Create(string directory) =>
-            Error is { } error ? throw new IOException("limit reached", error) : _system.Create(directory);
+        /// <summary>Set once the drive answers; null when it always does.</summary>
+        public ManualResetEventSlim? Answers { get; set; }
+
+        public int Created => Volatile.Read(ref _created);
+
+        public int Disposed => Volatile.Read(ref _disposed);
+
+        public FileSystemWatcher Create(string directory)
+        {
+            Answers?.Wait(Token);
+            var watcher = Error is { } error ? throw new IOException("limit reached", error) : _system.Create(directory);
+            Interlocked.Increment(ref _created);
+            watcher.Disposed += (_, _) => Interlocked.Increment(ref _disposed);
+            return watcher;
+        }
 
         public string ReadKernelSetting(string setting) => Setting.ToString(CultureInfo.InvariantCulture);
     }

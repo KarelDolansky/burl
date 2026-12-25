@@ -574,11 +574,11 @@ for them (`SchemaReferenceIds`).
   opens only that one, and the start page offers "Reopen N tabs" until the last session is restored or the app
   ends. The host keeps the last session in memory from its first read, so saving the new tabs does not lose it,
   restores it at most once, and decides about the automatic restore once per run (a reload of the page does not
-  restore again). Tabs whose folder is gone or that cannot be opened are listed in a notice. A tab on a server that
-  was not reached is not lost: it stays among the previous tabs and is saved with the open ones, so the notice's
-  Retry, the start page and the next start try it again, until the user closes it; after one failure the other tabs
-  of that server are not tried in the same run. Unsaved edits are
-  not restored; closing still asks about them. Switching tabs returns to the tab's last view.
+  restore again). Tabs whose folder is gone or that cannot be opened are listed in a notice. A tab on a server or a
+  drive that was not reached is not lost: it stays among the previous tabs and is saved with the open ones, so the
+  notice's Retry, the start page and the next start try it again, until the user closes it; after one failure the other
+  tabs of that server are not tried in the same run, and all drives are asked at once. Only Windows tells a drive that is
+  not connected from a folder that is gone. Unsaved edits are not restored; closing still asks about them. Switching tabs returns to the tab's last view.
 - **Every tab has its own state.** The components of a repository are mounted per repository id. What must survive
   leaving a view or a tab (a running write, its failure, the question it left, the undo of a discard, the commit
   draft) is in `RepositoryStates`, keyed by repository. A write holds the state object of the repository it started
@@ -1004,6 +1004,14 @@ for them (`SchemaReferenceIds`).
   every `Burl:Watcher:PollInterval`. A repository opened again gets a new watcher, and `repository-reopened` refreshes
   everything, also its trust. While a repository is missing its tab stays open and shows that; it is opened again when it
   is back, unless the path then belongs to a repository around it.
+- **A drive that does not answer.** On a network drive without a connection even the question whether a file exists
+  blocks its thread, for minutes or until the drive is back, and nothing can cancel it. That question comes before every
+  request about a repository, so one such drive once took all threads of the thread pool, and with them the other
+  repositories. `DriveLook` therefore asks once at a time on threads of its own (`BlockingThreads`), and nobody waits
+  longer than `Burl:Git:DriveTimeout` (10 s, enough for a sleeping disk to start): the request then fails with
+  `drive-not-responding`, the next ones fail at once, and the watcher opens the repository again when the drive is back.
+  Lists of repositories wait half a second and then count the repository as existing. Watching starts on such threads
+  too, and neither closing the tab nor the end of the program waits for it.
 - **Debounce.** 300 ms after the last event, at most 1 s after the first one of a burst (`Burl:Watcher`).
 - **Watching starts with opening.** Opening a repository, also restoring the active tab, starts its watcher for
   `Burl:Watcher:WarmUp` (10 s), in which the frontend subscribes. The views read while the watcher already runs, so

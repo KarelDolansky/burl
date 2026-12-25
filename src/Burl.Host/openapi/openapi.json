@@ -657,7 +657,7 @@
         "tags": [
           "App state"
         ],
-        "description": "Opens the repositories of the last session's tabs again; afterwards only tabs whose server was not reached are previous tabs.",
+        "description": "Opens the repositories of the last session's tabs again; afterwards only tabs whose server or drive was not reached are previous tabs.",
         "operationId": "RestorePreviousTabs",
         "responses": {
           "200": {
@@ -7364,7 +7364,7 @@
           },
           "exists": {
             "type": "boolean",
-            "description": "The directory still exists; always true on a server, which is not asked."
+            "description": "The directory still exists; always true on a server, which is not asked, and on a drive that does not answer."
           }
         },
         "description": "A repository in the recent or the saved list."
@@ -7693,7 +7693,7 @@
             "items": {
               "$ref": "#/components/schemas/SkippedTab"
             },
-            "description": "Tabs whose repository is gone, cannot be opened or is on a server that was not reached."
+            "description": "Tabs whose repository is gone, cannot be opened or is on a server or a drive that was not reached."
           },
           "groups": {
             "type": "array",
@@ -7846,7 +7846,7 @@
           },
           "canRetry": {
             "type": "boolean",
-            "description": "Its server could not be reached: the tab stays among the previous tabs, for another try now or at the next start."
+            "description": "Its server or its drive could not be reached: the tab stays among the previous tabs, for another try now or at the\nnext start."
           }
         },
         "description": "A tab of the last session that could not be opened again."

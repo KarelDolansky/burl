@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Burl.Core.Files;
 using Burl.Core.Repositories;
 using Burl.Host.Features.Settings;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -11,14 +12,14 @@ internal static class AppStateEndpoints
     {
         var group = app.MapGroup("/api/app-state").WithTags("App state");
 
-        group.MapGet("/previous-tabs", async (AppStateStore store, CancellationToken cancellationToken) =>
-                new PreviousTabsResponse([.. (await store.GetPreviousTabsAsync(cancellationToken)).Tabs.Select(tab => RecentRepository.From(tab.Path))]))
+        group.MapGet("/previous-tabs", async (AppStateStore store, IPathProbe probe, CancellationToken cancellationToken) =>
+                new PreviousTabsResponse(await RecentRepository.FromAsync((await store.GetPreviousTabsAsync(cancellationToken)).Tabs.Select(tab => tab.Path), probe, cancellationToken)))
             .WithName("GetPreviousTabs")
             .WithDescription("The tabs open when the last session ended, until they are restored.");
 
         group.MapPost("/previous-tabs/restore", (TabRestorer restorer, CancellationToken cancellationToken) => restorer.RestoreAsync(cancellationToken))
             .WithName("RestorePreviousTabs")
-            .WithDescription("Opens the repositories of the last session's tabs again; afterwards only tabs whose server was not reached are previous tabs.");
+            .WithDescription("Opens the repositories of the last session's tabs again; afterwards only tabs whose server or drive was not reached are previous tabs.");
 
         group.MapDelete("/previous-tabs", ForgetPreviousTabsAsync)
             .WithName("ForgetPreviousTabs")

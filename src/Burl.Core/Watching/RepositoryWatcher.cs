@@ -1,4 +1,5 @@
 using System.Text;
+using Burl.Core.Files;
 using Burl.Core.Git;
 using Burl.Core.Repositories;
 using Microsoft.Extensions.Logging;
@@ -16,6 +17,9 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
 {
     private const int WindowsBufferBytes = 64 * 1024;
 
+    /// <summary>Far more than a start takes on a drive that answers.</summary>
+    private static readonly TimeSpan StartLimit = TimeSpan.FromSeconds(1);
+
     private readonly Func<CancellationToken, Task<RepositoryContext>> _current;
     private readonly Func<CancellationToken, Task<RepositoryContext>> _reopen;
     private readonly Action<RepositoryEvent> _publish;
@@ -25,7 +29,6 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
     private readonly ILogger<RepositoryWatcher> _logger;
     private readonly WatchedLocations _locations;
     private readonly List<FileSystemWatcher> _watchers = [];
-    private readonly Lock _starting = new();
     private readonly Lock _lock = new();
     private readonly HashSet<string> _paths = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _stopping = new();
@@ -41,6 +44,7 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
     private bool _disposed;
     private Task _flushes = Task.CompletedTask;
     private Task _checks = Task.CompletedTask;
+    private Task _start = Task.CompletedTask;
 
     /// <param name="repository">The repository to watch.</param>
     /// <param name="current">The repository as it is on disk now; opens it again when it changed.</param>
@@ -93,12 +97,12 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
     }
 
     /// <summary>
-    /// Starts watching, unless the watcher was disposed meanwhile. A failure is published as a <see cref="WatchFailure"/>,
-    /// not thrown.
+    /// Starts watching in the background, unless the watcher was disposed meanwhile: a drive that does not answer blocks
+    /// the start until it is back. A failure is published as a <see cref="WatchFailure"/>, not thrown.
     /// </summary>
     public void Start()
     {
-        lock (_starting)
+        lock (_lock)
         {
             if (_disposed)
             {
@@ -106,43 +110,29 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
             }
 
             _checks = Task.Run(() => CheckAsync(_stopping.Token));
-            try
-            {
-                foreach (var root in _locations.Roots)
-                {
-                    Watch(root);
-                }
-
-                var complete = _locations.Roots.All(ChangeNotifications.AreComplete);
-                lock (_lock)
-                {
-                    _complete = complete;
-                }
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
-            {
-                Fail(e);
-            }
-
-            _watching.TrySetResult(_timeProvider.GetTimestamp());
+            _start = BlockingThreads.Shared.RunAsync(WatchRoots);
         }
     }
 
+    /// <summary>
+    /// Afterwards nothing holds the directories, unless the start is still blocked: it is not waited for, and ends what
+    /// it started once it goes on.
+    /// </summary>
     public async ValueTask DisposeAsync()
     {
         Task flushes;
-        lock (_starting)
+        FileSystemWatcher[] watchers;
+        lock (_lock)
         {
-            lock (_lock)
-            {
-                _disposed = true;
-                flushes = _flushes;
-            }
+            _disposed = true;
+            flushes = _flushes;
+            watchers = [.. _watchers];
         }
 
         await _stopping.CancelAsync();
         _watching.TrySetResult(_timeProvider.GetTimestamp());
-        foreach (var watcher in _watchers)
+        await _start.WaitAsync(StartLimit).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        foreach (var watcher in watchers)
         {
             watcher.EnableRaisingEvents = false;
             watcher.Dispose();
@@ -152,6 +142,31 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
         await flushes;
         await _checks;
         _stopping.Dispose();
+    }
+
+    private void WatchRoots()
+    {
+        try
+        {
+            foreach (var root in _locations.Roots)
+            {
+                Watch(root);
+            }
+
+            var complete = _locations.Roots.All(ChangeNotifications.AreComplete);
+            lock (_lock)
+            {
+                _complete = complete;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            Fail(e);
+        }
+        finally
+        {
+            _watching.TrySetResult(_timeProvider.GetTimestamp());
+        }
     }
 
     private void Watch(string root)
@@ -170,8 +185,26 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
         watcher.Deleted += OnChanged;
         watcher.Renamed += OnRenamed;
         watcher.Error += OnError;
-        _watchers.Add(watcher);
-        watcher.EnableRaisingEvents = true;
+        var isUsed = false;
+        try
+        {
+            watcher.EnableRaisingEvents = true;
+            lock (_lock)
+            {
+                isUsed = !_disposed && !_failed;
+                if (isUsed)
+                {
+                    _watchers.Add(watcher);
+                }
+            }
+        }
+        finally
+        {
+            if (!isUsed)
+            {
+                watcher.Dispose();
+            }
+        }
     }
 
     /// <summary>
@@ -287,17 +320,19 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
 
     private void Fail(Exception exception)
     {
+        FileSystemWatcher[] watchers;
         lock (_lock)
         {
-            if (_failed)
+            if (_failed || _disposed)
             {
                 return;
             }
 
             _failed = true;
+            watchers = [.. _watchers];
         }
 
-        foreach (var watcher in _watchers)
+        foreach (var watcher in watchers)
         {
             watcher.EnableRaisingEvents = false;
         }

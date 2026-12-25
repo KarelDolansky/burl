@@ -1,3 +1,5 @@
+using Burl.Core.Files;
+using Burl.Core.Ssh;
 using Burl.Host.Editor;
 using Burl.Host.Hosting;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -10,8 +12,8 @@ internal static class SettingsEndpoints
     {
         var group = app.MapGroup("/api/settings").WithTags("Settings");
 
-        group.MapGet("/", async (SettingsStore store, CancellationToken cancellationToken) =>
-                SettingsResponse.From(await store.GetAsync(cancellationToken)))
+        group.MapGet("/", async (SettingsStore store, IPathProbe probe, CancellationToken cancellationToken) =>
+                await SettingsResponse.FromAsync(await store.GetAsync(cancellationToken), probe, cancellationToken))
             .WithName("GetSettings");
 
         group.MapPut("/preferences", async (Preferences preferences, SettingsStore store, CancellationToken cancellationToken) =>
@@ -27,8 +29,8 @@ internal static class SettingsEndpoints
             .WithName("SetKeyboardShortcuts")
             .WithDescription("Replaces the changes to the default keyboard shortcuts; 400 when an id or a combination is invalid.");
 
-        group.MapDelete("/recent", async (string path, SettingsStore store, CancellationToken cancellationToken) =>
-                SettingsResponse.From(await store.RemoveRecentAsync(path, cancellationToken)))
+        group.MapDelete("/recent", async (string path, SettingsStore store, IPathProbe probe, CancellationToken cancellationToken) =>
+                await SettingsResponse.FromAsync(await store.RemoveRecentAsync(path, cancellationToken), probe, cancellationToken))
             .WithName("RemoveRecentRepository")
             .WithDescription("Removes a repository from the recent list.");
 
@@ -36,8 +38,8 @@ internal static class SettingsEndpoints
             .WithName("SaveRepository")
             .WithDescription("Adds a repository (a local path or a location on a server) to the saved list; 400 when the location is invalid or the list is full.");
 
-        group.MapDelete("/saved", async (string location, SettingsStore store, CancellationToken cancellationToken) =>
-                SettingsResponse.From(await store.RemoveSavedRepositoryAsync(location, cancellationToken)))
+        group.MapDelete("/saved", async (string location, SettingsStore store, IPathProbe probe, CancellationToken cancellationToken) =>
+                await SettingsResponse.FromAsync(await store.RemoveSavedRepositoryAsync(location, cancellationToken), probe, cancellationToken))
             .WithName("RemoveSavedRepository")
             .WithDescription("Removes a repository from the saved list.");
 
@@ -47,6 +49,7 @@ internal static class SettingsEndpoints
     private static async Task<Results<Ok<SettingsResponse>, ProblemHttpResult>> SaveRepositoryAsync(
         SaveRepositoryRequest request,
         SettingsStore store,
+        IPathProbe probe,
         CancellationToken cancellationToken)
     {
         var problem = InvalidLocation(request.Location);
@@ -54,7 +57,7 @@ internal static class SettingsEndpoints
         {
             try
             {
-                return TypedResults.Ok(SettingsResponse.From(await store.SaveRepositoryAsync(request.Location, cancellationToken)));
+                return TypedResults.Ok(await SettingsResponse.FromAsync(await store.SaveRepositoryAsync(request.Location, cancellationToken), probe, cancellationToken));
             }
             catch (InvalidOperationException ex)
             {
@@ -78,7 +81,7 @@ internal static class SettingsEndpoints
 
         try
         {
-            return Core.Ssh.SshLocation.TryParse(location, out _) || Path.IsPathFullyQualified(location)
+            return SshLocation.TryParse(location, out _) || Path.IsPathFullyQualified(location)
                 ? null
                 : "The location is neither an absolute path nor a location on a server ([user@]host:path or ssh://).";
         }
@@ -136,13 +139,12 @@ public sealed record SettingsResponse(
     KeyboardShortcuts KeyboardShortcuts,
     IReadOnlyList<RecentRepository> SavedRepositories)
 {
-    internal static SettingsResponse From(UserSettings settings) =>
-        new(
-            settings.Preferences,
-            [.. settings.RecentRepositories.Select(RecentRepository.From)],
-            settings.Editor,
-            settings.KeyboardShortcuts,
-            [.. settings.SavedRepositories.Select(RecentRepository.From)]);
+    internal static async Task<SettingsResponse> FromAsync(UserSettings settings, IPathProbe probe, CancellationToken cancellationToken)
+    {
+        var recent = RecentRepository.FromAsync(settings.RecentRepositories, probe, cancellationToken);
+        var saved = RecentRepository.FromAsync(settings.SavedRepositories, probe, cancellationToken);
+        return new(settings.Preferences, await recent, settings.Editor, settings.KeyboardShortcuts, await saved);
+    }
 }
 
 /// <summary>A repository to save.</summary>
@@ -152,18 +154,39 @@ public sealed record SaveRepositoryRequest(string Location);
 /// <summary>A repository in the recent or the saved list.</summary>
 /// <param name="Path">The path or the ssh:// URL the repository opens from.</param>
 /// <param name="Name">Last segment of the path, and the host for a repository on a server.</param>
-/// <param name="Exists">The directory still exists; always true on a server, which is not asked.</param>
+/// <param name="Exists">
+/// The directory still exists; always true on a server, which is not asked, and on a drive that does not answer.
+/// </param>
 public sealed record RecentRepository(string Path, string Name, bool Exists)
 {
+    /// <summary>Longest wait for a drive: a list says nothing about the repositories that take longer.</summary>
+    private static readonly TimeSpan Limit = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>The repositories at <paramref name="paths"/>, looked at side by side.</summary>
+    internal static async Task<IReadOnlyList<RecentRepository>> FromAsync(IEnumerable<string> paths, IPathProbe probe, CancellationToken cancellationToken) =>
+        await Task.WhenAll(paths.Select(path => FromAsync(path, probe, cancellationToken)));
+
     /// <summary>A remote repository counts as existing: checking would connect to its server.</summary>
-    internal static RecentRepository From(string path)
+    private static async Task<RecentRepository> FromAsync(string path, IPathProbe probe, CancellationToken cancellationToken)
     {
-        if (Core.Ssh.SshLocation.TryParse(path, out var remote))
+        if (SshLocation.TryParse(path, out var remote))
         {
             var folder = remote.Path.TrimEnd('/');
             return new(path, $"{folder[(folder.LastIndexOf('/') + 1)..]} on {remote.Destination.Host}", true);
         }
 
-        return new(path, System.IO.Path.GetFileName(path) is { Length: > 0 } name ? name : path, Directory.Exists(path));
+        return new(path, System.IO.Path.GetFileName(path) is { Length: > 0 } name ? name : path, await ExistsAsync(path, probe, cancellationToken));
+    }
+
+    private static async Task<bool> ExistsAsync(string path, IPathProbe probe, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await probe.LookAsync(path, Limit, cancellationToken) == PathKind.Directory;
+        }
+        catch (DriveNotRespondingException)
+        {
+            return true;
+        }
     }
 }

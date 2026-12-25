@@ -1,6 +1,7 @@
 using Burl.Core.Branches;
 using Burl.Core.Committing;
 using Burl.Core.Content;
+using Burl.Core.Files;
 using Burl.Core.Git;
 using Burl.Core.Operations;
 using Burl.Core.Parsing;
@@ -163,6 +164,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             ObjectDisposedException disposed when disposed.ObjectName == typeof(GitObjectReader).FullName =>
                 Problem(StatusCodes.Status409Conflict, "repository-closed", "Repository closed", "The repository was closed or opened again while it was read."),
             UnauthorizedAccessException => Problem(StatusCodes.Status403Forbidden, "access-denied", "Access denied", exception.Message),
+            DriveNotRespondingException => Problem(StatusCodes.Status503ServiceUnavailable, "drive-not-responding", "Drive not responding", exception.Message),
             IOException and not BadHttpRequestException =>
                 Problem(StatusCodes.Status500InternalServerError, "file-access-failed", "File not accessible", exception.Message),
             _ => null,
