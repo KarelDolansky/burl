@@ -64,6 +64,23 @@ public sealed class GitExceptionHandlerTests
         problem.Extensions["output"].ShouldBe(output);
     }
 
+    [Fact]
+    public async Task An_invalid_argument_is_explained_without_its_parameter()
+    {
+        ArgumentException[] thrown =
+        [
+            new("There is no tag 'v1'.", "name"),
+            new ArgumentOutOfRangeException("port", 70_000, "There is no tag 'v1'."),
+            new("There is no tag 'v1'."),
+        ];
+        foreach (var exception in thrown)
+        {
+            await HandleAsync(exception);
+
+            _written.ShouldNotBeNull().ProblemDetails.Detail.ShouldBe("There is no tag 'v1'.");
+        }
+    }
+
     [Theory]
     [MemberData(nameof(Unknown))]
     public async Task Other_failures_are_left_to_the_framework(Exception exception)

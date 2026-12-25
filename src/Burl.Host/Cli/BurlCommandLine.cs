@@ -3,6 +3,7 @@ using System.CommandLine.Parsing;
 using System.Globalization;
 using System.Net;
 using Burl.Core.Ssh;
+using Burl.Host.Hosting;
 
 namespace Burl.Host.Cli;
 
@@ -97,7 +98,7 @@ public static class BurlCommandLine
                     }
                     catch (ArgumentException e)
                     {
-                        result.AddError(e.Message);
+                        result.AddError(e.Explanation());
                         return null;
                     }
                 }

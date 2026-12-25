@@ -6,6 +6,7 @@ using Burl.Core.History;
 using Burl.Core.Repositories;
 using Burl.Core.Ssh;
 using Burl.Host.Cli;
+using Burl.Host.Hosting;
 
 namespace Burl.Host.Features.App;
 
@@ -321,7 +322,7 @@ internal sealed class LaunchRequestResolver(RepositoryOpener opener)
         }
         catch (ArgumentException e)
         {
-            throw new LaunchValidationException(e.Message);
+            throw new LaunchValidationException(e.Explanation());
         }
     }
 

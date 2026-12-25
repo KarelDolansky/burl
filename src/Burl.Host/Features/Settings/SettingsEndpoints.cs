@@ -84,7 +84,7 @@ internal static class SettingsEndpoints
         }
         catch (ArgumentException ex)
         {
-            return ex.Message;
+            return ex.Explanation();
         }
     }
 
