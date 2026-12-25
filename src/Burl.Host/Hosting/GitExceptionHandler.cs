@@ -80,8 +80,8 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             FilesHeldException held => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "files-held", "Files in use", held.Message),
                 ("paths", held.Paths)),
-            PathsTooLongException tooLong => WithExtensions(
-                Problem(StatusCodes.Status409Conflict, "paths-too-long", "Path too long", tooLong.Message),
+            NamesTooLongException tooLong => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "names-too-long", "Name too long", tooLong.Message),
                 ("paths", tooLong.Paths)),
             FilesNotWrittenException notWritten => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "files-not-written", notWritten.IsDone ? "Done, but not all files were written" : "Stopped part way", notWritten.Message),

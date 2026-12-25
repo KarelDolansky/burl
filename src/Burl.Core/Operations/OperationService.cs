@@ -335,9 +335,9 @@ public static partial class OperationService
                 throw new ArgumentException($"'{submodule}' is a submodule: check out the commit to keep in it, then mark it as resolved.", nameof(paths));
             }
 
-            FilesInTheWay.EnsureNoneForSide(session, checkedPaths);
+            await FilesInTheWay.EnsureNoneForSideAsync(session, checkedPaths, token);
             var kept = checkedPaths.Where(path => side == ConflictSide.Head ? conflicted[path].InHead : conflicted[path].InIncoming).ToList();
-            await LongPaths.EnsureNoneAsync(session, kept, token);
+            LongNames.EnsureNone(repository.WorkingTree!, kept);
             var copies = await KeptCopies.MakeAsync(backups, repository.WorkingTree!, DiscardCause.TakeSide, checkedPaths, withoutBackup, token);
             CheckoutHookFailedException? hookFailure;
             string? backupId;

@@ -6,8 +6,8 @@ namespace Burl.Core.Writing;
 
 /// <summary>
 /// Files that git can neither delete nor replace now. Some commands find that out only when a part of their work is done.
-/// On Windows these are files another program has open without sharing their deletion, elsewhere files in a directory
-/// that the user may not change.
+/// On Windows these are files another program has open or the user may not delete, elsewhere files in a directory that the
+/// user may not change.
 /// </summary>
 internal static partial class HeldFiles
 {
@@ -18,31 +18,31 @@ internal static partial class HeldFiles
     private const int ReadOnlyFileSystem = 30;
 
     private const uint DeleteAccess = 0x0001_0000;
-    private const uint ShareAll = 0x7;
+    private const uint WriteAccess = 0x2;
     private const uint OpenExisting = 3;
     private const uint OpenLinkItself = 0x0020_0000;
+    private const int WindowsAccessDenied = 5;
     private const int SharingViolation = 32;
+    private const int LongPath = 260;
+    private const int FirstWait = 10;
+    private const int LastWait = 160;
 
     /// <param name="workingTree">The directory the paths are relative to.</param>
     /// <param name="paths">Files that a write will replace, delete or create.</param>
+    /// <param name="cancellationToken">Cancels the check.</param>
     /// <exception cref="FilesHeldException">Some of the files are held.</exception>
-    public static void EnsureNone(string workingTree, IEnumerable<string> paths)
+    public static async Task EnsureNoneAsync(string workingTree, IEnumerable<string> paths, CancellationToken cancellationToken)
     {
-        if (Among(workingTree, paths.Distinct(StringComparer.Ordinal)) is { Count: > 0 } held)
+        paths = paths.Distinct(StringComparer.Ordinal);
+        var held = OperatingSystem.IsWindows() ? await AmongOnWindowsAsync(workingTree, paths, cancellationToken) : InProtectedDirectories(workingTree, paths);
+        if (held.Count > 0)
         {
             throw new FilesHeldException(held);
         }
     }
 
-    /// <param name="workingTree">The directory the paths are relative to.</param>
-    /// <param name="paths">Files as git names them; one that does not exist is not held.</param>
-    public static IReadOnlyList<string> Among(string workingTree, IEnumerable<string> paths)
+    private static List<string> InProtectedDirectories(string workingTree, IEnumerable<string> paths)
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return OpenElsewhere(workingTree, paths);
-        }
-
         var isProtected = new Dictionary<string, bool>(StringComparer.Ordinal);
         return [.. paths.Where(IsInProtectedDirectory)];
 
@@ -64,21 +64,52 @@ internal static partial class HeldFiles
         }
     }
 
+    /// <summary>A virus scanner or an indexer opens a file only for a moment after it changed.</summary>
     [SupportedOSPlatform("windows")]
-    private static List<string> OpenElsewhere(string workingTree, IEnumerable<string> paths)
+    private static async Task<List<string>> AmongOnWindowsAsync(string workingTree, IEnumerable<string> paths, CancellationToken cancellationToken)
     {
-        var open = new List<string>();
-        foreach (var path in paths)
+        var held = paths.Where(IsHeld).ToList();
+        for (var wait = FirstWait; held.Count > 0 && wait <= LastWait; wait *= 2)
         {
-            using var handle = CreateFile(Path.Combine(workingTree, path.Replace('/', '\\')), DeleteAccess, ShareAll, 0, OpenExisting, OpenLinkItself, 0);
-            if (handle.IsInvalid && Marshal.GetLastPInvokeError() == SharingViolation)
-            {
-                open.Add(path);
-            }
+            await Task.Delay(wait, cancellationToken);
+            held.RemoveAll(path => !IsHeld(path));
         }
 
-        return open;
+        return held;
+
+        bool IsHeld(string path) => IsHeldOnWindows(Path.GetFullPath(Path.Combine(workingTree, path)));
     }
+
+    /// <summary>
+    /// Whether anyone has the file open or uses it as a program or library, or the user may not delete it. Not even a
+    /// program that shares the deletion leaves room for the new file: before Windows 11 the name stays taken until it
+    /// closes the old one.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    private static bool IsHeldOnWindows(string location)
+    {
+        var error = ErrorOfOpening(location, DeleteAccess | WriteAccess);
+        if (error == WindowsAccessDenied)
+        {
+            // A read-only file cannot be written, but git deletes it.
+            error = ErrorOfOpening(location, DeleteAccess);
+        }
+
+        return error == SharingViolation || (error == WindowsAccessDenied && !Directory.Exists(location));
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static int ErrorOfOpening(string location, uint access)
+    {
+        using var handle = CreateFile(Extended(location), access, share: 0, 0, OpenExisting, OpenLinkItself, 0);
+        return handle.IsInvalid ? Marshal.GetLastPInvokeError() : 0;
+    }
+
+    /// <summary>Windows takes a long path only in this form.</summary>
+    internal static string Extended(string location) =>
+        location.Length < LongPath || location.StartsWith(@"\\?\", StringComparison.Ordinal) ? location
+        : location.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + location[2..]
+        : @"\\?\" + location;
 
     [LibraryImport("libc", EntryPoint = "access", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
     private static partial int Access(string path, int mode);

@@ -117,18 +117,16 @@ public sealed partial class TestRepository : IDisposable
         return Git("hash-object", "-t", "commit", "-w", "--literally", file);
     }
 
-    /// <summary>The path of a file that git cannot create: with the working tree too long for Windows, elsewhere a name too long for the file system.</summary>
-    public static string LongPath { get; } = OperatingSystem.IsWindows()
-        ? $"deep/{new string('x', 120)}/{new string('y', 130)}"
-        : $"deep/{new string('x', 300)}";
+    /// <summary>The path of a file whose name no file system takes.</summary>
+    public static string LongName { get; } = $"deep/{new string('x', 300)}";
 
-    /// <summary>Commits what is staged together with <see cref="LongPath"/>. No ref points to it; HEAD and the index stay.</summary>
-    public string WriteCommitWithLongPath(string message)
+    /// <summary>Commits what is staged together with <see cref="LongName"/>. No ref points to it; HEAD and the index stay.</summary>
+    public string WriteCommitWithLongName(string message)
     {
         var content = Git("hash-object", "-w", System.IO.Path.Combine(GitDirectory, "HEAD"));
-        Git("update-index", "--add", "--cacheinfo", $"100644,{content},{LongPath}");
+        Git("update-index", "--add", "--cacheinfo", $"100644,{content},{LongName}");
         var commit = Git("commit-tree", Git("write-tree"), "-p", "HEAD", "-m", message);
-        Git("update-index", "--force-remove", LongPath);
+        Git("update-index", "--force-remove", LongName);
         return commit;
     }
 

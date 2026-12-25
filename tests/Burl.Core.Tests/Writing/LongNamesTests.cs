@@ -10,21 +10,21 @@ using Burl.Testing;
 namespace Burl.Core.Tests.Writing;
 
 /// <summary>git finds out that it cannot create a file only in the middle of a write; Burl does not start it.</summary>
-public sealed class LongPathsTests : IDisposable
+public sealed class LongNamesTests : IDisposable
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(1);
     private readonly TestRepository _repository = TestRepository.Create();
     private readonly TestBackups _backups = new();
 
-    /// <summary><c>topic</c> changes <c>a.txt</c> and adds a file whose path is too long; <c>main</c> has another commit.</summary>
-    public LongPathsTests()
+    /// <summary><c>topic</c> changes <c>a.txt</c> and adds a file whose name is too long; <c>main</c> has another commit.</summary>
+    public LongNamesTests()
     {
         _repository.Git("config", "user.name", "Alice Example");
         _repository.Git("config", "user.email", "alice@example.com");
         _repository.WriteFile("a.txt", "base\n").WriteFile("main.txt", "base\n").Commit("Base");
         _repository.WriteFile("a.txt", "topic\n");
         _repository.Git("add", "a.txt");
-        _repository.Git("branch", "topic", _repository.WriteCommitWithLongPath("Topic"));
+        _repository.Git("branch", "topic", _repository.WriteCommitWithLongName("Topic"));
         _repository.Git("reset", "--quiet", "--hard");
         _repository.WriteFile("main.txt", "main\n").Commit("Main");
     }
@@ -47,7 +47,7 @@ public sealed class LongPathsTests : IDisposable
     private void MissInHead(bool isDirectoryThere)
     {
         _repository.Git("branch", "side", "main~1");
-        _repository.Git("update-ref", "HEAD", _repository.WriteCommitWithLongPath("Long"));
+        _repository.Git("update-ref", "HEAD", _repository.WriteCommitWithLongName("Long"));
         _repository.Git("read-tree", "HEAD");
         if (isDirectoryThere)
         {
@@ -67,7 +67,7 @@ public sealed class LongPathsTests : IDisposable
         "stash" => StashWriteService.PushAsync(Writer, context, message: null, includeUntracked: true, Token),
         "merge side" => OperationService.MergeAsync(Writer, context, "main", "refs/heads/side", Timeout, Token),
         "rebase side" => OperationService.RebaseAsync(Writer, context, "main", "refs/heads/side", Timeout, Token),
-        "discard" => DiscardService.DiscardAsync(Writer, _backups.Store, context, ["a.txt", TestRepository.LongPath], withoutBackup: false, Token),
+        "discard" => DiscardService.DiscardAsync(Writer, _backups.Store, context, ["a.txt", TestRepository.LongName], withoutBackup: false, Token),
         _ => throw new ArgumentOutOfRangeException(nameof(operation), operation, null),
     };
 
@@ -76,10 +76,10 @@ public sealed class LongPathsTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         var before = State();
 
-        var refused = await Should.ThrowAsync<PathsTooLongException>(() => DoAsync(operation, context));
+        var refused = await Should.ThrowAsync<NamesTooLongException>(() => DoAsync(operation, context));
 
-        refused.Paths.ShouldBe([TestRepository.LongPath]);
-        refused.Message.ShouldStartWith($"Nothing was done: git cannot create '{TestRepository.LongPath}', because the path is too long. ");
+        refused.Paths.ShouldBe([TestRepository.LongName]);
+        refused.Message.ShouldBe($"Nothing was done: git cannot create '{TestRepository.LongName}', because the file system does not take such a long name.");
         State().ShouldBe(before);
     }
 
@@ -102,7 +102,7 @@ public sealed class LongPathsTests : IDisposable
                 _repository.Git("reset", "--quiet", "--hard", "main~1");
                 break;
             case "reset" or "revert":
-                _repository.Git("update-ref", "HEAD", _repository.WriteCommitWithLongPath("Long"));
+                _repository.Git("update-ref", "HEAD", _repository.WriteCommitWithLongName("Long"));
                 _repository.Commit("Without it");
                 break;
         }
@@ -165,35 +165,25 @@ public sealed class LongPathsTests : IDisposable
     }
 
     [Fact]
-    public async Task Switch_WritesALongPathThatTheUserAllows()
+    public async Task Switch_WritesALongPathOfShorterNames()
     {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows has the setting.");
-        _repository.Git("config", "core.longpaths", "true");
+        var path = $"deep/{new string('x', 200)}/{new string('y', 200)}";
+        _repository.Git("switch", "--quiet", "--create", "long");
+        _repository.WriteFile(path, "long\n");
+        _repository.Git("-c", "core.longpaths=true", "add", path);
+        _repository.Git("commit", "--quiet", "--message", "Long path");
+        _repository.Git("-c", "core.longpaths=true", "switch", "--quiet", "main");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await DoAsync("switch", context);
+        await BranchService.SwitchAsync(Writer, context, "long", Token);
 
-        File.Exists(_repository.FullPath(TestRepository.LongPath)).ShouldBeTrue();
-        State().ShouldNotContain(TestRepository.LongPath);
-    }
+        File.Exists(_repository.FullPath(path)).ShouldBeTrue();
+        using (HeldFile.Hold(_repository.FullPath(path)))
+        {
+            (await Should.ThrowAsync<FilesHeldException>(() => BranchService.SwitchAsync(Writer, context, "main", Token))).Paths.ShouldBe([path]);
+        }
 
-    [Theory]
-    [InlineData(@"C:\work", 251, false, false)]
-    [InlineData(@"C:\work", 252, false, true)]
-    [InlineData(@"C:\work\", 251, false, false)]
-    [InlineData(@"C:\work", 252, true, false)]
-    public void WindowsLimit_CountsTheWorkingTree(string workingTree, int length, bool areLongPathsOn, bool isTooLong)
-    {
-        LongPaths.IsTooLongForWindows(workingTree, "d/" + new string('x', length - 2), areLongPathsOn).ShouldBe(isTooLong);
-    }
-
-    [Theory]
-    [InlineData(239, false, false)]
-    [InlineData(240, false, true)]
-    [InlineData(240, true, false)]
-    [InlineData(256, true, true)]
-    public void WindowsLimit_IsShorterForADirectory(int length, bool areLongPathsOn, bool isTooLong)
-    {
-        LongPaths.IsTooLongForWindows(@"C:\work", new string('x', length) + "/f", areLongPathsOn).ShouldBe(isTooLong);
+        await BranchService.SwitchAsync(Writer, context, "main", Token);
+        File.Exists(_repository.FullPath(path)).ShouldBeFalse();
     }
 }

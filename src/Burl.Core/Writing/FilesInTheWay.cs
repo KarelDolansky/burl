@@ -45,8 +45,8 @@ internal static class FilesInTheWay
             created = created.Concat(await TrackedFilesAsync(session, cancellationToken));
         }
 
-        HeldFiles.EnsureNone(session.Repository.WorkingTree!, replaced);
-        await LongPaths.EnsureNoneAsync(session, created, cancellationToken);
+        await HeldFiles.EnsureNoneAsync(session.Repository.WorkingTree!, replaced, cancellationToken);
+        LongNames.EnsureNone(session.Repository.WorkingTree!, created);
         return [.. found, .. unseen.Marked, .. unseen.Skipped];
     }
 
@@ -172,12 +172,13 @@ internal static class FilesInTheWay
     /// <summary>Checks files that are replaced by one side of their conflict.</summary>
     /// <param name="session">The write.</param>
     /// <param name="paths">The conflicted files.</param>
+    /// <param name="cancellationToken">Cancels the check.</param>
     /// <exception cref="FilesInTheWayException">A directory is in place of a file, or something else in place of its directory.</exception>
-    public static void EnsureNoneForSide(WriteSession session, IReadOnlyList<string> paths)
+    public static async Task EnsureNoneForSideAsync(WriteSession session, IReadOnlyList<string> paths, CancellationToken cancellationToken)
     {
         var workingTree = session.Repository.WorkingTree!;
         ThrowIfAny([.. paths.Select(path => UnseenFiles.ObstacleOf(workingTree, path)).OfType<string>()]);
-        HeldFiles.EnsureNone(workingTree, paths);
+        await HeldFiles.EnsureNoneAsync(workingTree, paths, cancellationToken);
     }
 
     /// <summary>Checks a stash, whose changes are merged into the working tree.</summary>
@@ -194,7 +195,7 @@ internal static class FilesInTheWay
         await EnsureWritableAsync(session, [step], cancellationToken);
 
         // git looks at the files that the stash deletes too, and stops half way at one that cannot be there.
-        await LongPaths.EnsureNoneAsync(session, step.Changes.Deleted, cancellationToken);
+        LongNames.EnsureNone(session.Repository.WorkingTree!, step.Changes.Deleted);
     }
 
     /// <summary>Checks commits that are cherry-picked or reverted one after another.</summary>
@@ -351,16 +352,16 @@ internal static class FilesInTheWay
 
     /// <summary>Checks that git can replace, delete and create the files of changes.</summary>
     /// <exception cref="FilesHeldException">git could not replace or delete some of them.</exception>
-    /// <exception cref="PathsTooLongException">git could not create some of them.</exception>
+    /// <exception cref="NamesTooLongException">git could not create some of them.</exception>
     private static async Task EnsureWritableAsync(WriteSession session, IReadOnlyList<TreeChanges> changes, CancellationToken cancellationToken)
     {
-        HeldFiles.EnsureNone(session.Repository.WorkingTree!, changes.SelectMany(change => change.Files));
-        await LongPaths.EnsureNoneAsync(session, changes.SelectMany(change => change.Written).Select(file => file.Path), cancellationToken);
+        await HeldFiles.EnsureNoneAsync(session.Repository.WorkingTree!, changes.SelectMany(change => change.Files), cancellationToken);
+        LongNames.EnsureNone(session.Repository.WorkingTree!, changes.SelectMany(change => change.Written).Select(file => file.Path));
     }
 
     /// <summary>Checks the files that merges change, also under the name that the current branch gave them since.</summary>
     /// <exception cref="FilesHeldException">git could not replace or delete some of them.</exception>
-    /// <exception cref="PathsTooLongException">git could not create some of them.</exception>
+    /// <exception cref="NamesTooLongException">git could not create some of them.</exception>
     private static async Task EnsureWritableAsync(WriteSession session, IReadOnlyList<MergeStep> steps, CancellationToken cancellationToken)
     {
         await EnsureWritableAsync(session, [.. steps.Select(step => step.Changes)], cancellationToken);
@@ -369,8 +370,8 @@ internal static class FilesInTheWay
         {
             var renames = await TreeChanges.RenamesToIndexAsync(session, oldest, cancellationToken);
             var renamed = renames.Where(rename => files.Contains(rename.Key)).Select(rename => rename.Value).ToList();
-            HeldFiles.EnsureNone(session.Repository.WorkingTree!, renamed);
-            await LongPaths.EnsureNoneAsync(session, renamed, cancellationToken);
+            await HeldFiles.EnsureNoneAsync(session.Repository.WorkingTree!, renamed, cancellationToken);
+            LongNames.EnsureNone(session.Repository.WorkingTree!, renamed);
         }
     }
 
@@ -379,10 +380,10 @@ internal static class FilesInTheWay
     /// brings the changes back after it.
     /// </summary>
     /// <exception cref="FilesHeldException">git could not replace some of the changed files.</exception>
-    /// <exception cref="PathsTooLongException">git could not create some of the tracked files.</exception>
+    /// <exception cref="NamesTooLongException">git could not create some of the tracked files.</exception>
     private static async Task EnsureRebaseResetsAsync(WriteSession session, CancellationToken cancellationToken)
     {
-        await LongPaths.EnsureNoneAsync(session, await TrackedFilesAsync(session, cancellationToken), cancellationToken);
+        LongNames.EnsureNone(session.Repository.WorkingTree!, await TrackedFilesAsync(session, cancellationToken));
         if (RepositoryConfig.IsSet(await session.ReadConfigAsync(cancellationToken), "rebase.autostash"))
         {
             await EnsureResettableAsync(session, cancellationToken);
@@ -396,8 +397,8 @@ internal static class FilesInTheWay
     private static async Task EnsureResettableAsync(WriteSession session, CancellationToken cancellationToken)
     {
         var changed = await ChangedFilesAsync(session, "HEAD", cancellationToken);
-        HeldFiles.EnsureNone(session.Repository.WorkingTree!, changed);
-        await LongPaths.EnsureNoneAsync(session, changed.Concat(await TrackedFilesAsync(session, cancellationToken)), cancellationToken);
+        await HeldFiles.EnsureNoneAsync(session.Repository.WorkingTree!, changed, cancellationToken);
+        LongNames.EnsureNone(session.Repository.WorkingTree!, changed.Concat(await TrackedFilesAsync(session, cancellationToken)));
     }
 
     private static async Task<IReadOnlyList<string>> TrackedFilesAsync(WriteSession session, CancellationToken cancellationToken) =>

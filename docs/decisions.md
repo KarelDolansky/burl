@@ -261,17 +261,20 @@ for them (`SchemaReferenceIds`).
   changed them, `switch` even ends with success, and the old content of the file then looks like a change that takes back
   the other branch's work. When git refuses a merge or makes an automatic stash meanwhile, its `reset --hard` stops at
   the file and the changes of all others are in no stash. Before every write Burl asks for each file that git will write
-  or delete whether that is possible (`HeldFiles`: open for deletion on Windows, access to the folder elsewhere), and
-  does nothing when it is not (409 `files-held` with the paths). A program can still open a file while git runs, so
+  or delete whether that is possible (`HeldFiles`), and does nothing when it is not (409 `files-held` with the paths).
+  On Windows nobody may have the file open, not even for reading and with its deletion shared, because before Windows 11
+  the name of a deleted file stays taken until the last program closed it; a scanner that has it open for a moment is
+  waited for. Elsewhere only the folder has to be writable. A program can still open a file while git runs, so
   `WriteSession` reads git's messages about files it could not write, and 409 `files-not-written` says whether git went
   on to the end and what to do with the files. Discards and their undo are checked the same way.
-- **Files that git cannot create.** A path can be too long: with the working tree over 259 characters on Windows without
-  `core.longpaths`, or a name over 255 bytes on Linux. git notices it before the write only when the file's folder exists
-  already. Otherwise `switch` ends with success and the file looks deleted, other writes stop in the middle, and an
-  automatic stash is lost because its `reset --hard` fails. `LongPaths` checks every file that a write creates, and every
-  tracked file before a write that resets the working tree or whose abort does (a rebase): 409 `paths-too-long` says what
-  to do. A clone is the exception, because its files are not known before: git leaves the repository with an empty index
-  then, so all files look deleted and the deletion staged, and 422 `clone-not-checked-out` says how to get them.
+- **Files that git cannot create.** Most file systems take names up to 255 bytes, on Windows 255 characters, so a file
+  with 90 Chinese characters in its name from a Mac or Windows does not exist on Linux. git notices it before the write
+  only when the file's folder exists already. Otherwise `switch` ends with success and the file looks deleted, other
+  writes stop in the middle, and an automatic stash is lost because its `reset --hard` fails. `LongNames` checks every
+  file that a write creates, and every tracked file before a write that resets the working tree or whose abort does (a
+  rebase): 409 `names-too-long`. A clone is the exception, because its files are not known before: git leaves the
+  repository with an empty index then, so all files look deleted and the deletion staged, and 422
+  `clone-not-checked-out` says how to get them.
 - **A failed `post-checkout` hook is not a refusal.** git runs it after `switch`, `restore` and `checkout` have done
   their work and ends with its exit code. Burl looks whether HEAD moved to the target, or whether every file was
   written, and then reports 422 `checkout-hook-failed` ("Done, but a hook failed") with the hook's output; a discard

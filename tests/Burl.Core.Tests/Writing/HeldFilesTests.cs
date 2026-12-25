@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Burl.Core.Branches;
 using Burl.Core.Git;
 using Burl.Core.Operations;
@@ -147,6 +148,103 @@ public sealed class HeldFilesTests : IDisposable
         }
 
         State().ShouldNotBe(before);
+    }
+
+    [Fact]
+    public async Task Switch_IsNotStartedWhenTheUserMayNotDeleteAFile()
+    {
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        using (HeldFile.Protect(_repository.FullPath("changed/f.txt")))
+        {
+            await RefusesWhatGitCannotDoAsync(context);
+        }
+    }
+
+    [Fact]
+    public async Task Switch_IsNotStartedWhileATrackedLibraryIsLoaded()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows keeps a loaded library.");
+        File.Copy(Path.Combine(Environment.SystemDirectory, "version.dll"), _repository.FullPath("changed/f.txt"), overwrite: true);
+        _repository.Commit("Library");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var library = NativeLibrary.Load(_repository.FullPath("changed/f.txt"));
+        try
+        {
+            await RefusesWhatGitCannotDoAsync(context);
+        }
+        finally
+        {
+            NativeLibrary.Free(library);
+        }
+    }
+
+    /// <summary>The name of a deleted file stays taken while it is open, except on Windows 11.</summary>
+    [Theory]
+    [InlineData(FileShare.ReadWrite | FileShare.Delete)]
+    [InlineData(FileShare.Read | FileShare.Delete)]
+    public async Task Switch_IsNotStartedWhileAProgramThatSharesTheDeletionHasAFileOpen(FileShare share)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Elsewhere an open file can be replaced.");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var before = State();
+
+        using (new FileStream(_repository.FullPath("changed/f.txt"), FileMode.Open, FileAccess.Read, share))
+        {
+            (await Should.ThrowAsync<FilesHeldException>(() => DoAsync("switch", context))).Paths.ShouldBe(["changed/f.txt"]);
+            State().ShouldBe(before);
+        }
+
+        await DoAsync("switch", context);
+        Read("changed/f.txt").ShouldBe("topic\n");
+    }
+
+    [Fact]
+    public async Task Switch_WaitsForAProgramThatHasAFileOpenForAMoment()
+    {
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var scanner = new FileStream(_repository.FullPath("changed/f.txt"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        var closed = Task.Delay(100, Token).ContinueWith(_ => scanner.Dispose(), Token, TaskContinuationOptions.None, TaskScheduler.Default);
+
+        await DoAsync("switch", context);
+
+        await closed;
+        Read("changed/f.txt").ShouldBe("topic\n");
+    }
+
+    [Fact]
+    public async Task Switch_ReplacesAReadOnlyFile()
+    {
+        var file = _repository.FullPath("changed/f.txt");
+        File.SetAttributes(file, File.GetAttributes(file) | FileAttributes.ReadOnly);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await DoAsync("switch", context);
+
+        Read("changed/f.txt").ShouldBe("topic\n");
+    }
+
+    private async Task RefusesWhatGitCannotDoAsync(RepositoryContext context)
+    {
+        var before = State();
+
+        (await Should.ThrowAsync<FilesHeldException>(() => DoAsync("switch", context))).Paths.ShouldBe(["changed/f.txt"]);
+
+        State().ShouldBe(before);
+        _repository.TryGit("switch", "topic").StandardError.ShouldContain("unable to unlink old 'changed/f.txt'");
+    }
+
+    [Theory]
+    [InlineData(@"C:\work\", @"\\?\C:\work\")]
+    [InlineData(@"\\server\share\", @"\\?\UNC\server\share\")]
+    [InlineData(@"\\?\C:\work\", @"\\?\C:\work\")]
+    public void LongPath_GetsTheFormThatWindowsTakes(string directory, string expected)
+    {
+        var file = new string('x', 260);
+
+        HeldFiles.Extended(directory + file).ShouldBe(expected + file);
+        HeldFiles.Extended(directory + "x").ShouldBe(directory + "x");
     }
 
     [Fact]
