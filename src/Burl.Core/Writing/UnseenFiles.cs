@@ -45,7 +45,7 @@ internal sealed record UnseenFiles(IReadOnlyList<DisplacedFile> Displaced, IRead
         var unseen = marked.Where(entry => entry.Mode != SubmoduleMode).Select(entry => entry.Path).ToHashSet(StringComparer.Ordinal);
         var displaced = GoneFiles(replaced.Result.StandardOutput.Span).Union(unseen, StringComparer.Ordinal)
             .Select(file => (File: file, Obstacle: ObstacleOf(workingTree, file)))
-            .Where(found => found.Obstacle is not null && !IsTracked(workingTree, found.Obstacle, tracked))
+            .Where(found => found.Obstacle is not null && !FilesInTheWay.IsTracked(workingTree, found.Obstacle, tracked))
             .Select(found => new DisplacedFile(found.File, found.Obstacle!, unseen.Contains(found.File)))
             .ToList();
 
@@ -70,11 +70,6 @@ internal sealed record UnseenFiles(IReadOnlyList<DisplacedFile> Displaced, IRead
 
     private static bool IsFile(string workingTree, string path) =>
         FileType.Of(Path.Combine(workingTree, path)) is FileKind.Regular or FileKind.SymbolicLink && FilesInTheWay.Find(workingTree, path) == path;
-
-    private static bool IsTracked(string workingTree, string path, HashSet<string> tracked) =>
-        FileType.Of(Path.Combine(workingTree, path)) == FileKind.Directory
-            ? FilesInTheWay.IsDirectoryOfTrackedFiles(workingTree, path, tracked)
-            : tracked.Contains(path);
 
     /// <summary>The paths of <c>--raw</c> that have no file: deleted, in conflict, or a repository of their own now.</summary>
     private static List<string> GoneFiles(ReadOnlySpan<byte> output)

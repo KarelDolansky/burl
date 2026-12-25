@@ -246,6 +246,15 @@ for them (`SchemaReferenceIds`).
   `--abort` and `--skip` overwrite ignored files too, but they are the way out of an operation: Burl copies such a file
   with the others it copies then, and refuses only a folder in place of a file or the other way round. A pull fetches
   first to see the new commits, so it connects twice; commits pushed between the two are not checked.
+- **Work inside submodules.** A write never enters a submodule: every one runs with `submodule.recurse=false`. With that
+  setting `switch`, `reset --keep`, `checkout --ours` and the `reset --merge` inside of `merge --abort`,
+  `cherry-pick --abort` and `--skip` move a submodule to the recorded commit with a reset that drops its changed files
+  without a word and leaves commits made on no branch to its reflog. After a switch the submodule is therefore listed as
+  changed until the user updates it, as git does without the setting and Burl after every pull. The other danger needs
+  no setting: when a commit has a file or a link in place of a submodule, git deletes the submodule's directory with
+  everything in it, also a repository whose `.git` is inside and exists nowhere else. `FilesInTheWay` takes the files of a
+  submodule for files that git does not track, so the write is refused (409 `files-in-the-way`), abort and skip too. Only an
+  empty directory, as of a submodule that is not checked out, does not stop it.
 - **Content that git does not see.** `stash push`, `rebase.autoStash`, `merge.autoStash`, `rebase --abort` and `rebase --skip` run `reset --hard`, and
   so does every real merge that git (2.38 and later) refuses, for example because of local changes: it then brings back
   only what a stash has. Lost without a word is what stands in place of a tracked file (a folder, a whole repository, or a
@@ -570,9 +579,9 @@ for them (`SchemaReferenceIds`).
 - **More than config** can run programs in a write, and is listed the same way: the hooks git would run from the
   repository's `hooks` directory (known hook names; executable ones outside Windows) or a repository-local
   `core.hooksPath`; every line of `rebase-merge/git-rebase-todo` that is not one of git's own steps (`exec`); and
-  `submodule.recurse` of any scope in a repository with submodules, whose own config a checkout would then use. Hooks in
-  a `core.hooksPath` from the user's global or system config are the user's own. None of this restricts reads, which
-  never run it.
+  `submodule.recurse` of any scope in a repository with submodules, whose own config a checkout would then use (a second
+  barrier, because Burl's writes turn the setting off). Hooks in a `core.hooksPath` from the user's global or system
+  config are the user's own. None of this restricts reads, which never run it.
 - **Neutralising** adds `-c` overrides to every invocation through a per-repository runner: `core.fsmonitor=false`,
   empty filter commands plus `filter.<name>.required=false` (a required filter without a command is otherwise an
   error), empty `gpg.program` (signature status then shows as unverifiable). Diff drivers need nothing: every diff,

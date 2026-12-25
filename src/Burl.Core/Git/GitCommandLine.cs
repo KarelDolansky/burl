@@ -63,6 +63,13 @@ internal static class GitCommandLine
         "-c", "log.showRoot=true",
     ];
 
+    /// <summary>
+    /// Keeps writes out of submodules. With <c>submodule.recurse</c> a switch and a reset, also the one inside of
+    /// <c>merge --abort</c>, reset the files of a submodule and drop its changes without a word, and move its HEAD away
+    /// from commits that are nowhere else.
+    /// </summary>
+    private static readonly IReadOnlyList<string> NoSubmodules = ["-c", "submodule.recurse=false"];
+
     private static readonly FrozenSet<string> LogSubcommands = FrozenSet.Create(StringComparer.Ordinal, "log", "show", "stash");
 
     /// <summary>
@@ -145,7 +152,11 @@ internal static class GitCommandLine
             arguments.Add("core.longpaths=true");
         }
 
-        if (!request.Writes)
+        if (request.Writes)
+        {
+            arguments.AddRange(NoSubmodules);
+        }
+        else
         {
             arguments.Add("-c");
             arguments.Add($"{AnyBareRepository.Key}={AnyBareRepository.Value}");

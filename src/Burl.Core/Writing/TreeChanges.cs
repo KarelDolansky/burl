@@ -9,7 +9,7 @@ internal readonly record struct WrittenFile(string Path, bool IsSubmodule);
 
 /// <summary>The files in which commits differ, as <c>--raw</c> lists them. A renamed file is one deleted and one added.</summary>
 /// <param name="Written">Added or changed files.</param>
-/// <param name="Added">The paths of the added ones.</param>
+/// <param name="Added">The paths of the added ones, also of files that replace a submodule.</param>
 /// <param name="Deleted">The paths of deleted files.</param>
 internal sealed record TreeChanges(IReadOnlyList<WrittenFile> Written, IReadOnlyList<string> Added, IReadOnlyList<string> Deleted)
 {
@@ -19,11 +19,13 @@ internal sealed record TreeChanges(IReadOnlyList<WrittenFile> Written, IReadOnly
     private const string SubmoduleMode = "160000";
     private static readonly IReadOnlyList<string> Format = ["--raw", "--no-abbrev", "-z", "--no-renames"];
 
-    /// <summary>The files of a commit that the index does not have.</summary>
+    /// <summary>The files of a commit that the index does not have, or has a submodule in place of.</summary>
     public static async Task<HashSet<WrittenFile>> NotInIndexAsync(WriteSession session, string commit, CancellationToken cancellationToken)
     {
-        var result = await session.ReadAsync(["diff", "--cached", "-R", .. Format, "--diff-filter=A", commit, "--"], cancellationToken);
-        return [.. Parse(result.StandardOutput.Span)[0].Changes.Written];
+        var result = await session.ReadAsync(["diff", "--cached", "-R", .. Format, "--diff-filter=AT", commit, "--"], cancellationToken);
+        var changes = Parse(result.StandardOutput.Span)[0].Changes;
+        var added = changes.Added.ToHashSet(StringComparer.Ordinal);
+        return [.. changes.Written.Where(file => added.Contains(file.Path))];
     }
 
     /// <summary>What changes from one commit to another.</summary>
@@ -102,8 +104,9 @@ internal sealed record TreeChanges(IReadOnlyList<WrittenFile> Written, IReadOnly
                 continue;
             }
 
-            written.Add(new WrittenFile(path, change[1] == SubmoduleMode));
-            if (change[4] == "A")
+            var isSubmodule = change[1] == SubmoduleMode;
+            written.Add(new WrittenFile(path, isSubmodule));
+            if (change[4] == "A" || (change[0] == SubmoduleMode && !isSubmodule))
             {
                 added.Add(path);
             }

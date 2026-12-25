@@ -566,11 +566,19 @@ internal static class FilesInTheWay
 
         return [.. existing.Order(StringComparer.Ordinal)];
 
-        bool IsTracked(string path) => tracked.Contains(path) || IsDirectoryOfTrackedFiles(workingTree, path, tracked);
+        bool IsTracked(string path) => FilesInTheWay.IsTracked(workingTree, path, tracked);
     }
 
-    /// <summary>Whether all files of a directory are tracked.</summary>
-    public static bool IsDirectoryOfTrackedFiles(string workingTree, string path, HashSet<string> tracked)
+    /// <summary>
+    /// Whether what stands at a path is tracked, for a directory all its files. Those of a submodule are not, although
+    /// its path is.
+    /// </summary>
+    public static bool IsTracked(string workingTree, string path, HashSet<string> tracked) =>
+        FileType.Of(Path.Combine(workingTree, path)) == FileKind.Directory
+            ? IsDirectoryOfTrackedFiles(workingTree, path, tracked)
+            : tracked.Contains(path);
+
+    private static bool IsDirectoryOfTrackedFiles(string workingTree, string path, HashSet<string> tracked)
     {
         var location = Path.Combine(workingTree, path);
         try
