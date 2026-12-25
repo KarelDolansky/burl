@@ -298,8 +298,24 @@ public sealed class SshGitRunnerTests : IDisposable
 
     private List<Invocation> Invocations() =>
         File.Exists(LogPath)
-            ? [.. File.ReadAllLines(LogPath).Select(line => JsonSerializer.Deserialize<Invocation>(line, JsonSerializerOptions.Web)!)]
+            ? [.. ReadLog().Select(line => JsonSerializer.Deserialize<Invocation>(line, JsonSerializerOptions.Web)!)]
             : [];
+
+    /// <summary>The stand-in locks the log while it adds a line.</summary>
+    private string[] ReadLog()
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return File.ReadAllLines(LogPath);
+            }
+            catch (IOException) when (attempt < 200)
+            {
+                Thread.Sleep(10);
+            }
+        }
+    }
 
     /// <summary>Repeats <paramref name="run"/> until it needed no connection of its own.</summary>
     private async Task RunOnReadyConnectionAsync(Func<Task> run)
