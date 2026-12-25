@@ -74,7 +74,7 @@ public sealed class StashWriteServiceTests : IDisposable
 
         using (HeldFile.Hold(_repository.FullPath(held)))
         {
-            var failure = await Should.ThrowAsync<StashFilesHeldException>(() => chosen
+            var failure = await Should.ThrowAsync<FilesHeldException>(() => chosen
                 ? StashWriteService.PushPathsAsync(Writer, context, null, ["a.txt", "dir/"], Token)
                 : StashWriteService.PushAsync(Writer, context, null, includeUntracked: true, Token));
             failure.Paths.ShouldBe([held]);

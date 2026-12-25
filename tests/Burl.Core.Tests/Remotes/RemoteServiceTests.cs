@@ -258,12 +258,12 @@ public sealed class RemoteServiceTests : IDisposable
 
         var stopped = await Should.ThrowAsync<OperationStoppedException>(() =>
             RemoteService.PullAsync(Writer, context, branch: null, PullMode.Merge, progress: null, Timeout, Token));
-        var refused = await Should.ThrowAsync<GitRefusedException>(() =>
+        var refused = await Should.ThrowAsync<OperationInProgressException>(() =>
             RemoteService.PullAsync(Writer, context, branch: null, PullMode.Merge, progress: null, Timeout, Token));
 
         stopped.Operation.ShouldBe(OperationInProgress.Merge);
         SigningFailure.IsIn(stopped.Output).ShouldBeTrue(stopped.Output);
-        refused.Output.ShouldContain("MERGE_HEAD exists");
+        refused.Running.ShouldBe(OperationInProgress.Merge);
     }
 
     [Fact]
@@ -586,6 +586,7 @@ public sealed class RemoteServiceTests : IDisposable
     {
         PushFromOther("shared.txt", "other\n");
         var head = _local.WriteFile("settings.txt", "settings\n").WriteFile("shared.txt", "local\n").Commit("Local");
+        _local.Git("config", "merge.autoStash", "true");
         _local.Git("update-index", "--assume-unchanged", "settings.txt");
         _local.WriteFile("settings.txt", "mine\n").WriteFile("shared.txt", "changed\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);

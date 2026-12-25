@@ -25,6 +25,10 @@ public sealed class GitExceptionHandlerTests
         { new IOException("The disk is full."), StatusCodes.Status500InternalServerError, "file-access-failed" },
         { new DriveNotRespondingException("The drive does not answer."), StatusCodes.Status503ServiceUnavailable, "drive-not-responding" },
         { new FileNotFoundException("Could not find the file."), StatusCodes.Status500InternalServerError, "file-access-failed" },
+        { new FilesHeldException(["a.txt"]), StatusCodes.Status409Conflict, "files-held" },
+        { new FilesInTheWayException(["a.txt"]), StatusCodes.Status409Conflict, "files-in-the-way" },
+        { new LocalChangesInTheWayException(["a.txt"], areStaged: false), StatusCodes.Status409Conflict, "local-changes-in-the-way" },
+        { new MarkedFilesChangedException(["a.txt"]), StatusCodes.Status409Conflict, "marked-files-changed" },
     };
 
     public static TheoryData<Exception> Unknown =>
@@ -39,6 +43,25 @@ public sealed class GitExceptionHandlerTests
         _written.ShouldNotBeNull().ProblemDetails.Status.ShouldBe(status);
         _written.HttpContext.Response.StatusCode.ShouldBe(status);
         _written.ProblemDetails.Type.ShouldNotBeNull().ShouldEndWith("/" + kind);
+    }
+
+    [Fact]
+    public async Task Files_that_stop_a_write_are_listed()
+    {
+        string[] paths = ["a.txt", "b/c.txt"];
+        Exception[] thrown =
+        [
+            new FilesHeldException(paths),
+            new FilesInTheWayException(paths),
+            new LocalChangesInTheWayException(paths, areStaged: true),
+            new MarkedFilesChangedException(paths),
+        ];
+        foreach (var exception in thrown)
+        {
+            await HandleAsync(exception);
+
+            _written.ShouldNotBeNull().ProblemDetails.Extensions["paths"].ShouldBe(paths);
+        }
     }
 
     [Fact]

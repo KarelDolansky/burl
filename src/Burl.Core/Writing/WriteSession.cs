@@ -12,6 +12,9 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
 {
     public RepositoryContext Repository => repository;
 
+    /// <summary>What git wrote when it could not replace or delete files of the working tree; null when it could.</summary>
+    internal string? NotWritten { get; private set; }
+
     /// <exception cref="RepositoryLockedException">Another git process holds a lock of the repository.</exception>
     public Task<GitResult> RunAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken) =>
         RunAsync(arguments, WriteInput.None, cancellationToken);
@@ -44,10 +47,18 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
         {
             result = await runner.RunAsync(request, cancellationToken);
         }
-        catch (GitCommandFailedException failed) when (RepositoryLockedException.IsLockFailure(failed.StandardError))
+        catch (GitCommandFailedException failed)
         {
-            throw new RepositoryLockedException(failed.StandardError.Trim(), failed);
+            NoteNotWritten(failed.StandardError);
+            if (RepositoryLockedException.IsLockFailure(failed.StandardError))
+            {
+                throw new RepositoryLockedException(failed.StandardError.Trim(), failed);
+            }
+
+            throw;
         }
+
+        NoteNotWritten(result.StandardError);
 
         // A fast-forward and a rebase end with 1 at a held lock, the exit code of a stop with conflicts.
         return result.ExitCode != 0 && RepositoryLockedException.IsLockFailure(result.StandardError)
@@ -55,6 +66,14 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
                 result.StandardError.Trim(),
                 new GitCommandFailedException(request.ToString(), result.ExitCode, result.StandardError))
             : result;
+    }
+
+    private void NoteNotWritten(string standardError)
+    {
+        if (FilesNotWrittenException.IsReported(standardError))
+        {
+            NotWritten = standardError.Trim();
+        }
     }
 
     /// <summary>Runs a read command (checked by <see cref="ReadOnlyCommandPolicy"/>) as part of the write, for example to report its result.</summary>

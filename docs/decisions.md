@@ -250,10 +250,21 @@ for them (`SchemaReferenceIds`).
   only what a stash has. Lost without a word is what stands in place of a tracked file (a folder, a whole repository, or a
   file or link in place of its folder) and what `git update-index --assume-unchanged` hides. `UnseenFiles` finds both with
   `diff --raw` and `ls-files -v`: 409 `files-in-the-way` for the first, 409 `marked-files-changed` for the second. A merge
-  is refused because of marked files only when git could refuse it: something is staged, or the merge writes a changed file
-  (`TouchedAsync`, which counts any file that may be the target of a rename). Commands that only write the files of commits
-  lose nothing but a link in place of a folder, so they are refused only when they write below it. Abort and skip copy
-  marked files like the others.
+  that git would refuse is not started at all: 409 `local-changes-in-the-way` when anything is staged or the merge writes a
+  changed file (`TouchedAsync`, which counts any file that may be the target of a rename). `reset --hard` leaves changes
+  that `--skip-worktree` hides, but a conflict overwrites them, so a merge, rebase, cherry-pick or revert that touches
+  such a file is refused with `marked-files-changed` too. Commands that only write the files of commits otherwise lose
+  nothing but a link in place of a folder, so they are refused only when they write below it. Abort and skip copy marked
+  files like the others.
+- **Files that git cannot replace.** One file that another program has open on Windows, or that is in a protected folder,
+  stops git in the middle: a fast-forward, reset, cherry-pick or rebase leaves the files written so far as if the user had
+  changed them, `switch` even ends with success, and the old content of the file then looks like a change that takes back
+  the other branch's work. When git refuses a merge or makes an automatic stash meanwhile, its `reset --hard` stops at
+  the file and the changes of all others are in no stash. Before every write Burl asks for each file that git will write
+  or delete whether that is possible (`HeldFiles`: open for deletion on Windows, access to the folder elsewhere), and
+  does nothing when it is not (409 `files-held` with the paths). A program can still open a file while git runs, so
+  `WriteSession` reads git's messages about files it could not write, and 409 `files-not-written` says whether git went
+  on to the end and what to do with the files. Discards and their undo are checked the same way.
 - **A failed `post-checkout` hook is not a refusal.** git runs it after `switch`, `restore` and `checkout` have done
   their work and ends with its exit code. Burl looks whether HEAD moved to the target, or whether every file was
   written, and then reports 422 `checkout-hook-failed` ("Done, but a hook failed") with the hook's output; a discard
@@ -304,8 +315,8 @@ for them (`SchemaReferenceIds`).
   gone). Saving is `stash push [--include-untracked] [--message <text>]`, without `--quiet`, with which git does not say
   why it could not save; the message follows `--message`, so the policy allows it to start with `-`. git makes the
   stash first and then cleans the working tree, and stops there at a file that it cannot remove or replace: some files
-  are still changed then, and others are deleted. Burl looks first whether another program has one of the files open or
-  their directory is protected, and stashes nothing then (409 `stash-files-held`). When git stops nevertheless (a
+  are still changed then, and others are deleted. Burl stashes nothing when it cannot replace one of the files (409
+  `files-held`). When git stops nevertheless (a
   program uses an untracked directory), Burl says that the stash was made (409 `stash-incomplete`) and not that git
   refused. Applying and popping restore the staged part (`--index`) unless the user
   chose otherwise after 409 `stash-index-conflict`; conflicts leave unmerged files and keep a popped stash

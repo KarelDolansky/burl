@@ -13,6 +13,9 @@ internal readonly record struct WrittenFile(string Path, bool IsSubmodule);
 /// <param name="Deleted">The paths of deleted files.</param>
 internal sealed record TreeChanges(IReadOnlyList<WrittenFile> Written, IReadOnlyList<string> Added, IReadOnlyList<string> Deleted)
 {
+    /// <summary>The paths of all changed files. git leaves the files of a submodule alone.</summary>
+    public IEnumerable<string> Files => Written.Where(file => !file.IsSubmodule).Select(file => file.Path).Concat(Deleted);
+
     private const string SubmoduleMode = "160000";
     private static readonly IReadOnlyList<string> Format = ["--raw", "--no-abbrev", "-z", "--no-renames"];
 
@@ -35,6 +38,14 @@ internal sealed record TreeChanges(IReadOnlyList<WrittenFile> Written, IReadOnly
     {
         var result = await session.ReadAsync(["diff", "--cached", .. Format, from, "--"], cancellationToken);
         return Parse(result.StandardOutput.Span)[0].Changes;
+    }
+
+    /// <summary>The new names, by the old ones, of files that were renamed from a commit to the index.</summary>
+    public static async Task<IReadOnlyDictionary<string, string>> RenamesToIndexAsync(WriteSession session, string from, CancellationToken cancellationToken)
+    {
+        var result = await session.ReadAsync(["diff", "--cached", "--name-status", "-z", "-M", "--diff-filter=R", from, "--"], cancellationToken);
+        var fields = Encoding.UTF8.GetString(result.StandardOutput.Span).Split('\0', StringSplitOptions.RemoveEmptyEntries);
+        return fields.Chunk(3).ToDictionary(rename => rename[1], rename => rename[2], StringComparer.Ordinal);
     }
 
     /// <summary>What each commit of a range changes. A merge changes nothing itself, like in a rebase.</summary>

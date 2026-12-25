@@ -164,6 +164,9 @@ public static class RemoteService
     /// <exception cref="RemoteAuthenticationFailedException">The remote refused or needed credentials.</exception>
     /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
     /// <exception cref="MarkedFilesChangedException">git could throw away changes of files it was told to take for unchanged.</exception>
+    /// <exception cref="LocalChangesInTheWayException">git would refuse the merge because of local changes.</exception>
+    /// <exception cref="FilesHeldException">git could not replace or delete some of the files.</exception>
+    /// <exception cref="OperationInProgressException">A merge or cherry-pick waits for its commit.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because local changes would be overwritten.</exception>
     /// <exception cref="OperationStoppedException">The merge or rebase stopped, but not at a conflict.</exception>
     public static Task<PullResult> PullAsync(
@@ -185,6 +188,12 @@ public static class RemoteService
                 throw new UpstreamMissingException(head.Branch, upstream: null);
             }
 
+            var running = await StatusService.DetectOperationAsync(repository, token);
+            if (running is OperationInProgress.Merge or OperationInProgress.CherryPick)
+            {
+                throw new OperationInProgressException(running.Value, "pull");
+            }
+
             string[] command = mode switch
             {
                 PullMode.Merge => ["pull", "--progress", "--no-recurse-submodules", "--no-rebase"],
@@ -196,7 +205,6 @@ public static class RemoteService
             await NetworkAsync(session, ["fetch", "--progress", "--no-recurse-submodules", head.UpstreamRemote], new WriteInput(null, timeout, Progress: progress), token);
             await EnsureNothingInTheWayAsync(session, head.Branch, mode, onlyFastForward: command.Contains("--ff-only"), token);
 
-            var wasInOperation = await StatusService.DetectOperationAsync(repository, token) is not null;
             var result = await NetworkAsync(session, command, new WriteInput(null, timeout, OperationService.StopExitCodes, progress, OperationService.KeepCommentLines), token);
 
             if (result.ExitCode == 0)
@@ -216,7 +224,7 @@ public static class RemoteService
                 throw new PullNotFastForwardException(head.Branch, result.StandardError.Trim(), failure);
             }
 
-            if (!wasInOperation && await OperationService.StoppedAtConflictAsync(session, repository, result, token) is { } operation)
+            if (running is null && await OperationService.StoppedAtConflictAsync(session, repository, result, token) is { } operation)
             {
                 return new PullResult(operation);
             }

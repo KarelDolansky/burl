@@ -21,6 +21,9 @@ internal sealed record DisplacedFile(string File, string Obstacle, bool IsMarked
 /// <param name="Skipped">Files with changes that <c>git update-index --skip-worktree</c> hides.</param>
 internal sealed record UnseenFiles(IReadOnlyList<DisplacedFile> Displaced, IReadOnlyList<string> Marked, IReadOnlyList<string> Skipped)
 {
+    /// <summary>All files with changes that git does not see.</summary>
+    public IEnumerable<string> Hidden => Marked.Concat(Skipped);
+
     private const string SubmoduleMode = "160000";
     private const char SkippedTag = 'S';
 

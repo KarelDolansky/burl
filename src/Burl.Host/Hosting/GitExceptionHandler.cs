@@ -77,6 +77,12 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 Problem(StatusCodes.Status409Conflict, "lines-not-applied", "Lines not staged", notApplied.Message),
                 ("standardError", notApplied.StandardError)),
             GitRefusedException refused => WithExtensions(Refused(refused.Output), ("output", refused.Output)),
+            FilesHeldException held => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "files-held", "Files in use", held.Message),
+                ("paths", held.Paths)),
+            FilesNotWrittenException notWritten => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "files-not-written", notWritten.IsDone ? "Done, but not all files were written" : "Stopped part way", notWritten.Message),
+                ("output", notWritten.Output)),
             DiscardHookFailedException hookFailed => WithExtensions(
                 HookFailed(hookFailed),
                 ("output", hookFailed.Output),
@@ -115,9 +121,6 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 ("paths", unresolved.Paths)),
             StashNotFoundException => Problem(StatusCodes.Status404NotFound, "stash-not-found", "Stash not found", exception.Message),
             PathNotStashableException => Problem(StatusCodes.Status409Conflict, "path-not-stashable", "File not stashed", exception.Message),
-            StashFilesHeldException held => WithExtensions(
-                Problem(StatusCodes.Status409Conflict, "stash-files-held", "Files in use", held.Message),
-                ("paths", held.Paths)),
             StashIncompleteException incomplete => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "stash-incomplete", "Stashed, but not everything was cleaned up", incomplete.Message),
                 ("output", incomplete.Output)),
@@ -127,6 +130,9 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             FilesInTheWayException inTheWay => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "files-in-the-way", "Files would be overwritten", inTheWay.Message),
                 ("paths", inTheWay.Paths)),
+            LocalChangesInTheWayException changes => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "local-changes-in-the-way", "Changes not committed", changes.Message),
+                ("paths", changes.Paths)),
             MarkedFilesChangedException marked => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "marked-files-changed", "Changes would be lost", marked.Message),
                 ("paths", marked.Paths)),

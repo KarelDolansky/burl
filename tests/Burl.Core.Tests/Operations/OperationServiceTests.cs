@@ -775,7 +775,7 @@ public sealed class OperationServiceTests : IDisposable
 
         using (HeldFile.Hold(_repository.FullPath("dir/a.txt")))
         {
-            await Should.ThrowAsync<GitRefusedException>(LeaveAsync);
+            await Should.ThrowAsync<FilesHeldException>(LeaveAsync);
         }
 
         (await OperationDetails.ReadAsync(context, Token)).ShouldBe(before);

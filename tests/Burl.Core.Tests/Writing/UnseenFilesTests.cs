@@ -285,7 +285,7 @@ public sealed class UnseenFilesTests : IDisposable
     [Theory]
     [InlineData("stash")]
     [InlineData("stash with untracked files")]
-    [InlineData("refused merge")]
+    [InlineData("merge with a stash")]
     public async Task ChangesOfAFileMarkedAsUnchanged_AreNotThrownAway(string operation)
     {
         _repository.Git("update-index", "--assume-unchanged", "settings.txt");
@@ -296,7 +296,7 @@ public sealed class UnseenFilesTests : IDisposable
         var refused = await Should.ThrowAsync<MarkedFilesChangedException>(() => DoAsync(operation, context));
 
         refused.Paths.ShouldBe(["settings.txt"]);
-        refused.Message.ShouldBe("Nothing was done: git was told to take 'settings.txt' for unchanged (git update-index --assume-unchanged) and could throw the changes away. Save them elsewhere, or remove the mark with git update-index --no-assume-unchanged.");
+        refused.Message.ShouldBe("Nothing was done: git was told not to look at changes of 'settings.txt' (git update-index --assume-unchanged or --skip-worktree) and could throw them away. Save them elsewhere, or remove the mark with --no-assume-unchanged or --no-skip-worktree.");
         Read("settings.txt").ShouldBe(Mine);
         Read("main.txt").ShouldBe("changed\n");
         _repository.Git("for-each-ref").ShouldBe(refs);
@@ -326,6 +326,60 @@ public sealed class UnseenFilesTests : IDisposable
 
         Read(marked).ShouldBe(Mine);
         Read("main.txt").ShouldBe("changed\n");
+    }
+
+    /// <summary>git refuses the merge because of the skipped file and then drops the changes of the other one.</summary>
+    [Fact]
+    public async Task MergeThatChangesASkippedFile_IsRefused()
+    {
+        _repository.Git("update-index", "--skip-worktree", "file.txt");
+        _repository.Git("update-index", "--assume-unchanged", "settings.txt");
+        _repository.WriteFile("file.txt", Mine).WriteFile("settings.txt", Mine);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await Should.ThrowAsync<MarkedFilesChangedException>(() => OperationService.MergeAsync(Writer, context, "main", "refs/heads/topic", Timeout, Token))).Paths.ShouldBe(["file.txt"]);
+
+        Read("file.txt").ShouldBe(Mine);
+        Read("settings.txt").ShouldBe(Mine);
+    }
+
+    /// <summary>A renamed file that the picked commit deletes is in conflict, and git writes it again without looking at it.</summary>
+    [Theory]
+    [InlineData("cherry-pick")]
+    [InlineData("rebase")]
+    [InlineData("merge")]
+    public async Task SkippedFileThatGetsIntoAConflict_KeepsItsChanges(string operation)
+    {
+        _repository.Git("switch", "--quiet", "--create", "side", "main");
+        _repository.DeleteFile("folder/a.txt").Commit("Delete");
+        _repository.Git("switch", "--quiet", "main");
+        _repository.Git("mv", "folder", "renamed");
+        _repository.Commit("Rename");
+        _repository.Git("update-index", "--skip-worktree", "renamed/a.txt");
+        _repository.WriteFile("renamed/a.txt", Mine);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await Should.ThrowAsync<MarkedFilesChangedException>(() => operation switch
+        {
+            "cherry-pick" => OperationService.CherryPickAsync(Writer, context, "main", _repository.Git("rev-parse", "side"), Timeout, Token),
+            "rebase" => OperationService.RebaseAsync(Writer, context, "main", "refs/heads/side", Timeout, Token),
+            _ => OperationService.MergeAsync(Writer, context, "main", "refs/heads/side", Timeout, Token),
+        })).Paths.ShouldBe(["renamed/a.txt"]);
+
+        Read("renamed/a.txt").ShouldBe(Mine);
+    }
+
+    [Fact]
+    public async Task ChangesOfAFileMarkedAsUnchanged_StayWhenAMergeIsRefused()
+    {
+        _repository.Git("update-index", "--assume-unchanged", "settings.txt");
+        _repository.WriteFile("settings.txt", Mine);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await Should.ThrowAsync<LocalChangesInTheWayException>(() => DoAsync("refused merge", context))).Paths.ShouldBe(["topic.txt"]);
+
+        Read("settings.txt").ShouldBe(Mine);
+        Read("topic.txt").ShouldBe("changed\n");
     }
 
     [Fact]

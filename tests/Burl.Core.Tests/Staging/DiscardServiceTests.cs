@@ -497,11 +497,13 @@ public sealed class DiscardServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         var backups = Backups();
 
-        using (HeldFile.Hold(_repository.FullPath("dir/c.txt")))
+        using (HeldFile.HoldOnceGitWrites(_repository, "a.txt", "dir/c.txt"))
         {
-            await Should.ThrowAsync<GitRefusedException>(() =>
-                DiscardService.DiscardAsync(_writer, backups, context, ["a.txt", "dir/c.txt"], withoutBackup: false, Token));
+            (await Should.ThrowAsync<FilesNotWrittenException>(() =>
+                DiscardService.DiscardAsync(Writers.CreateTrusting(), backups, context, ["a.txt", "dir/c.txt"], withoutBackup: false, Token))).IsDone.ShouldBeFalse();
         }
+
+        _repository.Git("config", "--remove-section", "filter.hold");
 
         Status().ShouldBe([" M dir/c.txt"]);
         var undoable = (await DiscardService.ListAsync(backups, context, Token)).ShouldHaveSingleItem();
@@ -574,8 +576,9 @@ public sealed class DiscardServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         await using (new FileStream(_repository.FullPath("dir/c.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         {
-            await Should.ThrowAsync<IOException>(() =>
+            var failure = await Should.ThrowAsync<Exception>(() =>
                 DiscardService.DiscardAsync(_writer, Backups(), context, ["a.txt", "dir/c.txt"], withoutBackup: false, Token));
+            (OperatingSystem.IsWindows() ? failure is FilesHeldException : failure is IOException).ShouldBeTrue(failure.ToString());
         }
 
         File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("mine\n");
@@ -584,17 +587,13 @@ public sealed class DiscardServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task UndoAsync_ContinuesAfterAFailure()
+    public async Task UndoAsync_LeavesFilesAloneThatAreBackAlready()
     {
         _repository.WriteFile("a.txt", "mine\n").WriteFile("dir/c.txt", "mine too\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         var backups = Backups();
         var result = await DiscardService.DiscardAsync(_writer, backups, context, ["a.txt", "dir/c.txt"], withoutBackup: false, Token);
-        using (HeldFile.Hold(_repository.FullPath("dir/c.txt")))
-        {
-            var failure = await Should.ThrowAsync<Exception>(() => DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token));
-            failure.ShouldBeAssignableTo<SystemException>();
-        }
+        _repository.WriteFile("a.txt", "mine\n");
 
         await DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token);
 

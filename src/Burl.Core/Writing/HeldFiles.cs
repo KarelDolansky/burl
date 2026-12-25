@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Microsoft.Win32.SafeHandles;
 
-namespace Burl.Core.Content;
+namespace Burl.Core.Writing;
 
 /// <summary>
 /// Files that git can neither delete nor replace now. Some commands find that out only when a part of their work is done.
@@ -13,6 +13,7 @@ internal static partial class HeldFiles
 {
     private const int WriteAndSearch = 0x2 | 0x1;
     private const int NotPermitted = 1;
+    private const int NoEntry = 2;
     private const int AccessDenied = 13;
     private const int ReadOnlyFileSystem = 30;
 
@@ -21,6 +22,17 @@ internal static partial class HeldFiles
     private const uint OpenExisting = 3;
     private const uint OpenLinkItself = 0x0020_0000;
     private const int SharingViolation = 32;
+
+    /// <param name="workingTree">The directory the paths are relative to.</param>
+    /// <param name="paths">Files that a write will replace, delete or create.</param>
+    /// <exception cref="FilesHeldException">Some of the files are held.</exception>
+    public static void EnsureNone(string workingTree, IEnumerable<string> paths)
+    {
+        if (Among(workingTree, paths.Distinct(StringComparer.Ordinal)) is { Count: > 0 } held)
+        {
+            throw new FilesHeldException(held);
+        }
+    }
 
     /// <param name="workingTree">The directory the paths are relative to.</param>
     /// <param name="paths">Files as git names them; one that does not exist is not held.</param>
@@ -40,15 +52,17 @@ internal static partial class HeldFiles
             var directory = path[..(path.LastIndexOf('/') + 1)];
             if (!isProtected.TryGetValue(directory, out var found))
             {
-                isProtected[directory] = found = IsProtected(Path.Combine(workingTree, directory));
+                isProtected[directory] = found = Access(Path.Combine(workingTree, directory), WriteAndSearch) != 0 && Marshal.GetLastPInvokeError() switch
+                {
+                    NotPermitted or AccessDenied or ReadOnlyFileSystem => true,
+                    NoEntry when directory.Length > 0 => IsInProtectedDirectory(directory[..^1]),
+                    _ => false,
+                };
             }
 
             return found;
         }
     }
-
-    private static bool IsProtected(string directory) =>
-        Access(directory, WriteAndSearch) != 0 && Marshal.GetLastPInvokeError() is NotPermitted or AccessDenied or ReadOnlyFileSystem;
 
     [SupportedOSPlatform("windows")]
     private static List<string> OpenElsewhere(string workingTree, IEnumerable<string> paths)

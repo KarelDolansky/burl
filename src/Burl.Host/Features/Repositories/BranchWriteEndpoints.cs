@@ -14,15 +14,15 @@ internal static class BranchWriteEndpoints
 
         repo.MapPost("/branches/switch", SwitchAsync)
             .WithName("SwitchBranch")
-            .WithDescription("Switches the working tree to a local branch; local changes stay. 422 git-refused with git's explanation when they would be overwritten, 409 files-in-the-way with the paths when ignored or other untracked files would be.");
+            .WithDescription("Switches the working tree to a local branch; local changes stay. 422 git-refused with git's explanation when they would be overwritten, 409 files-in-the-way with the paths when ignored or other untracked files would be. 409 files-held with the paths when another program has a file open that git would replace or delete, and nothing is done; 409 files-not-written with git's output when git found one only while it ran.");
 
         repo.MapPost("/detach", DetachAsync)
             .WithName("DetachHead")
-            .WithDescription("Checks out a commit without a branch (detached HEAD). 422 git-refused when local changes would be overwritten, 409 files-in-the-way like switching.");
+            .WithDescription("Checks out a commit without a branch (detached HEAD). 422 git-refused when local changes would be overwritten, 409 files-in-the-way and files-held like switching.");
 
         repo.MapPost("/branches", CreateAsync)
             .WithName("CreateBranch")
-            .WithDescription("Creates a local branch at a commit id or full ref name, optionally switching to it. A branch created from refs/remotes/… tracks it. 422 git-refused when the name exists, 409 files-in-the-way like switching.");
+            .WithDescription("Creates a local branch at a commit id or full ref name, optionally switching to it. A branch created from refs/remotes/… tracks it. 422 git-refused when the name exists, 409 files-in-the-way and files-held like switching.");
 
         repo.MapPost("/branches/delete", DeleteAsync)
             .WithName("DeleteBranch")
@@ -34,7 +34,7 @@ internal static class BranchWriteEndpoints
 
         repo.MapPost("/reset", ResetAsync)
             .WithName("ResetBranch")
-            .WithDescription("Moves the current branch to a commit. The changes of the commits that leave it stay staged, stay unstaged, or go away (git reset --soft, --mixed or --keep, never --hard). 409 head-moved when HEAD is not the given commit, 409 commit-published when a remote branch contains a commit that leaves unless evenIfPublished is set, 409 operation-in-progress, 409 files-in-the-way like switching, 422 git-refused when local changes would be lost.");
+            .WithDescription("Moves the current branch to a commit. The changes of the commits that leave it stay staged, stay unstaged, or go away (git reset --soft, --mixed or --keep, never --hard). 409 head-moved when HEAD is not the given commit, 409 commit-published when a remote branch contains a commit that leaves unless evenIfPublished is set, 409 operation-in-progress, 409 files-in-the-way and files-held like switching, 422 git-refused when local changes would be lost.");
 
         repo.MapPost("/tags", CreateTagAsync)
             .WithName("CreateTag")

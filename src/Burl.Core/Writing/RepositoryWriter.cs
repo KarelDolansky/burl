@@ -22,6 +22,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IOptions<GitOptions>
     /// <exception cref="WritesNotAllowedException">The repository defines programs and is not trusted.</exception>
     /// <exception cref="RemoteRepositoryReadOnlyException">The repository was opened over SSH.</exception>
     /// <exception cref="GitRefusedException">A git command failed and <paramref name="write"/> did not explain it better.</exception>
+    /// <exception cref="FilesNotWrittenException">git could not replace or delete files; the change is made, or it stopped part way.</exception>
     public Task<T> RunAsync<T>(
         RepositoryContext repository,
         Func<WriteSession, CancellationToken, Task<T>> write,
@@ -112,10 +113,16 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IOptions<GitOptions>
 
         var writes = GateOf(repository).Writes;
         await writes.WaitAsync(untilStarted);
+        var session = new WriteSession(repository, trust.BaseRunner, options.Value.IndexLockWait);
+        T result;
         try
         {
             await EnsureWritesAllowedAsync(repository, untilStarted);
-            return await write(new WriteSession(repository, trust.BaseRunner, options.Value.IndexLockWait), whileRunning);
+            result = await write(session, whileRunning);
+        }
+        catch (Exception exception) when (session.NotWritten is not null && exception is GitCommandFailedException or GitRefusedException)
+        {
+            throw FilesNotWrittenException.PartWay(session.NotWritten, exception);
         }
         catch (GitCommandFailedException failed)
         {
@@ -125,6 +132,8 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IOptions<GitOptions>
         {
             writes.Release();
         }
+
+        return session.NotWritten is { } output ? throw FilesNotWrittenException.Done(output) : result;
     }
 
     private RepositoryGate GateOf(RepositoryContext repository) => _gates.GetOrAdd(repository.CommonDirectory, _ => new RepositoryGate());

@@ -120,6 +120,7 @@ public static class DiscardService
                     throw new DiscardUndoConflictException(changed);
                 }
 
+                HeldFiles.EnsureNone(workingTree, present.Select(f => f.File).Concat(returning).Where(file => !IsBack(file)).Select(file => file.Path));
                 foreach (var (file, location) in present.Where(f => !IsBack(f.File) && FileType.Of(f.Location) is not (FileKind.Missing or FileKind.Directory)))
                 {
                     if (FileStamp.Of(location) != stamps[file.Path])
@@ -187,6 +188,8 @@ public static class DiscardService
         {
             return new DiscardResult(BackupId: null, []);
         }
+
+        HeldFiles.EnsureNone(workingTree, files.Select(file => file.Path));
 
         // Copying large files takes seconds. A file written meanwhile has content that no copy holds.
         var stamps = files.ToDictionary(f => f.Path, f => FileStamp.Of(f.Location), StringComparer.Ordinal);

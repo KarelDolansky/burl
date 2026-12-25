@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Burl.Core.Git;
 using Burl.Core.Trust;
 
@@ -75,6 +76,51 @@ public sealed class GitRefusedException(string output, GitCommandFailedException
 {
     /// <summary>git's explanation (its standard error).</summary>
     public string Output => output;
+}
+
+/// <summary>git could not replace or delete files that the write has to change; nothing was done.</summary>
+public sealed class FilesHeldException(IReadOnlyList<string> paths)
+    : Exception($"Nothing was done: another program has {FilesInTheWayException.Name(paths)} open, or the folder is protected against changes. Close the program, then try again.")
+{
+    public IReadOnlyList<string> Paths => paths;
+}
+
+/// <summary>
+/// git could not replace or delete files while it changed the working tree. Some commands go on then and even end with
+/// success, others stop part way; the files that are not written look like changes of the user in both cases.
+/// </summary>
+public sealed partial class FilesNotWrittenException : Exception
+{
+    private FilesNotWrittenException(string message, string output, bool isDone, Exception? inner)
+        : base(message, inner)
+    {
+        Output = output;
+        IsDone = isDone;
+    }
+
+    /// <summary>What git wrote.</summary>
+    public string Output { get; }
+
+    /// <summary>git went on to the end; otherwise it stopped part way.</summary>
+    public bool IsDone { get; }
+
+    internal static FilesNotWrittenException Done(string output) => new(
+        "The change was made, but git could not replace or delete some files: another program has them open, or their folder is protected against changes. They have their old content and now look like changes of yours. Do not commit them: close the program, then discard them.",
+        output,
+        isDone: true,
+        inner: null);
+
+    internal static FilesNotWrittenException PartWay(string output, Exception inner) => new(
+        "git stopped part way, because it could not replace or delete some files: another program has them open, or their folder is protected against changes. Other files may have their new content already and look like changes of yours. Close the program and discard the changes you did not make, then try again.",
+        output,
+        isDone: false,
+        inner);
+
+    /// <summary>Whether git reports a file of the working tree (stable in the C locale). Those of the repository itself have an absolute path or <c>.git</c>.</summary>
+    internal static bool IsReported(string standardError) => Report().IsMatch(standardError);
+
+    [GeneratedRegex(@"(?:^|\r)(?:error|warning): unable to (?:unlink (?:old )?'|create file |create symlink |write file )(?!\.git/|/|[A-Za-z]:)", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex Report();
 }
 
 /// <summary>git made the change, but the repository's <c>post-checkout</c> hook failed; git ends with the hook's exit code as its own.</summary>
