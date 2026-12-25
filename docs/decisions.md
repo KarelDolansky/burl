@@ -481,6 +481,9 @@ for them (`SchemaReferenceIds`).
   interactive. Names with a hyphen under `branch.<name>` and `remote.<name>` are metadata of other tools, because git's
   own variables have none. The commands of merge and diff tools are harmless: only `git mergetool` and `git difftool`
   run them, and Burl runs neither.
+- **The repository of the commands decides.** Its git directory, hooks and config are asked for in the directory where
+  Burl runs git, not in the one that was opened: through a link git's relative answers lead elsewhere, and
+  `core.worktree` may name the working tree of another repository.
 - **More than config** can run programs in a write, and is listed the same way: the hooks git would run from the
   repository's `hooks` directory (known hook names; executable ones outside Windows) or a repository-local
   `core.hooksPath`; every line of `rebase-merge/git-rebase-todo` that is not one of git's own steps (`exec`); and

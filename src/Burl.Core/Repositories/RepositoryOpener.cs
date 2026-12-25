@@ -3,6 +3,7 @@ using System.Text;
 using Burl.Core.Diff;
 using Burl.Core.Files;
 using Burl.Core.Git;
+using Burl.Core.Parsing;
 using Burl.Core.Ssh;
 using Burl.Core.Trust;
 using Microsoft.Extensions.Options;
@@ -51,12 +52,16 @@ public sealed class RepositoryOpener(
                 throw new NotARepositoryException($"The drive of '{path}' is not connected.");
         }
 
-        var (topLevel, locations) = await LocateAsync(runner, directory, ["--absolute-git-dir", "--git-common-dir"], cancellationToken);
-        var workingTree = topLevel is null ? null : Path.GetFullPath(topLevel);
-        var gitDirectory = Path.GetFullPath(locations[0]);
-        var commonDirectory = Path.GetFullPath(Path.Combine(directory, locations[1]));
+        var located = await LocateAsync(runner, directory, cancellationToken);
+        var workingTree = located.TopLevel is null ? null : Path.GetFullPath(located.TopLevel);
+        var commandDirectory = workingTree ?? Path.GetFullPath(located.GitDirectory);
+        if (commandDirectory != directory)
+        {
+            located = await LocateAsync(runner, commandDirectory, cancellationToken);
+        }
 
-        var commandDirectory = workingTree ?? gitDirectory;
+        var gitDirectory = Path.GetFullPath(located.GitDirectory);
+        var commonDirectory = Path.GetFullPath(located.CommonDirectory, commandDirectory);
         var stamp = await RepositoryStamp.OfAsync(workingTree, gitDirectory, commonDirectory, options.Value.DriveTimeout, time, cancellationToken);
         var config = await RepositoryConfig.ReadAsync(runner, commandDirectory, cancellationToken);
         var isPartialClone = RepositoryConfig.IsPartialClone(config);
@@ -92,21 +97,16 @@ public sealed class RepositoryOpener(
         var destination = location.Destination;
         var remoteRunner = sshRunners.Create(destination);
         var capabilities = await _remoteEnvironments.GetOrAdd(destination, _ => new GitEnvironment(remoteRunner, "/")).GetCapabilitiesAsync(cancellationToken);
-        var located = LocateAsync(remoteRunner, location.Path, ["--absolute-git-dir", "--show-prefix", "--git-common-dir"], cancellationToken);
-        var read = RepositoryConfig.ReadAsync(remoteRunner, location.Path, cancellationToken);
-        await Task.WhenAll(located, read);
-        var (workingTree, locations) = located.Result;
-        var config = read.Result;
-        var (gitDirectory, prefix, common) = (locations[0], locations[1], locations[2]);
-        var commandDirectory = workingTree ?? gitDirectory;
-        if (workingTree is null && common != ".")
+        var (located, config) = await AskAsync(location.Path);
+        var workingTree = located.TopLevel;
+        var commandDirectory = workingTree ?? located.GitDirectory;
+        if (commandDirectory != location.Path)
         {
-            // Opened by a directory inside a bare repository, where git names its files differently.
-            common = (await RevParseAsync(remoteRunner, gitDirectory, ["--git-common-dir"], cancellationToken))[0];
-            config = await RepositoryConfig.ReadAsync(remoteRunner, gitDirectory, cancellationToken);
+            (located, config) = await AskAsync(commandDirectory);
         }
 
-        var commonDirectory = PosixPath.Resolve(PosixPath.Resolve(commandDirectory, workingTree is null ? "." : prefix), common);
+        var gitDirectory = located.GitDirectory;
+        var commonDirectory = PosixPath.Resolve(commandDirectory, located.CommonDirectory);
         var isPartialClone = RepositoryConfig.IsPartialClone(config);
         EnsureReadable(isPartialClone, capabilities);
         var url = new SshLocation(destination, commandDirectory).ToString();
@@ -130,6 +130,14 @@ public sealed class RepositoryOpener(
             LfsDirectory = PosixPath.Resolve(commonDirectory, RepositoryConfig.LfsStorage(config, assessment.IsTrusted)),
             HasFilters = RepositoryConfig.HasFilters(config),
         };
+
+        async Task<(Locations Located, IReadOnlyList<ConfigEntry> Config)> AskAsync(string directory)
+        {
+            var locate = LocateAsync(remoteRunner, directory, cancellationToken);
+            var read = RepositoryConfig.ReadAsync(remoteRunner, directory, cancellationToken);
+            await Task.WhenAll(locate, read);
+            return (locate.Result, read.Result);
+        }
     }
 
     /// <summary>
@@ -147,29 +155,28 @@ public sealed class RepositoryOpener(
     }
 
     /// <summary>
-    /// The top-level directory of the working tree, null for a bare repository, and the answers to
-    /// <paramref name="queries"/>. <c>--show-toplevel</c> fails without a working tree, so only then git is asked again.
+    /// The repository that git finds from a directory. git gives the common directory relative to where it really runs,
+    /// which is not <paramref name="directory"/> when that is a link, and <c>core.worktree</c> can name a working tree
+    /// that belongs to another repository. So the answer describes the repository of Burl's commands, whose hooks and
+    /// config decide about trust, only when it was asked in the directory where they run.
+    /// <c>--show-toplevel</c> fails without a working tree, so only then git is asked again.
     /// </summary>
-    private static async Task<(string? TopLevel, string[] Answers)> LocateAsync(
-        IGitRunner runner,
-        string directory,
-        string[] queries,
-        CancellationToken cancellationToken)
+    private static async Task<Locations> LocateAsync(IGitRunner runner, string directory, CancellationToken cancellationToken)
     {
         try
         {
-            var answers = await RevParseAsync(runner, directory, ["--show-toplevel", .. queries], cancellationToken);
-            return (answers[0], answers[1..]);
+            var answers = await RevParseAsync(runner, directory, ["--show-toplevel", "--absolute-git-dir", "--git-common-dir"], cancellationToken);
+            return new Locations(answers[0], answers[1], answers[2]);
         }
         catch (GitCommandFailedException)
         {
-            var answers = await RevParseAsync(runner, directory, ["--is-bare-repository", .. queries], cancellationToken);
+            var answers = await RevParseAsync(runner, directory, ["--is-bare-repository", "--absolute-git-dir", "--git-common-dir"], cancellationToken);
             if (answers[0] != "true")
             {
                 throw;
             }
 
-            return (null, answers[1..]);
+            return new Locations(null, answers[1], answers[2]);
         }
     }
 
@@ -198,9 +205,14 @@ public sealed class RepositoryOpener(
         var lines = Encoding.UTF8.GetString(result.StandardOutput.Span).TrimEnd('\n').Split('\n');
         if (lines.Length != queries.Length)
         {
-            throw new Parsing.GitOutputException($"git rev-parse printed {lines.Length} lines for {queries.Length} queries.");
+            throw new GitOutputException($"git rev-parse printed {lines.Length} lines for {queries.Length} queries.");
         }
 
         return lines;
     }
+
+    /// <param name="TopLevel">Top-level directory of the working tree, null for a bare repository.</param>
+    /// <param name="GitDirectory">Absolute git directory.</param>
+    /// <param name="CommonDirectory">Directory shared by all worktrees, absolute or relative to where git ran.</param>
+    private sealed record Locations(string? TopLevel, string GitDirectory, string CommonDirectory);
 }
