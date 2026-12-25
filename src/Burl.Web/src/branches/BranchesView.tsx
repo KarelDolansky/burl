@@ -147,7 +147,7 @@ export function BranchesView() {
   const unreadable = useUnreadableRefs(repoId).data ?? [];
   const worktrees = useQuery({
     queryKey: queryKeys.worktrees(repoId),
-    queryFn: () => fetchWorktrees(repoId),
+    queryFn: ({ signal }) => fetchWorktrees(repoId, signal),
   });
   const submodules = useQuery({
     queryKey: queryKeys.submodules(repoId),

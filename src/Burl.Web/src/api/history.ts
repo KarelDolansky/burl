@@ -19,10 +19,10 @@ export type Author = components['schemas']['Author'];
 /** Which commits a history page lists; filters combine with AND, several values of one filter with OR. */
 export type LogQuery = NonNullable<operations['GetLog']['parameters']['query']>;
 
-export async function fetchRefs(repoId: string): Promise<RefList> {
+export async function fetchRefs(repoId: string, signal: AbortSignal): Promise<RefList> {
   return unwrap(
     'GET /api/repos/{repoId}/refs',
-    await api.GET('/api/repos/{repoId}/refs', { params: { path: { repoId } } }),
+    await api.GET('/api/repos/{repoId}/refs', { params: { path: { repoId } }, signal }),
   );
 }
 
@@ -74,10 +74,10 @@ export async function fetchTracking(
   );
 }
 
-export async function fetchFavourites(repoId: string): Promise<string[]> {
+export async function fetchFavourites(repoId: string, signal: AbortSignal): Promise<string[]> {
   return unwrap(
     'GET /api/repos/{repoId}/favourites',
-    await api.GET('/api/repos/{repoId}/favourites', { params: { path: { repoId } } }),
+    await api.GET('/api/repos/{repoId}/favourites', { params: { path: { repoId } }, signal }),
   );
 }
 

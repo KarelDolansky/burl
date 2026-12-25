@@ -9,10 +9,10 @@ export type Submodule = components['schemas']['Submodule'];
 export type Comparison = components['schemas']['Comparison'];
 export type CompareMode = components['schemas']['CompareMode'];
 
-export async function fetchStashes(repoId: string): Promise<StashEntry[]> {
+export async function fetchStashes(repoId: string, signal: AbortSignal): Promise<StashEntry[]> {
   return unwrap(
     'GET /api/repos/{repoId}/stashes',
-    await api.GET('/api/repos/{repoId}/stashes', { params: { path: { repoId } } }),
+    await api.GET('/api/repos/{repoId}/stashes', { params: { path: { repoId } }, signal }),
   );
 }
 
@@ -24,10 +24,10 @@ export async function fetchLostCommits(repoId: string, signal: AbortSignal): Pro
   );
 }
 
-export async function fetchWorktrees(repoId: string): Promise<Worktree[]> {
+export async function fetchWorktrees(repoId: string, signal: AbortSignal): Promise<Worktree[]> {
   return unwrap(
     'GET /api/repos/{repoId}/worktrees',
-    await api.GET('/api/repos/{repoId}/worktrees', { params: { path: { repoId } } }),
+    await api.GET('/api/repos/{repoId}/worktrees', { params: { path: { repoId } }, signal }),
   );
 }
 

@@ -208,11 +208,16 @@ export function TitleBar() {
       const closed: string[] = [];
       try {
         for (const repoId of repoIds) {
+          // A browser has few connections: reads that a slow drive keeps waiting would hold this request back.
+          await queryClient.cancelQueries({ queryKey: queryKeys.repository(repoId) });
           await closeRepository(repoId);
           closed.push(repoId);
         }
       } finally {
         await removeTabs(closed);
+        for (const repoId of repoIds.filter((candidate) => !closed.includes(candidate))) {
+          void queryClient.invalidateQueries({ queryKey: queryKeys.repository(repoId) });
+        }
       }
     },
   });

@@ -240,7 +240,7 @@ export function ChangesView() {
   const writable = access.writable && scope.rev === null;
   const messageHelp = useQuery({
     queryKey: queryKeys.commitMessage(repoId),
-    queryFn: () => fetchCommitMessageHelp(repoId),
+    queryFn: ({ signal }) => fetchCommitMessageHelp(repoId, signal),
     enabled: writable,
   });
 

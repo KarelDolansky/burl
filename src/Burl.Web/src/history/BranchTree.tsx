@@ -49,7 +49,7 @@ export function BranchTree({
   const refs = useRefs(repoId);
   const favourites = useQuery({
     queryKey: queryKeys.favourites(repoId),
-    queryFn: () => fetchFavourites(repoId),
+    queryFn: ({ signal }) => fetchFavourites(repoId, signal),
   });
   const save = useMutation({
     mutationKey: favouritesKey,

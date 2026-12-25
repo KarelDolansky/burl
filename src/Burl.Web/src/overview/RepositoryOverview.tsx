@@ -93,7 +93,10 @@ export function RepositoryOverview({
     enabled: showCommits && hasCommits,
   });
   const refs = useRefs(repoId);
-  const stashes = useQuery({ queryKey: queryKeys.stashes(repoId), queryFn: () => fetchStashes(repoId) });
+  const stashes = useQuery({
+    queryKey: queryKeys.stashes(repoId),
+    queryFn: ({ signal }) => fetchStashes(repoId, signal),
+  });
   const branches = useMemo(() => recentBranches(refs.data ?? [], shownRows), [refs.data]);
   const tracked = useMemo(
     () => branches.filter((branch) => (branch.upstream ?? null) !== null).map((branch) => branch.fullName),
