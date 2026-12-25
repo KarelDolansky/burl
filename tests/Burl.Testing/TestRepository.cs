@@ -68,6 +68,9 @@ public sealed partial class TestRepository : IDisposable
         return this;
     }
 
+    /// <summary>The length of an object id: a variable makes git create SHA-256 repositories.</summary>
+    public static int IdLength { get; } = Environment.GetEnvironmentVariable("GIT_DEFAULT_HASH") == "sha256" ? 64 : 40;
+
     /// <summary>Stages everything and commits with a deterministic date (one minute after the previous commit).</summary>
     /// <returns>The full commit id.</returns>
     public string Commit(string message)
@@ -80,7 +83,7 @@ public sealed partial class TestRepository : IDisposable
         };
 
         GitCli.Expect(Path, null, "add", "--all");
-        var summary = GitCli.Expect(Path, environment, "-c", "core.abbrev=40", "commit", "--allow-empty", "--message", message);
+        var summary = GitCli.Expect(Path, environment, "-c", $"core.abbrev={IdLength}", "commit", "--allow-empty", "--message", message);
         return CommitSummary.Match(summary) is { Success: true } match
             ? match.Groups["id"].Value
             : throw new InvalidOperationException($"git commit printed no commit id: {summary}");

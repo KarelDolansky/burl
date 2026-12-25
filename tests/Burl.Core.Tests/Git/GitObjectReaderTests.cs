@@ -88,7 +88,7 @@ public sealed class GitObjectReaderTests : IAsyncDisposable
     public async Task GitlinkIsReportedAsSubmoduleAndTheReaderKeepsWorking()
     {
         // The submodule's commit lives in its own repository, not in this one.
-        const string commit = "1234567890abcdef1234567890abcdef12345678";
+        var commit = new string('1', TestRepository.IdLength);
         _repository.WriteFile("a.txt", "a\n");
         _repository.Commit("Initial");
         _repository.Git("update-index", "--add", "--cacheinfo", $"160000,{commit},libs/library");

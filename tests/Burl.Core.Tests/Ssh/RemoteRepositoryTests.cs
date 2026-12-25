@@ -83,7 +83,7 @@ public sealed class RemoteRepositoryTests : IAsyncDisposable
 
     [Theory]
     [InlineData("")]
-    [InlineData("/refs/heads")]
+    [InlineData("/objects/pack")]
     public async Task OpenAsync_OpensABareRepository(string directory)
     {
         var bare = Path.Combine(_scratch.FullName, "bare.git");
@@ -244,15 +244,16 @@ public sealed class RemoteRepositoryTests : IAsyncDisposable
     {
         var repository = await OpenAsync(Url);
         var files = repository.Files;
-        var head = files.Combine(repository.GitDirectory, "HEAD");
+        var message = files.Combine(repository.GitDirectory, "MERGE_MSG");
+        await File.WriteAllTextAsync(message, "Message\n", Token);
         var odd = files.Combine(repository.GitDirectory, "it's $HOME `id`");
 
-        var existing = await files.ExistingAsync([head, odd], Token);
-        var stored = await files.ReadAsync(head, 1024, Token);
+        var existing = await files.ExistingAsync([message, odd], Token);
+        var stored = await files.ReadAsync(message, 1024, Token);
         var absent = await files.ReadAsync(odd, 1024, Token);
 
-        existing.ShouldBe([head]);
-        Encoding.UTF8.GetString(stored.Content!).ShouldBe("ref: refs/heads/main\n");
+        existing.ShouldBe([message]);
+        Encoding.UTF8.GetString(stored.Content!).ShouldBe("Message\n");
         absent.ShouldBe(StoredFile.Missing);
     }
 

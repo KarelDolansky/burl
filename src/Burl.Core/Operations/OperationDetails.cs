@@ -27,7 +27,7 @@ public sealed record OperationDetails(
     int? Remaining,
     string? HeadWhenStopped)
 {
-    /// <summary>Reads the state files; reading starts no git process.</summary>
+    /// <summary>Reads the state files, and with the reftable format the refs that take the place of some.</summary>
     public static async Task<OperationDetails> ReadAsync(RepositoryContext repository, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repository);
@@ -50,12 +50,7 @@ public sealed record OperationDetails(
                 var message = await ReadPreparedMessageAsync(repository, cancellationToken);
                 return new OperationDetails(
                     operation,
-                    await FirstLine(operation switch
-                    {
-                        OperationInProgress.CherryPick => "CHERRY_PICK_HEAD",
-                        OperationInProgress.Revert => "REVERT_HEAD",
-                        _ => "MERGE_HEAD",
-                    }),
+                    await OperationHead.ReadAsync(repository, HeadOf(operation.Value), cancellationToken),
                     message is null ? null : MessageWithoutComments(message, operation.Value),
                     null,
                     null,
@@ -76,7 +71,7 @@ public sealed record OperationDetails(
                     await FirstLine(state, "onto"),
                     await Number(state, isMerge ? "msgnum" : "next"),
                     await Number(state, isMerge ? "end" : "last"),
-                    await FirstLine("REBASE_HEAD"),
+                    await OperationHead.ReadAsync(repository, OperationHead.Rebase, cancellationToken),
                     null,
                     null);
             default:
@@ -88,11 +83,15 @@ public sealed record OperationDetails(
     private const string DefaultComment = "#";
 
     /// <summary>Whether the commit a cherry-pick or revert stopped at is not made yet.</summary>
-    internal static async Task<bool> IsAtCommitAsync(RepositoryContext repository, OperationInProgress operation, CancellationToken cancellationToken)
+    internal static async Task<bool> IsAtCommitAsync(RepositoryContext repository, OperationInProgress operation, CancellationToken cancellationToken) =>
+        await OperationHead.ReadAsync(repository, HeadOf(operation), cancellationToken) is not null;
+
+    private static string HeadOf(OperationInProgress operation) => operation switch
     {
-        var head = repository.Files.Combine(repository.GitDirectory, operation == OperationInProgress.Revert ? "REVERT_HEAD" : "CHERRY_PICK_HEAD");
-        return (await repository.Files.ExistingAsync([head], cancellationToken)).Count == 1;
-    }
+        OperationInProgress.CherryPick => OperationHead.CherryPick,
+        OperationInProgress.Revert => OperationHead.Revert,
+        _ => OperationHead.Merge,
+    };
 
     /// <summary>Whether the message git prepared ends with git's comments below a scissors line (<c>commit.cleanup=scissors</c>).</summary>
     internal static async Task<bool> HasScissorsAsync(RepositoryContext repository, CancellationToken cancellationToken) =>

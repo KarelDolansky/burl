@@ -109,6 +109,12 @@ jobs:
       - name: Test (Linux)
         if: runner.os == 'Linux'
         run: dotnet test --solution Burl.slnx --no-build -c Release
+      - name: Test (Linux, reftable and SHA-256)
+        if: runner.os == 'Linux'
+        run: dotnet test --solution Burl.slnx --no-build -c Release
+        env:
+          GIT_DEFAULT_REF_FORMAT: reftable
+          GIT_DEFAULT_HASH: sha256
       - name: Test (Windows)
         if: runner.os == 'Windows'
         shell: bash

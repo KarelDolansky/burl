@@ -268,6 +268,10 @@ for them (`SchemaReferenceIds`).
   (`rebase --skip`) or aborts; a merge aborts with `merge --abort`. Continuing passes `-c core.editor=true`, so each
   commit keeps its message and no editor starts, and the runner removes inherited `GIT_EDITOR`/`GIT_SEQUENCE_EDITOR`,
   which would override it.
+- **Repository formats.** With the reftable format, the default from git 3.0 on, `CHERRY_PICK_HEAD`, `REVERT_HEAD` and
+  `REBASE_HEAD` are refs in tables instead of files. A `reftable` directory in the git directory tells, and Burl then
+  asks the running `cat-file` for them. Everything else reads refs through git anyway. CI runs the .NET tests a second
+  time with `GIT_DEFAULT_REF_FORMAT=reftable` and `GIT_DEFAULT_HASH=sha256`.
 - **Conflicts are resolved in a merge view** in the Changes view: HEAD's version, the working-tree file and the
   incoming version side by side. Both sides come from the index (`:2:` and `:3:`, read as `conflict:head` and
   `conflict:incoming`), so they are the versions git merged. The middle is the working-tree file with git's conflict

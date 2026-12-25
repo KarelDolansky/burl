@@ -56,21 +56,21 @@ public static class StatusService
         return result.ExitCode == 0 && output.Length > 0 ? output : null;
     }
 
-    /// <summary>The marker files git leaves in the git directory while an operation waits for the user.</summary>
-    public static Task<OperationInProgress?> DetectOperationAsync(RepositoryContext repository, CancellationToken cancellationToken)
+    /// <summary>What git leaves in the git directory while an operation waits for the user.</summary>
+    public static async Task<OperationInProgress?> DetectOperationAsync(RepositoryContext repository, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repository);
-        return DetectOperationAsync(repository.Files, repository.GitDirectory, cancellationToken);
-    }
-
-    /// <inheritdoc cref="DetectOperationAsync(RepositoryContext, CancellationToken)"/>
-    public static async Task<OperationInProgress?> DetectOperationAsync(IRepositoryFiles files, string gitDirectory, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(files);
+        var files = repository.Files;
+        var gitDirectory = repository.GitDirectory;
+        var tables = OperationHead.TablesIn(files, gitDirectory);
         string Marker(params string[] path) => files.Combine(gitDirectory, path);
         var existing = await files.ExistingAsync(
-            [Marker("rebase-merge"), Marker("rebase-apply"), Marker("rebase-apply", "applying"), Marker("MERGE_HEAD"), Marker("CHERRY_PICK_HEAD"), Marker("REVERT_HEAD"), SequencerTodo.PathIn(files, gitDirectory), Marker("BISECT_LOG")],
+            [Marker("rebase-merge"), Marker("rebase-apply"), Marker("rebase-apply", "applying"), Marker(OperationHead.Merge), Marker(OperationHead.CherryPick), Marker(OperationHead.Revert), SequencerTodo.PathIn(files, gitDirectory), Marker("BISECT_LOG"), tables],
             cancellationToken);
+        async Task<bool> HasHeadAsync(string name) =>
+            existing.Contains(Marker(name))
+            || (existing.Contains(tables) && await OperationHead.ReadFromTablesAsync(repository, name, cancellationToken) is not null);
+
         if (existing.Contains(Marker("rebase-merge")))
         {
             return OperationInProgress.Rebase;
@@ -81,17 +81,17 @@ public static class StatusService
             return existing.Contains(Marker("rebase-apply", "applying")) ? OperationInProgress.ApplyMailbox : OperationInProgress.Rebase;
         }
 
-        if (existing.Contains(Marker("MERGE_HEAD")))
+        if (existing.Contains(Marker(OperationHead.Merge)))
         {
             return OperationInProgress.Merge;
         }
 
-        if (existing.Contains(Marker("CHERRY_PICK_HEAD")))
+        if (await HasHeadAsync(OperationHead.CherryPick))
         {
             return OperationInProgress.CherryPick;
         }
 
-        if (existing.Contains(Marker("REVERT_HEAD")))
+        if (await HasHeadAsync(OperationHead.Revert))
         {
             return OperationInProgress.Revert;
         }

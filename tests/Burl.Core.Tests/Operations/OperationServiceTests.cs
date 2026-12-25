@@ -1,4 +1,5 @@
 using Burl.Core.Committing;
+using Burl.Core.Git;
 using Burl.Core.Operations;
 using Burl.Core.Repositories;
 using Burl.Core.Staging;
@@ -682,6 +683,43 @@ public sealed class OperationServiceTests : IDisposable
         await OperationService.AbortAsync(Writer, context, Token);
 
         _repository.Git("rev-parse", "HEAD").ShouldBe(main);
+        (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("cherry-pick", OperationInProgress.CherryPick)]
+    [InlineData("revert", OperationInProgress.Revert)]
+    [InlineData("rebase", OperationInProgress.Rebase)]
+    [InlineData("merge", OperationInProgress.Merge)]
+    public async Task AStoppedOperationIsSeenInALinkedWorktreeWithTheReftableFormat(string command, OperationInProgress operation)
+    {
+        GitVersion.TryParse(_repository.Git("version"), out var git).ShouldBeTrue();
+        Assert.SkipUnless(git >= new GitVersion(2, 45, 0), "Older git has no reftable format.");
+        using var main = TestRepository.Create();
+        TestDirectory.Delete(main.GitDirectory);
+        main.Git("init", "--quiet", "--ref-format=reftable", "--initial-branch=main");
+        main.WriteFile("a.txt", "one\n").Commit("One");
+        main.Git("switch", "--quiet", "--create", "topic");
+        main.WriteFile("a.txt", "topic\n");
+        var topic = main.Commit("Topic");
+        main.Git("switch", "--quiet", "main");
+        main.WriteFile("a.txt", "main\n");
+        var last = main.Commit("Main");
+        var linked = Path.Combine(main.Path, "linked");
+        main.Git("worktree", "add", "--quiet", "--detach", linked, command == "rebase" ? topic : last);
+        await using var context = await Infrastructure.Repositories.OpenAsync(linked);
+        (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
+
+        var other = command switch { "rebase" => last, "revert" => "HEAD~1", _ => topic };
+        GitCli.Run(linked, null, command, other).ExitCode.ShouldBe(1);
+
+        var details = await OperationDetails.ReadAsync(context, Token);
+        details.Operation.ShouldBe(operation);
+        (details.Incoming ?? details.StoppedAt).ShouldBe(command == "revert" ? main.Git("rev-parse", "main~1") : topic);
+        (await StatusService.GetStatusAsync(context, Token)).Operation.ShouldBe(operation);
+
+        await OperationService.AbortAsync(Writer, context, Token);
+
         (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
     }
 

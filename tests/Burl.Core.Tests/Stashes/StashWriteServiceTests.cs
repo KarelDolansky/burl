@@ -315,7 +315,7 @@ public sealed class StashWriteServiceTests : IDisposable
 
         _repository.Git("status", "--porcelain").ShouldBe("M  a.txt");
         (await StashWriteService.PushPathsAsync(Writer, context, message: null, ["a.txt"], Token)).ShouldBeTrue();
-        File.Exists(Path.Combine(_repository.Path, ".git", head)).ShouldBeTrue();
+        _repository.TryGit("rev-parse", "--verify", head).ExitCode.ShouldBe(0);
     }
 
     [Fact]

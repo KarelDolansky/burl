@@ -339,7 +339,7 @@ public sealed class UntrustedRepositoryTests : IDisposable
             .Append("parent ").Append(parent).Append('\n')
             .Append("author ").Append(identity).Append('\n')
             .Append("committer ").Append(identity).Append('\n')
-            .Append("gpgsig -----BEGIN PGP SIGNATURE-----\n \n iQEzBAABCAAdFiEE\n -----END PGP SIGNATURE-----\n")
+            .Append(TestRepository.IdLength == 64 ? "gpgsig-sha256" : "gpgsig").Append(" -----BEGIN PGP SIGNATURE-----\n \n iQEzBAABCAAdFiEE\n -----END PGP SIGNATURE-----\n")
             .Append("\nSigned commit\n")
             .ToString();
         _repository.WriteFile("commit.txt", commit);
