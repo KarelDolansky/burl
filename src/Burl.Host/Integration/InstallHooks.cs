@@ -4,7 +4,7 @@ using Velopack.Windows;
 
 namespace Burl.Host.Integration;
 
-/// <summary>Velopack's install, update and uninstall hooks on Windows (plan 3.1); they run in <c>burlw.exe</c>.</summary>
+/// <summary>Velopack's install, update and uninstall hooks on Windows; they run in <c>burlw.exe</c>.</summary>
 [SupportedOSPlatform("windows")]
 internal static class InstallHooks
 {

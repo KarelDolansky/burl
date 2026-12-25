@@ -14,6 +14,7 @@ namespace Burl.Host.Tests.Instance;
 public sealed class InstanceServerTests : IDisposable
 {
     private readonly DirectoryInfo _state = Directory.CreateTempSubdirectory("burl-server-");
+    private readonly LaunchRequests _requests = new(new AppNotifications());
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -25,23 +26,54 @@ public sealed class InstanceServerTests : IDisposable
     [MemberData(nameof(LostClients))]
     public async Task A_lost_client_does_not_end_the_forwarding(Exception failure)
     {
+        using var instance = Launch();
+        instance.Claim().ShouldBe(InstanceRole.Primary);
+        using var later = Launch();
+        var endpoint = new LosingEndpoint(new UnixSocketInstanceEndpoint(Path.Combine(_state.FullName, "test.sock")), failure);
+        using var server = Server(instance, endpoint);
+        await server.StartAsync(Ct);
+
+        (await ForwardAsync(later, endpoint)).ShouldBeTrue();
+
+        _requests.TakeAll().ShouldHaveSingleItem().Path.ShouldBe(_state.FullName);
+        await server.StopAsync(Ct);
+    }
+
+    [Theory]
+    [InlineData("socket")]
+    [InlineData("pipe")]
+    public async Task A_launch_waits_for_an_instance_that_is_starting(string transport)
+    {
+        using var instance = Launch();
+        instance.Claim().ShouldBe(InstanceRole.Primary);
+        using var later = Launch();
+        InstanceEndpoint endpoint = transport == "pipe"
+            ? new NamedPipeInstanceEndpoint(InstanceEndpoint.PipeName(_state.FullName))
+            : new UnixSocketInstanceEndpoint(Path.Combine(_state.FullName, "test.sock"));
+        using var server = Server(instance, endpoint);
+
+        var forwarding = ForwardAsync(later, endpoint);
+        await Task.Delay(TimeSpan.FromMilliseconds(300), Ct);
+        await server.StartAsync(Ct);
+
+        (await forwarding).ShouldBeTrue();
+        _requests.TakeAll().ShouldHaveSingleItem().Path.ShouldBe(_state.FullName);
+        await server.StopAsync(Ct);
+    }
+
+    private SingleInstance Launch()
+    {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { [AppPaths.StateDirectoryKey] = _state.FullName })
             .Build();
-        using var instance = new SingleInstance(
-            AppPaths.FromConfiguration(configuration), new LaunchOptions(Browser: true, Port: null, SmokeTest: false), NullLogger<SingleInstance>.Instance);
-        instance.Claim().ShouldBe(InstanceRole.Primary);
-        var requests = new LaunchRequests(new AppNotifications());
-        var endpoint = new LosingEndpoint(new UnixSocketInstanceEndpoint(Path.Combine(_state.FullName, "test.sock")), failure);
-        using var server = new InstanceServer(
-            instance, endpoint, requests, new HiddenShell(), Substitute.For<IHostApplicationLifetime>(), NullLogger<InstanceServer>.Instance);
-        await server.StartAsync(Ct);
-
-        await InstanceClient.ForwardAsync(endpoint, new LaunchRequest(_state.FullName, IsExplicit: true), TimeSpan.FromSeconds(10), Ct);
-
-        requests.TakeAll().ShouldHaveSingleItem().Path.ShouldBe(_state.FullName);
-        await server.StopAsync(Ct);
+        return new SingleInstance(AppPaths.FromConfiguration(configuration), new LaunchOptions(Browser: true, Port: null, SmokeTest: false));
     }
+
+    private InstanceServer Server(SingleInstance instance, InstanceEndpoint endpoint) =>
+        new(instance, endpoint, _requests, new HiddenShell(), Substitute.For<IHostApplicationLifetime>(), NullLogger<InstanceServer>.Instance);
+
+    private Task<bool> ForwardAsync(SingleInstance later, InstanceEndpoint endpoint) =>
+        new LaunchForwarder(later, endpoint).TryForwardAsync(new LaunchRequest(_state.FullName, IsExplicit: true), TimeSpan.FromSeconds(10), Ct);
 
     private sealed class HiddenShell : IAppShell
     {

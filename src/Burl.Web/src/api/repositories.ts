@@ -41,6 +41,8 @@ export async function fetchStatus(repoId: string, signal: AbortSignal): Promise<
 export type FileContent = components['schemas']['FileContent'];
 export type FileHunks = components['schemas']['FileHunks'];
 export type Hunk = components['schemas']['Hunk'];
+export type ModeChange = components['schemas']['ModeChange'];
+export type LineEndingChange = components['schemas']['LineEndingChange'];
 export type WhitespaceMode = components['schemas']['WhitespaceMode'];
 
 /** `worktree`, `index` or a revision. */
@@ -69,6 +71,7 @@ export async function fetchHunks(
   path: string,
   oldPath: string | null,
   whitespace: WhitespaceMode,
+  full: boolean,
   signal: AbortSignal,
 ): Promise<FileHunks> {
   return unwrap(
@@ -76,7 +79,7 @@ export async function fetchHunks(
     await api.GET('/api/repos/{repoId}/diff/hunks', {
       params: {
         path: { repoId },
-        query: { from, to, path, whitespace, ...(oldPath === null ? {} : { oldPath }) },
+        query: { from, to, path, whitespace, full, ...(oldPath === null ? {} : { oldPath }) },
       },
       signal,
     }),

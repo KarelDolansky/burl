@@ -53,6 +53,15 @@ public sealed class LaunchRequestResolverTests(LaunchRequestResolverTests.Origin
     }
 
     [Fact]
+    public async Task A_command_runs_in_a_directory_on_this_computer()
+    {
+        (await Should.ThrowAsync<LaunchValidationException>(() => ResolveAsync(Path.Combine(WorkingTree, "README.md"), new DiffCommand(false, [], []))))
+            .Message.ShouldContain("is a file");
+        (await Should.ThrowAsync<LaunchValidationException>(() => ResolveAsync("ssh://git.example.com/work/repo.git", new DiffCommand(false, [], []))))
+            .Message.ShouldContain("is on a server");
+    }
+
+    [Fact]
     public async Task Diff_tells_revisions_and_paths_apart_without_a_double_dash()
     {
         var target = await ResolveAsync(WorkingTree, new DiffCommand(false, [_second[..10], "src"], []));
@@ -321,6 +330,17 @@ public sealed class LaunchRequestResolverTests(LaunchRequestResolverTests.Origin
             () => Resolver.ResolveAsync(Log(arguments, new LineRangeArgument(line, line, file)), WorkingTree, Ct));
 
         exception.Message.ShouldContain(message);
+    }
+
+    [Fact]
+    public async Task Log_lines_reject_a_file_stored_by_Git_LFS()
+    {
+        _repository.CommitLfsFile("data.csv", "one\n");
+
+        var exception = await Should.ThrowAsync<LaunchValidationException>(
+            () => Resolver.ResolveAsync(Log([], new LineRangeArgument(1, 1, "data.csv")), WorkingTree, Ct));
+
+        exception.Message.ShouldBe("'data.csv' is stored by Git LFS, so git has no history of its lines.");
     }
 
     [Theory]

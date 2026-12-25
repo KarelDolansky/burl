@@ -71,15 +71,15 @@ export async function fetchGitHubIssue(repoId: string, number: number): Promise<
 }
 
 export type PullRequestSummary = components['schemas']['PullRequestSummary'];
+export type PullRequestList = components['schemas']['PullRequestList'];
 export type PullRequestDetail = components['schemas']['PullRequestDetail'];
 
-/** The open pull requests, most recently updated first (at most 50). */
-export async function fetchPullRequests(repoId: string): Promise<PullRequestSummary[]> {
-  const response = unwrap(
+/** The open pull requests, most recently updated first (at most 50), and how many are open. */
+export async function fetchPullRequests(repoId: string): Promise<PullRequestList> {
+  return unwrap(
     'GET /api/repos/{repoId}/github/pull-requests',
     await api.GET('/api/repos/{repoId}/github/pull-requests', { params: { path: { repoId } } }),
   );
-  return response.pullRequests;
 }
 
 /** A pull request with its reviews and the checks of its last commit. */

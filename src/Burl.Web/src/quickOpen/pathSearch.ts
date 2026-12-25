@@ -11,7 +11,7 @@ export interface PathSearch {
   dispose(): void;
 }
 
-/** {@link PathSearch} in a Web Worker (plan 4.10), so typing never waits for the matching. */
+/** {@link PathSearch} in a Web Worker, so typing never waits for the matching. */
 export class WorkerPathSearch implements PathSearch {
   private readonly worker = new PathSearchWorker();
   private readonly pending = new Map<number, (result: PathSearchResult) => void>();

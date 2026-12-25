@@ -73,11 +73,11 @@ public sealed class FileEndpointsTests : IAsyncLifetime
     {
         var id = await OpenAsync();
 
-        var page = await GetAsync<FileHistoryPage>($"/api/repos/{id}/file-history?rev=HEAD&path=src%2Fa.txt&take=1");
+        var newest = await GetAsync<List<FileRevision>>($"/api/repos/{id}/file-history?rev=HEAD&path=src%2Fa.txt&take=1");
+        var rest = await GetAsync<List<FileRevision>>($"/api/repos/{id}/file-history?rev=HEAD&path=src%2Fa.txt&skip=1");
 
-        page.Commit.ShouldBe(_second);
-        page.Revisions.ShouldHaveSingleItem().Commit.Id.ShouldBe(_second);
-        page.HasMore.ShouldBeTrue();
+        newest.ShouldHaveSingleItem().Commit.Id.ShouldBe(_second);
+        rest.ShouldHaveSingleItem().Commit.Id.ShouldBe(_first);
     }
 
     [Fact]

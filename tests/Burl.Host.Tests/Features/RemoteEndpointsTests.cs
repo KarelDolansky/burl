@@ -61,12 +61,22 @@ public sealed class RemoteEndpointsTests : IAsyncLifetime
 
         await TurnOnBackgroundFetchAsync(host);
 
-        var waiting = Stopwatch.StartNew();
-        while (FetchedMain() != pushed)
-        {
-            waiting.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(30), "The repository was not fetched.");
-            await Task.Delay(TimeSpan.FromMilliseconds(50), Ct);
-        }
+        await WaitUntilFetchedAsync(pushed);
+    }
+
+    [Fact]
+    public async Task Background_fetch_that_failed_is_tried_again_at_the_next_check()
+    {
+        var failed = Path.Combine(_repository.Path, ".git", "failed-once").Replace('\\', '/');
+        _repository.Git("config", "remote.origin.uploadpack", $"if mkdir '{failed}' 2>/dev/null; then exit 1; fi; git-upload-pack");
+        await using var host = await StartBackgroundFetchHostAsync();
+        using var client = host.CreateAuthenticatedClient();
+        await OpenAsync(client, trust: true);
+
+        await TurnOnBackgroundFetchAsync(host);
+
+        await WaitUntilFetchedAsync(_other.Git("rev-parse", "HEAD"));
+        Directory.Exists(failed).ShouldBeTrue();
     }
 
     [Fact]
@@ -103,6 +113,17 @@ public sealed class RemoteEndpointsTests : IAsyncLifetime
 
         using var remotes = await _client.GetAsync($"/api/repos/{id}/remotes", Ct);
         (await remotes.Content.ReadFromJsonAsync<RemoteInfo[]>(Ct)).ShouldBe([new RemoteInfo("origin", _upstream)]);
+    }
+
+    [Fact]
+    public async Task Progress_of_a_closed_repository_is_not_found_also_for_an_event_stream()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/repos/closed/operations/fetch-1/progress");
+        request.Headers.Accept.ParseAdd("text/event-stream");
+
+        using var response = await _client.SendAsync(request, Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -147,6 +168,16 @@ public sealed class RemoteEndpointsTests : IAsyncLifetime
 
     private static async Task TurnOnBackgroundFetchAsync(TestBurlHost host) =>
         await host.Services.GetRequiredService<SettingsStore>().SetPreferencesAsync(Preferences.Default with { FetchInBackground = true }, Ct);
+
+    private async Task WaitUntilFetchedAsync(string commit)
+    {
+        var waiting = Stopwatch.StartNew();
+        while (FetchedMain() != commit)
+        {
+            waiting.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(30), "The repository was not fetched.");
+            await Task.Delay(TimeSpan.FromMilliseconds(50), Ct);
+        }
+    }
 
     private string FetchedMain() => _repository.Git("rev-parse", "refs/remotes/origin/main");
 

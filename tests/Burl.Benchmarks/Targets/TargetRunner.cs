@@ -33,8 +33,9 @@ public sealed class TargetRunner : IAsyncDisposable
     public TargetRunner(string repository)
     {
         _repository = repository;
-        var locator = new ExecutableLocator(new ProcessSystemEnvironment());
-        var runner = new LocalGitRunner(_gitOptions, locator, NullLogger<LocalGitRunner>.Instance);
+        var environment = new ProcessSystemEnvironment();
+        var locator = new ExecutableLocator(environment);
+        var runner = new LocalGitRunner(_gitOptions, new GitProgram(_gitOptions, environment, locator), NullLogger<LocalGitRunner>.Instance);
         _trustStore = new JsonRepositoryTrustStore(Options.Create(new TrustStoreOptions { FilePath = _trustFile }), new ConsoleDamagedFiles());
         var ssh = Options.Create(new SshOptions());
         var sshProgram = new SshProgram(ssh, locator);
@@ -44,7 +45,9 @@ public sealed class TargetRunner : IAsyncDisposable
             new RepositoryTrust(runner, _trustStore),
             new GitObjectCache(_gitOptions),
             _gitOptions,
-            new SshGitRunners(sshProgram, ssh, _gitOptions, new SshConnections(sshProgram, ssh, NullLogger<SshConnections>.Instance), NullLoggerFactory.Instance));
+            new SshGitRunners(_gitOptions, new SshConnections(sshProgram, ssh, TimeProvider.System, NullLogger<SshConnections>.Instance), NullLoggerFactory.Instance),
+            new PathProbe(TimeProvider.System),
+            TimeProvider.System);
         _reader = new FileContentReader(Options.Create(new ContentOptions()), _gitOptions);
     }
 
@@ -154,7 +157,7 @@ public sealed class TargetRunner : IAsyncDisposable
     /// <summary>Ahead/behind of the 200 extra branches, which all track main (4.10: &lt; 1 s with git 2.41).</summary>
     private static async Task<Measurement> UpstreamTrackingAsync(RepositoryContext context, CancellationToken cancellationToken)
     {
-        var branches = (await RefService.ListAsync(context, cancellationToken))
+        var branches = (await RefService.ListAsync(context, cancellationToken)).Refs
             .Where(r => r.Kind == RefKind.Branch && r.Upstream is not null)
             .Select(r => r.FullName)
             .Take(UpstreamTrackingService.MaxBranches)

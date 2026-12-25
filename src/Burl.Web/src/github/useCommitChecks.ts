@@ -1,12 +1,10 @@
 import { useQueries, type UseQueryResult } from '@tanstack/react-query';
 import { fetchCommitChecks, type CommitChecks } from '../api/github';
 import { queryKeys } from '../api/queryKeys';
+import { gitHubQuery } from './gitHubQuery';
 
 /** Commits asked about in one request: the most the API takes. */
 export const checksChunkSize = 50;
-
-/** Checks change while runs finish; asked again after this long. */
-const checksStaleMs = 60_000;
 
 /** The chunks of `count` commits, by index, that the rows `first`…`last` fall in. */
 export function visibleChunks(first: number, last: number, count: number): number[] {
@@ -37,9 +35,7 @@ export function useCommitChecks(
       return {
         queryKey: queryKeys.gitHubChecks(repoId, ids),
         queryFn: () => fetchCommitChecks(repoId, ids),
-        staleTime: checksStaleMs,
-        retry: false,
-        refetchOnWindowFocus: false,
+        ...gitHubQuery<CommitChecks[]>((found) => found.some((checks) => checks.state === 'Pending')),
       };
     }),
     combine: checksById,

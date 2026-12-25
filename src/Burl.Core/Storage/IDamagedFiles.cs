@@ -1,10 +1,11 @@
 namespace Burl.Core.Storage;
 
-/// <summary>A document of the user's configuration that could not be read.</summary>
-/// <param name="Path">The file; its content is replaced by the defaults.</param>
-/// <param name="KeptAs">Where the damaged file was moved; <see langword="null"/> when it could not be moved.</param>
+/// <summary>A document of the user's configuration that could not be read, or only in part.</summary>
+/// <param name="Path">The file.</param>
+/// <param name="KeptAs">Where the file is kept as it was; <see langword="null"/> when that failed.</param>
 /// <param name="Reason">What is wrong with it.</param>
-public sealed record DamagedFile(string Path, string? KeptAs, string Reason);
+/// <param name="LeftOut">JSON paths of the values that were left out, one after another; empty when the whole file was.</param>
+public sealed record DamagedFile(string Path, string? KeptAs, string Reason, IReadOnlyList<string> LeftOut);
 
 /// <summary>Told about every damaged document, so that the user learns why their settings are gone.</summary>
 public interface IDamagedFiles

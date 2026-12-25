@@ -8,7 +8,10 @@ import { useRepositoryAccess } from '../app/repositoryAccess';
 import { usePreferences } from '../app/usePreferences';
 import { useRepositoryState } from '../app/useRepositoryState';
 import type { LinesSelection } from '../api/changes';
+import type { ConflictSide } from '../api/operations';
+import { isShownAsText } from '../diff/contentDescription';
 import { DiffView, type DiffStaging } from '../diff/DiffView';
+import { editorHunks, gitSelection } from '../diff/gitLines';
 import { isDirty, sameContent, type DiskVersion } from '../edit/editBuffers';
 import { EditNotice } from '../edit/EditNotice';
 import { saveBuffer, saveMerge, type SaveOutcome } from '../edit/saveBuffer';
@@ -19,13 +22,14 @@ import { DismissibleError } from '../ui/DismissibleError';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { useDebouncedValue } from '../ui/useDebouncedValue';
 import type { ChangeItem } from './changeGroups';
+import { ConflictBar } from './ConflictBar';
 import { useCollapseHunks } from './useCollapseHunks';
 import { conflictSides, diffSpec, type DiffSideSpec } from './diffSides';
 import { editorViews } from '../app/editorViews';
 
 /**
  * The number of leading parts of a `file` and of a `hunks` query key that name the content; the parts after them
- * only say how to read it (size limit and encoding, whitespace).
+ * only say how to read it (size limit and encoding, whitespace and size limit).
  */
 const contentKeyLength = { file: 5, hunks: 7 };
 
@@ -69,7 +73,16 @@ function stagingOf(
   lineStaging:
     | { pending: boolean; onApply: (selection: LinesSelection, direction: 'stage' | 'unstage') => void }
     | undefined,
-  state: { whitespace: string; bufferActive: boolean; hunks: Hunk[] | undefined },
+  state: {
+    whitespace: string;
+    bufferActive: boolean;
+    /** git's hunks between the two texts. */
+    hunks: Hunk[] | undefined;
+    /** git stores another form of the file, whose lines these are not. */
+    isConverted: boolean;
+    oldText: string;
+    newText: string;
+  },
 ): DiffStaging | undefined {
   const direction = item.group === 'unstaged' ? 'stage' : item.group === 'staged' ? 'unstage' : null;
   if (
@@ -81,8 +94,9 @@ function stagingOf(
     return undefined;
   }
   const { hunks } = state;
-  const disabledReason =
-    state.whitespace !== 'None'
+  const disabledReason = state.isConverted
+    ? `Git stores another form of this file, so it can only be ${direction === 'stage' ? 'staged' : 'unstaged'} whole.`
+    : state.whitespace !== 'None'
       ? 'Show whitespace changes (do not ignore whitespace) to stage single lines.'
       : state.bufferActive
         ? 'Save the file first.'
@@ -96,7 +110,8 @@ function stagingOf(
     disabledReason,
     onApply: (selection) => {
       if (hunks !== undefined) {
-        lineStaging.onApply({ path: item.path, hunks, ...selection }, direction);
+        const lines = gitSelection(selection, state.oldText, state.newText);
+        lineStaging.onApply({ path: item.path, hunks, ...lines }, direction);
       }
     },
   };
@@ -135,7 +150,7 @@ interface Merge {
   version: number;
 }
 
-/** Idle time before an edited buffer is compared with the old side again (plan 4.9 Editing). */
+/** Idle time before an edited buffer is compared with the old side again. */
 const bufferDiffDelay = 300;
 
 /**
@@ -161,8 +176,12 @@ export function ChangeDiff({
     pending: boolean;
     onApply: (selection: LinesSelection, direction: 'stage' | 'unstage') => void;
   };
-  /** Marks a conflicted file as resolved; absent where the list cannot change the repository. */
-  resolving?: { pending: boolean; onResolve: (path: string) => void };
+  /** Resolves a conflicted file; absent where the list cannot change the repository. */
+  resolving?: {
+    pending: boolean;
+    onResolve: (path: string) => void;
+    onTake: (side: ConflictSide) => void;
+  };
 }) {
   const { preferences } = usePreferences();
   const access = useRepositoryAccess();
@@ -183,11 +202,19 @@ export function ChangeDiff({
     'conflict-layout',
     'merge',
   );
-  const hunksKey = queryKeys.hunks(repoId, spec.from, spec.to, item.path, spec.old?.path ?? null, whitespace);
+  const hunksKey = queryKeys.hunks(
+    repoId,
+    spec.from,
+    spec.to,
+    item.path,
+    spec.old?.path ?? null,
+    whitespace,
+    full,
+  );
   const hunks = useQuery({
     queryKey: hunksKey,
     queryFn: ({ signal }) =>
-      fetchHunks(repoId, spec.from, spec.to, item.path, spec.old?.path ?? null, whitespace, signal),
+      fetchHunks(repoId, spec.from, spec.to, item.path, spec.old?.path ?? null, whitespace, full, signal),
     enabled: spec.hunks === 'git' && preferences !== undefined,
     placeholderData: keepSameContent(hunksKey, contentKeyLength.hunks),
   });
@@ -255,10 +282,13 @@ export function ChangeDiff({
   });
 
   const added = spec.hunks === 'added';
-  const diskHunks = useMemo(
-    () => (added ? addedHunks(disk) : (hunks.data?.hunks ?? [])),
-    [added, disk, hunks.data?.hunks],
-  );
+  const oldText = old.data?.text ?? '';
+  const newText = disk?.text ?? '';
+  const isConverted = hunks.data?.isConverted === true;
+  const diskHunks = useMemo(() => {
+    const compared = hunks.data?.hunks ?? [];
+    return added ? addedHunks(disk) : isConverted ? compared : editorHunks(compared, oldText, newText);
+  }, [added, disk, hunks.data?.hunks, isConverted, oldText, newText]);
   const shownHunks = bufferActive ? (bufferHunks.data?.hunks ?? diskHunks) : diskHunks;
   const hunksCurrent = bufferActive
     ? settledVersion === editing.version && bufferHunks.data !== undefined && !bufferHunks.isPlaceholderData
@@ -313,11 +343,17 @@ export function ChangeDiff({
 
   const inWorkingTree = spec.new !== null && (spec.new.rev === 'worktree' || spec.new.rev === 'index');
   const editorFailure = editor.failure?.path === item.path ? editor.failure.error : null;
-  const staging = stagingOf(item, lineStaging, {
-    whitespace,
-    bufferActive,
-    hunks: hunks.isPlaceholderData ? undefined : hunks.data?.hunks,
-  });
+  const staging =
+    isShownAsText(old.data) && isShownAsText(current.data)
+      ? stagingOf(item, lineStaging, {
+          whitespace,
+          bufferActive,
+          hunks: hunks.isPlaceholderData ? undefined : hunks.data?.hunks,
+          isConverted,
+          oldText,
+          newText,
+        })
+      : undefined;
   const saveMergeOf = async (disk: DiskVersion, result: string) => {
     const outcome = await save(() => saveMerge(buffers, repoId, item.path, disk, result));
     if (outcome === 'saved' || outcome === 'unchanged') {
@@ -340,6 +376,17 @@ export function ChangeDiff({
         }
       : undefined;
   const saveEdit = () => save(() => saveBuffer(buffers, repoId, item.path));
+  const saveAndResolve = () => {
+    if (!isDirty(editing)) {
+      resolving?.onResolve(item.path);
+      return;
+    }
+    void saveEdit().then((outcome) => {
+      if (outcome === 'saved' || outcome === 'unchanged') {
+        resolving?.onResolve(item.path);
+      }
+    });
+  };
   const deletedOnDisk =
     isDirty(buffer) && item.group !== 'staged' && (spec.new === null || current.data?.kind === 'Missing');
 
@@ -367,22 +414,24 @@ export function ChangeDiff({
           setSaveError(null);
         }}
       />
-      {conflictVersions !== null && conflictLayout === 'diff' && mergeOf === null && (
-        <div className="flex items-center gap-2 border-b border-border bg-panel-2 px-pad py-1 text-small">
-          <span className="min-w-0 flex-1 truncate">
-            HEAD and the incoming version both changed this file.
-          </span>
-          <button
-            type="button"
-            className="shrink-0 rounded-ui border border-border bg-bg px-2 text-small hover:bg-hover"
-            onClick={() => {
-              setConflictLayout('merge');
-            }}
-          >
-            Merge view
-          </button>
-        </div>
-      )}
+      {item.group === 'conflicts' &&
+        mergeOf === null &&
+        (conflictVersions === null || conflictLayout === 'diff') && (
+          <ConflictBar
+            item={item}
+            missing={current.data?.kind === 'Missing'}
+            pending={saving || resolving?.pending === true}
+            onMergeView={
+              conflictVersions === null
+                ? undefined
+                : () => {
+                    setConflictLayout('merge');
+                  }
+            }
+            onTake={resolving?.onTake}
+            onResolve={resolving === undefined ? undefined : saveAndResolve}
+          />
+        )}
       {mergeOf !== null && editing !== undefined && preferences !== undefined ? (
         <MergeView
           repoId={repoId}
@@ -427,13 +476,7 @@ export function ChangeDiff({
           onSave={() => {
             void saveEdit();
           }}
-          onResolve={() => {
-            void saveEdit().then((outcome) => {
-              if (outcome === 'saved' || outcome === 'unchanged') {
-                resolving?.onResolve(item.path);
-              }
-            });
-          }}
+          onResolve={saveAndResolve}
           onNavigateFile={onNavigateFile}
           onShowDiff={() => {
             setConflictLayout('diff');
@@ -450,6 +493,8 @@ export function ChangeDiff({
           }
           hunks={shownHunks}
           isBinary={spec.hunks === 'git' && hunks.data?.isBinary === true}
+          mode={hunks.data?.mode ?? null}
+          lineEndings={bufferActive ? null : (hunks.data?.lineEndings ?? null)}
           entry={entry}
           onNavigateFile={onNavigateFile}
           onLoadFull={() => {

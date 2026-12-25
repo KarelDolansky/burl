@@ -49,7 +49,7 @@ function baseHandlers(overrides: Record<string, Handler> = {}): Record<string, H
       }),
     'POST /api/app/launch-requests/take': () => json([]),
     'POST /api/app-state/previous-tabs/restore-at-startup': () =>
-      json({ tabs: [], activeRepoId: null, skipped: [], groups: [] }),
+      json({ tabs: [], activeRepoId: null, skipped: [], groups: [], waiting: 0 }),
     'GET /api/app-state/previous-tabs': () => json({ tabs: [] }),
     'PUT /api/app-state/tabs': () => new Response(null, { status: 204 }),
     'GET /api/settings': () => json(settings),
@@ -341,7 +341,9 @@ describe('App', () => {
     fireEvent.keyDown(list, { key: 'ArrowDown' });
 
     expect(within(list).getByRole('option', { selected: true }).textContent).toContain('README.md');
-    expect(new URLSearchParams(window.location.search).get('change')).toBe('unstaged:README.md');
+    await vi.waitFor(() => {
+      expect(new URLSearchParams(window.location.search).get('change')).toBe('unstaged:README.md');
+    });
   });
 
   it('saves the next theme when the theme button is clicked', async () => {

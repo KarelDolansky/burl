@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Microsoft.Extensions.Options;
 
 namespace Burl.Core.Content;
 
@@ -16,3 +17,6 @@ public sealed class ContentOptions
     /// </summary>
     public string? FallbackEncoding { get; set; }
 }
+
+[OptionsValidator]
+public sealed partial class ContentOptionsValidator : IValidateOptions<ContentOptions>;

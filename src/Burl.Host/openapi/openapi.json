@@ -657,7 +657,7 @@
         "tags": [
           "App state"
         ],
-        "description": "Opens the repositories of the last session's tabs again; afterwards only tabs whose server was not reached are previous tabs.",
+        "description": "Opens the repositories of the last session's tabs again; afterwards only tabs whose server or drive was not reached are previous tabs.",
         "operationId": "RestorePreviousTabs",
         "responses": {
           "200": {
@@ -678,7 +678,7 @@
         "tags": [
           "App state"
         ],
-        "description": "Restores the last session's tabs once per run, and only when the launch opened no repository.",
+        "description": "Restores the last session's tabs once per run, and only when the launch opened no repository. Tabs on a server, or on a drive that does not answer at once, stay previous tabs, for a call of restore.",
         "operationId": "RestorePreviousTabsAtStartup",
         "responses": {
           "200": {
@@ -1038,6 +1038,13 @@
             "schema": {
               "$ref": "#/components/schemas/WhitespaceMode"
             }
+          },
+          {
+            "name": "full",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -1294,7 +1301,7 @@
         "tags": [
           "History"
         ],
-        "description": "Local branches (with the name of their upstream), remote-tracking branches and tags that point at commits, each sorted by name.",
+        "description": "Local branches (with the name of their upstream), remote-tracking branches and tags that point at commits, each sorted by name, and the refs git cannot read.",
         "operationId": "GetRefs",
         "parameters": [
           {
@@ -1312,10 +1319,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/GitRef"
-                  }
+                  "$ref": "#/components/schemas/RefList"
                 }
               }
             }
@@ -1437,6 +1441,14 @@
           },
           {
             "name": "take",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "lanes",
             "in": "query",
             "schema": {
               "type": "integer",
@@ -1658,7 +1670,7 @@
         "tags": [
           "Files"
         ],
-        "description": "A page of the commits that changed a file, newest first, following renames. Merge commits are not listed, as with git log --follow.",
+        "description": "A page of the commits that changed a file, newest first, following renames, streamed while git finds them. Fewer commits than asked for mean the end of the history. Merge commits are not listed, as with git log --follow.",
         "operationId": "GetFileHistory",
         "parameters": [
           {
@@ -1708,7 +1720,10 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/FileHistoryPage"
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FileRevision"
+                  }
                 }
               }
             }
@@ -2116,7 +2131,7 @@
         "tags": [
           "Changes"
         ],
-        "description": "Commits what is staged, or replaces the last commit with it (amend). The repository's hooks run. 400 for an empty message, 409 identity-missing when user.name or user.email is not set, 422 commit-refused when git does not commit (nothing staged, a hook failed, unresolved conflicts) with git's or the hook's output.",
+        "description": "Commits what is staged, or replaces the last commit with it (amend). The repository's hooks run. 400 for an empty message, 409 identity-missing when user.name or user.email is not set, 409 conflicts-unresolved with the paths in conflict, 422 commit-refused when git does not commit (nothing staged, a hook failed, the commit could not be signed) with git's or the hook's output.",
         "operationId": "Commit",
         "parameters": [
           {
@@ -2783,7 +2798,7 @@
         "tags": [
           "Stashes"
         ],
-        "description": "Saves the local changes, or those of the given paths, as a stash and cleans the working tree. created is false when there was nothing to stash; 409 path-not-stashable when a path has a staged deletion or no longer exists.",
+        "description": "Saves the local changes, or those of the given paths, as a stash and cleans the working tree. created is false when there was nothing to stash; 409 path-not-stashable when a path has a staged deletion or no longer exists; 409 operation-not-stashable when all changes are to be stashed while a merge, cherry-pick or revert waits for its commit.",
         "operationId": "PushStash",
         "parameters": [
           {
@@ -2856,7 +2871,7 @@
         "tags": [
           "Stashes"
         ],
-        "description": "Applies a stash, and drops it when pop is set and it applied cleanly. conflicts is true when files are left to resolve; 409 stash-index-conflict when the staged part cannot be restored; 404 stash-not-found.",
+        "description": "Applies a stash, and drops it when pop is set and it applied cleanly. conflicts is true when files are left to resolve; 409 stash-index-conflict when the staged part cannot be restored; 409 stash-files-in-the-way when its untracked files exist already; 404 stash-not-found.",
         "operationId": "ApplyStash",
         "parameters": [
           {
@@ -3163,7 +3178,7 @@
         "tags": [
           "Operations"
         ],
-        "description": "Adds a commit that takes the changes of an earlier one back. Same answers as cherry-pick, with stoppedIn Revert.",
+        "description": "Adds a commit that takes the changes of an earlier one back. Same answers as cherry-pick, with stoppedIn Revert, and 409 revert-not-committed when its changes are staged but git could not commit them.",
         "operationId": "Revert",
         "parameters": [
           {
@@ -3199,13 +3214,13 @@
         }
       }
     },
-    "/api/repos/{repoId}/rebase/continue": {
+    "/api/repos/{repoId}/operation/continue": {
       "post": {
         "tags": [
           "Operations"
         ],
-        "description": "Continues the rebase with each commit's message. 409 conflicts-unresolved with the paths still conflicted, 409 operation-stopped like merge.",
-        "operationId": "ContinueRebase",
+        "description": "Continues the rebase with each commit's message, or a cherry-pick or revert of several commits with the next one. 409 conflicts-unresolved with the paths still conflicted, 409 commit-pending when the commit a cherry-pick or revert stopped at is not made yet, 409 operation-stopped like merge.",
+        "operationId": "ContinueOperation",
         "parameters": [
           {
             "name": "repoId",
@@ -3230,13 +3245,13 @@
         }
       }
     },
-    "/api/repos/{repoId}/rebase/skip": {
+    "/api/repos/{repoId}/operation/skip": {
       "post": {
         "tags": [
           "Operations"
         ],
-        "description": "Leaves out the commit the rebase stopped at and continues. 409 operation-stopped like merge.",
-        "operationId": "SkipRebaseCommit",
+        "description": "Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. 409 operation-stopped like merge.",
+        "operationId": "SkipCommit",
         "parameters": [
           {
             "name": "repoId",
@@ -3290,7 +3305,7 @@
         "tags": [
           "Operations"
         ],
-        "description": "Replaces conflicted files with HEAD's or the incoming version; they stay conflicted until staged.",
+        "description": "Replaces conflicted files with HEAD's or the incoming version, or deletes them when that side has none; they stay conflicted until staged. 400 for a path that is not conflicted or is a submodule.",
         "operationId": "TakeConflictSide",
         "parameters": [
           {
@@ -3814,7 +3829,7 @@
         "tags": [
           "GitHub"
         ],
-        "description": "The open pull requests, most recently updated first (at most 50); otherwise the problems of GetCommitChecks.",
+        "description": "The open pull requests, most recently updated first (at most 50), and how many are open; otherwise the problems of GetCommitChecks.",
         "operationId": "GetPullRequests",
         "parameters": [
           {
@@ -4092,12 +4107,17 @@
       },
       "Author": {
         "required": [
+          "id",
           "name",
           "email",
           "commits"
         ],
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string",
+            "description": "What a log query takes for the author: the e-mail, or `name &lt;&gt;` without one."
+          },
           "name": {
             "type": "string",
             "description": "The name of the author's newest commit."
@@ -4108,11 +4128,11 @@
           },
           "commits": {
             "type": "integer",
-            "description": "Commits by this e-mail on all refs.",
+            "description": "Commits by this author on all refs.",
             "format": "int32"
           }
         },
-        "description": "An author of commits, identified by e-mail."
+        "description": "An author of commits, identified by e-mail, or by name when the commits have none."
       },
       "Authors": {
         "required": [
@@ -4590,7 +4610,7 @@
           },
           "url": {
             "type": "string",
-            "description": "The run to look at: the first failed one, else the first pending, else the first; the commit's checks page when none is on github.com.",
+            "description": "The run to look at: the first failed one, else the first pending, else the first; the commit's checks page when Burl does not know it.",
             "format": "uri"
           }
         },
@@ -4985,7 +5005,8 @@
           "TooLarge",
           "LfsObjectMissing",
           "Missing",
-          "NotDownloaded"
+          "NotDownloaded",
+          "Submodule"
         ]
       },
       "ContrastPreference": {
@@ -5062,27 +5083,35 @@
         "required": [
           "path",
           "keptAs",
-          "reason"
+          "reason",
+          "leftOut"
         ],
         "type": "object",
         "properties": {
           "path": {
             "type": "string",
-            "description": "The file; its content is replaced by the defaults."
+            "description": "The file."
           },
           "keptAs": {
             "type": [
               "null",
               "string"
             ],
-            "description": "Where the damaged file was moved; `null` when it could not be moved."
+            "description": "Where the file is kept as it was; `null` when that failed."
           },
           "reason": {
             "type": "string",
             "description": "What is wrong with it."
+          },
+          "leftOut": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "JSON paths of the values that were left out, one after another; empty when the whole file was."
           }
         },
-        "description": "A document of the user's configuration that could not be read."
+        "description": "A document of the user's configuration that could not be read, or only in part."
       },
       "DarkTheme": {
         "enum": [
@@ -5156,7 +5185,8 @@
           "newLabel",
           "old",
           "current",
-          "hunks"
+          "hunks",
+          "lineEndings"
         ],
         "type": "object",
         "properties": {
@@ -5185,7 +5215,18 @@
             "items": {
               "$ref": "#/components/schemas/Hunk"
             },
-            "description": "The changes; empty unless both sides are text or missing."
+            "description": "The changes; empty unless both sides are text or missing. They do not tell line endings apart."
+          },
+          "lineEndings": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The line endings of both files when they are not the same.",
+                "$ref": "#/components/schemas/LineEndingChange"
+              }
+            ]
           }
         }
       },
@@ -5594,40 +5635,16 @@
             "type": "boolean",
             "description": "For working-tree text: saving it in this encoding would change bytes the user did not touch, because some are not\nvalid in it. Such a file cannot be saved; another encoding may represent it.",
             "default": false
+          },
+          "submoduleCommit": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The commit of a submodule: the recorded one, or in the working tree the one that is checked out."
           }
         },
         "description": "Content of one side of a diff, decoded for display."
-      },
-      "FileHistoryPage": {
-        "required": [
-          "commit",
-          "path",
-          "revisions",
-          "hasMore"
-        ],
-        "type": "object",
-        "properties": {
-          "commit": {
-            "type": "string",
-            "description": "Full id of the commit the history starts from."
-          },
-          "path": {
-            "type": "string",
-            "description": "The file's path in that commit."
-          },
-          "revisions": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FileRevision"
-            },
-            "description": "The commits of the page."
-          },
-          "hasMore": {
-            "type": "boolean",
-            "description": "More commits follow."
-          }
-        },
-        "description": "A page of the commits that changed a file, newest first, across renames."
       },
       "FileHunks": {
         "required": [
@@ -5640,10 +5657,39 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Hunk"
-            }
+            },
+            "description": "The changed line ranges."
           },
           "isBinary": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether git compared the file as binary."
+          },
+          "mode": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The file mode of both versions when it changed.",
+                "$ref": "#/components/schemas/ModeChange"
+              }
+            ]
+          },
+          "lineEndings": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The line endings of the changed lines when they are not the same on both sides.",
+                "$ref": "#/components/schemas/LineEndingChange"
+              }
+            ]
+          },
+          "isConverted": {
+            "type": "boolean",
+            "description": "Whether git compared another form of the file than the one that is shown: pointers of Git LFS, or what a filter makes of the working-tree file. Only the whole file can be staged then.",
+            "default": false
           }
         },
         "description": "Hunks of one file. Binary files have none; git only reports that they differ."
@@ -5690,7 +5736,7 @@
         "properties": {
           "content": {
             "type": "string",
-            "description": "The edited text; its line breaks are rewritten to the file's dominant style."
+            "description": "The edited text; its line breaks are rewritten to those of the file."
           },
           "encoding": {
             "type": "string",
@@ -6357,6 +6403,38 @@
         },
         "description": "A Git LFS pointer (`version https://git-lfs.github.com/spec/v1`)."
       },
+      "LineEndingChange": {
+        "required": [
+          "old",
+          "new",
+          "only"
+        ],
+        "type": "object",
+        "properties": {
+          "old": {
+            "description": "Style of the old side.",
+            "$ref": "#/components/schemas/LineEndingStyle"
+          },
+          "new": {
+            "description": "Style of the new side.",
+            "$ref": "#/components/schemas/LineEndingStyle"
+          },
+          "only": {
+            "type": "boolean",
+            "description": "Whether nothing else changed in the text."
+          }
+        },
+        "description": "Changed line endings."
+      },
+      "LineEndingStyle": {
+        "enum": [
+          "Lf",
+          "CrLf",
+          "Cr",
+          "Mixed"
+        ],
+        "description": "The line endings of a whole text."
+      },
       "LineHistoryPage": {
         "required": [
           "commit",
@@ -6479,7 +6557,7 @@
           },
           "suggestCommitGraph": {
             "type": "boolean",
-            "description": "The first page was slow and the repository has no commit-graph file: `git commit-graph write` would help.",
+            "description": "The first page of a repository on this computer was slow and there is no commit-graph file: `git commit-graph\nwrite` would help.",
             "default": false
           },
           "graph": {
@@ -6530,6 +6608,22 @@
           }
         },
         "description": "The newest commit of a line of commits that only the reflogs still name."
+      },
+      "ModeChange": {
+        "required": [
+          "old",
+          "new"
+        ],
+        "type": "object",
+        "properties": {
+          "old": {
+            "type": "string"
+          },
+          "new": {
+            "type": "string"
+          }
+        },
+        "description": "A changed file mode in git's octal notation, such as `100644` and `100755`."
       },
       "OpenFolderRequest": {
         "required": [
@@ -6597,7 +6691,9 @@
           "onto",
           "step",
           "total",
-          "stoppedAt"
+          "stoppedAt",
+          "remaining",
+          "headWhenStopped"
         ],
         "type": "object",
         "properties": {
@@ -6617,7 +6713,7 @@
               "null",
               "string"
             ],
-            "description": "The commit being merged, cherry-picked or reverted; null for a rebase."
+            "description": "The commit being merged, cherry-picked or reverted; null for a rebase, and when the commit a cherry-pick or revert stopped at is made and the remaining ones wait."
           },
           "message": {
             "type": [
@@ -6662,6 +6758,21 @@
               "string"
             ],
             "description": "Rebase: the commit the rebase stopped at, null when none."
+          },
+          "remaining": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "Cherry-pick and revert: the number of commits to apply after the current one.",
+            "format": "int32"
+          },
+          "headWhenStopped": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Cherry-pick and revert of several commits: HEAD when git stopped. Aborting takes the commits made so far back only while HEAD is still there."
           }
         },
         "description": "What the merge, rebase, cherry-pick or revert in progress is doing, from the state files git keeps in the git directory."
@@ -7013,7 +7124,8 @@
       },
       "PullRequestList": {
         "required": [
-          "pullRequests"
+          "pullRequests",
+          "total"
         ],
         "type": "object",
         "properties": {
@@ -7021,10 +7133,16 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PullRequestSummary"
-            }
+            },
+            "description": "At most 50 of them."
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many are open.",
+            "format": "int32"
           }
         },
-        "description": "Open pull requests."
+        "description": "Open pull requests, most recently updated first."
       },
       "PullRequestReview": {
         "required": [
@@ -7246,7 +7364,7 @@
           },
           "exists": {
             "type": "boolean",
-            "description": "The directory still exists; always true on a server, which is not asked."
+            "description": "The directory still exists; always true on a server, which is not asked, and on a drive that does not answer."
           }
         },
         "description": "A repository in the recent or the saved list."
@@ -7257,6 +7375,30 @@
           "RemoteBranch",
           "Tag"
         ]
+      },
+      "RefList": {
+        "required": [
+          "refs",
+          "unreadable"
+        ],
+        "type": "object",
+        "properties": {
+          "refs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GitRef"
+            },
+            "description": "Local branches, then remote-tracking branches, then tags, each sorted by name."
+          },
+          "unreadable": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnreadableRef"
+            },
+            "description": "Refs left out because git cannot follow them to an object."
+          }
+        },
+        "description": "The refs of a repository."
       },
       "RefTip": {
         "required": [
@@ -7528,7 +7670,8 @@
           "tabs",
           "activeRepoId",
           "skipped",
-          "groups"
+          "groups",
+          "waiting"
         ],
         "type": "object",
         "properties": {
@@ -7544,14 +7687,14 @@
               "null",
               "string"
             ],
-            "description": "The tab to show: the saved active tab, or else the last opened one."
+            "description": "The tab to show: the saved active tab, or else the last opened one; null while the saved one is among the waiting."
           },
           "skipped": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/SkippedTab"
             },
-            "description": "Tabs whose repository is gone, cannot be opened or is on a server that was not reached."
+            "description": "Tabs whose repository is gone, cannot be opened or is on a server or a drive that was not reached."
           },
           "groups": {
             "type": "array",
@@ -7559,6 +7702,11 @@
               "$ref": "#/components/schemas/SavedTabGroup"
             },
             "description": "The groups of the opened tabs."
+          },
+          "waiting": {
+            "type": "integer",
+            "description": "How many tabs were not tried yet, because their server or drive may take long to answer.",
+            "format": "int32"
           }
         },
         "description": "The result of restoring the last session's tabs."
@@ -7704,7 +7852,7 @@
           },
           "canRetry": {
             "type": "boolean",
-            "description": "Its server could not be reached: the tab stays among the previous tabs, for another try now or at the next start."
+            "description": "Its server or its drive could not be reached: the tab stays among the previous tabs, for another try now or at the\nnext start."
           }
         },
         "description": "A tab of the last session that could not be opened again."
@@ -8158,7 +8306,7 @@
             "description": "Id of the open repository."
           },
           "view": {
-            "maxLength": 4096,
+            "maxLength": 16384,
             "type": [
               "null",
               "string"
@@ -8354,7 +8502,7 @@
               "null",
               "integer"
             ],
-            "description": "Size in bytes of a blob; `null` for directories and submodules.",
+            "description": "Size in bytes of a blob; `null` for directories, submodules and blobs that are not here (partial clone).",
             "format": "int64"
           }
         },
@@ -8502,6 +8650,31 @@
           }
         },
         "description": "The commit that was undone."
+      },
+      "UnreadableRef": {
+        "required": [
+          "fullName",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "fullName": {
+            "type": "string",
+            "description": "Full ref name, for example `refs/heads/main`."
+          },
+          "reason": {
+            "description": "What is wrong with it.",
+            "$ref": "#/components/schemas/UnreadableRefReason"
+          }
+        },
+        "description": "A ref that git cannot follow to an object."
+      },
+      "UnreadableRefReason": {
+        "enum": [
+          "Damaged",
+          "InvalidName",
+          "MissingObject"
+        ]
       },
       "UnsavedChangesReport": {
         "required": [

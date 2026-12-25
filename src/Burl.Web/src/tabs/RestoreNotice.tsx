@@ -2,21 +2,22 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { forgetPreviousTabs, restorePreviousTabs } from '../api/appState';
 import { queryKeys } from '../api/queryKeys';
 import { DismissibleError } from '../ui/DismissibleError';
-import { useApplyRestoredTabs } from './useApplyRestoredTabs';
-import { useSkippedTabs, useTabSession } from './useTabSession';
+import { useRestoreTabs } from './useRestoreTabs';
+import { useIsRestoringTabs, useSkippedTabs, useTabSession } from './useTabSession';
 
 const buttonClass = 'h-6 rounded-ui border border-border bg-panel-2 px-2 hover:bg-hover disabled:opacity-50';
 
 /**
- * Lists the tabs of the last session that could not be opened again, until dismissed. Tabs on a server that was not
- * reached are kept for the next start; they can be tried again or closed.
+ * Lists the tabs of the last session that could not be opened again, until dismissed. Tabs on a server or a drive that
+ * was not reached are kept for the next start; they can be tried again or closed.
  */
 export function RestoreNotice() {
   const queryClient = useQueryClient();
   const session = useTabSession();
   const skipped = useSkippedTabs();
-  const applyRestoredTabs = useApplyRestoredTabs();
-  const retry = useMutation({ mutationFn: restorePreviousTabs, onSuccess: applyRestoredTabs });
+  const restoring = useIsRestoringTabs();
+  const restoreTabs = useRestoreTabs();
+  const retry = useMutation({ mutationFn: () => restoreTabs(restorePreviousTabs) });
   const close = useMutation({
     mutationFn: forgetPreviousTabs,
     onSuccess: async () => {
@@ -29,7 +30,7 @@ export function RestoreNotice() {
   }
 
   const unavailable = skipped.filter((tab) => tab.canRetry).length;
-  const pending = retry.isPending || close.isPending;
+  const pending = restoring || close.isPending;
   const failed = retry.error !== null ? retry : close;
   return (
     <>
@@ -45,7 +46,7 @@ export function RestoreNotice() {
           </p>
           <ul className="flex flex-col">
             {skipped.map((tab) => (
-              <li key={tab.path} className="truncate" title={tab.reason}>
+              <li key={tab.path} className="wrap-anywhere">
                 <span className="font-mono">{tab.path}</span>{' '}
                 <span className="text-muted">({tab.reason})</span>
               </li>
@@ -62,7 +63,7 @@ export function RestoreNotice() {
                 retry.mutate();
               }}
             >
-              {retry.isPending ? 'Connecting…' : 'Retry'}
+              {restoring ? 'Connecting…' : 'Retry'}
             </button>
             <button
               type="button"
@@ -83,7 +84,7 @@ export function RestoreNotice() {
           disabled={pending}
           title={
             unavailable > 0
-              ? 'Hide this notice; tabs on a server are tried again at the next start'
+              ? 'Hide this notice; tabs whose server or drive was not reached are tried again at the next start'
               : undefined
           }
           onClick={() => {

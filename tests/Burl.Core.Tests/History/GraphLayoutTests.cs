@@ -169,6 +169,21 @@ public sealed class GraphLayoutTests : IDisposable
         }
     }
 
+    [Fact]
+    public void ANarrowGraphKeepsOnlyTheLinesThatReachItsLanes()
+    {
+        var row = new GraphRow(2, [
+            new GraphLine(GraphLineKind.Through, 0, 0),
+            new GraphLine(GraphLineKind.Through, 3, 1),
+            new GraphLine(GraphLineKind.IntoCommit, 2, 2),
+            new GraphLine(GraphLineKind.FromCommit, 2, 0),
+        ]);
+
+        row.Within(2).Lines.ShouldBe([row.Lines[0], row.Lines[1], row.Lines[3]]);
+        row.Within(2).Lane.ShouldBe(2);
+        row.Within(3).ShouldBeSameAs(row);
+    }
+
     /// <summary>
     /// Follows every line from the commit it leaves, through the rows below, to the commit it enters, using only the
     /// rows' lines. Returns (commit, parent) pairs.

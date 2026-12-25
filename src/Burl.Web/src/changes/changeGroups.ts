@@ -29,6 +29,8 @@ export interface ChangeItem {
   conflict?: ConflictKind;
   /** The object ids of HEAD's and the incoming version, where the side has the file (group `conflicts`). */
   conflictObjects?: { head: string | null; incoming: string | null };
+  /** The versions in conflict are commits of a submodule (group `conflicts`). */
+  isSubmodule?: boolean;
 }
 
 export interface ChangeGroup {
@@ -70,6 +72,7 @@ function item(
       ? {
           conflict: entry.conflict,
           conflictObjects: { head: entry.indexObject ?? null, incoming: entry.theirsObject ?? null },
+          isSubmodule: entry.submodule !== null && entry.submodule !== undefined,
         }
       : {}),
   };

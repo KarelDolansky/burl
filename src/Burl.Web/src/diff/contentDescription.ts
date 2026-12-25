@@ -14,7 +14,12 @@ export function formatSize(bytes: number): string {
   return `${value.toFixed(value < 10 ? 1 : 0)} ${units[unit] ?? 'GB'}`;
 }
 
-/** Why a side shows no text: binary, too large, LFS object or blob not downloaded, or absent. */
+/** Whether a side is shown as text; a missing one is an empty text. */
+export function isShownAsText(content: FileContent | undefined): boolean {
+  return content === undefined || content.kind === 'Text' || content.kind === 'Missing';
+}
+
+/** Why a side shows no text: binary, too large, a submodule, LFS object or blob not downloaded, or absent. */
 export function describeContent(content: FileContent | null): string {
   if (content === null) {
     return 'Does not exist on this side';
@@ -32,6 +37,8 @@ export function describeContent(content: FileContent | null): string {
       return `Git LFS object, not downloaded (${content.lfs?.oid.slice(0, 12) ?? ''}…, ${formatSize(content.size)})`;
     case 'NotDownloaded':
       return 'Not downloaded (partial clone)';
+    case 'Submodule':
+      return `Submodule at commit ${content.submoduleCommit ?? ''}`;
     case 'Missing':
       return 'Does not exist on this side';
   }

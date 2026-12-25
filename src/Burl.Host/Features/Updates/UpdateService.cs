@@ -31,7 +31,7 @@ public sealed record UpdateStatus(
 
 /// <summary>
 /// Looks for a newer release at startup and every <see cref="UpdateOptions.CheckInterval"/> unless the user turned it
-/// off, and updates only when the user asks (plan 3.1 Updates). Every change is announced as <c>update-changed</c>.
+/// off, and updates only when the user asks. Every change is announced as <c>update-changed</c>.
 /// <see cref="HttpClient"/> reports a timeout as a cancellation, so only a cancelled token means that Burl is closing.
 /// </summary>
 internal sealed partial class UpdateService(
@@ -46,6 +46,7 @@ internal sealed partial class UpdateService(
     private readonly Lock _lock = new();
     private readonly SemaphoreSlim _work = new(1, 1);
     private UpdateStatus? _status;
+    private volatile bool _applyAtExit;
 
     public UpdateStatus Status
     {
@@ -91,8 +92,8 @@ internal sealed partial class UpdateService(
     }
 
     /// <summary>
-    /// Downloads the available release in the background, then closes Burl so that the updater applies it and starts
-    /// Burl again. <see langword="false"/> when no update is available or work is under way.
+    /// Downloads the available release in the background, then closes Burl; <see cref="ApplyDownloaded"/> does the rest.
+    /// <see langword="false"/> when no update is available or work is under way.
     /// </summary>
     public bool StartRestartToUpdate()
     {
@@ -103,6 +104,30 @@ internal sealed partial class UpdateService(
 
         _ = Task.Run(RestartToUpdateAsync, CancellationToken.None);
         return true;
+    }
+
+    /// <summary>
+    /// Starts the updater, which applies the release and starts Burl again, when Burl is closing for an update. The
+    /// updater waits only a minute for Burl to exit, so this is the last step, after the running writes have ended.
+    /// </summary>
+    /// <returns>Why the update could not be applied; otherwise <see langword="null"/>.</returns>
+    public string? ApplyDownloaded()
+    {
+        if (!_applyAtExit)
+        {
+            return null;
+        }
+
+        try
+        {
+            updater.ApplyAfterExit();
+            return null;
+        }
+        catch (Exception ex)
+        {
+            LogUpdateFailed(logger, ex);
+            return ex.Message;
+        }
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -158,7 +183,7 @@ internal sealed partial class UpdateService(
                 },
                 lifetime.ApplicationStopping);
             Change(status => status with { Phase = UpdatePhase.Restarting, DownloadProgress = 100 });
-            updater.ApplyAfterExit();
+            _applyAtExit = true;
             lifetime.StopApplication();
         }
         catch (OperationCanceledException) when (lifetime.ApplicationStopping.IsCancellationRequested)

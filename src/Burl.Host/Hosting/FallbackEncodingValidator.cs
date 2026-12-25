@@ -4,7 +4,7 @@ using Microsoft.Extensions.Options;
 namespace Burl.Host.Hosting;
 
 /// <summary>A configured fallback encoding must exist, so a typo fails at start-up instead of on the first file.</summary>
-internal sealed class ContentOptionsValidator : IValidateOptions<ContentOptions>
+internal sealed class FallbackEncodingValidator : IValidateOptions<ContentOptions>
 {
     public ValidateOptionsResult Validate(string? name, ContentOptions options)
     {

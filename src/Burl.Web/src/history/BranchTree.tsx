@@ -2,8 +2,10 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { useRemeasure, useRowHeight } from '../ui/rowHeight';
-import { fetchFavourites, fetchRefs, fetchTracking, saveFavourites, type GitRef } from '../api/history';
+import { fetchFavourites, fetchTracking, saveFavourites, type GitRef } from '../api/history';
 import { queryKeys } from '../api/queryKeys';
+import { useRefs } from '../app/useRefs';
+import { useKeySet } from '../app/useKeySet';
 import { chordOf } from '../keyboard/chords';
 import { useKeymap } from '../keyboard/useCommand';
 import { DismissibleError } from '../ui/DismissibleError';
@@ -14,6 +16,7 @@ import { PaneHeader } from '../ui/PaneHeader';
 import { useDebouncedValue } from '../ui/useDebouncedValue';
 import { branchTreeRows, initiallyCollapsed, type BranchTreeRow } from './branchTreeRows';
 import { TrackingBadge } from './TrackingBadge';
+import { visibleText } from '../ui/visibleText';
 
 const indent = 12;
 const favouritesKey = ['save-favourites'] as const;
@@ -25,7 +28,7 @@ type Selection = readonly string[];
  * Branch tree of the History view (section 5): all refs and HEAD, favourites (★, saved per repository), local
  * branches with ahead/behind against their upstream, remote branches by remote and tags, filtered by a search box.
  * A click limits the history to a ref, `Ctrl+click` adds or removes it; arrow keys move, Enter limits and
- * `Ctrl+Enter` or Space adds or removes.
+ * `Ctrl+Enter` or Space adds or removes. Tab goes to the star of the active ref.
  */
 export function BranchTree({
   repoId,
@@ -38,15 +41,15 @@ export function BranchTree({
 }) {
   const queryClient = useQueryClient();
   const [filter, setFilter] = useState('');
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(initiallyCollapsed);
+  const [collapsed, toggleSection] = useKeySet(repoId, 'history.refs-collapsed', initiallyCollapsed);
   const [active, setActive] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const keymap = useKeymap();
   const clipboard = useCopyText();
-  const refs = useQuery({ queryKey: queryKeys.refs(repoId), queryFn: () => fetchRefs(repoId) });
+  const refs = useRefs(repoId);
   const favourites = useQuery({
     queryKey: queryKeys.favourites(repoId),
-    queryFn: () => fetchFavourites(repoId),
+    queryFn: ({ signal }) => fetchFavourites(repoId, signal),
   });
   const save = useMutation({
     mutationKey: favouritesKey,
@@ -121,16 +124,6 @@ export function BranchTree({
       ? selection.filter((name) => name !== fullName)
       : [...selection.filter((name) => name !== 'HEAD'), fullName];
     onSelect(next);
-  };
-
-  const toggleSection = (key: string) => {
-    setCollapsed((current) => {
-      const next = new Set(current);
-      if (!next.delete(key)) {
-        next.add(key);
-      }
-      return next;
-    });
   };
 
   const refRows = rows.filter((row): row is Extract<BranchTreeRow, { kind: 'ref' }> => row.kind === 'ref');
@@ -254,7 +247,7 @@ export function BranchTree({
                 role="option"
                 aria-label={row.ref.name}
                 aria-selected={selected}
-                title={row.ref.fullName}
+                title={visibleText(row.ref.fullName)}
                 style={style}
                 className={`absolute top-0 left-0 flex w-full cursor-default items-center gap-1 pr-pad ${
                   selected ? 'bg-select' : 'hover:bg-hover'
@@ -267,18 +260,20 @@ export function BranchTree({
               >
                 <button
                   type="button"
+                  tabIndex={row.key === active ? 0 : -1}
                   aria-label={`${row.favourite ? 'Remove' : 'Add'} ${row.ref.name} ${row.favourite ? 'from' : 'to'} favourites`}
                   aria-pressed={row.favourite}
                   className={`shrink-0 ${row.favourite ? 'text-lane-1' : 'text-muted opacity-40 hover:opacity-100'}`}
                   onClick={(event) => {
                     event.stopPropagation();
+                    scroller.current?.focus({ preventScroll: true });
                     toggleFavourite(row.ref);
                   }}
                 >
                   {row.favourite ? '★' : '☆'}
                 </button>
                 <span className={`min-w-0 flex-1 truncate ${row.ref.isHead ? 'font-semibold' : ''}`}>
-                  {row.label}
+                  {visibleText(row.label)}
                 </span>
                 {state !== undefined && (
                   <TrackingBadge

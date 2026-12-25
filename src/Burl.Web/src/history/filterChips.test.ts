@@ -74,4 +74,13 @@ describe('date presets', () => {
       'Last year: 2025-03-31',
     ]);
   });
+
+  it.each([
+    [new Date(2026, 4, 31), '2026-02-28', '2025-05-31'],
+    [new Date(2028, 1, 29), '2027-11-29', '2027-02-28'],
+    [new Date(2026, 0, 15), '2025-10-15', '2025-01-15'],
+  ])('start on the last day of a month that is shorter (%s)', (today, threeMonths, year) => {
+    const since = datePresets.slice(2).map((preset) => isoDate(preset.since(today)));
+    expect(since).toEqual([threeMonths, year]);
+  });
 });

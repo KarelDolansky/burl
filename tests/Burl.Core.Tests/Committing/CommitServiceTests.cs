@@ -1,4 +1,6 @@
 using Burl.Core.Committing;
+using Burl.Core.Git;
+using Burl.Core.Operations;
 using Burl.Core.Tests.Infrastructure;
 using Burl.Core.Trust;
 using Burl.Core.Writing;
@@ -26,7 +28,7 @@ public sealed class CommitServiceTests : IDisposable
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private RepositoryWriter Writer => new(new RepositoryTrust(Runners.Create(), _store));
+    private RepositoryWriter Writer => Writers.Create(_store);
 
     [Fact]
     public async Task CommitAsync_CommitsTheIndexWithTheMessageAsWritten()
@@ -46,6 +48,60 @@ public sealed class CommitServiceTests : IDisposable
         _repository.Git("status", "--porcelain").ShouldBe(" M a.txt");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CommitAsync_SaysWhyTheCommitCouldNotBeSigned(bool amend)
+    {
+        _repository.WriteFile("a.txt", "staged\n");
+        _repository.Git("add", "a.txt");
+        _repository.SignWithAMissingProgram();
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var refused = await Should.ThrowAsync<CommitRefusedException>(() =>
+            CommitService.CommitAsync(Writers.CreateTrusting(), context, "Fix", amend, HookTimeout, Token));
+
+        SigningFailure.IsIn(refused.Output).ShouldBeTrue(refused.Output);
+        _repository.Git("rev-parse", "HEAD").ShouldBe(_initial);
+        _repository.Git("status", "--porcelain").ShouldBe("M  a.txt");
+    }
+
+    [Fact]
+    public async Task CommitAsync_DoesNotWaitForThePassphraseOfASigningKey()
+    {
+        Assert.SkipUnless(InstalledGit.Version >= new GitVersion(2, 34, 0), "Older git signs only with gpg.");
+        _repository.WriteFile("a.txt", "staged\n");
+        _repository.Git("add", "a.txt");
+        var key = _repository.FullPath(".git/key");
+        TestProgram.Expect(_repository.Path, "ssh-keygen", "-q", "-t", "ed25519", "-N", "a passphrase", "-f", key);
+        _repository.Git("config", "gpg.format", "ssh");
+        _repository.Git("config", "user.signingKey", key + ".pub");
+        _repository.Git("config", "commit.gpgSign", "true");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var refused = await Should.ThrowAsync<CommitRefusedException>(() =>
+            CommitService.CommitAsync(Writers.CreateTrusting(), context, "Fix", amend: false, HookTimeout, Token));
+
+        SigningFailure.IsIn(refused.Output).ShouldBeTrue(refused.Output);
+    }
+
+    [Fact]
+    public async Task CommitAsync_NamesTheFilesStillInConflict()
+    {
+        _repository.WriteFile("a.txt", "stashed\n");
+        _repository.Git("stash", "push", "--quiet");
+        _repository.WriteFile("a.txt", "main\n");
+        var head = _repository.Commit("Main");
+        _repository.TryGit("stash", "pop").ExitCode.ShouldBe(1);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var unresolved = await Should.ThrowAsync<ConflictsUnresolvedException>(() =>
+            CommitService.CommitAsync(Writer, context, "Fix", amend: false, HookTimeout, Token));
+
+        unresolved.Paths.ShouldBe(["a.txt"]);
+        _repository.Git("rev-parse", "HEAD").ShouldBe(head);
+    }
+
     [Fact]
     public async Task CommitAsync_WithAmendReplacesTheLastCommit()
     {
@@ -60,6 +116,22 @@ public sealed class CommitServiceTests : IDisposable
         result.Id.ShouldNotBe(second);
         _repository.Git("rev-parse", "HEAD~1").ShouldBe(_initial);
         _repository.Git("show", "--name-only", "--format=%s", "HEAD").ShouldBe("Second, with c\n\nb.txt\nc.txt");
+    }
+
+    [Theory]
+    [InlineData("<alice@example.com> 1700000000 +0000", "empty ident name")]
+    [InlineData("Alice Example alice@example.com 1700000000 +0000", "malformed author line")]
+    public async Task CommitAsync_SaysWhyACommitCannotBeAmended(string identity, string reason)
+    {
+        var odd = _repository.WriteCommitBy(identity);
+        _repository.Git("reset", "--quiet", odd);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var refused = await Should.ThrowAsync<CommitRefusedException>(() =>
+            CommitService.CommitAsync(Writer, context, "Fix", amend: true, HookTimeout, Token));
+
+        refused.Output.ShouldContain(reason);
+        _repository.Git("rev-parse", "HEAD").ShouldBe(odd);
     }
 
     [Fact]

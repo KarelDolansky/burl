@@ -1,11 +1,15 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Burl.Host.Features.App;
 
 namespace Burl.Host.Instance;
 
 /// <summary>A launch forwarded by a second process.</summary>
-internal sealed record ForwardRequest(int Version, LaunchRequest Launch);
+/// <param name="Version">The oldest protocol that carries the launch.</param>
+/// <param name="Launch">The launch.</param>
+/// <param name="Id">The same whenever this launch is sent again; <see langword="null"/> from versions that send none.</param>
+internal sealed record ForwardRequest(int Version, LaunchRequest Launch, Guid? Id = null);
 
 /// <summary>The running instance's answer.</summary>
 internal sealed record ForwardResponse(bool Accepted, string? Error);
@@ -22,10 +26,11 @@ internal static class InstanceProtocol
     /// <summary>The oldest protocol this instance still accepts.</summary>
     public const int MinVersion = 1;
 
-    /// <summary>Longest accepted line; a launch request is far smaller.</summary>
-    public const int MaxLineBytes = 64 * 1024;
-
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+    /// <summary>
+    /// Longest accepted message. A shell can pass 2 MiB of arguments, such as the paths of <c>burl log</c>, and JSON writes
+    /// a character outside ASCII as up to six bytes.
+    /// </summary>
+    public const int MaxMessageBytes = 16 * 1024 * 1024;
 
     /// <summary>
     /// The oldest protocol that carries the launch, so a running instance of an earlier version still takes the
@@ -45,41 +50,46 @@ internal static class InstanceProtocol
 
     public static async Task WriteAsync<T>(Stream stream, T message, CancellationToken cancellationToken)
     {
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(message, Json);
-        await stream.WriteAsync(bytes, cancellationToken);
-        await stream.WriteAsync("\n"u8.ToArray(), cancellationToken);
+        ArgumentNullException.ThrowIfNull(stream);
+        var line = new MemoryStream();
+        await JsonSerializer.SerializeAsync(line, message, TypeInfo<T>(), cancellationToken);
+        line.WriteByte((byte)'\n');
+        await stream.WriteAsync(line.GetBuffer().AsMemory(0, (int)line.Length), cancellationToken);
         await stream.FlushAsync(cancellationToken);
     }
 
-    /// <exception cref="InvalidDataException">The line is too long, not JSON or not a <typeparamref name="T"/>.</exception>
+    /// <summary>Reads the one message the other side sends.</summary>
+    /// <exception cref="InvalidDataException">The message is too long, not JSON or not a <typeparamref name="T"/>.</exception>
     /// <exception cref="EndOfStreamException">The other side closed the connection first.</exception>
     public static async Task<T> ReadAsync<T>(Stream stream, CancellationToken cancellationToken)
     {
-        var line = new MemoryStream();
-        var buffer = new byte[1];
+        ArgumentNullException.ThrowIfNull(stream);
+        var message = new MemoryStream();
+        var buffer = new byte[8 * 1024];
         while (true)
         {
-            if (await stream.ReadAsync(buffer, cancellationToken) == 0)
+            var read = await stream.ReadAsync(buffer, cancellationToken);
+            if (read == 0)
             {
                 throw new EndOfStreamException("The connection closed before a complete message.");
             }
 
-            if (buffer[0] == (byte)'\n')
-            {
-                break;
-            }
-
-            if (line.Length == MaxLineBytes)
+            var end = Array.IndexOf(buffer, (byte)'\n', 0, read);
+            message.Write(buffer, 0, end < 0 ? read : end);
+            if (message.Length > MaxMessageBytes)
             {
                 throw new InvalidDataException("The message is too long.");
             }
 
-            line.WriteByte(buffer[0]);
+            if (end >= 0)
+            {
+                break;
+            }
         }
 
         try
         {
-            return JsonSerializer.Deserialize<T>(line.GetBuffer().AsSpan(0, (int)line.Length), Json)
+            return JsonSerializer.Deserialize(message.GetBuffer().AsSpan(0, (int)message.Length), TypeInfo<T>())
                 ?? throw new InvalidDataException("The message is empty.");
         }
         catch (JsonException e)
@@ -87,4 +97,12 @@ internal static class InstanceProtocol
             throw new InvalidDataException("The message is not valid JSON.", e);
         }
     }
+
+    private static JsonTypeInfo<T> TypeInfo<T>() => (JsonTypeInfo<T>)InstanceJson.Default.GetTypeInfo(typeof(T))!;
 }
+
+/// <summary>Generated at build time: a launch that is forwarded ends before reflection over the types would pay off.</summary>
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, UseStringEnumConverter = true)]
+[JsonSerializable(typeof(ForwardRequest))]
+[JsonSerializable(typeof(ForwardResponse))]
+internal sealed partial class InstanceJson : JsonSerializerContext;

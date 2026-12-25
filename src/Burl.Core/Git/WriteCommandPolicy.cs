@@ -17,7 +17,7 @@ public static class WriteCommandPolicy
     private static readonly FrozenDictionary<string, WriteCommandShape[]> Shapes = new Dictionary<string, WriteCommandShape[]>(StringComparer.Ordinal)
     {
         // Stage paths as they are in the working tree, deletions included.
-        ["add"] = [new(["--all"], TakesPaths: true)],
+        ["add"] = [new(["--all"], TakesPaths: true), new(["--all", "--sparse"], TakesPaths: true), new(["--all", "--force"], TakesPaths: true), new(["--update"], TakesPaths: true)],
 
         // Unstage paths: the index entries go back to HEAD (removed before the first commit). HEAD does not move.
         // Move the branch to a commit: the index and the working tree stay (--soft), or only the working tree (--mixed),
@@ -29,6 +29,9 @@ public static class WriteCommandPolicy
             new(["--quiet", "--mixed"], TakesPaths: false, Values: 1),
             new(["--quiet", "--keep"], TakesPaths: false, Values: 1),
         ],
+
+        // Take paths marked with add --intent-to-add out of the index. reset would bring back a staged deletion of them.
+        ["rm"] = [new(["--quiet", "--cached"], TakesPaths: true)],
 
         // Record the times of files that did not change, which reset --keep takes for local changes otherwise.
         ["update-index"] = [new(["-q", "--refresh"], TakesPaths: false)],
@@ -60,6 +63,7 @@ public static class WriteCommandPolicy
             new(["--delete"], TakesPaths: false, Values: 1),
             new(["--delete", "--force"], TakesPaths: false, Values: 1),
             new(["--move"], TakesPaths: false, Values: 2),
+            new(["--move", "--force"], TakesPaths: false, Values: 2, ValuesDifferInCase: true),
         ],
 
         // Network: progress on standard error and submodules never visited (their config is not part of the trust check).
@@ -95,12 +99,12 @@ public static class WriteCommandPolicy
         // are named stash@{n}, resolved from their commit id right before the write.
         ["stash"] =
         [
-            new(["push", "--quiet"], TakesPaths: false),
-            new(["push", "--quiet", "--include-untracked"], TakesPaths: false),
-            new(["push", "--quiet", "--message"], TakesPaths: false, Values: 1, FirstValueIsOptionArgument: true),
-            new(["push", "--quiet", "--include-untracked", "--message"], TakesPaths: false, Values: 1, FirstValueIsOptionArgument: true),
-            new(["push", "--quiet", "--include-untracked"], TakesPaths: true),
-            new(["push", "--quiet", "--include-untracked", "--message"], TakesPaths: true, Values: 1, FirstValueIsOptionArgument: true),
+            new(["push"], TakesPaths: false),
+            new(["push", "--include-untracked"], TakesPaths: false),
+            new(["push", "--message"], TakesPaths: false, Values: 1, FirstValueIsOptionArgument: true),
+            new(["push", "--include-untracked", "--message"], TakesPaths: false, Values: 1, FirstValueIsOptionArgument: true),
+            new(["push", "--include-untracked"], TakesPaths: true),
+            new(["push", "--include-untracked", "--message"], TakesPaths: true, Values: 1, FirstValueIsOptionArgument: true),
             new(["apply", "--quiet", "--index"], TakesPaths: false, Values: 1),
             new(["apply", "--quiet"], TakesPaths: false, Values: 1),
             new(["pop", "--quiet", "--index"], TakesPaths: false, Values: 1),
@@ -131,15 +135,19 @@ public static class WriteCommandPolicy
         ["commit-tree"] = [new(["-F", "-", "-p"], TakesPaths: false, Values: 2)],
 
         // Apply one commit on top of HEAD, or its reverse, with a message git prepares (no editor). One that stopped with
-        // conflicts is concluded by a commit or aborted.
+        // conflicts is concluded by a commit or aborted; one of several commits, started elsewhere, continues with the rest.
         ["cherry-pick"] =
         [
             new([], TakesPaths: false, Values: 1),
+            new(["--continue"], TakesPaths: false),
+            new(["--skip"], TakesPaths: false),
             new(["--abort"], TakesPaths: false),
         ],
         ["revert"] =
         [
             new(["--no-edit"], TakesPaths: false, Values: 1),
+            new(["--continue"], TakesPaths: false),
+            new(["--skip"], TakesPaths: false),
             new(["--abort"], TakesPaths: false),
         ],
 
@@ -199,7 +207,8 @@ public static class WriteCommandPolicy
     /// The last option takes the first value as its argument (<c>--message &lt;text&gt;</c>), so git never reads that
     /// value as an option and it may start with <c>-</c>; it must still not be empty.
     /// </param>
-    private sealed record WriteCommandShape(string[] Options, bool TakesPaths, int Values = 0, bool FirstValueIsOptionArgument = false)
+    /// <param name="ValuesDifferInCase">The two values must be the same name in different letter case.</param>
+    private sealed record WriteCommandShape(string[] Options, bool TakesPaths, int Values = 0, bool FirstValueIsOptionArgument = false, bool ValuesDifferInCase = false)
     {
         public bool Matches(GitRequest request)
         {
@@ -211,6 +220,11 @@ public static class WriteCommandPolicy
 
             var tail = rest.Skip(Options.Length).ToList();
             if (tail.Count < Values || !tail.Take(Values).Select((value, index) => value.Length > 0 && (value[0] != '-' || (index == 0 && FirstValueIsOptionArgument))).All(valid => valid))
+            {
+                return false;
+            }
+
+            if (ValuesDifferInCase && (tail[0] == tail[1] || !string.Equals(tail[0], tail[1], StringComparison.OrdinalIgnoreCase)))
             {
                 return false;
             }

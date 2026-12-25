@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using Burl.Core.Parsing;
+using Burl.Core.Refs;
 using Burl.Core.Repositories;
 
 namespace Burl.Core.History;
@@ -20,7 +21,7 @@ public static class HistoryService
     /// commits the paths leave out (<c>--parents</c>), so a path-limited list still forms a graph.
     /// </summary>
     /// <returns>An empty page when nothing is asked for and HEAD is unborn.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">Skip is negative or take is outside 1 to <see cref="LogQuery.MaxTake"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Skip is negative, take is outside 1 to <see cref="LogQuery.MaxTake"/> or lanes is below 1.</exception>
     /// <exception cref="ArgumentException">The text filter is empty or not a valid regular expression.</exception>
     /// <exception cref="RevisionNotFoundException">A revision does not name a commit.</exception>
     /// <exception cref="InvalidRepositoryPathException">A path is not allowed.</exception>
@@ -38,6 +39,7 @@ public static class HistoryService
         ArgumentOutOfRangeException.ThrowIfNegative(query.Skip);
         ArgumentOutOfRangeException.ThrowIfLessThan(query.Take, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(query.Take, LogQuery.MaxTake);
+        ArgumentOutOfRangeException.ThrowIfLessThan(query.Lanes ?? 1, 1);
         var paths = query.Paths.Select(RepositoryPath.Validate).ToList();
         var matcher = query.Text is null ? null : CommitTextMatcher.Create(query.Text);
         var filters = FilterArguments(query);
@@ -49,23 +51,46 @@ public static class HistoryService
             return new LogPage([], HasMore: false);
         }
 
+        var page = await UnreadableRefService.SkipUnreadableAsync(
+            repository,
+            revisions,
+            readable => matcher is null
+                ? ReadGraphPageAsync(repository, query, filters, readable, paths, cache, cancellationToken)
+                : SearchPageAsync(repository, Arguments(filters, readable, paths, LogParser.MessageFormat), query, matcher, cancellationToken),
+            cancellationToken);
+
+        // On a server the time is mostly the line's.
+        var slow = query.Skip == 0 && !repository.IsRemote && Stopwatch.GetElapsedTime(started) > options.SlowFirstPage;
+        return slow && !await HasCommitGraphAsync(repository, cancellationToken) ? page with { SuggestCommitGraph = true } : page;
+    }
+
+    /// <summary>The page at the query's position, with its graph unless filters leave out commits of it.</summary>
+    private static async Task<LogPage> ReadGraphPageAsync(
+        RepositoryContext repository,
+        LogQuery query,
+        IReadOnlyList<string> filters,
+        IReadOnlyList<string> revisions,
+        IReadOnlyList<string> paths,
+        HistoryCache cache,
+        CancellationToken cancellationToken)
+    {
         LogPage page;
-        if (matcher is null)
+        var key = HistoryKeyAsync(repository, query, filters, revisions, paths, cancellationToken);
+        if (query.Skip == 0)
         {
-            var key = await HistoryKeyAsync(repository, query, filters, revisions, paths, cancellationToken);
-            page = await ReadPageAsync(repository, query, filters, revisions, paths, key, cache, cancellationToken);
-            if (!query.HasCommitFilters)
-            {
-                page = page with { Graph = await LayOutAsync(repository, query, revisions, paths, page.Commits, key, cache, cancellationToken) };
-            }
+            // Only the pages after the first look into the cache, so git can answer both questions at once.
+            var first = ReadPageAsync(repository, query, filters, revisions, paths, key, cache, cancellationToken);
+            await Task.WhenAll(key, first);
+            page = first.Result;
         }
         else
         {
-            page = await SearchPageAsync(repository, Arguments(filters, revisions, paths, LogParser.MessageFormat), query, matcher, cancellationToken);
+            page = await ReadPageAsync(repository, query, filters, revisions, paths, key, cache, cancellationToken);
         }
 
-        var slow = query.Skip == 0 && Stopwatch.GetElapsedTime(started) > options.SlowFirstPage;
-        return slow && !await HasCommitGraphAsync(repository, cancellationToken) ? page with { SuggestCommitGraph = true } : page;
+        return query.HasCommitFilters
+            ? page
+            : page with { Graph = await LayOutAsync(repository, query, revisions, paths, page.Commits, await key, cache, cancellationToken) };
     }
 
     /// <summary>The <c>git log</c> options for the query's filters, without the format and paging.</summary>
@@ -76,15 +101,10 @@ public static class HistoryService
         var arguments = new List<string>();
         if (query.Authors.Count > 0)
         {
-            if (query.Authors.Any(email => email.Length == 0 || email.Any(c => char.IsControl(c) || c is '<' or '>')))
-            {
-                throw new ArgumentException("An author e-mail is empty or contains '<', '>' or a control character.", nameof(query));
-            }
-
             arguments.Add("--use-mailmap");
             arguments.Add("--basic-regexp");
             arguments.Add("--regexp-ignore-case");
-            arguments.AddRange(query.Authors.Select(email => "--author=<" + EscapeBasicRegex(email) + ">"));
+            arguments.AddRange(query.Authors.Select(AuthorArgument));
         }
 
         if (query.Since is { } since)
@@ -100,6 +120,17 @@ public static class HistoryService
         return arguments;
     }
 
+    private static string AuthorArgument(string author)
+    {
+        var name = author.EndsWith(LogQuery.NoEmail, StringComparison.Ordinal) ? author[..^LogQuery.NoEmail.Length] : null;
+        if (author.Length == 0 || author.Any(char.IsControl) || (name is null && author.Contains('>', StringComparison.Ordinal)))
+        {
+            throw new ArgumentException("An author e-mail is empty or contains '>' or a control character.", nameof(author));
+        }
+
+        return name is null ? "--author=<" + EscapeBasicRegex(author) + ">" : "--author=^" + EscapeBasicRegex(name) + " *<>$";
+    }
+
     private static List<string> Arguments(
         IReadOnlyList<string> filters,
         IReadOnlyList<string> revisions,
@@ -111,7 +142,7 @@ public static class HistoryService
     /// <summary>
     /// The page at the query's position: from the commits an earlier page read ahead when they cover it, otherwise
     /// from <c>git log</c>, reading <see cref="ReadAheadPages"/> pages. The commits after the page are kept for the
-    /// next one.
+    /// next one. The first page is never read ahead, so it does not wait for its <paramref name="key"/>.
     /// </summary>
     private static async Task<LogPage> ReadPageAsync(
         RepositoryContext repository,
@@ -119,12 +150,12 @@ public static class HistoryService
         IReadOnlyList<string> filters,
         IReadOnlyList<string> revisions,
         IReadOnlyList<string> paths,
-        string key,
+        Task<string> key,
         HistoryCache cache,
         CancellationToken cancellationToken)
     {
         var take = query.Take;
-        var ahead = cache.GetCommits(PositionKey(key, query.Skip));
+        var ahead = query.Skip == 0 ? null : cache.GetCommits(PositionKey(await key, query.Skip));
         if (ahead is null || (!ahead.ReachesEnd && ahead.Commits.Count <= take))
         {
             var count = take * ReadAheadPages + 1;
@@ -143,7 +174,7 @@ public static class HistoryService
         var rest = ahead.Commits.Skip(take).ToList();
         if (rest.Count > take || (ahead.ReachesEnd && rest.Count > 0))
         {
-            cache.SetCommits(PositionKey(key, query.Skip + take), ahead with { Commits = rest });
+            cache.SetCommits(PositionKey(await key, query.Skip + take), ahead with { Commits = rest });
         }
 
         return rest.Count > 0
@@ -226,7 +257,7 @@ public static class HistoryService
 
         var (rows, end) = GraphLayout.Continue(start, commits);
         cache.SetGraph(PositionKey(key, query.Skip + commits.Count), end);
-        return rows;
+        return query.Lanes is { } lanes ? [.. rows.Select(row => row.Within(lanes))] : rows;
     }
 
     /// <summary>

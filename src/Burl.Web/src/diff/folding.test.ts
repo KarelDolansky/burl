@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { setFolded } from './folding';
+import { dropOldFolds, setFolded } from './folding';
 import type { monaco } from './monaco';
 
 interface Region {
@@ -20,6 +20,7 @@ function fakeEditor(regions: Region[], contribution?: unknown) {
     toggleCollapseState,
   };
   const editor = {
+    getModel: () => null,
     getContribution: () => contribution ?? { getFoldingModel: () => Promise.resolve(model) },
   } as unknown as monaco.editor.ICodeEditor;
   return { editor, toggleCollapseState };
@@ -63,6 +64,13 @@ describe('setFolded', () => {
     await setFolded(editor, 'all', true, () => false);
 
     expect(toggleCollapseState).not.toHaveBeenCalled();
+  });
+
+  it('leaves the editor of an outdated request alone, which may be disposed', async () => {
+    const { editor } = fakeEditor([], {});
+
+    await expect(setFolded(editor, 'all', true, () => false)).resolves.toBeUndefined();
+    await expect(dropOldFolds(editor, () => false)).resolves.toBe(false);
   });
 
   it('fails clearly when Monaco no longer offers the folding model', async () => {

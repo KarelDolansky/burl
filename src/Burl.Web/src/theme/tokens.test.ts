@@ -82,6 +82,32 @@ describe('design tokens', () => {
     }
   });
 
+  it('keeps secondary text readable on a selected row and the title bar', () => {
+    for (const theme of themes) {
+      for (const accent of accents) {
+        const color = (name: string) => rgba(tokensOf(theme, accent)[name] ?? '').rgb;
+        const where = `${accent} in ${theme}`;
+        expect(contrast(color('muted-select'), color('select')), where).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(color('muted'), color('titlebar')), where).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it('keeps text readable on the tints of notices and changed lines', () => {
+    for (const theme of themes) {
+      const tokens = themeTokens[theme];
+      for (const kind of ['add', 'del', 'mod']) {
+        for (const surface of ['bg', 'panel', 'panel-2']) {
+          const tint = over(tokens[`${kind}-bg`] ?? '', rgba(tokens[surface] ?? '').rgb);
+          for (const foreground of ['text', 'muted-select']) {
+            const ratio = contrast(rgba(tokens[foreground] ?? '').rgb, tint);
+            expect(ratio, `${theme} ${foreground} on ${kind}-bg over ${surface}`).toBeGreaterThanOrEqual(4.5);
+          }
+        }
+      }
+    }
+  });
+
   it('keeps the marks of changed lines visible on the editor surfaces', () => {
     for (const theme of themes) {
       const tokens = themeTokens[theme];

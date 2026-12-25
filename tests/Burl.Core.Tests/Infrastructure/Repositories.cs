@@ -1,3 +1,4 @@
+using Burl.Core.Files;
 using Burl.Core.Git;
 using Burl.Core.Repositories;
 using Burl.Core.Trust;
@@ -18,7 +19,9 @@ internal static class Repositories
             new RepositoryTrust(runner, store ?? Substitute.For<IRepositoryTrustStore>()),
             new GitObjectCache(options),
             options,
-            FakeSsh.Runners());
+            FakeSsh.Runners(),
+            new PathProbe(TimeProvider.System),
+            TimeProvider.System);
     }
 
     public static Task<RepositoryContext> OpenAsync(string path, IGitRunner? runner = null) =>

@@ -1,30 +1,59 @@
 using Burl.Core.Storage;
+using Burl.Core.Tests.Infrastructure;
 
 namespace Burl.Core.Tests.Storage;
 
 public sealed class SessionTempDirectoryTests
 {
     [Fact]
-    public void ScratchesAreSeparateAndTheSessionDirectoryIsDeletedOnDispose()
+    public void ScratchesAreSeparateAndDeletedAtTheLatestWithTheSession()
     {
         var temp = new SessionTempDirectory();
         var first = temp.CreateScratch();
-        using var second = temp.CreateScratch();
-        var root = Path.GetDirectoryName(first.Path)!;
+        var second = temp.CreateScratch();
+        File.WriteAllText(Path.Combine(second.Path, "a.txt"), "a");
 
         first.Path.ShouldNotBe(second.Path);
-        Path.GetDirectoryName(second.Path).ShouldBe(root);
         first.Dispose();
         Directory.Exists(first.Path).ShouldBeFalse();
         Directory.Exists(second.Path).ShouldBeTrue();
 
         temp.Dispose();
-        Directory.Exists(root).ShouldBeFalse();
+        Directory.Exists(second.Path).ShouldBeFalse();
+        Should.NotThrow(second.Dispose);
         Should.Throw<ObjectDisposedException>(temp.CreateScratch);
     }
 
     [Fact]
-    public void TheSessionDirectoryIsPrivateToTheUser()
+    public void AScratchThatIsGoneAlreadyDoesNotFail()
+    {
+        using var temp = new SessionTempDirectory();
+        var scratch = temp.CreateScratch();
+        Directory.Delete(scratch.Path);
+
+        Should.NotThrow(scratch.Dispose);
+    }
+
+    [Fact]
+    public void AScratchThatCannotBeDeletedGoesWithTheSession()
+    {
+        using var temp = new SessionTempDirectory();
+        var scratch = temp.CreateScratch();
+        var file = Path.Combine(scratch.Path, "a.txt");
+        File.WriteAllText(file, "a");
+        using (HeldFile.Hold(file))
+        {
+            Should.NotThrow(scratch.Dispose);
+            Directory.Exists(scratch.Path).ShouldBeTrue();
+        }
+
+        temp.Dispose();
+
+        Directory.Exists(scratch.Path).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void AScratchIsPrivateToTheUser()
     {
         if (OperatingSystem.IsWindows())
         {
@@ -34,7 +63,6 @@ public sealed class SessionTempDirectoryTests
         using var temp = new SessionTempDirectory();
         using var scratch = temp.CreateScratch();
 
-        File.GetUnixFileMode(Path.GetDirectoryName(scratch.Path)!)
-            .ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        File.GetUnixFileMode(scratch.Path).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     }
 }

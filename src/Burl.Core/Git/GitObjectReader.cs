@@ -10,7 +10,8 @@ namespace Burl.Core.Git;
 /// </summary>
 /// <remarks>
 /// git reads the index once per process, so a name in the index (<c>:path</c>, <c>:2:path</c>) always gets a new
-/// process; objects and refs are looked up again for every request.
+/// process; objects and refs are looked up again for every request. A process keeps the packs it read from open, which on
+/// Windows stops <c>git gc</c> from deleting them, so it ends when it was not used for a while.
 /// </remarks>
 public sealed class GitObjectReader : IAsyncDisposable
 {
@@ -19,16 +20,29 @@ public sealed class GitObjectReader : IAsyncDisposable
     private readonly CatFileSession _check;
     private readonly CatFileSession _content;
 
-    public GitObjectReader(IGitRunner runner, string repositoryPath, GitObjectCache cache, IOptions<GitOptions> options)
+    /// <param name="runner">Runs git in the repository.</param>
+    /// <param name="repositoryPath">Directory git runs in.</param>
+    /// <param name="cache">Blob contents of all open repositories.</param>
+    /// <param name="options">Limits.</param>
+    /// <param name="idleLimit">How long an unused process waits for the next request; <see cref="Timeout.InfiniteTimeSpan"/> keeps it running.</param>
+    /// <param name="time">Measures <paramref name="idleLimit"/>.</param>
+    public GitObjectReader(
+        IGitRunner runner,
+        string repositoryPath,
+        GitObjectCache cache,
+        IOptions<GitOptions> options,
+        TimeSpan idleLimit,
+        TimeProvider time)
     {
         _cache = cache;
         _options = options;
-        _check = new CatFileSession(runner, repositoryPath, withContent: false, options);
-        _content = new CatFileSession(runner, repositoryPath, withContent: true, options);
+        _check = new CatFileSession(runner, repositoryPath, withContent: false, options, idleLimit, time);
+        _content = new CatFileSession(runner, repositoryPath, withContent: true, options, idleLimit, time);
     }
 
     /// <summary>Type and size of an object (any revision expression git accepts, for example <c>HEAD:src/a.txt</c>).</summary>
     /// <returns>The object, or <see langword="null"/> when it does not exist.</returns>
+    /// <exception cref="ObjectDisposedException">The repository was closed.</exception>
     public async Task<GitObjectInfo?> GetInfoAsync(string objectName, CancellationToken cancellationToken)
     {
         ValidateName(objectName);
@@ -43,6 +57,7 @@ public sealed class GitObjectReader : IAsyncDisposable
     /// <summary>An object with its content.</summary>
     /// <returns>The object, or <see langword="null"/> when it does not exist.</returns>
     /// <exception cref="GitObjectTooLargeException">The object is larger than <see cref="GitOptions.MaxObjectBytes"/>.</exception>
+    /// <exception cref="ObjectDisposedException">The repository was closed.</exception>
     public async Task<GitObject?> ReadAsync(string objectName, CancellationToken cancellationToken)
     {
         ValidateName(objectName);

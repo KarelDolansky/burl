@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { fetchLog, fetchRefs } from '../api/history';
+import { fetchLog } from '../api/history';
 import { queryKeys } from '../api/queryKeys';
+import { useRefs } from '../app/useRefs';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { Modal } from '../ui/Modal';
 import { pickerSections, type RevisionOption } from './revisionOptions';
@@ -74,7 +75,7 @@ export function RevisionPicker({
   const [active, setActive] = useState(0);
   const [resolving, setResolving] = useState(false);
   const [failure, setFailure] = useState<Error | null>(null);
-  const refs = useQuery({ queryKey: queryKeys.refs(repoId), queryFn: () => fetchRefs(repoId) });
+  const refs = useRefs(repoId);
   const logQuery = path === null ? { take: recentCommits } : { path: [path], take: recentCommits };
   const log = useQuery({
     queryKey: queryKeys.log(repoId, logQuery),

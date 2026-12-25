@@ -3,15 +3,15 @@ using Burl.Core.Git;
 namespace Burl.Core.Tests.Infrastructure;
 
 /// <summary>
-/// Wraps the real runner; the output of an interactive session gives no more than <paramref name="stallAfter"/> bytes,
-/// so a larger answer never ends and git waits for its reader.
+/// Wraps the real runner; the output of a streamed command and of an interactive session gives no more than
+/// <paramref name="stallAfter"/> bytes, so a larger answer never ends and git waits for its reader.
 /// </summary>
 internal sealed class StallingGitRunner(IGitRunner inner, long stallAfter) : IGitRunner
 {
     public Task<GitResult> RunAsync(GitRequest request, CancellationToken cancellationToken) => inner.RunAsync(request, cancellationToken);
 
     public Task<GitResult> RunStreamingAsync(GitRequest request, Func<Stream, CancellationToken, Task> readOutput, CancellationToken cancellationToken) =>
-        inner.RunStreamingAsync(request, readOutput, cancellationToken);
+        inner.RunStreamingAsync(request, (output, token) => readOutput(new StallingStream(output, stallAfter), token), cancellationToken);
 
     public Task<GitResult> RunInteractiveAsync(GitRequest request, Func<Stream, Stream, CancellationToken, Task> session, CancellationToken cancellationToken) =>
         inner.RunInteractiveAsync(request, (input, output, token) => session(input, new StallingStream(output, stallAfter), token), cancellationToken);

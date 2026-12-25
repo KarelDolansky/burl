@@ -22,6 +22,11 @@ public sealed record GitRef(RefKind Kind, string Name, string FullName, string C
     public required RefTip Tip { get; init; }
 }
 
+/// <summary>The refs of a repository.</summary>
+/// <param name="Refs">Local branches, then remote-tracking branches, then tags, each sorted by name.</param>
+/// <param name="Unreadable">Refs left out because git cannot follow them to an object.</param>
+public sealed record RefList(IReadOnlyList<GitRef> Refs, IReadOnlyList<UnreadableRef> Unreadable);
+
 /// <summary>The commit a ref points at.</summary>
 /// <param name="Subject">First line of the commit message.</param>
 /// <param name="AuthorName">Name of the author.</param>

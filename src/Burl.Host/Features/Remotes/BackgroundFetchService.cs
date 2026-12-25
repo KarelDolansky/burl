@@ -10,7 +10,8 @@ namespace Burl.Host.Features.Remotes;
 /// <summary>
 /// Fetches the open repositories every <see cref="BackgroundFetchOptions.Interval"/>, only while the user has turned it
 /// on (<see cref="Preferences.FetchInBackground"/>). Repositories on servers and those that do not allow writes are left
-/// alone. The repository watcher announces the refs that moved; a failure is only logged and waits for the next interval.
+/// alone. The repository watcher announces the refs that moved; a failure is only logged. The next check tries once more,
+/// because the network of a computer that slept comes back a little later; then the repository waits for the interval.
 /// </summary>
 internal sealed partial class BackgroundFetchService(
     RepositoryRegistry registry,
@@ -22,8 +23,8 @@ internal sealed partial class BackgroundFetchService(
 {
     private const int MaxParallelFetches = 4;
 
-    /// <summary>When the last fetch of each repository started, by its common git directory: worktrees share remotes.</summary>
-    private readonly ConcurrentDictionary<string, DateTimeOffset> _started = new(StringComparer.Ordinal);
+    /// <summary>The last fetch of each repository, by its common git directory: worktrees share remotes.</summary>
+    private readonly ConcurrentDictionary<string, LastFetch> _last = new(StringComparer.Ordinal);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -57,9 +58,9 @@ internal sealed partial class BackgroundFetchService(
                 .Where(repository => !repository.IsRemote)
                 .DistinctBy(repository => repository.CommonDirectory)
                 .ToList();
-            foreach (var closed in _started.Keys.Except(open.Select(repository => repository.CommonDirectory)).ToList())
+            foreach (var closed in _last.Keys.Except(open.Select(repository => repository.CommonDirectory)).ToList())
             {
-                _started.TryRemove(closed, out _);
+                _last.TryRemove(closed, out _);
             }
 
             await Parallel.ForEachAsync(
@@ -74,11 +75,15 @@ internal sealed partial class BackgroundFetchService(
     }
 
     private bool IsDue(RepositoryContext repository) =>
-        !_started.TryGetValue(repository.CommonDirectory, out var started) || timeProvider.GetUtcNow() - started >= options.Value.Interval;
+        !_last.TryGetValue(repository.CommonDirectory, out var last)
+        || last.Failures == 1
+        || timeProvider.GetUtcNow() - last.Started >= options.Value.Interval;
 
     private async Task FetchAsync(RepositoryContext repository, CancellationToken cancellationToken)
     {
-        _started[repository.CommonDirectory] = timeProvider.GetUtcNow();
+        var started = timeProvider.GetUtcNow();
+        var failures = _last.GetValueOrDefault(repository.CommonDirectory).Failures;
+        _last[repository.CommonDirectory] = new LastFetch(started, Failures: 0);
         try
         {
             await RemoteService.FetchInBackgroundAsync(writer, repository, options.Value.Timeout, cancellationToken);
@@ -87,11 +92,20 @@ internal sealed partial class BackgroundFetchService(
         {
             // The user has not trusted the repository; the view asks when they fetch it themselves.
         }
+        catch (GitRefusedException ex)
+        {
+            _last[repository.CommonDirectory] = new LastFetch(started, failures + 1);
+            LogFetchFailed(logger, ex);
+        }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             LogFetchFailed(logger, ex);
         }
     }
+
+    /// <param name="Started">When it started.</param>
+    /// <param name="Failures">How many in a row failed, other than for the credentials.</param>
+    private readonly record struct LastFetch(DateTimeOffset Started, int Failures);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Fetching in the background failed")]
     private static partial void LogFetchFailed(ILogger logger, Exception exception);

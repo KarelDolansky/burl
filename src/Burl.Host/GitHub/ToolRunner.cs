@@ -63,12 +63,15 @@ internal sealed class ToolRunner(ExecutableLocator locator) : IToolRunner
             throw new ToolUnavailableException($"'{program}' could not be started.", e);
         }
 
+        using var stdin = process.StandardInput.BaseStream;
+        using var stdout = process.StandardOutput;
+        using var stderr = process.StandardError;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(Timeout);
         try
         {
-            var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
-            var error = process.StandardError.ReadToEndAsync(timeout.Token);
+            var output = stdout.ReadToEndAsync(timeout.Token);
+            var error = stderr.ReadToEndAsync(timeout.Token);
             await WriteInputAsync(process, input, timeout.Token);
             await process.WaitForExitAsync(timeout.Token);
             return new ToolResult(process.ExitCode, await output, await error);

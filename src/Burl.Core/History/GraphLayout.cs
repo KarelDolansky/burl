@@ -22,7 +22,14 @@ public sealed record GraphLine(GraphLineKind Kind, int From, int To);
 /// <summary>The graph of one history row: the commit's lane and the lines that cross the row.</summary>
 /// <param name="Lane">Lane of the commit's node.</param>
 /// <param name="Lines">Line segments: those from the row above in lane order, then those to the parents.</param>
-public sealed record GraphRow(int Lane, IReadOnlyList<GraphLine> Lines);
+public sealed record GraphRow(int Lane, IReadOnlyList<GraphLine> Lines)
+{
+    /// <summary>The row for a graph that draws only the first <paramref name="lanes"/> lanes: without the lines beyond them.</summary>
+    public GraphRow Within(int lanes) =>
+        Lines.All(line => IsWithin(line, lanes)) ? this : this with { Lines = [.. Lines.Where(line => IsWithin(line, lanes))] };
+
+    private static bool IsWithin(GraphLine line, int lanes) => Math.Min(line.From, line.To) < lanes;
+}
 
 /// <summary>
 /// The lanes between two rows: for each lane, the commit it leads to, or <see langword="null"/> when it is free.
@@ -51,7 +58,7 @@ public sealed class GraphState
 }
 
 /// <summary>
-/// Assigns the commits of a topologically ordered history to lanes and describes the lines between them (plan 4.4).
+/// Assigns the commits of a topologically ordered history to lanes and describes the lines between them.
 /// Lanes keep their column while they are in use; a freed lane is reused by the next new line. Incremental: the state
 /// after one page continues the graph on the next.
 /// </summary>

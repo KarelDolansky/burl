@@ -6,7 +6,10 @@ public enum FileSideKind
     Index,
     Revision,
 
-    /// <summary>HEAD's version of a conflicted path, as git keeps it in the index (stage 2).</summary>
+    /// <summary>The common ancestor of a conflicted path, as git keeps it in the index (stage 1).</summary>
+    ConflictBase,
+
+    /// <summary>HEAD's version of a conflicted path (stage 2).</summary>
     ConflictHead,
 
     /// <summary>The incoming version of a conflicted path (stage 3).</summary>
@@ -20,11 +23,13 @@ public sealed record FileSide(FileSideKind Kind, string? Revision = null)
 
     public static FileSide Index { get; } = new(FileSideKind.Index);
 
+    public static FileSide ConflictBase { get; } = new(FileSideKind.ConflictBase);
+
     public static FileSide ConflictHead { get; } = new(FileSideKind.ConflictHead);
 
     public static FileSide ConflictIncoming { get; } = new(FileSideKind.ConflictIncoming);
 
-    /// <summary><c>worktree</c>, <c>index</c>, <c>conflict:head</c>, <c>conflict:incoming</c>, or a revision expression (<c>HEAD~2</c>, a branch, an object id).</summary>
+    /// <summary><c>worktree</c>, <c>index</c>, <c>conflict:base</c>, <c>conflict:head</c>, <c>conflict:incoming</c>, or a revision expression (<c>HEAD~2</c>, a branch, an object id).</summary>
     /// <exception cref="ArgumentException">The revision could be read as an option or would change the object name.</exception>
     public static FileSide Parse(string value)
     {
@@ -33,6 +38,7 @@ public sealed record FileSide(FileSideKind Kind, string? Revision = null)
         {
             "worktree" => WorkingTree,
             "index" => Index,
+            "conflict:base" => ConflictBase,
             "conflict:head" => ConflictHead,
             "conflict:incoming" => ConflictIncoming,
             _ when value.StartsWith('-') || value.Contains(':', StringComparison.Ordinal) || value.Any(char.IsWhiteSpace) || value.Any(char.IsControl)
@@ -45,6 +51,7 @@ public sealed record FileSide(FileSideKind Kind, string? Revision = null)
     public string ObjectName(string path) => Kind switch
     {
         FileSideKind.Index => ":" + path,
+        FileSideKind.ConflictBase => ":1:" + path,
         FileSideKind.ConflictHead => ":2:" + path,
         FileSideKind.ConflictIncoming => ":3:" + path,
         FileSideKind.Revision => Revision + ":" + path,

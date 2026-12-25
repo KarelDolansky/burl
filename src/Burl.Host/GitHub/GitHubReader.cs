@@ -27,7 +27,7 @@ public enum CheckState
 /// <param name="Passed">Checks that passed, were skipped or neutral.</param>
 /// <param name="Failed">Checks that failed, timed out or were cancelled.</param>
 /// <param name="Pending">Checks that have not finished.</param>
-/// <param name="Url">The run to look at: the first failed one, else the first pending, else the first; the commit's checks page when none is on github.com.</param>
+/// <param name="Url">The run to look at: the first failed one, else the first pending, else the first; the commit's checks page when Burl does not know it.</param>
 public sealed record CommitChecks(string Commit, CheckState State, int Passed, int Failed, int Pending, Uri Url);
 
 public enum GitHubIssueState
@@ -46,8 +46,14 @@ internal sealed partial class GitHubReader(GitHubGraphQlClient graphQl, GitHubAc
     /// <summary>Commits one request asks about.</summary>
     public const int MaxCommits = 50;
 
-    /// <summary>Checks counted for one commit.</summary>
+    /// <summary>Checks of one commit read to find the run to look at; GitHub counts all of them.</summary>
     private const int MaxContexts = 30;
+
+    /// <summary>Checks of a pull request in one answer: the most GitHub allows.</summary>
+    private const int ChecksPageSize = 100;
+
+    /// <summary>GitHub itself shows at most 1000 checks of a commit.</summary>
+    private const int MaxChecksPages = 10;
 
     private const string IssueQuery = """
         query($owner: String!, $name: String!, $number: Int!) {
@@ -73,7 +79,7 @@ internal sealed partial class GitHubReader(GitHubGraphQlClient graphQl, GitHubAc
     private const string OpenPullRequestsQuery = """
         query($owner: String!, $name: String!) {
           repository(owner: $owner, name: $name) {
-            pullRequests(states: OPEN, first: 50, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ...summary } }
+            pullRequests(states: OPEN, first: 50, orderBy: { field: UPDATED_AT, direction: DESC }) { totalCount nodes { ...summary } }
           }
         }
         """ + SummaryFragment;
@@ -86,23 +92,18 @@ internal sealed partial class GitHubReader(GitHubGraphQlClient graphQl, GitHubAc
         }
         """ + SummaryFragment;
 
-    private const string PullRequestQuery = """
-        query($owner: String!, $name: String!, $number: Int!) {
-          repository(owner: $owner, name: $name) {
-            pullRequest(number: $number) {
-              ...summary
-              latestOpinionatedReviews(first: 30) { nodes { author { login } state } }
-              checkRuns: commits(last: 1) {
-                nodes {
-                  commit {
-                    statusCheckRollup {
-                      contexts(first: 50) {
-                        nodes {
-                          __typename
-                          ... on CheckRun { name status conclusion detailsUrl checkSuite { workflowRun { url } } }
-                          ... on StatusContext { context state targetUrl }
-                        }
-                      }
+    private static readonly string ChecksFragment = $$"""
+        fragment checks on PullRequest {
+          checkRuns: commits(last: 1) {
+            nodes {
+              commit {
+                statusCheckRollup {
+                  contexts(first: {{ChecksPageSize}}, after: $after) {
+                    pageInfo { hasNextPage endCursor }
+                    nodes {
+                      __typename
+                      ... on CheckRun { name status conclusion detailsUrl checkSuite { workflowRun { url } } }
+                      ... on StatusContext { context state targetUrl }
                     }
                   }
                 }
@@ -110,7 +111,27 @@ internal sealed partial class GitHubReader(GitHubGraphQlClient graphQl, GitHubAc
             }
           }
         }
-        """ + SummaryFragment;
+        """;
+
+    private static readonly string PullRequestQuery = """
+        query($owner: String!, $name: String!, $number: Int!, $after: String) {
+          repository(owner: $owner, name: $name) {
+            pullRequest(number: $number) {
+              ...summary
+              ...checks
+              latestOpinionatedReviews(first: 30) { nodes { author { login } state } }
+            }
+          }
+        }
+        """ + SummaryFragment + ChecksFragment;
+
+    private static readonly string MoreChecksQuery = """
+        query($owner: String!, $name: String!, $number: Int!, $after: String) {
+          repository(owner: $owner, name: $name) {
+            pullRequest(number: $number) { ...checks }
+          }
+        }
+        """ + ChecksFragment;
 
     /// <returns>The checks of the commits that have any; others are left out.</returns>
     /// <exception cref="ArgumentException">More than <see cref="MaxCommits"/> commits, or one is not a full SHA-1 id.</exception>
@@ -151,6 +172,8 @@ internal sealed partial class GitHubReader(GitHubGraphQlClient graphQl, GitHubAc
               statusCheckRollup {
                 state
                 contexts(first: {{MaxContexts}}) {
+                  checkRunCountsByState { state count }
+                  statusContextCountsByState { state count }
                   nodes {
                     __typename
                     ... on CheckRun { status conclusion detailsUrl checkSuite { workflowRun { url } } }
@@ -201,15 +224,16 @@ internal sealed partial class GitHubReader(GitHubGraphQlClient graphQl, GitHubAc
             GitHubPage(issue.GetProperty("url").GetString()) ?? new Uri($"{repository.WebUrl.AbsoluteUri}/issues/{number}"));
     }
 
-    /// <summary>The open pull requests, most recently updated first; at most 50.</summary>
+    /// <summary>The open pull requests, most recently updated first, at most 50, and how many are open.</summary>
     /// <param name="repository">The repository on github.com.</param>
     /// <param name="local">Tells whether a commit is in the local repository.</param>
     /// <param name="cancellationToken">Request aborted.</param>
-    public async Task<IReadOnlyList<PullRequestSummary>> GetOpenPullRequestsAsync(
+    public async Task<PullRequestList> GetOpenPullRequestsAsync(
         GitHubRepository repository, Func<string, Task<bool>> local, CancellationToken cancellationToken)
     {
         var data = await QueryAsync(repository, OpenPullRequestsQuery, Variables(repository), cancellationToken);
-        return await SummariesAsync(data, local);
+        var pullRequests = await SummariesAsync(data, local);
+        return new PullRequestList(pullRequests, data.GetProperty("pullRequests").GetProperty("totalCount").GetInt32());
     }
 
     /// <summary>The pull request of a branch of this repository: the open one, else the one updated last.</summary>
@@ -228,17 +252,18 @@ internal sealed partial class GitHubReader(GitHubGraphQlClient graphQl, GitHubAc
         return own.FirstOrDefault(pullRequest => pullRequest.State == PullRequestState.Open) ?? own.FirstOrDefault();
     }
 
+    /// <summary>A pull request with its checks: the failed ones first, then those that have not finished.</summary>
+    /// <param name="repository">The repository on github.com.</param>
+    /// <param name="number">The pull request's number.</param>
+    /// <param name="local">Tells whether a commit is in the local repository.</param>
+    /// <param name="cancellationToken">Request aborted.</param>
     /// <exception cref="GitHubIssueNotFoundException">No pull request has the number.</exception>
     public async Task<PullRequestDetail> GetPullRequestAsync(
         GitHubRepository repository, int number, Func<string, Task<bool>> local, CancellationToken cancellationToken)
     {
         var variables = Variables(repository);
         variables["number"] = number;
-        var data = await QueryAsync(repository, PullRequestQuery, variables, cancellationToken);
-        if (!data.TryGetProperty("pullRequest", out var pullRequest) || pullRequest.ValueKind != JsonValueKind.Object)
-        {
-            throw new GitHubIssueNotFoundException(number);
-        }
+        var pullRequest = await QueryPullRequestAsync(repository, number, PullRequestQuery, variables, cancellationToken);
 
         var reviews = Nodes(pullRequest, "latestOpinionatedReviews")
             .Select(review => new PullRequestReview(Login(review), Text(review, "state") switch
@@ -249,15 +274,54 @@ internal sealed partial class GitHubReader(GitHubGraphQlClient graphQl, GitHubAc
                 _ => ReviewState.Commented,
             }))
             .ToList();
-        var checks = Nodes(pullRequest, "checkRuns")
-            .Select(node => node.TryGetProperty("commit", out var commit) ? commit : default)
-            .Where(commit => commit.ValueKind == JsonValueKind.Object && commit.TryGetProperty("statusCheckRollup", out var rollup) && rollup.ValueKind == JsonValueKind.Object)
-            .SelectMany(commit => Nodes(commit.GetProperty("statusCheckRollup"), "contexts"))
-            .Select(ContextOf)
-            .Select(context => new PullRequestCheck(context.Name, context.State, context.Url))
-            .ToList();
+        var checks = await ChecksAsync(repository, number, pullRequest, variables, cancellationToken);
         return new PullRequestDetail(await SummaryOfAsync(pullRequest, local), reviews, checks);
     }
+
+    private async Task<JsonElement> QueryPullRequestAsync(
+        GitHubRepository repository, int number, string query, Dictionary<string, object> variables, CancellationToken cancellationToken)
+    {
+        var data = await QueryAsync(repository, query, variables, cancellationToken);
+        return data.TryGetProperty("pullRequest", out var pullRequest) && pullRequest.ValueKind == JsonValueKind.Object
+            ? pullRequest
+            : throw new GitHubIssueNotFoundException(number);
+    }
+
+    /// <summary>The checks in the answer and on the pages after it.</summary>
+    private async Task<IReadOnlyList<PullRequestCheck>> ChecksAsync(
+        GitHubRepository repository, int number, JsonElement pullRequest, Dictionary<string, object> variables, CancellationToken cancellationToken)
+    {
+        var checks = new List<PullRequestCheck>();
+        for (var page = 1; ; page++)
+        {
+            var rollup = Nodes(pullRequest, "checkRuns").Select(RollupOf).FirstOrDefault();
+            if (rollup.ValueKind != JsonValueKind.Object)
+            {
+                break;
+            }
+
+            checks.AddRange(Nodes(rollup, "contexts").Select(ContextOf).Select(context => new PullRequestCheck(context.Name, context.State, context.Url)));
+            if (page == MaxChecksPages || NextPage(rollup.GetProperty("contexts")) is not { } next)
+            {
+                break;
+            }
+
+            variables["after"] = next;
+            pullRequest = await QueryPullRequestAsync(repository, number, MoreChecksQuery, variables, cancellationToken);
+        }
+
+        return [.. checks.OrderBy(check => check.State switch { CheckState.Failure => 0, CheckState.Pending => 1, _ => 2 })];
+    }
+
+    /// <returns>The cursor of the page after this one; <see langword="null"/> on the last page.</returns>
+    private static string? NextPage(JsonElement connection) =>
+        connection.TryGetProperty("pageInfo", out var page) && page.GetProperty("hasNextPage").GetBoolean() ? Text(page, "endCursor") : null;
+
+    /// <summary>The <c>statusCheckRollup</c> of a pull request's commit; undefined or null without checks.</summary>
+    private static JsonElement RollupOf(JsonElement node) =>
+        node.TryGetProperty("commit", out var commit) && commit.ValueKind == JsonValueKind.Object && commit.TryGetProperty("statusCheckRollup", out var rollup)
+            ? rollup
+            : default;
 
     private static async Task<IReadOnlyList<PullRequestSummary>> SummariesAsync(JsonElement repository, Func<string, Task<bool>> local)
     {
@@ -274,11 +338,7 @@ internal sealed partial class GitHubReader(GitHubGraphQlClient graphQl, GitHubAc
     {
         var headCommit = Text(node, "headRefOid") ?? string.Empty;
         var baseCommit = Text(node, "baseRefOid") ?? string.Empty;
-        var rollup = Nodes(node, "lastCommit")
-            .Select(last => last.TryGetProperty("commit", out var commit) && commit.TryGetProperty("statusCheckRollup", out var state) && state.ValueKind == JsonValueKind.Object
-                ? Text(state, "state")
-                : null)
-            .FirstOrDefault();
+        var rollup = Nodes(node, "lastCommit").Select(RollupOf).FirstOrDefault();
         var number = node.GetProperty("number").GetInt32();
         return new PullRequestSummary(
             number,
@@ -304,20 +364,16 @@ internal sealed partial class GitHubReader(GitHubGraphQlClient graphQl, GitHubAc
                 "REVIEW_REQUIRED" => ReviewDecision.ReviewRequired,
                 _ => null,
             },
-            rollup switch
-            {
-                null => null,
-                "SUCCESS" => CheckState.Success,
-                "FAILURE" or "ERROR" => CheckState.Failure,
-                _ => CheckState.Pending,
-            },
+            rollup.ValueKind == JsonValueKind.Object ? StateOf(rollup) : null,
             GitHubPage(Text(node, "url")) ?? throw new GitHubQueryException($"GitHub returned no page for pull request #{number}."),
             CommitId().IsMatch(headCommit) && CommitId().IsMatch(baseCommit) && await local(headCommit) && await local(baseCommit));
     }
 
     private static IEnumerable<JsonElement> Nodes(JsonElement element, string connection) =>
-        element.TryGetProperty(connection, out var value) && value.ValueKind == JsonValueKind.Object
-        && value.TryGetProperty("nodes", out var nodes) && nodes.ValueKind == JsonValueKind.Array
+        element.TryGetProperty(connection, out var value) && value.ValueKind == JsonValueKind.Object ? Nodes(value) : [];
+
+    private static IEnumerable<JsonElement> Nodes(JsonElement connection) =>
+        connection.TryGetProperty("nodes", out var nodes) && nodes.ValueKind == JsonValueKind.Array
             ? nodes.EnumerateArray().Where(node => node.ValueKind == JsonValueKind.Object)
             : [];
 
@@ -349,41 +405,53 @@ internal sealed partial class GitHubReader(GitHubGraphQlClient graphQl, GitHubAc
 
     private static CommitChecks ChecksOf(GitHubRepository repository, string commit, JsonElement rollup)
     {
-        var state = rollup.GetProperty("state").GetString() switch
-        {
-            "SUCCESS" => CheckState.Success,
-            "FAILURE" or "ERROR" => CheckState.Failure,
-            _ => CheckState.Pending,
-        };
-        var contexts = rollup.TryGetProperty("contexts", out var list) && list.TryGetProperty("nodes", out var nodes) && nodes.ValueKind == JsonValueKind.Array
-            ? nodes.EnumerateArray().Where(node => node.ValueKind == JsonValueKind.Object).Select(ContextOf).ToList()
-            : [];
-        var url = contexts.Where(context => context.State == CheckState.Failure)
-            .Concat(contexts.Where(context => context.State == CheckState.Pending))
-            .Concat(contexts)
+        var contexts = rollup.GetProperty("contexts");
+        var counts = Counts(contexts, "checkRunCountsByState", CheckRunState)
+            .Concat(Counts(contexts, "statusContextCountsByState", StatusState))
+            .ToLookup(count => count.State, count => count.Count);
+        var (passed, failed, pending) = (counts[CheckState.Success].Sum(), counts[CheckState.Failure].Sum(), counts[CheckState.Pending].Sum());
+        var toLookAt = failed > 0 ? CheckState.Failure : pending > 0 ? CheckState.Pending : CheckState.Success;
+        var url = Nodes(contexts)
+            .Select(ContextOf)
+            .Where(context => context.State == toLookAt)
             .Select(context => context.Url)
             .FirstOrDefault(page => page is not null)
             ?? new Uri($"{repository.WebUrl.AbsoluteUri}/commit/{commit}/checks");
-        return new CommitChecks(
-            commit,
-            state,
-            contexts.Count(context => context.State == CheckState.Success),
-            contexts.Count(context => context.State == CheckState.Failure),
-            contexts.Count(context => context.State == CheckState.Pending),
-            url);
+        return new CommitChecks(commit, StateOf(rollup), passed, failed, pending, url);
     }
+
+    private static CheckState StateOf(JsonElement rollup) => Text(rollup, "state") switch
+    {
+        "SUCCESS" => CheckState.Success,
+        "FAILURE" or "ERROR" => CheckState.Failure,
+        _ => CheckState.Pending,
+    };
+
+    private static IEnumerable<(CheckState State, int Count)> Counts(JsonElement contexts, string name, Func<string?, CheckState> stateOf) =>
+        contexts.TryGetProperty(name, out var counts) && counts.ValueKind == JsonValueKind.Array
+            ? counts.EnumerateArray().Select(count => (stateOf(Text(count, "state")), count.GetProperty("count").GetInt32()))
+            : [];
+
+    /// <param name="state">The conclusion of a finished check run, else its status.</param>
+    private static CheckState CheckRunState(string? state) => state switch
+    {
+        "SUCCESS" or "NEUTRAL" or "SKIPPED" => CheckState.Success,
+        "QUEUED" or "IN_PROGRESS" or "PENDING" or "WAITING" or "REQUESTED" => CheckState.Pending,
+        _ => CheckState.Failure,
+    };
+
+    private static CheckState StatusState(string? state) => state switch
+    {
+        "SUCCESS" => CheckState.Success,
+        "PENDING" or "EXPECTED" => CheckState.Pending,
+        _ => CheckState.Failure,
+    };
 
     private static (string Name, CheckState State, Uri? Url) ContextOf(JsonElement node)
     {
         if (node.GetProperty("__typename").GetString() == "CheckRun")
         {
-            var state = Text(node, "status") != "COMPLETED"
-                ? CheckState.Pending
-                : Text(node, "conclusion") switch
-                {
-                    "SUCCESS" or "NEUTRAL" or "SKIPPED" => CheckState.Success,
-                    _ => CheckState.Failure,
-                };
+            var state = Text(node, "status") == "COMPLETED" ? CheckRunState(Text(node, "conclusion")) : CheckState.Pending;
             var run = node.TryGetProperty("checkSuite", out var suite) && suite.ValueKind == JsonValueKind.Object
                 && suite.TryGetProperty("workflowRun", out var workflowRun) && workflowRun.ValueKind == JsonValueKind.Object
                     ? Text(workflowRun, "url")
@@ -391,13 +459,7 @@ internal sealed partial class GitHubReader(GitHubGraphQlClient graphQl, GitHubAc
             return (Text(node, "name") ?? string.Empty, state, GitHubPage(run) ?? GitHubPage(Text(node, "detailsUrl")));
         }
 
-        var status = Text(node, "state") switch
-        {
-            "SUCCESS" => CheckState.Success,
-            "PENDING" or "EXPECTED" => CheckState.Pending,
-            _ => CheckState.Failure,
-        };
-        return (Text(node, "context") ?? string.Empty, status, GitHubPage(Text(node, "targetUrl")));
+        return (Text(node, "context") ?? string.Empty, StatusState(Text(node, "state")), GitHubPage(Text(node, "targetUrl")));
     }
 
     private static string? Text(JsonElement element, string name) =>

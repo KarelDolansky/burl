@@ -173,7 +173,7 @@ interface WorkerFixtures {
 }
 
 export const test = base.extend<
-  BurlFixtures & { workDirectory: string; burlProcesses: ChildProcess[] },
+  BurlFixtures & { workDirectory: string; burlProcesses: ChildProcess[]; soundPage: undefined },
   WorkerFixtures
 >({
   originalFixtureRepository: [
@@ -196,6 +196,29 @@ export const test = base.extend<
   fixtureRepository: async ({ workDirectory, originalFixtureRepository }, use) => {
     await use(copyFixtureRepository(originalFixtureRepository, workDirectory));
   },
+  /** Fails a test whose page asked for something that the content security policy forbids, or left an error uncaught. */
+  soundPage: [
+    async ({ context }, use) => {
+      const problems: string[] = [];
+      context.on('console', (message) => {
+        if (message.text().includes('Content Security Policy')) {
+          problems.push(message.text());
+        }
+      });
+      context.on('weberror', (webError) => {
+        const { name, message, stack } = webError.error();
+        // A page that is left while it still loads a part of itself gives that up.
+        if (!message.includes('dynamically imported module')) {
+          problems.push(stack === undefined || stack === '' ? `${name}: ${message}` : stack);
+        }
+      });
+      await use(undefined);
+      if (problems.length > 0) {
+        throw new Error(problems.join('\n'));
+      }
+    },
+    { auto: true },
+  ],
   burlProcesses: async ({}, use) => {
     await use([]);
   },
@@ -207,6 +230,8 @@ export const test = base.extend<
       return page;
     });
     await closeRepositories(page);
+    // Left first, so that it does not load a part of itself from a Burl that is ending.
+    await page.goto('about:blank');
     await Promise.all(burlProcesses.map(stop));
   },
   restartBurl: async ({ page, workDirectory, burlProcesses }, use) => {

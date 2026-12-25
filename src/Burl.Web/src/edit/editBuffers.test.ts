@@ -74,6 +74,20 @@ describe('EditBuffers', () => {
     expect(buffer?.changedOnDisk).toEqual(disk);
   });
 
+  it('has nothing unsaved once another program saved the same text', () => {
+    const store = opened();
+    store.edit(repoId, 'a.txt', 'mine\n');
+    store.sync(repoId, 'a.txt', theirs);
+
+    store.sync(repoId, 'a.txt', { ...theirs, text: 'mine\n', hash: 'h3' });
+
+    const buffer = store.get(repoId, 'a.txt');
+    expect(isDirty(buffer)).toBe(false);
+    expect(buffer?.changedOnDisk).toBeNull();
+    expect(buffer?.base.hash).toBe('h3');
+    expect(store.dirtyPaths(repoId).size).toBe(0);
+  });
+
   it('takes a new decoding of the same bytes without touching unsaved text', () => {
     const store = opened();
     store.edit(repoId, 'a.txt', 'mine\n');

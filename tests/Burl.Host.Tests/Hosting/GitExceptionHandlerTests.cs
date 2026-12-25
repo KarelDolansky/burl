@@ -1,4 +1,8 @@
+using Burl.Core.Committing;
+using Burl.Core.Files;
 using Burl.Core.Git;
+using Burl.Core.Remotes;
+using Burl.Core.Writing;
 using Burl.Host.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -19,6 +23,7 @@ public sealed class GitExceptionHandlerTests
         { new ObjectDisposedException(typeof(GitObjectReader).FullName), StatusCodes.Status409Conflict, "repository-closed" },
         { new UnauthorizedAccessException("Access to the path is denied."), StatusCodes.Status403Forbidden, "access-denied" },
         { new IOException("The disk is full."), StatusCodes.Status500InternalServerError, "file-access-failed" },
+        { new DriveNotRespondingException("The drive does not answer."), StatusCodes.Status503ServiceUnavailable, "drive-not-responding" },
         { new FileNotFoundException("Could not find the file."), StatusCodes.Status500InternalServerError, "file-access-failed" },
     };
 
@@ -34,6 +39,48 @@ public sealed class GitExceptionHandlerTests
         _written.ShouldNotBeNull().ProblemDetails.Status.ShouldBe(status);
         _written.HttpContext.Response.StatusCode.ShouldBe(status);
         _written.ProblemDetails.Type.ShouldNotBeNull().ShouldEndWith("/" + kind);
+    }
+
+    [Fact]
+    public async Task A_failed_signature_comes_with_advice()
+    {
+        await HandleAsync(new CommitRefusedException("error: gpg failed to sign the data"));
+        _written.ShouldNotBeNull().ProblemDetails.Detail.ShouldNotBeNull().ShouldEndWith(SigningFailure.Advice);
+
+        await HandleAsync(new CommitRefusedException("a hook said no"));
+        _written.ShouldNotBeNull().ProblemDetails.Detail.ShouldBe("git did not commit.");
+    }
+
+    [Theory]
+    [InlineData("ssh: Could not resolve hostname server.example: Name or service not known", "Remote not reachable", RemoteConnection.Advice)]
+    [InlineData("error: unable to sign: gpg failed to sign the data", "git refused the change", SigningFailure.Advice)]
+    [InlineData("fatal: something else", "git refused the change", "fatal: something else")]
+    [InlineData("", "git refused the change", "git did not say why.")]
+    public async Task A_refusal_explains_what_git_leaves_out(string output, string title, string detail)
+    {
+        await HandleAsync(new GitRefusedException(output, new GitCommandFailedException("git fetch", 128, output)));
+
+        var problem = _written.ShouldNotBeNull().ProblemDetails;
+        problem.Title.ShouldBe(title);
+        problem.Detail.ShouldBe(detail);
+        problem.Extensions["output"].ShouldBe(output);
+    }
+
+    [Fact]
+    public async Task An_invalid_argument_is_explained_without_its_parameter()
+    {
+        ArgumentException[] thrown =
+        [
+            new("There is no tag 'v1'.", "name"),
+            new ArgumentOutOfRangeException("port", 70_000, "There is no tag 'v1'."),
+            new("There is no tag 'v1'."),
+        ];
+        foreach (var exception in thrown)
+        {
+            await HandleAsync(exception);
+
+            _written.ShouldNotBeNull().ProblemDetails.Detail.ShouldBe("There is no tag 'v1'.");
+        }
     }
 
     [Theory]

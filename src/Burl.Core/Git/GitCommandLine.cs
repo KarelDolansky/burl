@@ -25,6 +25,13 @@ internal static class GitCommandLine
         "-c", "i18n.logOutputEncoding=UTF-8",
     ];
 
+    /// <summary>
+    /// Lets git work with a bare repository, which <c>safe.bareRepository=explicit</c> (the default from git 3.0 on)
+    /// refuses because of the programs its config may name; Burl runs those only once the user trusts the repository.
+    /// <c>--git-dir</c> would lift the refusal too, and with it the check of who owns the repository.
+    /// </summary>
+    public static KeyValuePair<string, string> AnyBareRepository { get; } = new("safe.bareRepository", "all");
+
     /// <summary>Cancels the user's <c>diff.orderFile</c>: a missing one is a fatal error, and git reads it for <c>status</c> too.</summary>
     private static readonly IReadOnlyList<string> NoOrderFile = ["-c", "diff.orderFile=/dev/null"];
 
@@ -112,6 +119,8 @@ internal static class GitCommandLine
         new("LC_ALL", "C"),
         // Partial clones: a missing object is reported instead of fetched (git >= 2.44; older versions ignore it).
         new("GIT_NO_LAZY_FETCH", "1"),
+        // ssh and ssh-keygen ask in the user's askpass window or fail; nobody looks at a terminal (OpenSSH >= 8.4).
+        new("SSH_ASKPASS_REQUIRE", "force"),
     ];
 
     /// <summary>
@@ -134,6 +143,12 @@ internal static class GitCommandLine
             // Paths over 260 characters are read instead of failing.
             arguments.Add("-c");
             arguments.Add("core.longpaths=true");
+        }
+
+        if (!request.Writes)
+        {
+            arguments.Add("-c");
+            arguments.Add($"{AnyBareRepository.Key}={AnyBareRepository.Value}");
         }
 
         if (!request.Writes && ReadOnlyCommandPolicy.NeedsNoExternalDiff(request.Subcommand))

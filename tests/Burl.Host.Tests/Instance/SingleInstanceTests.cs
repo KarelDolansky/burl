@@ -2,7 +2,6 @@ using Burl.Host.Cli;
 using Burl.Host.Hosting;
 using Burl.Host.Instance;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Burl.Host.Tests.Instance;
 
@@ -32,6 +31,19 @@ public sealed class SingleInstanceTests : IDisposable
 
         using var next = Create();
         next.Claim().ShouldBe(InstanceRole.Primary);
+    }
+
+    [Fact]
+    public void Claim_ALaterProcessTakesTheLockOnceThePrimaryLetsItGo()
+    {
+        using var first = Create();
+        using var second = Create();
+        first.Claim();
+        second.Claim().ShouldBe(InstanceRole.Secondary);
+
+        first.Release();
+
+        second.Claim().ShouldBe(InstanceRole.Primary);
     }
 
     [Fact]
@@ -79,6 +91,7 @@ public sealed class SingleInstanceTests : IDisposable
         using var instance = Create();
 
         instance.Claim().ShouldBe(InstanceRole.Standalone);
+        instance.Failure.ShouldBeOfType<UnauthorizedAccessException>();
 
         file.IsReadOnly = false;
     }
@@ -90,6 +103,7 @@ public sealed class SingleInstanceTests : IDisposable
         using var instance = Create();
 
         instance.Claim().ShouldBe(InstanceRole.Standalone);
+        instance.Failure.ShouldBeAssignableTo<IOException>();
     }
 
     private SingleInstance Create(bool smokeTest = false, DifftoolCommand? difftool = null)
@@ -101,6 +115,6 @@ public sealed class SingleInstanceTests : IDisposable
                 [AppPaths.ConfigDirectoryKey] = Path.Combine(_state.FullName, "config"),
             })
             .Build();
-        return new SingleInstance(AppPaths.FromConfiguration(configuration), new LaunchOptions(Browser: true, Port: null, SmokeTest: smokeTest, Difftool: difftool), NullLogger<SingleInstance>.Instance);
+        return new SingleInstance(AppPaths.FromConfiguration(configuration), new LaunchOptions(Browser: true, Port: null, SmokeTest: smokeTest, Difftool: difftool));
     }
 }

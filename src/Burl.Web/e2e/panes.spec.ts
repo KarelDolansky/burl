@@ -28,6 +28,8 @@ test('a smaller window keeps both panes, and only the main button drags the divi
   await drag('left', 500);
   const wide = await position();
   expect(wide).toBeCloseTo(before + 500, -1);
+  await expect(divider).toBeFocused();
+  expect(await page.evaluate(() => getSelection()?.toString())).toBe('');
 
   await page.setViewportSize({ width: 640, height: 480 });
   await expect.poll(position).toBeLessThanOrEqual(640 - 160);

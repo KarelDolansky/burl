@@ -43,16 +43,26 @@ public static class TreeService
     /// <exception cref="InvalidRepositoryPathException">The path is not allowed.</exception>
     public static async Task<CommitFile> ResolveFileAsync(RepositoryContext repository, string revision, string path, CancellationToken cancellationToken)
     {
+        var file = await ResolveFileOrSubmoduleAsync(repository, revision, path, cancellationToken);
+        return file.Entry.Kind == TreeEntryKind.Submodule ? throw NotAFile(path, file.Commit) : file;
+    }
+
+    /// <summary><see cref="ResolveFileAsync"/> for what git also keeps for a submodule, such as its history.</summary>
+    /// <exception cref="RevisionNotFoundException">The revision does not name a commit.</exception>
+    /// <exception cref="PathNotFoundException">The path is neither a file nor a submodule at that commit.</exception>
+    /// <exception cref="InvalidRepositoryPathException">The path is not allowed.</exception>
+    public static async Task<CommitFile> ResolveFileOrSubmoduleAsync(RepositoryContext repository, string revision, string path, CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(repository);
         path = RepositoryPath.Validate(path);
         var commit = await RevisionService.ResolveCommitAsync(repository, revision, cancellationToken)
             ?? throw new RevisionNotFoundException($"'{revision}' does not name a commit.");
         var listed = await repository.Runner.RunAsync(repository.Request("ls-tree", "-z", "-l", commit, "--", path), cancellationToken);
         var entry = TreeParser.Parse(listed.StandardOutput.Span).FirstOrDefault(candidate => candidate.Path == path);
-        return entry is null || entry.Kind is TreeEntryKind.Directory or TreeEntryKind.Submodule
-            ? throw new PathNotFoundException($"'{path}' is not a file at {commit[..12]}.")
-            : new CommitFile(commit, entry);
+        return entry is null or { Kind: TreeEntryKind.Directory } ? throw NotAFile(path, commit) : new CommitFile(commit, entry);
     }
+
+    private static PathNotFoundException NotAFile(string path, string commit) => new($"'{path}' is not a file at {commit[..12]}.");
 
     private static int Order(TreeEntry entry) => entry.Kind == TreeEntryKind.Directory ? 0 : 1;
 }

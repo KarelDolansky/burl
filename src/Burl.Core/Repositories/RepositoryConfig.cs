@@ -38,6 +38,31 @@ public static class RepositoryConfig
                 && IsTrue(setting.Value)));
     }
 
+    /// <summary>
+    /// Whether a filter is defined that can change what git compares of a working-tree file. Git LFS is left out: it is
+    /// installed for all repositories of many users, and its pointers are recognised without its settings.
+    /// </summary>
+    public static bool HasFilters(IReadOnlyList<ConfigEntry> config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        return config.Any(entry =>
+            entry.Key.StartsWith("filter.", StringComparison.Ordinal)
+            && !entry.Key.StartsWith("filter.lfs.", StringComparison.Ordinal)
+            && (entry.Key.EndsWith(".clean", StringComparison.Ordinal) || entry.Key.EndsWith(".process", StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    /// Where Git LFS keeps its objects (<c>lfs.storage</c>), relative to the common git directory unless absolute. A path the
+    /// repository sets itself counts only once the repository is trusted: a Windows path can name another computer
+    /// (<c>\\server\share</c>), and reading there logs the user in to it.
+    /// </summary>
+    public static string LfsStorage(IReadOnlyList<ConfigEntry> config, bool isTrusted)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        return config.LastOrDefault(entry =>
+            entry.Key == "lfs.storage" && !string.IsNullOrEmpty(entry.Value) && (isTrusted || !entry.IsRepositoryLocal))?.Value ?? "lfs";
+    }
+
     /// <summary>git's boolean syntax: a key without a value, <c>true</c>, <c>yes</c>, <c>on</c> or a non-zero number.</summary>
     public static bool IsTrue(string? value) =>
         value is null

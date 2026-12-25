@@ -23,7 +23,8 @@ export interface DiffSpec {
 
 /**
  * The comparison of the Changes view for one item (section 5): staged = HEAD → index, unstaged = index → working
- * tree, untracked = nothing → working tree, conflict = HEAD → working tree (the file with its conflict markers),
+ * tree, untracked = nothing → working tree, conflict = HEAD → working tree (the file with its conflict markers), or
+ * its common ancestor → working tree when a side deleted the file, or nothing → working tree when only one has it,
  * revision (`burl diff <rev>`) = that revision → working tree, commit = its first parent → the commit (a root
  * commit adds its files).
  */
@@ -89,6 +90,17 @@ export function diffSpec(item: ChangeItem, hasCommits: boolean): DiffSpec {
       };
     }
     case 'conflicts':
+      if (
+        item.conflict === 'DeletedByUs' ||
+        item.conflict === 'DeletedByThem' ||
+        item.conflict === 'BothDeleted'
+      ) {
+        const ancestor = { rev: 'conflict:base', path: item.path, label: 'Common ancestor' };
+        return { old: ancestor, new: worktree, hunks: 'git', from: ancestor.rev, to: 'worktree' };
+      }
+      if (item.conflict === 'AddedByUs' || item.conflict === 'AddedByThem') {
+        return { old: null, new: worktree, hunks: 'added', from: 'HEAD', to: 'worktree' };
+      }
       return {
         old: hasCommits ? head : null,
         new: worktree,

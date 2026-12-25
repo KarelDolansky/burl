@@ -31,3 +31,6 @@ window.matchMedia = (media) =>
     addListener: () => undefined,
     removeListener: () => undefined,
   });
+
+// jsdom has no streams, but the body of Node's Response is one.
+globalThis.ReadableStream = new Response('').body?.constructor as typeof ReadableStream;

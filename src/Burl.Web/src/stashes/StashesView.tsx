@@ -19,11 +19,13 @@ import { StashDetail, type StashPart } from './StashDetail';
 import { StashNotices } from './StashNotices';
 import { useRepositoryAccess } from '../app/repositoryAccess';
 import { useNow } from '../ui/useNow';
+import { useSelectionAhead } from '../ui/useSelectionAhead';
+import { useViewList } from '../workspace/viewFocus';
 import { useStashActions } from './useStashActions';
 
 function StashList({
   stashes,
-  selectedId,
+  selectedId: shownId,
   now,
   onSelect,
   actionsOf,
@@ -38,14 +40,15 @@ function StashList({
   listRef: React.RefObject<HTMLDivElement | null>;
 }) {
   const list = listRef;
+  useViewList(list);
   const [menu, setMenu] = useState<{ stash: StashEntry; x: number; y: number } | null>(null);
   const keymap = useKeymap();
   const clipboard = useCopyText();
-  const [active, setActive] = useState<string | null>(null);
-  const current = active ?? selectedId;
+  const { ahead, move } = useSelectionAhead(shownId, onSelect);
+  const selectedId = ahead ?? shownId;
 
   const onKeyDown = (event: KeyboardEvent) => {
-    const index = stashes.findIndex((stash) => stash.commit.id === current);
+    const index = stashes.findIndex((stash) => stash.commit.id === selectedId);
     const selected = stashes[index];
     if (
       selected !== undefined &&
@@ -69,8 +72,7 @@ function StashList({
     const stash = target === null ? undefined : stashes[target];
     if (stash !== undefined) {
       event.preventDefault();
-      setActive(stash.commit.id);
-      onSelect(stash.commit.id);
+      move(stash.commit.id);
     }
   };
 
@@ -83,7 +85,8 @@ function StashList({
         ref={list}
         role="listbox"
         aria-label="Stashes"
-        aria-activedescendant={current === null ? undefined : `stash-${current}`}
+        data-view-list
+        aria-activedescendant={selectedId === null ? undefined : `stash-${selectedId}`}
         tabIndex={0}
         className="min-h-0 flex-1 overflow-y-auto bg-panel outline-none focus-visible:outline-2"
         onKeyDown={onKeyDown}
@@ -101,14 +104,12 @@ function StashList({
               className={`flex h-row cursor-default items-center gap-3 px-pad ${selected ? 'bg-select' : 'hover:bg-hover'}`}
               onClick={() => {
                 list.current?.focus({ preventScroll: true });
-                setActive(stash.commit.id);
-                onSelect(stash.commit.id);
+                move(stash.commit.id);
               }}
               onContextMenu={(event) => {
                 event.preventDefault();
                 list.current?.focus({ preventScroll: true });
-                setActive(stash.commit.id);
-                onSelect(stash.commit.id);
+                move(stash.commit.id);
                 setMenu({ stash, x: event.clientX, y: event.clientY });
               }}
             >
@@ -153,7 +154,10 @@ export function StashesView() {
   const { repoId = '' } = useParams();
   const navigate = useNavigate();
   const [search, setSearch] = useSearchParams();
-  const stashes = useQuery({ queryKey: queryKeys.stashes(repoId), queryFn: () => fetchStashes(repoId) });
+  const stashes = useQuery({
+    queryKey: queryKeys.stashes(repoId),
+    queryFn: ({ signal }) => fetchStashes(repoId, signal),
+  });
   const now = useNow();
   const selectedId = search.get('stash');
   const selected = stashes.data?.find((stash) => stash.commit.id === selectedId);
@@ -205,7 +209,7 @@ export function StashesView() {
         next.delete('file');
         return next;
       },
-      { replace: true },
+      { replace: true, flushSync: true },
     );
   };
 

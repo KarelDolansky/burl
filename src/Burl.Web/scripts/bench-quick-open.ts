@@ -1,4 +1,4 @@
-// Plan 4.10: the quick-open result update per keystroke over 200k paths (< 50 ms). It runs the matcher of the Web
+// The quick-open result update per keystroke over 200k paths (< 50 ms). It runs the matcher of the Web
 // Worker directly, so it measures the search itself; posting the query and the result adds well under a millisecond.
 // The paths are the tracked paths of the given repository, repeated under numbered top-level directories until
 // there are 200k. Writes the result file that `Burl.Benchmarks compare` reads; exit code 1 when the target is missed.

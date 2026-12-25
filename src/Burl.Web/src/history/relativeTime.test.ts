@@ -21,7 +21,14 @@ describe('relativeTime', () => {
     expect(relativeTime(new Date(2024, 5, 1), now)).toBe('2y ago');
   });
 
-  it('treats a date in the future as now', () => {
-    expect(relativeTime(new Date(now.getTime() + 60_000), now)).toBe('just now');
+  it('treats a date up to a day ahead as now', () => {
+    expect(relativeTime(ago(-60_000), now)).toBe('just now');
+    expect(relativeTime(ago(-23 * 3_600_000), now)).toBe('just now');
+  });
+
+  it('names a date in the future', () => {
+    expect(relativeTime(ago(-3 * 86_400_000), now)).toBe('in 3d');
+    expect(relativeTime(new Date(2027, 1, 20), now)).toBe('in 2mo');
+    expect(relativeTime(new Date(2100, 0, 1), now)).toBe('in 73y');
   });
 });

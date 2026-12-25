@@ -70,7 +70,7 @@ public static class SubmoduleService
     }
 
     /// <summary>The submodules of <c>ls-files --stage -z</c> entries: <c>&lt;mode&gt; &lt;object&gt; &lt;stage&gt;\t&lt;path&gt;</c>, one per path.</summary>
-    private static List<(string Path, string Commit)> ParseSubmodules(ReadOnlySpan<byte> output)
+    internal static IReadOnlyList<(string Path, string Commit)> ParseSubmodules(ReadOnlySpan<byte> output)
     {
         var submodules = new List<(string Path, string Commit)>();
         foreach (var range in output.Split((byte)0))

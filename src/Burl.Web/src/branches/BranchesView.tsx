@@ -4,10 +4,12 @@ import { useCallback, useContext, useMemo, useRef, useState, type KeyboardEvent 
 import { useNavigate, useParams } from 'react-router';
 import { useRemeasure, useRowHeight } from '../ui/rowHeight';
 import { fetchSubmodules, fetchWorktrees, type Submodule, type Worktree } from '../api/branches';
-import { fetchRefs, fetchTracking, type GitRef } from '../api/history';
+import { fetchTracking, type GitRef } from '../api/history';
 import { queryKeys } from '../api/queryKeys';
 import { listRepositories } from '../api/repositories';
+import { useRefs, useUnreadableRefs } from '../app/useRefs';
 import { ContextMenu, type MenuAction } from '../ui/ContextMenu';
+import { useKeySet } from '../app/useKeySet';
 import { useOpenRepository } from '../app/useOpenRepository';
 import { useRepositoryAccess } from '../app/repositoryAccess';
 import { useRepositoryStatus } from '../app/useRepositoryStatus';
@@ -22,17 +24,13 @@ import { listMoveTarget } from '../ui/listKeys';
 import { useCopyText } from '../ui/useCopyText';
 import { PaneHeader } from '../ui/PaneHeader';
 import { useDebouncedValue } from '../ui/useDebouncedValue';
-import {
-  branchRows,
-  copyTextOf,
-  localNameOf,
-  shortBranch,
-  type BranchRow,
-  type BranchSectionId,
-} from './branchRows';
+import { branchRows, copyTextOf, localNameOf, shortBranch, type BranchRow } from './branchRows';
 import { useOperationActions } from '../operations/useOperationActions';
 import { useNow } from '../ui/useNow';
+import { useViewList } from '../workspace/viewFocus';
+import { UnreadableRefsNotice } from './UnreadableRefsNotice';
 import { useBranchActions } from './useBranchActions';
+import { visibleText } from '../ui/visibleText';
 
 const submoduleStates: Record<Submodule['state'], string> = {
   UpToDate: 'Up to date',
@@ -89,11 +87,11 @@ function RefCells({ gitRef, now }: { gitRef: GitRef; now: Date }) {
           className="w-[14.5em] shrink-0 truncate text-small text-muted"
           title={`Upstream: ${gitRef.upstream}`}
         >
-          {gitRef.upstream}
+          {visibleText(gitRef.upstream)}
         </span>
       )}
       <span className="min-w-0 flex-1 truncate">{gitRef.tip.subject}</span>
-      <span className="w-[10.2em] shrink-0 truncate text-muted">{gitRef.tip.authorName}</span>
+      <span className="w-[10.2em] shrink-0 truncate text-muted">{visibleText(gitRef.tip.authorName)}</span>
       <span className="w-[7.7em] shrink-0 truncate text-right text-muted" title={absoluteTime(date)}>
         {relativeTime(date, now)}
       </span>
@@ -145,10 +143,11 @@ export function BranchesView() {
   const navigate = useNavigate();
   const open = useOpenRepository();
   const access = useRepositoryAccess();
-  const refs = useQuery({ queryKey: queryKeys.refs(repoId), queryFn: () => fetchRefs(repoId) });
+  const refs = useRefs(repoId);
+  const unreadable = useUnreadableRefs(repoId).data ?? [];
   const worktrees = useQuery({
     queryKey: queryKeys.worktrees(repoId),
-    queryFn: () => fetchWorktrees(repoId),
+    queryFn: ({ signal }) => fetchWorktrees(repoId, signal),
   });
   const submodules = useQuery({
     queryKey: queryKeys.submodules(repoId),
@@ -157,7 +156,7 @@ export function BranchesView() {
   const repositories = useQuery({ queryKey: queryKeys.repositories, queryFn: listRepositories });
   const workingTree = repositories.data?.find((repository) => repository.id === repoId)?.workingTree ?? null;
   const [filter, setFilter] = useState('');
-  const [collapsed, setCollapsed] = useState<ReadonlySet<BranchSectionId>>(new Set());
+  const [collapsed, toggleSection] = useKeySet(repoId, 'branches.collapsed');
   const [active, setActive] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ gitRef: GitRef; x: number; y: number } | null>(null);
   const focusList = useCallback(() => {
@@ -169,6 +168,7 @@ export function BranchesView() {
   const status = useRepositoryStatus(repoId);
   const headCommit = status.data?.branch.commit ?? null;
   const scroller = useRef<HTMLDivElement>(null);
+  useViewList(scroller);
   const keymap = useKeymap();
   const { run: runCommand } = useContext(KeyboardContext);
   const clipboard = useCopyText();
@@ -219,13 +219,7 @@ export function BranchesView() {
   const activate = (row: BranchRow) => {
     switch (row.kind) {
       case 'section':
-        setCollapsed((current) => {
-          const next = new Set(current);
-          if (!next.delete(row.id)) {
-            next.add(row.id);
-          }
-          return next;
-        });
+        toggleSection(row.id);
         return;
       case 'ref':
         void navigate(`/repo/${repoId}/history?${new URLSearchParams({ ref: row.ref.fullName }).toString()}`);
@@ -360,7 +354,7 @@ export function BranchesView() {
 
   const error = refs.error ?? worktrees.error ?? submodules.error ?? open.error;
   return (
-    <main aria-label="Branches view" className="flex min-w-0 flex-1 flex-col bg-bg">
+    <section aria-label="Branches view" className="flex min-w-0 flex-1 flex-col bg-bg">
       <PaneHeader title="Branches" detail={refs.data === undefined ? undefined : String(refs.data.length)}>
         <input
           type="search"
@@ -412,6 +406,7 @@ export function BranchesView() {
       {clipboard.failure !== null && (
         <DismissibleError error={clipboard.failure} onDismiss={clipboard.dismiss} />
       )}
+      {unreadable.length > 0 && <UnreadableRefsNotice refs={unreadable} />}
       {refs.data !== undefined && rows.length === 0 && (
         <p className="p-pad text-muted">{filter.trim() === '' ? 'No branches yet.' : 'Nothing matches.'}</p>
       )}
@@ -419,6 +414,7 @@ export function BranchesView() {
         ref={scroller}
         role="listbox"
         aria-label="Branches, tags, worktrees and submodules"
+        data-view-list
         aria-activedescendant={active === null ? undefined : `branches-${active}`}
         tabIndex={0}
         className="min-h-0 flex-1 overflow-y-auto bg-panel outline-none focus-visible:outline-2"
@@ -452,7 +448,7 @@ export function BranchesView() {
                   <span aria-hidden="true" className="inline-block w-2">
                     {row.collapsed ? '▸' : '▾'}
                   </span>
-                  {row.label}
+                  {visibleText(row.label)}
                   <span className="font-mono font-normal">{row.count}</span>
                 </button>
               );
@@ -553,6 +549,6 @@ export function BranchesView() {
       )}
       {actions.dialogs}
       {operations.dialogs}
-    </main>
+    </section>
   );
 }

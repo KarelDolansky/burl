@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Burl.Core.Files;
 using Burl.Core.Repositories;
 using Burl.Host.Features.Settings;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -11,14 +12,14 @@ internal static class AppStateEndpoints
     {
         var group = app.MapGroup("/api/app-state").WithTags("App state");
 
-        group.MapGet("/previous-tabs", async (AppStateStore store, CancellationToken cancellationToken) =>
-                new PreviousTabsResponse([.. (await store.GetPreviousTabsAsync(cancellationToken)).Tabs.Select(tab => RecentRepository.From(tab.Path))]))
+        group.MapGet("/previous-tabs", async (AppStateStore store, IPathProbe probe, CancellationToken cancellationToken) =>
+                new PreviousTabsResponse(await RecentRepository.FromAsync((await store.GetPreviousTabsAsync(cancellationToken)).Tabs.Select(tab => tab.Path), probe, cancellationToken)))
             .WithName("GetPreviousTabs")
             .WithDescription("The tabs open when the last session ended, until they are restored.");
 
         group.MapPost("/previous-tabs/restore", (TabRestorer restorer, CancellationToken cancellationToken) => restorer.RestoreAsync(cancellationToken))
             .WithName("RestorePreviousTabs")
-            .WithDescription("Opens the repositories of the last session's tabs again; afterwards only tabs whose server was not reached are previous tabs.");
+            .WithDescription("Opens the repositories of the last session's tabs again; afterwards only tabs whose server or drive was not reached are previous tabs.");
 
         group.MapDelete("/previous-tabs", ForgetPreviousTabsAsync)
             .WithName("ForgetPreviousTabs")
@@ -26,7 +27,7 @@ internal static class AppStateEndpoints
 
         group.MapPost("/previous-tabs/restore-at-startup", RestoreAtStartupAsync)
             .WithName("RestorePreviousTabsAtStartup")
-            .WithDescription("Restores the last session's tabs once per run, and only when the launch opened no repository.");
+            .WithDescription("Restores the last session's tabs once per run, and only when the launch opened no repository. Tabs on a server, or on a drive that does not answer at once, stay previous tabs, for a call of restore.");
 
         group.MapPut("/tabs", SaveTabsAsync)
             .WithName("SaveTabs")
@@ -41,7 +42,7 @@ internal static class AppStateEndpoints
         TabRestorer restorer,
         CancellationToken cancellationToken) =>
         store.ClaimStartupRestore() && registry.List().Count == 0
-            ? await restorer.RestoreAsync(cancellationToken)
+            ? await restorer.RestoreNearAsync(cancellationToken)
             : RestoredTabs.None;
 
     private static async Task<NoContent> ForgetPreviousTabsAsync(AppStateStore store, CancellationToken cancellationToken)
@@ -88,7 +89,7 @@ public sealed record TabsRequest(
 /// <param name="RepoId">Id of the open repository.</param>
 /// <param name="View">The route below <c>/repo/{id}/</c>, with its query.</param>
 /// <param name="GroupId">The group the tab belongs to, if any.</param>
-public sealed record TabEntry(string RepoId, [property: MaxLength(4096)] string? View, [property: MaxLength(64)] string? GroupId);
+public sealed record TabEntry(string RepoId, [property: MaxLength(16 * 1024)] string? View, [property: MaxLength(64)] string? GroupId);
 
 /// <summary>A group of tabs.</summary>
 /// <param name="Id">Id of the group.</param>
@@ -98,5 +99,5 @@ public sealed record TabEntry(string RepoId, [property: MaxLength(4096)] string?
 public sealed record TabGroupEntry(
     [property: Required, MaxLength(64)] string Id,
     [property: MaxLength(100)] string Name,
-    [property: Range(0, 7)] int Color,
+    [property: Range(0, SavedTabGroup.MaxColor)] int Color,
     bool Collapsed);

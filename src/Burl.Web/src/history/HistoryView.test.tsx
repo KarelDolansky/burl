@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { createMemoryRouter, RouterProvider, useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CommitDetail, CommitSummary, GitRef, LogPage } from '../api/history';
-import { json, mockApi, type Handler } from '../test/mockApi';
+import { json, mockApi, problem, type Handler } from '../test/mockApi';
 import { defaultPreferences } from '../test/preferences';
 import { RepositoryStatesProvider } from '../app/RepositoryStatesProvider';
 import { EditBuffersProvider } from '../edit/EditBuffersProvider';
@@ -114,7 +114,7 @@ function detail(n: number): CommitDetail {
 function handlers(overrides: Record<string, Handler> = {}): Record<string, Handler> {
   return {
     'GET /api/settings': () => json({ preferences: defaultPreferences, recentRepositories: [] }),
-    [`GET /api/repos/${repoId}/refs`]: () => json(refs),
+    [`GET /api/repos/${repoId}/refs`]: () => json({ refs, unreadable: [] }),
     [`GET /api/repos/${repoId}/status`]: () =>
       json({
         branch: { commit: merge.id, head: 'main', upstream: null, ahead: null, behind: null },
@@ -127,8 +127,10 @@ function handlers(overrides: Record<string, Handler> = {}): Record<string, Handl
       json({
         me: 'alice@example.com',
         all: [
-          { name: 'Alice Example', email: 'alice@example.com', commits: 2 },
-          { name: 'Bob Example', email: 'bob@example.com', commits: 2 },
+          { id: 'alice@example.com', name: 'Alice Example', email: 'alice@example.com', commits: 2 },
+          { id: 'bob@example.com', name: 'Bob Example', email: 'bob@example.com', commits: 2 },
+          { id: 'fred <>', name: 'fred', email: '', commits: 1 },
+          { id: 'joe <>', name: 'joe', email: '', commits: 1 },
         ],
       }),
     [`GET /api/repos/${repoId}/favourites`]: () => json([]),
@@ -210,7 +212,7 @@ describe('HistoryView', () => {
       '1',
       '0',
     ]);
-    expect(calls).toContain(`GET /api/repos/${repoId}/log?all=true&skip=0`);
+    expect(calls).toContain(`GET /api/repos/${repoId}/log?all=true&lanes=24&skip=0`);
   });
 
   it('shows the selected commit with its parents and children, and follows them', async () => {
@@ -372,8 +374,39 @@ describe('HistoryView', () => {
     renderHistory();
 
     await screen.findByRole('option', { name: /Commit 0/ });
-    expect(calls).toContain(`GET /api/repos/${repoId}/log?all=true&skip=2`);
+    expect(calls).toContain(`GET /api/repos/${repoId}/log?all=true&lanes=24&skip=2`);
     expect(within(screen.getByRole('listbox', { name: 'Commits' })).getAllByRole('option')).toHaveLength(4);
+  });
+
+  it('loads a page that failed again only when the user asks for it', async () => {
+    let available = false;
+    const calls = mockApi(
+      handlers({
+        [`GET /api/repos/${repoId}/log`]: (_request, url) => {
+          if (url.searchParams.get('skip') === '0') {
+            return json({ ...firstPage, commits: commits.slice(0, 2), graph: null, hasMore: true });
+          }
+          return available
+            ? json({ ...firstPage, commits: commits.slice(2), graph: null })
+            : problem(500, 'git-command-failed', 'The connection was closed.');
+        },
+      }),
+    );
+    const nextPages = () => calls.filter((call) => call.endsWith('skip=2')).length;
+    renderHistory();
+
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(screen.getByText('The connection was closed.')).toBeTruthy();
+    const list = within(screen.getByRole('listbox', { name: 'Commits' }));
+    expect(list.getAllByRole('option')).toHaveLength(2);
+    expect(nextPages()).toBe(1);
+
+    available = true;
+    fireEvent.click(retry);
+    await list.findByRole('option', { name: /Commit 0/ });
+    expect(nextPages()).toBe(2);
+    expect(screen.queryByText('The connection was closed.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 
   it('passes the filters of the URL and lists without a graph when git cannot draw one', async () => {
@@ -387,7 +420,7 @@ describe('HistoryView', () => {
     const list = await screen.findByRole('listbox', { name: 'Commits' });
     expect(list.querySelector('svg')).toBeNull();
     expect(calls).toContain(
-      `GET /api/repos/${repoId}/log?ref=main&author=alice%40example.com&text=fix&regex=false&matchCase=false&skip=0`,
+      `GET /api/repos/${repoId}/log?ref=main&author=alice%40example.com&text=fix&regex=false&matchCase=false&lanes=24&skip=0`,
     );
   });
 
@@ -416,7 +449,7 @@ describe('HistoryView', () => {
 
     await waitFor(() => {
       expect(calls).toContain(
-        `GET /api/repos/${repoId}/log?ref=refs%2Fheads%2Ftopic&ref=refs%2Fheads%2Fmain&skip=0`,
+        `GET /api/repos/${repoId}/log?ref=refs%2Fheads%2Ftopic&ref=refs%2Fheads%2Fmain&lanes=24&skip=0`,
       );
     });
     const chips = screen.getByRole('list', { name: 'Active filters' });
@@ -518,5 +551,18 @@ describe('HistoryView', () => {
     });
     expect(await screen.findByText('User: me (alice@example.com)')).toBeDefined();
     expect(calls.filter((call) => call === authors)).toHaveLength(1);
+  });
+
+  it('tells authors without an e-mail apart', async () => {
+    mockApi(handlers());
+    renderHistory();
+    await screen.findByRole('listbox', { name: 'Commits' });
+
+    fireEvent.click(screen.getByRole('button', { name: /User/ }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: /^joe <>/ }));
+
+    expect(await screen.findByText('User: joe <>')).toBeDefined();
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: /^joe <>/ }).checked).toBe(true);
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: /^fred <>/ }).checked).toBe(false);
   });
 });

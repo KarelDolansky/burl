@@ -17,6 +17,9 @@ internal static partial class ProcessTree
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(25);
 
+    /// <summary>Whether <c>/proc</c> lists the children of a process (<c>CONFIG_PROC_CHILDREN</c>).</summary>
+    private static readonly bool ListsChildren = File.Exists($"/proc/{Environment.ProcessId}/task/{Environment.ProcessId}/children");
+
     /// <summary>
     /// Asks the processes to end (SIGTERM), on which git removes its lock and temporary files, and kills those that
     /// still run after <paramref name="grace"/>. Windows has no such request for a process without a console, so there
@@ -58,11 +61,24 @@ internal static partial class ProcessTree
         await WaitForExitAsync(process, CancellationToken.None);
     }
 
+    /// <summary>
+    /// Kills the processes. <see cref="Process.Kill(bool)"/> looks for descendants among all processes of the computer,
+    /// at 100 ms of processor time and more for each call, so it serves only where nothing cheaper finds them.
+    /// </summary>
     public static async Task KillAsync(Process process)
     {
         if (!OperatingSystem.IsWindows())
         {
-            Kill(process);
+            if (OperatingSystem.IsLinux() && ListsChildren && !process.HasExited)
+            {
+                StopAndKillDescendants(process.Id);
+                Kill(process, entireProcessTree: false);
+            }
+            else
+            {
+                Kill(process, entireProcessTree: true);
+            }
+
             await WaitForExitAsync(process, CancellationToken.None);
             return;
         }
@@ -73,7 +89,7 @@ internal static partial class ProcessTree
         var opened = new List<SafeProcessHandle>();
         try
         {
-            Kill(process);
+            Kill(process, entireProcessTree: false);
             await WaitForExitAsync(process, CancellationToken.None);
             while (OpenNewDescendants(known) is { Count: > 0 } found)
             {
@@ -113,13 +129,13 @@ internal static partial class ProcessTree
         }
     }
 
-    public static void Kill(Process process)
+    private static void Kill(Process process, bool entireProcessTree)
     {
         try
         {
             if (!process.HasExited)
             {
-                process.Kill(entireProcessTree: true);
+                process.Kill(entireProcessTree);
             }
         }
         catch (InvalidOperationException)
@@ -130,6 +146,49 @@ internal static partial class ProcessTree
         {
             // The process is exiting and no longer accepts termination.
         }
+    }
+
+    /// <summary>
+    /// Stops a process and kills its descendants. A stopped process starts no other and keeps the ids of its children
+    /// that end, so an id from the list cannot name an unrelated process.
+    /// </summary>
+    [SupportedOSPlatform("linux")]
+    private static void StopAndKillDescendants(int id)
+    {
+        _ = SendSignal(id, SignalStop);
+
+        // The signal is on its way when the call returns; the list is complete once it stays the same.
+        var children = ChildrenOf(id);
+        for (var again = ChildrenOf(id); !again.SequenceEqual(children); again = ChildrenOf(id))
+        {
+            children = again;
+        }
+
+        foreach (var child in children)
+        {
+            StopAndKillDescendants(child);
+            _ = SendSignal(child, SignalKill);
+        }
+    }
+
+    [SupportedOSPlatform("linux")]
+    private static List<int> ChildrenOf(int id)
+    {
+        var children = new List<int>();
+        try
+        {
+            foreach (var thread in Directory.EnumerateDirectories($"/proc/{id}/task"))
+            {
+                var ids = File.ReadAllText(Path.Combine(thread, "children")).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                children.AddRange(ids.Select(child => int.Parse(child, CultureInfo.InvariantCulture)));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The process or one of its threads exited meanwhile.
+        }
+
+        return children;
     }
 
     [SupportedOSPlatform("linux")]
@@ -303,6 +362,7 @@ internal static partial class ProcessTree
 
     private const int SignalKill = 9;
     private const int SignalTerminate = 15;
+    private const int SignalStop = 19;
 
     [LibraryImport("libc", EntryPoint = "kill", SetLastError = true)]
     private static partial int SendSignal(int processId, int signal);

@@ -58,13 +58,23 @@ public sealed record LaunchRequest(
     FilesTarget? Files = null,
     CompareTarget? Compare = null)
 {
-    /// <summary>The request of a launch: its path, or else the current directory.</summary>
-    public static LaunchRequest For(LaunchOptions options)
+    /// <summary>The request of a launch without a command: its path, or else the current directory.</summary>
+    /// <exception cref="LaunchValidationException">No path is given and the current directory is gone.</exception>
+    public static LaunchRequest For(LaunchOptions options) => new(DirectoryOf(options), IsExplicit: options.Path is not null);
+
+    /// <summary>Where a launch looks for the repository: its path, or else the current directory.</summary>
+    /// <exception cref="LaunchValidationException">No path is given and the current directory is gone.</exception>
+    internal static string DirectoryOf(LaunchOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        return options.Path is { } path
-            ? new LaunchRequest(path, IsExplicit: true)
-            : new LaunchRequest(Environment.CurrentDirectory, IsExplicit: false);
+        try
+        {
+            return options.Path ?? Environment.CurrentDirectory;
+        }
+        catch (IOException)
+        {
+            throw new LaunchValidationException("The current directory does not exist any more.");
+        }
     }
 }
 

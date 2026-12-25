@@ -1,7 +1,5 @@
-import { useQuery } from '@tanstack/react-query';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { fetchRefs } from '../api/history';
-import { queryKeys } from '../api/queryKeys';
+import { useRefs } from '../app/useRefs';
 import { relativeTime } from '../history/relativeTime';
 import { useCommand } from '../keyboard/useCommand';
 import { DismissibleError } from '../ui/DismissibleError';
@@ -11,6 +9,7 @@ import { Modal } from '../ui/Modal';
 import { useNow } from '../ui/useNow';
 import { switchSections, type SwitchOption } from './switchOptions';
 import { useBranchActions } from './useBranchActions';
+import { visibleText } from '../ui/visibleText';
 
 function OptionContent({ option, now }: { option: SwitchOption; now: Date }) {
   if (option.kind === 'create') {
@@ -22,7 +21,7 @@ function OptionContent({ option, now }: { option: SwitchOption; now: Date }) {
             'New branch…'
           ) : (
             <>
-              New branch <span className="font-semibold">{option.name}</span>…
+              New branch <span className="font-semibold">{visibleText(option.name)}</span>…
             </>
           )}
         </span>
@@ -33,7 +32,7 @@ function OptionContent({ option, now }: { option: SwitchOption; now: Date }) {
   return (
     <>
       <BranchIcon />
-      <span className="max-w-[60%] shrink-0 truncate">{ref.name}</span>
+      <span className="max-w-[60%] shrink-0 truncate">{visibleText(ref.name)}</span>
       <span className="truncate text-small text-muted">{ref.tip.subject}</span>
       <span className="ml-auto shrink-0 text-small text-muted">
         {relativeTime(new Date(ref.tip.committedAt), now)}
@@ -62,7 +61,7 @@ function BranchPicker({
   const input = useRef<HTMLInputElement>(null);
   const [filter, setFilter] = useState('');
   const [active, setActive] = useState(0);
-  const refs = useQuery({ queryKey: queryKeys.refs(repoId), queryFn: () => fetchRefs(repoId) });
+  const refs = useRefs(repoId);
   const now = useNow();
   const sections = useMemo(
     () =>
@@ -171,6 +170,9 @@ function BranchPicker({
                 </div>
               );
             })}
+            {section.hidden > 0 && (
+              <p className="px-pad text-small text-muted">{section.hidden} more. Type to narrow the list.</p>
+            )}
           </div>
         ))}
       </div>

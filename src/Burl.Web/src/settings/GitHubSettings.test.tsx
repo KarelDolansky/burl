@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GitHubAccountStatus, GitHubSignInProgress } from '../api/github';
+import { queryKeys } from '../api/queryKeys';
 import { removeClipboard, stubClipboard } from '../test/clipboard';
 import { json, mockApi, problem } from '../test/mockApi';
 import { GitHubSettings } from './GitHubSettings';
@@ -30,12 +31,14 @@ function progress(
   };
 }
 
-function renderSettings() {
+function renderSettings(): QueryClient {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <GitHubSettings />
     </QueryClientProvider>,
   );
+  return client;
 }
 
 describe('GitHub settings', () => {
@@ -43,6 +46,25 @@ describe('GitHub settings', () => {
     cleanup();
     vi.unstubAllGlobals();
     removeClipboard();
+  });
+
+  it('forgets what the account could see when it signs out', async () => {
+    let account: GitHubAccountStatus = { ...signedOut, login: 'alice-example', source: 'Cli' };
+    mockApi({
+      'GET /api/github/account': () => json(account),
+      'DELETE /api/github/account': () => {
+        account = { ...signedOut, usesCliSignIn: false };
+        return new Response(null, { status: 204 });
+      },
+    });
+    const client = renderSettings();
+    const key = queryKeys.gitHubPullRequests('r1');
+    client.setQueryData(key, { pullRequests: [], total: 0 });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+
+    await screen.findByRole('button', { name: 'Use the GitHub CLI sign-in' });
+    expect(client.getQueryData(key)).toBeUndefined();
   });
 
   it('signs out of the GitHub CLI sign-in and can use it again', async () => {

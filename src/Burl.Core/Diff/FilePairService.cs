@@ -7,8 +7,9 @@ namespace Burl.Core.Diff;
 /// <summary>Both files of a pair as shown, and the changes between them.</summary>
 /// <param name="Old">Old side; missing for an added file.</param>
 /// <param name="Current">New side; missing for a deleted file.</param>
-/// <param name="Hunks">The changes; empty unless both sides are text or missing.</param>
-public sealed record FilePairDiff(FileContent Old, FileContent Current, IReadOnlyList<Hunk> Hunks);
+/// <param name="Hunks">The changes; empty unless both sides are text or missing. They do not tell line endings apart.</param>
+/// <param name="LineEndings">The line endings of both files when they are not the same.</param>
+public sealed record FilePairDiff(FileContent Old, FileContent Current, IReadOnlyList<Hunk> Hunks, LineEndingChange? LineEndings = null);
 
 /// <summary>
 /// Compares two files on this computer that need not belong to a repository, such as those <c>git difftool</c> passes to
@@ -40,7 +41,7 @@ public sealed class FilePairService(FileContentReader reader, IGitRunner runner,
         }
 
         var compared = await TextComparer.CompareAsync(temp, runner, directory, DiffService.DefaultAlgorithm, oldText, newText, whitespace, cancellationToken);
-        return new FilePairDiff(old, current, compared.Hunks);
+        return new FilePairDiff(old, current, compared.Hunks, LineEndings.Compare(oldText, newText));
     }
 
     private async Task<FileContent> ReadAsync(string? file, bool full, string? encoding, CancellationToken cancellationToken) =>

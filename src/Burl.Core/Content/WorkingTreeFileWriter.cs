@@ -1,11 +1,13 @@
 using System.Globalization;
 using System.Text;
+using Burl.Core.Diff;
 using Burl.Core.Repositories;
+using Burl.Core.Storage;
 
 namespace Burl.Core.Content;
 
 /// <summary>A working-tree file edited in the diff viewer, to be saved.</summary>
-/// <param name="Content">The edited text; its line breaks are rewritten to the file's dominant style.</param>
+/// <param name="Content">The edited text; its line breaks are rewritten to those of the file.</param>
 /// <param name="Encoding">Web name of the encoding to write.</param>
 /// <param name="HasByteOrderMark">Write the encoding's byte order mark first.</param>
 /// <param name="BaseHash">Hash of the bytes the edit started from: the <c>contentHash</c> of the working-tree read.</param>
@@ -17,11 +19,16 @@ public sealed record FileSaveRequest(string Content, string Encoding, bool HasBy
 public sealed record FileSaveResult(string ContentHash, long Size);
 
 /// <summary>
-/// Saves a working-tree file edited in the diff viewer (plan 4.9 Editing), the only write Burl v1 makes. The file is
-/// replaced atomically and keeps its permissions, encoding, byte order mark and dominant line-ending style.
+/// Saves a working-tree file edited in the diff viewer. The file is replaced atomically and keeps its permissions,
+/// encoding, byte order mark and line endings: also in a file that mixes them, only the edited lines change.
 /// </summary>
 public static class WorkingTreeFileWriter
 {
+    /// <param name="temp">Holds the texts while git compares them.</param>
+    /// <param name="repository">A repository with a working tree.</param>
+    /// <param name="path">The file.</param>
+    /// <param name="request">The edited text and how to write it.</param>
+    /// <param name="cancellationToken">Cancels the save until the file is replaced.</param>
     /// <exception cref="ArgumentException">The repository is bare, or the encoding is unknown or has no byte order mark.</exception>
     /// <exception cref="InvalidRepositoryPathException">The path is not allowed, or is not a regular file.</exception>
     /// <exception cref="FileChangedOnDiskException">The file changed or disappeared since the edit started.</exception>
@@ -29,6 +36,7 @@ public static class WorkingTreeFileWriter
     /// <exception cref="UnrepresentableCharactersException">The encoding cannot represent some characters.</exception>
     /// <exception cref="ReadOnlyFileException">The file is read-only.</exception>
     public static async Task<FileSaveResult> SaveAsync(
+        SessionTempDirectory temp,
         RepositoryContext repository,
         string path,
         FileSaveRequest request,
@@ -73,10 +81,27 @@ public static class WorkingTreeFileWriter
             throw new LossyEncodingException($"'{path}' has bytes that are not valid {encoding.WebName}; saving would replace them. Choose another encoding.");
         }
 
-        var ending = LineEndings.Dominant(Decode(current, encoding));
-        var bytes = Encode(LineEndings.Normalize(request.Content, ending), encoding, preamble);
+        var text = await WithLineEndingsOfAsync(temp, repository, Decode(current, encoding), request.Content, cancellationToken);
+        var bytes = Encode(text, encoding, preamble);
         await ReplaceAsync(location, bytes, cancellationToken);
         return new FileSaveResult(ContentHash.Of(bytes), bytes.Length);
+    }
+
+    private static async Task<string> WithLineEndingsOfAsync(
+        SessionTempDirectory temp,
+        RepositoryContext repository,
+        string original,
+        string edited,
+        CancellationToken cancellationToken)
+    {
+        if (!LineEndings.IsMixed(original))
+        {
+            return LineEndings.Normalize(edited, LineEndings.Dominant(original));
+        }
+
+        var changes = await TextComparer.CompareAsync(
+            temp, repository.Runner, repository.CommandDirectory, repository.DiffAlgorithm, original, edited, WhitespaceMode.None, cancellationToken);
+        return LineEndings.Restore(edited, original, changes.Hunks);
     }
 
     private static string Decode(byte[] content, Encoding encoding)
@@ -137,14 +162,32 @@ public static class WorkingTreeFileWriter
                 File.SetUnixFileMode(temporary, File.GetUnixFileMode(location));
             }
 
-            // ReplaceFile on Windows keeps the target's attributes and ACL; on Unix this is rename(2).
-            File.Replace(temporary, location, destinationBackupFileName: null);
+            await FileReplacement.RunAsync(() => SwapIn(temporary, location), cancellationToken);
         }
         catch
         {
-            File.Delete(temporary);
+            if (!OperatingSystem.IsWindows() || File.Exists(location))
+            {
+                File.Delete(temporary);
+            }
+
             throw;
         }
+    }
+
+    /// <summary>
+    /// ReplaceFile on Windows keeps the target's attributes and ACL, but can fail after it removed the target: then the
+    /// temporary file is the only copy, and takes its place. On Unix this is rename(2).
+    /// </summary>
+    private static void SwapIn(string temporary, string location)
+    {
+        if (OperatingSystem.IsWindows() && !File.Exists(location))
+        {
+            File.Move(temporary, location);
+            return;
+        }
+
+        File.Replace(temporary, location, destinationBackupFileName: null);
     }
 
     /// <summary>Records every character the encoding cannot represent instead of replacing it silently.</summary>

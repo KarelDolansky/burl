@@ -1,6 +1,6 @@
 import { isFolded } from './editorTools';
-import { setFolded } from './folding';
-import { collapsibleRange, monaco, setCollapsibleRanges } from './monaco';
+import { dropOldFolds, setFolded } from './folding';
+import { collapsibleRange, monaco, refreshCollapsibleRanges, setCollapsibleRanges } from './monaco';
 
 type Editor = monaco.editor.ICodeEditor;
 
@@ -27,9 +27,17 @@ function bar(hiddenLines: number): HTMLElement {
  * order for every editor, so region `i` is the same stretch of lines on each side. Registering the ranges makes
  * each editor recompute its folding model, and folding waits for that model. The regions move with edits of the text.
  * A region with the cursor in it stays expanded, also when the cursor got there while folding waited: Monaco would
- * move the cursor out. Returns the cleanup, which removes the bars and listeners.
+ * move the cursor out. A region that ends after the text is left out: the text and its changes are read separately,
+ * so a file that got shorter can arrive before its new changes. Returns the cleanup, which removes the bars and
+ * listeners.
  */
-export function applyCollapsedRegions(targets: CollapseTarget[], enabled: boolean): () => void {
+export function applyCollapsedRegions(allTargets: CollapseTarget[], enabled: boolean): () => void {
+  const fits = (index: number) =>
+    allTargets.every(({ model, regions }) => (regions[index]?.foldEnd ?? 0) <= model.getLineCount());
+  const targets = allTargets.map((target) => ({
+    ...target,
+    regions: target.regions.filter((_, index) => fits(index)),
+  }));
   let active = true;
   const isActive = () => active;
   const expanded = new Set<number>();
@@ -106,8 +114,11 @@ export function applyCollapsedRegions(targets: CollapseTarget[], enabled: boolea
     }
   });
 
-  targets.forEach((target, editorIndex) => {
-    void setFolded(
+  const fold = async (target: CollapseTarget) => {
+    if (await dropOldFolds(target.editor, isActive)) {
+      refreshCollapsibleRanges();
+    }
+    await setFolded(
       target.editor,
       () =>
         target.regions.flatMap((_, index) => {
@@ -120,6 +131,10 @@ export function applyCollapsedRegions(targets: CollapseTarget[], enabled: boolea
       true,
       isActive,
     );
+  };
+
+  targets.forEach((target, editorIndex) => {
+    void fold(target);
     const bars = new Map<string, { index: number; node: HTMLElement }>();
     target.editor.changeViewZones((accessor) => {
       target.regions.forEach((region, index) => {

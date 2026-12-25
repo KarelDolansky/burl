@@ -25,17 +25,9 @@ public sealed class BranchServiceTests : IDisposable
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private static RepositoryWriter Writer => new(new RepositoryTrust(Runners.Create(), Substitute.For<IRepositoryTrustStore>()));
+    private static RepositoryWriter Writer => Writers.Create();
 
-    private static RepositoryWriter TrustingWriter
-    {
-        get
-        {
-            var store = Substitute.For<IRepositoryTrustStore>();
-            store.IsTrustedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);
-            return new RepositoryWriter(new RepositoryTrust(Runners.Create(), store));
-        }
-    }
+    private static RepositoryWriter TrustingWriter => Writers.CreateTrusting();
 
     [Fact]
     public async Task CreateAsync_CreatesABranchAtACommitAndSwitchesToIt()
@@ -48,6 +40,21 @@ public sealed class BranchServiceTests : IDisposable
         _repository.Git("rev-parse", "HEAD").ShouldBe(_first);
         File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("a\n");
         _repository.TryGit("config", "branch.topic.merge").ExitCode.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ABranchOfABareRepositoryIsCreatedRenamedAndDeleted()
+    {
+        var bare = Path.Combine(_repository.Path, "bare.git");
+        _repository.Git("clone", "--quiet", "--bare", ".", bare);
+        await using var context = await Infrastructure.Repositories.OpenAsync(bare);
+
+        await BranchService.CreateAsync(TrustingWriter, context, "topic", _second, switchTo: false, Token);
+        await BranchService.RenameAsync(TrustingWriter, context, "topic", "renamed", Token);
+        GitCli.Expect(bare, null, "rev-parse", "refs/heads/renamed").ShouldBe(_second);
+
+        await BranchService.DeleteAsync(TrustingWriter, context, "renamed", force: false, Token);
+        GitCli.Expect(bare, null, "branch", "--format=%(refname:short)").ShouldBe("main");
     }
 
     [Fact]
@@ -249,5 +256,30 @@ public sealed class BranchServiceTests : IDisposable
         _repository.Git("rev-parse", "feature/topic").ShouldBe(_first);
         await Should.ThrowAsync<GitRefusedException>(() => BranchService.RenameAsync(Writer, context, "feature/topic", "main", Token));
         _repository.Git("rev-parse", "main").ShouldBe(_second);
+    }
+
+    [Fact]
+    public async Task RenameAsync_ChangesTheLetterCaseOfAName()
+    {
+        _repository.Git("switch", "--quiet", "--create", "Topic", _first);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await BranchService.RenameAsync(Writer, context, "Topic", "topic", Token);
+
+        _repository.Git("for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads").ShouldBe($"main {_second}\ntopic {_first}");
+        _repository.Git("symbolic-ref", "HEAD").ShouldBe("refs/heads/topic");
+    }
+
+    [Fact]
+    public async Task RenameAsync_RefusesAnExistingNameInOtherLetterCase()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "File names ignore case there, so there cannot be two such branches.");
+        _repository.Git("branch", "Topic", _first);
+        _repository.Git("branch", "topic", _second);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await Should.ThrowAsync<GitRefusedException>(() => BranchService.RenameAsync(Writer, context, "Topic", "topic", Token));
+
+        _repository.Git("rev-parse", "refs/heads/topic").ShouldBe(_second);
     }
 }

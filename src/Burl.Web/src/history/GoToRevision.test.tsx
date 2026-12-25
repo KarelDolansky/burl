@@ -39,7 +39,7 @@ describe('GoToRevision', () => {
 
   it('shows the history from the chosen branch with its last commit selected', async () => {
     mockApi({
-      [`GET /api/repos/${repoId}/refs`]: () => json(refs),
+      [`GET /api/repos/${repoId}/refs`]: () => json({ refs, unreadable: [] }),
       [`GET /api/repos/${repoId}/log`]: () => json(emptyLog),
     });
     const router = createMemoryRouter(

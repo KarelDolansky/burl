@@ -1,11 +1,11 @@
 import { api } from './client';
+import { readJsonArray } from './jsonArrayStream';
 import { unwrap } from './problem';
 import type { components } from './schema';
 
 export type TreeListing = components['schemas']['TreeListing'];
 export type TreeEntry = components['schemas']['TreeEntry'];
 export type TreeEntryKind = components['schemas']['TreeEntryKind'];
-export type FileHistoryPage = components['schemas']['FileHistoryPage'];
 export type FileRevision = components['schemas']['FileRevision'];
 
 /** One directory at a revision (HEAD when `rev` is null); the top when `dir` is empty. */
@@ -27,21 +27,27 @@ export async function fetchTree(
   );
 }
 
-export async function fetchFileHistory(
+/**
+ * A page of the commits that changed a file, in batches while the host streams them. Fewer than `take` mean the end of
+ * the history. Problems found before the stream starts (revision, path) throw {@link ApiError}.
+ */
+export async function* streamFileHistory(
   repoId: string,
   rev: string,
   path: string,
   skip: number,
   take: number,
   signal: AbortSignal,
-): Promise<FileHistoryPage> {
-  return unwrap(
+): AsyncGenerator<FileRevision[]> {
+  const body = unwrap(
     'GET /api/repos/{repoId}/file-history',
     await api.GET('/api/repos/{repoId}/file-history', {
       params: { path: { repoId }, query: { rev, path, skip, take } },
+      parseAs: 'stream',
       signal,
     }),
   );
+  yield* readJsonArray<FileRevision>(body);
 }
 
 export type LineHistoryPage = components['schemas']['LineHistoryPage'];

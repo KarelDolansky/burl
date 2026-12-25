@@ -16,12 +16,16 @@ import { ContextMenu, type MenuAction } from '../ui/ContextMenu';
 import { DismissibleError } from '../ui/DismissibleError';
 import { listMoveTarget } from '../ui/listKeys';
 import { useCopyText } from '../ui/useCopyText';
+import { useSelectionAhead } from '../ui/useSelectionAhead';
+import { useViewList } from '../workspace/viewFocus';
 import { AuthorBadge } from './AuthorBadge';
 import { CommitGraph } from './CommitGraph';
 import type { GraphRow } from './graphGeometry';
-import { RefLabelChip } from './RefLabelChip';
+import type { MorePages } from './morePages';
+import { RefLabelRow } from './RefLabelChip';
 import type { RefLabel } from './refLabels';
 import { absoluteTime, relativeTime } from './relativeTime';
+import { visibleText } from '../ui/visibleText';
 
 export interface CommitListHandle {
   focus: () => void;
@@ -38,13 +42,13 @@ const loadAhead = 40;
  */
 export function CommitList({
   ref,
+  viewList = false,
   commits,
   graph,
   lanes,
   labels,
-  selectedId,
-  hasMore,
-  loadingMore,
+  selectedId: shownId,
+  more,
   onLoadMore,
   onSelect,
   now,
@@ -53,6 +57,8 @@ export function CommitList({
   onVisibleRange,
 }: {
   ref?: Ref<CommitListHandle>;
+  /** It is the main list of its view, which gets the focus when a shortcut opens the view. */
+  viewList?: boolean;
   commits: readonly CommitSummary[];
   /** One row per commit, or null when the list has no graph. */
   graph: readonly GraphRow[] | null;
@@ -60,8 +66,8 @@ export function CommitList({
   lanes: number;
   labels: ReadonlyMap<string, RefLabel[]>;
   selectedId: string | null;
-  hasMore: boolean;
-  loadingMore: boolean;
+  /** What follows `commits`; a page that failed is loaded again only when the user asks for it. */
+  more: MorePages;
   onLoadMore: () => void;
   onSelect: (commit: CommitSummary) => void;
   now: Date;
@@ -72,7 +78,10 @@ export function CommitList({
   /** Called with the indexes of the first and last rendered commit whenever they change. */
   onVisibleRange?: (first: number, last: number) => void;
 }) {
+  const { ahead, move } = useSelectionAhead(shownId, onSelect);
+  const selectedId = ahead?.id ?? shownId;
   const scroller = useRef<HTMLDivElement>(null);
+  useViewList(scroller, viewList);
   const keymap = useKeymap();
   const clipboard = useCopyText();
   const [menu, setMenu] = useState<{ commit: CommitSummary; x: number; y: number } | null>(null);
@@ -83,7 +92,7 @@ export function CommitList({
   }));
   const rowHeight = useRowHeight();
   const virtualizer = useVirtualizer({
-    count: commits.length + (hasMore ? 1 : 0),
+    count: commits.length + (more === 'none' ? 0 : 1),
     getScrollElement: () => scroller.current,
     estimateSize: () => rowHeight,
     overscan: 16,
@@ -98,10 +107,10 @@ export function CommitList({
   }, [onVisibleRange, firstIndex, lastIndex, commits.length]);
 
   useEffect(() => {
-    if (hasMore && !loadingMore && lastIndex >= commits.length - loadAhead) {
+    if (more === 'available' && lastIndex >= commits.length - loadAhead) {
       onLoadMore();
     }
-  }, [hasMore, loadingMore, lastIndex, commits.length, onLoadMore]);
+  }, [more, lastIndex, commits.length, onLoadMore]);
 
   const pageSize = Math.max(
     1,
@@ -129,7 +138,7 @@ export function CommitList({
     const commit = target === null ? undefined : commits[target];
     if (target !== null && commit !== undefined) {
       event.preventDefault();
-      onSelect(commit);
+      move(commit);
       virtualizer.scrollToIndex(target, { align: 'auto' });
     }
   };
@@ -143,6 +152,7 @@ export function CommitList({
         ref={scroller}
         role="listbox"
         aria-label="Commits"
+        data-view-list={viewList ? '' : undefined}
         aria-activedescendant={selectedId === null ? undefined : `commit-${selectedId}`}
         tabIndex={0}
         className="@container min-h-0 flex-1 overflow-y-auto bg-panel outline-none focus-visible:outline-2"
@@ -155,17 +165,31 @@ export function CommitList({
             if (commit === undefined) {
               return (
                 <div
-                  key="loading"
+                  key="more"
                   role="presentation"
                   style={style}
-                  className="absolute top-0 left-0 flex w-full items-center px-pad text-small text-muted"
+                  className="absolute top-0 left-0 flex w-full items-center gap-2 px-pad text-small text-muted"
                 >
-                  Loading more commits…
+                  {more === 'failed' ? (
+                    <>
+                      More commits could not be loaded.
+                      <button
+                        type="button"
+                        className="rounded-ui border border-border bg-panel-2 px-2 text-text hover:bg-hover"
+                        onClick={onLoadMore}
+                      >
+                        Retry
+                      </button>
+                    </>
+                  ) : (
+                    `Loading ${commits.length === 0 ? '' : 'more '}commits…`
+                  )}
                 </div>
               );
             }
             const selected = commit.id === selectedId;
             const row = graph?.[virtual.index];
+            const refLabels = labels.get(commit.id);
             const date = new Date(commit.authorDate);
             return (
               <div
@@ -179,12 +203,12 @@ export function CommitList({
                 } ${row === undefined ? 'pl-pad' : 'pl-1'}`}
                 onClick={() => {
                   scroller.current?.focus({ preventScroll: true });
-                  onSelect(commit);
+                  move(commit);
                 }}
                 onContextMenu={(event) => {
                   event.preventDefault();
                   scroller.current?.focus({ preventScroll: true });
-                  onSelect(commit);
+                  move(commit);
                   setMenu({ commit, x: event.clientX, y: event.clientY });
                 }}
               >
@@ -192,9 +216,7 @@ export function CommitList({
                   <CommitGraph row={row} lanes={lanes} height={rowHeight} merge={commit.parents.length > 1} />
                 )}
                 <span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
-                  {labels.get(commit.id)?.map((label) => (
-                    <RefLabelChip key={label.key} label={label} />
-                  ))}
+                  {refLabels !== undefined && <RefLabelRow labels={refLabels} />}
                   <span className="truncate" title={commit.subject}>
                     {commit.subject}
                   </span>
@@ -204,10 +226,12 @@ export function CommitList({
                 )}
                 <span
                   className="flex w-[12em] shrink-0 items-center gap-[0.4em] @max-[44em]:w-auto"
-                  title={`${commit.authorName} <${commit.authorEmail}>`}
+                  title={visibleText(`${commit.authorName} <${commit.authorEmail}>`)}
                 >
                   <AuthorBadge name={commit.authorName} email={commit.authorEmail} />
-                  <span className="truncate text-muted @max-[44em]:sr-only">{commit.authorName}</span>
+                  <span className="truncate text-muted @max-[44em]:sr-only">
+                    {visibleText(commit.authorName)}
+                  </span>
                 </span>
                 <span
                   className="w-[5.6em] shrink-0 truncate text-right text-muted @max-[24em]:hidden"

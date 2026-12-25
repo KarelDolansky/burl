@@ -1,6 +1,7 @@
 using Burl.Core.Branches;
 using Burl.Core.Committing;
 using Burl.Core.Content;
+using Burl.Core.Files;
 using Burl.Core.Git;
 using Burl.Core.Operations;
 using Burl.Core.Parsing;
@@ -62,21 +63,20 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 ("commandSettings", notAllowed.Assessment.CommandSettings),
                 ("writeCommandSettings", notAllowed.Assessment.WriteCommandSettings)),
             CommitRefusedException refused => WithExtensions(
-                Problem(StatusCodes.Status422UnprocessableEntity, "commit-refused", "Not committed", refused.Message),
+                Problem(StatusCodes.Status422UnprocessableEntity, "commit-refused", "Not committed", WithAdvice(refused.Message, refused.Output)),
                 ("output", refused.Output)),
             HeadMovedException => Problem(StatusCodes.Status409Conflict, "head-moved", "The branch has moved", exception.Message),
             CommitNotUndoableException => Problem(StatusCodes.Status422UnprocessableEntity, "commit-not-undoable", "Commit cannot be undone", exception.Message),
             HistoryNotEditableException => Problem(StatusCodes.Status422UnprocessableEntity, "history-not-editable", "Commits cannot be edited", exception.Message),
             CommitPublishedException published => WithExtensions(
-                Problem(StatusCodes.Status409Conflict, "commit-published", "Commit already pushed", published.Message),
-                ("remoteBranch", published.RemoteBranch)),
+                Problem(StatusCodes.Status409Conflict, "commit-published", published.IsUnreadable ? "Commit may already be pushed" : "Commit already pushed", published.Message),
+                ("remoteBranch", published.RemoteBranch),
+                ("isUnreadable", published.IsUnreadable)),
             DiffChangedException => Problem(StatusCodes.Status409Conflict, "diff-changed", "The diff changed", exception.Message),
             LinesNotAppliedException notApplied => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "lines-not-applied", "Lines not staged", notApplied.Message),
                 ("standardError", notApplied.StandardError)),
-            GitRefusedException refused => WithExtensions(
-                Problem(StatusCodes.Status422UnprocessableEntity, "git-refused", "git refused the change", refused.Output),
-                ("output", refused.Output)),
+            GitRefusedException refused => WithExtensions(Refused(refused.Output), ("output", refused.Output)),
             DiscardHookFailedException hookFailed => WithExtensions(
                 HookFailed(hookFailed),
                 ("output", hookFailed.Output),
@@ -84,7 +84,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             CheckoutHookFailedException hookFailed => WithExtensions(HookFailed(hookFailed), ("output", hookFailed.Output)),
             DirectoryNotUsableException => Problem(StatusCodes.Status409Conflict, "directory-not-usable", "Folder not usable", exception.Message),
             RepositoryNotCreatedException notCreated => WithExtensions(
-                Problem(StatusCodes.Status422UnprocessableEntity, "repository-not-created", "Repository not created", notCreated.Message),
+                Problem(StatusCodes.Status422UnprocessableEntity, "repository-not-created", "Repository not created", RemoteConnection.HasFailed(notCreated.Output) ? RemoteConnection.Advice : notCreated.Message),
                 ("output", notCreated.Output)),
             BranchNotMergedException notMerged => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "branch-not-merged", "Branch not merged", notMerged.Message),
@@ -95,21 +95,37 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 Problem(StatusCodes.Status409Conflict, "operation-in-progress", "Another operation in progress", inProgress.Message),
                 ("operation", inProgress.Running.ToString())),
             OperationStoppedException stopped => WithExtensions(
-                Problem(StatusCodes.Status409Conflict, "operation-stopped", "Stopped without a conflict", stopped.Message),
+                Problem(StatusCodes.Status409Conflict, "operation-stopped", "Stopped without a conflict", WithAdvice(stopped.Message, stopped.Output)),
                 ("operation", stopped.Operation.ToString()),
                 ("output", stopped.Output)),
+            RevertNotCommittedException staged => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "revert-not-committed", "Revert not committed", WithAdvice(staged.Message, staged.Output)),
+                ("output", staged.Output)),
             NoOperationInProgressException => Problem(StatusCodes.Status409Conflict, "no-operation", "No such operation in progress", exception.Message),
+            CommitPendingException => Problem(StatusCodes.Status409Conflict, "commit-pending", "Commit not made yet", exception.Message),
             NothingToApplyException => Problem(StatusCodes.Status409Conflict, "nothing-to-apply", "Nothing to apply", exception.Message),
             ConflictsUnresolvedException unresolved => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "conflicts-unresolved", "Conflicts not resolved", unresolved.Message),
                 ("paths", unresolved.Paths)),
             StashNotFoundException => Problem(StatusCodes.Status404NotFound, "stash-not-found", "Stash not found", exception.Message),
             PathNotStashableException => Problem(StatusCodes.Status409Conflict, "path-not-stashable", "File not stashed", exception.Message),
+            StashFilesHeldException held => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "stash-files-held", "Files in use", held.Message),
+                ("paths", held.Paths)),
+            StashIncompleteException incomplete => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "stash-incomplete", "Stashed, but not everything was cleaned up", incomplete.Message),
+                ("output", incomplete.Output)),
+            OperationNotStashableException notStashable => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "operation-not-stashable", "Changes not stashed", notStashable.Message),
+                ("operation", notStashable.Running.ToString())),
+            StashFilesInTheWayException inTheWay => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "stash-files-in-the-way", "Stash not applied", inTheWay.Message),
+                ("paths", inTheWay.Paths)),
             StashIndexConflictException indexConflict => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "stash-index-conflict", "Staged changes not restorable", indexConflict.Message),
                 ("output", indexConflict.Output)),
             RemoteAuthenticationFailedException authentication => WithExtensions(
-                Problem(StatusCodes.Status422UnprocessableEntity, "remote-authentication-failed", "Remote refused the credentials", authentication.Message),
+                Problem(StatusCodes.Status422UnprocessableEntity, "remote-authentication-failed", authentication.IsHostKeyUnknown ? "Server not known" : "Remote refused the credentials", authentication.Message),
                 ("output", authentication.Output)),
             NoCurrentBranchException => Problem(StatusCodes.Status409Conflict, "no-current-branch", "Not on a branch", exception.Message),
             UpstreamMissingException upstream => WithExtensions(
@@ -145,10 +161,11 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 ("until", limited.Until)),
             GitHubUnreachableException => Problem(StatusCodes.Status502BadGateway, "github-unreachable", "GitHub unreachable", exception.Message),
             GitHubQueryException => Problem(StatusCodes.Status502BadGateway, "github-query-failed", "GitHub query failed", exception.Message),
-            ArgumentException => Problem(StatusCodes.Status400BadRequest, "invalid-argument", "Invalid request", exception.Message),
+            ArgumentException argument => Problem(StatusCodes.Status400BadRequest, "invalid-argument", "Invalid request", argument.Explanation()),
             ObjectDisposedException disposed when disposed.ObjectName == typeof(GitObjectReader).FullName =>
                 Problem(StatusCodes.Status409Conflict, "repository-closed", "Repository closed", "The repository was closed or opened again while it was read."),
             UnauthorizedAccessException => Problem(StatusCodes.Status403Forbidden, "access-denied", "Access denied", exception.Message),
+            DriveNotRespondingException => Problem(StatusCodes.Status503ServiceUnavailable, "drive-not-responding", "Drive not responding", exception.Message),
             IOException and not BadHttpRequestException =>
                 Problem(StatusCodes.Status500InternalServerError, "file-access-failed", "File not accessible", exception.Message),
             _ => null,
@@ -165,13 +182,30 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
         }
 
         httpContext.Response.StatusCode = problem.Status!.Value;
-        return await problemDetails.TryWriteAsync(new ProblemDetailsContext
+        // A client that takes no JSON, such as an event stream, gets the status alone.
+        await problemDetails.TryWriteAsync(new ProblemDetailsContext
         {
             HttpContext = httpContext,
             ProblemDetails = problem,
             Exception = exception,
         });
+        return true;
     }
+
+    private static ProblemDetails Refused(string output)
+    {
+        var (title, detail) = output switch
+        {
+            _ when RemoteConnection.HasFailed(output) => ("Remote not reachable", RemoteConnection.Advice),
+            _ when SigningFailure.IsIn(output) => ("git refused the change", SigningFailure.Advice),
+            "" => ("git refused the change", "git did not say why."),
+            _ => ("git refused the change", output),
+        };
+        return Problem(StatusCodes.Status422UnprocessableEntity, "git-refused", title, detail);
+    }
+
+    private static string WithAdvice(string message, string output) =>
+        SigningFailure.IsIn(output) ? $"{message} {SigningFailure.Advice}" : message;
 
     private static ProblemDetails HookFailed(CheckoutHookFailedException failure) =>
         Problem(StatusCodes.Status422UnprocessableEntity, "checkout-hook-failed", "Done, but a hook failed", failure.Message);

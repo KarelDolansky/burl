@@ -83,9 +83,9 @@ public static partial class ResetService
 
                 var commit = await ResolveAsync(session, target, token)
                     ?? throw new ArgumentException($"'{target}' is not a commit of this repository.", nameof(target));
-                if (!evenIfPublished && await PublishedCommits.RemoteBranchWithLostCommitAsync(session, commit, token) is { } remoteBranch)
+                if (!evenIfPublished)
                 {
-                    throw new CommitPublishedException(remoteBranch);
+                    await PublishedCommits.EnsureNoneIsLostAsync(session, commit, token);
                 }
 
                 if (mode == ResetMode.Drop)
@@ -93,14 +93,7 @@ public static partial class ResetService
                     await session.RunAsync(["update-index", "-q", "--refresh"], WriteInput.None with { SuccessExitCodes = RefreshExitCodes }, token);
                 }
 
-                try
-                {
-                    await session.RunAsync(["reset", "--quiet", option, commit], token);
-                }
-                catch (GitCommandFailedException failed)
-                {
-                    throw new GitRefusedException(failed.StandardError.Trim(), failed);
-                }
+                await session.RunAsync(["reset", "--quiet", option, commit], token);
             },
             cancellationToken);
     }

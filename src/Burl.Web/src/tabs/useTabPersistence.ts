@@ -5,7 +5,7 @@ import { saveTabs, type TabEntry, type TabGroupEntry } from '../api/appState';
 import { queryKeys } from '../api/queryKeys';
 import { listRepositories } from '../api/repositories';
 import { stripRepositories, tabStrip } from './tabGroups';
-import { tabViewOf } from './tabSession';
+import { savedTabView, tabViewOf } from './tabSession';
 import { useStartupSettled, useTabLayout, useTabSession, useTabViews } from './useTabSession';
 
 const saveDelayMs = 300;
@@ -54,7 +54,7 @@ export function useTabPersistence(): void {
       save({
         tabs: stripRepositories(tabStrip(open, layout)).map((repository) => ({
           repoId: repository.id,
-          view: views.get(repository.id) ?? null,
+          view: savedTabView(views.get(repository.id)),
           groupId: layout.membership.get(repository.id) ?? null,
         })),
         activeRepoId: active,

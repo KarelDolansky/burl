@@ -38,7 +38,7 @@ public sealed class HistoryEditServiceTests : IDisposable
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private static RepositoryWriter Writer => new(new RepositoryTrust(Runners.Create(), Substitute.For<IRepositoryTrustStore>()));
+    private static RepositoryWriter Writer => Writers.Create();
 
     private string CommitFile(string path, string message, string content = "x\n")
     {
@@ -54,9 +54,7 @@ public sealed class HistoryEditServiceTests : IDisposable
 
     private async Task<OperationOutcome> EditAsync(IReadOnlyList<HistoryEditStep> steps, bool evenIfPublished = false, string? head = null, bool trusted = false)
     {
-        var store = Substitute.For<IRepositoryTrustStore>();
-        store.IsTrustedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(trusted);
-        var writer = new RepositoryWriter(new RepositoryTrust(Runners.Create(), store));
+        var writer = trusted ? Writers.CreateTrusting() : Writers.Create();
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         return await HistoryEditService.EditAsync(writer, _temp, context, new HistoryEdit(head ?? _four, steps, evenIfPublished), Timeout, Token);
     }
@@ -175,7 +173,7 @@ public sealed class HistoryEditServiceTests : IDisposable
 
         (await Should.ThrowAsync<OperationStoppedException>(() => EditAsync([Keep(_four), Squash(revert), Keep(six)], head: six))).Operation.ShouldBe(OperationInProgress.Rebase);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
-        (await OperationService.ContinueRebaseAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBeNull();
+        (await OperationService.ContinueAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBeNull();
 
         Subjects().ShouldBe(["Six", "Four", "Three", "Two", "One"]);
         _repository.Git("rev-parse", "HEAD~1^{tree}").ShouldBe(_repository.Git("rev-parse", _three + "^{tree}"));
@@ -203,21 +201,25 @@ public sealed class HistoryEditServiceTests : IDisposable
         _repository.WriteFile("4.txt", "five\n");
         _repository.Git("add", "4.txt");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
-        var outcome = await OperationService.ContinueRebaseAsync(Writer, context, Timeout, Token);
+        var outcome = await OperationService.ContinueAsync(Writer, context, Timeout, Token);
         if (outcome.StoppedIn is not null)
         {
             _repository.WriteFile("4.txt", "x\n");
             _repository.Git("add", "4.txt");
-            outcome = await OperationService.ContinueRebaseAsync(Writer, context, Timeout, Token);
+            outcome = await OperationService.ContinueAsync(Writer, context, Timeout, Token);
         }
 
         outcome.StoppedIn.ShouldBeNull();
         Subjects().ShouldBe(["Four", "#5 first", "Three", "Two", "One"]);
     }
 
-    [Fact]
-    public async Task EditAsync_LeavesGitsCommentsOutOfAMessageWhenASquashStops()
+    [Theory]
+    [InlineData("default")]
+    [InlineData("scissors")]
+    [InlineData("whitespace")]
+    public async Task EditAsync_LeavesGitsCommentsOutOfAMessageWhenASquashStops(string cleanup)
     {
+        _repository.Git("config", "commit.cleanup", cleanup);
         var five = CommitFile("4.txt", "Five", "five\n");
         var six = CommitFile("4.txt", "Six", "six\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
@@ -228,12 +230,32 @@ public sealed class HistoryEditServiceTests : IDisposable
         {
             _repository.WriteFile("4.txt", content);
             _repository.Git("add", "4.txt");
-            outcome = await OperationService.ContinueRebaseAsync(Writer, context, Timeout, Token);
+            outcome = await OperationService.ContinueAsync(Writer, context, Timeout, Token);
         }
 
         outcome.StoppedIn.ShouldBeNull();
         _repository.Git("log", "-1", "--format=%B", "HEAD~1").TrimEnd().ShouldBe("Four");
         Subjects().ShouldBe(["Five", "Four", "Three", "Two", "One"]);
+    }
+
+    [Fact]
+    public async Task EditAsync_KeepsTheMessagesOfTheCommitsAfterASquashThatStopped()
+    {
+        const string Later = "Seven\n\n#13 explains it\n# Heading\nEnd";
+        var five = CommitFile("4.txt", "Five", "five\n");
+        var six = CommitFile("4.txt", "Six", "six\n");
+        var seven = CommitFile("7.txt", Later);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var outcome = await EditAsync([Keep(_four), Drop(five), Squash(six), Keep(seven)], head: seven);
+        outcome.StoppedIn.ShouldBe(OperationInProgress.Rebase);
+        _repository.WriteFile("4.txt", "six\n");
+        _repository.Git("add", "4.txt");
+        outcome = await OperationService.ContinueAsync(Writer, context, Timeout, Token);
+
+        outcome.StoppedIn.ShouldBeNull();
+        _repository.Git("log", "-1", "--format=%B").TrimEnd().ShouldBe(Later);
+        _repository.Git("log", "-1", "--format=%B", "HEAD~1").TrimEnd().ShouldBe("Four");
     }
 
     [Fact]

@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Burl.Core.Staging;
@@ -25,13 +26,16 @@ public sealed class DiscardBackupOptions
     public long MaxTotalBytes { get; set; } = 2L * 1024 * 1024 * 1024;
 }
 
+[OptionsValidator]
+public sealed partial class DiscardBackupOptionsValidator : IValidateOptions<DiscardBackupOptions>;
+
 /// <summary>What a discard does to one path.</summary>
 public enum DiscardKind
 {
     /// <summary>A tracked file is set back to its index version (or recreated, when it was deleted).</summary>
     Restored,
 
-    /// <summary>An untracked file is deleted.</summary>
+    /// <summary>An untracked file, or one only marked for adding, is deleted.</summary>
     Deleted,
 }
 
@@ -57,7 +61,7 @@ public sealed record DiscardBackup(string Id, string Repository, DateTimeOffset 
 /// within <see cref="DiscardBackupOptions.MaxTotalBytes"/>, so a discard can be undone. The copies never live in the
 /// repository.
 /// </summary>
-public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> options, TimeProvider time)
+public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> options, TimeProvider time, ILogger<DiscardBackupStore> logger)
 {
     /// <summary>The state of a file that does not exist.</summary>
     public const string Missing = "missing";
@@ -96,8 +100,26 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
         Prune(total);
         var now = time.GetUtcNow();
         var id = $"{now.ToString("yyyyMMdd'T'HHmmssfff", CultureInfo.InvariantCulture)}-{Guid.NewGuid():N}"[..27];
-        var directory = Directory.CreateDirectory(Path.Combine(options.Value.Directory, id)).FullName;
-        var recorded = new List<DiscardedFile>(files.Count);
+        var directory = Directory.CreateDirectory(Path.Combine(options.Value.Directory, id));
+        try
+        {
+            var backup = new DiscardBackup(id, repository, now, Complete: false, Copy(files, directory.FullName, cancellationToken));
+            await WriteManifestAsync(backup, cancellationToken);
+            return backup;
+        }
+        catch
+        {
+            Remove(directory);
+            throw;
+        }
+    }
+
+    private static List<DiscardedFile> Copy(
+        IReadOnlyList<(string Path, string Location, DiscardKind Kind)> files,
+        string directory,
+        CancellationToken cancellationToken)
+    {
+        var copied = new List<DiscardedFile>(files.Count);
         for (var i = 0; i < files.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -105,24 +127,22 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
             var info = new FileInfo(location);
             if (info.LinkTarget is { } target)
             {
-                recorded.Add(new DiscardedFile(path, kind, Backup: null, UnixMode: null, target, After: null));
+                copied.Add(new DiscardedFile(path, kind, Backup: null, UnixMode: null, target, After: null));
             }
             else if (info.Exists)
             {
                 var copy = i.ToString(CultureInfo.InvariantCulture);
                 File.Copy(location, Path.Combine(directory, copy));
                 int? mode = OperatingSystem.IsWindows() ? null : (int)File.GetUnixFileMode(location);
-                recorded.Add(new DiscardedFile(path, kind, copy, mode, LinkTarget: null, After: null));
+                copied.Add(new DiscardedFile(path, kind, copy, mode, LinkTarget: null, After: null));
             }
             else
             {
-                recorded.Add(new DiscardedFile(path, kind, Backup: null, UnixMode: null, LinkTarget: null, After: null));
+                copied.Add(new DiscardedFile(path, kind, Backup: null, UnixMode: null, LinkTarget: null, After: null));
             }
         }
 
-        var backup = new DiscardBackup(id, repository, now, Complete: false, recorded);
-        await WriteManifestAsync(backup, cancellationToken);
-        return backup;
+        return copied;
     }
 
     /// <summary>Records the state the discard left each file in; only a complete backup can be undone.</summary>
@@ -170,13 +190,20 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
         var backups = new List<DiscardBackup>();
         foreach (var directory in NewestFirst().Where(directory => !IsExpired(directory)))
         {
-            if (await ReadCompleteAsync(directory.Name, cancellationToken) is { } backup && string.Equals(backup.Repository, repository, StringComparison.Ordinal))
+            if (await ReadCompleteAsync(directory.Name, cancellationToken) is { } backup && BelongsTo(backup, repository))
             {
                 backups.Add(backup);
             }
         }
 
         return backups;
+    }
+
+    /// <summary>Whether the discard happened in this working tree.</summary>
+    public static bool BelongsTo(DiscardBackup backup, string workingTree)
+    {
+        ArgumentNullException.ThrowIfNull(backup);
+        return string.Equals(backup.Repository, workingTree, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
     }
 
     /// <summary>The state of a file before the discard: <see cref="StateOf"/>.</summary>
@@ -200,7 +227,32 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
     public void Delete(DiscardBackup backup)
     {
         ArgumentNullException.ThrowIfNull(backup);
-        Directory.Delete(Path.Combine(options.Value.Directory, backup.Id), recursive: true);
+        Remove(new DirectoryInfo(Path.Combine(options.Value.Directory, backup.Id)));
+    }
+
+    /// <summary>
+    /// Removes a backup, its manifest first: without one, a copy that another program holds open belongs to no discard.
+    /// It is removed after the retention, and must not stop the discard or undo that is going on.
+    /// </summary>
+    private void Remove(DirectoryInfo directory)
+    {
+        try
+        {
+            File.Delete(Path.Combine(directory.FullName, ManifestName));
+            if (OperatingSystem.IsWindows())
+            {
+                foreach (var copy in directory.EnumerateFiles().Where(file => file.IsReadOnly))
+                {
+                    copy.IsReadOnly = false;
+                }
+            }
+
+            directory.Delete(recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            LogRemoveFailed(logger, directory.Name, ex);
+        }
     }
 
     /// <summary>Removes the backups older than the retention, and the oldest ones while all take more than the total limit.</summary>
@@ -214,7 +266,7 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
             total += directory.EnumerateFiles().Sum(file => file.Length);
             if (total > options.Value.MaxTotalBytes || IsExpired(directory))
             {
-                directory.Delete(recursive: true);
+                Remove(directory);
             }
         }
     }
@@ -256,6 +308,9 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
 
         File.Move(temporary, Path.Combine(directory, ManifestName), overwrite: true);
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Removing the discard backup {Id} failed")]
+    private static partial void LogRemoveFailed(ILogger logger, string id, Exception exception);
 
     [GeneratedRegex("^[0-9]{8}T[0-9]{9}-[0-9a-f]{8}$")]
     private static partial Regex IdPattern();

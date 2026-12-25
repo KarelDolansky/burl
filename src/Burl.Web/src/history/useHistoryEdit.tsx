@@ -2,6 +2,8 @@ import { useMutation } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { editHistory, fetchEditableHistory, type EditableHistory } from '../api/operations';
 import { ApiError } from '../api/problem';
+import { publishedOn, type PublishedOn } from '../app/publishedOn';
+import { UnreadableRemoteBranch } from '../app/UnreadableRemoteBranch';
 import { useWriteRunner } from '../app/useWriteRunner';
 import { WriteTrustDialog } from '../changes/WriteTrustDialog';
 import { useWorkingTreeGuard } from '../edit/useWorkingTreeGuard';
@@ -24,7 +26,7 @@ export function useHistoryEdit(repoId: string, onDone: () => void) {
   const runner = useWriteRunner<'history-edit'>(repoId, 'history-edit');
   const workingTree = useWorkingTreeGuard(repoId);
   const [edit, setEdit] = useState<Edit | null>(null);
-  const [publishedOn, setPublishedOn] = useState<string | null>(null);
+  const [published, setPublished] = useState<PublishedOn | null>(null);
   const load = useMutation({
     mutationFn: ({ from }: { from: string; branch: string }) => fetchEditableHistory(repoId, from),
     onSuccess: (history, { branch }) => {
@@ -44,8 +46,9 @@ export function useHistoryEdit(repoId: string, onDone: () => void) {
       try {
         await editHistory(repoId, history.head, editSteps(rows), evenIfPublished);
       } catch (error) {
-        if (error instanceof ApiError && error.kind === 'commit-published') {
-          setPublishedOn(error.problem?.remoteBranch ?? 'a remote branch');
+        const remote = publishedOn(error);
+        if (remote !== null) {
+          setPublished(remote);
           return;
         }
         if (error instanceof ApiError && error.kind === 'operation-stopped') {
@@ -71,26 +74,32 @@ export function useHistoryEdit(repoId: string, onDone: () => void) {
           retry();
         }}
       />
-    ) : publishedOn !== null && edit !== null ? (
+    ) : published !== null && edit !== null ? (
       <ConfirmDialog
-        title="Rewrite pushed commits?"
+        title={published.isUnreadable ? 'Rewrite commits that may be pushed?' : 'Rewrite pushed commits?'}
         confirmLabel="Rewrite anyway"
         destructive
         onCancel={() => {
-          setPublishedOn(null);
+          setPublished(null);
         }}
         onConfirm={() => {
-          setPublishedOn(null);
+          setPublished(null);
           submit(edit, true);
         }}
       >
-        <p>
-          Commits that would change are already on <span className="font-mono">{publishedOn}</span>, so others
-          may have them.
-        </p>
-        <p className="text-muted">
-          The two branches diverge, and only a forced push replaces the commits there.
-        </p>
+        {published.isUnreadable ? (
+          <UnreadableRemoteBranch name={published.remoteBranch} />
+        ) : (
+          <>
+            <p>
+              Commits that would change are already on{' '}
+              <span className="font-mono">{published.remoteBranch}</span>, so others may have them.
+            </p>
+            <p className="text-muted">
+              The two branches diverge, and only a forced push replaces the commits there.
+            </p>
+          </>
+        )}
       </ConfirmDialog>
     ) : null);
 

@@ -107,6 +107,7 @@ public sealed class RepositoryCommandSettingsTests
     [InlineData("http.sslverify", "false")]
     [InlineData("url.https://elsewhere.example/.insteadof", "https://example.com/")]
     [InlineData("include.path", "../shared.gitconfig")]
+    [InlineData("rebase.instructionformat", "%s%nexec tools/run")]
     [InlineData("future.setting", "value")]
     public void DetectForWrites_ListsWhatIsNotKnownToBeHarmless(string key, string value)
     {
@@ -137,6 +138,10 @@ public sealed class RepositoryCommandSettingsTests
     [InlineData("submodule.lib.url", "../lib.git")]
     [InlineData("submodule.lib.update", "rebase")]
     [InlineData("merge.Union.driver", "")]
+    [InlineData("merge.tool", "compare")]
+    [InlineData("mergetool.compare.cmd", "tools/compare")]
+    [InlineData("difftool.compare.cmd", "tools/compare")]
+    [InlineData("revert.reference", "true")]
     public void DetectForWrites_IgnoresHarmlessSettings(string key, string value)
     {
         using var common = new TemporaryDirectory();

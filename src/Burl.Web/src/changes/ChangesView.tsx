@@ -4,28 +4,32 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { queryKeys } from '../api/queryKeys';
 import { fetchChangedFiles, fetchUntracked, listRepositories } from '../api/repositories';
 import { useItemActions } from '../app/useItemActions';
+import { useKeySet } from '../app/useKeySet';
 import { useRepositoryAccess } from '../app/repositoryAccess';
 import { usePreferences } from '../app/usePreferences';
 import type { Direction } from '../diff/navigation';
 import { fetchCommitMessageHelp } from '../api/changes';
 import type { ConflictSide } from '../api/operations';
+import { UnreadableRemoteBranch } from '../app/UnreadableRemoteBranch';
 import { useRepositoryStatus } from '../app/useRepositoryStatus';
 import { useDirtyPaths } from '../edit/useEditBuffers';
 import { KeyboardContext } from '../keyboard/keyboardContext';
 import { useKeymap } from '../keyboard/useCommand';
-import { useOperation } from '../operations/useOperation';
+import { useOperation, waitsToContinue } from '../operations/useOperation';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { ContextMenu } from '../ui/ContextMenu';
 import { DismissibleError } from '../ui/DismissibleError';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { PaneHeader } from '../ui/PaneHeader';
 import { SplitPane } from '../ui/SplitPane';
+import { useSelectionAhead } from '../ui/useSelectionAhead';
 import { RepositoryOverview } from '../overview/RepositoryOverview';
 import { StashNotices } from '../stashes/StashNotices';
 import { useStashActions } from '../stashes/useStashActions';
 import { ChangeDiff } from './ChangeDiff';
 import { ChangeList, type ChangeListHandle, type ListAction } from './ChangeList';
 import { CommitBox } from './CommitBox';
+import { sideAction } from './conflictActions';
 import { DiscardDialog } from './DiscardDialog';
 import { LayoutToggle } from './LayoutToggle';
 import { UndoDiscardBar } from './UndoDiscardBar';
@@ -38,7 +42,6 @@ import {
   revisionGroup,
   type ChangeGroup,
   type ChangeItem,
-  type ConflictKind,
 } from './changeGroups';
 import { flatRows, treeRows, visibleItems } from './changeRows';
 import {
@@ -84,24 +87,6 @@ function stageDirection(item: ChangeItem): 'stage' | 'unstage' | null {
   }
 }
 
-const missingSide: Partial<Record<ConflictKind, ConflictSide>> = {
-  DeletedByUs: 'Head',
-  AddedByThem: 'Head',
-  DeletedByThem: 'Incoming',
-  AddedByUs: 'Incoming',
-};
-
-/** Why a conflicted file cannot take `side`'s version (that side deleted it or never had it), or null. */
-function sideBlocker(item: ChangeItem, side: ConflictSide): string | null {
-  if (item.conflict === 'BothDeleted') {
-    return 'Both sides deleted the file.';
-  }
-  if (item.conflict !== undefined && missingSide[item.conflict] === side) {
-    return side === 'Head' ? 'HEAD does not have this file.' : 'The incoming side does not have this file.';
-  }
-  return null;
-}
-
 /** Unstaged and untracked changes can be discarded. */
 function canDiscard(item: ChangeItem): boolean {
   return item.group === 'unstaged' || item.group === 'untracked';
@@ -143,8 +128,8 @@ function ScopeBar({ repoId, scope }: { repoId: string; scope: ChangesScope }) {
 export function ChangesView() {
   const { repoId = '' } = useParams();
   const [search, setSearch] = useSearchParams();
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const [expanded, toggleUntracked] = useKeySet(repoId, 'changes.expanded');
+  const [collapsed, toggleDirectory] = useKeySet(repoId, 'changes.collapsed');
   const { preferences } = usePreferences();
   const tree = preferences?.changeListLayout === 'Tree';
   const [entry, setEntry] = useState<{ key: string; at: 'first' | 'last' } | null>(null);
@@ -157,6 +142,7 @@ export function ChangesView() {
   const [discarding, setDiscarding] = useState<ChangeItem[] | null>(null);
   const [multi, setMulti] = useState<MultiSelection | null>(null);
   const [taking, setTaking] = useState<{ item: ChangeItem; side: ConflictSide } | null>(null);
+  const takingDeletes = taking !== null && sideAction(taking.item, taking.side).deletes;
   const { operation } = useOperation(repoId);
   const writes = useWorkingTreeWrites(repoId);
   const stash = useStashActions(repoId, 'changes-stash', () => list.current?.focus());
@@ -178,15 +164,22 @@ export function ChangesView() {
     queryFn: ({ signal }) => fetchChangedFiles(repoId, scope.rev ?? '', 'worktree', scope.paths, signal),
     enabled: scope.rev !== null,
   });
+  const openDirectories = useMemo(
+    () =>
+      (status.data?.entries ?? [])
+        .filter((entry) => entry.isDirectory === true && expanded.has(entry.path))
+        .map((entry) => entry.path),
+    [status.data, expanded],
+  );
   const untracked = useQueries({
-    queries: [...expanded].map((dir) => ({
+    queries: openDirectories.map((dir) => ({
       queryKey: queryKeys.untracked(repoId, dir),
       queryFn: ({ signal }) => fetchUntracked(repoId, dir, signal),
     })),
   });
   const untrackedFiles = useMemo(
-    () => new Map([...expanded].map((dir, index) => [dir, untracked[index]?.data ?? []])),
-    [expanded, untracked],
+    () => new Map(openDirectories.map((dir, index) => [dir, untracked[index]?.data ?? []])),
+    [openDirectories, untracked],
   );
   const groups = useMemo(
     () =>
@@ -209,10 +202,24 @@ export function ChangesView() {
   );
   const items = useMemo(() => groups.flatMap((group) => group.items), [groups]);
   const shown = useMemo(() => visibleItems(rows), [rows]);
-  const selectedKey = search.get('change');
+  const shownKey = search.get('change');
+  const { ahead, move } = useSelectionAhead<string>(shownKey, (key) => {
+    // Synchronous, so a key pressed right after a click moves on from the new selection.
+    setSearch(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.set('change', key);
+        return next;
+      },
+      { replace: true, flushSync: true },
+    );
+  });
+  const selectedKey = ahead ?? shownKey;
   const selected =
     items.find((item) => item.key === selectedKey) ??
     (selectedKey === null && scope.staged ? (items.find((item) => item.group === 'staged') ?? null) : null);
+  /** The change whose diff is open: the selected one, except while a held key moves the selection on. */
+  const opened = ahead === null ? selected : (items.find((item) => item.key === shownKey) ?? selected);
   const count = groups.reduce(
     (total, group) => total + group.items.filter((item) => item.parent === undefined).length,
     0,
@@ -228,41 +235,13 @@ export function ChangesView() {
   ) => {
     setEntry(at === null ? null : { key: item.key, at });
     setMulti(several);
-    // Synchronous, so a key pressed right after a click moves on from the new selection.
-    setSearch(
-      (previous) => {
-        const next = new URLSearchParams(previous);
-        next.set('change', item.key);
-        return next;
-      },
-      { replace: true, flushSync: true },
-    );
-  };
-
-  const toggleDirectory = (item: ChangeItem) => {
-    setExpanded((current) => {
-      const next = new Set(current);
-      if (!next.delete(item.path)) {
-        next.add(item.path);
-      }
-      return next;
-    });
-  };
-
-  const toggleTreeDirectory = (key: string) => {
-    setCollapsed((current) => {
-      const next = new Set(current);
-      if (!next.delete(key)) {
-        next.add(key);
-      }
-      return next;
-    });
+    move(item.key);
   };
 
   const writable = access.writable && scope.rev === null;
   const messageHelp = useQuery({
     queryKey: queryKeys.commitMessage(repoId),
-    queryFn: () => fetchCommitMessageHelp(repoId),
+    queryFn: ({ signal }) => fetchCommitMessageHelp(repoId, signal),
     enabled: writable,
   });
 
@@ -378,10 +357,10 @@ export function ChangesView() {
       targets.length === 1 ? action : `${action} (${String(targets.filter(applies).length)} selected)`;
     const isConflict = (target: ChangeItem) => target.group === 'conflicts';
     if (isConflict(item)) {
-      const sideAction = (side: ConflictSide, label: string) => {
-        const blocker = sideBlocker(item, side);
+      const takeAction = (side: ConflictSide) => {
+        const { label, blocker } = sideAction(item, side);
         return {
-          label,
+          label: `${label}…`,
           ...(blocker === null ? {} : { disabled: true, title: blocker }),
           onSelect: () => {
             setTaking({ item, side });
@@ -395,9 +374,7 @@ export function ChangesView() {
             toggleStage(item, targets);
           },
         },
-        ...(targets.length > 1
-          ? []
-          : [sideAction('Head', "Use HEAD's version…"), sideAction('Incoming', 'Use the incoming version…')]),
+        ...(targets.length > 1 ? [] : [takeAction('Head'), takeAction('Incoming')]),
       ];
     }
     const direction = stageDirection(item);
@@ -528,13 +505,14 @@ export function ChangesView() {
           )}
           {count > 0 && (
             <ChangeList
+              viewList
               rows={rows}
               selectedKey={selected?.key ?? null}
               selectedKeys={new Set(selection.map((item) => item.key))}
               expanded={expanded}
               dirtyPaths={dirtyPaths}
               ref={list}
-              onToggleDirectory={toggleTreeDirectory}
+              onToggleDirectory={toggleDirectory}
               onContextMenu={(item, position) => {
                 setMenu({ item, ...position });
               }}
@@ -561,11 +539,9 @@ export function ChangesView() {
                 select({ key: next.active }, null, next);
               }}
               onSelect={(item) => {
-                if (item.isDirectory) {
-                  toggleDirectory(item);
-                }
                 select(item);
               }}
+              onToggleUntracked={toggleUntracked}
             />
           )}
           {menu !== null && (
@@ -592,9 +568,10 @@ export function ChangesView() {
                   : {
                       kind: operation.kind,
                       message: operation.details?.message ?? null,
-                      conflicts: groups.find((group) => group.id === 'conflicts')?.items.length ?? 0,
+                      waiting: waitsToContinue(operation),
                     }
               }
+              conflicts={groups.find((group) => group.id === 'conflicts')?.items.length ?? 0}
               template={messageHelp.data?.template ?? null}
               recentMessages={messageHelp.data?.recent ?? []}
               stagedCount={groups.find((group) => group.id === 'staged')?.items.length ?? 0}
@@ -648,7 +625,11 @@ export function ChangesView() {
           )}
           {writes.publishedCommit !== null && (
             <ConfirmDialog
-              title="Undo a pushed commit?"
+              title={
+                writes.publishedCommit.isUnreadable
+                  ? 'Undo a commit that may be pushed?'
+                  : 'Undo a pushed commit?'
+              }
               confirmLabel="Undo the commit"
               destructive
               onCancel={writes.dismissPublishedCommit}
@@ -659,15 +640,21 @@ export function ChangesView() {
                 }
               }}
             >
-              <p>
-                The commit <span className="font-mono">{writes.publishedCommit.commit.slice(0, 7)}</span> is
-                already on <span className="font-mono">{writes.publishedCommit.remoteBranch}</span>, so others
-                may have it.
-              </p>
-              <p className="text-muted">
-                Your branch and the remote one diverge when you commit again, and only a forced push replaces
-                the commit there. Its changes stay staged here.
-              </p>
+              {writes.publishedCommit.isUnreadable ? (
+                <UnreadableRemoteBranch name={writes.publishedCommit.remoteBranch} />
+              ) : (
+                <>
+                  <p>
+                    The commit <span className="font-mono">{writes.publishedCommit.commit.slice(0, 7)}</span>{' '}
+                    is already on <span className="font-mono">{writes.publishedCommit.remoteBranch}</span>, so
+                    others may have it.
+                  </p>
+                  <p className="text-muted">
+                    Your branch and the remote one diverge when you commit again, and only a forced push
+                    replaces the commit there. Its changes stay staged here.
+                  </p>
+                </>
+              )}
             </ConfirmDialog>
           )}
           {writes.markedConflicts !== null && (
@@ -699,11 +686,13 @@ export function ChangesView() {
           {taking !== null && (
             <ConfirmDialog
               title={
-                taking.side === 'Head'
-                  ? `Use HEAD's version of ${taking.item.path}?`
-                  : `Use the incoming version of ${taking.item.path}?`
+                takingDeletes
+                  ? `Delete ${taking.item.path}?`
+                  : taking.side === 'Head'
+                    ? `Use HEAD's version of ${taking.item.path}?`
+                    : `Use the incoming version of ${taking.item.path}?`
               }
-              confirmLabel="Replace"
+              confirmLabel={takingDeletes ? 'Delete' : 'Replace'}
               destructive
               onCancel={() => {
                 setTaking(null);
@@ -724,8 +713,11 @@ export function ChangesView() {
                   : operation?.kind === 'Revert'
                     ? 'HEAD is the current branch; the incoming version is the file without the reverted changes.'
                     : 'HEAD is the current branch; the incoming version is what is being merged in.'}{' '}
-                The file is replaced, unsaved edits and changes made to it so far are lost, and it stays a
-                conflict until you mark it as resolved.
+                {takingDeletes
+                  ? `${taking.side === 'Head' ? 'HEAD' : 'The incoming version'} does not have the file, so it is deleted from the working tree`
+                  : 'The file is replaced'}
+                , unsaved edits and changes made to it so far are lost, and it stays a conflict until you mark
+                it as resolved.
               </p>
             </ConfirmDialog>
           )}
@@ -764,23 +756,23 @@ export function ChangesView() {
         </>
       }
       right={
-        selected === null ? (
+        opened === null ? (
           <RepositoryOverview
             repoId={repoId}
             showCommits
             hint={shown.length > 0 ? 'Select a file to see its changes.' : null}
           />
-        ) : selected.isDirectory ? (
+        ) : opened.isDirectory ? (
           <div className="flex flex-1 items-center justify-center bg-bg text-muted">
-            Untracked directory {selected.path}. Its files are listed under it.
+            Untracked directory {opened.path}. Its files are listed under it.
           </div>
         ) : (
           <ChangeDiff
-            key={selected.key}
+            key={opened.key}
             repoId={repoId}
-            item={selected}
+            item={opened}
             hasCommits={hasCommits}
-            entry={entry?.key === selected.key ? entry.at : null}
+            entry={entry?.key === opened.key ? entry.at : null}
             onNavigateFile={navigateFile}
             {...(writable
               ? {
@@ -789,6 +781,9 @@ export function ChangesView() {
                     pending: writes.pending,
                     onResolve: (path) => {
                       writes.resolve([path]);
+                    },
+                    onTake: (side) => {
+                      setTaking({ item: opened, side });
                     },
                   },
                 }

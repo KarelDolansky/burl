@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
-import { fetchAuthors, fetchRefs } from '../api/history';
+import { fetchAuthors } from '../api/history';
 import { queryKeys } from '../api/queryKeys';
+import { useRefs } from '../app/useRefs';
 import { Dropdown } from '../ui/Dropdown';
 import { datePresets, filterChips, isoDate } from './filterChips';
 import type { HistoryFilters } from './historyUrl';
@@ -40,7 +41,7 @@ function CheckRow({
 
 function BranchFilter({ repoId, filters, onChange }: FilterProps) {
   const [text, setText] = useState('');
-  const refs = useQuery({ queryKey: queryKeys.refs(repoId), queryFn: () => fetchRefs(repoId) });
+  const refs = useRefs(repoId);
   const needle = text.trim().toLowerCase();
   const matches = (refs.data ?? [])
     .filter((ref) => ref.name.toLowerCase().includes(needle))
@@ -146,12 +147,12 @@ function UserFilter({ repoId, filters, onChange }: FilterProps) {
         )}
         {matches.map((author) => (
           <CheckRow
-            key={author.email}
+            key={author.id}
             label={`${author.name} <${author.email}>`}
             detail={String(author.commits)}
-            checked={filters.authors.includes(author.email)}
+            checked={filters.authors.includes(author.id)}
             onToggle={() => {
-              onChange({ ...filters, authors: toggle(filters.authors, author.email) });
+              onChange({ ...filters, authors: toggle(filters.authors, author.id) });
             }}
           />
         ))}
@@ -255,13 +256,16 @@ function TextFilter({ filters, onChange }: Omit<FilterProps, 'repoId'>) {
     setSeen(filters.text);
     setText(filters.text);
   }
-  // Typing changes the filter once it pauses.
+  // Typing changes the filter once it pauses, unless the address has changed meanwhile and this page is about to follow.
   useEffect(() => {
     if (text === filters.text) {
       return;
     }
+    const address = window.location.href;
     const timer = setTimeout(() => {
-      onChange({ ...filters, text });
+      if (window.location.href === address) {
+        onChange({ ...filters, text });
+      }
     }, typingPause);
     return () => {
       clearTimeout(timer);
@@ -339,50 +343,53 @@ export function FilterBar({ repoId, filters, onChange }: FilterProps) {
         <TextFilter filters={filters} onChange={onChange} />
       </div>
       {chips.length > 0 && (
-        <ul aria-label="Active filters" className="flex flex-wrap items-center gap-1">
-          {chips.map((chip) => (
-            <li
-              key={chip.key}
-              className="flex h-5 max-w-80 items-center gap-1 rounded-full border border-border bg-panel pr-0.5 pl-2"
-            >
-              <span className="truncate" title={chip.label}>
-                {chip.label}
-              </span>
-              <button
-                type="button"
-                aria-label={`Remove ${chip.label}`}
-                className="flex size-4 items-center justify-center rounded-full text-muted hover:bg-hover hover:text-text"
-                onClick={() => {
-                  onChange(chip.remove(filters));
-                }}
+        <div className="flex items-start gap-1">
+          <ul
+            aria-label="Active filters"
+            className="flex max-h-24 min-w-0 flex-wrap items-center gap-1 overflow-y-auto"
+          >
+            {chips.map((chip) => (
+              <li
+                key={chip.key}
+                className="flex h-5 max-w-80 items-center gap-1 rounded-full border border-border bg-panel pr-0.5 pl-2"
               >
-                ×
-              </button>
-            </li>
-          ))}
+                <span className="truncate" title={chip.label}>
+                  {chip.label}
+                </span>
+                <button
+                  type="button"
+                  aria-label={`Remove ${chip.label}`}
+                  className="flex size-4 items-center justify-center rounded-full text-muted hover:bg-hover hover:text-text"
+                  onClick={() => {
+                    onChange(chip.remove(filters));
+                  }}
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
           {chips.length > 1 && (
-            <li>
-              <button
-                type="button"
-                className="h-5 rounded-ui px-1 text-accent hover:underline"
-                onClick={() => {
-                  onChange({
-                    refs: [],
-                    paths: [],
-                    authors: [],
-                    since: null,
-                    until: null,
-                    text: '',
-                    regex: false,
-                    matchCase: false,
-                  });
-                }}
-              >
-                Clear all
-              </button>
-            </li>
+            <button
+              type="button"
+              className="h-5 shrink-0 rounded-ui px-1 text-accent hover:underline"
+              onClick={() => {
+                onChange({
+                  refs: [],
+                  paths: [],
+                  authors: [],
+                  since: null,
+                  until: null,
+                  text: '',
+                  regex: false,
+                  matchCase: false,
+                });
+              }}
+            >
+              Clear all
+            </button>
           )}
-        </ul>
+        </div>
       )}
     </div>
   );

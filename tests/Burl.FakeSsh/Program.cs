@@ -67,12 +67,17 @@ var control = options.FirstOrDefault(o => o.StartsWith("-O ", StringComparison.O
 var socket = options.Where(o => o.StartsWith("-o ControlPath=", StringComparison.Ordinal)).Select(o => o["-o ControlPath=".Length..]).FirstOrDefault();
 if (control is not null)
 {
-    if (control == "-O exit" && socket is not null)
+    if (socket is null || !File.Exists(socket))
+    {
+        return 255;
+    }
+
+    if (control is "-O exit" or "-O stop")
     {
         File.Delete(socket);
     }
 
-    return socket is not null && File.Exists(socket) || control == "-O exit" ? 0 : 255;
+    return 0;
 }
 
 if (options.Contains("-N"))

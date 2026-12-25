@@ -12,17 +12,8 @@ namespace Burl.Core.Content;
 /// </summary>
 public sealed class FileContentReader(IOptions<ContentOptions> contentOptions, IOptions<GitOptions> gitOptions)
 {
-    private static readonly Dictionary<string, string> ImageTypes = new(StringComparer.OrdinalIgnoreCase)
-    {
-        [".png"] = "image/png",
-        [".jpg"] = "image/jpeg",
-        [".jpeg"] = "image/jpeg",
-        [".gif"] = "image/gif",
-        [".webp"] = "image/webp",
-        [".bmp"] = "image/bmp",
-        [".ico"] = "image/x-icon",
-        [".avif"] = "image/avif",
-    };
+    private static readonly HashSet<string> ImageExtensions =
+        new(StringComparer.OrdinalIgnoreCase) { ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".avif" };
 
     /// <param name="repository">The open repository.</param>
     /// <param name="side">Working tree, index, side of a conflict or revision.</param>
@@ -46,9 +37,18 @@ public sealed class FileContentReader(IOptions<ContentOptions> contentOptions, I
         var requested = encoding is null ? null : TextDecoding.GetEncoding(encoding);
         var limit = full ? gitOptions.Value.MaxObjectBytes : contentOptions.Value.MaxInlineBytes;
 
-        var raw = side.Kind == FileSideKind.WorkingTree
-            ? await ReadWorkingTreeAsync(repository, path, limit, cancellationToken)
-            : await ReadObjectAsync(repository, side.ObjectName(path), limit, cancellationToken);
+        // working-tree-encoding describes the file on disk only: git stores such files as UTF-8 in the repository.
+        Task<Encoding?> ReadDeclaredEncodingAsync() => side.Kind == FileSideKind.WorkingTree && requested is null && !IsImageName(path)
+            ? GetWorkingTreeEncodingAsync(repository, path, cancellationToken)
+            : Task.FromResult<Encoding?>(null);
+
+        // A server is asked for the file and its attribute at once, which saves a round trip.
+        var declared = repository.IsRemote ? ReadDeclaredEncodingAsync() : null;
+        var read = side.Kind == FileSideKind.WorkingTree
+            ? ReadWorkingTreeAsync(repository, path, limit, cancellationToken)
+            : ReadObjectAsync(repository, side, path, limit, cancellationToken);
+        await Task.WhenAll(read, declared ?? Task.CompletedTask);
+        var raw = read.Result;
         if (raw.Content is not { } bytes)
         {
             return raw.Result!;
@@ -58,7 +58,7 @@ public sealed class FileContentReader(IOptions<ContentOptions> contentOptions, I
         if (LfsPointerParser.TryParse(bytes, out var pointer))
         {
             lfs = pointer;
-            var stored = await repository.Files.ReadAsync(LfsPointerParser.LocalObjectPath(repository.Files, repository.CommonDirectory, pointer), limit, cancellationToken);
+            var stored = await repository.Files.ReadAsync(LfsPointerParser.LocalObjectPath(repository, pointer), limit, cancellationToken);
             if (!stored.Exists)
             {
                 return new FileContent(ContentKind.LfsObjectMissing, pointer.Size, Lfs: pointer);
@@ -72,10 +72,7 @@ public sealed class FileContentReader(IOptions<ContentOptions> contentOptions, I
             bytes = stored.Content;
         }
 
-        // working-tree-encoding describes the file on disk only: git stores such files as UTF-8 in the repository.
-        var attribute = side.Kind == FileSideKind.WorkingTree && requested is null && lfs is null && ImageType(path) is null
-            ? await GetWorkingTreeEncodingAsync(repository, path, cancellationToken)
-            : null;
+        var attribute = lfs is null ? await (declared ?? ReadDeclaredEncodingAsync()) : null;
         var content = Describe(bytes, path, requested, attribute) with { Lfs = lfs };
         return content.Kind == ContentKind.Text && side.Kind == FileSideKind.WorkingTree && lfs is null && !raw.IsSymbolicLink
             ? content with
@@ -107,12 +104,12 @@ public sealed class FileContentReader(IOptions<ContentOptions> contentOptions, I
             : new FileContent(ContentKind.TooLarge, stream.Length);
     }
 
-    private static string? ImageType(string path) => ImageTypes.GetValueOrDefault(Path.GetExtension(path));
+    private static bool IsImageName(string path) => ImageExtensions.Contains(Path.GetExtension(path));
 
-    /// <summary>An image by its name, else binary or decoded text.</summary>
+    /// <summary>An image by its name and first bytes, else binary or decoded text.</summary>
     private FileContent Describe(byte[] bytes, string path, Encoding? requested, Encoding? attribute)
     {
-        if (ImageType(path) is { } mediaType)
+        if (IsImageName(path) && ImageSignature.MediaType(bytes) is { } mediaType)
         {
             return new FileContent(ContentKind.Image, bytes.Length, ImageBase64: Convert.ToBase64String(bytes), MediaType: mediaType);
         }
@@ -149,19 +146,33 @@ public sealed class FileContentReader(IOptions<ContentOptions> contentOptions, I
 
             // Opening a FIFO would block; git does not track such files either.
             WorkingTreeEntryKind.Other => throw new InvalidRepositoryPathException($"The path '{path}' is not allowed: it is not a regular file."),
-            _ => new RawContent(null, new FileContent(ContentKind.Missing, 0)),
+            _ => new RawContent(
+                null,
+                await RecordedEntry.CheckedOutCommitAsync(repository, path, cancellationToken) is { } commit ? SubmoduleAt(commit) : new FileContent(ContentKind.Missing, 0)),
         };
     }
 
-    private static async Task<RawContent> ReadObjectAsync(RepositoryContext repository, string objectName, int limit, CancellationToken cancellationToken)
+    private static FileContent SubmoduleAt(string commit) => new(ContentKind.Submodule, 0, SubmoduleCommit: commit);
+
+    private static async Task<RawContent> ReadObjectAsync(RepositoryContext repository, FileSide side, string path, int limit, CancellationToken cancellationToken)
     {
-        var info = await repository.Objects.GetInfoAsync(objectName, cancellationToken);
-        if (info is null && repository.IsPartialClone && await NamesAnObjectAsync(repository, objectName, cancellationToken))
+        var info = await repository.Objects.GetInfoAsync(side.ObjectName(path), cancellationToken);
+        if (info is null)
         {
-            return new RawContent(null, new FileContent(ContentKind.NotDownloaded, 0));
+            // An entry whose object is not here belongs to a submodule, or to a partial clone that never downloaded it.
+            var entry = await RecordedEntry.FindAsync(repository, side, path, cancellationToken);
+            return new RawContent(
+                null,
+                entry is { IsSubmodule: true } ? SubmoduleAt(entry.ObjectId)
+                    : new FileContent(entry is not null && repository.IsPartialClone ? ContentKind.NotDownloaded : ContentKind.Missing, 0));
         }
 
-        if (info is null || !info.IsBlob)
+        if (info.IsSubmodule)
+        {
+            return new RawContent(null, SubmoduleAt(info.ObjectId));
+        }
+
+        if (!info.IsBlob)
         {
             return new RawContent(null, new FileContent(ContentKind.Missing, 0));
         }
@@ -175,15 +186,6 @@ public sealed class FileContentReader(IOptions<ContentOptions> contentOptions, I
         return blob is null
             ? new RawContent(null, new FileContent(ContentKind.Missing, 0))
             : new RawContent(blob.Content.ToArray(), null);
-    }
-
-    /// <summary>The name resolves through trees that are present, so only the object itself is missing locally.</summary>
-    private static async Task<bool> NamesAnObjectAsync(RepositoryContext repository, string objectName, CancellationToken cancellationToken)
-    {
-        var result = await repository.Runner.RunAsync(
-            repository.Request("rev-parse", "--verify", "--quiet", objectName) with { SuccessExitCodes = new HashSet<int> { 0, 1, 128 } },
-            cancellationToken);
-        return result.ExitCode == 0;
     }
 
     private static async Task<Encoding?> GetWorkingTreeEncodingAsync(RepositoryContext repository, string path, CancellationToken cancellationToken)

@@ -9,7 +9,9 @@ import { useKeymap } from '../keyboard/useCommand';
 import { ContextMenu } from '../ui/ContextMenu';
 import { DismissibleError } from '../ui/DismissibleError';
 import { listMoveTarget } from '../ui/listKeys';
+import { useViewList } from '../workspace/viewFocus';
 import { parentOf, type TreeRow } from './treeRows';
+import { visibleText } from '../ui/visibleText';
 
 const indent = 12;
 
@@ -50,6 +52,7 @@ export function FileTree({
   onToggle: (path: string) => void;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
+  useViewList(scroller);
   const keymap = useKeymap();
   const itemActions = useItemActions(repoId);
   const gitHub = useGitHub(repoId);
@@ -144,6 +147,7 @@ export function FileTree({
         ref={scroller}
         role="tree"
         aria-label="Files"
+        data-view-list
         aria-activedescendant={current < 0 ? undefined : `tree-${String(current)}`}
         tabIndex={0}
         className="min-h-0 flex-1 overflow-y-auto bg-panel outline-none focus-visible:outline-2"
@@ -196,7 +200,9 @@ export function FileTree({
                 <span aria-hidden="true" className="inline-block w-2 shrink-0 text-muted">
                   {directory ? (expanded ? '▾' : '▸') : ''}
                 </span>
-                <span className={`truncate ${directory ? 'font-semibold' : ''}`}>{entry.name}</span>
+                <span className={`truncate ${directory ? 'font-semibold' : ''}`}>
+                  {visibleText(entry.name)}
+                </span>
                 {kind !== null && <span className="shrink-0 text-small text-muted">{kind}</span>}
                 {loading && <span className="shrink-0 text-small text-muted">…</span>}
               </div>

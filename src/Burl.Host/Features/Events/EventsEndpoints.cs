@@ -97,14 +97,19 @@ internal static class EventsEndpoints
 
     private static IEnumerable<string> Names(RepositoryEvent repositoryEvent)
     {
+        var reopened = repositoryEvent.Changes.HasFlag(RepositoryChanges.Reopened);
+        if (reopened)
+        {
+            yield return RepositoryReopened;
+        }
+
         if (repositoryEvent.Failure is not null)
         {
             yield return WatchFailed;
         }
 
-        if (repositoryEvent.Changes.HasFlag(RepositoryChanges.Reopened))
+        if (reopened)
         {
-            yield return RepositoryReopened;
             yield break;
         }
 

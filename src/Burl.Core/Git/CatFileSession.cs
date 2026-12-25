@@ -2,13 +2,32 @@ using Microsoft.Extensions.Options;
 
 namespace Burl.Core.Git;
 
-/// <summary>Requests to one kind of <c>git cat-file</c>, one at a time; its process starts with the first one.</summary>
-internal sealed class CatFileSession(IGitRunner runner, string repositoryPath, bool withContent, IOptions<GitOptions> options) : IAsyncDisposable
+/// <summary>
+/// Requests to one kind of <c>git cat-file</c>, one at a time; its process starts with the first one and ends when no
+/// other followed for the idle limit.
+/// </summary>
+internal sealed class CatFileSession : IAsyncDisposable
 {
+    private readonly IGitRunner _runner;
+    private readonly string _repositoryPath;
+    private readonly bool _withContent;
+    private readonly IOptions<GitOptions> _options;
+    private readonly TimeSpan _idleLimit;
+    private readonly ITimer _idle;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private CatFileProcess? _process;
     private Task _ended = Task.CompletedTask;
     private bool _disposed;
+
+    public CatFileSession(IGitRunner runner, string repositoryPath, bool withContent, IOptions<GitOptions> options, TimeSpan idleLimit, TimeProvider time)
+    {
+        _runner = runner;
+        _repositoryPath = repositoryPath;
+        _withContent = withContent;
+        _options = options;
+        _idleLimit = idleLimit;
+        _idle = time.CreateTimer(_ => EndIdle(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+    }
 
     public async Task<T?> RunAsync<T>(string objectName, Func<CatFileProcess, CancellationToken, Task<T?>> request, CancellationToken cancellationToken)
         where T : class
@@ -16,8 +35,8 @@ internal sealed class CatFileSession(IGitRunner runner, string repositoryPath, b
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            var timeout = options.Value.DefaultTimeout;
+            ObjectDisposedException.ThrowIf(_disposed, typeof(GitObjectReader));
+            var timeout = _options.Value.DefaultTimeout;
             if (objectName.StartsWith(':'))
             {
                 Replace(process => process.DisposeAsync().AsTask());
@@ -27,7 +46,7 @@ internal sealed class CatFileSession(IGitRunner runner, string repositoryPath, b
             for (var attempt = 1; ; attempt++)
             {
                 var reused = _process is not null;
-                var process = _process ??= new CatFileProcess(runner, repositoryPath, withContent);
+                var process = _process ??= new CatFileProcess(_runner, _repositoryPath, _withContent);
 
                 using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 timeoutSource.CancelAfter(timeout);
@@ -61,6 +80,7 @@ internal sealed class CatFileSession(IGitRunner runner, string repositoryPath, b
         }
         finally
         {
+            _idle.Change(_idleLimit, Timeout.InfiniteTimeSpan);
             _gate.Release();
         }
     }
@@ -76,7 +96,26 @@ internal sealed class CatFileSession(IGitRunner runner, string repositoryPath, b
             }
 
             _disposed = true;
+            await _idle.DisposeAsync();
             await Task.WhenAll(_process?.DisposeAsync().AsTask() ?? Task.CompletedTask, _ended);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private void EndIdle()
+    {
+        // A request that is running starts the time again when it ends.
+        if (!_gate.Wait(0))
+        {
+            return;
+        }
+
+        try
+        {
+            Replace(process => process.DisposeAsync().AsTask());
         }
         finally
         {

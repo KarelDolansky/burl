@@ -64,10 +64,13 @@ export type CommitResult = components['schemas']['CommitResult'];
 export type CommitMessageHelp = components['schemas']['CommitMessageHelp'];
 
 /** The commit template and the messages of the last commits. */
-export async function fetchCommitMessageHelp(repoId: string): Promise<CommitMessageHelp> {
+export async function fetchCommitMessageHelp(
+  repoId: string,
+  signal: AbortSignal,
+): Promise<CommitMessageHelp> {
   return unwrap(
     'GET /api/repos/{repoId}/commit-message',
-    await api.GET('/api/repos/{repoId}/commit-message', { params: { path: { repoId } } }),
+    await api.GET('/api/repos/{repoId}/commit-message', { params: { path: { repoId } }, signal }),
   );
 }
 

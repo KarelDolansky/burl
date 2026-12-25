@@ -2,7 +2,7 @@ using Microsoft.Extensions.Options;
 
 namespace Burl.Host.Features.Updates;
 
-/// <summary>Where and how often an installed Burl looks for a newer release (plan 3.1 Updates).</summary>
+/// <summary>Where and how often an installed Burl looks for a newer release.</summary>
 internal sealed class UpdateOptions
 {
     public const string SectionName = "Burl:Updates";

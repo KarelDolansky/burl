@@ -244,7 +244,10 @@ function PushToRemoteDialog({
   onPush: (remote: string) => void;
   onCancel: () => void;
 }) {
-  const remotes = useQuery({ queryKey: queryKeys.remotes(repoId), queryFn: () => listRemotes(repoId) });
+  const remotes = useQuery({
+    queryKey: queryKeys.remotes(repoId),
+    queryFn: ({ signal }) => listRemotes(repoId, signal),
+  });
   const [chosen, setChosen] = useState<string | null>(null);
   const names = remotes.data?.map((remote) => remote.name) ?? [];
   const selected = chosen ?? (names.includes('origin') ? 'origin' : (names[0] ?? null));

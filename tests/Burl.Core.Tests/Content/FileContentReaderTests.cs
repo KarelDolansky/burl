@@ -4,8 +4,10 @@ using Burl.Core.Content;
 using Burl.Core.Git;
 using Burl.Core.Repositories;
 using Burl.Core.Tests.Infrastructure;
+using Burl.Core.Trust;
 using Burl.Testing;
 using Microsoft.Extensions.Options;
+using NSubstitute;
 
 namespace Burl.Core.Tests.Content;
 
@@ -155,6 +157,21 @@ public sealed class FileContentReaderTests : IAsyncDisposable
         committed.Lfs.ShouldBe(pointer);
     }
 
+    /// <summary>A path of the repository's own could name another computer, which reading would log in to.</summary>
+    [Theory]
+    [InlineData(true, ContentKind.Text)]
+    [InlineData(false, ContentKind.LfsObjectMissing)]
+    public async Task ReadAsync_TheLfsStoreOfTheRepositorysConfigIsUsedOnceItIsTrusted(bool trusted, ContentKind kind)
+    {
+        AddLfsFile("asset.txt", Encoding.UTF8.GetBytes("stored elsewhere\n"), storeObject: true, Path.Combine(_repository.GitDirectory, "other store"));
+        _repository.Git("config", "lfs.storage", "other store");
+        var store = Substitute.For<IRepositoryTrustStore>();
+        store.IsTrustedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(trusted);
+        _context = await Infrastructure.Repositories.CreateOpener(store).OpenAsync(_repository.Path, Token);
+
+        (await ReadAsync(FileSide.WorkingTree, "asset.txt")).Kind.ShouldBe(kind);
+    }
+
     [Fact]
     public async Task ReadAsync_LfsPointerWithoutLocalObjectIsReportedNotShown()
     {
@@ -172,17 +189,54 @@ public sealed class FileContentReaderTests : IAsyncDisposable
     public async Task ReadAsync_BinaryAndImages()
     {
         byte[] png = [0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D];
-        _repository.WriteFile("data.bin", new byte[] { 1, 0, 2, 3 }).WriteFile("logo.png", png);
+        _repository.WriteFile("data.bin", new byte[] { 1, 0, 2, 3 }).WriteFile("logo.png", png).WriteFile("utf-32.txt", [0xFF, 0xFE, 0, 0, .. Encoding.UTF32.GetBytes("text\n")]);
         _repository.Commit("Binary");
 
         var binary = await ReadAsync(FileSide.Parse("HEAD"), "data.bin");
         var image = await ReadAsync(FileSide.WorkingTree, "logo.png");
+        var utf32 = await ReadAsync(FileSide.WorkingTree, "utf-32.txt");
 
         binary.Kind.ShouldBe(ContentKind.Binary);
         binary.Size.ShouldBe(4);
+        utf32.Kind.ShouldBe(ContentKind.Binary);
         image.Kind.ShouldBe(ContentKind.Image);
         image.MediaType.ShouldBe("image/png");
         Convert.FromBase64String(image.ImageBase64!).ShouldBe(png);
+    }
+
+    [Theory]
+    [InlineData("89504E470D0A1A0A0000000D", "image/png")]
+    [InlineData("FFD8FFE000104A464946", "image/jpeg")]
+    [InlineData("474946383761", "image/gif")]
+    [InlineData("474946383961", "image/gif")]
+    [InlineData("424D3600000000000000", "image/bmp")]
+    [InlineData("000001000100", "image/x-icon")]
+    [InlineData("524946460000000057454250", "image/webp")]
+    [InlineData("0000001C6674797061766966", "image/avif")]
+    [InlineData("0000001C667479706D696631", "image/avif")]
+    public async Task ReadAsync_ImagesAreKnownByTheirContent(string content, string mediaType)
+    {
+        _repository.WriteFile("picture.PNG", Convert.FromHexString(content)).WriteFile("picture.dat", Convert.FromHexString(content));
+
+        var image = await ReadAsync(FileSide.WorkingTree, "picture.PNG");
+        var other = await ReadAsync(FileSide.WorkingTree, "picture.dat");
+
+        image.Kind.ShouldBe(ContentKind.Image);
+        image.MediaType.ShouldBe(mediaType);
+        other.Kind.ShouldNotBe(ContentKind.Image);
+    }
+
+    [Theory]
+    [InlineData("../shared/logo.png", ContentKind.Text)]
+    [InlineData("", ContentKind.Text)]
+    [InlineData("RIFF\0\0\0\0WAVE", ContentKind.Binary)]
+    public async Task ReadAsync_AFileThatIsOnlyNamedLikeAnImageIsNone(string content, ContentKind kind)
+    {
+        _repository.WriteFile("logo.png", content);
+        _repository.Commit("Logo");
+
+        (await ReadAsync(FileSide.WorkingTree, "logo.png")).Kind.ShouldBe(kind);
+        (await ReadAsync(FileSide.Parse("HEAD"), "logo.png")).Kind.ShouldBe(kind);
     }
 
     [Fact]
@@ -230,6 +284,7 @@ public sealed class FileContentReaderTests : IAsyncDisposable
 
         (await ReadAsync(FileSide.Parse("conflict:head"), "both.txt")).Text.ShouldBe("main ž\n");
         (await ReadAsync(FileSide.Parse("conflict:incoming"), "both.txt")).Text.ShouldBe("topic ž\n");
+        (await ReadAsync(FileSide.Parse("conflict:base"), "deleted.txt")).Text.ShouldBe("ancestor\n");
         (await ReadAsync(FileSide.ConflictHead, "deleted.txt")).Kind.ShouldBe(ContentKind.Missing);
         (await ReadAsync(FileSide.ConflictIncoming, "deleted.txt")).Text.ShouldBe("topic\n");
 
@@ -274,7 +329,7 @@ public sealed class FileContentReaderTests : IAsyncDisposable
         return await reader.ReadAsync(_context, side, path, full, encoding, Token);
     }
 
-    private LfsPointer AddLfsFile(string path, byte[] content, bool storeObject)
+    private LfsPointer AddLfsFile(string path, byte[] content, bool storeObject, string? lfsDirectory = null)
     {
         var oid = Convert.ToHexStringLower(SHA256.HashData(content));
         var pointer = new LfsPointer(oid, content.Length);
@@ -282,7 +337,7 @@ public sealed class FileContentReaderTests : IAsyncDisposable
         _repository.Commit("LFS pointer");
         if (storeObject)
         {
-            var objectPath = LfsPointerParser.LocalObjectPath(Burl.Core.Files.LocalRepositoryFiles.Instance, _repository.GitDirectory, pointer);
+            var objectPath = Path.Combine(lfsDirectory ?? Path.Combine(_repository.GitDirectory, "lfs"), "objects", oid[..2], oid[2..4], oid);
             Directory.CreateDirectory(Path.GetDirectoryName(objectPath)!);
             File.WriteAllBytes(objectPath, content);
         }

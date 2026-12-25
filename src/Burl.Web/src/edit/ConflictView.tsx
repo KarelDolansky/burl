@@ -101,10 +101,11 @@ export function ConflictView({
   const [hint, setHint] = useState<Direction | null>(null);
   const active = conflictAt(conflicts, line);
   const { whitespace } = preferences;
+  const versions = { head: head.text, incoming: incoming.text };
 
   const sideTexts = (side: ConflictSideName, version: ConflictVersion) => () => ({
     oldContent: version.text,
-    newContent: withSideTaken(text, conflicts, side),
+    newContent: withSideTaken(text, conflicts, side, versions),
   });
   const left = useMergeHunks(
     repoId,
@@ -174,7 +175,7 @@ export function ConflictView({
   const take = (choice: ConflictChoice) => {
     const conflict: Conflict | undefined = active === null ? undefined : conflicts[active];
     if (conflict !== undefined) {
-      panes.current?.replace((result) => resolveConflict(result, conflict, choice));
+      panes.current?.replace((result) => resolveConflict(result, conflict, choice, versions));
     }
   };
 
@@ -211,7 +212,7 @@ export function ConflictView({
                 return revertHunk(hunk.hunk, content.text, result, lineBreak);
               }
               const conflict = conflicts[hunk.conflict];
-              return conflict === undefined ? null : resolveConflict(result, conflict, name);
+              return conflict === undefined ? null : resolveConflict(result, conflict, name, versions);
             },
           }
         : null,

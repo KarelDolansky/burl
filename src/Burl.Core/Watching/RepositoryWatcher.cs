@@ -1,4 +1,5 @@
 using System.Text;
+using Burl.Core.Files;
 using Burl.Core.Git;
 using Burl.Core.Repositories;
 using Microsoft.Extensions.Logging;
@@ -10,20 +11,24 @@ namespace Burl.Core.Watching;
 /// working-tree paths count only when git does not ignore them (<c>git check-ignore</c>, run through the
 /// repository's current runner, so its trust decision applies). File-system events follow a directory, not its path, so
 /// the watcher also looks in intervals whether another repository took its place; opening that one again ends this watcher.
+/// So does opening the repository again once a limit that ended the watching no longer stands in the way.
 /// </summary>
 public sealed partial class RepositoryWatcher : IRepositoryWatcher
 {
     private const int WindowsBufferBytes = 64 * 1024;
 
+    /// <summary>Far more than a start takes on a drive that answers.</summary>
+    private static readonly TimeSpan StartLimit = TimeSpan.FromSeconds(1);
+
     private readonly Func<CancellationToken, Task<RepositoryContext>> _current;
     private readonly Func<CancellationToken, Task<RepositoryContext>> _reopen;
     private readonly Action<RepositoryEvent> _publish;
+    private readonly IDirectoryWatching _directories;
     private readonly WatcherOptions _options;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<RepositoryWatcher> _logger;
     private readonly WatchedLocations _locations;
     private readonly List<FileSystemWatcher> _watchers = [];
-    private readonly Lock _starting = new();
     private readonly Lock _lock = new();
     private readonly HashSet<string> _paths = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _stopping = new();
@@ -35,14 +40,17 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
     private long _changedAt;
     private bool _complete;
     private bool _failed;
+    private WatchFailure? _failure;
     private bool _disposed;
     private Task _flushes = Task.CompletedTask;
     private Task _checks = Task.CompletedTask;
+    private Task _start = Task.CompletedTask;
 
     /// <param name="repository">The repository to watch.</param>
     /// <param name="current">The repository as it is on disk now; opens it again when it changed.</param>
     /// <param name="reopen">Opens the repository again.</param>
     /// <param name="publish">Receives the notifications, on a thread-pool thread.</param>
+    /// <param name="directories">The file-system events.</param>
     /// <param name="options">Debounce, limits and the interval of the checks.</param>
     /// <param name="timeProvider">Clock of the debounce and the checks.</param>
     /// <param name="logger">Logs failures of the ignore check and of watching.</param>
@@ -51,6 +59,7 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
         Func<CancellationToken, Task<RepositoryContext>> current,
         Func<CancellationToken, Task<RepositoryContext>> reopen,
         Action<RepositoryEvent> publish,
+        IDirectoryWatching directories,
         WatcherOptions options,
         TimeProvider timeProvider,
         ILogger<RepositoryWatcher> logger)
@@ -59,12 +68,14 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
         ArgumentNullException.ThrowIfNull(current);
         ArgumentNullException.ThrowIfNull(reopen);
         ArgumentNullException.ThrowIfNull(publish);
+        ArgumentNullException.ThrowIfNull(directories);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(logger);
         _current = current;
         _reopen = reopen;
         _publish = publish;
+        _directories = directories;
         _options = options;
         _timeProvider = timeProvider;
         _logger = logger;
@@ -86,12 +97,12 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
     }
 
     /// <summary>
-    /// Starts watching, unless the watcher was disposed meanwhile. A failure is published as a <see cref="WatchFailure"/>,
-    /// not thrown.
+    /// Starts watching in the background, unless the watcher was disposed meanwhile: a drive that does not answer blocks
+    /// the start until it is back. A failure is published as a <see cref="WatchFailure"/>, not thrown.
     /// </summary>
     public void Start()
     {
-        lock (_starting)
+        lock (_lock)
         {
             if (_disposed)
             {
@@ -99,43 +110,29 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
             }
 
             _checks = Task.Run(() => CheckAsync(_stopping.Token));
-            try
-            {
-                foreach (var root in _locations.Roots)
-                {
-                    Watch(root);
-                }
-
-                var complete = _locations.Roots.All(ChangeNotifications.AreComplete);
-                lock (_lock)
-                {
-                    _complete = complete;
-                }
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
-            {
-                Fail(e);
-            }
-
-            _watching.TrySetResult(_timeProvider.GetTimestamp());
+            _start = BlockingThreads.Shared.RunAsync(WatchRoots);
         }
     }
 
+    /// <summary>
+    /// Afterwards nothing holds the directories, unless the start is still blocked: it is not waited for, and ends what
+    /// it started once it goes on.
+    /// </summary>
     public async ValueTask DisposeAsync()
     {
         Task flushes;
-        lock (_starting)
+        FileSystemWatcher[] watchers;
+        lock (_lock)
         {
-            lock (_lock)
-            {
-                _disposed = true;
-                flushes = _flushes;
-            }
+            _disposed = true;
+            flushes = _flushes;
+            watchers = [.. _watchers];
         }
 
         await _stopping.CancelAsync();
         _watching.TrySetResult(_timeProvider.GetTimestamp());
-        foreach (var watcher in _watchers)
+        await _start.WaitAsync(StartLimit).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        foreach (var watcher in watchers)
         {
             watcher.EnableRaisingEvents = false;
             watcher.Dispose();
@@ -147,14 +144,37 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
         _stopping.Dispose();
     }
 
+    private void WatchRoots()
+    {
+        try
+        {
+            foreach (var root in _locations.Roots)
+            {
+                Watch(root);
+            }
+
+            var complete = _locations.Roots.All(ChangeNotifications.AreComplete);
+            lock (_lock)
+            {
+                _complete = complete;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            Fail(e);
+        }
+        finally
+        {
+            _watching.TrySetResult(_timeProvider.GetTimestamp());
+        }
+    }
+
     private void Watch(string root)
     {
-        var watcher = new FileSystemWatcher(root)
-        {
-            IncludeSubdirectories = true,
-            NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite
-                | NotifyFilters.Size | NotifyFilters.Attributes,
-        };
+        var watcher = _directories.Create(root);
+        watcher.IncludeSubdirectories = true;
+        watcher.NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite
+            | NotifyFilters.Size | NotifyFilters.Attributes;
         if (OperatingSystem.IsWindows())
         {
             watcher.InternalBufferSize = WindowsBufferBytes;
@@ -165,13 +185,32 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
         watcher.Deleted += OnChanged;
         watcher.Renamed += OnRenamed;
         watcher.Error += OnError;
-        _watchers.Add(watcher);
-        watcher.EnableRaisingEvents = true;
+        var isUsed = false;
+        try
+        {
+            watcher.EnableRaisingEvents = true;
+            lock (_lock)
+            {
+                isUsed = !_disposed && !_failed;
+                if (isUsed)
+                {
+                    _watchers.Add(watcher);
+                }
+            }
+        }
+        finally
+        {
+            if (!isUsed)
+            {
+                watcher.Dispose();
+            }
+        }
     }
 
     /// <summary>
     /// Looks in intervals whether the repository is still the watched one. While it is missing the views hear about it
-    /// once; when it is back it is opened again, because the events of the old directory have ended. Never throws.
+    /// once; when it is back it is opened again, because the events of the old directory have ended. Opening it again
+    /// brings a new watcher, so the checks of this one end. Never throws.
     /// </summary>
     private async Task CheckAsync(CancellationToken stopping)
     {
@@ -183,8 +222,13 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
             {
                 try
                 {
-                    await (missing ? _reopen(stopping) : _current(stopping));
-                    missing = false;
+                    if (missing || CanWatchAgain())
+                    {
+                        await _reopen(stopping);
+                        return;
+                    }
+
+                    await _current(stopping);
                 }
                 catch (Exception e) when (e is not (OperationCanceledException or RepositoryNotFoundException))
                 {
@@ -203,6 +247,53 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
         }
         catch (RepositoryNotFoundException)
         {
+        }
+    }
+
+    /// <summary>
+    /// Whether the limit that ended the watching no longer stands in the way. An instance can be tried out for next to
+    /// nothing; trying out the watches would take those of the other programs, so their limit must have been raised.
+    /// </summary>
+    private bool CanWatchAgain()
+    {
+        WatchFailure? failure;
+        lock (_lock)
+        {
+            failure = _failure;
+        }
+
+        return failure?.Kind switch
+        {
+            WatchFailureKind.InstanceLimit => HasFreeInstances(),
+            WatchFailureKind.WatchLimit => failure.IsLimitRaised(_directories.ReadKernelSetting),
+            _ => false,
+        };
+    }
+
+    private bool HasFreeInstances()
+    {
+        var tried = new List<FileSystemWatcher>();
+        try
+        {
+            foreach (var root in _locations.Roots)
+            {
+                var watcher = _directories.Create(root);
+                tried.Add(watcher);
+                watcher.EnableRaisingEvents = true;
+            }
+
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return false;
+        }
+        finally
+        {
+            foreach (var watcher in tried)
+            {
+                watcher.Dispose();
+            }
         }
     }
 
@@ -229,17 +320,19 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
 
     private void Fail(Exception exception)
     {
+        FileSystemWatcher[] watchers;
         lock (_lock)
         {
-            if (_failed)
+            if (_failed || _disposed)
             {
                 return;
             }
 
             _failed = true;
+            watchers = [.. _watchers];
         }
 
-        foreach (var watcher in _watchers)
+        foreach (var watcher in watchers)
         {
             watcher.EnableRaisingEvents = false;
         }
@@ -251,10 +344,13 @@ public sealed partial class RepositoryWatcher : IRepositoryWatcher
         }
 
         LogWatchFailed(_logger, exception, _locations.Display);
-        _publish(new RepositoryEvent(
-            RepositoryChanges.All,
-            _timeProvider.GetTimestamp(),
-            WatchFailure.From(exception, WatchFailure.ReadKernelSetting)));
+        var failure = WatchFailure.From(exception, _directories.ReadKernelSetting);
+        lock (_lock)
+        {
+            _failure = failure;
+        }
+
+        _publish(new RepositoryEvent(RepositoryChanges.All, _timeProvider.GetTimestamp(), failure));
     }
 
     private void Record(string? fullPath)

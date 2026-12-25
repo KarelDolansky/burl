@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
-import { fetchBranchPullRequest } from '../api/github';
+import { fetchBranchPullRequest, type PullRequestSummary } from '../api/github';
 import { queryKeys } from '../api/queryKeys';
+import { gitHubQuery, hasRunningChecks } from './gitHubQuery';
 
 /**
  * The branch's name on github.com: the upstream's branch when the upstream is on the GitHub remote, else the local
@@ -24,9 +25,9 @@ export function useBranchPullRequest(repoId: string, branch: string | null) {
     queryKey: queryKeys.gitHubBranchPullRequest(repoId, branch ?? ''),
     queryFn: () => fetchBranchPullRequest(repoId, branch ?? ''),
     enabled: branch !== null,
-    staleTime: 60_000,
-    retry: false,
-    refetchOnWindowFocus: false,
+    ...gitHubQuery<PullRequestSummary | null>(
+      (pullRequest) => pullRequest !== null && hasRunningChecks(pullRequest),
+    ),
   });
   return query.data ?? null;
 }

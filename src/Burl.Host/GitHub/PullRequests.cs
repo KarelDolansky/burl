@@ -56,6 +56,11 @@ public sealed record PullRequestSummary(
     Uri Url,
     bool Comparable);
 
+/// <summary>Open pull requests, most recently updated first.</summary>
+/// <param name="PullRequests">At most 50 of them.</param>
+/// <param name="Total">How many are open.</param>
+public sealed record PullRequestList(IReadOnlyList<PullRequestSummary> PullRequests, int Total);
+
 /// <summary>The latest review of one reviewer that approved or asked for changes, or a comment.</summary>
 public sealed record PullRequestReview(string? Author, ReviewState State);
 

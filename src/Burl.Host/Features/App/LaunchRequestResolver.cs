@@ -4,7 +4,9 @@ using Burl.Core.Files;
 using Burl.Core.Git;
 using Burl.Core.History;
 using Burl.Core.Repositories;
+using Burl.Core.Ssh;
 using Burl.Host.Cli;
+using Burl.Host.Hosting;
 
 namespace Burl.Host.Features.App;
 
@@ -13,12 +15,15 @@ internal sealed class LaunchValidationException(string message) : Exception(mess
 
 /// <summary>
 /// Turns the command line into the launch request, validating <c>burl diff</c>, <c>burl log</c>, <c>burl show</c> and <c>burl blame</c>
-/// with git like git itself does (plan 4.7): revisions resolve to commits, paths are relative to the current directory
+/// with git like git itself does: revisions resolve to commits, paths are relative to the current directory
 /// and, where git requires it, known to git. The repository is opened under its trust decision, so its own configured
 /// commands never run.
 /// </summary>
 internal sealed class LaunchRequestResolver(RepositoryOpener opener)
 {
+    /// <param name="options">The parsed command line.</param>
+    /// <param name="currentDirectory">Where the command runs: <see cref="LaunchRequest.DirectoryOf"/>.</param>
+    /// <param name="cancellationToken">Cancels git.</param>
     /// <exception cref="LaunchValidationException">The command line names something git does not know.</exception>
     public Task<LaunchRequest> ResolveAsync(LaunchOptions options, string currentDirectory, CancellationToken cancellationToken)
     {
@@ -315,6 +320,10 @@ internal sealed class LaunchRequestResolver(RepositoryOpener opener)
         {
             throw new LaunchValidationException($"'{typed}' has fewer than {startLine} lines in {label}.");
         }
+        catch (ArgumentException e)
+        {
+            throw new LaunchValidationException(e.Explanation());
+        }
     }
 
     private static LaunchValidationException NoCommitsYet(string root) =>
@@ -322,6 +331,16 @@ internal sealed class LaunchRequestResolver(RepositoryOpener opener)
 
     private async Task<RepositoryContext> OpenAsync(string directory, CancellationToken cancellationToken)
     {
+        if (SshLocation.LooksRemote(directory))
+        {
+            throw new LaunchValidationException($"'{directory}' is on a server; open it with burl <path> and pick the view there.");
+        }
+
+        if (File.Exists(directory))
+        {
+            throw new LaunchValidationException($"'{directory}' is a file; the path before a command is the directory it runs in.");
+        }
+
         try
         {
             return await opener.OpenAsync(directory, cancellationToken);

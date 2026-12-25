@@ -8,10 +8,10 @@ export type PullMode = NonNullable<components['schemas']['PullMode']>;
 export type PullResponse = components['schemas']['PullResponse'];
 export type PushResult = components['schemas']['PushResult'];
 
-export async function listRemotes(repoId: string): Promise<RemoteInfo[]> {
+export async function listRemotes(repoId: string, signal: AbortSignal): Promise<RemoteInfo[]> {
   return unwrap(
     'GET /api/repos/{repoId}/remotes',
-    await api.GET('/api/repos/{repoId}/remotes', { params: { path: { repoId } } }),
+    await api.GET('/api/repos/{repoId}/remotes', { params: { path: { repoId } }, signal }),
   );
 }
 

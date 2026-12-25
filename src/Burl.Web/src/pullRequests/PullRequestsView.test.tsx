@@ -60,6 +60,7 @@ function handlers(overrides: Record<string, Handler> = {}): Record<string, Handl
           pullRequest(7, { checks: 'Failure' }),
           pullRequest(8, { isDraft: true, comparable: false, fromFork: true }),
         ],
+        total: 2,
       }),
     [`GET /api/repos/${repoId}/github/pull-requests/7`]: () => json(detail),
     [`GET /api/repos/${repoId}/github/pull-requests/8`]: () =>
@@ -159,11 +160,72 @@ describe('PullRequestsView', () => {
 
     const pane = await screen.findByRole('region', { name: 'Pull request' });
 
-    expect(within(pane).getByText(/from a fork/)).toBeTruthy();
+    expect(await within(pane).findByText(/from a fork/)).toBeTruthy();
     const compare = within(pane).getByRole('button', { name: 'Compare' });
     expect((compare as HTMLButtonElement).disabled).toBe(true);
-    expect(compare.title).toBe('The commits of the pull request are not in this repository; fetch first');
+    expect(compare.title).toBe('The commits of the pull request are in a fork, which a fetch does not read');
     expect(await within(pane).findByText('No reviews yet.')).toBeTruthy();
+  });
+
+  it('shows a pull request that is not open any more', async () => {
+    mockApi(
+      handlers({
+        [`GET /api/repos/${repoId}/github/pull-requests/5`]: () =>
+          json({ pullRequest: pullRequest(5, { state: 'Merged' }), reviews: [], checks: [] }),
+      }),
+    );
+    renderView('?number=5');
+
+    const pane = await screen.findByRole('region', { name: 'Pull request' });
+
+    expect(await within(pane).findByRole('heading', { name: 'Change 5' })).toBeTruthy();
+    expect(within(pane).getByText('Merged')).toBeTruthy();
+    expect(within(pane).getByText(/bob-example got merged/)).toBeTruthy();
+  });
+
+  it('says when the pull request does not exist', async () => {
+    mockApi(
+      handlers({
+        [`GET /api/repos/${repoId}/github/pull-requests/99`]: () =>
+          problem(404, 'github-issue-not-found', '#99 does not exist.'),
+      }),
+    );
+    renderView('?number=99');
+
+    const pane = await screen.findByRole('region', { name: 'Pull request' });
+
+    expect(await within(pane).findByText(/#99 does not exist\./)).toBeTruthy();
+  });
+
+  it('says how many pull requests are open when the list does not hold all of them', async () => {
+    mockApi(
+      handlers({
+        [`GET /api/repos/${repoId}/github/pull-requests`]: () =>
+          json({ pullRequests: [pullRequest(7), pullRequest(8)], total: 120 }),
+      }),
+    );
+    renderView();
+
+    expect(await screen.findByText('2 of 120 open')).toBeTruthy();
+  });
+
+  it('asks again for the list and the selected pull request', async () => {
+    const calls = mockApi(handlers());
+    renderView('?number=7');
+    const pane = await screen.findByRole('region', { name: 'Pull request' });
+    await within(pane).findByText('carol-example requested changes');
+    calls.length = 0;
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+
+    await waitFor(() => {
+      expect(calls).toEqual(
+        expect.arrayContaining([
+          `GET /api/repos/${repoId}/github/pull-requests`,
+          `GET /api/repos/${repoId}/github/pull-requests/7`,
+        ]),
+      );
+    });
   });
 
   it('moves the selection with the keyboard', async () => {

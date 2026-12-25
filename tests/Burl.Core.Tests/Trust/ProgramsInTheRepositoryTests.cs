@@ -56,10 +56,8 @@ public sealed class ProgramsInTheRepositoryTests : IDisposable
         var options = Options.Create(new SshOptions { ShareConnections = false });
         var program = new SshProgram(options, new ExecutableLocator(new ProcessSystemEnvironment()));
         var runners = new SshGitRunners(
-            program,
-            options,
             Options.Create(new GitOptions()),
-            new SshConnections(program, options, NullLogger<SshConnections>.Instance),
+            new SshConnections(program, options, TimeProvider.System, NullLogger<SshConnections>.Instance),
             NullLoggerFactory.Instance);
         var destination = new SshDestination(null, "burl.invalid", null);
 

@@ -19,10 +19,10 @@ export function initials(name: string): string {
 /** Lanes 6 and 7 are left out: brown and grey look too much like the others in a small badge. */
 const authorLanes = 6;
 
-/** The lane colour of an author: the same for every commit with this e-mail, however it is capitalised. */
-export function authorLane(email: string): number {
+/** The lane colour of an author: the same for every commit with this e-mail or name, however it is capitalised. */
+export function authorLane(id: string): number {
   let hash = 0x811c9dc5;
-  for (const byte of new TextEncoder().encode(email.trim().toLowerCase())) {
+  for (const byte of new TextEncoder().encode(id.trim().toLowerCase())) {
     hash = Math.imul(hash ^ byte, 0x01000193) >>> 0;
   }
   return hash % authorLanes;

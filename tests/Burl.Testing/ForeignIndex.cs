@@ -47,7 +47,7 @@ public static class ForeignIndex
         return Path.Combine(repository.GitDirectory, "index");
     }
 
-    /// <summary>The entries of an index of version 2: 62 bytes, the name, and 1 to 8 zero bytes up to a multiple of 8.</summary>
+    /// <summary>The entries of an index of version 2: file data, id and flags, the name, and 1 to 8 zero bytes up to a multiple of 8.</summary>
     private static List<(int Offset, string Name)> Entries(byte[] index)
     {
         if (Get(index, 4) != 2)
@@ -57,10 +57,11 @@ public static class ForeignIndex
 
         var entries = new List<(int Offset, string Name)>();
         var offset = 12;
+        var header = 40 + (TestRepository.IdLength / 2) + 2;
         for (var i = 0; i < Get(index, 8); i++)
         {
-            var length = Array.IndexOf(index, (byte)0, offset + 62) - offset;
-            entries.Add((offset, Encoding.UTF8.GetString(index, offset + 62, length - 62)));
+            var length = Array.IndexOf(index, (byte)0, offset + header) - offset;
+            entries.Add((offset, Encoding.UTF8.GetString(index, offset + header, length - header)));
             offset += (length + 8) & ~7;
         }
 

@@ -1,6 +1,6 @@
 name: Benchmarks
 
-# Plan 4.10: the large-repository targets and parser benchmarks, weekly and on demand. Results are stored as
+# The large-repository targets and parser benchmarks, weekly and on demand. Results are stored as
 # artifacts; a measurement more than 20 % slower than in the latest successful run on the same processor model fails
 # the workflow. Hosted runners come with different processors, and timings across them differ by more than 20 %.
 on:

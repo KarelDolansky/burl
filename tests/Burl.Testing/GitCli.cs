@@ -25,9 +25,12 @@ public static class GitCli
         "GIT_OPTIONAL_LOCKS",
     ];
 
+    /// <summary>The real git on Windows, where the one on <c>PATH</c> is a launcher that starts it as a second process.</summary>
+    private static readonly string Program = OperatingSystem.IsWindows() ? BehindLauncher() ?? "git" : "git";
+
     public static GitCliResult Run(string workingDirectory, IReadOnlyDictionary<string, string>? environment, params IReadOnlyList<string> arguments)
     {
-        var info = new ProcessStartInfo("git")
+        var info = new ProcessStartInfo(Program)
         {
             WorkingDirectory = workingDirectory,
             UseShellExecute = false,
@@ -39,7 +42,7 @@ public static class GitCli
             StandardErrorEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
         };
 
-        foreach (var argument in arguments)
+        foreach (var argument in (IEnumerable<string>)["-c", "safe.bareRepository=all", .. arguments])
         {
             info.ArgumentList.Add(argument);
         }
@@ -47,6 +50,12 @@ public static class GitCli
         foreach (var variable in InheritedRepositoryVariables)
         {
             info.Environment.Remove(variable);
+        }
+
+        if (Program != "git")
+        {
+            // Then git adds the directories of its own tools to PATH, as the launcher does.
+            info.Environment.Remove("MSYSTEM");
         }
 
         info.Environment["GIT_AUTHOR_NAME"] = AuthorName;
@@ -66,6 +75,15 @@ public static class GitCli
         var stderr = process.StandardError.ReadToEndAsync();
         process.WaitForExit();
         return new GitCliResult(process.ExitCode, stdout.GetAwaiter().GetResult(), stderr.GetAwaiter().GetResult());
+    }
+
+    private static string? BehindLauncher()
+    {
+        var directories = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+        var installation = Path.GetDirectoryName(directories.FirstOrDefault(directory => File.Exists(Path.Combine(directory, "git.exe"))));
+        return installation is null
+            ? null
+            : new[] { "clangarm64", "ucrt64", "mingw64" }.Select(system => Path.Combine(installation, system, "bin", "git.exe")).FirstOrDefault(File.Exists);
     }
 
     /// <summary>Runs git and returns its trimmed standard output; throws when it fails.</summary>

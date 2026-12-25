@@ -48,7 +48,7 @@ internal sealed class TestBurlHost : IAsyncDisposable
             ? given
             : Directory.CreateTempSubdirectory("burl-host-tests-").FullName;
         var options = new LaunchOptions(Browser: true, Port: null, SmokeTest: false, Difftool: difftool);
-        var app = BurlApplication.Build(options, builder =>
+        var app = BurlApplication.Build(options, configure: builder =>
         {
             builder.WebHost.UseTestServer();
             var settings = new Dictionary<string, string?>(configuration ?? new Dictionary<string, string?>())
@@ -67,8 +67,17 @@ internal sealed class TestBurlHost : IAsyncDisposable
             app.Services.GetRequiredService<SingleInstance>().Claim();
         }
 
-        await app.StartAsync(TestContext.Current.CancellationToken);
-        return new TestBurlHost(app, stateDirectory, deleteStateDirectory);
+        var host = new TestBurlHost(app, stateDirectory, deleteStateDirectory);
+        try
+        {
+            await app.StartAsync(TestContext.Current.CancellationToken);
+            return host;
+        }
+        catch
+        {
+            await host.DeleteAsync();
+            throw;
+        }
     }
 
     /// <summary>A client whose requests carry the expected <c>Host</c> header and no credentials.</summary>
@@ -89,6 +98,11 @@ internal sealed class TestBurlHost : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _app.StopAsync(CancellationToken.None);
+        await DeleteAsync();
+    }
+
+    private async Task DeleteAsync()
+    {
         await _app.DisposeAsync();
         if (_deleteStateDirectory)
         {

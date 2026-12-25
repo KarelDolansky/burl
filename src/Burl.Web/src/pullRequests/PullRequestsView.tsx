@@ -1,9 +1,10 @@
-import { useQuery } from '@tanstack/react-query';
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRef, type KeyboardEvent } from 'react';
 import { useParams, useSearchParams } from 'react-router';
-import { fetchPullRequests, type PullRequestSummary } from '../api/github';
+import { fetchPullRequests, type PullRequestList } from '../api/github';
 import { queryKeys } from '../api/queryKeys';
 import { CheckMark } from '../github/CheckMark';
+import { gitHubQuery, hasRunningChecks } from '../github/gitHubQuery';
 import { GitHubNotice } from '../github/GitHubNotice';
 import { useGitHub } from '../github/useGitHub';
 import { absoluteTime, relativeTime } from '../history/relativeTime';
@@ -12,53 +13,65 @@ import { listMoveTarget } from '../ui/listKeys';
 import { PaneHeader } from '../ui/PaneHeader';
 import { SplitPane } from '../ui/SplitPane';
 import { useNow } from '../ui/useNow';
+import { useSelectionAhead } from '../ui/useSelectionAhead';
+import { useViewList } from '../workspace/viewFocus';
 import { pullRequestState } from './labels';
 import { PullRequestDetailPane } from './PullRequestDetailPane';
 
-/** Pull requests change while people work on them; the list is asked again after this long. */
-const listStaleMs = 60_000;
+function selectedNumber(parameter: string | null): number | null {
+  const number = Number(parameter);
+  return Number.isInteger(number) && number > 0 ? number : null;
+}
+
+/** "3 open", or "50 of 120 open" when the list holds only the most recently updated ones. */
+function openCount({ pullRequests, total }: PullRequestList): string {
+  return total > pullRequests.length
+    ? `${String(pullRequests.length)} of ${String(total)} open`
+    : `${String(total)} open`;
+}
 
 /**
  * Pull requests view: the open pull requests of the repository on github.com, most recently updated first, and the
- * selected one (`?number=`) with its reviews and checks. Shows why when there is nothing to show.
+ * selected one (`?number=`, also one that is not open any more) with its reviews and checks. Shows why when there is
+ * nothing to show.
  */
 export function PullRequestsView() {
   const { repoId = '' } = useParams();
   const [search, setSearch] = useSearchParams();
   const gitHub = useGitHub(repoId);
-  const pullRequests = useQuery({
+  const queryClient = useQueryClient();
+  const open = useQuery({
     queryKey: queryKeys.gitHubPullRequests(repoId),
     queryFn: () => fetchPullRequests(repoId),
-    staleTime: listStaleMs,
-    retry: false,
-    refetchOnWindowFocus: false,
+    ...gitHubQuery<PullRequestList>((list) => list.pullRequests.some(hasRunningChecks)),
   });
+  const pullRequests = open.data?.pullRequests ?? [];
   const now = useNow();
-  const number = Number(search.get('number'));
-  const selected = pullRequests.data?.find((pullRequest) => pullRequest.number === number) ?? null;
-  const list = useRef<HTMLDivElement>(null);
-  const [active, setActive] = useState<number | null>(null);
-
-  const select = (pullRequest: PullRequestSummary) => {
-    setActive(pullRequest.number);
+  const number = selectedNumber(search.get('number'));
+  const { ahead, move } = useSelectionAhead<number>(search.get('number'), (next) => {
     setSearch(
       (previous) => {
-        const next = new URLSearchParams(previous);
-        next.set('number', String(pullRequest.number));
-        return next;
+        const changed = new URLSearchParams(previous);
+        changed.set('number', String(next));
+        return changed;
       },
-      { replace: true },
+      { replace: true, flushSync: true },
     );
-  };
+  });
+  const find = (wanted: number | null) =>
+    pullRequests.find((pullRequest) => pullRequest.number === wanted) ?? null;
+  const opened = find(number);
+  const selected = find(ahead ?? number);
+  const list = useRef<HTMLDivElement>(null);
+  useViewList(list, pullRequests.length > 0);
 
   const onKeyDown = (event: KeyboardEvent) => {
-    const items = pullRequests.data ?? [];
-    const current = items.findIndex((pullRequest) => pullRequest.number === (active ?? selected?.number));
-    const target = listMoveTarget(event, current, items.length);
-    const pullRequest = target === null ? undefined : items[target];
+    const current = pullRequests.findIndex((pullRequest) => pullRequest.number === selected?.number);
+    const target = listMoveTarget(event, current, pullRequests.length);
+    const pullRequest = target === null ? undefined : pullRequests[target];
     if (pullRequest !== undefined) {
       event.preventDefault();
-      select(pullRequest);
+      move(pullRequest.number);
     }
   };
 
@@ -71,27 +84,28 @@ export function PullRequestsView() {
         <>
           <PaneHeader
             title="Pull requests"
-            detail={pullRequests.data === undefined ? undefined : `${String(pullRequests.data.length)} open`}
+            detail={open.data === undefined ? undefined : openCount(open.data)}
           >
             <button
               type="button"
               className="rounded-ui border border-border px-2 hover:bg-hover disabled:text-muted"
-              disabled={pullRequests.isFetching}
+              disabled={open.isFetching}
               onClick={() => {
-                void pullRequests.refetch();
+                void queryClient.invalidateQueries({ queryKey: queryKeys.gitHubData(repoId) });
               }}
             >
               Refresh
             </button>
           </PaneHeader>
           {gitHub.failure !== null && <DismissibleError error={gitHub.failure} onDismiss={gitHub.dismiss} />}
-          {pullRequests.error !== null && <GitHubNotice error={pullRequests.error} />}
-          {pullRequests.data?.length === 0 && <p className="p-pad text-muted">No open pull requests.</p>}
-          {pullRequests.data !== undefined && pullRequests.data.length > 0 && (
+          {open.error !== null && <GitHubNotice error={open.error} />}
+          {open.data?.pullRequests.length === 0 && <p className="p-pad text-muted">No open pull requests.</p>}
+          {pullRequests.length > 0 && (
             <div
               ref={list}
               role="listbox"
               aria-label="Pull requests"
+              data-view-list
               aria-activedescendant={
                 selected === null ? undefined : `pull-request-${String(selected.number)}`
               }
@@ -99,7 +113,7 @@ export function PullRequestsView() {
               className="min-h-0 flex-1 overflow-y-auto bg-panel outline-none focus-visible:outline-2"
               onKeyDown={onKeyDown}
             >
-              {pullRequests.data.map((pullRequest) => {
+              {pullRequests.map((pullRequest) => {
                 const updated = new Date(pullRequest.updatedAt);
                 const isSelected = pullRequest.number === selected?.number;
                 return (
@@ -114,7 +128,7 @@ export function PullRequestsView() {
                     }`}
                     onClick={() => {
                       list.current?.focus({ preventScroll: true });
-                      select(pullRequest);
+                      move(pullRequest.number);
                     }}
                   >
                     <span className="w-12 shrink-0 font-mono text-small text-muted">
@@ -145,15 +159,16 @@ export function PullRequestsView() {
         </>
       }
       right={
-        selected === null ? (
+        number === null || (opened === null && open.isError) ? (
           <div className="flex flex-1 items-center justify-center bg-bg text-muted">
             Select a pull request to see its reviews and checks.
           </div>
         ) : (
           <PullRequestDetailPane
-            key={selected.number}
+            key={number}
             repoId={repoId}
-            summary={selected}
+            number={number}
+            summary={opened}
             onOpenPage={gitHub.openPage}
           />
         )

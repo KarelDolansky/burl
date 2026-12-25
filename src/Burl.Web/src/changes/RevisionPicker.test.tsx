@@ -53,7 +53,7 @@ function renderPicker(onChoose: (revision: ChosenRevision) => void, onClose = vi
 
 function mockHistory(extra: Parameters<typeof mockApi>[0] = {}) {
   return mockApi({
-    [`GET /api/repos/${repoId}/refs`]: () => json(refs),
+    [`GET /api/repos/${repoId}/refs`]: () => json({ refs, unreadable: [] }),
     [`GET /api/repos/${repoId}/log`]: (_request, url) =>
       url.searchParams.has('ref') ? json({ commits: [], hasMore: false }) : json({ commits, hasMore: false }),
     ...extra,

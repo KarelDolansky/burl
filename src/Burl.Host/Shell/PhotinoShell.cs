@@ -66,6 +66,11 @@ internal sealed partial class PhotinoShell(
 
         try
         {
+            if (OperatingSystem.IsLinux() && !LinuxDisplay.CanOpen())
+            {
+                throw new ShellUnavailableException(LinuxDisplay.Help);
+            }
+
             ShowWindow(startUrl);
         }
         catch (Exception ex) when (ex is DllNotFoundException || ex.InnerException is DllNotFoundException)

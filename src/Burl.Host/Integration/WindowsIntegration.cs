@@ -5,7 +5,7 @@ using Microsoft.Win32;
 namespace Burl.Host.Integration;
 
 /// <summary>
-/// Install and uninstall hooks on Windows (plan 3.1): the directory of <c>burl.exe</c> on the user <c>PATH</c> and
+/// Install and uninstall hooks on Windows: the directory of <c>burl.exe</c> on the user <c>PATH</c> and
 /// "Open in Burl" in the context menu of folders and folder backgrounds, all under the current user's registry.
 /// </summary>
 [SupportedOSPlatform("windows")]
@@ -19,6 +19,12 @@ internal sealed partial class WindowsIntegration(RegistryKey currentUser, Action
         @"Software\Classes\Directory\shell",
         @"Software\Classes\Directory\Background\shell",
     ];
+
+    /// <summary>
+    /// The folder and a dot, which Windows drops from a path: the backslash at the end of a drive (<c>D:\</c>) would
+    /// otherwise escape the quote after it.
+    /// </summary>
+    internal const string MenuFolder = "%V.";
 
     private const string EnvironmentKey = "Environment";
     private const string PathValue = "Path";
@@ -36,7 +42,7 @@ internal sealed partial class WindowsIntegration(RegistryKey currentUser, Action
             menu.SetValue(string.Empty, MenuText);
             menu.SetValue("Icon", $"\"{executable}\"");
             using var command = menu.CreateSubKey("command");
-            command.SetValue(string.Empty, $"\"{executable}\" \"%V\"");
+            command.SetValue(string.Empty, $"\"{executable}\" \"{MenuFolder}\"");
         }
     }
 

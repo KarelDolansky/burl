@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.ExceptionServices;
 using System.Text;
@@ -9,7 +8,7 @@ namespace Burl.Core.Git;
 /// <summary>
 /// Runs one process per git request: checks the request against <see cref="ReadOnlyCommandPolicy"/> or, for requests
 /// marked as writes, <see cref="WriteCommandPolicy"/>, feeds its input, reads its output and error streams, and stops the
-/// process tree on cancellation or timeout (a read at once, a write with time to remove its lock files). Derived runners say which process runs git (<see cref="CreateStartInfo"/>).
+/// process tree on cancellation or timeout (a read at once, a write with time to remove its lock files). Derived runners start the process that runs git (<see cref="Start"/>).
 /// </summary>
 public abstract partial class GitProcessRunner(GitOptions options, ILogger logger) : IGitRunner
 {
@@ -18,27 +17,13 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
 
     protected GitOptions Options { get; } = options;
 
-    /// <summary>The process that runs <paramref name="request"/>, with all three standard streams redirected.</summary>
-    protected abstract ProcessStartInfo CreateStartInfo(GitRequest request);
-
-    /// <summary>The error for a program that is not installed or could not be started.</summary>
-    protected abstract Exception Unavailable(GitRequest request, string reason, Exception? inner);
+    /// <summary>Starts the process that runs <paramref name="request"/>, with all three standard streams redirected.</summary>
+    /// <exception cref="GitUnavailableException">The program is not installed or could not be started.</exception>
+    protected abstract Process Start(GitRequest request);
 
     /// <summary>The error for an exit code the request does not accept.</summary>
     protected virtual Exception Failed(GitRequest request, GitResult result) =>
         new GitCommandFailedException(request.ToString(), result.ExitCode, result.StandardError);
-
-    /// <summary>Start info with redirected streams and UTF-8 standard error.</summary>
-    protected static ProcessStartInfo RedirectedStartInfo(string fileName, string workingDirectory) => new(fileName)
-    {
-        WorkingDirectory = workingDirectory,
-        UseShellExecute = false,
-        CreateNoWindow = true,
-        RedirectStandardInput = true,
-        RedirectStandardOutput = true,
-        RedirectStandardError = true,
-        StandardErrorEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
-    };
 
     public async Task<GitResult> RunAsync(GitRequest request, CancellationToken cancellationToken)
     {
@@ -57,15 +42,15 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
 
         return RunCoreAsync(
             request,
-            (process, token) =>
+            (process, output, token) =>
             [
                 () => WriteStandardInputAsync(process, request, token),
-                () => readOutput(process.StandardOutput.BaseStream, token),
+                () => readOutput(output, token),
             ],
             cancellationToken);
     }
 
-    public Task<GitResult> RunInteractiveAsync(
+    public virtual Task<GitResult> RunInteractiveAsync(
         GitRequest request,
         Func<Stream, Stream, CancellationToken, Task> session,
         CancellationToken cancellationToken)
@@ -77,12 +62,12 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
             throw new ArgumentException("An interactive session writes standard input itself.", nameof(request));
         }
 
-        return RunCoreAsync(request, (process, token) => [() => RunSessionAsync(process, session, token)], cancellationToken);
+        return RunCoreAsync(request, (process, output, token) => [() => RunSessionAsync(process, output, session, token)], cancellationToken);
     }
 
     private async Task<GitResult> RunCoreAsync(
         GitRequest request,
-        Func<Process, CancellationToken, IReadOnlyList<Func<Task>>> io,
+        Func<Process, Stream, CancellationToken, IReadOnlyList<Func<Task>>> io,
         CancellationToken cancellationToken)
     {
         if (request.Writes)
@@ -98,13 +83,22 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
         using var timeoutSource = new CancellationTokenSource(timeout);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token);
 
-        using var process = new Process { StartInfo = CreateStartInfo(request) };
         var started = Stopwatch.GetTimestamp();
-        Start(process, request);
+        using var process = Start(request);
+
+        // Process.Dispose leaves the streams that were used open until the next garbage collection.
+        using var stdin = process.StandardInput.BaseStream;
 
         // The end of git closes its pipes, which ends every pending read and write.
         var ending = new Lazy<Task>(() => request.Writes ? ProcessTree.StopAsync(process, WriteStopGrace) : ProcessTree.KillAsync(process));
         using var endOnStop = stop.Token.UnsafeRegister(static state => _ = ((Lazy<Task>)state!).Value, ending);
+
+        // Only writes run hooks, which can leave a program behind that keeps the pipes open.
+        var exited = request.Writes ? ProcessTree.WaitForExitAsync(process, stop.Token) : null;
+        using var stdout = exited is null ? process.StandardOutput.BaseStream : new ProcessOutputStream(process.StandardOutput.BaseStream, exited);
+        using var errors = exited is null
+            ? process.StandardError
+            : new StreamReader(new ProcessOutputStream(process.StandardError.BaseStream, exited), process.StandardError.CurrentEncoding);
 
         // The first I/O failure stops git, so the other pipes cannot block while nobody reads them.
         ExceptionDispatchInfo? failure = null;
@@ -123,12 +117,12 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
         }
 
         var stderr = request.StandardErrorProgress is { } progress
-            ? ReadProgressAsync(process.StandardError, progress, stop.Token)
-            : process.StandardError.ReadToEndAsync(stop.Token);
+            ? ReadProgressAsync(errors, progress, onOutput: () => timeoutSource.CancelAfter(timeout), stop.Token)
+            : errors.ReadToEndAsync(stop.Token);
         try
         {
-            await Task.WhenAll([.. io(process, stop.Token).Select(Supervise), Supervise(() => stderr)]);
-            await ProcessTree.WaitForExitAsync(process, stop.Token);
+            await Task.WhenAll([.. io(process, stdout, stop.Token).Select(Supervise), Supervise(() => stderr)]);
+            await (exited ?? ProcessTree.WaitForExitAsync(process, stop.Token));
 
             // A stop can end the reads without an exception (a killed git closes its pipes, which reads as the end of
             // the output) and leave git already exited, with the exit code of a killed process.
@@ -142,7 +136,8 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
             if (timeoutSource.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
             {
                 LogTimedOut(logger, request, timeout.TotalSeconds);
-                throw new GitTimeoutException($"{request} did not finish within {timeout.TotalSeconds:0.#} s and was stopped.");
+                var problem = request.StandardErrorProgress is null ? "did not finish within" : "reported no progress for";
+                throw new GitTimeoutException($"{request} {problem} {timeout.TotalSeconds:0.#} s and was stopped.");
             }
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -166,24 +161,12 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
         return result;
     }
 
-    private void Start(Process process, GitRequest request)
-    {
-        try
-        {
-            process.Start();
-        }
-        catch (Win32Exception ex)
-        {
-            throw Unavailable(request, ex.Message, ex);
-        }
-    }
-
-    private static async Task RunSessionAsync(Process process, Func<Stream, Stream, CancellationToken, Task> session, CancellationToken cancellationToken)
+    private static async Task RunSessionAsync(Process process, Stream output, Func<Stream, Stream, CancellationToken, Task> session, CancellationToken cancellationToken)
     {
         var stdin = process.StandardInput.BaseStream;
         try
         {
-            await session(stdin, process.StandardOutput.BaseStream, cancellationToken);
+            await session(stdin, output, cancellationToken);
         }
         finally
         {
@@ -199,7 +182,7 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
         }
     }
 
-    private static async Task<string> ReadProgressAsync(StreamReader reader, IProgress<string> progress, CancellationToken cancellationToken)
+    private static async Task<string> ReadProgressAsync(StreamReader reader, IProgress<string> progress, Action onOutput, CancellationToken cancellationToken)
     {
         var kept = new StringBuilder();
         var line = new StringBuilder();
@@ -209,6 +192,7 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
         int read;
         while ((read = await reader.ReadAsync(buffer, cancellationToken)) > 0)
         {
+            onOutput();
             foreach (var character in buffer.AsSpan(0, read))
             {
                 switch (character)

@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using Burl.Core.Storage;
 using Burl.Host.Cli;
 using Burl.Host.Editor;
@@ -10,7 +11,7 @@ namespace Burl.Host.Features.Settings;
 /// Local repository paths are compared case-insensitively on Windows, where the file system is; locations on servers
 /// always case-sensitively. In <c>burl difftool</c>, which runs beside another Burl, changes hold only until it ends.
 /// </summary>
-internal sealed class SettingsStore(AppPaths paths, IDamagedFiles damagedFiles, LaunchOptions options) : IDisposable
+internal sealed partial class SettingsStore(AppPaths paths, IDamagedFiles damagedFiles, LaunchOptions options, ILogger<SettingsStore> logger) : IDisposable
 {
     public const int MaxRecentRepositories = 10;
 
@@ -36,17 +37,24 @@ internal sealed class SettingsStore(AppPaths paths, IDamagedFiles damagedFiles, 
     public Task<UserSettings> SetGitHubAsync(GitHubSettings gitHub, CancellationToken cancellationToken) =>
         UpdateAsync(settings => settings with { GitHub = gitHub }, save: true, cancellationToken);
 
-    /// <summary>Moves the repository to the top of the recent list.</summary>
-    public Task<UserSettings> AddRecentAsync(string repositoryPath, CancellationToken cancellationToken)
+    /// <summary>Moves the repository to the top of the recent list. A list that cannot be saved is only logged: the repository is open all the same.</summary>
+    public async Task AddRecentAsync(string repositoryPath, CancellationToken cancellationToken)
     {
         var key = Normalise(repositoryPath);
-        return UpdateAsync(
-            settings => settings with
-            {
-                RecentRepositories = [key, .. settings.RecentRepositories.Where(path => !Same(path, key)).Take(MaxRecentRepositories - 1)],
-            },
-            save: true,
-            cancellationToken);
+        try
+        {
+            await UpdateAsync(
+                settings => settings with
+                {
+                    RecentRepositories = [key, .. settings.RecentRepositories.Where(path => !Same(path, key)).Take(MaxRecentRepositories - 1)],
+                },
+                save: true,
+                cancellationToken);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            LogRecentNotSaved(logger, ex);
+        }
     }
 
     public Task<UserSettings> RemoveRecentAsync(string repositoryPath, CancellationToken cancellationToken)
@@ -139,7 +147,7 @@ internal sealed class SettingsStore(AppPaths paths, IDamagedFiles damagedFiles, 
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            var current = _settings ?? await JsonFile.ReadOrSetAsideAsync<UserSettings>(paths.SettingsFile, damagedFiles, cancellationToken) ?? new UserSettings();
+            var current = _settings ?? await JsonFile.ReadOrSetAsideAsync<UserSettings>(paths.SettingsFile, damagedFiles, FindInvalid, cancellationToken) ?? new UserSettings();
             var updated = change(current);
             if (save && options.Difftool is null)
             {
@@ -155,6 +163,15 @@ internal sealed class SettingsStore(AppPaths paths, IDamagedFiles damagedFiles, 
         }
     }
 
+    /// <summary>A preference out of its range would also refuse every later change, because the preferences are saved together.</summary>
+    private static string? FindInvalid(UserSettings settings)
+    {
+        var problems = new List<ValidationResult>();
+        return Validator.TryValidateObject(settings.Preferences, new ValidationContext(settings.Preferences), problems, validateAllProperties: true)
+            ? null
+            : $"$.{nameof(UserSettings.Preferences)}.{problems[0].MemberNames.First()}";
+    }
+
     private static bool Same(string a, string b) =>
         Core.Ssh.SshLocation.LooksRemote(a) || Core.Ssh.SshLocation.LooksRemote(b)
             ? StringComparer.Ordinal.Equals(a, b)
@@ -164,4 +181,7 @@ internal sealed class SettingsStore(AppPaths paths, IDamagedFiles damagedFiles, 
         Core.Ssh.SshLocation.TryParse(repositoryPath, out var remote)
             ? remote.ToString()
             : Path.TrimEndingDirectorySeparator(Path.GetFullPath(repositoryPath));
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The recent repositories cannot be saved")]
+    private static partial void LogRecentNotSaved(ILogger logger, Exception exception);
 }

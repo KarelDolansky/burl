@@ -71,6 +71,30 @@ public sealed class FilePairServiceTests : IDisposable
         diff.Hunks.ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData("one\ntwo\n", "one\r\ntwo\r\n", LineEndingStyle.CrLf, true)]
+    [InlineData("one\ntwo\n", "one\r\nTWO\r\n", LineEndingStyle.CrLf, false)]
+    [InlineData("one\ntwo\n", "one\rtwo\r", LineEndingStyle.Cr, true)]
+    [InlineData("one\ntwo\n", "one\r\ntwo\n", LineEndingStyle.Mixed, true)]
+    public async Task TellsLineEndingsThatDiffer(string old, string current, LineEndingStyle style, bool only)
+    {
+        var diff = await CompareAsync(Write("old.txt", old), Write("new.txt", current));
+
+        diff.Hunks.Count.ShouldBe(only ? 0 : 1);
+        diff.LineEndings.ShouldBe(new LineEndingChange(LineEndingStyle.Lf, style, only));
+    }
+
+    [Theory]
+    [InlineData("one\r\n", "two\r\n")]
+    [InlineData("one\n", "")]
+    [InlineData("one", "one\r\n")]
+    public async Task SameOrMissingLineEndingsDoNotDiffer(string old, string current)
+    {
+        var diff = await CompareAsync(Write("old.txt", old), Write("new.txt", current));
+
+        diff.LineEndings.ShouldBeNull();
+    }
+
     [Fact]
     public async Task BinaryFilesHaveNoHunks()
     {

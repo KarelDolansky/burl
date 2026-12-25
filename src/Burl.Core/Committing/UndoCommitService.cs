@@ -61,9 +61,9 @@ public static class UndoCommitService
                         : "This is a merge commit: undoing it would leave all changes of the merged branch staged as if they were yours.");
                 }
 
-                if (!evenIfPublished && await PublishedCommits.RemoteBranchWithLostCommitAsync(session, parents[0], token) is { } remoteBranch)
+                if (!evenIfPublished)
                 {
-                    throw new CommitPublishedException(remoteBranch);
+                    await PublishedCommits.EnsureNoneIsLostAsync(session, parents[0], token);
                 }
 
                 await session.RunAsync(["reset", "--quiet", "--soft", parents[0]], token);

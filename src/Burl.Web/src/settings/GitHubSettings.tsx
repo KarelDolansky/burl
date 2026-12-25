@@ -22,7 +22,13 @@ const signInRefreshMs = 2000;
 export function GitHubSettings() {
   const queryClient = useQueryClient();
   const account = useQuery({ queryKey: queryKeys.gitHubAccount, queryFn: fetchGitHubAccount });
-  const refreshAccount = () => queryClient.invalidateQueries({ queryKey: queryKeys.gitHubAccount });
+  const refreshAccount = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.gitHubAccount }),
+      // Another account may see other repositories, and nobody signed in sees none.
+      queryClient.resetQueries({ queryKey: queryKeys.allGitHubData }),
+    ]);
+  };
   const signOut = useMutation({ mutationFn: signOutOfGitHub, onSettled: refreshAccount });
   const cliSignIn = useMutation({ mutationFn: turnOnGitHubCliSignIn, onSettled: refreshAccount });
   const start = useMutation({

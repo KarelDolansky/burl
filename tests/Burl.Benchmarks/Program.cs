@@ -16,7 +16,7 @@ public static class Program
 
     internal static RootCommand CreateCommandLine()
     {
-        var root = new RootCommand("Burl benchmarks (plan 4.10)");
+        var root = new RootCommand("Burl benchmarks");
         root.Subcommands.Add(MakeLargeRepository());
         root.Subcommands.Add(Targets());
         root.Subcommands.Add(Micro());

@@ -1,3 +1,5 @@
+import { gitLine, type GitLines } from '../diff/gitLines';
+
 /** A range of whole lines, from 1. */
 export interface LineRange {
   start: number;
@@ -18,4 +20,9 @@ export function selectionLines(selection: {
       ? selection.endLineNumber - 1
       : selection.endLineNumber;
   return { start: selection.startLineNumber, end };
+}
+
+/** The lines of git that contain a range of the editor's lines. */
+export function gitRange(numbers: GitLines, range: LineRange): LineRange {
+  return { start: gitLine(numbers, range.start), end: gitLine(numbers, range.end) };
 }

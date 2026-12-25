@@ -1,6 +1,8 @@
+using System.CommandLine;
 using Burl.Host.Cli;
 using Burl.Host.Hosting;
 using Burl.Host.Integration;
+using Burl.Host.Shell;
 using Velopack;
 
 namespace Burl.Host;
@@ -19,6 +21,16 @@ public static class Program
         }
 
         velopack.Run();
-        return BurlCommandLine.Create(options => BurlLauncher.Run(options, args), DesktopIntegrationCommand.Run).Parse(args).Invoke();
+        try
+        {
+            return BurlCommandLine.Create(options => BurlLauncher.Run(options, args), DesktopIntegrationCommand.Run)
+                .Parse(args)
+                .Invoke(new InvocationConfiguration { EnableDefaultExceptionHandler = false });
+        }
+        catch (Exception ex)
+        {
+            LaunchErrors.Report(ex);
+            return 1;
+        }
     }
 }

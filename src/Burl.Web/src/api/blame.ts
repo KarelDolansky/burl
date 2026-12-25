@@ -1,5 +1,5 @@
 import { api } from './client';
-import { JsonArrayReader } from './jsonArrayReader';
+import { readJsonArray } from './jsonArrayStream';
 import { unwrap } from './problem';
 import type { components } from './schema';
 
@@ -24,29 +24,5 @@ export async function* streamBlame(
       signal,
     }),
   );
-  if (body === null) {
-    throw new Error('GET /api/repos/{repoId}/blame answered without a body.');
-  }
-  const reader = new JsonArrayReader();
-  const decoder = new TextDecoder();
-  const stream = body.getReader();
-  try {
-    for (;;) {
-      const { done, value } = await stream.read();
-      if (done) {
-        break;
-      }
-      const chunks = reader.push(decoder.decode(value, { stream: true })) as BlameChunk[];
-      if (chunks.length > 0) {
-        yield chunks;
-      }
-    }
-    const rest = reader.push(decoder.decode()) as BlameChunk[];
-    reader.end();
-    if (rest.length > 0) {
-      yield rest;
-    }
-  } finally {
-    stream.releaseLock();
-  }
+  yield* readJsonArray<BlameChunk>(body);
 }

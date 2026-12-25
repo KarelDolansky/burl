@@ -34,6 +34,9 @@ public static class NameStatusParser
         return files;
     }
 
+    /// <summary>The number of fields of an entry with this status: the status itself and its paths.</summary>
+    internal static int FieldCount(string status) => status is ['R' or 'C', ..] ? 3 : 2;
+
     /// <summary>Reads the entry that starts at <paramref name="index"/> and moves past it.</summary>
     /// <exception cref="GitOutputException">The entry has an unknown status or a missing path.</exception>
     internal static ChangedFile ReadEntry(string[] fields, ref int index)

@@ -43,12 +43,18 @@ public sealed class GitHubReaderTests : IDisposable
     {
         _gitHub.GraphQl = _ => FakeGitHub.Json("""
             {"data":{"repository":{
-              "c0":{"statusCheckRollup":{"state":"FAILURE","contexts":{"nodes":[
+              "c0":{"statusCheckRollup":{"state":"FAILURE","contexts":{
+                "checkRunCountsByState":[{"state":"SUCCESS","count":1},{"state":"SKIPPED","count":30},{"state":"FAILURE","count":1},{"state":"TIMED_OUT","count":1},{"state":"QUEUED","count":0}],
+                "statusContextCountsByState":[{"state":"SUCCESS","count":1}],
+                "nodes":[
                 {"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://github.com/example-org/app/runs/1","checkSuite":{"workflowRun":{"url":"https://github.com/example-org/app/actions/runs/10"}}},
                 {"__typename":"CheckRun","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/example-org/app/runs/2","checkSuite":{"workflowRun":{"url":"https://github.com/example-org/app/actions/runs/20"}}},
                 {"__typename":"StatusContext","state":"SUCCESS","targetUrl":"https://ci.example/build/7"}
               ]}}},
-              "c1":{"statusCheckRollup":{"state":"PENDING","contexts":{"nodes":[
+              "c1":{"statusCheckRollup":{"state":"PENDING","contexts":{
+                "checkRunCountsByState":[{"state":"SKIPPED","count":1},{"state":"IN_PROGRESS","count":1}],
+                "statusContextCountsByState":[{"state":"EXPECTED","count":1}],
+                "nodes":[
                 {"__typename":"CheckRun","status":"IN_PROGRESS","conclusion":null,"detailsUrl":"https://github.com/example-org/app/runs/3","checkSuite":{"workflowRun":null}},
                 {"__typename":"CheckRun","status":"COMPLETED","conclusion":"SKIPPED","detailsUrl":"https://github.com/example-org/app/runs/4","checkSuite":{"workflowRun":null}}
               ]}}},
@@ -59,8 +65,8 @@ public sealed class GitHubReaderTests : IDisposable
         var checks = await _reader.GetChecksAsync(Repository, [First, Second, Third], Ct);
 
         checks.ShouldBe([
-            new CommitChecks(First, CheckState.Failure, Passed: 2, Failed: 1, Pending: 0, new Uri("https://github.com/example-org/app/actions/runs/20")),
-            new CommitChecks(Second, CheckState.Pending, Passed: 1, Failed: 0, Pending: 1, new Uri("https://github.com/example-org/app/runs/3")),
+            new CommitChecks(First, CheckState.Failure, Passed: 32, Failed: 2, Pending: 0, new Uri("https://github.com/example-org/app/actions/runs/20")),
+            new CommitChecks(Second, CheckState.Pending, Passed: 1, Failed: 0, Pending: 2, new Uri("https://github.com/example-org/app/runs/3")),
         ]);
     }
 
@@ -84,14 +90,34 @@ public sealed class GitHubReaderTests : IDisposable
     public async Task Checks_only_outside_github_link_to_the_checks_page_of_the_commit()
     {
         _gitHub.GraphQl = _ => FakeGitHub.Json("""
-            {"data":{"repository":{"c0":{"statusCheckRollup":{"state":"SUCCESS","contexts":{"nodes":[
-              {"__typename":"StatusContext","state":"SUCCESS","targetUrl":"https://ci.example/build/7"}
-            ]}}}}}}
+            {"data":{"repository":{"c0":{"statusCheckRollup":{"state":"SUCCESS","contexts":{
+              "checkRunCountsByState":[],
+              "statusContextCountsByState":[{"state":"SUCCESS","count":1}],
+              "nodes":[{"__typename":"StatusContext","state":"SUCCESS","targetUrl":"https://ci.example/build/7"}]
+            }}}}}}
             """);
 
         var checks = await _reader.GetChecksAsync(Repository, [First], Ct);
 
         checks.ShouldHaveSingleItem().Url.ShouldBe(new Uri($"https://github.com/example-org/app/commit/{First}/checks"));
+    }
+
+    [Fact]
+    public async Task A_failed_check_past_the_ones_read_links_to_the_checks_page_of_the_commit()
+    {
+        _gitHub.GraphQl = _ => FakeGitHub.Json("""
+            {"data":{"repository":{"c0":{"statusCheckRollup":{"state":"FAILURE","contexts":{
+              "checkRunCountsByState":[{"state":"SUCCESS","count":133},{"state":"FAILURE","count":1}],
+              "statusContextCountsByState":[],
+              "nodes":[{"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://github.com/example-org/app/runs/1","checkSuite":{"workflowRun":null}}]
+            }}}}}}
+            """);
+
+        var checks = await _reader.GetChecksAsync(Repository, [First], Ct);
+
+        checks.ShouldBe([
+            new CommitChecks(First, CheckState.Failure, Passed: 133, Failed: 1, Pending: 0, new Uri($"https://github.com/example-org/app/commit/{First}/checks")),
+        ]);
     }
 
     [Theory]
@@ -180,8 +206,9 @@ public sealed class GitHubReaderTests : IDisposable
             GitHubAnswers.PullRequest(8, "OPEN", Third, Second, isDraft: true, fromFork: true)));
         var local = new HashSet<string> { First, Second };
 
-        var pullRequests = await _reader.GetOpenPullRequestsAsync(Repository, commit => Task.FromResult(local.Contains(commit)), Ct);
+        var (pullRequests, total) = await _reader.GetOpenPullRequestsAsync(Repository, commit => Task.FromResult(local.Contains(commit)), Ct);
 
+        total.ShouldBe(2);
         pullRequests.Count.ShouldBe(2);
         pullRequests[0].ShouldBe(new PullRequestSummary(
             7, "Change 7", PullRequestState.Open, IsDraft: false, "bob-example", "topic-7", First, "main", Second, FromFork: false,
@@ -232,11 +259,10 @@ public sealed class GitHubReaderTests : IDisposable
         pullRequest["latestOpinionatedReviews"] = JsonNode.Parse("""
             {"nodes":[{"author":{"login":"carol-example"},"state":"APPROVED"},{"author":null,"state":"CHANGES_REQUESTED"}]}
             """);
-        pullRequest["checkRuns"] = JsonNode.Parse("""
-            {"nodes":[{"commit":{"statusCheckRollup":{"contexts":{"nodes":[
-              {"__typename":"CheckRun","name":"build","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/example-org/app/runs/2","checkSuite":{"workflowRun":{"url":"https://github.com/example-org/app/actions/runs/20"}}},
-              {"__typename":"StatusContext","context":"ci/external","state":"PENDING","targetUrl":"https://ci.example/7"}
-            ]}}}}]}
+        pullRequest["checkRuns"] = GitHubAnswers.CheckRuns("""
+            {"__typename":"CheckRun","name":"lint","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://github.com/example-org/app/runs/1","checkSuite":{"workflowRun":null}},
+            {"__typename":"StatusContext","context":"ci/external","state":"PENDING","targetUrl":"https://ci.example/7"},
+            {"__typename":"CheckRun","name":"build","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/example-org/app/runs/2","checkSuite":{"workflowRun":{"url":"https://github.com/example-org/app/actions/runs/20"}}}
             """);
         _gitHub.GraphQl = _ => FakeGitHub.Json(GitHubAnswers.Data(new JsonObject { ["pullRequest"] = pullRequest }));
 
@@ -247,7 +273,28 @@ public sealed class GitHubReaderTests : IDisposable
         detail.Checks.ShouldBe([
             new PullRequestCheck("build", CheckState.Failure, new Uri("https://github.com/example-org/app/actions/runs/20")),
             new PullRequestCheck("ci/external", CheckState.Pending, null),
+            new PullRequestCheck("lint", CheckState.Success, new Uri("https://github.com/example-org/app/runs/1")),
         ]);
+    }
+
+    [Fact]
+    public async Task The_checks_of_a_pull_request_are_read_page_by_page()
+    {
+        _gitHub.GraphQl = request =>
+        {
+            var variables = JsonSerializer.Deserialize<JsonElement>(request.Body).GetProperty("variables");
+            var second = variables.TryGetProperty("after", out var after);
+            var pullRequest = second ? [] : GitHubAnswers.PullRequest(7, "OPEN", First, Second, rollup: "FAILURE");
+            pullRequest["checkRuns"] = second
+                ? GitHubAnswers.CheckRuns($$"""{"__typename":"StatusContext","context":"after {{after}}","state":"FAILURE","targetUrl":null}""")
+                : GitHubAnswers.CheckRuns("""{"__typename":"StatusContext","context":"first","state":"SUCCESS","targetUrl":null}""", next: "cursor-1");
+            return FakeGitHub.Json(GitHubAnswers.Data(new JsonObject { ["pullRequest"] = pullRequest }));
+        };
+
+        var detail = await _reader.GetPullRequestAsync(Repository, 7, _ => Task.FromResult(true), Ct);
+
+        detail.Checks.Select(check => check.Name).ShouldBe(["after cursor-1", "first"]);
+        _gitHub.To(GitHubGraphQlClient.Endpoint).Count.ShouldBe(2);
     }
 
     [Fact]

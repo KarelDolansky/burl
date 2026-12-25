@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { UnreadableRemoteBranch } from '../app/UnreadableRemoteBranch';
 import { WriteTrustDialog } from '../changes/WriteTrustDialog';
 import { useWorkingTreeGuard } from '../edit/useWorkingTreeGuard';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
@@ -144,7 +145,11 @@ export function useBranchActions(
       )}
       {writes.publishedReset !== null && (
         <ConfirmDialog
-          title="Take pushed commits off the branch?"
+          title={
+            writes.publishedReset.isUnreadable
+              ? 'Take commits off the branch that may be pushed?'
+              : 'Take pushed commits off the branch?'
+          }
           confirmLabel="Reset anyway"
           destructive
           onCancel={() => {
@@ -158,13 +163,21 @@ export function useBranchActions(
             onDone();
           }}
         >
-          <p>
-            Commits that would leave the branch are already on{' '}
-            <span className="font-mono">{writes.publishedReset.remoteBranch}</span>, so others may have them.
-          </p>
-          <p className="text-muted">
-            The two branches diverge once you commit again, and only a forced push removes the commits there.
-          </p>
+          {writes.publishedReset.isUnreadable ? (
+            <UnreadableRemoteBranch name={writes.publishedReset.remoteBranch} />
+          ) : (
+            <>
+              <p>
+                Commits that would leave the branch are already on{' '}
+                <span className="font-mono">{writes.publishedReset.remoteBranch}</span>, so others may have
+                them.
+              </p>
+              <p className="text-muted">
+                The two branches diverge once you commit again, and only a forced push removes the commits
+                there.
+              </p>
+            </>
+          )}
         </ConfirmDialog>
       )}
       {writes.unmerged !== null && (

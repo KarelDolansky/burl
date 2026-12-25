@@ -15,7 +15,7 @@ public enum TreeEntryKind
 /// <param name="Path">Repository-relative path with forward slashes.</param>
 /// <param name="Kind">File, executable, symlink, directory or submodule.</param>
 /// <param name="ObjectId">The blob, tree or (for a submodule) commit id.</param>
-/// <param name="Size">Size in bytes of a blob; <see langword="null"/> for directories and submodules.</param>
+/// <param name="Size">Size in bytes of a blob; <see langword="null"/> for directories, submodules and blobs that are not here (partial clone).</param>
 public sealed record TreeEntry(string Name, string Path, TreeEntryKind Kind, string ObjectId, long? Size);
 
 /// <summary>The entries of one directory at a commit: directories first, then by name.</summary>

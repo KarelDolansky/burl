@@ -14,7 +14,8 @@ export interface CommitOperation {
   kind: OperationKind;
   /** The message git prepared for the commit that concludes it; null for a rebase. */
   message: string | null;
-  conflicts: number;
+  /** Its current commit is made, and it waits to continue with the next one. */
+  waiting: boolean;
 }
 
 /** Longer first lines are cut off in git's own lists and on hosting sites. */
@@ -33,6 +34,7 @@ function blocker(
   amend: boolean,
   pending: boolean,
   operation: CommitOperation | null,
+  conflicts: number,
 ): string | null {
   if (pending) {
     return 'Another change is running.';
@@ -40,8 +42,14 @@ function blocker(
   if (operation?.kind === 'Rebase') {
     return 'A rebase is in progress: continue it instead.';
   }
-  if (operation !== null && operation.conflicts > 0) {
+  if (conflicts > 0) {
     return 'Mark the conflicts as resolved first.';
+  }
+  if (operation?.waiting === true) {
+    return `Continue the ${operationNames[operation.kind]} with the next commit.`;
+  }
+  if (stagedCount === 0 && (operation?.kind === 'CherryPick' || operation?.kind === 'Revert')) {
+    return `Nothing is staged: stage changes or abort the ${operationNames[operation.kind]}.`;
   }
   if (message.trim() === '') {
     return 'Write a commit message.';
@@ -65,6 +73,7 @@ export function CommitBox({
   repoId,
   head,
   operation,
+  conflicts,
   template = null,
   recentMessages = [],
   stagedCount,
@@ -78,6 +87,8 @@ export function CommitBox({
   /** The commit HEAD points to; null before the first commit. */
   head: string | null;
   operation: CommitOperation | null;
+  /** Files in conflict, also after a stash that is not an operation in progress. */
+  conflicts: number;
   /** The text of the user's or repository's commit template. */
   template?: string | null;
   /** Messages of the last commits, newest first. */
@@ -102,7 +113,7 @@ export function CommitBox({
   const [committed, setCommitted] = useState<{ result: CommitResult; onto: string | null } | null>(null);
   const [loadFailure, setLoadFailure] = useState<Error | null>(null);
   const summaryLength = [...characters.segment(firstLine(message))].length;
-  const reason = blocker(message, template, stagedCount, amend, pending, operation);
+  const reason = blocker(message, template, stagedCount, amend, pending, operation, conflicts);
 
   const messageRequest = useRef<AbortController | null>(null);
 
@@ -206,7 +217,7 @@ export function CommitBox({
         {summaryLength > 0 && (
           <span
             title={`The first line has ${String(summaryLength)} characters. Longer than ${String(summaryLimit)} is cut off in many lists.`}
-            className={`ml-auto font-mono ${summaryLength > summaryLimit ? 'font-semibold text-lane-4' : ''}`}
+            className={`ml-auto font-mono ${summaryLength > summaryLimit ? 'font-semibold text-status-fail' : ''}`}
           >
             {summaryLength}/{summaryLimit}
           </span>

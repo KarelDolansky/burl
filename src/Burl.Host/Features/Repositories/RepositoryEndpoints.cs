@@ -2,6 +2,7 @@ using Burl.Core.Content;
 using Burl.Core.Diff;
 using Burl.Core.Models;
 using Burl.Core.Repositories;
+using Burl.Core.Storage;
 using Burl.Core.Trust;
 using Burl.Core.Watching;
 using Burl.Host.Features.Settings;
@@ -89,7 +90,7 @@ internal static class RepositoryEndpoints
     }
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
-    /// <param name="rev"><c>worktree</c>, <c>index</c>, <c>conflict:head</c> or <c>conflict:incoming</c> (a conflicted path's versions), or a revision.</param>
+    /// <param name="rev"><c>worktree</c>, <c>index</c>, <c>conflict:base</c>, <c>conflict:head</c> or <c>conflict:incoming</c> (a conflicted path's versions), or a revision.</param>
     /// <param name="path">Repository-relative path with forward slashes.</param>
     /// <param name="full">Load a file above the inline size limit.</param>
     /// <param name="encoding">Decode with this encoding (web name) instead of detecting it.</param>
@@ -111,14 +112,16 @@ internal static class RepositoryEndpoints
     /// <param name="path">Repository-relative path of the working-tree file.</param>
     /// <param name="request">The edited text and how to write it.</param>
     /// <param name="registry">Open repositories.</param>
+    /// <param name="temp">Scratch files of the comparison with the text on disk.</param>
     /// <param name="cancellationToken">Request aborted.</param>
     private static Task<FileSaveResult> SaveFileAsync(
         string repoId,
         string path,
         FileSaveRequest request,
         RepositoryRegistry registry,
+        SessionTempDirectory temp,
         CancellationToken cancellationToken) =>
-        WorkingTreeFileWriter.SaveAsync(registry.Get(repoId), path, request, cancellationToken);
+        WorkingTreeFileWriter.SaveAsync(temp, registry.Get(repoId), path, request, cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
     /// <param name="request">The buffer and the side to compare it with.</param>
@@ -169,7 +172,9 @@ internal static class RepositoryEndpoints
     /// <param name="path">Path on the new side.</param>
     /// <param name="oldPath">Path on the old side of a rename.</param>
     /// <param name="whitespace">Which whitespace changes to ignore.</param>
+    /// <param name="full">Whether files above the inline size limit are shown; only files whose stored form git compares instead are read for it.</param>
     /// <param name="registry">Open repositories.</param>
+    /// <param name="service">Compares files as shown.</param>
     /// <param name="cancellationToken">Request aborted.</param>
     private static Task<FileHunks> GetHunksAsync(
         string repoId,
@@ -178,15 +183,18 @@ internal static class RepositoryEndpoints
         string path,
         string? oldPath,
         WhitespaceMode? whitespace,
+        bool? full,
         RepositoryRegistry registry,
+        ShownDiffService service,
         CancellationToken cancellationToken) =>
-        DiffService.GetHunksAsync(
+        service.GetHunksAsync(
             registry.Get(repoId),
             FileSide.Parse(from),
             FileSide.Parse(to),
             path,
             oldPath,
             whitespace ?? WhitespaceMode.None,
+            full ?? false,
             cancellationToken);
 
     private static async Task<TrustInfo> TrustAsync(string repoId, RepositoryRegistry registry, IRepositoryTrustStore store, CancellationToken cancellationToken)

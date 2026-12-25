@@ -45,21 +45,22 @@ and pane headers and 4 px to `--pad`. Columns of text are sized in `em`, so they
 
 ### Surfaces and text
 
-| Token           | Light     | Dark      | Use                                                                |
-| --------------- | --------- | --------- | ------------------------------------------------------------------ |
-| `--bg`          | `#ffffff` | `#1b1d21` | Editor and window background                                       |
-| `--panel`       | `#f6f7f9` | `#25282d` | Panes (lists, detail)                                              |
-| `--panel-2`     | `#f0f1f4` | `#212328` | Navigation rail, pane headers, pills                               |
-| `--titlebar`    | `#e9ebef` | `#25282d` | Title bar with repository tabs                                     |
-| `--border`      | `#dcdfe4` | `#363a41` | Dividers, 1 px                                                     |
-| `--text`        | `#1d2127` | `#d3d6dc` | Primary text                                                       |
-| `--muted`       | `#686d78` | `#8b9099` | Secondary text, line numbers, paths                                |
-| `--accent`      | `#2f6fde` | `#3d8bfd` | The one accent: active tab marker, HEAD ref, primary button, focus |
-| `--accent-text` | `#ffffff` | `#ffffff` | Text on the accent                                                 |
-| `--select`      | `#d3e0fa` | `#2a4170` | Selected row, active rail item                                     |
-| `--text-select` | `#a9c6f7` | `#2c5a9e` | Text selection in the editors                                      |
-| `--hover`       | `#eaecf0` | `#2d3036` | Hovered row, current line                                          |
-| `--focus`       | `#2f6fde` | `#6aa6ff` | Keyboard focus ring (2 px)                                         |
+| Token            | Light     | Dark      | Use                                                                                                                               |
+| ---------------- | --------- | --------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `--bg`           | `#ffffff` | `#1b1d21` | Editor and window background                                                                                                      |
+| `--panel`        | `#f6f7f9` | `#25282d` | Panes (lists, detail)                                                                                                             |
+| `--panel-2`      | `#f0f1f4` | `#212328` | Navigation rail, pane headers, pills                                                                                              |
+| `--titlebar`     | `#e9ebef` | `#25282d` | Title bar with repository tabs                                                                                                    |
+| `--border`       | `#dcdfe4` | `#363a41` | Dividers, 1 px                                                                                                                    |
+| `--text`         | `#1d2127` | `#d3d6dc` | Primary text                                                                                                                      |
+| `--muted`        | `#656a75` | `#8b9099` | Secondary text, line numbers, paths                                                                                               |
+| `--muted-select` | `#565b66` | `#aeb3bd` | Secondary text on `--select` and the `--add-bg`, `--del-bg`, `--mod-bg` tints (their `bg-…` classes put it in place of `--muted`) |
+| `--accent`       | `#2f6fde` | `#3d8bfd` | The one accent: active tab marker, HEAD ref, primary button, focus                                                                |
+| `--accent-text`  | `#ffffff` | `#ffffff` | Text on the accent                                                                                                                |
+| `--select`       | `#d3e0fa` | `#2a4170` | Selected row, active rail item                                                                                                    |
+| `--text-select`  | `#a9c6f7` | `#2c5a9e` | Text selection in the editors                                                                                                     |
+| `--hover`        | `#eaecf0` | `#2d3036` | Hovered row, current line                                                                                                         |
+| `--focus`        | `#2f6fde` | `#6aa6ff` | Keyboard focus ring (2 px)                                                                                                        |
 
 ### Dark themes
 
@@ -102,6 +103,15 @@ graph lanes stay, because they carry a meaning of their own.
 black, borders of at least 3:1, and one blue accent. It replaces the dark theme and the accent colour. Settings →
 Appearance → Contrast turns it on; "Follow the system" uses `prefers-contrast: more`.
 
+### Images
+
+| Token         | Light     | Dark      | Use                                        |
+| ------------- | --------- | --------- | ------------------------------------------ |
+| `--chequer-1` | `#ffffff` | `#6d727b` | Squares behind images (`bg-chequer`), 8 px |
+| `--chequer-2` | `#d5d9df` | `#5a5f68` | The other squares                          |
+
+Black and white drawings on a transparent background both stay visible on them.
+
 ### Diff
 
 | Token          | Light       | Dark        | Use                                                                    |
@@ -128,11 +138,11 @@ and `--panel`. `tokens.test.ts` checks these ratios.
 
 ### Check states
 
-| Token              | Light     | Dark      | Use                       |
-| ------------------ | --------- | --------- | ------------------------- |
-| `--status-ok`      | `#256b29` | `#6fd07e` | ✓ checks passed on GitHub |
-| `--status-fail`    | `#a8262d` | `#f49aa0` | ✗ checks failed           |
-| `--status-pending` | `#8a5600` | `#e3a33f` | ● checks running          |
+| Token              | Light     | Dark      | Use                                                     |
+| ------------------ | --------- | --------- | ------------------------------------------------------- |
+| `--status-ok`      | `#256b29` | `#6fd07e` | ✓ checks passed on GitHub, good signatures, plus counts |
+| `--status-fail`    | `#a8262d` | `#f49aa0` | ✗ checks failed, bad signatures, minus counts           |
+| `--status-pending` | `#8a5600` | `#e3a33f` | ● checks running                                        |
 
 Text colours: each keeps 4.5:1 on `--bg`, `--panel` and `--select` (`tokens.test.ts`).
 
@@ -140,16 +150,16 @@ Text colours: each keeps 4.5:1 on `--bg`, `--panel` and `--select` (`tokens.test
 
 Lane colours repeat by lane index modulo 8. Tab groups use the same eight colours.
 
-| Token      | Light     | Dark      | Use                              |
-| ---------- | --------- | --------- | -------------------------------- |
-| `--lane-0` | `#2f6fde` | `#3d8bfd` | Lane 0, local branch refs        |
-| `--lane-1` | `#c98212` | `#e3a33f` | Lane 1, tags                     |
-| `--lane-2` | `#3a9443` | `#5cb46a` | Lane 2, remote refs, plus counts |
-| `--lane-3` | `#9f50c0` | `#c27ad6` | Lane 3                           |
-| `--lane-4` | `#cc3f48` | `#e2686f` | Lane 4, minus counts             |
-| `--lane-5` | `#1d8f9c` | `#4fb8c4` | Lane 5                           |
-| `--lane-6` | `#96713a` | `#c7a26b` | Lane 6                           |
-| `--lane-7` | `#6b7380` | `#98a1ae` | Lane 7                           |
+| Token      | Light     | Dark      | Use                       |
+| ---------- | --------- | --------- | ------------------------- |
+| `--lane-0` | `#2f6fde` | `#3d8bfd` | Lane 0, local branch refs |
+| `--lane-1` | `#c98212` | `#e3a33f` | Lane 1, tags              |
+| `--lane-2` | `#3a9443` | `#5cb46a` | Lane 2, remote refs       |
+| `--lane-3` | `#9f50c0` | `#c27ad6` | Lane 3                    |
+| `--lane-4` | `#cc3f48` | `#e2686f` | Lane 4                    |
+| `--lane-5` | `#1d8f9c` | `#4fb8c4` | Lane 5                    |
+| `--lane-6` | `#96713a` | `#c7a26b` | Lane 6                    |
+| `--lane-7` | `#6b7380` | `#98a1ae` | Lane 7                    |
 
 ### Syntax
 
@@ -192,8 +202,12 @@ and the surface tokens; the diff editor uses the diff tokens. Every syntax colou
   is shown, has a 2 px `--accent` bar on its left. Group labels are small upper case `--muted`.
 - **Change badges** (18 px square, monospace 11 px bold, 1 px outline): `M` in the modified pair, `A` added, `D`
   deleted, `R` and `U` neutral (`--panel-2`, `--muted`, `--border`).
-- **Ref labels** (18 px, 11 px weight 600, 1 px border in the text colour): HEAD filled with `--accent`; local
-  branches `--lane-0`, remote branches `--lane-2`, tags `--lane-1`.
+- **Ref labels** (18 px, 11 px weight 600, 1 px border in the lane colour, text 60 % of it and 40 % `--text`): HEAD filled with `--accent`; local
+  branches `--lane-0`, remote branches `--lane-2`, tags `--lane-1`. In a commit row they take at most 60 % of the
+  subject's place: with more than five the first four are shown and a muted `+N`, whose tooltip names the others.
+- **Names** (files, branches, tags, authors) show characters that cannot be seen or that reorder the text as
+  `[U+202E]`, like the editor does, so a name cannot pass for another one. A long file name is cut with an ellipsis and
+  leaves its counts and buttons in place.
 - **Toolbar** (above a diff or detail): path in `--fs-ui` weight 600, then `--fs-small` controls: editing, staging,
   navigation and the segmented side-by-side/unified layout. The other view options are in one menu at the right end
   (a 288 px `--panel` panel); pills say when whitespace is ignored or the encoding is not plain UTF-8.
@@ -212,7 +226,8 @@ and the surface tokens; the diff editor uses the diff tokens. Every syntax colou
   `--border`, rows `--row-h`): last commits or the working tree, recent branches and stashes.
 - **Commit graph**: 2 px lines, 8 px nodes with a 2 px `--panel` outline, merge nodes hollow; colours from the lanes.
   Lanes are 14 px apart; a line that changes lanes bends within its row and takes the colour of the lane it
-  continues in.
+  continues in. The graph takes at most 24 lanes and 30 % of the list, so many parallel branches leave room for the
+  subject; lines further right are cut off.
 - **Commit rows** (`--row-h`): graph, ref labels and the subject, then the author badge and name (`--muted`), relative date (`--muted`,
   absolute in the tooltip) and the short id in monospace `--fs-small`.
 - **Author badge** (1.45 em circle, 0.7 em weight 600, `--text`): the author's initials on a 22 % tint of a lane colour

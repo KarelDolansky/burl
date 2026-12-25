@@ -33,7 +33,7 @@ public sealed record ResolvedEditor(string Name, EditorSource Source, CommandTem
 /// <param name="Problem">Why no terminal can be used; <see langword="null"/> when one can.</param>
 public sealed record ResolvedTerminal(string Name, CommandTemplate? Command, string? Problem);
 
-/// <summary>Resolves the external editor (plan 4.11): setting, then <c>$VISUAL</c>/<c>$EDITOR</c>, then detection.</summary>
+/// <summary>Resolves the external editor: setting, then <c>$VISUAL</c>/<c>$EDITOR</c>, then detection.</summary>
 public sealed class EditorResolver(ISystemEnvironment environment, ExecutableLocator locator)
 {
     private static readonly (string Executable, string[] Arguments)[] LinuxTerminals =

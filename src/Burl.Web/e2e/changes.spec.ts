@@ -93,7 +93,7 @@ test('compares a file with a tag chosen from its context menu', async ({ openBur
 
   await expect(picker).toHaveCount(0);
   await expect(page).toHaveURL(
-    /rev=[0-9a-f]{40}&label=v0\.1\.0&path=src%2Fapp\.ts&change=revision%3Asrc%2Fapp\.ts/,
+    /rev=[0-9a-f]{40,64}&label=v0\.1\.0&path=src%2Fapp\.ts&change=revision%3Asrc%2Fapp\.ts/,
   );
   await expect(page.getByRole('status').filter({ hasText: 'Working tree vs v0.1.0' })).toContainText(
     'Limited to src/app.ts',

@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using Burl.Core.Committing;
+using Burl.Core.Content;
 using Burl.Core.Git;
 using Burl.Core.Repositories;
 using Burl.Core.Staging;
@@ -25,7 +26,14 @@ public enum ConflictSide
 /// <summary>Starts merges, rebases, cherry-picks and reverts, continues, skips or aborts them, and resolves conflicted files with one side.</summary>
 public static partial class OperationService
 {
-    internal static readonly IReadOnlySet<int> StopExitCodes = new HashSet<int> { 0, 1, 2 };
+    /// <summary>
+    /// Exit codes after which an operation may have stopped. A merge ends with 128 when it cannot write its commit, for
+    /// example because signing it failed, and stays in progress; git ends with it also when it refuses to start.
+    /// </summary>
+    internal static readonly IReadOnlySet<int> StopExitCodes = new HashSet<int> { 0, 1, 2, 128 };
+
+    private const string Continue = "--continue";
+    private const string Skip = "--skip";
     private static readonly IReadOnlySet<int> DifferenceExitCodes = new HashSet<int> { 0, 1 };
 
     /// <summary>What git says when a revert changes nothing (stable in the C locale); unlike a cherry-pick, it leaves nothing in progress.</summary>
@@ -41,6 +49,15 @@ public static partial class OperationService
     /// them off the message and not its own lines that start with <c>#</c>.
     /// </summary>
     internal static readonly IReadOnlyList<KeyValuePair<string, string>> KeepCommentLines = [new("commit.cleanup", "scissors")];
+
+    /// <summary>
+    /// git's own rule: comments leave the messages that would open in an editor, those of the pending commit and of
+    /// combined commits. The commits a rebase applies as they are keep their lines that start with <c>#</c>.
+    /// </summary>
+    private static readonly IReadOnlyList<KeyValuePair<string, string>> DropCommentsOfEditedMessages = [new("commit.cleanup", "default")];
+
+    /// <summary>With the user's <c>revert.reference</c> git writes a placeholder as the title and expects an editor to replace it.</summary>
+    private static readonly IReadOnlyList<KeyValuePair<string, string>> UsualRevertTitle = [new("revert.reference", "false")];
 
     /// <summary>Merges a commit into the current branch with git's message, as the user's <c>merge.ff</c> says.</summary>
     /// <param name="writer">Runs the write.</param>
@@ -87,6 +104,7 @@ public static partial class OperationService
     /// <summary>Adds a commit that takes the changes of an earlier commit back, with git's message.</summary>
     /// <inheritdoc cref="CherryPickAsync"/>
     /// <exception cref="NothingToApplyException">The current branch does not have the commit's changes any more.</exception>
+    /// <exception cref="RevertNotCommittedException">git made the changes, but could not commit them.</exception>
     /// <exception cref="IdentityMissingException"><c>user.name</c> or <c>user.email</c> is not set.</exception>
     public static Task<OperationOutcome> RevertAsync(
         RepositoryWriter writer,
@@ -96,21 +114,26 @@ public static partial class OperationService
         CancellationToken cancellationToken) =>
         StartAsync(writer, repository, revision, "revert", ["revert", "--no-edit"], timeout, cancellationToken);
 
-    /// <summary>Continues the rebase that stopped, keeping each commit's message.</summary>
+    /// <summary>
+    /// Continues the rebase that stopped, keeping each commit's message, or applies the remaining commits of a cherry-pick or
+    /// revert once the one it stopped at is committed.
+    /// </summary>
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">A repository with a working tree.</param>
     /// <param name="timeout">Time limit, the repository's hooks included.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="GitRefusedException">git refused, for example because conflicts are not resolved yet.</exception>
     /// <exception cref="ConflictsUnresolvedException">Conflicted files are not resolved and staged yet.</exception>
+    /// <exception cref="CommitPendingException">The commit a cherry-pick or revert stopped at is not made yet.</exception>
+    /// <exception cref="NoOperationInProgressException">Nothing that can continue is in progress.</exception>
     /// <exception cref="OperationStoppedException">It stopped again, but not at a conflict.</exception>
-    public static Task<OperationOutcome> ContinueRebaseAsync(RepositoryWriter writer, RepositoryContext repository, TimeSpan timeout, CancellationToken cancellationToken) =>
-        StepAsync(writer, repository, ["rebase", "--continue"], timeout, cancellationToken);
+    public static Task<OperationOutcome> ContinueAsync(RepositoryWriter writer, RepositoryContext repository, TimeSpan timeout, CancellationToken cancellationToken) =>
+        StepAsync(writer, repository, Continue, timeout, cancellationToken);
 
-    /// <summary>Leaves out the commit the rebase stopped at and continues with the next one.</summary>
-    /// <inheritdoc cref="ContinueRebaseAsync"/>
-    public static Task<OperationOutcome> SkipRebaseCommitAsync(RepositoryWriter writer, RepositoryContext repository, TimeSpan timeout, CancellationToken cancellationToken) =>
-        StepAsync(writer, repository, ["rebase", "--skip"], timeout, cancellationToken);
+    /// <summary>Leaves out the commit the rebase, cherry-pick or revert stopped at and continues with the next one.</summary>
+    /// <inheritdoc cref="ContinueAsync"/>
+    public static Task<OperationOutcome> SkipAsync(RepositoryWriter writer, RepositoryContext repository, TimeSpan timeout, CancellationToken cancellationToken) =>
+        StepAsync(writer, repository, Skip, timeout, cancellationToken);
 
     /// <summary>Stops the merge, rebase, cherry-pick or revert in progress and puts the branch and working tree back as they were before it.</summary>
     /// <param name="writer">Runs the write.</param>
@@ -136,14 +159,17 @@ public static partial class OperationService
         }, cancellationToken);
     }
 
-    /// <summary>Replaces conflicted files with one side's version; they stay conflicted until staged.</summary>
+    /// <summary>
+    /// Replaces conflicted files with one side's version, or deletes them when that side has none; they stay conflicted
+    /// until staged, so the other version can still be taken.
+    /// </summary>
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">A repository with a working tree.</param>
     /// <param name="paths">Conflicted paths, relative to the top level.</param>
     /// <param name="side">The version to keep.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
-    /// <exception cref="ArgumentException">A path is not conflicted.</exception>
-    /// <exception cref="GitRefusedException">git refused, for example because that side deleted the file.</exception>
+    /// <exception cref="ArgumentException">A path is not conflicted, or is a submodule: git does not check out its commit.</exception>
+    /// <exception cref="GitRefusedException">git refused.</exception>
     /// <exception cref="CheckoutHookFailedException">The files were replaced, but the repository's hook failed.</exception>
     public static Task TakeSideAsync(
         RepositoryWriter writer,
@@ -157,28 +183,57 @@ public static partial class OperationService
         var checkedPaths = StagingService.ValidatePaths(paths);
         return writer.RunAsync(repository, async (session, token) =>
         {
-            var conflicted = await ConflictedPathsAsync(session, token);
-            var notConflicted = checkedPaths.FirstOrDefault(path => !conflicted.Contains(path));
+            var conflicted = await ConflictedPath.ReadAllAsync(session, token);
+            var notConflicted = checkedPaths.FirstOrDefault(path => !conflicted.ContainsKey(path));
             if (notConflicted is not null)
             {
                 throw new ArgumentException($"'{notConflicted}' is not conflicted.", nameof(paths));
             }
 
-            var stamps = Stamps(repository, checkedPaths);
-            try
+            if (checkedPaths.FirstOrDefault(path => conflicted[path].IsSubmodule) is { } submodule)
             {
-                await RefusableAsync(
-                    session,
-                    ["checkout", side == ConflictSide.Head ? "--ours" : "--theirs", .. WriteCommandPolicy.PathArguments],
-                    WriteInput.None with { Paths = checkedPaths },
-                    token);
+                throw new ArgumentException($"'{submodule}' is a submodule: check out the commit to keep in it, then mark it as resolved.", nameof(paths));
             }
-            catch (GitRefusedException refused) when (!Stamps(repository, checkedPaths).Intersect(stamps).Any())
+
+            var kept = checkedPaths.Where(path => side == ConflictSide.Head ? conflicted[path].InHead : conflicted[path].InIncoming).ToList();
+            var hookFailure = kept.Count == 0 ? null : await CheckOutSideAsync(session, kept, side, token);
+            foreach (var path in checkedPaths.Except(kept, StringComparer.Ordinal))
             {
-                // git ends with the exit code of the post-checkout hook, which runs after all files are written.
-                throw new CheckoutHookFailedException(refused.Output, refused);
+                var location = RepositoryPath.ResolveInWorkingTree(repository.WorkingTree!, path);
+                if (FileType.Of(location) is not (FileKind.Missing or FileKind.Directory))
+                {
+                    WorkingTreeFile.Delete(repository.WorkingTree!, location);
+                }
+            }
+
+            if (hookFailure is not null)
+            {
+                throw hookFailure;
             }
         }, cancellationToken);
+    }
+
+    /// <returns>The failure of the post-checkout hook, which runs after all files are written; git ends with its exit code.</returns>
+    private static async Task<CheckoutHookFailedException?> CheckOutSideAsync(
+        WriteSession session,
+        IReadOnlyList<string> paths,
+        ConflictSide side,
+        CancellationToken cancellationToken)
+    {
+        var stamps = Stamps(session.Repository, paths);
+        try
+        {
+            await RefusableAsync(
+                session,
+                ["checkout", side == ConflictSide.Head ? "--ours" : "--theirs", .. WriteCommandPolicy.PathArguments],
+                WriteInput.None with { Paths = paths },
+                cancellationToken);
+            return null;
+        }
+        catch (GitRefusedException refused) when (!Stamps(session.Repository, paths).Intersect(stamps).Any())
+        {
+            return new CheckoutHookFailedException(refused.Output, refused);
+        }
     }
 
     private static List<(string Path, FileStamp Stamp)> Stamps(RepositoryContext repository, IReadOnlyList<string> paths) =>
@@ -197,12 +252,12 @@ public static partial class OperationService
         StagingService.EnsureWorkingTree(repository);
         var checkedPaths = StagingService.ValidatePaths(paths);
         var result = await repository.Runner.RunAsync(repository.Request("ls-files", "--unmerged", "-z"), cancellationToken);
-        var conflicted = UnmergedPaths(result.StandardOutput.Span);
+        var conflicted = ConflictedPath.ParseAll(result.StandardOutput.Span);
         var marked = new List<string>();
-        foreach (var path in checkedPaths.Where(conflicted.Contains))
+        foreach (var path in checkedPaths.Where(conflicted.ContainsKey))
         {
-            var file = Path.Combine(repository.WorkingTree!, path.Replace('/', Path.DirectorySeparatorChar));
-            if (File.Exists(file) && await HasConflictMarkersAsync(file, cancellationToken))
+            var file = RepositoryPath.ResolveInWorkingTree(repository.WorkingTree!, path);
+            if (FileType.Of(file) == FileKind.Regular && await HasConflictMarkersAsync(file, cancellationToken))
             {
                 marked.Add(path);
             }
@@ -246,15 +301,31 @@ public static partial class OperationService
                 await CommitterIdentity.EnsureKnownAsync(session, token);
             }
 
+            var hadStagedChanges = command[0] == "revert" && !await IndexIsHeadAsync(session, token);
+
             var target = FullRef().IsMatch(revision) ? await ShortNameAsync(session, revision, token) : revision;
             try
             {
-                var overrides = command[0] == "rebase" ? KeepCommentLines : null;
+                var overrides = command[0] switch
+                {
+                    "rebase" => KeepCommentLines,
+                    "revert" => UsualRevertTitle,
+                    _ => null,
+                };
                 return await RunStoppableAsync(session, repository, [.. command, target], new WriteInput(null, timeout, StopExitCodes, ConfigOverrides: overrides), token);
             }
             catch (GitRefusedException refused) when (command[0] == "revert" && NothingToCommit.Any(text => refused.Output.Contains(text, StringComparison.Ordinal)))
             {
                 throw new NothingToApplyException(OperationInProgress.Revert);
+            }
+            catch (GitRefusedException refused) when (command[0] == "revert" && !hadStagedChanges)
+            {
+                if (await IndexIsHeadAsync(session, token))
+                {
+                    throw;
+                }
+
+                throw new RevertNotCommittedException(refused.Output, refused);
             }
             catch (OperationStoppedException stopped) when (stopped.Operation == OperationInProgress.CherryPick)
             {
@@ -269,14 +340,14 @@ public static partial class OperationService
         }, cancellationToken);
     }
 
-    /// <summary>A cherry-pick stopped without a conflict because its commit would be empty.</summary>
+    /// <summary>Whether nothing is staged.</summary>
     private static async Task<bool> IndexIsHeadAsync(WriteSession session, CancellationToken cancellationToken) =>
         (await session.ReadAsync(["diff", "--cached", "--quiet"], DifferenceExitCodes, cancellationToken)).ExitCode == 0;
 
     private static Task<OperationOutcome> StepAsync(
         RepositoryWriter writer,
         RepositoryContext repository,
-        IReadOnlyList<string> command,
+        string step,
         TimeSpan timeout,
         CancellationToken cancellationToken)
     {
@@ -284,22 +355,37 @@ public static partial class OperationService
         StagingService.EnsureWorkingTree(repository);
         return writer.RunAsync(repository, async (session, token) =>
         {
-            if (await StatusService.DetectOperationAsync(repository, cancellationToken) != OperationInProgress.Rebase)
+            if (await StatusService.DetectOperationAsync(repository, cancellationToken) is not { } operation
+                || operation is not (OperationInProgress.Rebase or OperationInProgress.CherryPick or OperationInProgress.Revert))
             {
                 throw new NoOperationInProgressException();
             }
 
-            if (command[1] == "--continue" && await ConflictedPathsAsync(session, token) is { Count: > 0 } conflicted)
+            if (step == Continue && await ConflictedPath.ReadAllAsync(session, token) is { Count: > 0 } conflicted)
             {
-                throw new ConflictsUnresolvedException([.. conflicted.Order(StringComparer.Ordinal)]);
+                throw new ConflictsUnresolvedException(conflicted.Keys);
+            }
+
+            if (operation != OperationInProgress.Rebase)
+            {
+                // git would make the pending commit with a message without the lines that start with '#'.
+                return step == Continue && await OperationDetails.IsAtCommitAsync(repository, operation, token)
+                    ? throw new CommitPendingException(operation)
+                    : await RunStoppableAsync(session, repository, [OperationNames.Of(operation), step], new WriteInput(null, timeout, StopExitCodes, ConfigOverrides: [.. KeepMessage, .. UsualRevertTitle]), token);
             }
 
             // A rebase started elsewhere has no scissors line: the names of the files would stay in the message.
-            var keepsComments = command[1] == "--skip" || await OperationDetails.HasScissorsAsync(repository, token);
-            IReadOnlyList<KeyValuePair<string, string>> overrides = keepsComments ? [.. KeepMessage, .. KeepCommentLines] : KeepMessage;
-            return await RunStoppableAsync(session, repository, command, new WriteInput(null, timeout, StopExitCodes, ConfigOverrides: overrides), token);
+            var cleanup = await OperationDetails.HasScissorsAsync(repository, token) ? KeepCommentLines
+                : await HasCleanupAsync(session, token) ? DropCommentsOfEditedMessages
+                : [];
+            IReadOnlyList<KeyValuePair<string, string>> overrides = [.. KeepMessage, .. cleanup];
+            return await RunStoppableAsync(session, repository, ["rebase", step], new WriteInput(null, timeout, StopExitCodes, ConfigOverrides: overrides), token);
         }, cancellationToken);
     }
+
+    /// <summary>Whether the user set <c>commit.cleanup</c>. A rebase warns about the value <c>default</c>, so it is given only instead of another one.</summary>
+    private static async Task<bool> HasCleanupAsync(WriteSession session, CancellationToken cancellationToken) =>
+        (await session.ReadAsync(["config", "--get", "commit.cleanup"], DifferenceExitCodes, cancellationToken)).ExitCode == 0;
 
     /// <summary>Runs a command that may stop for the user; an exit code of a stop without an operation in progress is a refusal.</summary>
     /// <exception cref="OperationStoppedException">It stopped, but not at a conflict.</exception>
@@ -334,7 +420,7 @@ public static partial class OperationService
             return null;
         }
 
-        return await ConflictedPathsAsync(session, cancellationToken) is { Count: > 0 }
+        return await ConflictedPath.ReadAllAsync(session, cancellationToken) is { Count: > 0 }
             ? operation
             : throw new OperationStoppedException(operation, result.Messages());
     }
@@ -357,28 +443,6 @@ public static partial class OperationService
         var result = await session.ReadAsync(["for-each-ref", "--format=%(refname:short)", fullRef], cancellationToken);
         var name = Encoding.UTF8.GetString(result.StandardOutput.Span).Trim();
         return name.Length == 0 || name.Contains('\n', StringComparison.Ordinal) || name.StartsWith('-') ? fullRef : name;
-    }
-
-    private static async Task<HashSet<string>> ConflictedPathsAsync(WriteSession session, CancellationToken cancellationToken)
-    {
-        var result = await session.ReadAsync(["ls-files", "--unmerged", "-z"], cancellationToken);
-        return UnmergedPaths(result.StandardOutput.Span);
-    }
-
-    /// <summary>Paths of <c>ls-files --unmerged -z</c> entries: <c>&lt;mode&gt; &lt;object&gt; &lt;stage&gt;\t&lt;path&gt;</c>.</summary>
-    private static HashSet<string> UnmergedPaths(ReadOnlySpan<byte> output)
-    {
-        var paths = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var entry in Encoding.UTF8.GetString(output).Split('\0', StringSplitOptions.RemoveEmptyEntries))
-        {
-            var tab = entry.IndexOf('\t', StringComparison.Ordinal);
-            if (tab >= 0)
-            {
-                paths.Add(entry[(tab + 1)..]);
-            }
-        }
-
-        return paths;
     }
 
     private static async Task<bool> HasConflictMarkersAsync(string file, CancellationToken cancellationToken)
@@ -424,11 +488,21 @@ public sealed class OperationStoppedException(OperationInProgress operation, str
     public string Output => output;
 }
 
+/// <summary>
+/// git staged the changes of a revert, but could not commit them, for example because signing the commit failed. Unlike
+/// after a cherry-pick, no operation is in progress then; <see cref="Output"/> says why.
+/// </summary>
+public sealed class RevertNotCommittedException(string output, Exception inner)
+    : Exception("The changes of the revert are staged, but git could not commit them. Solve what git says, then commit or discard them.", inner)
+{
+    public string Output => output;
+}
+
 /// <summary>Conflicted files must be resolved and staged before the operation can continue.</summary>
-public sealed class ConflictsUnresolvedException(IReadOnlyList<string> paths)
+public sealed class ConflictsUnresolvedException(IEnumerable<string> paths)
     : Exception("Resolve the conflicts and stage the files first.")
 {
-    public IReadOnlyList<string> Paths => paths;
+    public IReadOnlyList<string> Paths { get; } = [.. paths.Order(StringComparer.Ordinal)];
 }
 
 /// <summary>The cherry-pick or revert would make an empty commit; it was taken back.</summary>
@@ -437,7 +511,11 @@ public sealed class NothingToApplyException(OperationInProgress operation)
         ? "There is nothing to revert: the current branch does not have the changes of this commit any more."
         : "There is nothing to cherry-pick: the current branch has the changes of this commit already.");
 
-/// <summary>Nothing that Burl can continue or abort is in progress (for continue and skip: no rebase).</summary>
+/// <summary>The commit a cherry-pick or revert of several commits stopped at must be made before the others are applied.</summary>
+public sealed class CommitPendingException(OperationInProgress operation)
+    : Exception($"Commit the {OperationNames.Of(operation)} before you continue it, or skip the commit.");
+
+/// <summary>Nothing that Burl can continue or abort is in progress (for continue and skip: a merge).</summary>
 public sealed class NoOperationInProgressException()
     : Exception("No such operation is in progress.");
 

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Threading.Channels;
 using Burl.Core.Git;
+using Burl.Core.Ssh;
 using Burl.Core.Watching;
 using Burl.Testing;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -28,8 +29,22 @@ public sealed class PollingRepositoryWatcherTests : IDisposable
     [InlineData(10, 10)]
     public async Task PausesForTheIntervalAndAtLeastAsLongAsThePollTook(int pollSeconds, int pauseSeconds)
     {
+        var pauses = await PausesAsync(new SlowRunner(_time, TimeSpan.FromSeconds(pollSeconds)));
+
+        pauses.ShouldAllBe(pause => pause >= TimeSpan.FromSeconds(pauseSeconds));
+    }
+
+    [Fact]
+    public async Task PausesForTheIntervalOnlyAfterTheServerDidNotAnswer()
+    {
+        var pauses = await PausesAsync(new SlowRunner(_time, TimeSpan.FromSeconds(20), reached: false));
+
+        pauses.ShouldAllBe(pause => pause >= TimeSpan.FromSeconds(3) && pause < TimeSpan.FromSeconds(10));
+    }
+
+    private async Task<IReadOnlyList<TimeSpan>> PausesAsync(SlowRunner runner)
+    {
         await using var opened = await Infrastructure.Repositories.OpenAsync(_repository.Path);
-        var runner = new SlowRunner(_time, TimeSpan.FromSeconds(pollSeconds));
         await using var watcher = new PollingRepositoryWatcher(
             _ => Task.FromResult(opened with { Runner = runner }),
             _ => Task.FromResult(opened with { Runner = runner }),
@@ -45,8 +60,7 @@ public sealed class PollingRepositoryWatcherTests : IDisposable
             _time.Advance(TimeSpan.FromMilliseconds(500));
         }
 
-        var pauses = runner.Started.Skip(1).Zip(runner.Ended, (next, ended) => next - ended);
-        pauses.ShouldAllBe(pause => pause >= TimeSpan.FromSeconds(pauseSeconds));
+        return [.. runner.Started.Skip(1).Zip(runner.Ended, (next, ended) => next - ended)];
     }
 
     [Fact]
@@ -73,7 +87,10 @@ public sealed class PollingRepositoryWatcherTests : IDisposable
     }
 
     /// <summary>A server whose <c>git status</c> takes <paramref name="duration"/> on the clock of the test.</summary>
-    private sealed class SlowRunner(FakeTimeProvider time, TimeSpan duration) : IGitRunner
+    /// <param name="time">The clock.</param>
+    /// <param name="duration">How long a poll takes.</param>
+    /// <param name="reached">False when the connection is lost after that time.</param>
+    private sealed class SlowRunner(FakeTimeProvider time, TimeSpan duration, bool reached = true) : IGitRunner
     {
         public ConcurrentQueue<DateTimeOffset> Started { get; } = [];
 
@@ -91,7 +108,9 @@ public sealed class PollingRepositoryWatcherTests : IDisposable
                 Ended.Enqueue(time.GetUtcNow());
             }
 
-            return Task.FromResult(new GitResult(0, ReadOnlyMemory<byte>.Empty, string.Empty));
+            return reached
+                ? Task.FromResult(new GitResult(0, ReadOnlyMemory<byte>.Empty, string.Empty))
+                : Task.FromException<GitResult>(new SshConnectionException(new SshDestination(null, "server.test", null), SshFailure.Connection, "Timeout, server not responding."));
         }
 
         public Task<GitResult> RunStreamingAsync(GitRequest request, Func<Stream, CancellationToken, Task> readOutput, CancellationToken cancellationToken) =>

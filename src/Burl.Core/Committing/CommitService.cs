@@ -1,5 +1,6 @@
 using System.Text;
 using Burl.Core.Git;
+using Burl.Core.Operations;
 using Burl.Core.Repositories;
 using Burl.Core.Staging;
 using Burl.Core.Writing;
@@ -32,8 +33,8 @@ public static class CommitService
     /// <exception cref="ArgumentException">The message is empty.</exception>
     /// <exception cref="UnsupportedRepositoryException">The repository is bare.</exception>
     /// <exception cref="IdentityMissingException"><c>user.name</c> or <c>user.email</c> is not set.</exception>
-    /// <exception cref="CommitRefusedException">git did not commit: nothing staged, a hook failed, unresolved conflicts.</exception>
-    /// <exception cref="GitCommandFailedException">git failed in another way.</exception>
+    /// <exception cref="CommitRefusedException">git did not commit: nothing staged, a hook failed, the commit could not be signed, the amended commit has no author name.</exception>
+    /// <exception cref="ConflictsUnresolvedException">Conflicted files are not resolved and staged yet.</exception>
     public static Task<CommitResult> CommitAsync(
         RepositoryWriter writer,
         RepositoryContext repository,
@@ -68,6 +69,15 @@ public static class CommitService
                 {
                     throw new IdentityMissingException(failed);
                 }
+                catch (GitCommandFailedException failed)
+                {
+                    if (await ConflictedPath.ReadAllAsync(session, token) is { Count: > 0 } conflicted)
+                    {
+                        throw new ConflictsUnresolvedException(conflicted.Keys);
+                    }
+
+                    throw new CommitRefusedException(failed.StandardError.Trim(), failed);
+                }
 
                 if (result.ExitCode != 0)
                 {
@@ -84,7 +94,7 @@ public static class CommitService
 }
 
 /// <summary>git did not commit; <see cref="Output"/> says why (git's or a hook's output).</summary>
-public sealed class CommitRefusedException(string output) : Exception("git did not commit.")
+public sealed class CommitRefusedException(string output, Exception? inner = null) : Exception("git did not commit.", inner)
 {
     public string Output => output;
 }

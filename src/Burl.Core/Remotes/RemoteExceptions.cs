@@ -2,16 +2,25 @@ using Burl.Core.Git;
 
 namespace Burl.Core.Remotes;
 
-/// <summary>The remote asked for credentials that git could not get without a prompt, or refused them.</summary>
+/// <summary>The remote asked for credentials that git could not get without a prompt, or refused them, or ssh does not know the server.</summary>
 public sealed class RemoteAuthenticationFailedException(string output, GitCommandFailedException inner)
-    : Exception("The remote did not accept the credentials. Set up a credential helper or an SSH agent for it; Burl never asks for passwords.", inner)
+    : Exception(IsHostKeyFailure(output)
+        ? "The host key of the server is not known on this computer, or it has changed. Connect to the server once with ssh in a terminal to check and accept the key."
+        : "The remote did not accept the credentials. Set up a credential helper or an SSH agent for it; Burl never asks for passwords.", inner)
 {
+    private const string HostKeyMarker = "Host key verification failed";
+
+    /// <summary>ssh ended before it sent any credentials, because it does not know the server.</summary>
+    public bool IsHostKeyUnknown => IsHostKeyFailure(output);
+
     /// <summary>git's explanation (its standard error).</summary>
     public string Output => output;
 
     /// <summary>git's or ssh's messages for missing or refused credentials (stable in the C locale).</summary>
     internal static bool IsAuthenticationFailure(string standardError) =>
         Markers.Any(marker => standardError.Contains(marker, StringComparison.Ordinal));
+
+    private static bool IsHostKeyFailure(string output) => output.Contains(HostKeyMarker, StringComparison.Ordinal);
 
     private static readonly string[] Markers =
     [
@@ -20,7 +29,7 @@ public sealed class RemoteAuthenticationFailedException(string output, GitComman
         "could not read Password",
         "Authentication failed",
         "Permission denied (publickey",
-        "Host key verification failed",
+        HostKeyMarker,
     ];
 }
 

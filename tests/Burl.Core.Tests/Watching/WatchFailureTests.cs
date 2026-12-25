@@ -45,6 +45,19 @@ public sealed class WatchFailureTests
         }
     }
 
+    [Theory]
+    [InlineData("8192", false)]
+    [InlineData("4096", false)]
+    [InlineData("8193", true)]
+    [InlineData(null, false)]
+    public void IsLimitRaised_ComparesWithTheLimitOfTheFailure(string? now, bool raised)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Only Linux has these limits.");
+        var failure = WatchFailure.From(new IOException("watch limit reached", Enospc), _ => "8192");
+
+        failure.IsLimitRaised(_ => now).ShouldBe(raised);
+    }
+
     [Fact]
     public void From_OtherErrorsHaveNoCommand()
     {

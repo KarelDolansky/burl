@@ -32,6 +32,7 @@ function PressOnCommit({ round, init }: { round: number; init: KeyboardEventInit
 describe('KeyboardProvider', () => {
   afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
   });
 
   it('runs the handler of the command bound to the combination', () => {
@@ -45,6 +46,29 @@ describe('KeyboardProvider', () => {
     expect(press(ctrlW)).toBe(true);
     expect(close).toHaveBeenCalledOnce();
     expect(press({ key: 'x', code: 'KeyX', ctrlKey: true })).toBe(false);
+  });
+
+  it('repeats a command a few times a second while its keys are held', () => {
+    const close = vi.fn();
+    const now = vi.spyOn(performance, 'now');
+    render(
+      <KeyboardProvider overrides={noOverrides}>
+        <Handler id="tab.close" run={close} />
+      </KeyboardProvider>,
+    );
+
+    const pressAt = (time: number, repeat: boolean) => {
+      now.mockReturnValue(time);
+      expect(press({ ...ctrlW, repeat })).toBe(true);
+    };
+    pressAt(1000, false);
+    pressAt(1030, true);
+    pressAt(1060, true);
+    expect(close).toHaveBeenCalledTimes(1);
+    pressAt(1130, true);
+    expect(close).toHaveBeenCalledTimes(2);
+    pressAt(1160, false);
+    expect(close).toHaveBeenCalledTimes(3);
   });
 
   it('follows the overrides', () => {

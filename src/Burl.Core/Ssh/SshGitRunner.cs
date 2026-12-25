@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 using System.Text;
 using Burl.Core.Git;
 using Microsoft.Extensions.Logging;
@@ -12,7 +11,7 @@ namespace Burl.Core.Ssh;
 /// variables as a local run, exports the same ones, changes to the request's directory and runs git with the arguments
 /// of <see cref="GitCommandLine"/>. ssh uses the user's <c>~/.ssh/config</c>, keys and agent and never prompts.
 /// </summary>
-public sealed class SshGitRunner(SshDestination destination, SshProgram program, SshOptions sshOptions, SshConnections connections, GitOptions gitOptions, ILogger logger)
+public sealed class SshGitRunner(SshDestination destination, SshConnections connections, GitOptions gitOptions, ILogger logger)
     : GitProcessRunner(gitOptions, logger)
 {
     private const string NoDirectoryMessage = "burl: the directory does not exist or cannot be entered";
@@ -35,28 +34,14 @@ public sealed class SshGitRunner(SshDestination destination, SshProgram program,
         return command.Append("; else echo ").Append(PosixShell.Quote(NoDirectoryMessage)).Append(" >&2; exit 2; fi").ToString();
     }
 
-    protected override ProcessStartInfo CreateStartInfo(GitRequest request)
+    /// <summary>A session waits for requests most of the time, so it ends when the computer slept, like every other waiting connection.</summary>
+    public override async Task<GitResult> RunInteractiveAsync(GitRequest request, Func<Stream, Stream, CancellationToken, Task> session, CancellationToken cancellationToken)
     {
-        var info = RedirectedStartInfo(program.Locate(), Path.GetTempPath());
-        string[] arguments =
-        [
-            "-T",
-            "-o", "BatchMode=yes",
-            "-o", string.Create(CultureInfo.InvariantCulture, $"ConnectTimeout={(int)sshOptions.ConnectTimeout.TotalSeconds}"),
-            .. connections.CommandOptions(Destination),
-            .. SshConnections.PortArguments(Destination),
-            "--", Destination.Target,
-            RemoteCommand(request),
-        ];
-        foreach (var argument in arguments)
-        {
-            info.ArgumentList.Add(argument);
-        }
-
-        return info;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, connections.UntilSleep);
+        return await base.RunInteractiveAsync(request, session, stop.Token);
     }
 
-    protected override Exception Unavailable(GitRequest request, string reason, Exception? inner) => program.Unavailable(reason, inner);
+    protected override Process Start(GitRequest request) => connections.Start(Destination, RemoteCommand(request));
 
     /// <summary>ssh's own failures end with 255; a shell that cannot find git ends with 127; a missing directory with 2 and Burl's message.</summary>
     protected override Exception Failed(GitRequest request, GitResult result) => result.ExitCode switch

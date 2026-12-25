@@ -1,9 +1,11 @@
+using Burl.Core.Git;
 using Burl.Core.Repositories;
 using Burl.Core.Staging;
 using Burl.Core.Tests.Infrastructure;
 using Burl.Core.Trust;
 using Burl.Core.Writing;
 using Burl.Testing;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 
@@ -24,7 +26,7 @@ public sealed class StagingServiceTests : IDisposable
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private RepositoryWriter Writer => new(new RepositoryTrust(Runners.Create(), _store));
+    private RepositoryWriter Writer => Writers.Create(_store);
 
     [Fact]
     public async Task StageAsync_StagesChangesDeletionsAndNewFilesAsInTheWorkingTree()
@@ -61,6 +63,54 @@ public sealed class StagingServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task StageAsync_LeavesOutPathsThatAreGone()
+    {
+        _repository.WriteFile("a.txt", "changed\n").DeleteFile("b.txt").WriteFile("new/one.txt", "1\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await StagingService.StageAsync(Writer, context, ["gone.txt", "a.txt", "b.txt", "gone/", "new/", "a.txt.orig"], Token);
+
+        Status().ShouldBe(["M  a.txt", "D  b.txt", "A  new/one.txt"]);
+    }
+
+    [Fact]
+    public async Task StageAsync_DoesNothingWhenAllPathsAreGone()
+    {
+        _repository.WriteFile("a.txt", "changed\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await StagingService.StageAsync(Writer, context, ["gone.txt"], Token);
+
+        Status().ShouldBe([" M a.txt"]);
+    }
+
+    [Fact]
+    public async Task StageAsync_ReportsAFailureThatIsNotAboutAPathThatIsGone()
+    {
+        _repository.WriteFile(".gitignore", "*.log\n").WriteFile("ignored.log", "log\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var failed = await Should.ThrowAsync<GitRefusedException>(() => StagingService.StageAsync(Writer, context, ["gone.txt", "ignored.log"], Token));
+
+        failed.Output.ShouldContain("ignored.log");
+    }
+
+    [Fact]
+    public async Task StageAsync_StagesFilesOutsideOfASparseCheckout()
+    {
+        Assert.SkipUnless(InstalledGit.Version >= new GitVersion(2, 35, 0), "Older git sets sparse checkouts up in another way.");
+        _repository.WriteFile("other/d.txt", "d\n");
+        _repository.Commit("Other");
+        _repository.Git("sparse-checkout", "set", "--cone", "dir");
+        _repository.WriteFile("other/d.txt", "changed\n").WriteFile("other/new.txt", "new\n").WriteFile("dir/c.txt", "changed\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await StagingService.StageAsync(Writer, context, ["gone.txt", "other/d.txt", "other/new.txt", "dir/c.txt"], Token);
+
+        Status().ShouldBe(["M  dir/c.txt", "M  other/d.txt", "A  other/new.txt"]);
+    }
+
+    [Fact]
     public async Task ManyPathsAreStagedUnstagedAndDiscardedAtOnce()
     {
         var directory = "directory-" + new string('d', 60);
@@ -82,7 +132,7 @@ public sealed class StagingServiceTests : IDisposable
         var state = Directory.CreateTempSubdirectory("burl-discarded-");
         try
         {
-            var backups = new DiscardBackupStore(Options.Create(new DiscardBackupOptions { Directory = state.FullName }), TimeProvider.System);
+            var backups = new DiscardBackupStore(Options.Create(new DiscardBackupOptions { Directory = state.FullName }), TimeProvider.System, NullLogger<DiscardBackupStore>.Instance);
             var discarded = await DiscardService.DiscardAsync(Writer, backups, context, paths, withoutBackup: false, Token);
             discarded.Paths.ShouldBe(paths, ignoreOrder: true);
         }
@@ -92,6 +142,98 @@ public sealed class StagingServiceTests : IDisposable
         }
 
         Directory.Exists(_repository.FullPath(directory)).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("nothing else")]
+    [InlineData("untracked file")]
+    [InlineData("untracked file selected")]
+    [InlineData("change not selected")]
+    [InlineData("file to be added")]
+    [InlineData("file renamed and to be added")]
+    [InlineData("conflict")]
+    public async Task AThousandPathsAreStagedAndUnstagedLikeOne(string besides)
+    {
+        var paths = Enumerable.Range(0, 1_000).Select(number => $"many/{number:D4}.txt").ToList();
+        paths.ForEach(path => _repository.WriteFile(path, "1\n"));
+        _repository.Commit("Many");
+        if (besides == "conflict")
+        {
+            _repository.Git("switch", "--quiet", "--create", "topic");
+            _repository.WriteFile("a.txt", "theirs\n").Commit("Theirs");
+            _repository.Git("switch", "--quiet", "main");
+            _repository.WriteFile("a.txt", "ours\n").Commit("Ours");
+            _repository.TryGit("merge", "topic").ExitCode.ShouldNotBe(0);
+        }
+
+        paths.ForEach(path => _repository.WriteFile(path, "2\n"));
+        _repository.DeleteFile(paths[7]);
+        string[] rest = besides switch
+        {
+            "untracked file" or "untracked file selected" => ["?? new.txt"],
+            "change not selected" => [" M a.txt"],
+            "file to be added" => [" A new.txt"],
+            "file renamed and to be added" => [" R a.txt -> renamed.txt"],
+            "conflict" => ["UU a.txt"],
+            _ => [],
+        };
+        if (rest is ["?? new.txt"])
+        {
+            _repository.WriteFile("new.txt", "new\n");
+        }
+        else if (rest is [" M a.txt"])
+        {
+            _repository.WriteFile("a.txt", "changed\n");
+        }
+        else if (rest is [" A new.txt"])
+        {
+            _repository.WriteFile("new.txt", "new\n").Git("add", "--intent-to-add", "new.txt");
+        }
+        else if (rest is [" R a.txt -> renamed.txt"])
+        {
+            File.Move(_repository.FullPath("a.txt"), _repository.FullPath("renamed.txt"));
+            _repository.Git("add", "--intent-to-add", "renamed.txt");
+        }
+
+        IReadOnlyList<string> selected = besides == "untracked file selected" ? [.. paths, "new.txt"] : paths;
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        IReadOnlyList<string>? command = besides switch
+        {
+            "nothing else" or "untracked file" => ["add", "--update"],
+            "untracked file selected" => ["add", "--all"],
+            _ => null,
+        };
+        (await EveryChange.StageCommandAsync(context, selected, Token)).ShouldBe(command);
+        await StagingService.StageAsync(Writer, context, selected, Token);
+        var staged = Status();
+        staged.Count(line => line.StartsWith("M  many/", StringComparison.Ordinal)).ShouldBe(999);
+        staged.ShouldContain("D  many/0007.txt");
+        staged.Where(line => !line.Contains("many/", StringComparison.Ordinal)).ShouldBe(selected == paths ? rest : ["A  new.txt"]);
+
+        (await EveryChange.IsStagedAsync(context, selected, Token)).ShouldBe(besides is not ("conflict" or "file to be added" or "file renamed and to be added"));
+        await StagingService.UnstageAsync(Writer, context, selected, Token);
+        var unstaged = Status();
+        unstaged.Count(line => line.StartsWith(" M many/", StringComparison.Ordinal)).ShouldBe(999);
+        unstaged.ShouldContain(" D many/0007.txt");
+        unstaged.Where(line => !line.Contains("many/", StringComparison.Ordinal)).ShouldBe(rest);
+    }
+
+    [Fact]
+    public async Task StageAsync_StagesASubmoduleThatGitIgnoresButNoIgnoredFiles()
+    {
+        using var library = TestRepository.Create();
+        library.WriteFile("lib.txt", "one\n").Commit("Library");
+        _repository.Git("-c", "protocol.file.allow=always", "submodule", "add", "--quiet", library.Path, "lib");
+        _repository.Git("config", "--file", ".gitmodules", "submodule.lib.ignore", "all");
+        _repository.WriteFile(".gitignore", "*.log\n").Commit("Add the library");
+        GitCli.Expect(_repository.FullPath("lib"), null, "commit", "--quiet", "--allow-empty", "--message", "Two");
+        _repository.WriteFile("new/a.txt", "a\n").WriteFile("new/a.log", "log\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await StagingService.StageAsync(Writer, context, ["lib", "new"], Token);
+
+        _repository.Git("diff", "--cached", "--name-only", "--ignore-submodules=none").Split('\n').ShouldBe(["lib", "new/a.txt"]);
     }
 
     [Fact]

@@ -161,7 +161,7 @@ to `false` turns all GitHub access off.
 
 ## Requirements
 
-- git 2.30 or newer on `PATH`
+- git 2.30 or newer, on `PATH` or, on Windows, where Git for Windows installs it
 - **Windows 10/11 (x64):** WebView2 runtime (preinstalled)
 - **Linux (x64):** glibc 2.38 or newer, WebKitGTK 4.1, libnotify and FUSE (`fusermount3`, see [Install](#linux-x64-debian-13-ubuntu-2404-fedora))
 
@@ -181,6 +181,7 @@ burl log [...] -- <path>...   # ... limited to paths, also ones deleted since
 burl show [<rev>]        # one commit in the History view (default: HEAD)
 burl log -L <start>,<end>:<file> [<rev>]  # the commits that changed the lines, as git log -L (also <start>,+<count>)
 burl blame <file>[:<line>]  # the file of HEAD with the commit of each line, scrolled to the line
+burl <path> <command>    # any of the above in another directory, as git -C
 burl --browser           # open in the default browser instead of a window
 burl --port 5180         # listen on a fixed port
 burl difftool <old> <new> [<name>]  # two files in a window of their own, as git difftool (see above)
@@ -240,31 +241,31 @@ The window talks to a local server that listens only on `127.0.0.1` and requires
 
 ## Keyboard shortcuts
 
-| Keys                         | Command                                                            |
-| ---------------------------- | ------------------------------------------------------------------ |
-| `Ctrl+K`, `Ctrl+Shift+P`     | Command palette: every command with its shortcut                   |
-| `Ctrl+P`                     | Go to file                                                         |
-| `Ctrl+1` … `Ctrl+7`          | Changes, History, Files, Branches, Stashes, Compare, Pull requests |
-| `F7`, `Shift+F7`             | Next and previous change, continuing in the next file              |
-| `F4`                         | Open the file at the change in the external editor                 |
-| `Ctrl+S`                     | Save the edited file                                               |
-| `Ctrl+D`                     | Show the diff of the selected file                                 |
-| `Space`, `Delete`            | Stage or unstage, discard the changes of the selected files        |
-| `Shift+↑`, `Shift+↓`         | Select several files in the Changes view                           |
-| `Ctrl+Enter`                 | Commit (in the commit message box)                                 |
-| `Alt+S`                      | Stage or unstage the selected lines or the current change          |
-| `Ctrl+C`                     | Copy the commit id, name or path of the selected item              |
-| `Alt+H`                      | History of the selected lines                                      |
-| `Alt+Left`, `Alt+Right`      | Back and forward                                                   |
-| `F5`                         | Refresh                                                            |
-| `Ctrl+O`                     | Open a repository                                                  |
-| `Ctrl+Tab`, `Ctrl+Shift+Tab` | Next and previous tab (also `Ctrl+PageDown`, `Ctrl+PageUp`)        |
-| `Alt+1` … `Alt+8`, `Alt+9`   | Go to a tab, go to the last tab                                    |
-| `Ctrl+W`, `Ctrl+Shift+T`     | Close a tab, reopen a closed tab                                   |
-| `Ctrl+,`                     | Settings                                                           |
+| Keys                         | Command                                                                                                 |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `Ctrl+K`, `Ctrl+Shift+P`     | Command palette: every command with its shortcut                                                        |
+| `Ctrl+P`                     | Go to file                                                                                              |
+| `Ctrl+1` … `Ctrl+7`          | Changes, History, Files, Branches, Stashes, Compare, Pull requests; again: back to the list of the view |
+| `F7`, `Shift+F7`             | Next and previous change, continuing in the next file                                                   |
+| `F4`                         | Open the file at the change in the external editor                                                      |
+| `Ctrl+S`                     | Save the edited file                                                                                    |
+| `Ctrl+D`                     | Show the diff of the selected file                                                                      |
+| `Space`, `Delete`            | Stage or unstage, discard the changes of the selected files                                             |
+| `Shift+↑`, `Shift+↓`         | Select several files in the Changes view                                                                |
+| `Ctrl+Enter`                 | Commit (in the commit message box)                                                                      |
+| `Alt+S`                      | Stage or unstage the selected lines or the current change                                               |
+| `Ctrl+C`                     | Copy the commit id, name or path of the selected item                                                   |
+| `Alt+H`                      | History of the selected lines                                                                           |
+| `Alt+Left`, `Alt+Right`      | Back and forward                                                                                        |
+| `F5`                         | Refresh                                                                                                 |
+| `Ctrl+O`                     | Open a repository                                                                                       |
+| `Ctrl+Tab`, `Ctrl+Shift+Tab` | Next and previous tab (also `Ctrl+PageDown`, `Ctrl+PageUp`)                                             |
+| `Alt+1` … `Alt+8`, `Alt+9`   | Go to a tab, go to the last tab                                                                         |
+| `Ctrl+W`, `Ctrl+Shift+T`     | Close a tab, reopen a closed tab                                                                        |
+| `Ctrl+,`                     | Settings                                                                                                |
 
-Lists move with the arrows, `J`/`K`, `PageUp`/`PageDown`, `Home` and `End`; the context menu key or `Shift+F10`
-opens an item's menu. Every shortcut can be changed in Settings.
+Lists move with the arrows, `J`/`K`, `PageUp`/`PageDown`, `Home` and `End`; Right and Left open and close a folder; the
+context menu key or `Shift+F10` opens an item's menu. Every shortcut can be changed in Settings.
 
 ## Building from source
 

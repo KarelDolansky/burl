@@ -111,13 +111,13 @@ public sealed class LocalGitRunnerEnvironmentTests : IDisposable
         _repository.Git("switch", "--quiet", "topic");
         SetVariable("GIT_EDITOR", marker.ShellCommand);
         SetVariable("GIT_SEQUENCE_EDITOR", marker.ShellCommand);
-        var writer = new RepositoryWriter(new RepositoryTrust(Runners.Create(), Substitute.For<IRepositoryTrustStore>()));
+        var writer = Writers.Create();
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         (await OperationService.RebaseAsync(writer, context, "refs/heads/main", TimeSpan.FromMinutes(1), Token)).StoppedIn.ShouldBe(OperationInProgress.Rebase);
         _repository.WriteFile("a.txt", "resolved\n");
         _repository.Git("add", "a.txt");
-        var finished = await OperationService.ContinueRebaseAsync(writer, context, TimeSpan.FromMinutes(1), Token);
+        var finished = await OperationService.ContinueAsync(writer, context, TimeSpan.FromMinutes(1), Token);
 
         finished.StoppedIn.ShouldBeNull();
         marker.WasRun.ShouldBeFalse();

@@ -26,6 +26,7 @@ export interface Conflict {
 }
 
 const lineBreak = /\r\n|\r|\n/;
+const endsWithBreak = /(?:\r\n|\r|\n)$/;
 
 const startMarker = /^<{7,}(?= |$)/;
 
@@ -105,15 +106,35 @@ export function conflictFrom(
   return index < 0 ? null : index;
 }
 
-/** The edit that puts the chosen lines in the place of a conflict of `text`. */
-export function resolveConflict(text: string, conflict: Conflict, choice: ConflictChoice): TextReplacement {
+/** The whole text of each version of the file. */
+export type ConflictTexts = Record<ConflictSideName, string>;
+
+/**
+ * The edit that puts the chosen lines in the place of a conflict of `text`. git ends every line before a marker with a
+ * line break: at the end of the file it is left out again when the last version taken there has none.
+ */
+export function resolveConflict(
+  text: string,
+  conflict: Conflict,
+  choice: ConflictChoice,
+  versions: ConflictTexts,
+): TextReplacement {
   const starts = lineStarts(text);
-  const lines = ({ start, end }: LineRange) =>
-    text.slice(lineOffset(starts, text, start), lineOffset(starts, text, end));
+  const offset = (line: number) => lineOffset(starts, text, line);
+  const lines = ({ start, end }: LineRange) => text.slice(offset(start), offset(end));
+  const end = offset(conflict.block.end);
+  const taken = (choice === 'both' ? (['head', 'incoming'] as const) : [choice]).filter(
+    (side) => conflict[side].end > conflict[side].start,
+  );
+  const last = taken.at(-1);
+  const joined = taken.map((side) => lines(conflict[side])).join('');
   return {
-    start: lineOffset(starts, text, conflict.block.start),
-    end: lineOffset(starts, text, conflict.block.end),
-    text: choice === 'both' ? lines(conflict.head) + lines(conflict.incoming) : lines(conflict[choice]),
+    start: offset(conflict.block.start),
+    end,
+    text:
+      end === text.length && last !== undefined && !endsWithBreak.test(versions[last])
+        ? joined.replace(endsWithBreak, '')
+        : joined,
   };
 }
 
@@ -121,11 +142,16 @@ export function resolveConflict(text: string, conflict: Conflict, choice: Confli
  * The text with every conflict replaced by one side's lines, to compare with that side's version of the file: what
  * differs then are the other side's clean changes and the user's edits, not the conflicts.
  */
-export function withSideTaken(text: string, conflicts: readonly Conflict[], side: ConflictSideName): string {
+export function withSideTaken(
+  text: string,
+  conflicts: readonly Conflict[],
+  side: ConflictSideName,
+  versions: ConflictTexts,
+): string {
   let result = '';
   let next = 0;
   for (const conflict of conflicts) {
-    const { start, end, text: lines } = resolveConflict(text, conflict, side);
+    const { start, end, text: lines } = resolveConflict(text, conflict, side, versions);
     result += text.slice(next, start) + lines;
     next = end;
   }

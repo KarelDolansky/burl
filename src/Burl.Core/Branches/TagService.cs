@@ -100,10 +100,6 @@ public static partial class TagService
         {
             throw new IdentityMissingException(failed);
         }
-        catch (GitCommandFailedException failed)
-        {
-            throw new GitRefusedException(failed.StandardError.Trim(), failed);
-        }
     }
 
     [GeneratedRegex("^[0-9a-f]{4,64}$", RegexOptions.CultureInvariant)]

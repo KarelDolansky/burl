@@ -4,9 +4,11 @@ import { useRemeasure, useRowHeight } from '../ui/rowHeight';
 import { chordOf } from '../keyboard/chords';
 import { useKeymap } from '../keyboard/useCommand';
 import { listMoveTarget } from '../ui/listKeys';
+import { useViewList } from '../workspace/viewFocus';
 import { ChangeBadge } from './ChangeBadge';
 import type { ChangeGroup, ChangeItem } from './changeGroups';
 import { visibleItems, type ChangeRow } from './changeRows';
+import { visibleText } from '../ui/visibleText';
 
 export interface ChangeListHandle {
   focus: () => void;
@@ -38,6 +40,7 @@ export interface LineCounts {
 export function ChangeList({
   ref,
   label = 'Changed files',
+  viewList = false,
   rows,
   selectedKey,
   selectedKeys,
@@ -49,6 +52,7 @@ export function ChangeList({
   onToggleSelection,
   onOpen,
   onToggleDirectory,
+  onToggleUntracked,
   onContextMenu,
   onCopy,
   onToggleStage,
@@ -59,6 +63,8 @@ export function ChangeList({
   ref?: Ref<ChangeListHandle>;
   /** Accessible name of the list. */
   label?: string;
+  /** It is the main list of its view, which gets the focus when a shortcut opens the view. */
+  viewList?: boolean;
   rows: ChangeRow[];
   selectedKey: string | null;
   /** All selected items where several can be selected; `selectedKey` is the active one of them. */
@@ -78,6 +84,8 @@ export function ChangeList({
   onOpen?: (item: ChangeItem) => void;
   /** Collapses or expands a directory of the tree, by row key. */
   onToggleDirectory: (key: string) => void;
+  /** Lists the files of an untracked directory or hides them, by its path (a click, Enter, Right and Left). */
+  onToggleUntracked?: (path: string) => void;
   /** Opens the context menu of a path at a viewport position. */
   onContextMenu?: (item: ChangeItem, position: { x: number; y: number }) => void;
   /** Copies the selected path (`Ctrl+C`). */
@@ -93,6 +101,7 @@ export function ChangeList({
 }) {
   const items = useMemo(() => visibleItems(rows), [rows]);
   const scroller = useRef<HTMLDivElement>(null);
+  useViewList(scroller, viewList);
   useImperativeHandle(ref, () => ({
     focus: () => {
       scroller.current?.focus({ preventScroll: true });
@@ -168,6 +177,25 @@ export function ChangeList({
       }
       return;
     }
+    if (chord === 'Right' || chord === 'Left' || chord === 'Enter') {
+      const item = items[current];
+      if (item?.isDirectory === true) {
+        event.preventDefault();
+        const open = expanded.has(item.path);
+        if (chord === 'Right' && open) {
+          move(items[current + 1], false);
+        } else if (chord !== 'Left' || open) {
+          onToggleUntracked?.(item.path);
+        }
+      } else if (chord === 'Left' && item?.parent !== undefined) {
+        event.preventDefault();
+        move(
+          items.find((candidate) => candidate.path === item.parent),
+          false,
+        );
+      }
+      return;
+    }
     const target = listMoveTarget(event, current, items.length, pageSize());
     if (target !== null) {
       event.preventDefault();
@@ -180,6 +208,7 @@ export function ChangeList({
       ref={scroller}
       role="listbox"
       aria-label={label}
+      data-view-list={viewList ? '' : undefined}
       aria-multiselectable={onExtendSelection === undefined ? undefined : true}
       aria-activedescendant={selectedKey === null ? undefined : `change-${selectedKey}`}
       tabIndex={0}
@@ -232,7 +261,7 @@ export function ChangeList({
                 <button
                   type="button"
                   aria-expanded={!row.collapsed}
-                  title={row.path}
+                  title={visibleText(row.path)}
                   className="flex h-full min-w-0 flex-1 items-center gap-1 px-pad text-left hover:bg-hover"
                   style={{ paddingLeft: `calc(var(--pad) + ${String(row.depth * indent)}px)` }}
                   onClick={() => {
@@ -242,7 +271,7 @@ export function ChangeList({
                   <span aria-hidden="true" className="inline-block w-2 shrink-0 text-muted">
                     {row.collapsed ? '▸' : '▾'}
                   </span>
-                  <span className="truncate">{row.name}</span>
+                  <span className="truncate">{visibleText(row.name)}</span>
                   <span className="font-mono text-small text-muted">{row.count}</span>
                 </button>
               </div>
@@ -266,7 +295,9 @@ export function ChangeList({
                 role="option"
                 aria-selected={selected}
                 aria-expanded={item.isDirectory ? expanded.has(item.path) : undefined}
-                title={item.originalPath === null ? item.path : `${item.originalPath} → ${item.path}`}
+                title={visibleText(
+                  item.originalPath === null ? item.path : `${item.originalPath} → ${item.path}`,
+                )}
                 style={{ paddingLeft: `calc(var(--pad) + ${String(depth * indent)}px)` }}
                 className="flex h-full min-w-0 flex-1 cursor-default items-center gap-2 px-pad"
                 onMouseDown={(event) => {
@@ -283,6 +314,9 @@ export function ChangeList({
                     onToggleSelection(item);
                   } else {
                     onSelect(item);
+                    if (item.isDirectory) {
+                      onToggleUntracked?.(item.path);
+                    }
                   }
                 }}
                 onDoubleClick={
@@ -306,26 +340,28 @@ export function ChangeList({
                 }
               >
                 <ChangeBadge type={item.type} />
-                <span className="shrink-0">
+                <span className="min-w-0 truncate">
                   {item.isDirectory && (
                     <span aria-hidden="true" className="mr-1 inline-block w-2 text-muted">
                       {expanded.has(item.path) ? '▾' : '▸'}
                     </span>
                   )}
-                  {name}
+                  {visibleText(name)}
                   {item.isDirectory ? '/' : ''}
-                  {item.group !== 'staged' && dirtyPaths.has(item.path) && (
-                    <span aria-label="unsaved changes" title="Unsaved changes" className="ml-1 text-accent">
-                      ●
-                    </span>
-                  )}
                 </span>
-                <span className="min-w-0 flex-1 truncate text-muted">{detail}</span>
+                {item.group !== 'staged' && dirtyPaths.has(item.path) && (
+                  <span aria-label="unsaved changes" title="Unsaved changes" className="-ml-1 text-accent">
+                    ●
+                  </span>
+                )}
+                <span className="min-w-0 flex-1 truncate text-muted">{visibleText(detail)}</span>
                 {itemCounts !== undefined && (
                   <span className="shrink-0 font-mono text-small">
-                    {itemCounts.additions > 0 && <span className="text-lane-2">+{itemCounts.additions}</span>}
+                    {itemCounts.additions > 0 && (
+                      <span className="text-status-ok">+{itemCounts.additions}</span>
+                    )}
                     {itemCounts.deletions > 0 && (
-                      <span className="ml-1 text-lane-4">−{itemCounts.deletions}</span>
+                      <span className="ml-1 text-status-fail">−{itemCounts.deletions}</span>
                     )}
                   </span>
                 )}

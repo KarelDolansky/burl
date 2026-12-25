@@ -10,12 +10,13 @@ import { json, mockApi, problem } from '../test/mockApi';
 import { OperationBanner } from './OperationBanner';
 
 const repoId = '00000000000000aa';
+const headId = 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1';
 const ontoId = 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2';
 
 function status(operation: RepositoryStatus['operation'], conflicted: number): RepositoryStatus {
   return {
     branch: {
-      commit: 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1',
+      commit: headId,
       head: operation === 'Rebase' ? null : 'main',
       upstream: null,
       ahead: null,
@@ -37,6 +38,8 @@ const rebase: OperationDetails = {
   step: 2,
   total: 3,
   stoppedAt: 'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3',
+  remaining: null,
+  headWhenStopped: null,
 };
 
 function renderBanner(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
@@ -69,12 +72,23 @@ describe('OperationBanner', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
+  it('names conflicts that no operation in progress explains', async () => {
+    mockApi({ [`GET /api/repos/${repoId}/status`]: () => json(status(null, 2)) });
+    renderBanner();
+
+    const notice = await screen.findByRole('status', { name: 'Conflicts' });
+    expect(notice.textContent).toContain('2 files have conflicts.');
+    expect(screen.getByRole('link', { name: 'Changes' }).getAttribute('href')).toBe(
+      `/repo/${repoId}/changes`,
+    );
+  });
+
   it('shows the rebase step and continues once no conflicts are left', async () => {
     let conflicted = 1;
     const calls = mockApi({
       [`GET /api/repos/${repoId}/status`]: () => json(status('Rebase', conflicted)),
       [`GET /api/repos/${repoId}/operation`]: () => json(rebase),
-      [`POST /api/repos/${repoId}/rebase/continue`]: () => json({ stoppedIn: null }),
+      [`POST /api/repos/${repoId}/operation/continue`]: () => json({ stoppedIn: null }),
     });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     renderBanner(client);
@@ -95,7 +109,7 @@ describe('OperationBanner', () => {
     fireEvent.click(enabled);
 
     await waitFor(() => {
-      expect(calls).toContain(`POST /api/repos/${repoId}/rebase/continue`);
+      expect(calls).toContain(`POST /api/repos/${repoId}/operation/continue`);
     });
   });
 
@@ -103,7 +117,7 @@ describe('OperationBanner', () => {
     mockApi({
       [`GET /api/repos/${repoId}/status`]: () => json(status('Rebase', 0)),
       [`GET /api/repos/${repoId}/operation`]: () => json(rebase),
-      [`POST /api/repos/${repoId}/rebase/continue`]: () =>
+      [`POST /api/repos/${repoId}/operation/continue`]: () =>
         problem(409, 'conflicts-unresolved', 'Conflicts are not resolved in: notes.txt', {
           paths: ['notes.txt'],
         }),
@@ -117,6 +131,70 @@ describe('OperationBanner', () => {
     fireEvent.click(button);
 
     expect((await screen.findByRole('alert')).textContent).toContain('notes.txt');
+  });
+
+  it('says how to end a cherry-pick that has nothing to commit', async () => {
+    mockApi({
+      [`GET /api/repos/${repoId}/status`]: () => json(status('CherryPick', 0)),
+      [`GET /api/repos/${repoId}/operation`]: () => json({ ...rebase, operation: 'CherryPick' }),
+    });
+    renderBanner();
+
+    const banner = await screen.findByRole('status', { name: 'Operation in progress' });
+    expect(banner.textContent).toContain('nothing is staged: stage changes or abort the cherry-pick.');
+  });
+
+  it('continues a cherry-pick of several commits once its commit is made', async () => {
+    let details: OperationDetails = {
+      ...rebase,
+      operation: 'CherryPick',
+      incoming: ontoId,
+      remaining: 2,
+    };
+    const calls = mockApi({
+      [`GET /api/repos/${repoId}/status`]: () => json(status('CherryPick', 0)),
+      [`GET /api/repos/${repoId}/operation`]: () => json(details),
+      [`POST /api/repos/${repoId}/operation/continue`]: () => json({ stoppedIn: null }),
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderBanner(client);
+
+    const banner = await screen.findByRole('status', { name: 'Operation in progress' });
+    await waitFor(() => {
+      expect(banner.textContent).toContain('Cherry-picking b2b2b2b, then 2 more commits.');
+    });
+    expect(banner.textContent).toContain('stage changes, skip the commit or abort the cherry-pick.');
+    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
+
+    details = { ...details, incoming: null };
+    await client.invalidateQueries();
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+
+    expect(banner.textContent).toContain('Cherry-picking: 2 commits left.');
+    expect(screen.queryByRole('button', { name: 'Skip commit' })).toBeNull();
+    await waitFor(() => {
+      expect(calls).toContain(`POST /api/repos/${repoId}/operation/continue`);
+    });
+  });
+
+  it.each([
+    ['committed', ontoId, 'The commits made so far stay on the branch'],
+    ['left out', headId, 'go back to how they were before it started'],
+  ])('says what aborting does when the last commit is %s', async (last, headWhenStopped, consequence) => {
+    mockApi({
+      [`GET /api/repos/${repoId}/status`]: () => json(status('CherryPick', 0)),
+      [`GET /api/repos/${repoId}/operation`]: () =>
+        json({ ...rebase, operation: 'CherryPick', remaining: 1, headWhenStopped }),
+    });
+    renderBanner();
+
+    const banner = await screen.findByRole('status', { name: 'Operation in progress' });
+    await waitFor(() => {
+      expect(banner.textContent).toContain(`The last one is ${last}: continue with the next one.`);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Abort cherry-pick' }));
+
+    expect(screen.getByRole('alertdialog').textContent).toContain(consequence);
   });
 
   it('asks before aborting a merge, and offers no Continue', async () => {

@@ -17,17 +17,18 @@ export interface Problem {
   /** `writes-not-allowed`: the programs the repository defines. */
   commandSettings?: CommandSetting[];
   writeCommandSettings?: CommandSetting[];
-  /** `commit-refused`, `git-refused`, `checkout-hook-failed`, `operation-stopped`, `branch-not-merged`, remote failures: git's or a hook's explanation. */
+  /** `commit-refused`, `git-refused`, `checkout-hook-failed`, `operation-stopped`, `revert-not-committed`, `branch-not-merged`, remote failures: git's or a hook's explanation. */
   output?: string;
   /** `branch-not-merged`: the branch that was not deleted; `upstream-missing`: the branch to push. */
   branch?: string;
   /** `upstream-missing`: the upstream with another name (`remote/branch`), or null when there is none. */
   upstream?: string | null;
-  /** `commit-published`: a remote branch that contains the commit. */
+  /** `commit-published`: a remote branch that contains the commit, or may contain it because git cannot read the branch. */
   remoteBranch?: string;
+  isUnreadable?: boolean;
   /** `push-rejected`: `fetch-first`, `non-fast-forward`, `stale-info`, `remote-rejected` or `other`. */
   reason?: string;
-  /** `discard-undo-conflict`: the files that changed since the discard. */
+  /** `discard-undo-conflict`: the files that changed since the discard; `conflicts-unresolved`, `stash-files-in-the-way`, `stash-files-held`: the files to deal with first. */
   paths?: string[];
   /** `checkout-hook-failed` of a discard: what was discarded although the hook failed. */
   discarded?: DiscardResult;

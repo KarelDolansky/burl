@@ -20,6 +20,11 @@ The UI is a web app in a native window (Photino: WebView2 / WebKitGTK) talking t
 - The `Host` header must be exactly `127.0.0.1:<port>` (DNS-rebinding protection), otherwise 400.
 - A browser `Origin` header must be the app itself (or the development server); otherwise 403. Another site on
   `127.0.0.1` is _same-site_ for cookies, so `SameSite` alone would not stop it.
+- Every response has a content security policy: the UI shows the content of repositories anybody can have written, and
+  its page may ask for every operation, so it runs and loads only what Burl itself serves (styles may be inline, the
+  editor adds them so) and cannot be put in a frame. `Cross-Origin-Resource-Policy: same-origin` keeps another page on
+  `127.0.0.1` from using an answer, which it could request without an `Origin` header, as an image for example. A
+  development build has no policy, because its API reference needs inline scripts.
 - **Generated request handlers.** `EnableRequestDelegateGenerator` writes the code that binds parameters and results
   of the endpoints at build time. Without it ASP.NET Core compiles that code for every endpoint on every start, which
   took more than a third of the time until the first answer. The generator has two traps: it ignores the pattern of
@@ -32,6 +37,10 @@ The UI is a web app in a native window (Photino: WebView2 / WebKitGTK) talking t
   needs to start. `LoopbackListener` opens the port first, so the window can already load the start page while the server
   starts; the connection waits until the server accepts it. When the server cannot start, the window closes and the launch
   ends with the error.
+- **Only what the server uses.** `WebApplication.CreateEmptyBuilder` leaves out the default log providers, static web
+  assets and the rest a public web server needs, and Serilog gets the assembly of its console sink named instead of
+  looking through all of them. Together the window appears about 50 ms sooner. `BurlConfiguration` reads the settings
+  files and the environment once for the launch and the server.
 - **No data protection.** `AddAuthentication` would also read and write its keys in the user's profile on every start; the
   session cookie does not use them, so only the parts the session needs are registered.
 - **Workstation garbage collector.** The web SDK turns on the server collector, which trades memory for throughput
@@ -72,6 +81,12 @@ for them (`SchemaReferenceIds`).
 - **Programs by absolute path.** Every program Burl starts (`git`, `ssh`, editors, `gh`) is found by
   `ExecutableLocator`: a full path from the settings, or a name on `PATH`, whose relative entries are skipped. Starting
   a bare name would search the current directory first, which is often the repository itself.
+- **The real git on Windows.** The `git.exe` that Git for Windows puts on `PATH` (`cmd`, `bin`) is a launcher, which
+  starts `<installation>\mingw64\bin\git.exe` as a second process. Burl starts that one itself (`GitProgram`), so
+  a command is one process instead of two. The launcher also adds the directories of git's tools to `PATH`; the real git does
+  the same when `MSYSTEM` is not set, so Burl removes the variable. Any other `git.exe` is started as it is. Without a git
+  on `PATH`, the directories where Git for Windows is installed are tried: its installer can leave `PATH` alone, and a Burl
+  that ran during the installation does not see the new `PATH`.
 - **The user's configuration does not reach the parsers.** Settings that change the form of git's output
   (`diff.noprefix`, `diff.interHunkContext`, `log.showRoot`, `log.diffMerges`, `i18n.logOutputEncoding`, …) are
   overridden with `-c` for the commands they affect (`GitCommandLine`), and `GIT_DIFF_OPTS` is removed. Settings that
@@ -82,11 +97,15 @@ for them (`SchemaReferenceIds`).
   wrote, and one such commit must not hide the whole history.
 - **An abandoned read is killed at once.** `GitObjectReader` replaces a `cat-file` process whose answer nobody waits
   for and ends the old one in the background, so the next read does not wait for the rest of a large file.
+- **An unused `cat-file` ends** after `Burl:Git:ObjectReaderIdleLimit` (15 s). It keeps the packs it read from open and has
+  the working tree as its current directory. Windows then refuses to delete the old packs, so `git gc` in a terminal
+  asks "Unlink of file … failed. Should I try again?", and refuses to rename or delete the folder. On a server the
+  process stays, because a new one costs a connection.
 
 ## Write operations
 
 - **One shape per operation.** `WriteCommandPolicy` allows each write as one exact command: fixed options, then
-  `--pathspec-from-file=- --pathspec-file-nul` where the operation takes paths (`add --all`, `reset --quiet`,
+  `--pathspec-from-file=- --pathspec-file-nul` where the operation takes paths (`add --all`, `add --update`, `reset --quiet`,
   `restore --worktree`, `checkout --ours|--theirs`). A request that differs in any option is refused before git starts,
   and so is one without a path, which git would apply to all files. git reads the paths from standard input, because a
   Windows command line holds only 32,767 characters. `status` and `diff` take paths only as arguments, so these reads
@@ -98,27 +117,54 @@ for them (`SchemaReferenceIds`).
   problem's `commandSettings` and `writeCommandSettings`.
 - **One write at a time per repository** (keyed by the common git directory, which all worktrees share). git's own
   lock files still guard against other programs: a held `index.lock` is reported as 409 `repository-locked` and
-  never removed by Burl.
+  never removed by Burl. git itself gives up at once at a held `index.lock`, and `git status` of a shell prompt or an
+  IDE holds it while it looks for untracked files, so a command that takes the lock waits for its end first
+  (`Burl:Git:IndexLockWait`, 5 s). With 100,000 files and a `git status` twice a second this took failed stagings from
+  a third to none. A command that failed is never run again: a `stash push` may already have made its stash.
 - **A local write runs to its end.** Once it has the repository, neither a closed tab nor an aborted request stops it:
   a git stopped halfway leaves `index.lock` and half of the files behind. Only `Burl:Git:HookTimeout` (10 minutes, as
   hooks and filters may be slow) limits it. A fetch, pull or push stays cancellable. When Burl ends, the process waits
   for a running write after the window has closed; it gives up the instance lock first, so a new launch meanwhile
   starts its own instance.
+- **A write ends with git, not with its output.** A program that a hook leaves in the background holds git's output
+  open, so waiting for the end of the output kept a commit running for as long as that program did. Half a second
+  after git has exited its output counts as complete; the rest is read and dropped, as a closed pipe would end the
+  program. On a server ssh itself waits for such a program.
+- **Nothing asks on a terminal.** ssh, `ssh-keygen` and hooks open `/dev/tty` to ask something, and a user who started
+  Burl from a terminal looks at the window: the commit seemed to run until it was ended after 10 minutes. On Linux Burl
+  gives its controlling terminal up at the start (`TIOCNOTTY`), so all of them fail at once and say so, as after a start
+  from the menu; Ctrl+C in the terminal still ends Burl. `SSH_ASKPASS_REQUIRE=force` makes OpenSSH use the user's askpass
+  window everywhere, or fail. gpg-agent asks with the pinentry program the user configured, also on the terminal that
+  `GPG_TTY` names.
 - **Writes use the runner without overrides** and the same global arguments as reads (`--literal-pathspecs`, C
   locale, no prompts).
 - **Unstaging** is `reset --quiet` with paths, which also works before the first commit, when `restore --staged`
   has no HEAD to restore from; with paths, `reset` never moves HEAD.
+- **Staging** is `add --all` with paths. git stages none of them when one is gone meanwhile, and refuses those outside of a
+  sparse checkout, also a conflicted one. The user chose them from the list, so Burl runs it again without the missing
+  ones, or with `--sparse`. Since 2.54 git leaves out submodules with `ignore = all` without an error, so in a repository
+  with `.gitmodules` those among the paths are staged once more with `--force`.
+- **A thousand paths or more.** git compares every path with every index entry: 9 s to stage and 7 s to unstage 30,000
+  files. When the paths are all changes of the status, and there is no conflict and no sparse checkout, the command gets
+  the single path `.` instead (`add --update`, `add --all` or `reset --quiet`), which takes 0.5 s. Discarding never does:
+  a file changed meanwhile would be lost without a copy.
 - **Discarding keeps a copy.** Before `restore --worktree` or deleting untracked files, Burl copies every file it
   will change (content, Unix mode, symlink target) to `discarded/<id>` in its state directory, with a manifest of the
   state each file has afterwards. Undo puts the files back only when none of them has other content by then (409
   `discard-undo-conflict` otherwise) and then deletes the copy; a file that is missing or already back does not stop
-  it, so an undo that failed at a file another program holds can be repeated. A discard that fails halfway keeps the
-  copies of the files it discarded until then. **Restore discarded changes…** lists the discards of the
-  working tree that still have a copy. Copies expire after 7 days, or sooner when all of them take more than 2 GB: the
-  oldest go first, at the next discard, at the start of Burl and once a day. One discard may copy at most 512 MB
-  (`Burl:DiscardBackups`); above that the user is asked to discard without undo (413 `discard-too-large`). Ignored files, staged changes, submodules and nested repositories are never touched; a
-  conflicted path is refused. So is a path whose old version would replace a file that is not part of the discard, for
-  example an ignored file in a directory that took the file's name: `restore` removes such files without a word.
+  it, so an undo that failed at a file another program holds can be repeated. On Windows a read-only file is
+  discarded like any other, as git does it. A copy that cannot be removed loses its manifest, goes when it expires, and
+  stops neither the discard nor the undo. A discard that fails halfway keeps the copies of the files it discarded until
+  then. **Restore discarded changes…** lists the discards of the working tree that still have a copy. Copies expire
+  after 7 days, or sooner when all of them take more than 2 GB: the oldest go first, at the next discard, at the start
+  of Burl and once a day. One discard may copy at most 512 MB (`Burl:DiscardBackups`); above that the user is asked to
+  discard without undo (413 `discard-too-large`). Ignored files, staged changes, submodules and nested repositories are
+  never touched; a conflicted path is refused. So is a path whose old version would replace a file that is not part of
+  the discard, for example an ignored file in a directory that took the file's name: `restore` removes such files
+  without a word. A file that is only marked for adding (`git add --intent-to-add`) loses the mark and is deleted like
+  an untracked one, because `restore` would leave it behind empty; undo brings it back untracked. When such a file is deleted already,
+  only the mark goes: the status shows it like a deleted empty file, so `diff --cached --ita-visible-in-index` tells
+  the two apart.
 - **Staging lines.** The client sends the hunks it showed and the selected line numbers; the host diffs the file
   again (`diff -U0`, the user's algorithm, no whitespace ignored) and refuses with 409 `diff-changed` when the hunks
   differ. It copies the selected lines from git's own output into a patch (bytes as git printed them, never decoded)
@@ -128,13 +174,18 @@ for them (`SchemaReferenceIds`).
   staged whole.
   In the side-by-side diff each ribbon carries a `+` (stage) or `−` (unstage) button on the working-tree side, next
   to the revert arrow on the other side; it sends the whole hunk as the selection. The buttons are disabled with the
-  same reasons as `Alt+S` (whitespace ignored, unsaved edit, another write running).
+  same reasons as `Alt+S` (whitespace ignored, unsaved edit, another write running, git stores another form of the
+  file).
 - **Committing** is `commit --quiet --cleanup=whitespace --file=-` (with `--amend` to replace the last commit): the
   message comes on standard input exactly as written, so no editor starts and lines starting with `#` are kept. The
   repository's hooks run (a repository that allows writes is trusted or defines none) with `Burl:Git:HookTimeout`
   (10 minutes). Exit code 1 is git refusing (nothing staged, a hook failed) and becomes 422 `commit-refused` with
-  git's or the hook's output; a missing `user.name`/`user.email` is 409 `identity-missing`. Burl never sets the
+  git's or the hook's output, and so does a commit that git could not write; a missing `user.name`/`user.email` is 409 `identity-missing`. Burl never sets the
   identity itself and never passes `--no-verify`.
+- **Signing** follows the user's config (`commit.gpgSign`, `gpg.format`). When it fails because nobody unlocked the key,
+  the answer says to unlock it in gpg-agent or ssh-agent, which the messages of gpg and `ssh-keygen` do not say. A merge,
+  rebase or cherry-pick is then in progress (409 `operation-stopped`; a merge ends with 128, not 1). A revert is not: git
+  leaves only its changes staged, which is 409 `revert-not-committed`.
 - **Commit template:** `GET …/commit-message` returns the text of `commit.template` without comment lines
   (`core.commentChar`) and the last messages. git's own rule applies: the unchanged template is not a message. A
   template named by the repository's own config is read only from its working tree, so a repository cannot make Burl
@@ -142,7 +193,8 @@ for them (`SchemaReferenceIds`).
 - **Undoing the last commit** is `reset --quiet --soft <parent>`: only the branch moves, and the commit's message goes
   back into the message box. The client sends the commit it showed (409 `head-moved` when HEAD is another one). The
   first commit and merges are refused (422 `commit-not-undoable`), and a commit that a remote-tracking branch contains
-  is 409 `commit-published` until the user confirms it.
+  is 409 `commit-published` until the user confirms it. A remote-tracking branch that git cannot read may contain it, so
+  it asks the same question with `isUnreadable`.
 - **Resetting the branch** to a commit is `reset --quiet` with `--soft`, `--mixed` or `--keep`, as the user chooses what
   happens to the changes of the commits that leave it. `--hard` is not in the allowlist: `--keep` drops the same
   changes but refuses when that would lose an uncommitted one. `--keep` compares only the times and sizes in the index, so
@@ -150,7 +202,12 @@ for them (`SchemaReferenceIds`).
   HEAD and pushed commits are checked as for undo.
 - **Cherry-pick and revert** apply one commit (`cherry-pick <id>`, `revert --no-edit <id>`). One that stops at conflicts
   is concluded with a commit from the message box, like a merge (git keeps the original author of a cherry-pick), or
-  aborted. One that would make an empty commit is taken back and reported as 409 `nothing-to-apply`.
+  aborted. One that would make an empty commit is taken back and reported as 409 `nothing-to-apply`. One of several
+  commits, started outside Burl, is in progress until the list in `sequencer/todo` is done, also between two of them when
+  no `CHERRY_PICK_HEAD` or `REVERT_HEAD` exists: once the current commit is made, Burl continues with the rest
+  (`--continue`), and it can skip the current one (`--skip`). Aborting takes the commits made so far back unless one
+  was made since git stopped (HEAD is not in `sequencer/abort-safety` any more), so the question says which. Continuing before that is 409 `commit-pending`, because git
+  would make the commit itself and drop the lines of its message that start with `#`.
 - **Tags** are plain (`tag --no-sign`, so `tag.gpgSign` does not ask for a message) or, with a message from standard
   input, annotated. Deleting one never touches the remote.
 - **Branches.** Switching is `switch --quiet --no-guess` (never creates a branch from a remote one by guessing) and
@@ -161,10 +218,11 @@ for them (`SchemaReferenceIds`).
   before it finds out that the name cannot be created (`feat/x` beside `feat`) and leaves them so. Only before the
   first commit it is that one command, because HEAD may name the new branch already. Deleting is
   `branch --delete`; git's "not fully merged" becomes 409 `branch-not-merged` and only a second, explicit
-  confirmation sends `--delete --force`. Renaming is `branch --move`. Names are checked with the rules of
-  `git check-ref-format --branch` before git runs (tests compare both), and every name or start point is checked
-  with `rev-parse --verify --quiet` first. `--end-of-options` is not used because git 2.30 lacks it; values that
-  start with `-` are refused by the policy instead.
+  confirmation sends `--delete --force`. Renaming is `branch --move`; `--force` is added only for a change of
+  letter case, which git on Windows would refuse because it takes the branch itself for one with the new name.
+  Names are checked with the rules of `git check-ref-format --branch` before git runs (tests compare both), and
+  every name or start point is checked with `rev-parse --verify --quiet` first. `--end-of-options` is not used
+  because git 2.30 lacks it; values that start with `-` are refused by the policy instead.
 - **A failed `post-checkout` hook is not a refusal.** git runs it after `switch`, `restore` and `checkout` have done
   their work and ends with its exit code. Burl looks whether HEAD moved to the target, or whether every file was
   written, and then reports 422 `checkout-hook-failed` ("Done, but a hook failed") with the hook's output; a discard
@@ -175,9 +233,11 @@ for them (`SchemaReferenceIds`).
   `GET …/operations/{id}/progress` (server-sent events: `ready`, then the latest `progress`), and sends the id with
   the request, so the request itself keeps plain problem details; cancelling aborts the request, which stops git.
   Ended ids are remembered for a minute, so a subscriber that comes late gets the end instead of waiting for it.
-  `Burl:Git:NetworkTimeout` (30 minutes) limits each one.
+  `Burl:Git:NetworkTimeout` (30 minutes) limits the time without progress, not the whole transfer: a large repository
+  can take hours on a slow line, and a stopped clone is removed.
 - **Credentials** come only from git's own credential helpers and the SSH agent: `GIT_TERMINAL_PROMPT=0` stays, and
-  a missing or refused credential is 422 `remote-authentication-failed` with git's output. Repository-local settings
+  a missing or refused credential is 422 `remote-authentication-failed` with git's output, and so is a server whose host
+  key ssh does not know, with the advice to connect once in a terminal. Repository-local settings
   that run programs or redirect the connection (`remote.<name>.uploadpack`, `core.askPass`, `http.proxy`,
   `url.<base>.insteadOf`) and remotes on this machine, whose hooks a push runs here, need trust.
   Submodules are never fetched or pushed (`--no-recurse-submodules`): their config is outside the trust check.
@@ -189,7 +249,8 @@ for them (`SchemaReferenceIds`).
   hold the repository's write lock, so a slow remote never delays a commit, and the user's own fetch, pull or push
   cancels it (`RepositoryWriter.RunInBackgroundAsync`). Nobody is there to answer, so askpass programs, ssh prompts
   (`BatchMode`, unless the user has an ssh command of their own) and the windows of the Git Credential Manager are off.
-  Failures are only logged.
+  Failures are only logged; the first one is tried again after 30 seconds, because the network of a computer that slept
+  comes back a little later.
 - **Fetch** takes a configured remote name or all remotes and otherwise follows the user's config (refspecs,
   `fetch.prune`). **Pull** follows `pull.rebase`, `pull.ff` or `branch.<name>.rebase` when one is set; without them it
   only fast-forwards and a diverged branch is 409 `pull-not-fast-forward`, after which the user chooses `--no-rebase`
@@ -204,11 +265,20 @@ for them (`SchemaReferenceIds`).
   and sets the upstream like it.
 - **Stashes** are addressed by their commit id; right before the write Burl finds its `stash@{n}` in
   `stash list`, so a stash added or dropped meanwhile cannot shift the target (404 `stash-not-found` when it is
-  gone). Saving is `stash push --quiet [--include-untracked] [--message <text>]`; the message follows `--message`,
-  so the policy allows it to start with `-`. Applying and popping restore the staged part (`--index`) unless the user
+  gone). Saving is `stash push [--include-untracked] [--message <text>]`, without `--quiet`, with which git does not say
+  why it could not save; the message follows `--message`, so the policy allows it to start with `-`. git makes the
+  stash first and then cleans the working tree, and stops there at a file that it cannot remove or replace: some files
+  are still changed then, and others are deleted. Burl looks first whether another program has one of the files open or
+  their directory is protected, and stashes nothing then (409 `stash-files-held`). When git stops nevertheless (a
+  program uses an untracked directory), Burl says that the stash was made (409 `stash-incomplete`) and not that git
+  refused. Applying and popping restore the staged part (`--index`) unless the user
   chose otherwise after 409 `stash-index-conflict`; conflicts leave unmerged files and keep a popped stash
   (`conflicts: true`). Without paths `stash` runs without `--literal-pathspecs`, because it hands its own `:/`
-  pathspec to the commands it runs, which literal pathspecs would turn into a file name.
+  pathspec to the commands it runs, which literal pathspecs would turn into a file name. git ends a merge, cherry-pick
+  or revert when it cleans the whole working tree, and popping the stash does not bring it back, so all changes are not
+  stashed while one waits for its commit (409 `operation-not-stashable`). git restores untracked files last and stops at
+  one that exists, with the other changes applied already; Burl looks first and applies nothing then (409
+  `stash-files-in-the-way`).
 - **Stashing some files** passes their paths like staging does, always with `--include-untracked`. git then checks the
   paths only after it created the stash, so Burl first refuses (409 `path-not-stashable`) a staged deletion, a staged
   new file missing from the working tree and a path that is gone; git would leave a stash that may not apply. git
@@ -225,6 +295,14 @@ for them (`SchemaReferenceIds`).
   (`rebase --skip`) or aborts; a merge aborts with `merge --abort`. Continuing passes `-c core.editor=true`, so each
   commit keeps its message and no editor starts, and the runner removes inherited `GIT_EDITOR`/`GIT_SEQUENCE_EDITOR`,
   which would override it.
+- **Repository formats.** With the reftable format, the default from git 3.0 on, `CHERRY_PICK_HEAD`, `REVERT_HEAD` and
+  `REBASE_HEAD` are refs in tables instead of files. A `reftable` directory in the git directory tells, and Burl then
+  asks the running `cat-file` for them. Everything else reads refs through git anyway. CI runs the .NET tests a second
+  time with `GIT_DEFAULT_REF_FORMAT=reftable` and `GIT_DEFAULT_HASH=sha256`.
+- **Bare repositories.** `safe.bareRepository=explicit`, the default from git 3.0 on, makes git refuse one because its
+  config may name programs. Burl passes `safe.bareRepository=all`, as it runs such programs only in a trusted
+  repository; a write passes it only in a bare repository, because hooks inherit it. `--git-dir` would also switch
+  off the check of who owns the repository.
 - **Conflicts are resolved in a merge view** in the Changes view: HEAD's version, the working-tree file and the
   incoming version side by side. Both sides come from the index (`:2:` and `:3:`, read as `conflict:head` and
   `conflict:incoming`), so they are the versions git merged. The middle is the working-tree file with git's conflict
@@ -232,8 +310,10 @@ for them (`SchemaReferenceIds`).
   program opens as it is, and nothing is written until it is saved. The conflicts are found in the text again after
   every edit; a block without all of its markers is text. The gutters compare a side with the text in which every
   conflict has that side's lines, so git's hunks are only the other side's clean changes and the user's edits; the
-  conflicts are put between them afterwards. A file that one side deleted, that is not text, or that has undecodable
-  bytes is shown as HEAD → working tree, which is also there on request.
+  conflicts are put between them afterwards. A file that is not text or has undecodable bytes is shown as HEAD → working
+  tree, which is also there on request. A file that one side deleted is shown as the common ancestor (`:1:`,
+  `conflict:base`) → working tree, so the diff is what the other side changed, and a bar says which side did what and
+  offers to keep the file or accept the deletion.
 - **Editing the history** is one interactive rebase whose steps the user prepares in Burl. The request names every
   commit from the oldest edited one to HEAD, checked against `log --first-parent`: they must be the end of the branch
   as it is now, without a merge and at most 200. The commits before the first change are left out of the rebase and keep
@@ -250,15 +330,20 @@ for them (`SchemaReferenceIds`).
   message as if an editor had been open, which drops them, and a message without other lines stops the rebase for good.
   Burl starts a rebase, a pull and a history edit with `commit.cleanup=scissors`, so git writes the names of the
   conflicted files below a scissors line, and continues with the same setting only when that line is there: a rebase
-  started elsewhere would keep the names in the message. The setting also removes repeated blank lines and spaces at the
-  ends of lines from the messages of rebased commits, as `git commit` does. A stopped cherry-pick or revert offers the
-  message without git's list of conflicts, with all lines of its own.
+  started elsewhere would keep the names in the message, and a squash git's own comments, so those continue by git's own
+  rule (`commit.cleanup=default`, given only when the user set another value): the pending message loses its lines with
+  `#`, the commits that follow keep theirs. The scissors setting also removes repeated blank lines and spaces at the ends of lines from the
+  messages of rebased commits, as `git commit` does. A stopped cherry-pick or revert offers the message without git's
+  list of conflicts, with all lines of its own. A revert always gets the usual title (`revert.reference=false`), because
+  git's other form is a placeholder for an editor.
 - **The committer is checked first** (`git var GIT_COMMITTER_IDENT`) by a history edit, a cherry-pick and a revert.
   Without `user.name` or `user.email` git fails only at the first commit and leaves its changes staged.
 - **Marking a conflicted file as resolved** stages it; files that still have lines starting with `<<<<<<< ` or
   `>>>>>>> ` are listed first and need a second confirmation. `checkout --ours`/`--theirs -- <paths>` replaces a
   conflicted file with one side (in a rebase, HEAD is the commit being built on and the incoming side the commit being
-  applied); the file stays conflicted until it is marked as resolved.
+  applied); the file stays conflicted until it is marked as resolved. The version of a side that has none is no file: git
+  refuses that, so Burl deletes the file from the working tree. Submodules are refused (422), because git would change
+  nothing without saying so. A commit while files are conflicted is 409 `conflicts-unresolved`.
 - **Unsaved edits** are saved or dropped before any write that changes the working tree (switch, checkout, pull,
   stash, apply, pop, merge, rebase, continue, skip, abort), with the same prompt as closing a tab.
 - **`-c diff.autoRefreshIndex=false` is a global argument.** Porcelain `git diff` rewrites `.git/index` when it finds
@@ -277,6 +362,9 @@ for them (`SchemaReferenceIds`).
   POST requests with a JSON body: a long list does not fit in a URL.
 - **Long paths on Windows.** `-c core.longpaths=true` is a global argument on Windows, so git reads working trees with
   paths over 260 characters; it changes how files are accessed, not what is written.
+- **Reserved names on Windows.** Windows takes a device for names such as `nul` and `aux.c`, and drops dots and spaces at
+  the end of a name. WSL and other programs do create such files, and git lists them. `RepositoryPath` then returns the
+  location with the `\\?\` prefix, which names exactly that file; without it, discarding `a.` would delete `a`.
 - **One working tree for Windows and WSL.** The index records each file's inode, owner and change time. Git on Windows
   has no inode and owner and takes the creation time as the change time, so an index written by git in WSL matches no
   file, and the other way round. Every read of Burl then hashes the whole working tree again (reads never write the
@@ -295,7 +383,9 @@ for them (`SchemaReferenceIds`).
   pipe; the first failure is reported, not the follow-up errors of the other pipes. A read is killed at once. A write
   first gets SIGTERM, on which git removes its lock files, and whatever still runs after 5 s is killed; the processes
   are found through `/proc` and named by id and start time. Windows has no such signal for a process without a
-  console, so there a stopped write is killed at once and can leave `index.lock`.
+  console, so there a stopped write is killed at once and can leave `index.lock`. `Process.Kill(entireProcessTree)`
+  is only the fallback: it reads every process of the computer and took 110 ms of processor time for each cancelled
+  request. On Linux the children come from `/proc/<pid>/task/<tid>/children`, on Windows from a process snapshot.
 - **Tests isolate git from the machine.** An assembly fixture points `GIT_CONFIG_GLOBAL` at an empty file and sets
   `GIT_CONFIG_NOSYSTEM=1`, so the developer's or the CI image's config (identity, signing, `core.autocrlf`) does not
   change results. `tests/Burl.Testing` builds repositories with plain git and a fictional identity.
@@ -316,7 +406,7 @@ for them (`SchemaReferenceIds`).
 ## Remote repositories over SSH
 
 - **The system `ssh`, not a library.** `SshGitRunner` runs every git command as
-  `ssh -T -o BatchMode=yes -o ConnectTimeout=15 [-p <port>] -- [user@]host '<command>'`, so the user's
+  `ssh -T -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=5 [-p <port>] -- [user@]host '<command>'`, so the user's
   `~/.ssh/config`, keys, agent (also the Windows OpenSSH agent) and known hosts apply, and ssh never prompts:
   `BatchMode` turns a password or host-key question into a failure. `--` ends ssh's options before the destination,
   and user and host names are checked so that none starts with `-`.
@@ -333,7 +423,26 @@ for them (`SchemaReferenceIds`).
   `ControlMaster=no` and connect on their own while it is not there. Commands never become the master themselves: a
   persisting master keeps the standard error of the process that started it, so reading that command's errors to the
   end would wait for the master. Burl closes the masters it started (`-O exit`) when it exits. The Windows OpenSSH
-  client cannot share connections, so there each command connects.
+  client cannot share connections. ssh fails with a `ControlPath` that is too long for a Unix socket, so with such a
+  directory the connections are not shared either.
+- **Ready connections.** A login takes many round trips and a session on a shared connection one, so Burl keeps a few
+  connections per server that wait for a command (`Burl:Ssh:ReadyConnections`: 4 on Windows, 3 sessions of the shared
+  connection on Linux, where a server allows 10 by default). The login shell prints a marker, reads one line and runs it
+  with `eval`; the line is the same command that a connection of its own would get. A used connection is replaced in the
+  background, so the number of logins stays the same. While none is ready a command connects itself, which also reports
+  why a server cannot be reached; after a refused login no connection is prepared for 30 seconds.
+- **Lost connections.** A computer that slept or changed its network keeps a connection that never answers and never
+  fails, and a shared one would block every later command. ssh asks a silent server for a sign of life every
+  `Burl:Ssh:KeepAliveInterval` (5 s) and gives up after three questions; the next command connects again, and the next
+  successful poll refreshes the views.
+- **After sleep** no command waits for those questions: when the time of day moved on by more than 15 s between two ticks
+  of a timer (`SleepWatch`), the connections that wait for a command and the `cat-file` sessions end, and the shared
+  connection is told to end after its last command (`-O stop`), because a command that still runs may finish. The clocks of
+  the operating systems differ in whether they count sleep, so only the time of day tells.
+- **Few round trips.** On a server a command costs at least a round trip, so questions that do not depend on each other
+  are asked at once: the location and the config at opening, the status and the operation in progress, both parts of a
+  poll, the refs and the first page of the history, a working-tree file and its encoding attribute. The polls compare
+  the whole config that applies on the server, so `diff.algorithm` is not asked for again with every diff.
 - **Repositories on servers are read-only.** Opening `[user@]host:path` or `ssh://[user@]host[:port]/path` runs
   `rev-parse` on the server; the repository is identified by its canonical `ssh://` URL in tabs, the recent and
   saved lists, favourites and the trust store. `RepositoryWriter` refuses every write (409 `remote-read-only`), and
@@ -346,7 +455,8 @@ for them (`SchemaReferenceIds`).
 - **Live updates by polling.** A server sends no file-system events, so `PollingRepositoryWatcher` runs `git status`
   and `git for-each-ref` while a view of the repository is subscribed, and reports the parts whose output changed. The
   pause between two polls is `Burl:Watcher:PollInterval` (3 s), or as long as the last poll took when that is more: a
-  server whose `git status` is slow would otherwise run it without a break. A failed poll never ends the watching: the
+  server whose `git status` is slow would otherwise run it without a break. After a connection that failed it is always
+  the interval, because the server did no work. A failed poll never ends the watching: the
   first of an outage is logged, and the next successful one reports everything.
 - **Tests** run ssh's stand-in `tests/Burl.FakeSsh`, which records the arguments and runs the remote command with a
   local POSIX sh (Git for Windows' sh on Windows), so quoting is tested through a real shell. The tests that open a
@@ -371,7 +481,11 @@ for them (`SchemaReferenceIds`).
   `WriteCommandSettings` and keeps writes off until the repository is trusted. Some are harmless only with certain
   values: a remote URL must use a network protocol, a branch must name a configured remote, `pull.rebase` must not be
   interactive. Names with a hyphen under `branch.<name>` and `remote.<name>` are metadata of other tools, because git's
-  own variables have none.
+  own variables have none. The commands of merge and diff tools are harmless: only `git mergetool` and `git difftool`
+  run them, and Burl runs neither.
+- **The repository of the commands decides.** Its git directory, hooks and config are asked for in the directory where
+  Burl runs git, not in the one that was opened: through a link git's relative answers lead elsewhere, and
+  `core.worktree` may name the working tree of another repository.
 - **More than config** can run programs in a write, and is listed the same way: the hooks git would run from the
   repository's `hooks` directory (known hook names; executable ones outside Windows) or a repository-local
   `core.hooksPath`; every line of `rebase-merge/git-rebase-todo` that is not one of git's own steps (`exec`); and
@@ -421,7 +535,7 @@ for them (`SchemaReferenceIds`).
   (1 ms end-to-end, 0.05 ms for parsers). Shared CI runners vary by more than 20 % on sub-millisecond timings; the
   floor keeps those from failing the workflow. Hosted runners come with several processor models (unchanged parsers
   measured 1.4× slower on one than on another), so each run records its model (`processor.txt`) and is compared only
-  with a run on the same one; the first run on a model is its baseline. The 4.10 targets apply to every run.
+  with a run on the same one; the first run on a model is its baseline. The targets apply to every run.
 - **No cache for the large repository.** Building it is faster than restoring 100k files from the Actions cache.
 
 ## Application shell
@@ -436,9 +550,14 @@ for them (`SchemaReferenceIds`).
   click acts on the new selection.
 - **Settings** live in `settings.json` next to the trust store (`%APPDATA%\Burl`, `$XDG_CONFIG_HOME/burl`):
   UI preferences and the ten most recently opened repositories, written atomically.
-- **Damaged files.** A settings, trust or app state file that is not valid does not stop Burl: it is moved to
-  `<name>.damaged`, the defaults apply (so no repository is trusted), and a notice names the file until it is
-  dismissed (`/api/app/damaged-files`).
+- **Damaged files.** A settings, trust or app state file that is not JSON, or names a value twice, does not stop
+  Burl: it is moved to `<name>.damaged`, the defaults apply (so no repository is trusted), and a notice names the file
+  until it is dismissed (`/api/app/damaged-files`). A single value that does not fit, for example one of a newer version after
+  going back to an older one, or a number out of its range, is left out instead: its default applies, the other values
+  stay, the original is copied to `<name>.damaged` and the notice names what was left out.
+- **Settings that cannot be saved** (a read-only or full disk) refuse the change that needed them, not the work: a
+  repository opens although the recent list is not saved. On Windows a rename that another program refuses for a
+  moment is tried again.
 - **Settings page.** Every preference is on `/settings` (`Ctrl+,`) and applies at once: theme, code font and size,
   the diff viewer's defaults (the toolbar changes the same preferences), the change list layout, annotate columns,
   update checks; then the external editor, the recent repositories and the keyboard shortcuts. Window size and
@@ -460,11 +579,15 @@ for them (`SchemaReferenceIds`).
   opens only that one, and the start page offers "Reopen N tabs" until the last session is restored or the app
   ends. The host keeps the last session in memory from its first read, so saving the new tabs does not lose it,
   restores it at most once, and decides about the automatic restore once per run (a reload of the page does not
-  restore again). Tabs whose folder is gone or that cannot be opened are listed in a notice. A tab on a server that
-  was not reached is not lost: it stays among the previous tabs and is saved with the open ones, so the notice's
-  Retry, the start page and the next start try it again, until the user closes it; after one failure the other tabs
-  of that server are not tried in the same run. Unsaved edits are
-  not restored; closing still asks about them. Switching tabs returns to the tab's last view.
+  restore again). It has two steps, so that a server without a connection does not keep the other tabs back: first the
+  tabs on this computer whose drive answers within a second, then the rest, each in its old place among the others.
+  When the active tab is one of the rest, the start page stays until it is open, unless the user goes to another tab.
+  Tabs whose folder is gone or that cannot be opened are listed in a notice. A tab on a server or a drive that was not
+  reached is not lost: it stays among the previous tabs and is saved with the open ones, in its old place, so the
+  notice's Retry, the start page and the next start try it again, until the user closes it; after one failure the
+  other tabs of that server are not tried in the same run, and all drives are asked at once. Only Windows tells a
+  drive that is not connected from a folder that is gone. Unsaved edits are not restored; closing still asks about
+  them. Switching tabs returns to the tab's last view.
 - **Every tab has its own state.** The components of a repository are mounted per repository id. What must survive
   leaving a view or a tab (a running write, its failure, the question it left, the undo of a discard, the commit
   draft) is in `RepositoryStates`, keyed by repository. A write holds the state object of the repository it started
@@ -505,7 +628,21 @@ for them (`SchemaReferenceIds`).
   rest reaches the window, so `F7` works in an editor as everywhere else.
 - **Dialogs are modal for the keyboard too.** Every dialog uses `ui/Modal.tsx`. While one is open, a combination of
   a global command does nothing, so the tab or the view cannot change under a question about it, and `Tab` stays in
-  the dialog.
+  the dialog. When it closes, the focus returns to where it was before it (`useReturnFocus`), also past a dialog it
+  replaced, unless the code that closed it moved the focus itself.
+- **A view shortcut moves the focus into the view.** The main list of the view (`data-view-list`) gets it; until the
+  list is loaded the focus waits on `<main>`. The shortcut of the view that is already open only moves the focus, so
+  its filters and selection stay. A click on the navigation rail does not move the focus.
+- **A view comes back as it was left.** The rail and the view shortcuts open a view with the query it was left with
+  (filters, selected commit or file), and folded groups and open directories stay (`useKeySet`). Both belong to the
+  repository tab and end with it. The icon of the view that is already open clears its filters and selection; links
+  inside the views, such as "All commits", open them without any.
+- **A held key moves only the selection.** The details of a list and the address follow a single move at once, but
+  not the moves of a held key: the last one is shown when they pause for 120 ms (`useSelectionAhead`). Each row passed
+  would cost up to four git processes, and WebKit throws once the address has changed 100 times in 10 seconds, which
+  stopped the selection in the window on Linux. For the same reason held keys repeat a command every 120 ms at most.
+  A change of the address that waits, such as this one or the text filter of History, is dropped when the address has
+  changed meanwhile: the page follows a new address only with its next rendering, and would replace it with its own.
 - **Combinations as text.** `Ctrl+Shift+Tab`: modifiers in the order Ctrl, Alt, Shift, Meta, then the key. Letters
   follow the keyboard layout; digits, punctuation and the other keys are named by their position
   (`KeyboardEvent.code`), so `Ctrl+1` also works on layouts whose number row types other characters. AltGr is never
@@ -535,21 +672,26 @@ for them (`SchemaReferenceIds`).
 - **One running instance per user and state directory.** At start Burl opens `instance/instance.lock` in the
   state directory exclusively (`FileShare.None`, an `flock` on Unix). The operating system releases the lock when
   the process ends, also after a crash, so no stale lock is left. The smoke test does not take part.
+- **No server for a launch that is forwarded.** `LaunchServices` reads the configuration, asks for the lock and, for a
+  command that names revisions or files, git; only a process that becomes the running instance builds the server. So
+  `burl .` returns after 0.1 s instead of 0.2 s, and `burl.exe` starts `burlw.exe` that much sooner.
 - **Forwarding.** A later launch that cannot take the lock connects to the running instance, sends its launch
   request and exits with 0. On Windows the transport is a named pipe whose name is derived from the instance
   directory (pipe names are global), opened with `PipeOptions.CurrentUserOnly`; the first pipe instance is created
   with `FirstPipeInstance`, so no other process can hold the name first. On Linux it is the Unix domain socket
   `instance/instance.sock`, or `$XDG_RUNTIME_DIR/burl-<hash>.sock` when that path is longer than the 107 bytes a
   socket address holds. The running instance queues the request, publishes `launch-requested` on
-  `GET /api/app/events` and the UI opens the repository in a tab. When the instance does not answer within 10 s,
-  the launch exits with 1 and a message on stderr.
-- **Protocol.** One JSON line each way: `{version, launch}` and `{accepted, error}`, at most 64 KiB, 5 s per
+  `GET /api/app/events` and the UI opens the repository in a tab. An instance that is starting does not listen yet, and
+  one that ends lets go of the lock, so the launch tries both again until it is taken or becomes the running instance
+  itself. When the instance does not answer within 10 s, the launch exits with 1 and a message on stderr.
+- **Protocol.** One JSON line each way: `{version, launch}` and `{accepted, error}`, at most 16 MiB (a shell expands
+  `burl log -- *.md` to any number of paths), 5 s per
   client. A launch is sent with the oldest protocol version that carries it: 1 for a repository or `burl diff`,
   2 for the history target of `burl log` and `burl show`, 3 for the Files target of `burl blame` and `burl log -L`,
   4 for the Compare target of `burl diff a..b` and `a...b`.
   Enums travel as their names. A running instance of an earlier release keeps taking the
   launches it understands and refuses the others with a message, instead of showing the wrong view. The running
-  instance refuses versions outside the range it speaks and a path that is not absolute.
+  instance refuses versions outside the range it speaks and a path that is neither absolute nor on a server.
 - **Access.** The instance directory is created with mode 0700 on Unix, so only the user can reach the socket; a
   socket file left by a crashed instance is replaced by the next lock holder. On Windows the lock lies in the
   user's local application data and the pipe accepts only the current user. A process without access to the lock
@@ -564,6 +706,21 @@ for them (`SchemaReferenceIds`).
   of a repository without commits get one synthesised "added" hunk instead of a git call. The diff does not wait for
   `git config --get diff.algorithm`: both start together, the diff with the algorithm that applied when the repository
   was opened, and it runs again only when the answer is another one.
+- **Files that git stores in another form.** git compares what it stores: the pointers of Git LFS files, and what a
+  clean filter makes of a working-tree file. The page shows the objects and the files on disk, so their lines are
+  compared instead (`ShownDiffService`, the same `git diff --no-index` as for texts being edited): always for a
+  pointer, and for another filter only when it changes the hunks. Such a diff is marked `isConverted`: its lines are
+  not git's, so the file is staged whole. No `git lfs` command runs. An object that is not in the local store, or is
+  no text, has no lines to compare. The store is the one `lfs.storage` names; when the repository's own config sets it, only
+  after the repository is trusted, because the path can lead to another computer. The added and deleted counts of the lists
+  stay git's own.
+- **Images** are files with the name of an image and its first bytes (`ImageSignature`), so a symbolic link or a
+  pointer named `logo.png` is shown as the text that it is. SVG files are text. The browser decodes the picture; the
+  page says when it cannot.
+- **Submodules** are shown as the commit they stand at, on every side, because git keeps nothing else of them. What a
+  path is comes from `ls-tree` and `ls-files --stage` (`RecordedEntry`): `cat-file` reports a submodule like a missing
+  path before git 2.51. The checked out commit is the one that `git diff` names, so no git runs inside the submodule for
+  it. A submodule has no lines to stage or annotate, but it has a history.
 - **Monaco import set.** `monaco-editor/editor`, the basic language tokenizers and only the editor features a
   viewer needs (find, folding, clipboard, selection, word and line operations, bracket matching). No language
   services, suggestions, hovers or code actions, so only the plain editor worker is bundled.
@@ -583,6 +740,9 @@ for them (`SchemaReferenceIds`).
   the user had scrolled in the meantime back to its cursor. Monaco offers no public API for this, so
   `diff/folding.ts` checks the contribution at run time and fails with a clear error after a Monaco upgrade that
   changes it; the E2E tests of collapsing and synchronised scrolling cover it.
+- **Lines are the editor's, not git's.** git ends a line only at LF, Monaco also at a CR alone (progress output kept in a
+  file, old Mac files). Hunks, blame and line ranges are converted where they enter or leave the page (`gitLines.ts`);
+  a line of git that takes several lines of the editor is highlighted, staged and annotated whole.
 - **Synchronised scrolling** maps a line on one side to the other with a piecewise-linear function over the hunk
   ranges (binary search, O(log n) per scroll event). Ribbons between the editors are SVG paths drawn for the visible
   range only.
@@ -600,6 +760,10 @@ for them (`SchemaReferenceIds`).
   lists the offered encodings (Unicode, the Windows and ISO-8859 code pages, common Cyrillic and East Asian ones,
   plus the configured fallback) under the web names that `/file` accepts and reports. Hunks still come from git,
   which compares bytes, so a different encoding changes the text shown, not the lines that changed.
+- **Changes the lines do not show.** git's header tells a changed file mode, and its `-U0` lines the line endings of
+  changed lines after `autocrlf` and the attributes. `FileHunks` carries both and the toolbar names them ("now
+  executable", "only line endings: LF → CRLF"). `burl difftool` compares text without its line endings, so it takes
+  them from both files.
 
 ## Editing in the diff viewer
 
@@ -607,8 +771,10 @@ for them (`SchemaReferenceIds`).
   name), whether to write a byte order mark, and the SHA-256 of the bytes the edit started from (`contentHash` of
   the working-tree read). A different hash on disk, or a deleted file, answers 409 `file-changed-on-disk` with the
   current hash; nothing is written.
-- **Bytes.** Line breaks of the text are rewritten to the file's dominant style on disk (LF on ties and for files
-  without line breaks; NEL, LS, PS and form feeds are content). Characters the encoding cannot hold answer 422
+- **Bytes.** Line breaks of the text are rewritten to the file's style on disk (LF for files without line breaks;
+  NEL, LS, PS and form feeds are content). In a file that mixes them git compares the two texts, so that a line the
+  user did not touch keeps its line break: a changed line takes that of the line it replaces, and an added one the
+  dominant style (LF on ties). Characters the encoding cannot hold answer 422
   `unrepresentable-characters` with the list, instead of a replacement character.
 - **Untouched bytes stay.** A file whose bytes do not come back when its text is encoded again (invalid sequences, two
   sequences for one character) is read-only in that encoding (`isLossy` of the read): a save would replace bytes the
@@ -616,7 +782,9 @@ for them (`SchemaReferenceIds`).
 - **Atomic replace.** A temporary file next to the target, readable only by the user and flushed to disk, then
   `File.Replace` (`ReplaceFile` on Windows keeps attributes and the ACL; `rename(2)` on Unix, after copying the
   permission bits, so an executable script stays executable). Hard links to the file are not kept, as with any editor
-  that saves atomically. Read-only files answer 422 `file-read-only`.
+  that saves atomically. Read-only files answer 422 `file-read-only`. On Windows another program that has
+  the file open for a moment, such as a virus scanner, refuses the replacement, so it is tried again for half a second
+  (`FileReplacement`, also for Burl's own files).
 - **Allowed targets.** A path inside the working tree (the same validation as reads: no `.git`, no directory link
   leading outside or into `.git`, also not through another link) that is a regular file. Symbolic links, directories,
   FIFOs, sockets and devices are refused. .NET reports FIFOs and devices as normal files on Linux, so the type comes
@@ -678,7 +846,8 @@ for them (`SchemaReferenceIds`).
   at that position comes from them. Every fifth page reads again.
 - **People are who `.mailmap` says**, as in `git log` and `git blame`: the lists, the details of a commit, the list of
   authors and the author filter (`--use-mailmap`, so `log.mailmap` does not make the filter differ from the list).
-- **Filters stay in git where git has them.** Authors are e-mails, matched literally (`--author=<escaped>`,
+- **Filters stay in git where git has them.** Authors are e-mails (or `name <>`, for commits converted
+  from a system without e-mails), matched literally (`--author=<escaped>`,
   `--basic-regexp --regexp-ignore-case`, so the repository's `grep.patternType` does not change them); dates are
   `--max-age`/`--min-age` (the committer date, as `--since`/`--until`); paths are pathspecs. `--parents` turns on
   parent rewriting, so a path-limited history keeps its merges and forks and can be drawn as a graph. Author, date
@@ -710,6 +879,12 @@ for them (`SchemaReferenceIds`).
   with many different bases is slower than separate calls, so each upstream gets its own call, four at a time. Older git counts each
   branch with `rev-list --left-right --count`. A branch at the commit of its upstream is not counted at all. An upstream that no
   longer exists is reported as gone.
+- **One damaged ref does not take the others away.** A ref file left empty by a power failure, a copy made by a sync program
+  (`main (conflicted copy)`) or a ref to a missing commit makes `git log --branches` fail for all of them, and a missing
+  object makes `for-each-ref` list nothing. When such a command fails, Burl looks for the refs that lead to no object (the
+  warnings of `for-each-ref` and `cat-file --batch-check`) and runs it once more without them: `--exclude` for a walk, the
+  names of the readable refs for a list. The check costs nothing while all refs are fine. `/refs` names the refs left out, and
+  the Branches view shows them with the reason.
 - **History view state is in the URL.** The filters (`ref`, `path`, `author`, `since`, `until`, `text` with `regex`
   and `case`), the selected commit and the file of it whose diff is shown (`file`) are query parameters of
   `/repo/{id}/history`, so `burl log` and a restored tab open the same list. Without a `ref` the view lists all
@@ -752,8 +927,9 @@ for them (`SchemaReferenceIds`).
   expression), so a comparison follows its branches. The commits listed are those whose changes make up the files:
   `a..b` for three-dot, `a...b` (both sides of the fork) for two-dot.
 
-- **Lost commits come from the reflogs.** `git log --reflog --not --all` lists what only reflogs still name. Stashes below
-  the newest one and the HEADs of other worktrees are excluded as well (`--stdin`), because `--all` does not reach them.
+- **Lost commits come from the reflogs.** `git log --reflog --not --glob=refs/*` lists what only reflogs still name. Stashes
+  below the newest one and the HEADs of all worktrees are excluded as well (`--stdin`), because no ref reaches them. It is not
+  `--all`, which fails when HEAD's own commit is missing, just when the list is needed.
   Each line of commits is shown once, by its newest commit, since a branch there brings all of them back. The reflog of
   HEAD says when and by what the commit was left. A dropped stash is not found: its reflog entry goes with it, and only
   a scan of all objects (`git fsck`) would show it. The list only reads; a commit is brought back by creating a branch.
@@ -775,14 +951,17 @@ for them (`SchemaReferenceIds`).
   (`--name-status --follow -M`), each with the file's path in that commit and the old path of a rename, so the UI
   can show the right version of every revision. Like `git log --follow`, it does not list merge commits: listing
   them needs `--diff-merges=first-parent` (git 2.31), and Burl supports git 2.30. With `--follow`, `--skip` also counts
-  the commits of other files, so a page is read from the first commit and Burl leaves out the pages before it.
+  the commits of other files, so a page is read from the first commit and Burl leaves out the pages before it. git
+  walks the whole history to find the last commits of a file (10 s for a file with 4 commits among 87 000), so the
+  commits are streamed like blame: the newest ones show at once. Fewer commits than asked for mean the end.
 - **Line history is `git log -L`.** `GET /line-history?rev=&path=&start=&end=` runs `git log -s -L<start>,<end>:<path>`,
   which tracks the range back through edits, moves and renames. git 2.30 refuses `-L` together with `--name-status`,
   so the result is commits only. The line count of the file is read first (`cat-file blob`), so a start past the
-  last line is `400` before git runs; the end is clamped to the last line, as git does.
+  last line is `400` before git runs; the end is clamped to the last line, as git does. A Git LFS pointer is refused
+  there too, and Annotate shows no authors for it: git knows who changed the pointer, not the lines on the page.
 - **Files view state is in the URL.** `/files?rev=&path=&tab=&line=&commit=`: the tree's revision (HEAD when
   absent; a picked branch name follows the branch), the open file, the tab (Preview, Annotate, History), the line kept
-  in view and the commit selected in the file's history. Expanded directories are view state, not URL state.
+  in view and the commit selected in the file's history. Expanded directories are state of the tab, not URL state.
 - **Annotate reads the blame stream as it arrives.** The client parses the JSON array incrementally
   (`JsonArrayReader`) and fills the gutter batch by batch; the text comes from `GET /file`. The gutter is a React
   column beside a read-only Monaco editor, positioned from the editor's line tops, so it can show several columns,
@@ -836,6 +1015,14 @@ for them (`SchemaReferenceIds`).
   every `Burl:Watcher:PollInterval`. A repository opened again gets a new watcher, and `repository-reopened` refreshes
   everything, also its trust. While a repository is missing its tab stays open and shows that; it is opened again when it
   is back, unless the path then belongs to a repository around it.
+- **A drive that does not answer.** On a network drive without a connection even the question whether a file exists
+  blocks its thread, for minutes or until the drive is back, and nothing can cancel it. That question comes before every
+  request about a repository, so one such drive once took all threads of the thread pool, and with them the other
+  repositories. `DriveLook` therefore asks once at a time on threads of its own (`BlockingThreads`), and nobody waits
+  longer than `Burl:Git:DriveTimeout` (10 s, enough for a sleeping disk to start): the request then fails with
+  `drive-not-responding`, the next ones fail at once, and the watcher opens the repository again when the drive is back.
+  Lists of repositories wait half a second and then count the repository as existing. Watching starts on such threads
+  too, and neither closing the tab nor the end of the program waits for it.
 - **Debounce.** 300 ms after the last event, at most 1 s after the first one of a burst (`Burl:Watcher`).
 - **Watching starts with opening.** Opening a repository, also restoring the active tab, starts its watcher for
   `Burl:Watcher:WarmUp` (10 s), in which the frontend subscribes. The views read while the watcher already runs, so
@@ -870,11 +1057,15 @@ for them (`SchemaReferenceIds`).
   `git status` more than once after every change, which is what takes longest in a large working tree.
 - **Watch limits.** On Linux the runtime reports an exhausted inotify limit as an `IOException` whose HResult is the
   errno (ENOSPC for watches, EMFILE for instances). The `watch-failed` event carries the setting, its current value
-  and the `sysctl` commands; the UI shows them and refreshes the repository whenever the window regains focus.
+  and the `sysctl` commands; the UI shows them and refreshes the repository whenever the window regains focus. The
+  repository is opened again, and so watched again, once the limit no longer stands in the way: every
+  `Burl:Watcher:PollInterval` the watcher tries whether it gets an inotify instance, or reads whether the limit of
+  watches was raised. It does not try the watches out, because an attempt would take all that are left from the other
+  programs.
 
 ## Command line
 
-- **`burl diff`** follows git's argument forms (plan 4.7): `--staged`/`--cached`, one revision, `--` before paths.
+- **`burl diff`** follows git's argument forms: `--staged`/`--cached`, one revision, `--` before paths.
   Without `--`, arguments are revisions until the first one that is not, like git; one that is both a commit and an
   existing path is refused as ambiguous. Any other git option (`--stat`, `-w`, …) is refused by name, never ignored.
   `<a>..<b>` and `<a>...<b>` open the Compare view (an empty side is HEAD, also in a bare repository); it shows all
@@ -900,6 +1091,13 @@ for them (`SchemaReferenceIds`).
   the same `git diff --no-index` as an edited buffer, in the root directory, where no repository's config applies. It
   runs beside a Burl that may be open, so it writes neither the settings nor the app state: a changed layout or
   whitespace mode holds until the window closes. It does not check for updates. Directories (`--dir-diff`) are refused.
+- **`burl <path> <command>`** runs the command in that directory, as `git -C` does. The path must be a directory on this
+  computer; `burl difftool` takes none.
+- **Many paths.** The paths of `burl log` and `burl diff` are part of the view's address, so the server takes request
+  lines of 1 MiB instead of Kestrel's 8 KiB. A view whose address is longer than 16 KiB is restored without its query.
+- **Errors at the start** are one line on stderr, and a message box for `burlw.exe`, which has no console; an unexpected one
+  adds where it happened. Without a display GTK would end the process on its own, so it is asked first, and without a
+  browser to start `--browser` prints the address to open.
 - **Validation in the launching process.** The repository of the current directory is opened under its trust
   decision; revisions resolve with `git rev-parse --verify <rev>^{commit}` and paths, relative to the current
   directory (`git rev-parse --show-prefix`), must exist in the working tree, the index or the compared commit.
@@ -984,8 +1182,10 @@ for them (`SchemaReferenceIds`).
   installed build checks in the background at startup and every `Burl:Updates:CheckInterval` (6 hours) unless the
   `checkForUpdates` preference is off; a development build never checks. A found release is only offered (banner
   "Version X is available"): it is downloaded when the user chooses "Restart to update", after the unsaved-changes
-  dialog, and the Velopack updater applies it once Burl has exited and starts Burl again. The status is
-  `GET /api/app/update`, and every change is announced as the `update-changed` app event.
+  dialog, and the Velopack updater applies it once Burl has exited and starts Burl again. The updater waits for that
+  only a minute, and closing Burl waits for a running write, whose hooks may take longer; so starting the updater is the
+  last thing Burl does. The status is `GET /api/app/update`, and every change is announced as the `update-changed` app
+  event.
 - **Linux minimum: glibc 2.38** (Debian 13, Ubuntu 24.04, current Fedora). The window library's native part from
   NuGet is built against it, and Burl ships it unchanged rather than building its own. CI runs the AppImage's window
   smoke test in a clean `debian:13` container with only the documented runtime packages
@@ -1012,7 +1212,8 @@ for them (`SchemaReferenceIds`).
   sign-in of the GitHub CLI is the only one). The user enters a code on github.com while the backend polls at the
   interval GitHub sets (`slow_down` adds five seconds). The device flow needs no client secret, and neither does
   renewing its expiring user tokens with the refresh token, so nothing secret ships with Burl.
-- **Token order:** Burl's own sign-in, else `gh auth token --hostname github.com` unless the user signed out. A token
+- **Token order:** Burl's own sign-in, else `gh auth token --hostname github.com` unless the user signed out. Without an
+  account the settings look again each time they are shown, so a `gh auth login` meanwhile is found. A token
   GitHub refuses is forgotten, and so is a sign-in whose refresh token GitHub refuses (`bad_refresh_token`); after any
   other failed renewal it is kept and tried again. A renewal goes on when the request that needed it is aborted,
   because a refresh token works once. Tokens stay in the backend; the UI sees only the login and where the token comes from.
@@ -1022,11 +1223,16 @@ for them (`SchemaReferenceIds`).
 - **Data** comes from the GraphQL API with the account's token, variables only (commit ids, owner, name, numbers),
   never spliced into the query text. The checks of the visible rows are asked about in chunks of 50 commits, one
   request per chunk, and cached by TanStack Query outside the repository's keys so repository changes do not refetch
-  them. Issue details load when the pointer reaches the reference. A check run links to its workflow run, else its
+  them. GitHub counts the checks itself (`checkRunCountsByState`); only the first 30 are read, to find the run to link to.
+  GitHub announces no changes, so its data is asked for again when a view or the window is shown and the answer is older
+  than a minute, when the user comes back to the window after more than ten seconds, every minute while checks run or
+  GitHub cannot be reached, and after a fetch, pull or push in Burl (`gitHubQuery`). Another account
+  drops all of it. Issue details load when the pointer reaches the reference. A check run links to its workflow run, else its
   details page, on github.com only; otherwise to the commit's checks page.
 - **Pull requests:** the Pull requests view (`Ctrl+7`, on the rail only for a repository on GitHub) lists the open
   pull requests, 50 most recently updated, and the selected one's reviews (latest opinionated review per reviewer)
-  and the checks of its last commit. The current branch's pull request is found by the upstream's branch name when
+  and all checks of its last commit, failed ones first (100 per request). It is read by its number, so the current
+  branch's pull request also shows when it is merged or closed. The current branch's pull request is found by the upstream's branch name when
   the upstream is on the GitHub remote, else the local name, among pull requests from this repository (not forks):
   the open one, else the one updated last. Compare shows `base...head` by commit id when both commits are in the local
   repository (checked through the repository's `cat-file --batch-check`); Burl never fetches for it.

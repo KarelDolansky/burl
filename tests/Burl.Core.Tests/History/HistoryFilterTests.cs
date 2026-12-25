@@ -240,6 +240,22 @@ public sealed class HistoryFilterTests(HistoryFilterTests.Original original) : I
     }
 
     [Fact]
+    public async Task ANarrowGraphIsCutWithoutChangingTheFollowingPages()
+    {
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var cache = new HistoryCache();
+        var query = new LogQuery { AllRefs = true, Take = 2 };
+        var whole = await HistoryService.GetLogAsync(context, query with { Take = LogQuery.MaxTake }, Options, new HistoryCache(), Token);
+
+        var first = await HistoryService.GetLogAsync(context, query with { Lanes = 1 }, Options, cache, Token);
+        var second = await HistoryService.GetLogAsync(context, query with { Skip = 2 }, Options, cache, Token);
+
+        var graph = whole.Graph.ShouldNotBeNull();
+        first.Graph.ShouldNotBeNull().Select(Describe).ShouldBe(graph.Take(2).Select(row => Describe(row.Within(1))));
+        second.Graph.ShouldNotBeNull().Select(Describe).ShouldBe(graph.Skip(2).Take(2).Select(Describe));
+    }
+
+    [Fact]
     public async Task AMovedRefStartsANewGraph()
     {
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);

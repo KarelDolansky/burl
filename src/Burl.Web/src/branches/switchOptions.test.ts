@@ -61,6 +61,16 @@ describe('switchSections', () => {
     expect(shown(refs, ' search ')).toEqual({ Branches: ['feature/Search'], 'New branch': ['search'] });
   });
 
+  it('lists at most 100 branches of a section and counts the rest', () => {
+    const refs = Array.from({ length: 130 }, (_, index) =>
+      gitRef('RemoteBranch', `origin/${String(index)}`, 1),
+    );
+
+    const remote = switchSections(refs, '').find((section) => section.title === 'Remote branches');
+    expect(remote?.options).toHaveLength(100);
+    expect(remote?.hidden).toBe(30);
+  });
+
   it('offers no new branch under a name that exists', () => {
     expect(shown([gitRef('Branch', 'main', 2, { isHead: true })], 'main')).toEqual({});
   });

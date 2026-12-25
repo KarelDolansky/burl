@@ -437,7 +437,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Opens the repositories of the last session's tabs again; afterwards only tabs whose server was not reached are previous tabs. */
+    /** @description Opens the repositories of the last session's tabs again; afterwards only tabs whose server or drive was not reached are previous tabs. */
     post: operations['RestorePreviousTabs'];
     delete?: never;
     options?: never;
@@ -454,7 +454,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Restores the last session's tabs once per run, and only when the launch opened no repository. */
+    /** @description Restores the last session's tabs once per run, and only when the launch opened no repository. Tabs on a server, or on a drive that does not answer at once, stay previous tabs, for a call of restore. */
     post: operations['RestorePreviousTabsAtStartup'];
     delete?: never;
     options?: never;
@@ -686,7 +686,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description Local branches (with the name of their upstream), remote-tracking branches and tags that point at commits, each sorted by name. */
+    /** @description Local branches (with the name of their upstream), remote-tracking branches and tags that point at commits, each sorted by name, and the refs git cannot read. */
     get: operations['GetRefs'];
     put?: never;
     post?: never;
@@ -805,7 +805,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description A page of the commits that changed a file, newest first, following renames. Merge commits are not listed, as with git log --follow. */
+    /** @description A page of the commits that changed a file, newest first, following renames, streamed while git finds them. Fewer commits than asked for mean the end of the history. Merge commits are not listed, as with git log --follow. */
     get: operations['GetFileHistory'];
     put?: never;
     post?: never;
@@ -961,7 +961,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Commits what is staged, or replaces the last commit with it (amend). The repository's hooks run. 400 for an empty message, 409 identity-missing when user.name or user.email is not set, 422 commit-refused when git does not commit (nothing staged, a hook failed, unresolved conflicts) with git's or the hook's output. */
+    /** @description Commits what is staged, or replaces the last commit with it (amend). The repository's hooks run. 400 for an empty message, 409 identity-missing when user.name or user.email is not set, 409 conflicts-unresolved with the paths in conflict, 422 commit-refused when git does not commit (nothing staged, a hook failed, the commit could not be signed) with git's or the hook's output. */
     post: operations['Commit'];
     delete?: never;
     options?: never;
@@ -1285,7 +1285,7 @@ export interface paths {
     /** @description Stashes, newest first, with the commit of each and of its untracked part; their changes come from `/commit/{revision}`. */
     get: operations['GetStashes'];
     put?: never;
-    /** @description Saves the local changes, or those of the given paths, as a stash and cleans the working tree. created is false when there was nothing to stash; 409 path-not-stashable when a path has a staged deletion or no longer exists. */
+    /** @description Saves the local changes, or those of the given paths, as a stash and cleans the working tree. created is false when there was nothing to stash; 409 path-not-stashable when a path has a staged deletion or no longer exists; 409 operation-not-stashable when all changes are to be stashed while a merge, cherry-pick or revert waits for its commit. */
     post: operations['PushStash'];
     delete?: never;
     options?: never;
@@ -1302,7 +1302,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Applies a stash, and drops it when pop is set and it applied cleanly. conflicts is true when files are left to resolve; 409 stash-index-conflict when the staged part cannot be restored; 404 stash-not-found. */
+    /** @description Applies a stash, and drops it when pop is set and it applied cleanly. conflicts is true when files are left to resolve; 409 stash-index-conflict when the staged part cannot be restored; 409 stash-files-in-the-way when its untracked files exist already; 404 stash-not-found. */
     post: operations['ApplyStash'];
     delete?: never;
     options?: never;
@@ -1422,7 +1422,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Adds a commit that takes the changes of an earlier one back. Same answers as cherry-pick, with stoppedIn Revert. */
+    /** @description Adds a commit that takes the changes of an earlier one back. Same answers as cherry-pick, with stoppedIn Revert, and 409 revert-not-committed when its changes are staged but git could not commit them. */
     post: operations['Revert'];
     delete?: never;
     options?: never;
@@ -1430,7 +1430,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  '/api/repos/{repoId}/rebase/continue': {
+  '/api/repos/{repoId}/operation/continue': {
     parameters: {
       query?: never;
       header?: never;
@@ -1439,15 +1439,15 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Continues the rebase with each commit's message. 409 conflicts-unresolved with the paths still conflicted, 409 operation-stopped like merge. */
-    post: operations['ContinueRebase'];
+    /** @description Continues the rebase with each commit's message, or a cherry-pick or revert of several commits with the next one. 409 conflicts-unresolved with the paths still conflicted, 409 commit-pending when the commit a cherry-pick or revert stopped at is not made yet, 409 operation-stopped like merge. */
+    post: operations['ContinueOperation'];
     delete?: never;
     options?: never;
     head?: never;
     patch?: never;
     trace?: never;
   };
-  '/api/repos/{repoId}/rebase/skip': {
+  '/api/repos/{repoId}/operation/skip': {
     parameters: {
       query?: never;
       header?: never;
@@ -1456,8 +1456,8 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Leaves out the commit the rebase stopped at and continues. 409 operation-stopped like merge. */
-    post: operations['SkipRebaseCommit'];
+    /** @description Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. 409 operation-stopped like merge. */
+    post: operations['SkipCommit'];
     delete?: never;
     options?: never;
     head?: never;
@@ -1490,7 +1490,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Replaces conflicted files with HEAD's or the incoming version; they stay conflicted until staged. */
+    /** @description Replaces conflicted files with HEAD's or the incoming version, or deletes them when that side has none; they stay conflicted until staged. 400 for a path that is not conflicted or is a submodule. */
     post: operations['TakeConflictSide'];
     delete?: never;
     options?: never;
@@ -1727,7 +1727,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description The open pull requests, most recently updated first (at most 50); otherwise the problems of GetCommitChecks. */
+    /** @description The open pull requests, most recently updated first (at most 50), and how many are open; otherwise the problems of GetCommitChecks. */
     get: operations['GetPullRequests'];
     put?: never;
     post?: never;
@@ -1858,15 +1858,17 @@ export interface components {
       /** @description A native folder dialog is available (window mode). */
       canPickFolder: boolean;
     };
-    /** @description An author of commits, identified by e-mail. */
+    /** @description An author of commits, identified by e-mail, or by name when the commits have none. */
     Author: {
+      /** @description What a log query takes for the author: the e-mail, or `name &lt;&gt;` without one. */
+      id: string;
       /** @description The name of the author's newest commit. */
       name: string;
       /** @description E-mail, as `.mailmap` maps it. */
       email: string;
       /**
        * Format: int32
-       * @description Commits by this e-mail on all refs.
+       * @description Commits by this author on all refs.
        */
       commits: number;
     };
@@ -2060,7 +2062,7 @@ export interface components {
       pending: number;
       /**
        * Format: uri
-       * @description The run to look at: the first failed one, else the first pending, else the first; the commit's checks page when none is on github.com.
+       * @description The run to look at: the first failed one, else the first pending, else the first; the commit's checks page when Burl does not know it.
        */
       url: string;
     };
@@ -2212,7 +2214,15 @@ export interface components {
      */
     ConflictSide: 'Head' | 'Incoming';
     /** @enum {unknown} */
-    ContentKind: 'Text' | 'Binary' | 'Image' | 'TooLarge' | 'LfsObjectMissing' | 'Missing' | 'NotDownloaded';
+    ContentKind:
+      | 'Text'
+      | 'Binary'
+      | 'Image'
+      | 'TooLarge'
+      | 'LfsObjectMissing'
+      | 'Missing'
+      | 'NotDownloaded'
+      | 'Submodule';
     /**
      * @description Whether the UI uses the high-contrast colours.
      * @enum {unknown}
@@ -2238,14 +2248,16 @@ export interface components {
       /** @description Full path of the new repository, to open it. */
       path: string;
     };
-    /** @description A document of the user's configuration that could not be read. */
+    /** @description A document of the user's configuration that could not be read, or only in part. */
     DamagedFile: {
-      /** @description The file; its content is replaced by the defaults. */
+      /** @description The file. */
       path: string;
-      /** @description Where the damaged file was moved; `null` when it could not be moved. */
+      /** @description Where the file is kept as it was; `null` when that failed. */
       keptAs: null | string;
       /** @description What is wrong with it. */
       reason: string;
+      /** @description JSON paths of the values that were left out, one after another; empty when the whole file was. */
+      leftOut: string[];
     };
     /**
      * @description Colours of the dark scheme.
@@ -2287,8 +2299,9 @@ export interface components {
       old: components['schemas']['FileContent'];
       /** @description New side; missing for a deleted file. */
       current: components['schemas']['FileContent'];
-      /** @description The changes; empty unless both sides are text or missing. */
+      /** @description The changes; empty unless both sides are text or missing. They do not tell line endings apart. */
       hunks: components['schemas']['Hunk'][];
+      lineEndings: null | components['schemas']['LineEndingChange'];
     };
     DiscardRequest: {
       /** @description Repository-relative files or directories; a directory may end with `/`. */
@@ -2435,22 +2448,22 @@ export interface components {
        * @default false
        */
       isLossy: boolean;
-    };
-    /** @description A page of the commits that changed a file, newest first, across renames. */
-    FileHistoryPage: {
-      /** @description Full id of the commit the history starts from. */
-      commit: string;
-      /** @description The file's path in that commit. */
-      path: string;
-      /** @description The commits of the page. */
-      revisions: components['schemas']['FileRevision'][];
-      /** @description More commits follow. */
-      hasMore: boolean;
+      /** @description The commit of a submodule: the recorded one, or in the working tree the one that is checked out. */
+      submoduleCommit?: null | string;
     };
     /** @description Hunks of one file. Binary files have none; git only reports that they differ. */
     FileHunks: {
+      /** @description The changed line ranges. */
       hunks: components['schemas']['Hunk'][];
+      /** @description Whether git compared the file as binary. */
       isBinary: boolean;
+      mode?: null | components['schemas']['ModeChange'];
+      lineEndings?: null | components['schemas']['LineEndingChange'];
+      /**
+       * @description Whether git compared another form of the file than the one that is shown: pointers of Git LFS, or what a filter makes of the working-tree file. Only the whole file can be staged then.
+       * @default false
+       */
+      isConverted: boolean;
     };
     /** @description A commit that changed a file, with the file's path in that commit. */
     FileRevision: {
@@ -2465,7 +2478,7 @@ export interface components {
     };
     /** @description A working-tree file edited in the diff viewer, to be saved. */
     FileSaveRequest: {
-      /** @description The edited text; its line breaks are rewritten to the file's dominant style. */
+      /** @description The edited text; its line breaks are rewritten to those of the file. */
       content: string;
       /** @description Web name of the encoding to write. */
       encoding: string;
@@ -2728,6 +2741,20 @@ export interface components {
        */
       size: number;
     };
+    /** @description Changed line endings. */
+    LineEndingChange: {
+      /** @description Style of the old side. */
+      old: components['schemas']['LineEndingStyle'];
+      /** @description Style of the new side. */
+      new: components['schemas']['LineEndingStyle'];
+      /** @description Whether nothing else changed in the text. */
+      only: boolean;
+    };
+    /**
+     * @description The line endings of a whole text.
+     * @enum {unknown}
+     */
+    LineEndingStyle: 'Lf' | 'CrLf' | 'Cr' | 'Mixed';
     /** @description A page of the commits that changed a range of lines, newest first, across renames and moves. */
     LineHistoryPage: {
       /** @description Full id of the commit the history starts from. */
@@ -2773,7 +2800,8 @@ export interface components {
       /** @description More commits follow the page. */
       hasMore: boolean;
       /**
-       * @description The first page was slow and the repository has no commit-graph file: `git commit-graph write` would help.
+       * @description The first page of a repository on this computer was slow and there is no commit-graph file: `git commit-graph
+       *     write` would help.
        * @default false
        */
       suggestCommitGraph: boolean;
@@ -2803,6 +2831,11 @@ export interface components {
        */
       lostAt: null | string;
     };
+    /** @description A changed file mode in git's octal notation, such as `100644` and `100755`. */
+    ModeChange: {
+      old: string;
+      new: string;
+    };
     OpenFolderRequest: {
       /** @description Repository-relative path of a working-tree file or directory; the folder that contains it opens. */
       path: string;
@@ -2827,7 +2860,7 @@ export interface components {
     /** @description What the merge, rebase, cherry-pick or revert in progress is doing, from the state files git keeps in the git directory. */
     OperationDetails: {
       operation: null | components['schemas']['OperationInProgress'];
-      /** @description The commit being merged, cherry-picked or reverted; null for a rebase. */
+      /** @description The commit being merged, cherry-picked or reverted; null for a rebase, and when the commit a cherry-pick or revert stopped at is made and the remaining ones wait. */
       incoming: null | string;
       /** @description The message git prepared for the commit that concludes it, without git's comments; null for a rebase. */
       message: null | string;
@@ -2847,6 +2880,13 @@ export interface components {
       total: null | number;
       /** @description Rebase: the commit the rebase stopped at, null when none. */
       stoppedAt: null | string;
+      /**
+       * Format: int32
+       * @description Cherry-pick and revert: the number of commits to apply after the current one.
+       */
+      remaining: null | number;
+      /** @description Cherry-pick and revert of several commits: HEAD when git stopped. Aborting takes the commits made so far back only while HEAD is still there. */
+      headWhenStopped: null | string;
     };
     /** @enum {unknown} */
     OperationInProgress: 'Merge' | 'Rebase' | 'ApplyMailbox' | 'CherryPick' | 'Revert' | 'Bisect' | null;
@@ -2979,9 +3019,15 @@ export interface components {
       reviews: components['schemas']['PullRequestReview'][];
       checks: components['schemas']['PullRequestCheck'][];
     };
-    /** @description Open pull requests. */
+    /** @description Open pull requests, most recently updated first. */
     PullRequestList: {
+      /** @description At most 50 of them. */
       pullRequests: components['schemas']['PullRequestSummary'][];
+      /**
+       * Format: int32
+       * @description How many are open.
+       */
+      total: number;
     };
     /** @description The latest review of one reviewer that approved or asked for changes, or a comment. */
     PullRequestReview: {
@@ -3056,11 +3102,18 @@ export interface components {
       path: string;
       /** @description Last segment of the path, and the host for a repository on a server. */
       name: string;
-      /** @description The directory still exists; always true on a server, which is not asked. */
+      /** @description The directory still exists; always true on a server, which is not asked, and on a drive that does not answer. */
       exists: boolean;
     };
     /** @enum {unknown} */
     RefKind: 'Branch' | 'RemoteBranch' | 'Tag';
+    /** @description The refs of a repository. */
+    RefList: {
+      /** @description Local branches, then remote-tracking branches, then tags, each sorted by name. */
+      refs: components['schemas']['GitRef'][];
+      /** @description Refs left out because git cannot follow them to an object. */
+      unreadable: components['schemas']['UnreadableRef'][];
+    };
     /** @description The commit a ref points at. */
     RefTip: {
       /** @description First line of the commit message. */
@@ -3160,12 +3213,17 @@ export interface components {
     RestoredTabs: {
       /** @description The opened tabs, in the saved order. */
       tabs: components['schemas']['RestoredTab'][];
-      /** @description The tab to show: the saved active tab, or else the last opened one. */
+      /** @description The tab to show: the saved active tab, or else the last opened one; null while the saved one is among the waiting. */
       activeRepoId: null | string;
-      /** @description Tabs whose repository is gone, cannot be opened or is on a server that was not reached. */
+      /** @description Tabs whose repository is gone, cannot be opened or is on a server or a drive that was not reached. */
       skipped: components['schemas']['SkippedTab'][];
       /** @description The groups of the opened tabs. */
       groups: components['schemas']['SavedTabGroup'][];
+      /**
+       * Format: int32
+       * @description How many tabs were not tried yet, because their server or drive may take long to answer.
+       */
+      waiting: number;
     };
     /** @enum {unknown} */
     ReviewDecision: 'Approved' | 'ChangesRequested' | 'ReviewRequired' | null;
@@ -3227,7 +3285,10 @@ export interface components {
       path: string;
       /** @description Why it was not opened. */
       reason: string;
-      /** @description Its server could not be reached: the tab stays among the previous tabs, for another try now or at the next start. */
+      /**
+       * @description Its server or its drive could not be reached: the tab stays among the previous tabs, for another try now or at the
+       *     next start.
+       */
       canRetry: boolean;
     };
     SseItemOfRemoteProgress: {
@@ -3436,7 +3497,7 @@ export interface components {
       objectId: string;
       /**
        * Format: int64
-       * @description Size in bytes of a blob; `null` for directories and submodules.
+       * @description Size in bytes of a blob; `null` for directories, submodules and blobs that are not here (partial clone).
        */
       size: null | number;
     };
@@ -3492,6 +3553,15 @@ export interface components {
       /** @description Its whole message, to commit the changes again. */
       message: string;
     };
+    /** @description A ref that git cannot follow to an object. */
+    UnreadableRef: {
+      /** @description Full ref name, for example `refs/heads/main`. */
+      fullName: string;
+      /** @description What is wrong with it. */
+      reason: components['schemas']['UnreadableRefReason'];
+    };
+    /** @enum {unknown} */
+    UnreadableRefReason: 'Damaged' | 'InvalidName' | 'MissingObject';
     UnsavedChangesReport: {
       /** @description Some edit in the UI is not saved. */
       hasUnsavedChanges: boolean;
@@ -4408,6 +4478,7 @@ export interface operations {
         path: string;
         oldPath?: string;
         whitespace?: components['schemas']['WhitespaceMode'];
+        full?: boolean;
       };
       header?: never;
       path: {
@@ -4609,7 +4680,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['GitRef'][];
+          'application/json': components['schemas']['RefList'];
         };
       };
     };
@@ -4651,6 +4722,7 @@ export interface operations {
         matchCase?: boolean;
         skip?: number;
         take?: number;
+        lanes?: number;
         ref?: string[];
         path?: string[];
         author?: string[];
@@ -4791,7 +4863,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['FileHistoryPage'];
+          'application/json': components['schemas']['FileRevision'][];
         };
       };
     };
@@ -5749,7 +5821,7 @@ export interface operations {
       };
     };
   };
-  ContinueRebase: {
+  ContinueOperation: {
     parameters: {
       query?: never;
       header?: never;
@@ -5771,7 +5843,7 @@ export interface operations {
       };
     };
   };
-  SkipRebaseCommit: {
+  SkipCommit: {
     parameters: {
       query?: never;
       header?: never;

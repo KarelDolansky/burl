@@ -56,6 +56,68 @@ public sealed class AppStateStoreTests : IDisposable
         (await restarted.GetWindowAsync(Ct)).ShouldBe(placement);
     }
 
+    [Fact]
+    public async Task Tabs_and_groups_that_do_not_fit_are_left_out()
+    {
+        await File.WriteAllTextAsync(
+            Paths().AppStateFile,
+            """
+            {
+              "Window": { "Left": 1, "Top": 2, "Width": 1300, "Height": 850, "Maximized": true },
+              "Tabs": [null, { "Path": "/one", "View": "changes", "GroupId": "a" }, { "View": "files" }, { "Path": "/two", "View": null }],
+              "ActiveTab": "/two",
+              "Groups": [{ "Id": "a", "Name": "A", "Color": 7, "Collapsed": false }, { "Id": "b", "Name": "B", "Color": 99, "Collapsed": false }]
+            }
+            """,
+            Ct);
+        using var store = CreateStore();
+
+        var previous = await store.GetPreviousTabsAsync(Ct);
+
+        previous.Tabs.ShouldBe([new SavedTab("/one", "changes", "a"), new SavedTab("/two", null)]);
+        previous.ActiveTab.ShouldBe("/two");
+        previous.Groups.ShouldBe([new SavedTabGroup("a", "A", 7, Collapsed: false)]);
+        (await store.GetWindowAsync(Ct)).ShouldBe(new WindowPlacement(1, 2, 1300, 850, Maximized: true));
+        _damaged.Files.ShouldHaveSingleItem().LeftOut.ShouldBe(["$.Tabs[0]", "$.Tabs[1]", "$.Groups[1]"]);
+    }
+
+    [Fact]
+    public async Task Tabs_being_restored_stay_saved_until_the_restore_ends()
+    {
+        var (near, slow, gone) = (new SavedTab("/near", "changes"), new SavedTab("/slow", "history", "a"), new SavedTab("/gone", null));
+        var group = new SavedTabGroup("a", "A", 7, Collapsed: false);
+        using (var store = CreateStore())
+        {
+            await store.SaveTabsAsync([near, slow, gone], "/slow", [group], Ct);
+        }
+
+        using (var store = CreateStore())
+        {
+            var taken = await store.TakePreviousTabsAsync(Ct);
+            (await store.GetPreviousTabsAsync(Ct)).Tabs.ShouldBeEmpty();
+            (await store.TakePreviousTabsAsync(Ct)).Tabs.ShouldBeEmpty();
+
+            await store.SaveTabsAsync([near with { View = "files" }], null, [], Ct);
+
+            var saved = await ReadPreviousAsync();
+            saved.Tabs.ShouldBe([near with { View = "files" }, slow, gone]);
+            saved.ActiveTab.ShouldBe("/slow");
+            saved.Groups.ShouldBe([group]);
+
+            await store.EndRestoreAsync(taken with { Tabs = [slow] }, Ct);
+
+            (await store.GetPreviousTabsAsync(Ct)).Tabs.ShouldBe([slow]);
+            await store.SaveTabsAsync([near], "/near", [], Ct);
+            (await ReadPreviousAsync()).Tabs.ShouldBe([near, slow]);
+        }
+
+        async Task<PreviousTabs> ReadPreviousAsync()
+        {
+            using var restarted = CreateStore();
+            return await restarted.GetPreviousTabsAsync(Ct);
+        }
+    }
+
     private AppStateStore CreateStore() => new(Paths(), _damaged, Launch);
 
     private AppPaths Paths() => AppPaths.FromConfiguration(

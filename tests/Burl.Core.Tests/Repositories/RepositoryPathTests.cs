@@ -42,9 +42,6 @@ public sealed class RepositoryPathTests
     [InlineData("dir//a.txt")]
     [InlineData("dir/")]
     [InlineData("/etc/passwd")]
-    [InlineData("C:/Windows/win.ini")]
-    [InlineData(@"C:\Windows\win.ini")]
-    [InlineData("c:relative.txt")]
     [InlineData(".git/config")]
     [InlineData(".GIT/config")]
     [InlineData("sub/.git/config")]
@@ -52,12 +49,30 @@ public sealed class RepositoryPathTests
     [InlineData(".git./config")]
     [InlineData(".git /config")]
     [InlineData("GIT~1/config")]
+    [InlineData(".git::$INDEX_ALLOCATION/config")]
+    [InlineData("sub/.git :stream")]
     [InlineData("a\0b")]
     [InlineData("a\nb")]
     public void Validate_RejectsPathsThatLeaveTheRepositoryOrEnterGit(string path) =>
         Should.Throw<InvalidRepositoryPathException>(() => RepositoryPath.Validate(path));
 
+    [Fact]
+    public void Validate_ALetterWithAColonNamesADriveOnlyOnWindows()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Should.Throw<InvalidRepositoryPathException>(() => RepositoryPath.Validate("a:b.txt"));
+        }
+        else
+        {
+            RepositoryPath.Validate("a:b.txt").ShouldBe("a:b.txt");
+        }
+    }
+
     [Theory]
+    [InlineData("C:/Windows/win.ini")]
+    [InlineData(@"C:\Windows\win.ini")]
+    [InlineData("c:relative.txt")]
     [InlineData(@"\\server\share\a.txt")]
     [InlineData(@"dir\..\..\outside.txt")]
     [InlineData(@"sub\.git\config")]
@@ -158,5 +173,52 @@ public sealed class RepositoryPathTests
         var resolved = RepositoryPath.ResolveInWorkingTree(repository.Path, "alias/a.txt");
 
         File.ReadAllText(resolved).ShouldBe("a");
+    }
+
+    [Theory]
+    [InlineData("nul", "nul")]
+    [InlineData("a.", "a.")]
+    [InlineData("a ", "a ")]
+    [InlineData("dir./b.txt", @"dir.\b.txt")]
+    public void ResolveInWorkingTree_NamesAFileThatWindowsWouldNameDifferently(string path, string expected)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows changes names.");
+        using var repository = TestRepository.Create();
+
+        RepositoryPath.ResolveInWorkingTree(repository.Path, path).ShouldBe(@"\\?\" + repository.Path + @"\" + expected);
+    }
+
+    [Theory]
+    [InlineData("nul")]
+    [InlineData("sub/aux.c")]
+    [InlineData("com1.txt")]
+    [InlineData("a.")]
+    [InlineData("a ")]
+    public void ResolveInWorkingTree_ReachesTheFileWithExactlyThatName(string path)
+    {
+        using var repository = TestRepository.Create();
+        Directory.CreateDirectory(repository.FullPath("sub"));
+
+        var resolved = RepositoryPath.ResolveInWorkingTree(repository.Path, path);
+        File.WriteAllText(resolved, "text");
+        // Path.GetRelativePath would change these names.
+        var files = Directory.EnumerateFiles(repository.Path, "*", SearchOption.AllDirectories)
+            .Select(file => file[(repository.Path.Length + 1)..].Replace('\\', '/'))
+            .Where(file => !file.StartsWith(".git/", StringComparison.Ordinal))
+            .ToList();
+        File.Delete(resolved);
+
+        files.ShouldBe([path]);
+    }
+
+    [Theory]
+    [InlineData("null.txt")]
+    [InlineData(".a")]
+    [InlineData("a b/c.d")]
+    public void ResolveInWorkingTree_LeavesOtherPathsAsTheyAre(string path)
+    {
+        using var repository = TestRepository.Create();
+
+        RepositoryPath.ResolveInWorkingTree(repository.Path, path).ShouldBe(repository.FullPath(path));
     }
 }

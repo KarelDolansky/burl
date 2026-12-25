@@ -1,16 +1,16 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { subscribeAppEvent, takeLaunchRequests, type LaunchRequest } from '../api/appInfo';
 import { ApiError } from '../api/problem';
 import { queryKeys } from '../api/queryKeys';
 import { openRepository } from '../api/repositories';
-import { restorePreviousTabsAtStartup } from '../api/appState';
+import { restorePreviousTabs, restorePreviousTabsAtStartup } from '../api/appState';
 import { targetSearch } from '../changes/scope';
 import { compareSearch } from '../compare/compareUrl';
 import { filesTargetSearch } from '../files/filesUrl';
 import { historyTargetSearch } from '../history/historyUrl';
-import { useApplyRestoredTabs } from '../tabs/useApplyRestoredTabs';
+import { useRestoreTabs } from '../tabs/useRestoreTabs';
 import { useTabSession } from '../tabs/useTabSession';
 
 function asError(failure: unknown): Error {
@@ -36,17 +36,19 @@ function launchRoute(id: string, request: LaunchRequest): string {
  * request (the current directory of a launch without a path) that is not a repository is dropped silently.
  * A `burl diff` target becomes the query string of the Changes view, a `burl log` or `burl show` target that of
  * the History view, a `burl blame` or `burl log -L` target that of the Files view, a `burl diff a..b` target that of
- * the Compare view. A request that fails does not stop the others. At the start of the window, a launch that opened no repository restores the tabs of the last
- * session instead.
+ * the Compare view. A request that fails does not stop the others. At the start of the window, a launch that opened no
+ * repository restores the tabs of the last session instead: first those that open at once, then the ones on servers and
+ * slow drives, which keep neither the first ones nor a later launch waiting.
  */
 export function useLaunchRequests(): { errors: readonly Error[]; dismiss: (error: Error) => void } {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [errors, setErrors] = useState<readonly Error[]>([]);
   const started = useRef(false);
+  const startPage = useRef(useLocation().pathname);
   const queue = useRef(Promise.resolve());
   const session = useTabSession();
-  const applyRestoredTabs = useApplyRestoredTabs();
+  const restoreTabs = useRestoreTabs();
 
   useEffect(() => {
     const report = (failure: unknown) => {
@@ -67,32 +69,32 @@ export function useLaunchRequests(): { errors: readonly Error[]; dismiss: (error
       }
       return lastRoute;
     };
-    const restore = async () => {
-      const restored = await restorePreviousTabsAtStartup();
-      if (restored.tabs.length > 0 || restored.skipped.length > 0) {
-        await applyRestoredTabs(restored);
+    const restoreLastSession = async () => {
+      const from = startPage.current;
+      try {
+        const near = await restoreTabs(restorePreviousTabsAtStartup, { from });
+        if (near.waiting > 0) {
+          void restoreTabs(restorePreviousTabs, { from, after: near }).catch(report);
+        }
+      } catch (failure) {
+        report(failure);
       }
+      session.settleStartup();
     };
     const openRequested = async (atStartup: boolean) => {
-      try {
-        const lastRoute = await openAll().catch((failure: unknown) => {
-          report(failure);
-          return null;
-        });
-        if (atStartup) {
-          await restore().catch(report);
-        }
-        if (lastRoute !== null) {
-          await Promise.all([
-            queryClient.invalidateQueries({ queryKey: queryKeys.repositories }),
-            queryClient.invalidateQueries({ queryKey: queryKeys.settings }),
-          ]);
-          await navigate(`/repo/${lastRoute}`);
-        }
-      } finally {
-        if (atStartup) {
-          session.settleStartup();
-        }
+      const lastRoute = await openAll().catch((failure: unknown) => {
+        report(failure);
+        return null;
+      });
+      if (atStartup) {
+        await restoreLastSession();
+      }
+      if (lastRoute !== null) {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: queryKeys.repositories }),
+          queryClient.invalidateQueries({ queryKey: queryKeys.settings }),
+        ]);
+        await navigate(`/repo/${lastRoute}`);
       }
     };
     const process = (atStartup = false) => {
@@ -124,7 +126,7 @@ export function useLaunchRequests(): { errors: readonly Error[]; dismiss: (error
         unsubscribe();
       });
     };
-  }, [applyRestoredTabs, navigate, queryClient, session]);
+  }, [navigate, queryClient, restoreTabs, session]);
 
   const dismiss = useCallback((error: Error) => {
     setErrors((current) => current.filter((other) => other !== error));

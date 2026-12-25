@@ -8,6 +8,7 @@ using Burl.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
@@ -37,7 +38,7 @@ public sealed class UpdateServiceTests : IAsyncDisposable
                 [AppPaths.ConfigDirectoryKey] = _configDirectory,
             })
             .Build();
-        _settings = new SettingsStore(AppPaths.FromConfiguration(configuration), new RecordedDamagedFiles(), new LaunchOptions(Browser: true, Port: null, SmokeTest: false));
+        _settings = new SettingsStore(AppPaths.FromConfiguration(configuration), new RecordedDamagedFiles(), new LaunchOptions(Browser: true, Port: null, SmokeTest: false), NullLogger<SettingsStore>.Instance);
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -188,7 +189,7 @@ public sealed class UpdateServiceTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Restart_downloads_then_applies_after_exit_and_stops_the_application()
+    public async Task Restart_downloads_then_stops_the_application_and_applies_as_the_last_step()
     {
         var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _lifetime.When(l => l.StopApplication()).Do(_ => stopped.TrySetResult());
@@ -207,8 +208,38 @@ public sealed class UpdateServiceTests : IAsyncDisposable
         _updater.Download.SetResult();
         await stopped.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
         Service.Status.Phase.ShouldBe(UpdatePhase.Restarting);
-        _updater.Applied.ShouldBe(1);
         _lifetime.Received(1).StopApplication();
+        _updater.Applied.ShouldBe(0);
+
+        Service.ApplyDownloaded().ShouldBeNull();
+
+        _updater.Applied.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Closing_without_a_restart_applies_nothing()
+    {
+        _updater.Available = "1.1.0";
+        await Service.CheckAsync(Ct);
+
+        Service.ApplyDownloaded().ShouldBeNull();
+
+        _updater.Applied.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task An_updater_that_cannot_start_is_reported()
+    {
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _lifetime.When(l => l.StopApplication()).Do(_ => stopped.TrySetResult());
+        _updater.Available = "1.1.0";
+        _updater.ApplyFailure = new FileNotFoundException("no updater");
+        await Service.CheckAsync(Ct);
+        Service.StartRestartToUpdate().ShouldBeTrue();
+        _updater.Download.SetResult();
+        await stopped.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        Service.ApplyDownloaded().ShouldBe("no updater");
     }
 
     public static TheoryData<Exception, string> DownloadFailures => new()

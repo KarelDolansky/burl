@@ -111,7 +111,7 @@ public sealed class UntrustedRepositoryTests : IDisposable
     {
         _repository.WriteFile("data.txt", "changed\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
-        var writer = new RepositoryWriter(CreateTrust());
+        var writer = Writers.Create(_store);
 
         await Should.ThrowAsync<WritesNotAllowedException>(() => Burl.Core.Staging.StagingService.StageAsync(writer, context, ["data.txt"], Token));
 
@@ -135,6 +135,35 @@ public sealed class UntrustedRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task Commit_NeverRunsTheHooksOfARepositoryOpenedThroughALinkToItsSubdirectory()
+    {
+        using var plain = CommittedRepository();
+        plain.WriteFile("dir/sub/b.txt", "b\n");
+        plain.Git("add", "dir");
+        AddHook(plain, "pre-commit");
+        var link = Path.Combine(_settings.FullName, "link");
+        Directory.CreateSymbolicLink(link, plain.FullPath("dir/sub"));
+
+        await RefusedThenRunOnceTrustedAsync(plain, link, (writer, context) =>
+            CommitService.CommitAsync(writer, context, "Change", amend: false, TimeSpan.FromMinutes(1), Token));
+    }
+
+    [Fact]
+    public async Task Commit_NeverRunsTheHooksOfTheRepositoryThatAnInnerOneNamesAsItsWorkingTree()
+    {
+        using var plain = CommittedRepository();
+        plain.WriteFile("a.txt", "changed\n");
+        plain.Git("add", "a.txt");
+        AddHook(plain, "pre-commit");
+        GitCli.Expect(plain.Path, null, "init", "--quiet", "inner");
+        var inner = plain.FullPath("inner");
+        GitCli.Expect(inner, null, "config", "core.worktree", plain.Path);
+
+        await RefusedThenRunOnceTrustedAsync(plain, inner, (writer, context) =>
+            CommitService.CommitAsync(writer, context, "Change", amend: false, TimeSpan.FromMinutes(1), Token));
+    }
+
+    [Fact]
     public async Task ContinueRebase_NeverRunsAPlantedCommandWhileUntrusted()
     {
         using var plain = CommittedRepository();
@@ -144,7 +173,7 @@ public sealed class UntrustedRepositoryTests : IDisposable
         File.AppendAllText(plain.FullPath(".git/rebase-merge/git-rebase-todo"), $"exec {_marker.ShellCommand} x\n");
 
         await RefusedThenRunOnceTrustedAsync(plain, (writer, context) =>
-            OperationService.ContinueRebaseAsync(writer, context, TimeSpan.FromMinutes(1), Token));
+            OperationService.ContinueAsync(writer, context, TimeSpan.FromMinutes(1), Token));
     }
 
     [Fact]
@@ -152,10 +181,7 @@ public sealed class UntrustedRepositoryTests : IDisposable
     {
         using var plain = CommittedRepository();
         GitCli.Expect(plain.Path, null, "init", "--quiet", "--bare", "inner.git");
-        var hook = plain.FullPath("inner.git/hooks/post-receive");
-        Directory.CreateDirectory(Path.GetDirectoryName(hook)!);
-        File.WriteAllText(hook, $"#!/bin/sh\n{_marker.ShellCommand} x\n");
-        TestProgram.MakeExecutable(hook);
+        AddHook(plain.FullPath("inner.git"), "post-receive");
         plain.Git("remote", "add", "origin", "./inner.git");
 
         await RefusedThenRunOnceTrustedAsync(plain, (writer, context) =>
@@ -229,11 +255,24 @@ public sealed class UntrustedRepositoryTests : IDisposable
         return repository;
     }
 
-    /// <summary>The write is refused and runs nothing; once the repository is trusted the program does run (the control).</summary>
-    private async Task RefusedThenRunOnceTrustedAsync(TestRepository repository, Func<RepositoryWriter, RepositoryContext, Task> write)
+    private void AddHook(TestRepository repository, string name) => AddHook(repository.GitDirectory, name);
+
+    private void AddHook(string gitDirectory, string name)
     {
-        await using var context = await Infrastructure.Repositories.OpenAsync(repository.Path);
-        var writer = new RepositoryWriter(CreateTrust());
+        var hook = Path.Combine(gitDirectory, "hooks", name);
+        Directory.CreateDirectory(Path.GetDirectoryName(hook)!);
+        File.WriteAllText(hook, $"#!/bin/sh\n{_marker.ShellCommand} x\n");
+        TestProgram.MakeExecutable(hook);
+    }
+
+    private Task RefusedThenRunOnceTrustedAsync(TestRepository repository, Func<RepositoryWriter, RepositoryContext, Task> write) =>
+        RefusedThenRunOnceTrustedAsync(repository, repository.Path, write);
+
+    /// <summary>The write is refused and runs nothing; once the repository is trusted the program does run (the control).</summary>
+    private async Task RefusedThenRunOnceTrustedAsync(TestRepository repository, string openedPath, Func<RepositoryWriter, RepositoryContext, Task> write)
+    {
+        await using var context = await Infrastructure.Repositories.OpenAsync(openedPath);
+        var writer = Writers.Create(_store);
 
         await Should.ThrowAsync<WritesNotAllowedException>(() => write(writer, context));
         _marker.Log.ShouldBeEmpty();
@@ -247,7 +286,7 @@ public sealed class UntrustedRepositoryTests : IDisposable
         {
             // The marker script is no real key command, so git may fail after running it.
         }
-        catch (GitRefusedException)
+        catch (Exception exception) when (exception is GitRefusedException or CommitRefusedException)
         {
             // As above.
         }
@@ -302,7 +341,7 @@ public sealed class UntrustedRepositoryTests : IDisposable
             Token);
 
         var cache = new GitObjectCache(Options.Create(new GitOptions()));
-        await using var reader = new GitObjectReader(runner, _repository.Path, cache, Options.Create(new GitOptions()));
+        await using var reader = ObjectReaders.Create(runner, _repository.Path, cache: cache);
         await reader.ReadAsync("HEAD:data.txt", Token);
     }
 
@@ -339,7 +378,7 @@ public sealed class UntrustedRepositoryTests : IDisposable
             .Append("parent ").Append(parent).Append('\n')
             .Append("author ").Append(identity).Append('\n')
             .Append("committer ").Append(identity).Append('\n')
-            .Append("gpgsig -----BEGIN PGP SIGNATURE-----\n \n iQEzBAABCAAdFiEE\n -----END PGP SIGNATURE-----\n")
+            .Append(TestRepository.IdLength == 64 ? "gpgsig-sha256" : "gpgsig").Append(" -----BEGIN PGP SIGNATURE-----\n \n iQEzBAABCAAdFiEE\n -----END PGP SIGNATURE-----\n")
             .Append("\nSigned commit\n")
             .ToString();
         _repository.WriteFile("commit.txt", commit);

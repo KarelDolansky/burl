@@ -10,13 +10,6 @@ namespace Burl.Core.History;
 /// <param name="PreviousPath">The file's path in the parent when the commit renamed or copied it.</param>
 public sealed record FileRevision(CommitSummary Commit, ChangeType Change, string Path, string? PreviousPath);
 
-/// <summary>A page of the commits that changed a file, newest first, across renames.</summary>
-/// <param name="Commit">Full id of the commit the history starts from.</param>
-/// <param name="Path">The file's path in that commit.</param>
-/// <param name="Revisions">The commits of the page.</param>
-/// <param name="HasMore">More commits follow.</param>
-public sealed record FileHistoryPage(string Commit, string Path, IReadOnlyList<FileRevision> Revisions, bool HasMore);
-
 /// <summary>A range of lines of a file at a commit, checked against the file.</summary>
 /// <param name="File">The commit and the file's entry in its tree.</param>
 /// <param name="StartLine">First line, from 1.</param>

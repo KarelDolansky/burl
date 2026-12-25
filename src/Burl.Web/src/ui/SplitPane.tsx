@@ -42,6 +42,7 @@ export function SplitPane({
 
   const startDrag = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button === 0) {
+      event.currentTarget.focus({ preventScroll: true });
       event.currentTarget.setPointerCapture(event.pointerId);
     }
   };
@@ -81,6 +82,10 @@ export function SplitPane({
         tabIndex={0}
         className="relative z-10 w-0 shrink-0 cursor-col-resize border-l border-border before:absolute before:inset-y-0 before:-right-1 before:-left-1.25 before:content-[''] hover:border-accent"
         onPointerDown={startDrag}
+        onMouseDown={(event) => {
+          // WebKit would select the text that the pointer passes.
+          event.preventDefault();
+        }}
         onPointerMove={drag}
         onKeyDown={onKeyDown}
       />

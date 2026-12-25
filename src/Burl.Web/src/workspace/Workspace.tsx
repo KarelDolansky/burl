@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
-import { Link, Outlet, useParams } from 'react-router';
+import { useEffect, useRef, useState } from 'react';
+import { Link, Outlet, useLocation, useParams } from 'react-router';
 import { queryKeys } from '../api/queryKeys';
 import { RepositoryAccessProvider } from '../app/RepositoryAccessProvider';
 import { useRepositoryEvents } from '../app/useRepositoryEvents';
@@ -19,6 +19,7 @@ import { NavRail } from './NavRail';
 import { SharedIndexNotice } from './SharedIndexNotice';
 import { StatusStrip } from './StatusStrip';
 import { TrustNotice } from './TrustNotice';
+import { focusView, isFocusViewState } from './viewFocus';
 import { WatchNotice } from './WatchNotice';
 
 /**
@@ -57,6 +58,14 @@ function OpenWorkspace({ repository }: { repository: RepositoryInfo }) {
   const canSwitch = writable && hasWorkingTree;
   const [switching, setSwitching] = useState(false);
   const status = useRepositoryStatus(repoId);
+  const main = useRef<HTMLElement>(null);
+  const location = useLocation();
+  const takesFocus = isFocusViewState(location.state);
+  useEffect(() => {
+    if (takesFocus && main.current !== null) {
+      focusView(main.current);
+    }
+  }, [location.key, takesFocus]);
   return (
     <RepositoryAccessProvider remote={repository.remote}>
       <div className="flex min-h-0 flex-1 flex-col">
@@ -99,8 +108,10 @@ function OpenWorkspace({ repository }: { repository: RepositoryInfo }) {
         {writable && hasWorkingTree && <SharedIndexNotice repoId={repoId} />}
         {watchFailure !== null && <WatchNotice failure={watchFailure} />}
         <div className="flex min-h-0 flex-1">
-          <NavRail repoId={repoId} />
-          <Outlet />
+          <NavRail repoId={repoId} main={main} />
+          <main ref={main} tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 outline-none">
+            <Outlet />
+          </main>
         </div>
         <QuickOpen repoId={repoId} available={!repository.isBare} />
         <GoToRevision repoId={repoId} />

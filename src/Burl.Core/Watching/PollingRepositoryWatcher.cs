@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Burl.Core.Git;
 using Burl.Core.Repositories;
+using Burl.Core.Ssh;
 using Microsoft.Extensions.Logging;
 
 namespace Burl.Core.Watching;
@@ -92,20 +93,24 @@ public sealed partial class PollingRepositoryWatcher : IRepositoryWatcher
         _stopping.Dispose();
     }
 
-    /// <summary>A pause is never shorter than the poll before it, so a slow server works for Burl at most half of the time.</summary>
+    /// <summary>
+    /// A pause is never shorter than the poll before it, so a slow server works for Burl at most half of the time. One
+    /// that did not answer did not work.
+    /// </summary>
     private async Task RunAsync(CancellationToken cancellationToken)
     {
         while (true)
         {
             var started = _timeProvider.GetTimestamp();
-            await PollAsync(cancellationToken);
+            var answered = await PollAsync(cancellationToken);
             _watching.TrySetResult(_timeProvider.GetTimestamp());
             var took = _timeProvider.GetElapsedTime(started);
-            await Task.Delay(took > _interval ? took : _interval, _timeProvider, cancellationToken);
+            await Task.Delay(answered && took > _interval ? took : _interval, _timeProvider, cancellationToken);
         }
     }
 
-    private async Task PollAsync(CancellationToken cancellationToken)
+    /// <returns>False when the server could not be reached.</returns>
+    private async Task<bool> PollAsync(CancellationToken cancellationToken)
     {
         RepositoryContext? repository = null;
         Snapshot current;
@@ -116,11 +121,11 @@ public sealed partial class PollingRepositoryWatcher : IRepositoryWatcher
         }
         catch (RepositoryNotFoundException)
         {
-            return;
+            return true;
         }
         catch (Exception) when (cancellationToken.IsCancellationRequested)
         {
-            return;
+            return true;
         }
         catch (Exception ex)
         {
@@ -130,7 +135,7 @@ public sealed partial class PollingRepositoryWatcher : IRepositoryWatcher
             }
 
             _failed = true;
-            return;
+            return ex is not SshConnectionException;
         }
 
         var changes = _failed ? RepositoryChanges.All : _last is { } last ? current.ChangesSince(last) : RepositoryChanges.None;
@@ -140,6 +145,8 @@ public sealed partial class PollingRepositoryWatcher : IRepositoryWatcher
         {
             _publish(new RepositoryEvent(changes, _timeProvider.GetTimestamp()));
         }
+
+        return true;
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Polling the repository {Repository} failed")]
@@ -152,15 +159,16 @@ public sealed partial class PollingRepositoryWatcher : IRepositoryWatcher
 
         public static async Task<Snapshot> TakeAsync(RepositoryContext repository, CancellationToken cancellationToken)
         {
-            var status = await repository.Runner.RunAsync(
+            var status = repository.Runner.RunAsync(
                 repository.Request("status", "--porcelain=v2", "-z", "--branch", "--untracked-files=normal"),
                 cancellationToken);
-            var refs = await repository.Runner.RunAsync(
+            var refs = repository.Runner.RunAsync(
                 repository.Request("for-each-ref", "--format=%(refname)%00%(objectname)%00%(upstream)%00%(worktreepath)"),
                 cancellationToken);
+            await Task.WhenAll(status, refs);
             using var head = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             using var rest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            var output = status.StandardOutput.Span;
+            var output = status.Result.StandardOutput.Span;
             while (!output.IsEmpty)
             {
                 var end = output.IndexOf((byte)0);
@@ -172,7 +180,7 @@ public sealed partial class PollingRepositoryWatcher : IRepositoryWatcher
             return new Snapshot(
                 Convert.ToHexString(head.GetHashAndReset()),
                 Convert.ToHexString(rest.GetHashAndReset()),
-                Convert.ToHexString(SHA256.HashData(refs.StandardOutput.Span)));
+                Convert.ToHexString(SHA256.HashData(refs.Result.StandardOutput.Span)));
         }
 
         public RepositoryChanges ChangesSince(Snapshot previous) =>

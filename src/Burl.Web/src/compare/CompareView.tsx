@@ -2,8 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { fetchComparison } from '../api/branches';
-import { fetchRefs } from '../api/history';
 import { queryKeys } from '../api/queryKeys';
+import { useRefs } from '../app/useRefs';
 import { LayoutToggle } from '../changes/LayoutToggle';
 import { RevisionPicker } from '../changes/RevisionPicker';
 import { CommitDetail } from '../history/CommitDetail';
@@ -14,6 +14,7 @@ import { ErrorMessage } from '../ui/ErrorMessage';
 import { SplitPane } from '../ui/SplitPane';
 import { CompareCommits } from './CompareCommits';
 import { compareSearch, readCompare, type CompareTab, type CompareTarget } from './compareUrl';
+import { visibleText } from '../ui/visibleText';
 
 const button = 'h-6 rounded-ui border border-border bg-bg px-2 text-small hover:bg-hover';
 
@@ -36,7 +37,7 @@ export function CompareView() {
     queryFn: ({ signal }) => fetchComparison(repoId, a ?? '', b ?? '', mode, signal),
     enabled: a !== null && b !== null,
   });
-  const refs = useQuery({ queryKey: queryKeys.refs(repoId), queryFn: () => fetchRefs(repoId) });
+  const refs = useRefs(repoId);
   const labels = useMemo(() => refLabelsByCommit(refs.data ?? [], null), [refs.data]);
 
   const compare = (next: CompareTarget) => {
@@ -81,7 +82,7 @@ export function CompareView() {
         setPicking(side);
       }}
     >
-      {value ?? 'Choose…'}
+      {value === null ? 'Choose…' : visibleText(value)}
     </button>
   );
 
@@ -98,6 +99,7 @@ export function CompareView() {
       {data?.files.length === 0 && <p className="p-pad text-muted">No files differ.</p>}
       {data !== undefined && data.files.length > 0 && (
         <CommitFileList
+          viewList
           repoId={repoId}
           label="Files of the comparison"
           id={data.b}
@@ -192,7 +194,7 @@ export function CompareView() {
     );
 
   return (
-    <main aria-label="Compare view" className="flex min-w-0 flex-1 flex-col bg-bg">
+    <section aria-label="Compare view" className="flex min-w-0 flex-1 flex-col bg-bg">
       <div className="flex h-pane-head shrink-0 items-center gap-2 border-b border-border bg-panel-2 px-pad text-small">
         <span className="font-semibold">Compare</span>
         {revisionButton('a', a)}
@@ -257,6 +259,6 @@ export function CompareView() {
           }}
         />
       )}
-    </main>
+    </section>
   );
 }

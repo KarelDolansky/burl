@@ -3,6 +3,7 @@ using System.Threading.Channels;
 using Burl.Core.Content;
 using Burl.Core.Files;
 using Burl.Core.Git;
+using Burl.Core.History;
 using Burl.Core.Repositories;
 using Burl.Core.Ssh;
 using Burl.Core.Tests.Infrastructure;
@@ -64,6 +65,71 @@ public sealed class RemoteRepositoryTests : IAsyncDisposable
         repository.Files.ShouldBeOfType<SshRepositoryFiles>();
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("/src")]
+    public async Task OpenAsync_FindsALinkedWorktreeAndItsConfig(string directory)
+    {
+        var worktree = Path.Combine(_scratch.FullName, "linked");
+        _repository.Git("worktree", "add", "--quiet", "-b", "linked", worktree);
+
+        var repository = await OpenAsync("server.test:" + worktree + directory);
+
+        repository.WorkingTree.ShouldBe(worktree);
+        repository.GitDirectory.ShouldBe(_repository.Path + "/.git/worktrees/linked");
+        repository.CommonDirectory.ShouldBe(_repository.Path + "/.git");
+        (await repository.IsCurrentAsync(Token)).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("/objects/pack")]
+    public async Task OpenAsync_OpensABareRepository(string directory)
+    {
+        var bare = Path.Combine(_scratch.FullName, "bare.git");
+        _repository.Git("clone", "--quiet", "--bare", ".", bare);
+
+        var repository = await OpenAsync("server.test:" + bare + directory);
+
+        repository.WorkingTree.ShouldBeNull();
+        repository.GitDirectory.ShouldBe(bare);
+        repository.CommonDirectory.ShouldBe(bare);
+        (await repository.IsCurrentAsync(Token)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task OpenAsync_InADirectoryOfTheWorkingTreeFindsTheSameRepository()
+    {
+        var repository = await OpenAsync(Url + "/src");
+
+        repository.WorkingTree.ShouldBe(_repository.Path);
+        repository.CommonDirectory.ShouldBe(_repository.Path + "/.git");
+        (await repository.IsCurrentAsync(Token)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task DiffAlgorithm_FollowsTheConfigOnTheServer()
+    {
+        await using var registry = new RepositoryRegistry(Infrastructure.Repositories.CreateOpener(_store));
+        var opened = await registry.OpenAsync(Url, Token);
+        opened.Context.DiffAlgorithm.ShouldBe("histogram");
+
+        _repository.Git("config", "diff.algorithm", "patience");
+
+        (await registry.GetCurrentAsync(opened.Id, Token)).DiffAlgorithm.ShouldBe("patience");
+    }
+
+    [Fact]
+    public async Task Log_DoesNotTakeASlowLineForAMissingCommitGraph()
+    {
+        var repository = await OpenAsync(Url);
+
+        var page = await HistoryService.GetLogAsync(repository, new LogQuery { AllRefs = true }, new HistoryOptions { SlowFirstPage = TimeSpan.Zero }, new HistoryCache(), Token);
+
+        page.Commits.Select(commit => commit.Subject).ShouldBe(["Initial"]);
+        page.SuggestCommitGraph.ShouldBeFalse();
+    }
+
     [Fact]
     public async Task Status_IsTheSameAsLocally()
     {
@@ -123,7 +189,7 @@ public sealed class RemoteRepositoryTests : IAsyncDisposable
     public async Task Writes_AreRefused()
     {
         var repository = await OpenAsync(Url);
-        var writer = new RepositoryWriter(new RepositoryTrust(Runners.Create(), _store));
+        var writer = Writers.Create(_store);
 
         await Should.ThrowAsync<RemoteRepositoryReadOnlyException>(() =>
             writer.RunAsync(repository, (_, _) => Task.CompletedTask, Token));
@@ -178,15 +244,16 @@ public sealed class RemoteRepositoryTests : IAsyncDisposable
     {
         var repository = await OpenAsync(Url);
         var files = repository.Files;
-        var head = files.Combine(repository.GitDirectory, "HEAD");
+        var message = files.Combine(repository.GitDirectory, "MERGE_MSG");
+        await File.WriteAllTextAsync(message, "Message\n", Token);
         var odd = files.Combine(repository.GitDirectory, "it's $HOME `id`");
 
-        var existing = await files.ExistingAsync([head, odd], Token);
-        var stored = await files.ReadAsync(head, 1024, Token);
+        var existing = await files.ExistingAsync([message, odd], Token);
+        var stored = await files.ReadAsync(message, 1024, Token);
         var absent = await files.ReadAsync(odd, 1024, Token);
 
-        existing.ShouldBe([head]);
-        Encoding.UTF8.GetString(stored.Content!).ShouldBe("ref: refs/heads/main\n");
+        existing.ShouldBe([message]);
+        Encoding.UTF8.GetString(stored.Content!).ShouldBe("Message\n");
         absent.ShouldBe(StoredFile.Missing);
     }
 
@@ -210,6 +277,7 @@ public sealed class RemoteRepositoryTests : IAsyncDisposable
         await using var _ = registry;
         await using var watchers = new RepositoryWatchers(
             registry,
+            new SystemDirectoryWatching(),
             Options.Create(new WatcherOptions { PollInterval = TimeSpan.FromMilliseconds(50) }),
             TimeProvider.System,
             NullLoggerFactory.Instance);
@@ -236,6 +304,7 @@ public sealed class RemoteRepositoryTests : IAsyncDisposable
         await using var registry = new RepositoryRegistry(Infrastructure.Repositories.CreateOpener(_store));
         await using var watchers = new RepositoryWatchers(
             registry,
+            new SystemDirectoryWatching(),
             Options.Create(new WatcherOptions { PollInterval = TimeSpan.FromMilliseconds(50) }),
             TimeProvider.System,
             NullLoggerFactory.Instance);
@@ -259,6 +328,7 @@ public sealed class RemoteRepositoryTests : IAsyncDisposable
         using var failedPoll = new WarningSignal();
         await using var watchers = new RepositoryWatchers(
             registry,
+            new SystemDirectoryWatching(),
             Options.Create(new WatcherOptions { PollInterval = TimeSpan.FromMilliseconds(50) }),
             TimeProvider.System,
             failedPoll);
@@ -283,6 +353,7 @@ public sealed class RemoteRepositoryTests : IAsyncDisposable
         using var failedPoll = new WarningSignal();
         await using var watchers = new RepositoryWatchers(
             registry,
+            new SystemDirectoryWatching(),
             Options.Create(new WatcherOptions { PollInterval = TimeSpan.FromMilliseconds(50) }),
             TimeProvider.System,
             failedPoll);

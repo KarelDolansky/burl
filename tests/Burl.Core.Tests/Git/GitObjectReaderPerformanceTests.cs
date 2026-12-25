@@ -2,7 +2,6 @@ using System.Diagnostics;
 using Burl.Core.Git;
 using Burl.Core.Tests.Infrastructure;
 using Burl.Testing;
-using Microsoft.Extensions.Options;
 
 namespace Burl.Core.Tests.Git;
 
@@ -29,9 +28,8 @@ public sealed class GitObjectReaderPerformanceTests : IDisposable
 
         _repository.Commit("Files");
         var blobs = _repository.Git("ls-tree", "--object-only", "HEAD").Split('\n');
-        var options = Options.Create(new GitOptions { ObjectCacheBytes = 0 });
         var runner = Runners.Create();
-        await using var reader = new GitObjectReader(runner, _repository.Path, new GitObjectCache(options), options);
+        await using var reader = ObjectReaders.Create(runner, _repository.Path, new GitOptions { ObjectCacheBytes = 0 });
 
         // Warm up both paths (JIT, process start-up caches) so the steady state is compared.
         foreach (var blob in blobs.Take(20))

@@ -121,6 +121,30 @@ test('a start without a repository reports tabs whose folder is gone', async ({
   await expect(notice).toHaveCount(0);
 });
 
+test('a saved session with values of another version keeps the rest', async ({
+  openBurl,
+  restartBurl,
+  fixtureRepository,
+  workDirectory,
+}) => {
+  const page = await openBurl([fixtureRepository]);
+  await expect.poll(() => savedTabs(workDirectory)).toHaveLength(1);
+  await page.goto('about:blank');
+  const saved = join(workDirectory, 'state', 'app-state.json');
+  const state = JSON.parse(readFileSync(saved, 'utf8')) as { Tabs: { View: string }[]; Groups: unknown[] };
+  state.Tabs.forEach((tab) => (tab.View = 'unknown-view'));
+  state.Groups = [{ Id: 'a', Name: 'Work', Color: 'Purple', Collapsed: false }];
+  writeFileSync(saved, JSON.stringify(state));
+
+  await restartBurl([], workDirectory);
+
+  await expect(page).toHaveURL(/\/repo\/[^/]+\/changes$/);
+  await expect(page.getByRole('listbox', { name: 'Changed files' })).toBeVisible();
+  await expect(page.getByRole('status', { name: 'Damaged files' })).toContainText(
+    'app-state.json: left out a part of Groups',
+  );
+});
+
 /** The saved tab groups with the number of their tabs, for example `Work: 2, collapsed`. */
 function savedGroups(workDirectory: string): string[] {
   try {

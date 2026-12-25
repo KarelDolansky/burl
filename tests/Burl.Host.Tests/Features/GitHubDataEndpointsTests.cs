@@ -50,9 +50,10 @@ public sealed class GitHubDataEndpointsTests : IAsyncLifetime
     [Fact]
     public async Task The_checks_of_commits_come_from_the_repository_of_origin()
     {
+        Assert.SkipUnless(_head.Length == 40, "GitHub has no SHA-256 repositories.");
         _repository.Git("remote", "add", "origin", "https://github.com/example-org/app.git");
         _gitHub.GraphQl = _ => FakeGitHub.Json("""
-            {"data":{"repository":{"c0":{"statusCheckRollup":{"state":"SUCCESS","contexts":{"nodes":[
+            {"data":{"repository":{"c0":{"statusCheckRollup":{"state":"SUCCESS","contexts":{"checkRunCountsByState":[{"state":"SUCCESS","count":1}],"nodes":[
               {"__typename":"CheckRun","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://github.com/example-org/app/runs/1","checkSuite":{"workflowRun":{"url":"https://github.com/example-org/app/actions/runs/10"}}}
             ]}}}}}}
             """);
@@ -97,6 +98,7 @@ public sealed class GitHubDataEndpointsTests : IAsyncLifetime
     [Fact]
     public async Task Without_a_sign_in_github_data_needs_one()
     {
+        Assert.SkipUnless(_head.Length == 40, "GitHub has no SHA-256 repositories.");
         _repository.Git("remote", "add", "origin", "https://github.com/example-org/app.git");
         _cli.Token = null;
         var repoId = await OpenAsync();
@@ -140,6 +142,7 @@ public sealed class GitHubDataEndpointsTests : IAsyncLifetime
     [Fact]
     public async Task Pull_requests_say_whether_their_commits_are_here_to_compare()
     {
+        Assert.SkipUnless(_head.Length == 40, "GitHub has no SHA-256 repositories.");
         _repository.Git("remote", "add", "origin", "https://github.com/example-org/app.git");
         _repository.WriteFile("a.txt", "b\n");
         _repository.Commit("Second");

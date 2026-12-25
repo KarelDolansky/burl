@@ -1,5 +1,18 @@
 import type { FileContent } from '../api/repositories';
 import { describeContent } from './contentDescription';
+import { ImageContent } from './ImageContent';
+
+function LoadAnyway({ onLoad }: { onLoad: () => void }) {
+  return (
+    <button
+      type="button"
+      className="h-7 rounded-ui border border-border bg-panel-2 px-3 hover:bg-hover"
+      onClick={onLoad}
+    >
+      Load anyway
+    </button>
+  );
+}
 
 /** Side by side description of two non-text sides, with "load anyway" for large files. */
 export function ContentNotice({
@@ -22,15 +35,7 @@ export function ContentNotice({
         <dt className="text-muted">{labels[1]}</dt>
         <dd>{describeContent(current)}</dd>
       </dl>
-      {tooLarge && (
-        <button
-          type="button"
-          className="h-7 rounded-ui border border-border bg-panel-2 px-3 hover:bg-hover"
-          onClick={onLoadFull}
-        >
-          Load anyway
-        </button>
-      )}
+      {tooLarge && <LoadAnyway onLoad={onLoadFull} />}
     </div>
   );
 }
@@ -40,23 +45,23 @@ export function ImageCompare({
   old,
   current,
   labels,
+  onLoadFull,
 }: {
   old: FileContent | null;
   current: FileContent | null;
   labels: [string, string];
+  onLoadFull: () => void;
 }) {
   const image = (content: FileContent | null, label: string) => (
     <figure className="flex min-w-0 flex-1 flex-col items-center gap-2 p-4">
       <figcaption className="text-small text-muted">
         {label} · {describeContent(content)}
       </figcaption>
-      {content?.kind === 'Image' && content.imageBase64 !== undefined && content.imageBase64 !== null && (
-        <img
-          src={`data:${content.mediaType ?? 'image/png'};base64,${content.imageBase64}`}
-          alt={label}
-          className="max-h-full max-w-full border border-border object-contain"
-        />
+      {content?.kind === 'Image' && <ImageContent content={content} alt={label} />}
+      {content?.kind === 'Text' && (
+        <pre className="max-w-full overflow-auto font-mono text-small">{content.text}</pre>
       )}
+      {content?.kind === 'TooLarge' && <LoadAnyway onLoad={onLoadFull} />}
     </figure>
   );
   return (

@@ -13,6 +13,8 @@ export const queryKeys = {
   gitHubAccount: ['github-account'] as const,
   gitHubSignIn: ['github-sign-in'] as const,
   /** Data from github.com, kept apart from `['repo', repoId]` so repository changes do not refetch it. */
+  allGitHubData: ['github'] as const,
+  gitHubData: (repoId: string) => ['github', repoId] as const,
   gitHubChecks: (repoId: string, commits: readonly string[]) =>
     ['github', repoId, 'checks', ...commits] as const,
   gitHubIssue: (repoId: string, issue: number) => ['github', repoId, 'issue', issue] as const,
@@ -38,7 +40,8 @@ export const queryKeys = {
     path: string,
     oldPath: string | null,
     whitespace: string,
-  ) => ['repo', repoId, 'hunks', from, to, path, oldPath, whitespace] as const,
+    full: boolean,
+  ) => ['repo', repoId, 'hunks', from, to, path, oldPath, whitespace, full] as const,
   bufferHunks: (
     repoId: string,
     from: string,

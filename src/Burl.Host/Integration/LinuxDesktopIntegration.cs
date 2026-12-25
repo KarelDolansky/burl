@@ -4,7 +4,7 @@ using System.Text;
 namespace Burl.Host.Integration;
 
 /// <summary>
-/// <c>burl --integrate</c> / <c>--unintegrate</c> for the AppImage (plan 3.1): a <c>burl</c> command in
+/// <c>burl --integrate</c> / <c>--unintegrate</c> for the AppImage: a <c>burl</c> command in
 /// <c>~/.local/bin</c>, a menu entry with icon that also opens folders, and "Open in Burl" for Nautilus and Dolphin.
 /// Every file points at the AppImage, which updates itself in place.
 /// </summary>

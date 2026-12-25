@@ -11,6 +11,7 @@ import {
   type ResetMode,
 } from '../api/branches';
 import { ApiError } from '../api/problem';
+import { publishedOn, type PublishedOn } from '../app/publishedOn';
 import { useRepositoryState } from '../app/useRepositoryState';
 import { useWriteRunner } from '../app/useWriteRunner';
 
@@ -28,9 +29,7 @@ export interface BranchReset {
 }
 
 /** A reset not done because a remote branch has commits that would leave the branch; the user may do it anyway. */
-export interface PublishedReset extends BranchReset {
-  remoteBranch: string;
-}
+export interface PublishedReset extends BranchReset, PublishedOn {}
 
 /**
  * Switches, creates, renames, resets and deletes branches and tags through {@link useWriteRunner}. Deleting an
@@ -108,8 +107,9 @@ export function useBranchWrites(repoId: string, name: string) {
           try {
             await resetBranch(repoId, reset.head, reset.target, reset.mode, evenIfPublished);
           } catch (error) {
-            if (error instanceof ApiError && error.kind === 'commit-published') {
-              setPublishedReset({ ...reset, remoteBranch: error.problem?.remoteBranch ?? 'a remote branch' });
+            const published = publishedOn(error);
+            if (published !== null) {
+              setPublishedReset({ ...reset, ...published });
               return;
             }
             throw error;

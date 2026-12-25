@@ -15,7 +15,7 @@ internal static class HistoryEndpoints
         repo.MapGet("/refs", (string repoId, RepositoryRegistry registry, CancellationToken cancellationToken) =>
                 RefService.ListAsync(registry.Get(repoId), cancellationToken))
             .WithName("GetRefs")
-            .WithDescription("Local branches (with the name of their upstream), remote-tracking branches and tags that point at commits, each sorted by name.");
+            .WithDescription("Local branches (with the name of their upstream), remote-tracking branches and tags that point at commits, each sorted by name, and the refs git cannot read.");
 
         repo.MapPost("/refs/tracking", (string repoId, UpstreamTrackingRequest request, RepositoryRegistry registry, CancellationToken cancellationToken) =>
                 UpstreamTrackingService.GetAsync(registry.Get(repoId), request.Refs, cancellationToken))
@@ -48,12 +48,13 @@ internal static class HistoryEndpoints
     /// <param name="matchCase">The text matches only in the same case.</param>
     /// <param name="skip">Matching commits to skip from the start.</param>
     /// <param name="take">Most commits to return (1 to 1000, default 100).</param>
+    /// <param name="lanes">Lanes the graph is drawn with; lines beyond them are left out. Every lane when absent.</param>
     /// <param name="registry">Open repositories.</param>
     /// <param name="options">History settings.</param>
     /// <param name="cache">Graph state and commits read ahead between pages.</param>
     /// <param name="ref">Where the history starts: revisions, <c>^rev</c> exclusions and <c>a..b</c> / <c>a...b</c> ranges; <c>HEAD</c> when absent.</param>
     /// <param name="path">Only commits that change one of these repository-relative paths.</param>
-    /// <param name="author">Only commits by one of these author e-mails.</param>
+    /// <param name="author">Only commits by one of these authors: an e-mail, or <c>name &lt;&gt;</c> for an author without one.</param>
     /// <param name="cancellationToken">Request aborted.</param>
     private static Task<LogPage> GetLogAsync(
         string repoId,
@@ -65,6 +66,7 @@ internal static class HistoryEndpoints
         bool? matchCase,
         int? skip,
         int? take,
+        int? lanes,
         RepositoryRegistry registry,
         IOptions<HistoryOptions> options,
         HistoryCache cache,
@@ -85,6 +87,7 @@ internal static class HistoryEndpoints
                 Text = string.IsNullOrEmpty(text) ? null : new TextFilter(text, regex ?? false, matchCase ?? false),
                 Skip = skip ?? 0,
                 Take = take ?? LogQuery.DefaultTake,
+                Lanes = lanes,
             },
             options.Value,
             cache,

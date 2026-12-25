@@ -2,7 +2,7 @@ using System.Text;
 
 namespace Burl.Core.Repositories;
 
-/// <summary>Resolves revisions and checks paths, for validating command-line targets (plan 4.7).</summary>
+/// <summary>Resolves revisions and checks paths, for validating command-line targets.</summary>
 public static class RevisionService
 {
     /// <summary>The full commit id of any git revision expression (<c>HEAD~3</c>, <c>@{u}</c>, a tag, a short id).</summary>

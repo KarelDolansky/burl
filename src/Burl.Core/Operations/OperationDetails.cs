@@ -6,13 +6,15 @@ namespace Burl.Core.Operations;
 
 /// <summary>What the merge, rebase, cherry-pick or revert in progress is doing, from the state files git keeps in the git directory.</summary>
 /// <param name="Operation">The operation in progress, or null.</param>
-/// <param name="Incoming">The commit being merged, cherry-picked or reverted; null for a rebase.</param>
+/// <param name="Incoming">The commit being merged, cherry-picked or reverted; null for a rebase, and when the commit a cherry-pick or revert stopped at is made and the remaining ones wait.</param>
 /// <param name="Message">The message git prepared for the commit that concludes it, without git's comments; null for a rebase.</param>
 /// <param name="Branch">Rebase: the branch being rebased (without <c>refs/heads/</c>), null for a detached HEAD.</param>
 /// <param name="Onto">Rebase: the commit the branch is rebased onto.</param>
 /// <param name="Step">Rebase: the number of the commit being applied, from 1.</param>
 /// <param name="Total">Rebase: the number of commits to apply.</param>
 /// <param name="StoppedAt">Rebase: the commit the rebase stopped at, null when none.</param>
+/// <param name="Remaining">Cherry-pick and revert: the number of commits to apply after the current one.</param>
+/// <param name="HeadWhenStopped">Cherry-pick and revert of several commits: HEAD when git stopped. Aborting takes the commits made so far back only while HEAD is still there.</param>
 public sealed record OperationDetails(
     OperationInProgress? Operation,
     string? Incoming,
@@ -21,9 +23,11 @@ public sealed record OperationDetails(
     string? Onto,
     int? Step,
     int? Total,
-    string? StoppedAt)
+    string? StoppedAt,
+    int? Remaining,
+    string? HeadWhenStopped)
 {
-    /// <summary>Reads the state files; reading starts no git process.</summary>
+    /// <summary>Reads the state files, and with the reftable format the refs that take the place of some.</summary>
     public static async Task<OperationDetails> ReadAsync(RepositoryContext repository, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repository);
@@ -46,18 +50,15 @@ public sealed record OperationDetails(
                 var message = await ReadPreparedMessageAsync(repository, cancellationToken);
                 return new OperationDetails(
                     operation,
-                    await FirstLine(operation switch
-                    {
-                        OperationInProgress.CherryPick => "CHERRY_PICK_HEAD",
-                        OperationInProgress.Revert => "REVERT_HEAD",
-                        _ => "MERGE_HEAD",
-                    }),
+                    await OperationHead.ReadAsync(repository, HeadOf(operation.Value), cancellationToken),
                     message is null ? null : MessageWithoutComments(message, operation.Value),
                     null,
                     null,
                     null,
                     null,
-                    null);
+                    null,
+                    operation == OperationInProgress.Merge ? null : Math.Max(0, (await SequencerTodo.ReadAsync(files, gitDirectory, cancellationToken)).Count - 1),
+                    operation == OperationInProgress.Merge ? null : await FirstLine("sequencer", "abort-safety"));
             case OperationInProgress.Rebase:
                 var isMerge = (await files.ExistingAsync([files.Combine(gitDirectory, "rebase-merge")], cancellationToken)).Count == 1;
                 var state = isMerge ? "rebase-merge" : "rebase-apply";
@@ -70,13 +71,27 @@ public sealed record OperationDetails(
                     await FirstLine(state, "onto"),
                     await Number(state, isMerge ? "msgnum" : "next"),
                     await Number(state, isMerge ? "end" : "last"),
-                    await FirstLine("REBASE_HEAD"));
+                    await OperationHead.ReadAsync(repository, OperationHead.Rebase, cancellationToken),
+                    null,
+                    null);
             default:
-                return new OperationDetails(operation, null, null, null, null, null, null, null);
+                return new OperationDetails(operation, null, null, null, null, null, null, null, null, null);
         }
     }
 
     private const long MaxStateFileBytes = 1024 * 1024;
+    private const string DefaultComment = "#";
+
+    /// <summary>Whether the commit a cherry-pick or revert stopped at is not made yet.</summary>
+    internal static async Task<bool> IsAtCommitAsync(RepositoryContext repository, OperationInProgress operation, CancellationToken cancellationToken) =>
+        await OperationHead.ReadAsync(repository, HeadOf(operation), cancellationToken) is not null;
+
+    private static string HeadOf(OperationInProgress operation) => operation switch
+    {
+        OperationInProgress.CherryPick => OperationHead.CherryPick,
+        OperationInProgress.Revert => OperationHead.Revert,
+        _ => OperationHead.Merge,
+    };
 
     /// <summary>Whether the message git prepared ends with git's comments below a scissors line (<c>commit.cleanup=scissors</c>).</summary>
     internal static async Task<bool> HasScissorsAsync(RepositoryContext repository, CancellationToken cancellationToken) =>
@@ -105,20 +120,40 @@ public sealed record OperationDetails(
     {
         var lines = text.Split('\n').Select(line => line.TrimEnd('\r')).ToList();
         var scissors = lines.FindIndex(IsScissors);
+        var conflicts = ConflictList(lines);
         if (scissors >= 0)
         {
             lines = lines[..scissors];
         }
         else if (operation == OperationInProgress.Merge)
         {
-            lines.RemoveAll(line => line.StartsWith('#'));
+            var comment = conflicts?.Comment ?? DefaultComment;
+            lines.RemoveAll(line => line.StartsWith(comment, StringComparison.Ordinal));
         }
-        else if (lines.LastIndexOf("# Conflicts:") is >= 0 and var conflicts)
+        else if (conflicts is { } list)
         {
-            lines = lines[..conflicts];
+            lines = lines[..list.Start];
         }
 
         var message = string.Join('\n', lines).Trim();
         return message.Length == 0 ? null : message;
+    }
+
+    /// <summary>
+    /// The list of conflicts at the end of a message: <c># Conflicts:</c> and a line with a tab for each file. Its first
+    /// line also tells which <c>core.commentChar</c> git wrote the comments with.
+    /// </summary>
+    private static (int Start, string Comment)? ConflictList(List<string> lines)
+    {
+        const string Title = " Conflicts:";
+        var start = lines.FindLastIndex(line => line.EndsWith(Title, StringComparison.Ordinal));
+        if (start < 0)
+        {
+            return null;
+        }
+
+        var comment = lines[start][..^Title.Length];
+        var files = lines[(start + 1)..].TakeWhile(line => line.StartsWith(comment + "\t", StringComparison.Ordinal)).Count();
+        return comment.Length > 0 && files > 0 && lines.Skip(start + 1 + files).All(string.IsNullOrWhiteSpace) ? (start, comment) : null;
     }
 }

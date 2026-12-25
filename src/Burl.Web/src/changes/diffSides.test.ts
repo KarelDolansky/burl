@@ -50,6 +50,28 @@ describe('diffSpec', () => {
     });
   });
 
+  it('compares a file that a side deleted with the common ancestor', () => {
+    for (const conflict of ['DeletedByUs', 'DeletedByThem', 'BothDeleted'] as const) {
+      expect(diffSpec({ ...item('conflicts', 'Conflict'), conflict }, true)).toEqual({
+        old: { rev: 'conflict:base', path: 'b.txt', label: 'Common ancestor' },
+        new: { rev: 'worktree', path: 'b.txt', label: 'Working tree' },
+        hunks: 'git',
+        from: 'conflict:base',
+        to: 'worktree',
+      });
+    }
+  });
+
+  it('shows a conflicted file that only one side has as added', () => {
+    for (const conflict of ['AddedByUs', 'AddedByThem'] as const) {
+      expect(diffSpec({ ...item('conflicts', 'Conflict'), conflict }, true)).toMatchObject({
+        old: null,
+        new: { rev: 'worktree' },
+        hunks: 'added',
+      });
+    }
+  });
+
   it('compares a revision with the working tree for burl diff <rev>', () => {
     const renamed = {
       ...item('revision', 'Renamed', 'a.txt'),

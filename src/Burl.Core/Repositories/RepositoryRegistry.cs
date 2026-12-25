@@ -12,8 +12,8 @@ public sealed class RepositoryReopenedEventArgs(OpenRepository repository) : Eve
 }
 
 /// <summary>
-/// The repositories open in this session, by server-assigned id, in the order they were opened. Opening the same
-/// repository twice returns the existing entry.
+/// The repositories open in this session, by server-assigned id, in the order they were opened unless one was moved.
+/// Opening the same repository twice returns the existing entry.
 /// </summary>
 public sealed class RepositoryRegistry(RepositoryOpener opener) : IAsyncDisposable
 {
@@ -50,12 +50,24 @@ public sealed class RepositoryRegistry(RepositoryOpener opener) : IAsyncDisposab
         return new OpenRepository(existing, await GetCurrentAsync(existing, cancellationToken));
     }
 
-    /// <summary>The open repositories, in the order they were opened.</summary>
+    /// <summary>The open repositories, in the order they were opened unless one was moved.</summary>
     public IReadOnlyList<OpenRepository> List()
     {
         lock (_lock)
         {
             return [.. _order.Select(id => _byId[id])];
+        }
+    }
+
+    /// <summary>Puts a repository in front of the first of the others that is open; without one it stays where it is.</summary>
+    public void MoveBefore(string id, IEnumerable<string> others)
+    {
+        lock (_lock)
+        {
+            if (others.FirstOrDefault(other => other != id && _byId.ContainsKey(other)) is { } next && _order.Remove(id))
+            {
+                _order.Insert(_order.IndexOf(next), id);
+            }
         }
     }
 

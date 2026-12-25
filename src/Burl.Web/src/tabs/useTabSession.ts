@@ -27,6 +27,11 @@ export function useStartupSettled(): boolean {
   return useSyncExternalStore(store.subscribe, store.isStartupSettled);
 }
 
+export function useIsRestoringTabs(): boolean {
+  const store = useTabSession();
+  return useSyncExternalStore(store.subscribe, store.isRestoring);
+}
+
 export function useTabLayout(): TabLayout {
   const store = useTabSession();
   return useSyncExternalStore(store.subscribe, store.layout);

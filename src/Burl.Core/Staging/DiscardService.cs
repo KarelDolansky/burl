@@ -1,3 +1,4 @@
+using System.Text;
 using Burl.Core.Content;
 using Burl.Core.Git;
 using Burl.Core.Models;
@@ -26,8 +27,9 @@ public sealed class DiscardHookFailedException(DiscardResult result, CheckoutHoo
 public sealed record UndoableDiscard(string BackupId, DateTimeOffset Created, IReadOnlyList<string> Paths);
 
 /// <summary>
-/// Discards unstaged changes: tracked files go back to their index version, untracked files are deleted. Ignored
-/// files, staged changes and submodules stay. The files are copied to a backup first, so the discard can be undone.
+/// Discards unstaged changes: tracked files go back to their index version, untracked files and those only marked for
+/// adding are deleted. Ignored files, staged changes and submodules stay. The files are copied to a backup first, so
+/// the discard can be undone.
 /// </summary>
 public static class DiscardService
 {
@@ -41,7 +43,7 @@ public static class DiscardService
     /// <exception cref="ArgumentException">A path is in conflict, holds another repository, or its old version would replace a file that is not discarded.</exception>
     /// <exception cref="DiscardBackupTooLargeException">The files are too large to copy.</exception>
     /// <exception cref="DiscardHookFailedException">The files were discarded, but the repository's hook failed.</exception>
-    /// <exception cref="GitCommandFailedException">git could not write a file; what was discarded until then can be undone.</exception>
+    /// <exception cref="GitRefusedException">git could not write a file; what was discarded until then can be undone.</exception>
     public static Task<DiscardResult> DiscardAsync(
         RepositoryWriter writer,
         DiscardBackupStore backups,
@@ -92,7 +94,7 @@ public static class DiscardService
             {
                 var backup = await backups.ReadAsync(backupId, token);
                 var workingTree = session.Repository.WorkingTree!;
-                if (!string.Equals(backup.Repository, workingTree, StringComparison.Ordinal))
+                if (!DiscardBackupStore.BelongsTo(backup, workingTree))
                 {
                     throw new DiscardBackupNotFoundException(backupId);
                 }
@@ -117,7 +119,7 @@ public static class DiscardService
 
                 foreach (var (_, location) in present.Where(f => !IsBack(f.File) && FileType.Of(f.Location) is not (FileKind.Missing or FileKind.Directory)))
                 {
-                    File.Delete(location);
+                    WorkingTreeFile.Delete(location);
                 }
 
                 foreach (var file in returning.Where(file => !IsBack(file)))
@@ -151,14 +153,18 @@ public static class DiscardService
             throw new ArgumentException($"'{nested.Path}' holds another git repository; Burl does not delete it.", nameof(paths));
         }
 
+        // Files marked with `git add --intent-to-add`: `restore` would leave them behind empty.
+        var marked = entries.Where(e => e.Worktree is FileChange.Added or FileChange.Renamed or FileChange.Copied).Select(e => e.Path).ToList();
+        var deletedMarks = await ReadDeletedMarksAsync(repository, entries, cancellationToken);
         var restore = entries.Where(e => e.Kind is StatusEntryKind.Changed or StatusEntryKind.RenamedOrCopied && e.Worktree != FileChange.Unmodified)
-            .SelectMany(e => e.Worktree == FileChange.Renamed && e.OriginalPath is { } original ? [e.Path, original] : (string[])[e.Path])
-            .Distinct(StringComparer.Ordinal)
+            .Select(e => e.Worktree == FileChange.Renamed ? e.OriginalPath! : e.Path)
+            .Except(marked)
+            .Except(deletedMarks)
             .ToList();
-        var delete = entries.Where(e => e.Kind == StatusEntryKind.Untracked).Select(e => e.Path).ToList();
+        var delete = entries.Where(e => e.Kind == StatusEntryKind.Untracked).Select(e => e.Path).Concat(marked).Distinct(StringComparer.Ordinal).ToList();
         var restored = restore.ToHashSet(StringComparer.Ordinal);
         var deleted = delete.ToHashSet(StringComparer.Ordinal);
-        foreach (var path in entries.Where(e => e.Worktree is FileChange.Deleted or FileChange.Renamed).Select(e => e.Worktree == FileChange.Renamed ? e.OriginalPath! : e.Path))
+        foreach (var path in DeletedPaths(entries).Except(deletedMarks))
         {
             if (InTheWayOf(workingTree, path).FirstOrDefault(other => !deleted.Contains(other) || IsLinkToDirectoryOf(workingTree, other, path)) is { } lost)
             {
@@ -169,18 +175,23 @@ public static class DiscardService
         var files = restore.Select(path => (path, DiscardKind.Restored)).Concat(delete.Select(path => (path, DiscardKind.Deleted)))
             .Select(f => (Path: f.path, Location: RepositoryPath.ResolveInWorkingTree(workingTree, f.path), Kind: f.Item2))
             .ToList();
-        if (files.Count == 0)
+        if (files.Count == 0 && deletedMarks.Count == 0)
         {
             return new DiscardResult(BackupId: null, []);
         }
 
-        var backup = withoutBackup ? null : await backups.CreateAsync(workingTree, files, cancellationToken);
+        var backup = withoutBackup || files.Count == 0 ? null : await backups.CreateAsync(workingTree, files, cancellationToken);
         var stamps = files.ToDictionary(f => f.Path, f => FileStamp.Of(f.Location), StringComparer.Ordinal);
         string StateAfter(string path, string location) => IsBelow(path, restored) ? DiscardBackupStore.Missing : DiscardBackupStore.StateOf(location);
 
         CheckoutHookFailedException? hookFailure = null;
         try
         {
+            if (marked.Count + deletedMarks.Count > 0)
+            {
+                await session.RunOnPathsAsync(["rm", "--quiet", "--cached"], [.. marked, .. deletedMarks], CancellationToken.None);
+            }
+
             if (restore.Count > 0)
             {
                 hookFailure = await RestoreAsync(session, restore, stamps);
@@ -188,8 +199,7 @@ public static class DiscardService
 
             foreach (var file in files.Where(f => f.Kind == DiscardKind.Deleted && !IsBelow(f.Path, restored) && FileType.Of(f.Location) != FileKind.Directory))
             {
-                File.Delete(file.Location);
-                RemoveEmptyDirectories(workingTree, Path.GetDirectoryName(file.Location)!);
+                WorkingTreeFile.Delete(workingTree, file.Location);
             }
         }
         catch
@@ -208,8 +218,32 @@ public static class DiscardService
             backup = await backups.CompleteAsync(backup, files.ToDictionary(f => f.Path, f => StateAfter(f.Path, f.Location), StringComparer.Ordinal), CancellationToken.None);
         }
 
-        var result = new DiscardResult(backup?.Id, [.. files.Select(f => f.Path)]);
+        var result = new DiscardResult(backup?.Id, [.. files.Select(f => f.Path), .. deletedMarks]);
         return hookFailure is null ? result : throw new DiscardHookFailedException(result, hookFailure);
+    }
+
+    /// <summary>The files that are missing in the working tree, also those under a new name there.</summary>
+    private static IEnumerable<string> DeletedPaths(IEnumerable<StatusEntry> entries) =>
+        entries.Where(e => e.Worktree is FileChange.Deleted or FileChange.Renamed).Select(e => e.Worktree == FileChange.Renamed ? e.OriginalPath! : e.Path);
+
+    /// <summary>
+    /// The files that were marked with <c>git add --intent-to-add</c> and deleted since. The status shows them like a
+    /// deleted empty file of HEAD, or as deleted on both sides when HEAD has the file.
+    /// </summary>
+    private static async Task<IReadOnlyList<string>> ReadDeletedMarksAsync(RepositoryContext repository, IReadOnlyList<StatusEntry> entries, CancellationToken cancellationToken)
+    {
+        var staged = entries.Where(e => e.Index != FileChange.Unmodified).ToLookup(e => e.Path, e => e.Index, StringComparer.Ordinal);
+        var deleted = DeletedPaths(entries).Distinct(StringComparer.Ordinal).ToList();
+        var marks = deleted.Where(path => staged[path].Contains(FileChange.Deleted)).ToList();
+        foreach (var batch in PathBatches.Split(deleted.Where(path => !staged.Contains(path))))
+        {
+            var added = await repository.Runner.RunAsync(
+                repository.Request(["diff", "--cached", "--name-only", "-z", "--no-renames", "--diff-filter=A", "--ita-visible-in-index", "--", .. batch]),
+                cancellationToken);
+            marks.AddRange(Encoding.UTF8.GetString(added.StandardOutput.Span).Split('\0', StringSplitOptions.RemoveEmptyEntries));
+        }
+
+        return marks;
     }
 
     /// <summary>
@@ -245,22 +279,13 @@ public static class DiscardService
         return [.. entries.DistinctBy(e => (e.Kind, e.Path))];
     }
 
-    /// <summary>The directories of a repository-relative path, outermost first.</summary>
-    private static IEnumerable<string> DirectoriesOf(string path)
-    {
-        for (var slash = path.IndexOf('/', StringComparison.Ordinal); slash >= 0; slash = path.IndexOf('/', slash + 1))
-        {
-            yield return path[..slash];
-        }
-    }
-
     /// <summary>Whether one of the files has the name of a directory of <paramref name="path"/>, so only one of them can exist.</summary>
-    private static bool IsBelow(string path, HashSet<string> files) => DirectoriesOf(path).Any(files.Contains);
+    private static bool IsBelow(string path, HashSet<string> files) => RepositoryPath.DirectoriesOf(path).Any(files.Contains);
 
     /// <summary>The files that writing <paramref name="path"/> removes: one with the name of its directory, or all in a directory with its name.</summary>
     private static IEnumerable<string> InTheWayOf(string workingTree, string path)
     {
-        foreach (var directory in DirectoriesOf(path))
+        foreach (var directory in RepositoryPath.DirectoriesOf(path))
         {
             if (FileType.Of(RepositoryPath.ResolveInWorkingTree(workingTree, directory)) is not (FileKind.Directory or FileKind.Missing))
             {
@@ -291,7 +316,7 @@ public static class DiscardService
         Directory.CreateDirectory(Path.GetDirectoryName(location)!);
         if (file.LinkTarget is { } target)
         {
-            File.CreateSymbolicLink(location, target);
+            CreateSymbolicLink(location, target);
             return;
         }
 
@@ -302,17 +327,16 @@ public static class DiscardService
         }
     }
 
-    /// <summary>Removes the directory and its parents while they are empty, up to (not including) the working tree.</summary>
-    private static void RemoveEmptyDirectories(string workingTree, string directory)
+    /// <summary>Windows has two kinds of links; like git, this takes the one of what the target is now.</summary>
+    private static void CreateSymbolicLink(string location, string target)
     {
-        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workingTree));
-        var current = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
-        while (current.Length > root.Length
-            && current.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal)
-            && !Directory.EnumerateFileSystemEntries(current).Any())
+        if (Directory.Exists(Path.Combine(Path.GetDirectoryName(location)!, target)))
         {
-            Directory.Delete(current);
-            current = Path.GetDirectoryName(current)!;
+            Directory.CreateSymbolicLink(location, target);
+        }
+        else
+        {
+            File.CreateSymbolicLink(location, target);
         }
     }
 }

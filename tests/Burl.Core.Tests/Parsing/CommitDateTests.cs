@@ -1,5 +1,6 @@
 using Burl.Core.Blame;
 using Burl.Core.History;
+using Burl.Core.Operations;
 using Burl.Core.Refs;
 using Burl.Core.Repositories;
 using Burl.Testing;
@@ -37,7 +38,7 @@ public sealed class CommitDateTests : IDisposable
     public async Task EveryViewShowsACommitWithAnyDate(string date, DateTimeOffset expected, TimeSpan offset, DateTimeOffset? blamed)
     {
         _repository.WriteFile("a.txt", "one\n").Commit("Initial");
-        var commit = CommitDated(date);
+        var commit = _repository.WriteCommitBy($"{GitCli.AuthorName} <{GitCli.AuthorEmail}> {date}");
         _repository.Git("update-ref", "refs/heads/odd", commit);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
@@ -48,8 +49,12 @@ public sealed class CommitDateTests : IDisposable
         ShouldBeAt(detail.Author.Date, expected, offset);
         ShouldBeAt(detail.Committer.Date, expected, offset);
 
-        var refs = await RefService.ListAsync(context, Token);
+        var refs = (await RefService.ListAsync(context, Token)).Refs;
         ShouldBeAt(refs.Single(r => r.Name == "odd").Tip.CommittedAt, expected, offset);
+
+        _repository.Git("update-ref", "refs/heads/main", commit);
+        var editable = await HistoryEditService.ReadAsync(context, commit, Token);
+        ShouldBeAt(editable.Commits.ShouldHaveSingleItem().AuthorDate, expected, offset);
 
         var chunks = new List<BlameChunk>();
         await foreach (var chunk in BlameService.StreamAsync(context, commit, "a.txt", Token))
@@ -60,17 +65,31 @@ public sealed class CommitDateTests : IDisposable
         ShouldBeAt(chunks.ShouldHaveSingleItem().Commit.ShouldNotBeNull().AuthorDate, blamed ?? expected, offset);
     }
 
+    [Theory]
+    [InlineData("Alice Example alice@example.com 1700000000 +0000")]
+    [InlineData("Alice Example <alice@example.com 1700000000 +0000")]
+    public async Task ACommitWhoseAuthorCannotBeReadHasNoName(string identity)
+    {
+        _repository.WriteFile("a.txt", "one\n").Commit("Initial");
+        var commit = _repository.WriteCommitBy(identity);
+        _repository.Git("update-ref", "refs/heads/main", commit);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var log = await HistoryService.GetLogAsync(context, new LogQuery(), new HistoryOptions(), new HistoryCache(), Token);
+        var summary = log.Commits.ShouldHaveSingleItem();
+        (summary.AuthorName, summary.AuthorEmail, summary.AuthorDate).ShouldBe((string.Empty, string.Empty, DateTimeOffset.UnixEpoch));
+
+        var detail = await CommitService.GetAsync(context, commit, Token);
+        detail.Author.ShouldBe(new Identity(string.Empty, string.Empty, DateTimeOffset.UnixEpoch));
+        detail.Committer.ShouldBe(detail.Author);
+
+        var editable = await HistoryEditService.ReadAsync(context, commit, Token);
+        editable.Commits.ShouldHaveSingleItem().AuthorName.ShouldBeEmpty();
+    }
+
     private static void ShouldBeAt(DateTimeOffset actual, DateTimeOffset expected, TimeSpan offset)
     {
         actual.ShouldBe(expected);
         actual.Offset.ShouldBe(offset);
-    }
-
-    private string CommitDated(string date)
-    {
-        var file = Path.Combine(_repository.GitDirectory, "commit-object");
-        var identity = $"{GitCli.AuthorName} <{GitCli.AuthorEmail}> {date}";
-        File.WriteAllText(file, $"tree {_repository.Git("rev-parse", "HEAD^{tree}")}\nauthor {identity}\ncommitter {identity}\n\nOdd date\n");
-        return _repository.Git("hash-object", "-t", "commit", "-w", "--literally", file);
     }
 }

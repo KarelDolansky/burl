@@ -28,6 +28,32 @@ public sealed class RepositoryOpenerTests : IDisposable
     }
 
     [Fact]
+    public async Task OpenAsync_ThroughALinkFindsTheDirectoriesOfTheRepository()
+    {
+        _repository.WriteFile("dir/sub/a.txt", "a\n");
+        _repository.Commit("Initial");
+        var links = Directory.CreateTempSubdirectory("burl-links-");
+        try
+        {
+            foreach (var target in (string[])[_repository.Path, _repository.FullPath("dir/sub")])
+            {
+                var link = Path.Combine(links.FullName, Guid.NewGuid().ToString("N"));
+                Directory.CreateSymbolicLink(link, target);
+
+                await using var context = await Infrastructure.Repositories.OpenAsync(link);
+
+                context.WorkingTree.ShouldBe(Canonical(_repository.Path));
+                context.GitDirectory.ShouldBe(Canonical(_repository.GitDirectory));
+                context.CommonDirectory.ShouldBe(Canonical(_repository.GitDirectory));
+            }
+        }
+        finally
+        {
+            links.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task OpenAsync_BareRepository()
     {
         _repository.WriteFile("a.txt", "a\n");

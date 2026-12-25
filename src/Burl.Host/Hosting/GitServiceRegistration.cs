@@ -1,5 +1,6 @@
 using Burl.Core.Content;
 using Burl.Core.Diff;
+using Burl.Core.Files;
 using Burl.Core.Git;
 using Burl.Core.History;
 using Burl.Core.Processes;
@@ -22,41 +23,27 @@ internal static class GitServiceRegistration
     /// <summary>The git layer: runner, object cache, trust, repository registry, watchers, writer, content reading and buffer diffs.</summary>
     public static IServiceCollection AddGit(this IServiceCollection services)
     {
-        services.AddOptions<GitOptions>()
-            .BindConfiguration(GitOptions.SectionName)
-            .ValidateDataAnnotations()
-            .ValidateOnStart();
-        services.AddOptions<ContentOptions>()
-            .BindConfiguration(ContentOptions.SectionName)
-            .ValidateDataAnnotations()
-            .ValidateOnStart();
-        services.AddOptions<HistoryOptions>()
-            .BindConfiguration(HistoryOptions.SectionName)
-            .ValidateDataAnnotations()
-            .ValidateOnStart();
-        services.AddOptions<SshOptions>()
-            .BindConfiguration(SshOptions.SectionName)
-            .ValidateDataAnnotations()
-            .ValidateOnStart();
-        services.AddOptions<WatcherOptions>()
-            .BindConfiguration(WatcherOptions.SectionName)
-            .ValidateDataAnnotations()
-            .ValidateOnStart();
-        services.AddOptions<DiscardBackupOptions>()
+        services.AddOptionsWithValidateOnStart<GitOptions, GitOptionsValidator>()
+            .BindConfiguration(GitOptions.SectionName);
+        services.AddOptionsWithValidateOnStart<ContentOptions, ContentOptionsValidator>()
+            .BindConfiguration(ContentOptions.SectionName);
+        services.AddOptionsWithValidateOnStart<HistoryOptions, HistoryOptionsValidator>()
+            .BindConfiguration(HistoryOptions.SectionName);
+        services.AddOptionsWithValidateOnStart<SshOptions, SshOptionsValidator>()
+            .BindConfiguration(SshOptions.SectionName);
+        services.AddOptionsWithValidateOnStart<WatcherOptions, WatcherOptionsValidator>()
+            .BindConfiguration(WatcherOptions.SectionName);
+        services.AddOptionsWithValidateOnStart<DiscardBackupOptions, DiscardBackupOptionsValidator>()
             .BindConfiguration("Burl:DiscardBackups")
-            .Configure<AppPaths>((options, paths) => options.Directory = paths.DiscardBackupDirectory)
-            .ValidateDataAnnotations()
-            .ValidateOnStart();
-        services.AddOptions<BackgroundFetchOptions>()
-            .BindConfiguration(BackgroundFetchOptions.SectionName)
-            .ValidateDataAnnotations()
-            .ValidateOnStart();
-        services.AddOptions<TrustStoreOptions>()
-            .Configure<AppPaths>((options, paths) => options.FilePath = paths.TrustStoreFile)
-            .ValidateDataAnnotations();
+            .Configure<AppPaths>((options, paths) => options.Directory = paths.DiscardBackupDirectory);
+        services.AddOptionsWithValidateOnStart<BackgroundFetchOptions, BackgroundFetchOptionsValidator>()
+            .BindConfiguration(BackgroundFetchOptions.SectionName);
+        services.AddOptionsWithValidateOnStart<TrustStoreOptions, TrustStoreOptionsValidator>()
+            .Configure<AppPaths>((options, paths) => options.FilePath = paths.TrustStoreFile);
 
         services.AddSingleton<ISystemEnvironment, ProcessSystemEnvironment>();
         services.AddSingleton<ExecutableLocator>();
+        services.AddSingleton<GitProgram>();
         services.AddSingleton<SshProgram>();
         services.AddSingleton<IGitRunner, LocalGitRunner>();
         services.AddSingleton<GitEnvironment>();
@@ -65,8 +52,10 @@ internal static class GitServiceRegistration
         services.AddSingleton<GitObjectCache>();
         services.AddSingleton<IRepositoryTrustStore, JsonRepositoryTrustStore>();
         services.AddSingleton<RepositoryTrust>();
+        services.AddSingleton<IPathProbe, PathProbe>();
         services.AddSingleton<RepositoryOpener>();
         services.AddSingleton<RepositoryRegistry>();
+        services.AddSingleton<IDirectoryWatching, SystemDirectoryWatching>();
         services.AddSingleton<RepositoryWatchers>();
         services.AddSingleton<RepositoryWriter>();
         services.AddSingleton<RepositoryCreator>();
@@ -78,9 +67,10 @@ internal static class GitServiceRegistration
         services.AddSingleton<FileContentReader>();
         services.AddSingleton<SessionTempDirectory>();
         services.AddSingleton<BufferDiffService>();
+        services.AddSingleton<ShownDiffService>();
         services.AddSingleton<FilePairService>();
         services.AddSingleton<HistoryCache>();
-        services.AddSingleton<IValidateOptions<ContentOptions>, ContentOptionsValidator>();
+        services.AddSingleton<IValidateOptions<ContentOptions>, FallbackEncodingValidator>();
         return services;
     }
 }

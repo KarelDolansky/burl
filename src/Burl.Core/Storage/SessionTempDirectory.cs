@@ -1,27 +1,38 @@
 namespace Burl.Core.Storage;
 
 /// <summary>
-/// A private temporary directory for this process (owner-only on Unix), created on first use and deleted on dispose.
-/// Each caller works in its own scratch subdirectory, deleted when the scratch is disposed.
+/// Temporary directories of this process (owner-only on Unix): each caller works in its own one, deleted when its
+/// <see cref="Scratch"/> is disposed, at the latest when Burl ends.
 /// </summary>
 public sealed class SessionTempDirectory : IDisposable
 {
     private readonly Lock _lock = new();
-    private string? _path;
+    private readonly HashSet<string> _existing = new(StringComparer.Ordinal);
     private bool _disposed;
 
-    /// <summary>A new empty subdirectory.</summary>
-    /// <exception cref="ObjectDisposedException">The session directory was deleted.</exception>
+    /// <summary>The directories that are not deleted yet.</summary>
+    internal IReadOnlyList<string> Existing
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return [.. _existing];
+            }
+        }
+    }
+
+    /// <summary>A new empty directory.</summary>
+    /// <exception cref="ObjectDisposedException">Burl ends.</exception>
     public Scratch CreateScratch()
     {
-        string root;
         lock (_lock)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            root = _path ??= Create();
+            var path = Directory.CreateTempSubdirectory("burl-").FullName;
+            _existing.Add(path);
+            return new Scratch(this, path);
         }
-
-        return new Scratch(Directory.CreateDirectory(Path.Combine(root, Guid.NewGuid().ToString("N"))).FullName);
     }
 
     public void Dispose()
@@ -29,36 +40,54 @@ public sealed class SessionTempDirectory : IDisposable
         lock (_lock)
         {
             _disposed = true;
-            if (_path is not null && Directory.Exists(_path))
+            _existing.RemoveWhere(TryDelete);
+        }
+    }
+
+    private void Delete(string path)
+    {
+        lock (_lock)
+        {
+            if (_existing.Contains(path) && TryDelete(path))
             {
-                Directory.Delete(_path, recursive: true);
+                _existing.Remove(path);
             }
         }
     }
 
-    private static string Create()
+    /// <summary>On Windows a virus scanner can hold a new file open; the work done with the directory is finished all the same.</summary>
+    /// <returns>Whether the directory is gone.</returns>
+    private static bool TryDelete(string path)
     {
-        var path = Path.Combine(Path.GetTempPath(), "burl-session-" + Guid.NewGuid().ToString("N"));
-        if (OperatingSystem.IsWindows())
+        try
         {
-            // The user's temp directory is already private to the user on Windows.
-            return Directory.CreateDirectory(path).FullName;
+            Directory.Delete(path, recursive: true);
+            return true;
         }
-
-        return Directory.CreateDirectory(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute).FullName;
+        catch (DirectoryNotFoundException)
+        {
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
-    /// <summary>A subdirectory of the session directory, deleted on dispose.</summary>
-    public sealed class Scratch(string path) : IDisposable
+    /// <summary>A temporary directory, deleted on dispose.</summary>
+    public sealed class Scratch : IDisposable
     {
-        public string Path { get; } = path;
+        private readonly SessionTempDirectory _owner;
 
-        public void Dispose()
+        internal Scratch(SessionTempDirectory owner, string path)
         {
-            if (Directory.Exists(Path))
-            {
-                Directory.Delete(Path, recursive: true);
-            }
+            _owner = owner;
+            Path = path;
         }
+
+        public string Path { get; }
+
+        /// <summary>Never throws: a directory that cannot be deleted now is deleted when Burl ends.</summary>
+        public void Dispose() => _owner.Delete(Path);
     }
 }

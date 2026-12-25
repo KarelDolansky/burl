@@ -11,18 +11,16 @@ internal static class FakeSsh
 {
     public static string Program => Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Burl.FakeSsh.exe" : "Burl.FakeSsh");
 
-    public static SshOptions Options(bool share = false, string? socketDirectory = null) =>
-        new() { Program = Program, ShareConnections = share, SocketDirectory = socketDirectory };
+    public static SshOptions Options(bool share = false, string? socketDirectory = null, int ready = 0) =>
+        new() { Program = Program, ShareConnections = share, SocketDirectory = socketDirectory, ReadyConnections = ready };
 
     public static SshGitRunners Runners(GitOptions? git = null)
     {
         var options = Microsoft.Extensions.Options.Options.Create(Options());
         var program = new SshProgram(options, new ExecutableLocator(new ProcessSystemEnvironment()));
         return new SshGitRunners(
-            program,
-            options,
             Microsoft.Extensions.Options.Options.Create(git ?? new GitOptions()),
-            new SshConnections(program, options, NullLogger<SshConnections>.Instance),
+            new SshConnections(program, options, TimeProvider.System, NullLogger<SshConnections>.Instance),
             NullLoggerFactory.Instance);
     }
 }

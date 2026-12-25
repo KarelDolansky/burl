@@ -27,7 +27,8 @@
   --panel-2: light-dark(#f0f1f4, #212328);
   --border: light-dark(#dcdfe4, #363a41);
   --text: light-dark(#1d2127, #d3d6dc);
-  --muted: light-dark(#686d78, #8b9099);
+  --muted: light-dark(#656a75, #8b9099);
+  --muted-select: light-dark(#565b66, #aeb3bd);
   --accent: light-dark(#2f6fde, #3d8bfd);
   --accent-text: light-dark(#ffffff, #ffffff);
   --select: light-dark(#d3e0fa, #2a4170);
@@ -35,6 +36,10 @@
   --hover: light-dark(#eaecf0, #2d3036);
   --focus: light-dark(#2f6fde, #6aa6ff);
   --titlebar: light-dark(#e9ebef, #25282d);
+
+  /* Squares behind images: a black and a white drawing both show on them */
+  --chequer-1: light-dark(#ffffff, #6d727b);
+  --chequer-2: light-dark(#d5d9df, #5a5f68);
 
   /* Diff: added, deleted, modified (background, stronger highlight and ribbon, solid mark that carries no text) */
   --add-bg: light-dark(#9ee89e59, #03531380);
@@ -47,7 +52,7 @@
   --mod-strong: light-dark(#90c4ff73, #0a499880);
   --mod-mark: light-dark(#2f7fd6, #4d9bff);
 
-  /* Check states (CI on GitHub): text with at least 4.5:1 on the background, panels and selection */
+  /* Check states (CI on GitHub) and line counts: text with at least 4.5:1 on the background, panels and selection */
   --status-ok: light-dark(#256b29, #6fd07e);
   --status-fail: light-dark(#a8262d, #f49aa0);
   --status-pending: light-dark(#8a5600, #e3a33f);

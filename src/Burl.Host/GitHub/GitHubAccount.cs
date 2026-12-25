@@ -54,7 +54,7 @@ public sealed record GitHubAccountStatus(
 public sealed class GitHubSignInUnavailableException(string message) : Exception(message);
 
 /// <summary>
-/// The github.com account Burl reads with (plan 10): its own device-flow sign-in, kept in the credential store of the
+/// The github.com account Burl reads with: its own device-flow sign-in, kept in the credential store of the
 /// operating system, else the GitHub CLI's. Tokens never leave the backend.
 /// </summary>
 internal sealed partial class GitHubAccount(
@@ -93,6 +93,7 @@ internal sealed partial class GitHubAccount(
         }
     }
 
+    /// <summary>The account; without one, looks again, because the user may have signed in with the GitHub CLI meanwhile.</summary>
     /// <exception cref="GitHubUnreachableException">github.com cannot be reached to check the token.</exception>
     public async Task<GitHubAccountStatus> GetStatusAsync(CancellationToken cancellationToken)
     {
@@ -104,6 +105,11 @@ internal sealed partial class GitHubAccount(
         await _gate.WaitAsync(cancellationToken);
         try
         {
+            if (_account is null)
+            {
+                Invalidate();
+            }
+
             var account = await ResolveLockedAsync(cancellationToken);
             var current = await settings.GetAsync(cancellationToken);
             return new GitHubAccountStatus(

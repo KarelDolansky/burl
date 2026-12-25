@@ -1,7 +1,9 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { queryKeys } from '../api/queryKeys';
 import type { RepositoryInfo } from '../api/repositories';
 import { RepositoryStatesProvider } from '../app/RepositoryStatesProvider';
 import { EditBuffersProvider } from '../edit/EditBuffersProvider';
@@ -18,6 +20,36 @@ function repository(name: string): RepositoryInfo {
     remote: null,
     isBare: false,
   } as RepositoryInfo;
+}
+
+/** Shows the title bar, and `view` as the open tab, at the changes of the repository `first`. */
+function show(session: TabSession, view?: ReactNode) {
+  const router = createMemoryRouter(
+    [
+      {
+        path: '*',
+        element: (
+          <>
+            <TitleBar />
+            {view}
+          </>
+        ),
+      },
+    ],
+    { initialEntries: ['/repo/first/changes'] },
+  );
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <EditBuffersProvider>
+        <RepositoryStatesProvider>
+          <TabSessionProvider store={session}>
+            <RouterProvider router={router} />
+          </TabSessionProvider>
+        </RepositoryStatesProvider>
+      </EditBuffersProvider>
+    </QueryClientProvider>,
+  );
+  return router;
 }
 
 describe('TitleBar', () => {
@@ -40,20 +72,7 @@ describe('TitleBar', () => {
     const group = session.createGroup('first');
     session.updateGroup(group, { name: 'Work' });
     session.addToGroup('second', group);
-    const router = createMemoryRouter([{ path: '*', element: <TitleBar /> }], {
-      initialEntries: ['/repo/first/changes'],
-    });
-    render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <EditBuffersProvider>
-          <RepositoryStatesProvider>
-            <TabSessionProvider store={session}>
-              <RouterProvider router={router} />
-            </TabSessionProvider>
-          </RepositoryStatesProvider>
-        </EditBuffersProvider>
-      </QueryClientProvider>,
-    );
+    const router = show(session);
 
     fireEvent.contextMenu(await screen.findByRole('button', { name: 'Group Work, 2 tabs' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Close group' }));
@@ -66,5 +85,45 @@ describe('TitleBar', () => {
     expect(router.state.location.pathname).toBe('/repo/third/changes');
     expect(session.takeClosed()?.path).toBe('/work/first');
     expect(session.takeClosed()).toBeUndefined();
+  });
+
+  it.each([true, false])('ends the reads of a tab before it closes it (closes: %s)', async (closes) => {
+    const open = new Map([['first', repository('first')]]);
+    const reads: AbortSignal[] = [];
+    let endedBefore: boolean[] = [];
+    mockApi({
+      'GET /api/repos': () => json([...open.values()]),
+      'DELETE /api/repos/first': () => {
+        endedBefore = reads.map((signal) => signal.aborted);
+        if (!closes) {
+          return problem(500, 'unexpected', 'The repository is busy.');
+        }
+        open.delete('first');
+        return new Response(null, { status: 204 });
+      },
+    });
+    function SlowView() {
+      useQuery({
+        queryKey: queryKeys.status('first'),
+        queryFn: ({ signal }) => {
+          reads.push(signal);
+          return new Promise(() => undefined);
+        },
+      });
+      return null;
+    }
+    show(new TabSession(), <SlowView />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Close first' }));
+
+    await waitFor(() => {
+      expect(endedBefore).toEqual([true]);
+    });
+    if (!closes) {
+      await screen.findByRole('alert');
+      await waitFor(() => {
+        expect(reads.map((signal) => signal.aborted)).toEqual([true, false]);
+      });
+    }
   });
 });

@@ -1,7 +1,7 @@
-using System.Buffers;
 using System.Text;
 using System.Threading.Channels;
 using Burl.Core.Git;
+using Burl.Core.Parsing;
 
 namespace Burl.Core.Repositories;
 
@@ -41,45 +41,15 @@ public static class FileListService
 
     private static async Task ReadPathsAsync(Stream output, ChannelWriter<string> writer, CancellationToken cancellationToken)
     {
-        var pending = new ArrayBufferWriter<byte>();
-        var chunk = new byte[64 * 1024];
-        var paths = new List<string>();
         string? previous = null;
-        int read;
-        while ((read = await output.ReadAsync(chunk, cancellationToken)) > 0)
+        await foreach (var path in NulFieldReader.ReadAsync(output, cancellationToken))
         {
-            SplitPaths(chunk.AsSpan(0, read), pending, paths);
-            foreach (var path in paths)
+            if (path != previous)
             {
-                if (path != previous)
-                {
-                    await writer.WriteAsync(path, cancellationToken);
-                    previous = path;
-                }
+                await writer.WriteAsync(path, cancellationToken);
+                previous = path;
             }
-
-            paths.Clear();
         }
-
-        if (pending.WrittenCount > 0)
-        {
-            throw new Parsing.GitOutputException("git ls-files output does not end with NUL.");
-        }
-    }
-
-    /// <summary>Completes the NUL-terminated paths in <paramref name="chunk"/>; an unfinished path stays in <paramref name="pending"/>.</summary>
-    private static void SplitPaths(ReadOnlySpan<byte> chunk, ArrayBufferWriter<byte> pending, List<string> paths)
-    {
-        int end;
-        while ((end = chunk.IndexOf((byte)0)) >= 0)
-        {
-            pending.Write(chunk[..end]);
-            paths.Add(Encoding.UTF8.GetString(pending.WrittenSpan));
-            pending.ResetWrittenCount();
-            chunk = chunk[(end + 1)..];
-        }
-
-        pending.Write(chunk);
     }
 
     private static void RequireWorkingTree(RepositoryContext repository)

@@ -9,10 +9,14 @@ export function ErrorMessage({ error }: { error: Error }) {
   return (
     <div
       role="alert"
-      className="flex flex-col gap-1 rounded-ui border border-del-strong bg-del-bg p-2 text-text"
+      className="flex flex-col gap-1 rounded-ui border border-del-strong bg-del-bg p-2 wrap-anywhere text-text"
     >
       <p className="font-semibold">{problem?.title ?? 'Something went wrong'}</p>
-      <p>{error.message}</p>
+      {problem?.command === undefined ? (
+        <p>{error.message}</p>
+      ) : (
+        <p>It ended with exit code {problem.exitCode}.</p>
+      )}
       {problem?.command !== undefined && (
         <pre className="overflow-x-auto font-mono text-small whitespace-pre-wrap">
           {problem.command}
@@ -21,7 +25,12 @@ export function ErrorMessage({ error }: { error: Error }) {
             : ''}
         </pre>
       )}
-      {problem?.output !== undefined && problem.output !== '' && (
+      {problem?.paths !== undefined && problem.paths.length > 0 && (
+        <pre className="max-h-48 overflow-auto font-mono text-small whitespace-pre-wrap">
+          {problem.paths.join('\n')}
+        </pre>
+      )}
+      {problem?.output !== undefined && problem.output !== '' && problem.output !== error.message && (
         <pre className="max-h-48 overflow-auto font-mono text-small whitespace-pre-wrap">
           {problem.output}
         </pre>

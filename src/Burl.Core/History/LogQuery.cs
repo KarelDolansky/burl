@@ -19,7 +19,13 @@ public sealed record LogQuery
     /// <summary>Only commits that change one of these repository-relative paths (files or directories).</summary>
     public IReadOnlyList<string> Paths { get; init; } = [];
 
-    /// <summary>Only commits by one of these author e-mail addresses (case-insensitive).</summary>
+    /// <summary>What follows the name in <see cref="Authors"/> when the author has no e-mail. No e-mail can contain <c>&gt;</c>.</summary>
+    internal const string NoEmail = " <>";
+
+    /// <summary>
+    /// Only commits by one of these authors (case-insensitive): e-mail addresses, or <c>name &lt;&gt;</c> for an author
+    /// without one, as <see cref="Author.Id"/> has it.
+    /// </summary>
     public IReadOnlyList<string> Authors { get; init; } = [];
 
     /// <summary>Only commits committed at or after this time.</summary>
@@ -37,6 +43,9 @@ public sealed record LogQuery
     /// <summary>Most commits to return.</summary>
     public int Take { get; init; } = DefaultTake;
 
+    /// <summary>Lanes the graph is drawn with, whose lines alone are returned; every lane when <see langword="null"/>.</summary>
+    public int? Lanes { get; init; }
+
     /// <summary>Filters that leave gaps in the parent chain, so the list cannot be drawn as a graph.</summary>
     public bool HasCommitFilters => Authors.Count > 0 || Since is not null || Until is not null || Text is not null;
 }
@@ -51,7 +60,8 @@ public sealed record TextFilter(string Text, bool Regex = false, bool MatchCase 
 /// <param name="Commits">The commits of the page.</param>
 /// <param name="HasMore">More commits follow the page.</param>
 /// <param name="SuggestCommitGraph">
-/// The first page was slow and the repository has no commit-graph file: <c>git commit-graph write</c> would help.
+/// The first page of a repository on this computer was slow and there is no commit-graph file: <c>git commit-graph
+/// write</c> would help.
 /// </param>
 public sealed record LogPage(IReadOnlyList<CommitSummary> Commits, bool HasMore, bool SuggestCommitGraph = false)
 {

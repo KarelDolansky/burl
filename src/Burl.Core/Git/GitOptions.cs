@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Microsoft.Extensions.Options;
 
 namespace Burl.Core.Git;
 
@@ -6,9 +7,14 @@ public sealed class GitOptions
 {
     public const string SectionName = "Burl:Git";
 
-    /// <summary>The git executable: a name looked up on PATH, or a full path.</summary>
+    public const string DefaultExecutable = "git";
+
+    /// <summary>
+    /// The git executable: a name looked up on PATH, or a full path. For the default name, the installation directories of
+    /// Git for Windows count too.
+    /// </summary>
     [Required]
-    public string ExecutablePath { get; set; } = "git";
+    public string ExecutablePath { get; set; } = DefaultExecutable;
 
     /// <summary>Time limit of one read unless the request sets its own.</summary>
     [Range(typeof(TimeSpan), "00:00:01", "01:00:00")]
@@ -18,9 +24,27 @@ public sealed class GitOptions
     [Range(typeof(TimeSpan), "00:00:01", "1.00:00:00")]
     public TimeSpan HookTimeout { get; set; } = TimeSpan.FromMinutes(10);
 
-    /// <summary>Time limit of a clone, fetch, pull or push, which depends on the network and the size of the transfer.</summary>
+    /// <summary>Longest wait for another git process that holds the index before a local write starts and fails at its lock.</summary>
+    [Range(typeof(TimeSpan), "00:00:00", "00:01:00")]
+    public TimeSpan IndexLockWait { get; set; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// How long a clone, fetch, pull or push may report no progress. The whole transfer has no limit: a large repository
+    /// can take hours on a slow line.
+    /// </summary>
     [Range(typeof(TimeSpan), "00:00:01", "1.00:00:00")]
     public TimeSpan NetworkTimeout { get; set; } = TimeSpan.FromMinutes(30);
+
+    /// <summary>
+    /// Longest wait for the drive of a repository to say whether its files changed, or whether it is there at all. A disk
+    /// that sleeps needs seconds to start; a network drive without a connection may not answer for minutes.
+    /// </summary>
+    [Range(typeof(TimeSpan), "00:00:01", "01:00:00")]
+    public TimeSpan DriveTimeout { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>How long a <c>git cat-file</c> process of a local repository waits for the next object before it ends.</summary>
+    [Range(typeof(TimeSpan), "00:00:01", "01:00:00")]
+    public TimeSpan ObjectReaderIdleLimit { get; set; } = TimeSpan.FromSeconds(15);
 
     /// <summary>Memory for blob contents shared by all open repositories (LRU, keyed by object id).</summary>
     [Range(0, long.MaxValue)]
@@ -30,3 +54,6 @@ public sealed class GitOptions
     [Range(1, int.MaxValue)]
     public int MaxObjectBytes { get; set; } = 256 * 1024 * 1024;
 }
+
+[OptionsValidator]
+public sealed partial class GitOptionsValidator : IValidateOptions<GitOptions>;

@@ -22,7 +22,7 @@ internal static class GitHubEndpoints
 
         group.MapGet("/github/pull-requests", GetPullRequestsAsync)
             .WithName("GetPullRequests")
-            .WithDescription("The open pull requests, most recently updated first (at most 50); otherwise the problems of GetCommitChecks.");
+            .WithDescription("The open pull requests, most recently updated first (at most 50), and how many are open; otherwise the problems of GetCommitChecks.");
 
         group.MapGet("/github/pull-requests/{number:int}", GetPullRequestAsync)
             .WithName("GetPullRequest")
@@ -69,7 +69,7 @@ internal static class GitHubEndpoints
     {
         var repository = registry.Get(repoId);
         var gitHub = await RequireAsync(repository, cancellationToken);
-        return new PullRequestList(await reader.GetOpenPullRequestsAsync(gitHub, Local(repository, cancellationToken), cancellationToken));
+        return await reader.GetOpenPullRequestsAsync(gitHub, Local(repository, cancellationToken), cancellationToken);
     }
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
@@ -135,9 +135,6 @@ public sealed record CommitChecksRequest(IReadOnlyList<string> Commits);
 
 /// <summary>The checks of the commits that have any.</summary>
 public sealed record CommitChecksResponse(IReadOnlyList<CommitChecks> Commits);
-
-/// <summary>Open pull requests.</summary>
-public sealed record PullRequestList(IReadOnlyList<PullRequestSummary> PullRequests);
 
 /// <summary>The pull request of a branch.</summary>
 /// <param name="PullRequest">Null when the branch has none.</param>

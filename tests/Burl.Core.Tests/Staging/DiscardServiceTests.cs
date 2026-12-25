@@ -1,10 +1,10 @@
-using System.Runtime.Versioning;
 using Burl.Core.Git;
 using Burl.Core.Staging;
 using Burl.Core.Tests.Infrastructure;
 using Burl.Core.Trust;
 using Burl.Core.Writing;
 using Burl.Testing;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
@@ -21,7 +21,7 @@ public sealed class DiscardServiceTests : IDisposable
 
     public DiscardServiceTests()
     {
-        _writer = new RepositoryWriter(new RepositoryTrust(Runners.Create(), _trust));
+        _writer = Writers.Create(_trust);
         _repository.WriteFile(".gitignore", "*.log\n").WriteFile("a.txt", "a\n").WriteFile("b.txt", "b\n").WriteFile("dir/c.txt", "c\n");
         _repository.Commit("Initial");
     }
@@ -35,7 +35,7 @@ public sealed class DiscardServiceTests : IDisposable
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     private DiscardBackupStore Backups(long maxBytes = 1024 * 1024, long maxTotalBytes = 1024 * 1024) =>
-        new(Options.Create(new DiscardBackupOptions { Directory = _state.FullName, MaxBytes = maxBytes, MaxTotalBytes = maxTotalBytes }), _time);
+        new(Options.Create(new DiscardBackupOptions { Directory = _state.FullName, MaxBytes = maxBytes, MaxTotalBytes = maxTotalBytes }), _time, NullLogger<DiscardBackupStore>.Instance);
 
     [Fact]
     public async Task DiscardAsync_SetsTrackedFilesBackToTheIndexAndDeletesUntrackedOnes()
@@ -99,13 +99,91 @@ public sealed class DiscardServiceTests : IDisposable
 
         var result = await DiscardService.DiscardAsync(_writer, backups, context, ["dir/renamed.txt", "dir/c.txt"], withoutBackup: false, Token);
 
-        result.Paths.ShouldBe(["dir/renamed.txt", "dir/c.txt"]);
+        before.ShouldBe([" R dir/c.txt -> dir/renamed.txt"]);
+        result.Paths.ShouldBe(["dir/c.txt", "dir/renamed.txt"]);
+        Status().ShouldBeEmpty();
         File.ReadAllText(_repository.FullPath("dir/c.txt")).ShouldBe("c\n");
 
         await DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token);
 
-        Status().ShouldBe(before);
+        Status().ShouldBe([" D dir/c.txt", "?? dir/renamed.txt"]);
         File.ReadAllText(_repository.FullPath("dir/renamed.txt")).ShouldBe("c\n");
+    }
+
+    [Fact]
+    public async Task DiscardAsync_DeletesAFileThatIsOnlyMarkedForAdding()
+    {
+        _repository.WriteFile("new.txt", "new\n");
+        _repository.Git("add", "--intent-to-add", "new.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        Status().ShouldBe([" A new.txt"]);
+        var backups = Backups();
+
+        var result = await DiscardService.DiscardAsync(_writer, backups, context, ["new.txt"], withoutBackup: false, Token);
+
+        Status().ShouldBeEmpty();
+        File.Exists(_repository.FullPath("new.txt")).ShouldBeFalse();
+
+        await DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token);
+
+        File.ReadAllText(_repository.FullPath("new.txt")).ShouldBe("new\n");
+        Status().ShouldBe(["?? new.txt"]);
+    }
+
+    [Fact]
+    public async Task DiscardAsync_KeepsTheStagedDeletionOfAFileMarkedForAdding()
+    {
+        _repository.Git("rm", "--quiet", "--cached", "a.txt");
+        _repository.WriteFile("a.txt", "mine\n").Git("add", "--intent-to-add", "a.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        Status().ShouldBe(["DA a.txt"]);
+        var backups = Backups();
+
+        var result = await DiscardService.DiscardAsync(_writer, backups, context, ["a.txt"], withoutBackup: false, Token);
+
+        Status().ShouldBe(["D  a.txt"]);
+
+        await DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token);
+
+        Status().ShouldBe(["D  a.txt", "?? a.txt"]);
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("mine\n");
+    }
+
+    [Theory]
+    [InlineData("new/file.txt", " D new/file.txt")]
+    [InlineData("a.txt", "DD a.txt")]
+    public async Task DiscardAsync_TakesTheMarkOffAFileThatWasDeletedSince(string path, string status)
+    {
+        _repository.Git("rm", "--quiet", "--cached", "a.txt");
+        _repository.WriteFile("new/file.txt", "new\n").Git("add", "--intent-to-add", path);
+        _repository.DeleteFile("a.txt").DeleteFile("new/file.txt");
+        Directory.Delete(_repository.FullPath("new"));
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        Status().ShouldContain(status);
+
+        var result = await DiscardService.DiscardAsync(_writer, Backups(), context, [path], withoutBackup: false, Token);
+
+        result.BackupId.ShouldBeNull();
+        result.Paths.ShouldBe([path]);
+        Status().ShouldBe(["D  a.txt"]);
+        File.Exists(_repository.FullPath(path)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task DiscardAsync_BringsBackADeletedEmptyFile()
+    {
+        _repository.WriteFile("committed.txt", "").Git("add", "committed.txt");
+        _repository.Commit("Empty");
+        _repository.WriteFile("staged.txt", "").Git("add", "staged.txt");
+        _repository.DeleteFile("committed.txt").DeleteFile("staged.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        Status().ShouldBe([" D committed.txt", "AD staged.txt"]);
+
+        await DiscardService.DiscardAsync(_writer, Backups(), context, ["committed.txt", "staged.txt"], withoutBackup: false, Token);
+
+        Status().ShouldBe(["A  staged.txt"]);
+        File.Exists(_repository.FullPath("committed.txt")).ShouldBeTrue();
+        File.Exists(_repository.FullPath("staged.txt")).ShouldBeTrue();
     }
 
     [Fact]
@@ -143,6 +221,87 @@ public sealed class DiscardServiceTests : IDisposable
         await DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token);
 
         File.GetUnixFileMode(_repository.FullPath("run.sh")).HasFlag(UnixFileMode.UserExecute).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task AReadOnlyFileIsDiscardedPutBackAndItsCopyRemoved()
+    {
+        _repository.WriteFile("new/locked.txt", "mine\n").WriteFile("b.txt", "mine\n");
+        File.SetAttributes(_repository.FullPath("new/locked.txt"), FileAttributes.ReadOnly);
+        File.SetAttributes(_repository.FullPath("b.txt"), FileAttributes.ReadOnly);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var backups = Backups();
+
+        var result = await DiscardService.DiscardAsync(_writer, backups, context, ["new/locked.txt", "b.txt"], withoutBackup: false, Token);
+        Status().ShouldBeEmpty();
+        await DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token);
+
+        Status().ShouldBe([" M b.txt", "?? new/locked.txt"], ignoreOrder: true);
+        File.ReadAllText(_repository.FullPath("new/locked.txt")).ShouldBe("mine\n");
+        new FileInfo(_repository.FullPath("new/locked.txt")).IsReadOnly.ShouldBeTrue();
+        _state.GetDirectories().ShouldBeEmpty();
+        File.SetAttributes(_repository.FullPath("new/locked.txt"), FileAttributes.Normal);
+        File.SetAttributes(_repository.FullPath("b.txt"), FileAttributes.Normal);
+    }
+
+    [Fact]
+    public async Task AnUntrackedLinkToADirectoryIsDiscardedAndPutBack()
+    {
+        Directory.CreateSymbolicLink(_repository.FullPath("link"), "dir");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var backups = Backups();
+
+        var result = await DiscardService.DiscardAsync(_writer, backups, context, ["link"], withoutBackup: false, Token);
+        Status().ShouldBeEmpty();
+        File.Exists(_repository.FullPath("dir/c.txt")).ShouldBeTrue();
+        await DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token);
+
+        new DirectoryInfo(_repository.FullPath("link")).LinkTarget.ShouldBe("dir");
+        File.ReadAllText(_repository.FullPath("link/c.txt")).ShouldBe("c\n");
+    }
+
+    [Fact]
+    public async Task DiscardAsync_ADirectoryThatCannotBeRemovedStays()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        _repository.WriteFile("kept/inner/new.txt", "new\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        using var held = HeldFile.Hold(_repository.FullPath("kept/inner"));
+
+        var result = await DiscardService.DiscardAsync(_writer, Backups(), context, ["kept/inner/new.txt"], withoutBackup: false, Token);
+
+        result.Paths.ShouldBe(["kept/inner/new.txt"]);
+        File.Exists(_repository.FullPath("kept/inner/new.txt")).ShouldBeFalse();
+        Directory.Exists(_repository.FullPath("kept/inner")).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("nul")]
+    [InlineData("sub/a.txt.")]
+    public async Task AFileThatWindowsWouldNameDifferentlyIsDiscardedAndPutBack(string path)
+    {
+        var location = OperatingSystem.IsWindows()
+            ? @"\\?\" + _repository.Path + @"\" + path.Replace('/', '\\')
+            : _repository.FullPath(path);
+        _repository.WriteFile("sub/a.txt", "neighbour\n");
+        _repository.Commit("Neighbour");
+        await File.WriteAllTextAsync(location, "odd\n", Token);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var backups = Backups();
+
+        var result = await DiscardService.DiscardAsync(_writer, backups, context, [path], withoutBackup: false, Token);
+
+        File.Exists(location).ShouldBeFalse();
+        File.ReadAllText(_repository.FullPath("sub/a.txt")).ShouldBe("neighbour\n");
+
+        await DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token);
+
+        File.ReadAllText(location).ShouldBe("odd\n");
+        File.Delete(location);
     }
 
     [Theory]
@@ -338,9 +497,9 @@ public sealed class DiscardServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         var backups = Backups();
 
-        using (MakeUnchangeable("dir/c.txt"))
+        using (HeldFile.Hold(_repository.FullPath("dir/c.txt")))
         {
-            await Should.ThrowAsync<GitCommandFailedException>(() =>
+            await Should.ThrowAsync<GitRefusedException>(() =>
                 DiscardService.DiscardAsync(_writer, backups, context, ["a.txt", "dir/c.txt"], withoutBackup: false, Token));
         }
 
@@ -368,13 +527,29 @@ public sealed class DiscardServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task DiscardAsync_AFileThatCannotBeCopiedStaysAndLeavesNoBackup()
+    {
+        _repository.WriteFile("a.txt", "mine\n").WriteFile("dir/c.txt", "mine too\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        await using (new FileStream(_repository.FullPath("dir/c.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            await Should.ThrowAsync<IOException>(() =>
+                DiscardService.DiscardAsync(_writer, Backups(), context, ["a.txt", "dir/c.txt"], withoutBackup: false, Token));
+        }
+
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("mine\n");
+        File.ReadAllText(_repository.FullPath("dir/c.txt")).ShouldBe("mine too\n");
+        _state.EnumerateDirectories().ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task UndoAsync_ContinuesAfterAFailure()
     {
         _repository.WriteFile("a.txt", "mine\n").WriteFile("dir/c.txt", "mine too\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         var backups = Backups();
         var result = await DiscardService.DiscardAsync(_writer, backups, context, ["a.txt", "dir/c.txt"], withoutBackup: false, Token);
-        using (MakeUnchangeable("dir/c.txt"))
+        using (HeldFile.Hold(_repository.FullPath("dir/c.txt")))
         {
             var failure = await Should.ThrowAsync<Exception>(() => DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token));
             failure.ShouldBeAssignableTo<SystemException>();
@@ -463,6 +638,23 @@ public sealed class DiscardServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ABackupThatCannotBeRemovedDoesNotStopADiscard()
+    {
+        _repository.WriteFile("a.txt", "mine\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var backups = Backups();
+        await DiscardService.DiscardAsync(_writer, backups, context, ["a.txt"], withoutBackup: false, Token);
+        var copy = _state.GetDirectories().ShouldHaveSingleItem().EnumerateFiles().Single(file => file.Extension != ".json");
+        using var held = HeldFile.Hold(copy.FullName);
+        _time.Advance(TimeSpan.FromDays(8));
+        _repository.WriteFile("b.txt", "mine\n");
+
+        var result = await DiscardService.DiscardAsync(_writer, backups, context, ["b.txt"], withoutBackup: false, Token);
+
+        result.BackupId.ShouldNotBeNull();
+    }
+
+    [Fact]
     public async Task Prune_RemovesBackupsAfterTheRetention()
     {
         _repository.WriteFile("a.txt", "mine\n");
@@ -516,32 +708,6 @@ public sealed class DiscardServiceTests : IDisposable
         await Should.ThrowAsync<DiscardBackupNotFoundException>(() => DiscardService.UndoAsync(_writer, Backups(), context, id, Token));
     }
 
-    /// <summary>Until disposed, the file can be read but not replaced or deleted, like one another program holds open on Windows.</summary>
-    private IDisposable MakeUnchangeable(string path)
-    {
-        Assert.SkipWhen(!OperatingSystem.IsWindows() && Environment.IsPrivilegedProcess, "Permissions do not stop root.");
-        var file = _repository.FullPath(path);
-        return OperatingSystem.IsWindows()
-            ? new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read)
-            : new ReadOnlyDirectory(Path.GetDirectoryName(file)!);
-    }
-
     private string[] Status() =>
         _repository.Git("status", "--porcelain", "--untracked-files=all").Split('\n', StringSplitOptions.RemoveEmptyEntries);
-
-    [UnsupportedOSPlatform("windows")]
-    private sealed class ReadOnlyDirectory : IDisposable
-    {
-        private readonly string _path;
-        private readonly UnixFileMode _mode;
-
-        public ReadOnlyDirectory(string path)
-        {
-            _path = path;
-            _mode = File.GetUnixFileMode(path);
-            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserExecute);
-        }
-
-        public void Dispose() => File.SetUnixFileMode(_path, _mode);
-    }
 }

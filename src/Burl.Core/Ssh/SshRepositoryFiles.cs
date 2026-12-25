@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using Burl.Core.Files;
@@ -11,7 +10,7 @@ namespace Burl.Core.Ssh;
 /// Reads the files of a repository on a server with fixed POSIX commands over ssh (<c>test</c>, <c>wc -c</c>,
 /// <c>cat</c>, <c>readlink</c>, <c>cd -P</c>/<c>pwd -P</c>); every path is quoted. Nothing is written.
 /// </summary>
-public sealed class SshRepositoryFiles(SshDestination destination, SshProgram program, SshOptions options, SshConnections connections, TimeSpan timeout) : IRepositoryFiles
+public sealed class SshRepositoryFiles(SshDestination destination, SshConnections connections, TimeSpan timeout) : IRepositoryFiles
 {
     public string Combine(string directory, params string[] relativePaths) =>
         string.Join('/', [directory.Length > 1 ? directory.TrimEnd('/') : directory, .. relativePaths.Select(p => p.Trim('/'))]);
@@ -86,51 +85,21 @@ public sealed class SshRepositoryFiles(SshDestination destination, SshProgram pr
 
     private async Task<byte[]> RunAsync(string script, long maxOutput, CancellationToken cancellationToken)
     {
-        var info = new ProcessStartInfo(program.Locate())
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            WorkingDirectory = Path.GetTempPath(),
-        };
-        string[] arguments =
-        [
-            "-T",
-            "-o", "BatchMode=yes",
-            "-o", string.Create(CultureInfo.InvariantCulture, $"ConnectTimeout={(int)options.ConnectTimeout.TotalSeconds}"),
-            .. connections.CommandOptions(destination),
-            .. SshConnections.PortArguments(destination),
-            "--", destination.Target,
-            "LC_ALL=C; export LC_ALL; " + script,
-        ];
-        foreach (var argument in arguments)
-        {
-            info.ArgumentList.Add(argument);
-        }
-
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         stop.CancelAfter(timeout);
-        using var process = new Process { StartInfo = info };
-        try
-        {
-            process.Start();
-        }
-        catch (System.ComponentModel.Win32Exception ex)
-        {
-            throw program.Unavailable(ex.Message, ex);
-        }
-
-        using var kill = stop.Token.Register(() => ProcessTree.Kill(process));
+        using var process = connections.Start(destination, "LC_ALL=C; export LC_ALL; " + script);
+        var ending = new Lazy<Task>(() => ProcessTree.KillAsync(process));
+        using var endOnStop = stop.Token.UnsafeRegister(static state => _ = ((Lazy<Task>)state!).Value, ending);
         process.StandardInput.Close();
+        using var stdout = process.StandardOutput.BaseStream;
+        using var errorReader = process.StandardError;
         using var output = new MemoryStream();
-        var stderr = process.StandardError.ReadToEndAsync(stop.Token);
+        var stderr = errorReader.ReadToEndAsync(stop.Token);
         try
         {
             var buffer = new byte[81920];
             int read;
-            while ((read = await process.StandardOutput.BaseStream.ReadAsync(buffer, stop.Token)) > 0)
+            while ((read = await stdout.ReadAsync(buffer, stop.Token)) > 0)
             {
                 if (output.Length + read > maxOutput)
                 {
@@ -144,13 +113,13 @@ public sealed class SshRepositoryFiles(SshDestination destination, SshProgram pr
         }
         catch (Exception) when (stop.IsCancellationRequested)
         {
-            await ProcessTree.KillAsync(process);
+            await ending.Value;
             cancellationToken.ThrowIfCancellationRequested();
             throw new GitTimeoutException($"Reading files on {destination} did not finish within {timeout.TotalSeconds:0.#} s and was stopped.");
         }
         catch
         {
-            await ProcessTree.KillAsync(process);
+            await ending.Value;
             throw;
         }
 

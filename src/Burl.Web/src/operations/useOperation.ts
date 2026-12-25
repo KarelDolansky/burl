@@ -20,6 +20,17 @@ export interface CurrentOperation {
   details: OperationDetails | undefined;
 }
 
+/** The commit a cherry-pick or revert of several commits stopped at is made or left out, and the remaining ones wait. */
+export function waitsToContinue({ kind, details }: CurrentOperation): boolean {
+  return (kind === 'CherryPick' || kind === 'Revert') && details?.incoming === null;
+}
+
+/** A commit was made since a cherry-pick or revert of several commits stopped, so aborting takes none of them back. */
+export function abortKeepsCommits({ details }: CurrentOperation, head: string | null): boolean {
+  const stopped = details?.headWhenStopped ?? null;
+  return stopped !== null && stopped !== head;
+}
+
 function isOperationKind(operation: string): operation is OperationKind {
   return operation in operationNames;
 }

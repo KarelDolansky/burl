@@ -1,7 +1,7 @@
-using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using Burl.Core.Committing;
 using Burl.Core.Git;
 using Burl.Core.Operations;
 using Burl.Core.Remotes;
@@ -52,15 +52,7 @@ public sealed class RemoteServiceTests : IDisposable
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     /// <summary>The upstream is a repository on this machine, so both working copies are trusted.</summary>
-    private static RepositoryWriter Writer
-    {
-        get
-        {
-            var store = Substitute.For<IRepositoryTrustStore>();
-            store.IsTrustedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);
-            return new RepositoryWriter(new RepositoryTrust(Runners.Create(), store));
-        }
-    }
+    private static RepositoryWriter Writer => Writers.CreateTrusting();
 
     private string PushFromOther(string file, string content)
     {
@@ -91,15 +83,16 @@ public sealed class RemoteServiceTests : IDisposable
     {
         var pushed = PushFromOther("b.txt", "b\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
-        var lines = new ConcurrentQueue<string>();
+        var progress = new ProgressLines();
 
-        await RemoteService.FetchAsync(Writer, context, "origin", new Collector(lines), Timeout, Token);
+        await RemoteService.FetchAsync(Writer, context, "origin", progress, Timeout, Token);
 
         _local.Git("rev-parse", "refs/remotes/origin/main").ShouldBe(pushed);
         _local.Git("rev-parse", "HEAD").ShouldBe(_first);
+        var lines = progress.Lines;
         lines.ShouldContain(line => line.Contains("objects", StringComparison.Ordinal));
         lines.ShouldAllBe(line => !line.Contains('\r') && !line.Contains('\n'));
-        lines.Select(RemoteProgress.Parse).ShouldContain(progress => progress.Percent == 100);
+        lines.Select(RemoteProgress.Parse).ShouldContain(line => line.Percent == 100);
         RemoteProgress.Parse(lines.First(line => !line.Contains('%', StringComparison.Ordinal))).Percent.ShouldBeNull();
     }
 
@@ -234,7 +227,7 @@ public sealed class RemoteServiceTests : IDisposable
         (await RemoteService.PullAsync(Writer, context, PullMode.Rebase, progress: null, Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.Rebase);
         _local.WriteFile("a.txt", "both\n");
         _local.Git("add", "a.txt");
-        await OperationService.ContinueRebaseAsync(Writer, context, Timeout, Token);
+        await OperationService.ContinueAsync(Writer, context, Timeout, Token);
 
         _local.Git("log", "-1", "--format=%s").ShouldBe("#12 Ours");
     }
@@ -251,6 +244,25 @@ public sealed class RemoteServiceTests : IDisposable
 
         result.StoppedIn.ShouldBe(OperationInProgress.Merge);
         File.Exists(Path.Combine(_local.GitDirectory, "MERGE_HEAD")).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task PullAsync_ReportsAMergeWhoseCommitCannotBeSigned_AndTheNextPullIsRefused()
+    {
+        PushFromOther("other.txt", "other\n");
+        _local.WriteFile("local.txt", "local\n");
+        _local.Commit("Local");
+        _local.SignWithAMissingProgram();
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+
+        var stopped = await Should.ThrowAsync<OperationStoppedException>(() =>
+            RemoteService.PullAsync(Writer, context, PullMode.Merge, progress: null, Timeout, Token));
+        var refused = await Should.ThrowAsync<GitRefusedException>(() =>
+            RemoteService.PullAsync(Writer, context, PullMode.Merge, progress: null, Timeout, Token));
+
+        stopped.Operation.ShouldBe(OperationInProgress.Merge);
+        SigningFailure.IsIn(stopped.Output).ShouldBeTrue(stopped.Output);
+        refused.Output.ShouldContain("MERGE_HEAD exists");
     }
 
     [Fact]
@@ -275,13 +287,13 @@ public sealed class RemoteServiceTests : IDisposable
         _local.WriteFile("b.txt", "b\n");
         var local = _local.Commit("Local");
         await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
-        var lines = new ConcurrentQueue<string>();
+        var progress = new ProgressLines();
 
-        var result = await RemoteService.PushAsync(Writer, context, remote: null, forceWithLease: false, new Collector(lines), Timeout, Token);
+        var result = await RemoteService.PushAsync(Writer, context, remote: null, forceWithLease: false, progress, Timeout, Token);
 
         result.ShouldBe(new PushResult("origin", "main", UpToDate: false));
         GitCli.Expect(_upstream, null, "rev-parse", "refs/heads/main").ShouldBe(local);
-        lines.ShouldNotBeEmpty();
+        progress.Lines.ShouldNotBeEmpty();
 
         var again = await RemoteService.PushAsync(Writer, context, remote: null, forceWithLease: false, progress: null, Timeout, Token);
 
@@ -409,7 +421,53 @@ public sealed class RemoteServiceTests : IDisposable
         var failed = await Should.ThrowAsync<RemoteAuthenticationFailedException>(() =>
             RemoteService.FetchAsync(Writer, context, "private", progress: null, Timeout, Token));
 
+        failed.IsHostKeyUnknown.ShouldBeFalse();
         failed.Output.ShouldContain("terminal prompts disabled");
+    }
+
+    [Fact]
+    public async Task FetchAsync_TellsAnUnknownServerFromRefusedCredentials()
+    {
+        _local.Git("remote", "add", "server", "ssh://git@server.example/project.git");
+        _local.Git("config", "core.sshCommand", "f() { echo 'Host key verification failed.' >&2; exit 255; }; f");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+
+        var failed = await Should.ThrowAsync<RemoteAuthenticationFailedException>(() =>
+            RemoteService.FetchAsync(Writer, context, "server", progress: null, Timeout, Token));
+
+        failed.IsHostKeyUnknown.ShouldBeTrue();
+        failed.Message.ShouldContain("host key");
+    }
+
+    [Theory]
+    [InlineData("http://127.0.0.1:1/project.git", true)]
+    [InlineData("git://127.0.0.1:1/project.git", true)]
+    [InlineData("http://server.invalid/project.git", true)]
+    [InlineData("no-such-directory", false)]
+    public async Task FetchAsync_SaysWhetherTheRemoteWasReached(string url, bool unreachable)
+    {
+        _local.Git("remote", "add", "server", url);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+
+        var refused = await Should.ThrowAsync<GitRefusedException>(() =>
+            RemoteService.FetchAsync(Writer, context, "server", progress: null, Timeout, Token));
+
+        RemoteConnection.HasFailed(refused.Output).ShouldBe(unreachable, refused.Output);
+    }
+
+    [Fact]
+    public async Task PushAsync_DoesNotTakeAConnectionOfAHookForTheRemotes()
+    {
+        _local.WriteFile("local.txt", "local\n");
+        _local.Commit("Local");
+        _local.WriteHook("pre-push", "#!/bin/sh\necho 'connect to database: Connection refused' >&2\nexit 1\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+
+        var refused = await Should.ThrowAsync<GitRefusedException>(() =>
+            RemoteService.PushAsync(Writer, context, remote: null, forceWithLease: false, progress: null, Timeout, Token));
+
+        refused.Output.ShouldContain("Connection refused");
+        RemoteConnection.HasFailed(refused.Output).ShouldBeFalse();
     }
 
     [Fact]
@@ -423,11 +481,6 @@ public sealed class RemoteServiceTests : IDisposable
             RemoteService.PullAsync(Writer, context, PullMode.Default, progress: null, Timeout, Token));
 
         failed.Output.ShouldContain("terminal prompts disabled");
-    }
-
-    private sealed class Collector(ConcurrentQueue<string> lines) : IProgress<string>
-    {
-        public void Report(string value) => lines.Enqueue(value);
     }
 
     /// <summary>An HTTP server that answers every request with 401 and a Basic challenge.</summary>
