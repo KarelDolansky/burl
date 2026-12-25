@@ -6,7 +6,7 @@ namespace Burl.Core.Diff;
 /// Keeps comparisons with <c>histogram</c> from taking many seconds. After every change it finds, it looks through the
 /// rest of the file again, so its time grows with the number of changes times the length of the file: 20,000 changes in
 /// 140,000 lines take 8 s. <c>patience</c>, from which it is derived, needs 0.04 s for them. What decides is the number of
-/// changes and not the time, so showing a diff and staging lines of it get the same changes.
+/// changes, so showing a diff and staging lines of it get the same ones; staging refuses changes that differ from the shown.
 /// </summary>
 internal static class HistogramLimit
 {

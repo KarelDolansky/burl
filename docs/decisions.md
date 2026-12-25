@@ -779,7 +779,8 @@ for them (`SchemaReferenceIds`).
 - **Files with very many changes.** git's `histogram` looks through the rest of the file again after every change, so
   20,000 changes in 140,000 lines take it 8 s. When it takes longer than 250 ms, git also compares with `patience`, from
   which histogram is derived; if the changes times the lines are more than 150 million, that result is used
-  (`HistogramLimit`). The size decides, not the time, so staging lines finds the same changes as the diff shows.
+  (`HistogramLimit`). The size decides, so staging lines usually finds the same changes as the diff shows; when it does not, it
+  refuses with 409 `diff-changed` and writes nothing.
 - **Navigation.** F7 / Shift+F7 move between changes; at the last change the first press shows a hint and the second
   press opens the next file, as in the change list order.
 - **Preferences** (layout, highlighting, whitespace mode, collapsing and context lines, synchronised scrolling,
