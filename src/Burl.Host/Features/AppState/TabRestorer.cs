@@ -63,6 +63,11 @@ internal sealed class TabRestorer(
     private async Task<RestoredTabs> RestoreAsync(bool nearOnly, CancellationToken cancellationToken)
     {
         var previous = await store.TakePreviousTabsAsync(cancellationToken);
+        if (previous.Tabs.Count == 0)
+        {
+            return RestoredTabs.None;
+        }
+
         var waiting = new Queue<SavedTab>(previous.Tabs);
         var tabs = new List<RestoredTab>();
         var skipped = new List<SkippedTab>();
@@ -136,10 +141,7 @@ internal sealed class TabRestorer(
         finally
         {
             // A cancelled restore leaves the tabs it did not come to.
-            if (unavailable.Count + later.Count + waiting.Count > 0)
-            {
-                await store.KeepPreviousTabsAsync(previous with { Tabs = [.. unavailable, .. later, .. waiting] }, CancellationToken.None);
-            }
+            await store.EndRestoreAsync(previous with { Tabs = [.. unavailable, .. later, .. waiting] }, CancellationToken.None);
         }
 
         var used = tabs.Select(tab => tab.GroupId).OfType<string>().ToHashSet(StringComparer.Ordinal);

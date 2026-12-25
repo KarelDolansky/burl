@@ -118,7 +118,7 @@ describe('useLaunchRequests', () => {
       return { promise, answer };
     }
 
-    it('shows the other tabs before the server answers, and saves the tabs afterwards', async () => {
+    it('shows and saves the other tabs before the server answers', async () => {
       const server = slowServer();
       const { result, session } = launch(
         [],
@@ -128,15 +128,60 @@ describe('useLaunchRequests', () => {
       await waitFor(() => {
         expect(result.current.path).toBe('/repo/r1/history');
       });
-      expect(session.isStartupSettled()).toBe(false);
+      await waitFor(() => {
+        expect(session.isStartupSettled()).toBe(true);
+      });
+      expect(session.isRestoring()).toBe(true);
 
       server.answer({ ...nothingRestored, skipped: [unreached] });
 
       await waitFor(() => {
-        expect(session.isStartupSettled()).toBe(true);
+        expect(session.isRestoring()).toBe(false);
       });
       expect(session.skipped()).toEqual([gone, unreached]);
       expect(result.current.path).toBe('/repo/r1/history');
+    });
+
+    it('lists a tab once whose drive is missing in both steps, and not at all once it opened', async () => {
+      const missing = (path: string) => ({ path, reason: 'The drive is not connected.', canRetry: true });
+      const { session } = launch(
+        [],
+        Promise.resolve({
+          ...restoredTab,
+          skipped: [missing('/media/one'), gone, missing('/media/two')],
+          waiting: 1,
+        }),
+        Promise.resolve({
+          ...nothingRestored,
+          tabs: [{ repoId: 'r2', view: null, groupId: null }],
+          skipped: [missing('/media/two'), unreached],
+        }),
+      );
+
+      await waitFor(() => {
+        expect(session.skipped()).toEqual([gone, missing('/media/two'), unreached]);
+      });
+    });
+
+    it('leaves the view and the group of a tab that the user opened meanwhile', async () => {
+      const server = slowServer();
+      const { session } = launch([], Promise.resolve({ ...restoredTab, waiting: 2 }), server.promise);
+      await waitFor(() => {
+        expect(session.isStartupSettled()).toBe(true);
+      });
+      session.setView('r2', 'files');
+
+      server.answer({
+        ...nothingRestored,
+        tabs: ['r2', 'r3'].map((repoId) => ({ repoId, view: 'branches', groupId: 'g1' })),
+        groups: [{ id: 'g1', name: 'Work', color: 1, collapsed: false }],
+      });
+
+      await waitFor(() => {
+        expect(session.view('r3')).toBe('branches');
+      });
+      expect(session.view('r2')).toBe('files');
+      expect([...session.layout().membership]).toEqual([['r3', 'g1']]);
     });
 
     it('shows the active tab once its server answers', async () => {

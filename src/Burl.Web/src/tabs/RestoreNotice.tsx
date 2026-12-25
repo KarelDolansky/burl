@@ -3,7 +3,7 @@ import { forgetPreviousTabs, restorePreviousTabs } from '../api/appState';
 import { queryKeys } from '../api/queryKeys';
 import { DismissibleError } from '../ui/DismissibleError';
 import { useRestoreTabs } from './useRestoreTabs';
-import { useSkippedTabs, useTabSession } from './useTabSession';
+import { useIsRestoringTabs, useSkippedTabs, useTabSession } from './useTabSession';
 
 const buttonClass = 'h-6 rounded-ui border border-border bg-panel-2 px-2 hover:bg-hover disabled:opacity-50';
 
@@ -15,6 +15,7 @@ export function RestoreNotice() {
   const queryClient = useQueryClient();
   const session = useTabSession();
   const skipped = useSkippedTabs();
+  const restoring = useIsRestoringTabs();
   const restoreTabs = useRestoreTabs();
   const retry = useMutation({ mutationFn: () => restoreTabs(restorePreviousTabs) });
   const close = useMutation({
@@ -29,7 +30,7 @@ export function RestoreNotice() {
   }
 
   const unavailable = skipped.filter((tab) => tab.canRetry).length;
-  const pending = retry.isPending || close.isPending;
+  const pending = restoring || close.isPending;
   const failed = retry.error !== null ? retry : close;
   return (
     <>
@@ -62,7 +63,7 @@ export function RestoreNotice() {
                 retry.mutate();
               }}
             >
-              {retry.isPending ? 'Connecting…' : 'Retry'}
+              {restoring ? 'Connecting…' : 'Retry'}
             </button>
             <button
               type="button"

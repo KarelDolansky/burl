@@ -71,18 +71,15 @@ export function useLaunchRequests(): { errors: readonly Error[]; dismiss: (error
     };
     const restoreLastSession = async () => {
       const from = startPage.current;
-      let slowTabs: Promise<unknown> = Promise.resolve();
       try {
         const near = await restoreTabs(restorePreviousTabsAtStartup, { from });
         if (near.waiting > 0) {
-          slowTabs = restoreTabs(restorePreviousTabs, { from, after: near });
+          void restoreTabs(restorePreviousTabs, { from, after: near }).catch(report);
         }
       } catch (failure) {
         report(failure);
       }
-      void slowTabs.catch(report).finally(() => {
-        session.settleStartup();
-      });
+      session.settleStartup();
     };
     const openRequested = async (atStartup: boolean) => {
       const lastRoute = await openAll().catch((failure: unknown) => {

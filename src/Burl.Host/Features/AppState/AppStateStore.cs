@@ -57,6 +57,7 @@ internal sealed class AppStateStore(AppPaths paths, IDamagedFiles damagedFiles, 
     private SavedAppState? _state;
     private PreviousTabs _previous = PreviousTabs.None;
     private bool _keepsPrevious;
+    private bool _isRestoring;
     private int _startupRestoreClaimed;
 
     public async Task<WindowPlacement?> GetWindowAsync(CancellationToken cancellationToken) =>
@@ -65,31 +66,14 @@ internal sealed class AppStateStore(AppPaths paths, IDamagedFiles damagedFiles, 
     public Task SaveWindowAsync(WindowPlacement placement, CancellationToken cancellationToken) =>
         UpdateAsync(state => state with { Window = placement }, save: true, cancellationToken);
 
-    /// <summary>The tabs open when the last session ended, until they are taken.</summary>
+    /// <summary>The tabs open when the last session ended and not restored since; none while they are being restored.</summary>
     public async Task<PreviousTabs> GetPreviousTabsAsync(CancellationToken cancellationToken)
     {
         var previous = PreviousTabs.None;
         await UpdateAsync(
             state =>
             {
-                previous = _previous;
-                return state;
-            },
-            save: false,
-            cancellationToken);
-        return previous;
-    }
-
-    /// <summary>Returns the tabs of the last session and forgets them, so they are restored at most once.</summary>
-    public async Task<PreviousTabs> TakePreviousTabsAsync(CancellationToken cancellationToken)
-    {
-        var previous = PreviousTabs.None;
-        await UpdateAsync(
-            state =>
-            {
-                previous = _previous;
-                _previous = PreviousTabs.None;
-                _keepsPrevious = false;
+                previous = _isRestoring ? PreviousTabs.None : _previous;
                 return state;
             },
             save: false,
@@ -98,18 +82,42 @@ internal sealed class AppStateStore(AppPaths paths, IDamagedFiles damagedFiles, 
     }
 
     /// <summary>
-    /// Puts back taken tabs that could not be tried or whose server was not reached. They are saved with the open tabs
-    /// until they are taken again, opened or forgotten, so the next start tries them too.
+    /// Returns the tabs of the last session for a restore, which ends with <see cref="EndRestoreAsync"/>. Until then
+    /// nobody else gets them, and those not open yet are saved with the open tabs.
     /// </summary>
-    public Task KeepPreviousTabsAsync(PreviousTabs tabs, CancellationToken cancellationToken) =>
+    public async Task<PreviousTabs> TakePreviousTabsAsync(CancellationToken cancellationToken)
+    {
+        var previous = PreviousTabs.None;
+        await UpdateAsync(
+            state =>
+            {
+                if (!_isRestoring && _previous.Tabs.Count > 0)
+                {
+                    previous = _previous;
+                    _isRestoring = _keepsPrevious = true;
+                }
+
+                return state;
+            },
+            save: false,
+            cancellationToken);
+        return previous;
+    }
+
+    /// <summary>
+    /// Ends the restore of taken tabs. The given ones could not be tried or their server was not reached: they are saved
+    /// with the open tabs until they are taken again, opened or forgotten, so the next start tries them too.
+    /// </summary>
+    public Task EndRestoreAsync(PreviousTabs left, CancellationToken cancellationToken) =>
         UpdateAsync(
             state =>
             {
-                _previous = tabs;
-                _keepsPrevious = true;
+                _previous = left;
+                _keepsPrevious = left.Tabs.Count > 0;
+                _isRestoring = false;
                 return WithKeptTabs(state);
             },
-            save: true,
+            save: left.Tabs.Count > 0,
             cancellationToken);
 
     /// <summary>Forgets the tabs of the last session that are not open.</summary>

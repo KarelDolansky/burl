@@ -21,10 +21,11 @@ describe('RestoreNotice', () => {
     vi.unstubAllGlobals();
   });
 
-  function show(skipped: SkippedTab[], handlers: Record<string, Handler> = {}) {
+  function show(skipped: SkippedTab[], handlers: Record<string, Handler> = {}, restoring = false) {
     const calls = mockApi(handlers);
     const session = new TabSession();
     session.setSkipped(skipped);
+    session.setRestoring(restoring);
     render(
       <QueryClientProvider client={new QueryClient()}>
         <MemoryRouter>
@@ -44,6 +45,17 @@ describe('RestoreNotice', () => {
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('waits for the tabs that are still being opened', () => {
+    show([unreachable], {}, true);
+
+    const buttons = screen.getAllByRole<HTMLButtonElement>('button');
+    expect(buttons.map((button) => [button.textContent, button.disabled])).toEqual([
+      ['Connecting…', true],
+      ['Close the tab', true],
+      ['Dismiss', true],
+    ]);
   });
 
   it('tries the tabs of an unreachable server again and goes away once they are open', async () => {

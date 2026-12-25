@@ -8,13 +8,16 @@ import { useTabSession } from './useTabSession';
 interface RestoreOptions {
   /** The page that the active tab replaces; another one, where the user went meanwhile, stays. By default the one shown at the call. */
   from?: string;
-  /** The tabs restored just before: the last one is shown when the active tab is not restored, and what was skipped stays listed. */
+  /**
+   * The tabs restored just before: the last one is shown when the active tab is not restored, and those skipped then
+   * for good stay listed.
+   */
   after?: RestoredTabs;
 }
 
 /**
  * Restores tabs with the given request and shows them: remembers their views and groups, reports the skipped ones and
- * opens the active tab.
+ * opens the active tab. A tab the user already opened meanwhile keeps its view and its group.
  */
 export function useRestoreTabs(): (
   request: () => Promise<RestoredTabs>,
@@ -31,32 +34,39 @@ export function useRestoreTabs(): (
 
   return useCallback(
     async (request, { from = shown.current, after } = {}) => {
-      const restored = await request();
-      if (restored.tabs.length === 0 && restored.skipped.length === 0) {
-        return restored;
-      }
-
-      for (const tab of restored.tabs) {
-        if (tab.view !== null) {
-          session.setView(tab.repoId, tab.view);
+      session.setRestoring(true);
+      try {
+        const restored = await request();
+        if (restored.tabs.length === 0 && restored.skipped.length === 0) {
+          return restored;
         }
+
+        const added = restored.tabs.filter((tab) => session.view(tab.repoId) === undefined);
+        for (const tab of added) {
+          if (tab.view !== null) {
+            session.setView(tab.repoId, tab.view);
+          }
+        }
+        session.restoreGroups(
+          restored.groups,
+          added.flatMap((tab) =>
+            tab.groupId === null ? [] : [{ repoId: tab.repoId, groupId: tab.groupId }],
+          ),
+        );
+        const listed = after === undefined ? [] : session.skipped().filter((tab) => !tab.canRetry);
+        session.setSkipped([...listed, ...restored.skipped]);
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: queryKeys.repositories }),
+          queryClient.invalidateQueries({ queryKey: queryKeys.previousTabs }),
+        ]);
+        const active = restored.activeRepoId ?? after?.tabs.at(-1)?.repoId;
+        if (active !== undefined && shown.current === from) {
+          await navigate(`/repo/${active}/${session.view(active) ?? 'changes'}`);
+        }
+        return restored;
+      } finally {
+        session.setRestoring(false);
       }
-      session.restoreGroups(
-        restored.groups,
-        restored.tabs.flatMap((tab) =>
-          tab.groupId === null ? [] : [{ repoId: tab.repoId, groupId: tab.groupId }],
-        ),
-      );
-      session.setSkipped([...(after === undefined ? [] : session.skipped()), ...restored.skipped]);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.repositories }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.previousTabs }),
-      ]);
-      const active = restored.activeRepoId ?? after?.tabs.at(-1)?.repoId;
-      if (active !== undefined && shown.current === from) {
-        await navigate(`/repo/${active}/${session.view(active) ?? 'changes'}`);
-      }
-      return restored;
     },
     [navigate, queryClient, session],
   );

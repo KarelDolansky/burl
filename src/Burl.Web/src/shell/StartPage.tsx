@@ -15,7 +15,7 @@ import {
 import { serverOf } from '../app/paths';
 import { useOpenRepository } from '../app/useOpenRepository';
 import { useRestoreTabs } from '../tabs/useRestoreTabs';
-import { useStartupSettled } from '../tabs/useTabSession';
+import { useIsRestoringTabs, useStartupSettled } from '../tabs/useTabSession';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { CloseIcon, FolderIcon } from '../ui/icons';
 import { CloneDialog } from './CloneDialog';
@@ -206,7 +206,8 @@ function LastSession({ disabled }: { disabled: boolean }) {
   const previous = useQuery({ queryKey: queryKeys.previousTabs, queryFn: fetchPreviousTabs });
   const restoreTabs = useRestoreTabs();
   const restore = useMutation({ mutationFn: () => restoreTabs(restorePreviousTabs) });
-  const reopening = !useStartupSettled() || restore.isPending;
+  const settled = useStartupSettled();
+  const reopening = useIsRestoringTabs() || !settled;
   const tabs = previous.data?.tabs ?? [];
 
   if (tabs.length === 0) {

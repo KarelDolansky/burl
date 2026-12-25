@@ -48,6 +48,7 @@ export class TabSession {
   private views = new Map<string, string>();
   private skippedTabs: readonly SkippedTab[] = noSkipped;
   private startupSettled = false;
+  private restoring = false;
   private tabLayout: TabLayout = emptyLayout;
   private nextGroupNumber = 1;
   private closedTabs: readonly ClosedTab[] = [];
@@ -170,7 +171,20 @@ export class TabSession {
     this.emit();
   }
 
-  /** Whether the start of the window has opened what it was asked to, or the last session; tabs are saved from then on. */
+  /** Whether tabs of the last session are being opened: at the start of the window, also from slow drives and servers, or on request. */
+  isRestoring = (): boolean => this.restoring;
+
+  setRestoring(restoring: boolean): void {
+    if (this.restoring !== restoring) {
+      this.restoring = restoring;
+      this.emit();
+    }
+  }
+
+  /**
+   * Whether the start of the window has opened what it was asked to, or the tabs of the last session that open at once;
+   * tabs are saved from then on. The server saves those it still opens with them.
+   */
   isStartupSettled = (): boolean => this.startupSettled;
 
   settleStartup(): void {
