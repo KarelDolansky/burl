@@ -259,6 +259,7 @@ internal static class FilesInTheWay
     /// <param name="isPull">A pull does it, which has settings of its own.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
     /// <exception cref="FilesInTheWayException">Files that git does not track are in the way.</exception>
+    /// <exception cref="IdentityMissingException">git would stop at the first commit because <c>user.name</c> or <c>user.email</c> is not set.</exception>
     public static async Task EnsureNoneForRebaseAsync(WriteSession session, string onto, bool isPull, CancellationToken cancellationToken)
     {
         if (!await ExistsAsync(session, "HEAD", cancellationToken))
@@ -290,9 +291,15 @@ internal static class FilesInTheWay
     /// <param name="isPull">A pull does it, which has settings of its own.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
     /// <exception cref="FilesInTheWayException">Files that git does not track are in the way.</exception>
+    /// <exception cref="IdentityMissingException">git would stop at the first commit because <c>user.name</c> or <c>user.email</c> is not set.</exception>
     public static async Task EnsureNoneForHistoryEditAsync(WriteSession session, string? onto, string tip, bool isPull, CancellationToken cancellationToken)
     {
         var steps = await TreeChanges.OfRangeAsync(session, onto is null ? tip : $"{onto}..{tip}", cancellationToken);
+        if (steps.Count > 0)
+        {
+            await CommitterIdentity.EnsureKnownAsync(session, cancellationToken);
+        }
+
         var files = WrittenBy(steps).ToHashSet();
         var changes = steps.Select(step => step.Changes).ToList();
         if (onto is not null)

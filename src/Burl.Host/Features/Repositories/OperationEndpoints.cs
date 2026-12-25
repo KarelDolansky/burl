@@ -56,7 +56,7 @@ internal static class OperationEndpoints
 
         repo.MapPost("/rebase", RebaseAsync)
             .WithName("Rebase")
-            .WithDescription("Rebases the current branch onto a commit. stoppedIn is Rebase when it stopped at a conflict; 409 branch-changed, files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed, changes-put-aside and operation-stopped like merge.");
+            .WithDescription("Rebases the current branch onto a commit. stoppedIn is Rebase when it stopped at a conflict; 409 branch-changed, files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed, identity-missing, changes-put-aside and operation-stopped like merge.");
 
         repo.MapGet("/history-edit", ReadHistoryAsync)
             .WithName("GetEditableHistory")

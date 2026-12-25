@@ -1370,7 +1370,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Rebases the current branch onto a commit. stoppedIn is Rebase when it stopped at a conflict; 409 branch-changed, files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed, changes-put-aside and operation-stopped like merge. */
+    /** @description Rebases the current branch onto a commit. stoppedIn is Rebase when it stopped at a conflict; 409 branch-changed, files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed, identity-missing, changes-put-aside and operation-stopped like merge. */
     post: operations['Rebase'];
     delete?: never;
     options?: never;

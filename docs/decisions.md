@@ -456,8 +456,9 @@ for them (`SchemaReferenceIds`).
   messages of rebased commits, as `git commit` does. A stopped cherry-pick or revert offers the message without git's
   list of conflicts, with all lines of its own. A revert always gets the usual title (`revert.reference=false`), because
   git's other form is a placeholder for an editor.
-- **The committer is checked first** (`git var GIT_COMMITTER_IDENT`) by a history edit, a cherry-pick and a revert.
-  Without `user.name` or `user.email` git fails only at the first commit and leaves its changes staged.
+- **The committer is checked first** (`git var GIT_COMMITTER_IDENT`) by a merge, rebase, history edit, cherry-pick and
+  revert. Without `user.name` or `user.email` git fails only at the first commit and leaves its changes staged, or a rebase
+  stopped at its first step.
 - **Marking a conflicted file as resolved** stages it; files that still have lines starting with `<<<<<<< ` or
   `>>>>>>> ` are listed first and need a second confirmation. `checkout --ours`/`--theirs -- <paths>` replaces a
   conflicted file with one side (in a rebase, HEAD is the commit being built on and the incoming side the commit being

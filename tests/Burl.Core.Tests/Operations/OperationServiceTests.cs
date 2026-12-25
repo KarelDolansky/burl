@@ -876,6 +876,28 @@ public sealed class OperationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RebaseAsync_IsNotStartedWithoutAnIdentity()
+    {
+        Assert.SkipWhen(InstalledGit.Version < new GitVersion(2, 32, 0), "Older git also reads the settings of the user who runs the tests.");
+        Diverge("a.txt", "main\n", "b.txt", "topic\n");
+        _repository.Git("branch", "behind", "main~1");
+        _repository.Git("config", "--unset", "user.name");
+        _repository.Git("config", "--unset", "user.email");
+        _repository.Git("config", "user.useConfigOnly", "true");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await Should.ThrowAsync<IdentityMissingException>(() => OperationService.RebaseAsync(Writer, context, "main", "refs/heads/topic", Timeout, Token));
+
+        (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
+        _repository.Git("branch", "--show-current").ShouldBe("main");
+        _repository.Git("switch", "--quiet", "behind");
+
+        await OperationService.RebaseAsync(Writer, context, "behind", "refs/heads/topic", Timeout, Token);
+
+        _repository.Git("rev-parse", "behind").ShouldBe(_repository.Git("rev-parse", "topic"));
+    }
+
+    [Fact]
     public async Task StartingRefusesUnknownRevisionsAndAbortNeedsAnOperation()
     {
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
