@@ -242,6 +242,26 @@ public sealed class FileHistoryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task LineHistoryIsRefusedOnlyWhereTheFileIsAPointerOfGitLfs()
+    {
+        _repository.WriteFile("data.csv", "one\ntwo\nthree\nfour\n");
+        _repository.Commit("Add data");
+        _repository.CommitLfsFile("data.csv", "one\ntwo\nthree\nfour\nfive\n");
+        _repository.WriteFile("notes.txt", "A pointer looks like this:\n" + LfsFile.PointerTo("one\n"));
+        _repository.Commit("Add notes");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        foreach (var line in new[] { 1, 5 })
+        {
+            var refused = await Should.ThrowAsync<ArgumentException>(() => FileHistoryService.GetLineHistoryAsync(context, "HEAD", "data.csv", line, line, 0, 100, Token));
+            refused.Message.ShouldBe("'data.csv' is stored by Git LFS, so git has no history of its lines.");
+        }
+
+        (await FileHistoryService.GetLineHistoryAsync(context, "HEAD~2", "data.csv", 4, 4, 0, 100, Token)).Commits.ShouldHaveSingleItem();
+        (await FileHistoryService.GetLineHistoryAsync(context, "HEAD", "notes.txt", 4, 4, 0, 100, Token)).Commits.ShouldHaveSingleItem();
+    }
+
+    [Fact]
     public async Task ResolvesALineRangeAtTheCommitOfTheRevision()
     {
         _repository.WriteFile("src/a.txt", "one\ntwo\nthree\n");

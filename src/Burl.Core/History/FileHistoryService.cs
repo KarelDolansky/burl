@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Globalization;
+using Burl.Core.Content;
 using Burl.Core.Files;
 using Burl.Core.Git;
 using Burl.Core.Parsing;
@@ -151,6 +152,7 @@ public static class FileHistoryService
 
     /// <summary>The range of lines as <c>git log -L</c> takes it: the start within the file, the end clamped to it.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The start is past the end of the file or the end is before the start.</exception>
+    /// <exception cref="ArgumentException">The file is stored by Git LFS: git knows only the lines of its pointer.</exception>
     /// <exception cref="RevisionNotFoundException">The revision does not name a commit.</exception>
     /// <exception cref="PathNotFoundException">The path is not a file at that commit.</exception>
     /// <exception cref="InvalidRepositoryPathException">The path is not allowed.</exception>
@@ -166,7 +168,12 @@ public static class FileHistoryService
         ArgumentOutOfRangeException.ThrowIfLessThan(startLine, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(endLine, startLine);
         var file = await TreeService.ResolveFileAsync(repository, revision, path, cancellationToken);
-        var lines = await CountLinesAsync(repository, file.Entry.ObjectId, cancellationToken);
+        var (lines, isPointer) = await CountLinesAsync(repository, file.Entry.ObjectId, cancellationToken);
+        if (isPointer)
+        {
+            throw new ArgumentException($"'{file.Entry.Path}' is stored by Git LFS, so git has no history of its lines.");
+        }
+
         ArgumentOutOfRangeException.ThrowIfGreaterThan(startLine, lines);
         return new FileLineRange(file, startLine, Math.Min(endLine, lines));
     }
@@ -185,21 +192,27 @@ public static class FileHistoryService
 
     private static string MaxCount(long count) => "--max-count=" + count.ToString(CultureInfo.InvariantCulture);
 
-    /// <summary>The number of lines as git counts them: newlines, plus one for a last line without a newline.</summary>
-    private static async Task<int> CountLinesAsync(RepositoryContext repository, string objectId, CancellationToken cancellationToken)
+    /// <summary>
+    /// The number of lines as git counts them (newlines, plus one for a last line without a newline), and whether they
+    /// are a Git LFS pointer.
+    /// </summary>
+    private static async Task<(int Lines, bool IsPointer)> CountLinesAsync(RepositoryContext repository, string objectId, CancellationToken cancellationToken)
     {
         var lines = 0;
+        var isPointer = false;
         await repository.Runner.RunStreamingAsync(
             repository.Request("cat-file", "blob", objectId),
             async (output, token) =>
             {
                 var buffer = new byte[64 * 1024];
                 var last = (byte)'\n';
-                int read;
-                while ((read = await output.ReadAsync(buffer, token)) > 0)
+                var read = await output.ReadAtLeastAsync(buffer, LfsPointerParser.MaxPointerSize + 1, throwOnEndOfStream: false, token);
+                isPointer = LfsPointerParser.TryParse(buffer.AsSpan(0, read), out _);
+                while (read > 0)
                 {
                     lines += buffer.AsSpan(0, read).Count((byte)'\n');
                     last = buffer[read - 1];
+                    read = await output.ReadAsync(buffer, token);
                 }
 
                 if (last != '\n')
@@ -208,6 +221,6 @@ public static class FileHistoryService
                 }
             },
             cancellationToken);
-        return lines;
+        return (lines, isPointer);
     }
 }

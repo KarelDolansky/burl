@@ -319,6 +319,10 @@ internal sealed class LaunchRequestResolver(RepositoryOpener opener)
         {
             throw new LaunchValidationException($"'{typed}' has fewer than {startLine} lines in {label}.");
         }
+        catch (ArgumentException e)
+        {
+            throw new LaunchValidationException(e.Message);
+        }
     }
 
     private static LaunchValidationException NoCommitsYet(string root) =>

@@ -73,7 +73,8 @@ export function AnnotateView({
     staleTime: Number.POSITIVE_INFINITY,
   });
   const blame = useBlame(repoId, commit, path);
-  const text = content.data?.kind === 'Text' ? (content.data.text ?? '') : null;
+  const inLfs = content.data?.lfs != null;
+  const text = content.data?.kind === 'Text' && !inLfs ? (content.data.text ?? '') : null;
   const lineCount = text === null ? 0 : lineCountOf(text);
   const numbers = useMemo(() => gitLines(text ?? ''), [text]);
   const annotations = useMemo(
@@ -210,7 +211,11 @@ export function AnnotateView({
       )}
       {gitHub.failure !== null && <DismissibleError error={gitHub.failure} onDismiss={gitHub.dismiss} />}
       {content.data !== undefined && text === null && (
-        <p className="p-pad text-muted">{describeContent(content.data)}: nothing to annotate.</p>
+        <p className="p-pad text-muted">
+          {inLfs
+            ? 'This file is stored by Git LFS, so git does not know who changed its lines.'
+            : `${describeContent(content.data)}: nothing to annotate.`}
+        </p>
       )}
       {text !== null && (
         <AnnotatedText

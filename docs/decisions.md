@@ -154,7 +154,8 @@ for them (`SchemaReferenceIds`).
   staged whole.
   In the side-by-side diff each ribbon carries a `+` (stage) or `−` (unstage) button on the working-tree side, next
   to the revert arrow on the other side; it sends the whole hunk as the selection. The buttons are disabled with the
-  same reasons as `Alt+S` (whitespace ignored, unsaved edit, another write running).
+  same reasons as `Alt+S` (whitespace ignored, unsaved edit, another write running, git stores another form of the
+  file).
 - **Committing** is `commit --quiet --cleanup=whitespace --file=-` (with `--amend` to replace the last commit): the
   message comes on standard input exactly as written, so no editor starts and lines starting with `#` are kept. The
   repository's hooks run (a repository that allows writes is trusted or defines none) with `Burl:Git:HookTimeout`
@@ -641,6 +642,12 @@ for them (`SchemaReferenceIds`).
   of a repository without commits get one synthesised "added" hunk instead of a git call. The diff does not wait for
   `git config --get diff.algorithm`: both start together, the diff with the algorithm that applied when the repository
   was opened, and it runs again only when the answer is another one.
+- **Files that git stores in another form.** git compares what it stores: the pointers of Git LFS files, and what a
+  clean filter makes of a working-tree file. The page shows the objects and the files on disk, so their lines are
+  compared instead (`ShownDiffService`, the same `git diff --no-index` as for texts being edited): always for a
+  pointer, and for another filter only when it changes the hunks. Such a diff is marked `isConverted`: its lines are
+  not git's, so the file is staged whole. No `git lfs` command runs. An object that is not in the local store, or is
+  no text, has no lines to compare. The added and deleted counts of the lists stay git's own.
 - **Monaco import set.** `monaco-editor/editor`, the basic language tokenizers and only the editor features a
   viewer needs (find, folding, clipboard, selection, word and line operations, bracket matching). No language
   services, suggestions, hovers or code actions, so only the plain editor worker is bundled.
@@ -869,7 +876,8 @@ for them (`SchemaReferenceIds`).
 - **Line history is `git log -L`.** `GET /line-history?rev=&path=&start=&end=` runs `git log -s -L<start>,<end>:<path>`,
   which tracks the range back through edits, moves and renames. git 2.30 refuses `-L` together with `--name-status`,
   so the result is commits only. The line count of the file is read first (`cat-file blob`), so a start past the
-  last line is `400` before git runs; the end is clamped to the last line, as git does.
+  last line is `400` before git runs; the end is clamped to the last line, as git does. A Git LFS pointer is refused
+  there too, and Annotate shows no authors for it: git knows who changed the pointer, not the lines on the page.
 - **Files view state is in the URL.** `/files?rev=&path=&tab=&line=&commit=`: the tree's revision (HEAD when
   absent; a picked branch name follows the branch), the open file, the tab (Preview, Annotate, History), the line kept
   in view and the commit selected in the file's history. Expanded directories are view state, not URL state.

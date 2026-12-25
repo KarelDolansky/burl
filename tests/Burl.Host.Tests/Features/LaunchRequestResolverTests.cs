@@ -332,6 +332,17 @@ public sealed class LaunchRequestResolverTests(LaunchRequestResolverTests.Origin
         exception.Message.ShouldContain(message);
     }
 
+    [Fact]
+    public async Task Log_lines_reject_a_file_stored_by_Git_LFS()
+    {
+        _repository.CommitLfsFile("data.csv", "one\n");
+
+        var exception = await Should.ThrowAsync<LaunchValidationException>(
+            () => Resolver.ResolveAsync(Log([], new LineRangeArgument(1, 1, "data.csv")), WorkingTree, Ct));
+
+        exception.Message.ShouldBe("'data.csv' is stored by Git LFS, so git has no history of its lines.");
+    }
+
     [Theory]
     [InlineData("src/app.ts", null)]
     [InlineData("src/app.ts:1", 1)]

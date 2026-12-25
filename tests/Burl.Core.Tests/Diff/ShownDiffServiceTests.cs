@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text;
 using Burl.Core.Content;
 using Burl.Core.Diff;
@@ -14,7 +13,6 @@ using NSubstitute;
 
 namespace Burl.Core.Tests.Diff;
 
-/// <summary>git-lfs is not needed: it only stores the objects and writes the pointers, which the tests do.</summary>
 public sealed class ShownDiffServiceTests : IDisposable
 {
     private static readonly FileSide Head = new(FileSideKind.Revision, "HEAD");
@@ -45,8 +43,8 @@ public sealed class ShownDiffServiceTests : IDisposable
     [Fact]
     public async Task GetHunksAsync_ComparesTheObjectsOfGitLfs()
     {
-        CommitPointer("data.csv", Numbered(30));
-        CommitPointer("data.csv", Numbered(30).Replace("line 20\n", "changed\ninserted\n", StringComparison.Ordinal));
+        _repository.CommitLfsFile("data.csv", Numbered(30));
+        _repository.CommitLfsFile("data.csv", Numbered(30).Replace("line 20\n", "changed\ninserted\n", StringComparison.Ordinal));
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         var hunks = await GetHunksAsync(context, Parent, Head, "data.csv");
@@ -59,9 +57,9 @@ public sealed class ShownDiffServiceTests : IDisposable
     [InlineData(false)]
     public async Task GetHunksAsync_ComparesAWorkingTreeFileWithTheObjectOfGitLfs(bool trusted)
     {
-        CommitPointer("data.csv", Numbered(30));
+        _repository.CommitLfsFile("data.csv", Numbered(30));
         var edited = Numbered(30).Replace("line 7\n", "seven\n", StringComparison.Ordinal);
-        _repository.WriteFile(".git/pointer", Pointer(edited)).Git("config", "filter.lfs.clean", "cat .git/pointer");
+        _repository.WriteFile(".git/pointer", LfsFile.PointerTo(edited)).Git("config", "filter.lfs.clean", "cat .git/pointer");
         _repository.WriteFile("data.csv", edited);
         await using var context = await OpenAsync(trusted);
 
@@ -78,8 +76,8 @@ public sealed class ShownDiffServiceTests : IDisposable
     {
         _repository.WriteFile("data.csv", Numbered(5));
         _repository.Commit("Plain");
-        CommitPointer("data.csv", Numbered(6));
-        CommitPointer("added.csv", "one\r\n");
+        _repository.CommitLfsFile("data.csv", Numbered(6));
+        _repository.CommitLfsFile("added.csv", "one\r\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         (await GetHunksAsync(context, new FileSide(FileSideKind.Revision, "HEAD~2"), Head, "data.csv")).Hunks.ShouldBe([new Hunk(5, 0, 6, 1)]);
@@ -89,8 +87,8 @@ public sealed class ShownDiffServiceTests : IDisposable
     [Fact]
     public async Task GetHunksAsync_NamesTheLineEndingsOfTheObjects()
     {
-        CommitPointer("data.csv", "one\ntwo\n");
-        CommitPointer("data.csv", "one\r\ntwo\r\n");
+        _repository.CommitLfsFile("data.csv", "one\ntwo\n");
+        _repository.CommitLfsFile("data.csv", "one\r\ntwo\r\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         ShouldBe(
@@ -101,12 +99,12 @@ public sealed class ShownDiffServiceTests : IDisposable
     [Fact]
     public async Task GetHunksAsync_HasNoneForObjectsThatAreNotShownAsText()
     {
-        CommitPointer("data.csv", "\0\0");
-        CommitPointer("data.csv", "\0\0\0");
-        CommitPointer("large.csv", Numbered(1000));
-        CommitPointer("large.csv", Numbered(1001));
-        CommitPointer("missing.csv", "one\n", store: false);
-        CommitPointer("missing.csv", "two\n");
+        _repository.CommitLfsFile("data.csv", "\0\0");
+        _repository.CommitLfsFile("data.csv", "\0\0\0");
+        _repository.CommitLfsFile("large.csv", Numbered(1000));
+        _repository.CommitLfsFile("large.csv", Numbered(1001));
+        _repository.CommitLfsFile("missing.csv", "one\n", store: false);
+        _repository.CommitLfsFile("missing.csv", "two\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         foreach (var (path, old) in new[] { ("data.csv", "HEAD~5"), ("large.csv", "HEAD~3"), ("missing.csv", "HEAD~1") })
@@ -139,10 +137,10 @@ public sealed class ShownDiffServiceTests : IDisposable
     [Fact]
     public async Task GetHunksAsync_TakesAFileThatMentionsAPointerAsItIs()
     {
-        var text = $"A pointer looks like this:\n{Pointer("one\n")}";
+        var text = $"A pointer looks like this:\n{LfsFile.PointerTo("one\n")}";
         _repository.WriteFile("notes.txt", text);
         _repository.Commit("Notes");
-        _repository.WriteFile("notes.txt", text.Replace("looks", "looked", StringComparison.Ordinal) + Pointer("two\n"));
+        _repository.WriteFile("notes.txt", text.Replace("looks", "looked", StringComparison.Ordinal) + LfsFile.PointerTo("two\n"));
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         var hunks = await GetHunksAsync(context, FileSide.Index, FileSide.WorkingTree, "notes.txt");
@@ -153,8 +151,8 @@ public sealed class ShownDiffServiceTests : IDisposable
     [Fact]
     public async Task StageLinesAsync_RefusesLinesOfAPointer()
     {
-        CommitPointer("data.csv", "one\n");
-        _repository.WriteFile("data.csv", Pointer("two\n"));
+        _repository.CommitLfsFile("data.csv", "one\n");
+        _repository.WriteFile("data.csv", LfsFile.PointerTo("two\n"));
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         var hunks = (await DiffService.GetHunksAsync(context, FileSide.Index, FileSide.WorkingTree, "data.csv", null, WhitespaceMode.None, Token)).Hunks;
 
@@ -171,23 +169,6 @@ public sealed class ShownDiffServiceTests : IDisposable
     }
 
     private static string Numbered(int count) => string.Concat(Enumerable.Range(1, count).Select(number => $"line {number}\n"));
-
-    private static string Pointer(string content) =>
-        $"version https://git-lfs.github.com/spec/v1\noid sha256:{Oid(content)}\nsize {Encoding.UTF8.GetByteCount(content)}\n";
-
-    private static string Oid(string content) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
-
-    private void CommitPointer(string path, string content, bool store = true)
-    {
-        var oid = Oid(content);
-        if (store)
-        {
-            _repository.WriteFile($".git/lfs/objects/{oid[..2]}/{oid[2..4]}/{oid}", content);
-        }
-
-        _repository.WriteFile(path, Pointer(content));
-        _repository.Commit($"Change {path}");
-    }
 
     private Task<RepositoryContext> OpenAsync(bool trusted)
     {
