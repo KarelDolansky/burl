@@ -8,6 +8,9 @@ namespace Burl.Core.Staging;
 /// <summary>Stages and unstages whole paths.</summary>
 public static class StagingService
 {
+    /// <summary>What git says since the version that has <c>add --sparse</c> (2.34, stable in the C locale); older ones do not refuse.</summary>
+    private const string OutsideSparseCheckout = "outside of your sparse-checkout definition";
+
     /// <summary>
     /// Stages the paths as they are in the working tree, including deletions and both sides of a rename. A path that is
     /// neither in the working tree nor in the index any more is left out: there is nothing of it to stage.
@@ -63,15 +66,24 @@ public static class StagingService
         return writer.RunAsync(repository, (session, token) => write(session, validated, token), cancellationToken);
     }
 
-    /// <summary>git stages none of the paths when one of them is gone, so it runs again with those that are left.</summary>
+    /// <summary>
+    /// git stages none of the paths when one of them is gone, so it runs again with those that are left. It refuses files
+    /// outside of a sparse checkout, because it may remove them later; the user chose the files that the status shows, and
+    /// a conflict in one could not be resolved otherwise.
+    /// </summary>
     private static async Task StageExistingAsync(WriteSession session, IReadOnlyList<string> paths, CancellationToken cancellationToken)
     {
+        IReadOnlyList<string> command = ["add", "--all"];
         while (paths.Count > 0)
         {
             try
             {
-                await session.RunOnPathsAsync(["add", "--all"], paths, cancellationToken);
+                await session.RunOnPathsAsync(command, paths, cancellationToken);
                 return;
+            }
+            catch (GitCommandFailedException failed) when (command.Count == 2 && failed.StandardError.Contains(OutsideSparseCheckout, StringComparison.Ordinal))
+            {
+                command = ["add", "--all", "--sparse"];
             }
             catch (GitCommandFailedException)
             {

@@ -96,6 +96,21 @@ public sealed class StagingServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task StageAsync_StagesFilesOutsideOfASparseCheckout()
+    {
+        Assert.SkipUnless(InstalledGit.Version >= new GitVersion(2, 35, 0), "Older git sets sparse checkouts up in another way.");
+        _repository.WriteFile("other/d.txt", "d\n");
+        _repository.Commit("Other");
+        _repository.Git("sparse-checkout", "set", "--cone", "dir");
+        _repository.WriteFile("other/d.txt", "changed\n").WriteFile("other/new.txt", "new\n").WriteFile("dir/c.txt", "changed\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await StagingService.StageAsync(Writer, context, ["gone.txt", "other/d.txt", "other/new.txt", "dir/c.txt"], Token);
+
+        Status().ShouldBe(["M  dir/c.txt", "M  other/d.txt", "A  other/new.txt"]);
+    }
+
+    [Fact]
     public async Task ManyPathsAreStagedUnstagedAndDiscardedAtOnce()
     {
         var directory = "directory-" + new string('d', 60);

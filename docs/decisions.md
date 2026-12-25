@@ -138,6 +138,9 @@ for them (`SchemaReferenceIds`).
   locale, no prompts).
 - **Unstaging** is `reset --quiet` with paths, which also works before the first commit, when `restore --staged`
   has no HEAD to restore from; with paths, `reset` never moves HEAD.
+- **Staging** is `add --all` with paths. git stages none of them when one is gone meanwhile, and refuses those outside of a
+  sparse checkout, also a conflicted one. The user chose them from the list, so Burl runs it again without the missing
+  ones, or with `--sparse`.
 - **Discarding keeps a copy.** Before `restore --worktree` or deleting untracked files, Burl copies every file it
   will change (content, Unix mode, symlink target) to `discarded/<id>` in its state directory, with a manifest of the
   state each file has afterwards. Undo puts the files back only when none of them has other content by then (409
