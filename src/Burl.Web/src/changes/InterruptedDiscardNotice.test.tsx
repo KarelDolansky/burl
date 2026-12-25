@@ -13,7 +13,7 @@ const discard: UndoableDiscard = {
   created: '2026-01-02T10:00:00+00:00',
   paths: ['a.txt', 'b.txt'],
   cause: 'Abort',
-  interrupted: true,
+  interrupted: 'Discard',
 };
 
 function renderNotice(discards: UndoableDiscard[]) {
@@ -37,7 +37,7 @@ describe('InterruptedDiscardNotice', () => {
   });
 
   it('leads to the copies of an interrupted abort until it is dismissed', async () => {
-    const { onShow } = renderNotice([{ ...discard, backupId: 'newer', interrupted: false }, discard]);
+    const { onShow } = renderNotice([{ ...discard, backupId: 'newer', interrupted: null }, discard]);
 
     const notice = await screen.findByRole('region', { name: 'Interrupted discard' });
     expect(notice.textContent).toContain('stopped while an operation was being aborted');
@@ -50,8 +50,17 @@ describe('InterruptedDiscardNotice', () => {
     expect(screen.queryByRole('region')).toBeNull();
   });
 
+  it('names an interrupted undo', async () => {
+    renderNotice([{ ...discard, paths: ['a.txt'], interrupted: 'Undo' }]);
+
+    const notice = await screen.findByRole('region', { name: 'Interrupted discard' });
+    expect(notice.textContent).toContain(
+      'stopped while files were being restored. One file is not as before',
+    );
+  });
+
   it('says nothing about discards that ran to their end', async () => {
-    const { answered } = renderNotice([{ ...discard, interrupted: false }]);
+    const { answered } = renderNotice([{ ...discard, interrupted: null }]);
 
     await waitFor(() => {
       expect(answered).toHaveBeenCalled();

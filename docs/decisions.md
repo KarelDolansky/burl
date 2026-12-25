@@ -168,14 +168,14 @@ for them (`SchemaReferenceIds`).
   will change (content, Unix mode, symlink target) to `discarded/<id>` in its state directory, with a manifest of the
   state each file has afterwards. Undo puts the files back only when none of them has other content by then (409
   `discard-undo-conflict` otherwise) and then deletes the copy; a file that is missing or already back does not stop
-  it, so an undo that failed at a file another program holds can be repeated. It first writes all files under temporary
-  names beside their places (`ReturningFiles`) and only then removes and moves anything, so a full disk or an
-  unreadable copy leaves everything as it was. On Windows a read-only file is
+  it, so an undo that failed at a file another program holds can be repeated. It first writes all files into a
+  directory `.burl-undo-<id>` in the working tree (`ReturningFiles`), which its own `.gitignore` hides, and only then
+  removes and moves anything, so a full disk or an unreadable copy leaves everything as it was. On Windows a read-only file is
   discarded like any other, as git does it. A copy that cannot be removed loses its manifest, goes when it expires, and
   stops neither the discard nor the undo. A discard that fails halfway keeps the copies of the files it discarded until
   then. When Burl or the computer stops in the middle, or the end cannot be recorded, the manifest has no states. Such a
   discard is listed as interrupted, with the files that are not as they were before, and a notice leads to it when the
-  repository is opened. Nobody knows whether its files were edited since, so the undo replaces one only when git has its
+  repository is opened. So is an undo that left its directory behind. Nobody knows whether its files were edited since, so the undo replaces one only when git has its
   content as an object (`hash-object` without `-w`, the only form allowed). A file that another program writes while the copies are made stops the discard before it starts, and one written
   before it would be deleted stays (409 `discard-files-changed`): no copy has its new content. **Restore discarded changes…** lists the discards of the working tree that still have a copy. Copies expire
   after 7 days, or sooner when all of them take more than 2 GB: the oldest go first, at the next discard, at the start

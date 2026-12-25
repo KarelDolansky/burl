@@ -39,7 +39,7 @@ function DiscardRow({
         </div>
         <div className="text-small text-muted" title={absoluteTime(created)}>
           {relativeTime(created, now)}, {discardCauses[discard.cause]}
-          {discard.interrupted && ' (interrupted)'}
+          {discard.interrupted !== null && ' (interrupted)'}
         </div>
       </div>
       <button type="button" className={buttonClass} disabled={pending} onClick={onRestore}>

@@ -38,14 +38,14 @@ describe('DiscardedChangesDialog', () => {
         created: '2026-01-03T10:00:00+00:00',
         paths: ['a.txt', 'b.txt', 'c.txt'],
         cause: 'Abort',
-        interrupted: true,
+        interrupted: 'Discard',
       },
       {
         backupId: 'first',
         created: '2026-01-02T10:00:00+00:00',
         paths: ['notes.md'],
         cause: 'Discard',
-        interrupted: false,
+        interrupted: null,
       },
     ]);
 

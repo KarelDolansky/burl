@@ -39,7 +39,7 @@ internal static class ChangeEndpoints
         repo.MapGet("/discard", (string repoId, RepositoryRegistry registry, RepositoryWriter writer, DiscardBackupStore backups, CancellationToken cancellationToken) =>
                 DiscardService.ListAsync(writer, backups, registry.Get(repoId), cancellationToken))
             .WithName("GetDiscards")
-            .WithDescription("The discards of the working tree that can still be undone, newest first. Their copies are kept for 7 days, or until newer ones need the space. One that is interrupted did not run to its end, because Burl or the computer stopped or the end could not be recorded; its paths are the files that are not as they were before.");
+            .WithDescription("The discards of the working tree that can still be undone, newest first. Their copies are kept for 7 days, or until newer ones need the space. interrupted names the step that did not run to its end, because Burl or the computer stopped or the end could not be recorded; the paths are then the files that are not as they were before the discard.");
 
         repo.MapPost("/discard/{backupId}/undo", UndoDiscardAsync)
             .WithName("UndoDiscard")

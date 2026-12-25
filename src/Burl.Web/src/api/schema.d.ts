@@ -924,7 +924,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description The discards of the working tree that can still be undone, newest first. Their copies are kept for 7 days, or until newer ones need the space. One that is interrupted did not run to its end, because Burl or the computer stopped or the end could not be recorded; its paths are the files that are not as they were before. */
+    /** @description The discards of the working tree that can still be undone, newest first. Their copies are kept for 7 days, or until newer ones need the space. interrupted names the step that did not run to its end, because Burl or the computer stopped or the end could not be recorded; the paths are then the files that are not as they were before the discard. */
     get: operations['GetDiscards'];
     put?: never;
     /** @description Discards unstaged changes: tracked files go back to their index version, untracked files are deleted; ignored files, staged changes and submodules stay. The files are copied first, so the discard can be undone; 413 when they are too large to copy, unless withoutBackup is set. 409 files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching a branch. 400 for a conflicted path or a nested repository. */
@@ -2702,6 +2702,8 @@ export interface components {
       /** @description Absolute path of the folder to make a repository; it is created when it does not exist. */
       directory: string;
     };
+    /** @enum {unknown} */
+    InterruptedStep: 'Discard' | 'Undo' | null;
     /**
      * @description Which parts of a changed line pair the diff viewer highlights.
      * @enum {unknown}
@@ -3578,11 +3580,7 @@ export interface components {
       paths: string[];
       /** @description What took them away. */
       cause: components['schemas']['DiscardCause'];
-      /**
-       * @description Burl or the computer stopped before the end, or the end could not be recorded. Paths are then the
-       *     files that are not as they were before.
-       */
-      interrupted: boolean;
+      interrupted: null | components['schemas']['InterruptedStep'];
     };
     /** @description The commit that was undone. */
     UndoneCommit: {

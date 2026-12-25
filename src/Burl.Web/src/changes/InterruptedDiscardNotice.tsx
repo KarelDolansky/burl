@@ -4,7 +4,7 @@ import { useDiscards } from './useDiscards';
 
 const buttonClass = 'shrink-0 rounded-ui border border-border bg-bg px-2 hover:bg-hover';
 
-const interruptions: Record<UndoableDiscard['cause'], string> = {
+const interruptedDiscards: Record<UndoableDiscard['cause'], string> = {
   Discard: 'while changes were being discarded',
   TakeSide: 'while conflicted files were being replaced with one side',
   SkipCommit: 'while a commit was being skipped',
@@ -12,7 +12,7 @@ const interruptions: Record<UndoableDiscard['cause'], string> = {
 };
 
 /**
- * Says that Burl or the computer stopped in the middle of a discard, abort or skip, and that the files it took away can
+ * Says that Burl or the computer stopped in the middle of a discard, abort, skip or undo, and that the files it took away can
  * be restored: nothing else would lead to their copies.
  */
 export function InterruptedDiscardNotice({ repoId, onShow }: { repoId: string; onShow: () => void }) {
@@ -22,7 +22,7 @@ export function InterruptedDiscardNotice({ repoId, onShow }: { repoId: string; o
     'changes.dismissed-interruption',
     null,
   );
-  const interrupted = discards.data?.find((discard) => discard.interrupted);
+  const interrupted = discards.data?.find((discard) => discard.interrupted !== null);
   if (interrupted === undefined || interrupted.backupId === dismissed) {
     return null;
   }
@@ -34,8 +34,11 @@ export function InterruptedDiscardNotice({ repoId, onShow }: { repoId: string; o
       className="flex shrink-0 items-start gap-2 border-b border-border bg-panel-2 px-pad py-1 text-small"
     >
       <p className="min-w-0 flex-1">
-        Burl or the computer stopped {interruptions[interrupted.cause]}.{' '}
-        {count === 1 ? 'One file is' : `${String(count)} files are`} not as before, but Burl kept a copy.
+        Burl or the computer stopped{' '}
+        {interrupted.interrupted === 'Undo'
+          ? 'while files were being restored'
+          : interruptedDiscards[interrupted.cause]}
+        . {count === 1 ? 'One file is' : `${String(count)} files are`} not as before, but Burl kept a copy.
       </p>
       <button type="button" className={buttonClass} onClick={onShow}>
         Restore…

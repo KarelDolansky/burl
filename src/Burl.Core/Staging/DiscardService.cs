@@ -21,16 +21,26 @@ public sealed class DiscardHookFailedException(DiscardResult result, CheckoutHoo
     public DiscardResult Result => result;
 }
 
+/// <summary>What Burl was doing when it or the computer stopped.</summary>
+public enum InterruptedStep
+{
+    /// <summary>It took the files away, or it could not record that it was done.</summary>
+    Discard,
+
+    /// <summary>It put the files back.</summary>
+    Undo,
+}
+
 /// <summary>A discard that can be undone.</summary>
 /// <param name="BackupId">Id of the copies that undo it.</param>
 /// <param name="Created">When it happened.</param>
 /// <param name="Paths">The files that were set back or deleted.</param>
 /// <param name="Cause">What took them away.</param>
 /// <param name="Interrupted">
-/// Burl or the computer stopped before the end, or the end could not be recorded. <paramref name="Paths"/> are then the
-/// files that are not as they were before.
+/// The step that did not run to its end; null when all did. <paramref name="Paths"/> are then the files that are not as
+/// they were before the discard.
 /// </param>
-public sealed record UndoableDiscard(string BackupId, DateTimeOffset Created, IReadOnlyList<string> Paths, DiscardCause Cause, bool Interrupted);
+public sealed record UndoableDiscard(string BackupId, DateTimeOffset Created, IReadOnlyList<string> Paths, DiscardCause Cause, InterruptedStep? Interrupted);
 
 /// <summary>
 /// Discards unstaged changes: tracked files go back to their index version, untracked files and those only marked for
@@ -67,7 +77,7 @@ public static class DiscardService
     }
 
     /// <summary>The discards of the working tree whose copies are still kept, newest first.</summary>
-    /// <param name="writer">Knows whether a discard is running, which is not complete either.</param>
+    /// <param name="writer">Knows whether a discard or undo is running, which is not complete either.</param>
     /// <param name="backups">Keeps the copies.</param>
     /// <param name="repository">The repository; one without a working tree or on a server has none.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
@@ -88,26 +98,32 @@ public static class DiscardService
 
         foreach (var backup in await backups.ListAsync(workingTree, cancellationToken))
         {
-            if (backup.Complete)
+            if (InterruptedStepOf(backup) is null)
             {
-                discards.Add(Describe(backup, backup.Files, interrupted: false));
+                discards.Add(Describe(backup, backup.Files, interrupted: null));
             }
             else if (!writer.IsChangingFiles(repository) && await ReadAgainAsync(backup) is { } ended)
             {
-                var files = ended.Complete ? ended.Files : [.. ended.Files.Where(file => !IsAsBefore(backups, ended, file, workingTree))];
+                var interrupted = InterruptedStepOf(ended);
+                var files = interrupted is null ? ended.Files : [.. ended.Files.Where(file => !IsAsBefore(backups, ended, file, workingTree))];
                 if (files.Count > 0)
                 {
-                    discards.Add(Describe(ended, files, interrupted: !ended.Complete));
+                    discards.Add(Describe(ended, files, interrupted));
                 }
             }
         }
 
         return discards;
 
-        static UndoableDiscard Describe(DiscardBackup backup, IReadOnlyList<DiscardedFile> files, bool interrupted) =>
+        InterruptedStep? InterruptedStepOf(DiscardBackup backup) =>
+            !backup.Complete ? InterruptedStep.Discard
+            : ReturningFiles.AreLeft(backup, workingTree) ? InterruptedStep.Undo
+            : null;
+
+        static UndoableDiscard Describe(DiscardBackup backup, IReadOnlyList<DiscardedFile> files, InterruptedStep? interrupted) =>
             new(backup.Id, backup.Created, [.. files.Select(file => file.Path)], backup.Cause, interrupted);
 
-        // The discard may have ended after the first read.
+        // The discard or undo may have ended after the first read.
         async Task<DiscardBackup?> ReadAgainAsync(DiscardBackup backup)
         {
             try
@@ -139,7 +155,7 @@ public static class DiscardService
     /// <summary>
     /// Puts the files of a discard back, if none of them has other content now. A file that is missing or already back
     /// is no obstacle, so an undo that failed at a file another program holds can be repeated. All files are written
-    /// beside their places first, so nothing is changed when one of them cannot be written. Nobody knows what an
+    /// into a directory of their own first, so nothing is changed when one of them cannot be written. Nobody knows what an
     /// interrupted discard left in a file, so it is replaced only when git has its content.
     /// </summary>
     /// <exception cref="DiscardBackupNotFoundException">The backup is unknown, expired, undone or of another repository.</exception>
