@@ -898,6 +898,13 @@ for them (`SchemaReferenceIds`).
   that saves atomically. Read-only files answer 422 `file-read-only`. On Windows another program that has
   the file open for a moment, such as a virus scanner, refuses the replacement, so it is tried again for half a second
   (`FileReplacement`, also for Burl's own files).
+- **A save takes turns with git.** git looks for local changes only before it starts to write, so a file saved during a
+  switch, a pull or a hook that puts changes aside would be overwritten without a word, or would bring the old
+  version onto the new branch. So a save waits for Burl's writes in the same working tree
+  (`RepositoryWriter.RunOnFilesAsync`); a fetch and a push change no files and hold up no save, a pull does from the
+  end of its fetch. For another git process it waits while `index.lock` exists, at most `IndexLockWait`, and is then
+  refused (409 `repository-locked`); the edit stays in the buffer. Right before the swap the file is read again, as
+  other programs know no turns.
 - **Allowed targets.** A path inside the working tree (the same validation as reads: no `.git`, no directory link
   leading outside or into `.git`, also not through another link) that is a regular file. Symbolic links, directories,
   FIFOs, sockets and devices are refused. .NET reports FIFOs and devices as normal files on Linux, so the type comes

@@ -18,6 +18,9 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
 
     public RepositoryContext Repository => repository;
 
+    /// <summary>The turn to change files; null for a write that changes none.</summary>
+    internal WorkingTreeHold? WorkingTree { get; init; }
+
     /// <summary>What git wrote when it could not replace or delete files of the working tree; null when it could.</summary>
     internal string? NotWritten { get; private set; }
 
@@ -50,6 +53,11 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
             ConfigOverrides = repository.IsBare ? [GitCommandLine.AnyBareRepository, .. overrides] : overrides,
             Unattended = input.Unattended,
         };
+        if (FileCommands.Contains(request.Subcommand))
+        {
+            await HoldWorkingTreeAsync(cancellationToken);
+        }
+
         await IndexLock.WaitAsync(repository.GitDirectory, request.Subcommand, indexLockWait, cancellationToken);
         var autoStash = await AutoStash.BeforeAsync(this, arguments, cancellationToken);
         GitResult? result = null;
@@ -90,6 +98,12 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
                 new GitCommandFailedException(request.ToString(), result.ExitCode, result.StandardError))
             : result;
     }
+
+    /// <summary>
+    /// Waits for a save that runs and lets no other start until the write ends. A network write calls it before it looks
+    /// at the files it is going to change; other writes have it from their start.
+    /// </summary>
+    internal Task HoldWorkingTreeAsync(CancellationToken cancellationToken) => WorkingTree?.TakeAsync(cancellationToken) ?? Task.CompletedTask;
 
     private void NoteNotWritten(string standardError)
     {

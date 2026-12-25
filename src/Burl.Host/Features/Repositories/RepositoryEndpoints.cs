@@ -5,6 +5,7 @@ using Burl.Core.Repositories;
 using Burl.Core.Storage;
 using Burl.Core.Trust;
 using Burl.Core.Watching;
+using Burl.Core.Writing;
 using Burl.Host.Features.Settings;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -43,7 +44,7 @@ internal static class RepositoryEndpoints
         repo.MapGet("/file", ReadFileAsync).WithName("GetFileContent");
         repo.MapPut("/file", SaveFileAsync)
             .WithName("SaveFile")
-            .WithDescription("Saves a working-tree file edited in the diff viewer; 409 when it changed on disk since baseHash.");
+            .WithDescription("Saves a working-tree file edited in the diff viewer, after the writes that may change files; 409 when it changed on disk since baseHash.");
 
         repo.MapGet("/diff/hunks", GetHunksAsync).WithName("GetDiffHunks");
 
@@ -112,6 +113,7 @@ internal static class RepositoryEndpoints
     /// <param name="path">Repository-relative path of the working-tree file.</param>
     /// <param name="request">The edited text and how to write it.</param>
     /// <param name="registry">Open repositories.</param>
+    /// <param name="writer">Keeps the save apart from git's changes of files.</param>
     /// <param name="temp">Scratch files of the comparison with the text on disk.</param>
     /// <param name="cancellationToken">Request aborted.</param>
     private static Task<FileSaveResult> SaveFileAsync(
@@ -119,9 +121,10 @@ internal static class RepositoryEndpoints
         string path,
         FileSaveRequest request,
         RepositoryRegistry registry,
+        RepositoryWriter writer,
         SessionTempDirectory temp,
         CancellationToken cancellationToken) =>
-        WorkingTreeFileWriter.SaveAsync(temp, registry.Get(repoId), path, request, cancellationToken);
+        WorkingTreeFileWriter.SaveAsync(writer, temp, registry.Get(repoId), path, request, cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
     /// <param name="request">The buffer and the side to compare it with.</param>

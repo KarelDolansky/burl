@@ -3,6 +3,7 @@ using System.Text;
 using Burl.Core.Diff;
 using Burl.Core.Repositories;
 using Burl.Core.Storage;
+using Burl.Core.Writing;
 
 namespace Burl.Core.Content;
 
@@ -21,9 +22,11 @@ public sealed record FileSaveResult(string ContentHash, long Size);
 /// <summary>
 /// Saves a working-tree file edited in the diff viewer. The file is replaced atomically and keeps its permissions,
 /// encoding, byte order mark and line endings: also in a file that mixes them, only the edited lines change.
+/// It waits for the writes of Burl and of other git processes that may change files.
 /// </summary>
 public static class WorkingTreeFileWriter
 {
+    /// <param name="writer">Keeps the save apart from git's changes of files.</param>
     /// <param name="temp">Holds the texts while git compares them.</param>
     /// <param name="repository">A repository with a working tree.</param>
     /// <param name="path">The file.</param>
@@ -35,17 +38,31 @@ public static class WorkingTreeFileWriter
     /// <exception cref="LossyEncodingException">The file has bytes that are not valid in the encoding, so a save would change them.</exception>
     /// <exception cref="UnrepresentableCharactersException">The encoding cannot represent some characters.</exception>
     /// <exception cref="ReadOnlyFileException">The file is read-only.</exception>
-    public static async Task<FileSaveResult> SaveAsync(
+    /// <exception cref="RepositoryLockedException">Another git process holds the index, so it may be changing files.</exception>
+    public static Task<FileSaveResult> SaveAsync(
+        RepositoryWriter writer,
         SessionTempDirectory temp,
         RepositoryContext repository,
         string path,
         FileSaveRequest request,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(request);
-        Writing.RemoteRepositoryReadOnlyException.ThrowIfRemote(repository);
+        RemoteRepositoryReadOnlyException.ThrowIfRemote(repository);
         var workingTree = repository.WorkingTree ?? throw new ArgumentException("A bare repository has no working tree.");
+        return writer.RunOnFilesAsync(repository, token => SaveAsync(temp, repository, workingTree, path, request, token), cancellationToken);
+    }
+
+    private static async Task<FileSaveResult> SaveAsync(
+        SessionTempDirectory temp,
+        RepositoryContext repository,
+        string workingTree,
+        string path,
+        FileSaveRequest request,
+        CancellationToken cancellationToken)
+    {
         var location = RepositoryPath.ResolveInWorkingTree(workingTree, path);
         var encoding = TextDecoding.GetEncoding(request.Encoding, new RecordingEncoderFallback(), DecoderFallback.ReplacementFallback);
         var preamble = request.HasByteOrderMark ? encoding.GetPreamble() : [];
@@ -54,6 +71,21 @@ public static class WorkingTreeFileWriter
             throw new ArgumentException($"The encoding '{request.Encoding}' has no byte order mark.");
         }
 
+        var current = ReadUnchanged(path, location, request.BaseHash);
+        if (!TextDecoding.RoundTrips(current, encoding))
+        {
+            throw new LossyEncodingException($"'{path}' has bytes that are not valid {encoding.WebName}; saving would replace them. Choose another encoding.");
+        }
+
+        var text = await WithLineEndingsOfAsync(temp, repository, Decode(current, encoding), request.Content, cancellationToken);
+        var bytes = Encode(text, encoding, preamble);
+        await ReplaceAsync(location, bytes, () => ReadUnchanged(path, location, request.BaseHash), cancellationToken);
+        return new FileSaveResult(ContentHash.Of(bytes), bytes.Length);
+    }
+
+    /// <summary>Reads the file when it is still the one the edit started from.</summary>
+    private static byte[] ReadUnchanged(string path, string location, string baseHash)
+    {
         switch (FileType.Of(location))
         {
             case FileKind.Missing:
@@ -69,22 +101,11 @@ public static class WorkingTreeFileWriter
             throw new ReadOnlyFileException($"'{path}' is read-only.");
         }
 
-        var current = await File.ReadAllBytesAsync(location, cancellationToken);
+        var current = File.ReadAllBytes(location);
         var currentHash = ContentHash.Of(current);
-        if (!string.Equals(currentHash, request.BaseHash, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new FileChangedOnDiskException($"'{path}' changed on disk after it was opened.") { CurrentHash = currentHash };
-        }
-
-        if (!TextDecoding.RoundTrips(current, encoding))
-        {
-            throw new LossyEncodingException($"'{path}' has bytes that are not valid {encoding.WebName}; saving would replace them. Choose another encoding.");
-        }
-
-        var text = await WithLineEndingsOfAsync(temp, repository, Decode(current, encoding), request.Content, cancellationToken);
-        var bytes = Encode(text, encoding, preamble);
-        await ReplaceAsync(location, bytes, cancellationToken);
-        return new FileSaveResult(ContentHash.Of(bytes), bytes.Length);
+        return string.Equals(currentHash, baseHash, StringComparison.OrdinalIgnoreCase)
+            ? current
+            : throw new FileChangedOnDiskException($"'{path}' changed on disk after it was opened.") { CurrentHash = currentHash };
     }
 
     private static async Task<string> WithLineEndingsOfAsync(
@@ -132,8 +153,12 @@ public static class WorkingTreeFileWriter
     private static string Describe(string character) =>
         $"'{character}' (U+{char.ConvertToUtf32(character, 0).ToString("X4", CultureInfo.InvariantCulture)})";
 
-    /// <summary>Writes a temporary file next to the target, then swaps it in, so readers never see a partial file and nobody else can read a private one.</summary>
-    private static async Task ReplaceAsync(string location, byte[] bytes, CancellationToken cancellationToken)
+    /// <summary>
+    /// Writes a temporary file next to the target, then swaps it in, so readers never see a partial file and nobody else
+    /// can read a private one. <paramref name="ensureUnchanged"/> runs right before each swap: another program may have
+    /// written the file meanwhile.
+    /// </summary>
+    private static async Task ReplaceAsync(string location, byte[] bytes, Action ensureUnchanged, CancellationToken cancellationToken)
     {
         var directory = Path.GetDirectoryName(location)!;
         var temporary = Path.Combine(directory, $".{Guid.NewGuid():N}.burl-save");
@@ -149,6 +174,7 @@ public static class WorkingTreeFileWriter
             options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
         }
 
+        var isSwapping = false;
         try
         {
             await using (var stream = new FileStream(temporary, options))
@@ -157,16 +183,27 @@ public static class WorkingTreeFileWriter
                 stream.Flush(flushToDisk: true);
             }
 
-            if (!OperatingSystem.IsWindows())
-            {
-                File.SetUnixFileMode(temporary, File.GetUnixFileMode(location));
-            }
+            await FileReplacement.RunAsync(
+                () =>
+                {
+                    if (!isSwapping || File.Exists(location))
+                    {
+                        ensureUnchanged();
+                    }
 
-            await FileReplacement.RunAsync(() => SwapIn(temporary, location), cancellationToken);
+                    if (!OperatingSystem.IsWindows())
+                    {
+                        File.SetUnixFileMode(temporary, File.GetUnixFileMode(location));
+                    }
+
+                    isSwapping = true;
+                    SwapIn(temporary, location);
+                },
+                cancellationToken);
         }
         catch
         {
-            if (!OperatingSystem.IsWindows() || File.Exists(location))
+            if (!OperatingSystem.IsWindows() || !isSwapping || File.Exists(location))
             {
                 File.Delete(temporary);
             }

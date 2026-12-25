@@ -15,6 +15,9 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IOptions<GitOptions>
 {
     private readonly ConcurrentDictionary<string, RepositoryGate> _gates = new(StringComparer.Ordinal);
 
+    /// <summary>Whose turn it is to change files (<see cref="WorkingTreeHold"/>), by the git directory of the working tree.</summary>
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _workingTrees = new(StringComparer.Ordinal);
+
     /// <summary>
     /// Runs a local write. It is cancellable only until it starts: git stopped in the middle would leave its lock file
     /// and half of its changes behind, so <paramref name="write"/> gets a token that is never cancelled.
@@ -28,13 +31,16 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IOptions<GitOptions>
         RepositoryContext repository,
         Func<WriteSession, CancellationToken, Task<T>> write,
         CancellationToken cancellationToken) =>
-        RunCoreAsync(repository, write, cancellationToken, CancellationToken.None);
+        RunCoreAsync(repository, write, changesFiles: true, cancellationToken, CancellationToken.None);
 
     /// <inheritdoc cref="RunAsync{T}"/>
     public Task RunAsync(RepositoryContext repository, Func<WriteSession, CancellationToken, Task> write, CancellationToken cancellationToken) =>
         RunAsync(repository, WithoutResult(write), cancellationToken);
 
-    /// <summary>Runs a write that waits for another machine (a fetch, pull or push) and stays cancellable all the time.</summary>
+    /// <summary>
+    /// Runs a write that waits for another machine (a fetch, pull or push) and stays cancellable all the time. Files are
+    /// saved beside it until it calls <see cref="WriteSession.HoldWorkingTreeAsync"/>.
+    /// </summary>
     /// <inheritdoc cref="RunAsync{T}"/>
     public async Task<T> RunNetworkAsync<T>(
         RepositoryContext repository,
@@ -46,7 +52,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IOptions<GitOptions>
         await gate.EnterNetworkAsync(cancellationToken);
         try
         {
-            return await RunCoreAsync(repository, write, cancellationToken, cancellationToken);
+            return await RunCoreAsync(repository, write, changesFiles: false, cancellationToken, cancellationToken);
         }
         finally
         {
@@ -97,14 +103,40 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IOptions<GitOptions>
     }
 
     /// <summary>
-    /// Waits for the running writes and lets no other start in their repositories. For the end of the application, once
-    /// it takes no more requests.
+    /// Runs a change of files that git takes no part in, such as a save, after the writes that change files of the same
+    /// working tree. It starts no program of the repository, so it needs no trust.
     /// </summary>
-    public Task CompleteAsync() => Task.WhenAll(_gates.Values.Select(gate => gate.Writes.WaitAsync()));
+    /// <param name="repository">A repository with a working tree.</param>
+    /// <param name="change">The change.</param>
+    /// <param name="cancellationToken">Cancels the wait and the change.</param>
+    /// <exception cref="RemoteRepositoryReadOnlyException">The repository was opened over SSH.</exception>
+    /// <exception cref="RepositoryLockedException">Another git process holds the index, so it may be changing files.</exception>
+    public async Task<T> RunOnFilesAsync<T>(RepositoryContext repository, Func<CancellationToken, Task<T>> change, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        ArgumentNullException.ThrowIfNull(change);
+        RemoteRepositoryReadOnlyException.ThrowIfRemote(repository);
+
+        using var files = HoldOf(repository);
+        await files.TakeAsync(cancellationToken);
+        await IndexLock.EnsureFreeAsync(repository.GitDirectory, options.Value.IndexLockWait, cancellationToken);
+        return await change(cancellationToken);
+    }
+
+    /// <summary>
+    /// Waits for the running writes and saves and lets no other start in their repositories. For the end of the
+    /// application, once it takes no more requests.
+    /// </summary>
+    public async Task CompleteAsync()
+    {
+        await Task.WhenAll(_gates.Values.Select(gate => gate.Writes.WaitAsync()));
+        await Task.WhenAll(_workingTrees.Values.Select(turn => turn.WaitAsync()));
+    }
 
     private async Task<T> RunCoreAsync<T>(
         RepositoryContext repository,
         Func<WriteSession, CancellationToken, Task<T>> write,
+        bool changesFiles,
         CancellationToken untilStarted,
         CancellationToken whileRunning)
     {
@@ -114,10 +146,16 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IOptions<GitOptions>
 
         var writes = GateOf(repository).Writes;
         await writes.WaitAsync(untilStarted);
-        var session = new WriteSession(repository, trust.BaseRunner, options.Value.IndexLockWait);
+        using var files = HoldOf(repository);
+        var session = new WriteSession(repository, trust.BaseRunner, options.Value.IndexLockWait) { WorkingTree = files };
         T result;
         try
         {
+            if (changesFiles)
+            {
+                await files.TakeAsync(untilStarted);
+            }
+
             await EnsureWritesAllowedAsync(repository, untilStarted);
             result = await write(session, whileRunning);
         }
@@ -142,6 +180,9 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IOptions<GitOptions>
     }
 
     private RepositoryGate GateOf(RepositoryContext repository) => _gates.GetOrAdd(repository.CommonDirectory, _ => new RepositoryGate());
+
+    private WorkingTreeHold HoldOf(RepositoryContext repository) =>
+        new(_workingTrees.GetOrAdd(repository.GitDirectory, _ => new SemaphoreSlim(1, 1)));
 
     private async Task EnsureWritesAllowedAsync(RepositoryContext repository, CancellationToken cancellationToken)
     {

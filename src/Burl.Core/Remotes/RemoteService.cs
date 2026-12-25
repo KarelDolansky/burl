@@ -203,6 +203,7 @@ public static class RemoteService
             };
 
             await NetworkAsync(session, ["fetch", "--progress", "--no-recurse-submodules", head.UpstreamRemote], new WriteInput(null, timeout, Progress: progress), token);
+            await session.HoldWorkingTreeAsync(token);
             await EnsureNothingInTheWayAsync(session, head.Branch, mode, onlyFastForward: command.Contains("--ff-only"), token);
 
             // git connects again, but then changes files, and stopped at that it would leave half of them behind.

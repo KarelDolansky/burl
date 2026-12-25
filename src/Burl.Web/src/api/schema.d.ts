@@ -571,7 +571,7 @@ export interface paths {
       cookie?: never;
     };
     get: operations['GetFileContent'];
-    /** @description Saves a working-tree file edited in the diff viewer; 409 when it changed on disk since baseHash. */
+    /** @description Saves a working-tree file edited in the diff viewer, after the writes that may change files; 409 when it changed on disk since baseHash. */
     put: operations['SaveFile'];
     post?: never;
     delete?: never;

@@ -26,12 +26,29 @@ internal static class IndexLock
     /// <param name="cancellationToken">Cancels the wait.</param>
     public static async Task WaitAsync(string gitDirectory, string command, TimeSpan limit, CancellationToken cancellationToken)
     {
-        if (!Commands.Contains(command))
+        if (Commands.Contains(command))
         {
-            return;
+            await WaitAsync(FileOf(gitDirectory), limit, cancellationToken);
         }
+    }
 
-        var file = Path.Combine(gitDirectory, "index.lock");
+    /// <summary>Waits as <see cref="WaitAsync(string, string, TimeSpan, CancellationToken)"/> does, for a change of files that git does not make.</summary>
+    /// <exception cref="RepositoryLockedException">The index is still held.</exception>
+    public static async Task EnsureFreeAsync(string gitDirectory, TimeSpan limit, CancellationToken cancellationToken)
+    {
+        var file = FileOf(gitDirectory);
+        await WaitAsync(file, limit, cancellationToken);
+        if (File.Exists(file))
+        {
+            throw new RepositoryLockedException(
+                $"Another git process may be changing files: '{file}' exists. Nothing was written. Try again when that process has finished; if none runs, one has crashed, and you can delete the file.");
+        }
+    }
+
+    private static string FileOf(string gitDirectory) => Path.Combine(gitDirectory, "index.lock");
+
+    private static async Task WaitAsync(string file, TimeSpan limit, CancellationToken cancellationToken)
+    {
         var started = Stopwatch.GetTimestamp();
         while (File.Exists(file) && Stopwatch.GetElapsedTime(started) < limit)
         {
