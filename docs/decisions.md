@@ -124,6 +124,10 @@ for them (`SchemaReferenceIds`).
   hooks and filters may be slow) limits it. A fetch, pull or push stays cancellable. When Burl ends, the process waits
   for a running write after the window has closed; it gives up the instance lock first, so a new launch meanwhile
   starts its own instance.
+- **A write ends with git, not with its output.** A program that a hook leaves in the background holds git's output
+  open, so waiting for the end of the output kept a commit running for as long as that program did. Half a second
+  after git has exited its output counts as complete; the rest is read and dropped, as a closed pipe would end the
+  program. On a server ssh itself waits for such a program.
 - **Writes use the runner without overrides** and the same global arguments as reads (`--literal-pathspecs`, C
   locale, no prompts).
 - **Unstaging** is `reset --quiet` with paths, which also works before the first commit, when `restore --staged`

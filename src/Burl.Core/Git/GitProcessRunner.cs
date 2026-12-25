@@ -42,10 +42,10 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
 
         return RunCoreAsync(
             request,
-            (process, token) =>
+            (process, output, token) =>
             [
                 () => WriteStandardInputAsync(process, request, token),
-                () => readOutput(process.StandardOutput.BaseStream, token),
+                () => readOutput(output, token),
             ],
             cancellationToken);
     }
@@ -62,12 +62,12 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
             throw new ArgumentException("An interactive session writes standard input itself.", nameof(request));
         }
 
-        return RunCoreAsync(request, (process, token) => [() => RunSessionAsync(process, session, token)], cancellationToken);
+        return RunCoreAsync(request, (process, output, token) => [() => RunSessionAsync(process, output, session, token)], cancellationToken);
     }
 
     private async Task<GitResult> RunCoreAsync(
         GitRequest request,
-        Func<Process, CancellationToken, IReadOnlyList<Func<Task>>> io,
+        Func<Process, Stream, CancellationToken, IReadOnlyList<Func<Task>>> io,
         CancellationToken cancellationToken)
     {
         if (request.Writes)
@@ -90,6 +90,16 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
         var ending = new Lazy<Task>(() => request.Writes ? ProcessTree.StopAsync(process, WriteStopGrace) : ProcessTree.KillAsync(process));
         using var endOnStop = stop.Token.UnsafeRegister(static state => _ = ((Lazy<Task>)state!).Value, ending);
 
+        // Only writes run hooks, which can leave a program behind that keeps the pipes open.
+        var exited = request.Writes ? ProcessTree.WaitForExitAsync(process, stop.Token) : null;
+        var stdout = process.StandardOutput.BaseStream;
+        var errors = process.StandardError;
+        if (exited is not null)
+        {
+            stdout = new ProcessOutputStream(stdout, exited);
+            errors = new StreamReader(new ProcessOutputStream(errors.BaseStream, exited), errors.CurrentEncoding);
+        }
+
         // The first I/O failure stops git, so the other pipes cannot block while nobody reads them.
         ExceptionDispatchInfo? failure = null;
         async Task Supervise(Func<Task> io)
@@ -107,12 +117,12 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
         }
 
         var stderr = request.StandardErrorProgress is { } progress
-            ? ReadProgressAsync(process.StandardError, progress, onOutput: () => timeoutSource.CancelAfter(timeout), stop.Token)
-            : process.StandardError.ReadToEndAsync(stop.Token);
+            ? ReadProgressAsync(errors, progress, onOutput: () => timeoutSource.CancelAfter(timeout), stop.Token)
+            : errors.ReadToEndAsync(stop.Token);
         try
         {
-            await Task.WhenAll([.. io(process, stop.Token).Select(Supervise), Supervise(() => stderr)]);
-            await ProcessTree.WaitForExitAsync(process, stop.Token);
+            await Task.WhenAll([.. io(process, stdout, stop.Token).Select(Supervise), Supervise(() => stderr)]);
+            await (exited ?? ProcessTree.WaitForExitAsync(process, stop.Token));
 
             // A stop can end the reads without an exception (a killed git closes its pipes, which reads as the end of
             // the output) and leave git already exited, with the exit code of a killed process.
@@ -151,12 +161,12 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
         return result;
     }
 
-    private static async Task RunSessionAsync(Process process, Func<Stream, Stream, CancellationToken, Task> session, CancellationToken cancellationToken)
+    private static async Task RunSessionAsync(Process process, Stream output, Func<Stream, Stream, CancellationToken, Task> session, CancellationToken cancellationToken)
     {
         var stdin = process.StandardInput.BaseStream;
         try
         {
-            await session(stdin, process.StandardOutput.BaseStream, cancellationToken);
+            await session(stdin, output, cancellationToken);
         }
         finally
         {

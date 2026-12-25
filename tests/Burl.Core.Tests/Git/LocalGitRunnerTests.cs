@@ -406,6 +406,33 @@ public sealed class LocalGitRunnerTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RunAsync_AProgramThatAHookLeftRunningIsNeitherWaitedForNorEnded(bool chatty)
+    {
+        _repository.WriteFile("a.txt", "a\n");
+        _repository.Commit("Add a");
+        _repository.Git("branch", "topic");
+        var output = chatty ? "echo waiting; " : string.Empty;
+        _repository.WriteHook("post-checkout", $"#!/bin/sh\necho from the hook\n(until [ -e go ]; do {output}sleep 0.1; done; echo late; echo late; touch finished) &\n");
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        limit.CancelAfter(TimeSpan.FromSeconds(30));
+
+        var result = await Runners.Create().RunAsync(
+            new GitRequest(_repository.Path, "switch", "--quiet", "--no-guess", "topic") { Writes = true },
+            limit.Token);
+
+        result.StandardError.ShouldContain("from the hook");
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        _repository.WriteFile("go", string.Empty);
+        while (!File.Exists(_repository.FullPath("finished")))
+        {
+            await Task.Delay(50, limit.Token);
+        }
+    }
+
+    [Theory]
     [InlineData("*.txt")]
     [InlineData("a?.txt")]
     [InlineData("[ab]1.txt")]
