@@ -1,4 +1,5 @@
 import type { GitRef } from '../api/history';
+import { groupBy } from '../ui/groupBy';
 
 export type BranchTreeRow =
   | {
@@ -76,18 +77,14 @@ export function branchTreeRows(
   );
   section('local', 'Local', shown.filter((ref) => ref.kind === 'Branch').sort(byName), 0);
 
-  const remotes = new Map<string, GitRef[]>();
-  for (const ref of shown.filter((ref) => ref.kind === 'RemoteBranch')) {
-    const remote = ref.name.split('/', 1)[0] ?? ref.name;
-    remotes.set(remote, [...(remotes.get(remote) ?? []), ref]);
-  }
-  const remoteCount = [...remotes.values()].reduce((count, items) => count + items.length, 0);
-  if (remoteCount > 0) {
+  const remoteBranches = shown.filter((ref) => ref.kind === 'RemoteBranch');
+  const remotes = groupBy(remoteBranches, (ref) => ref.name.split('/', 1)[0] ?? ref.name);
+  if (remoteBranches.length > 0) {
     rows.push({
       kind: 'section',
       key: 'remote',
       label: 'Remote',
-      count: remoteCount,
+      count: remoteBranches.length,
       depth: 0,
       collapsed: !isOpen('remote'),
     });

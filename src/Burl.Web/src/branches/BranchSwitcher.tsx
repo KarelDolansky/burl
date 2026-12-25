@@ -172,6 +172,9 @@ function BranchPicker({
                 </div>
               );
             })}
+            {section.hidden > 0 && (
+              <p className="px-pad text-small text-muted">{section.hidden} more. Type to narrow the list.</p>
+            )}
           </div>
         ))}
       </div>

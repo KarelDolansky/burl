@@ -1,3 +1,4 @@
+import { groupBy } from '../ui/groupBy';
 import { splitPath, type ChangeGroup, type ChangeGroupId, type ChangeItem } from './changeGroups';
 
 /** A row of the change list: a group label, a directory of the tree, or a changed path. */
@@ -29,16 +30,6 @@ function detailOf(item: ChangeItem, directory: string): string {
 
 function nameOf(item: ChangeItem): { name: string; directory: string } {
   return splitPath(item.parent === undefined ? item.path : item.path.slice(item.parent.length));
-}
-
-function childrenByParent(items: readonly ChangeItem[]): Map<string, ChangeItem[]> {
-  const children = new Map<string, ChangeItem[]>();
-  for (const item of items) {
-    if (item.parent !== undefined) {
-      children.set(item.parent, [...(children.get(item.parent) ?? []), item]);
-    }
-  }
-  return children;
 }
 
 /** Groups in git's order, each path on one row with its directory beside it. */
@@ -95,7 +86,7 @@ export function treeRows(groups: readonly ChangeGroup[], collapsed: ReadonlySet<
   const rows: ChangeRow[] = [];
   for (const group of groups) {
     rows.push({ kind: 'group', group });
-    const children = childrenByParent(group.items);
+    const children = groupBy(group.items, (item) => item.parent);
     const emit = (node: DirectoryNode, prefix: string, depth: number) => {
       for (const [segment, start] of [...node.directories].sort(([a], [b]) => compareNames(a, b))) {
         let name = segment;
@@ -134,7 +125,7 @@ export function treeRows(groups: readonly ChangeGroup[], collapsed: ReadonlySet<
         }
       }
     };
-    emit(treeOf(group.items.filter((item) => item.parent === undefined)), '', 0);
+    emit(treeOf(children.get(undefined) ?? []), '', 0);
   }
   return rows;
 }

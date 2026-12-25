@@ -20,6 +20,14 @@ export function shortBranch(fullName: string): string {
   return fullName.startsWith('refs/heads/') ? fullName.slice('refs/heads/'.length) : fullName;
 }
 
+/** The branches with the newest commits first, those of one time by name. */
+export function newestFirst(refs: readonly GitRef[]): GitRef[] {
+  return refs
+    .map((ref) => ({ ref, time: Date.parse(ref.tip.committedAt) }))
+    .sort((a, b) => b.time - a.time || a.ref.name.localeCompare(b.ref.name))
+    .map(({ ref }) => ref);
+}
+
 /** The local name for a remote branch: its name without the remote (`origin/feature` → `feature`). */
 export function localNameOf(remoteBranch: string): string {
   const slash = remoteBranch.indexOf('/');

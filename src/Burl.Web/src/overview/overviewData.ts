@@ -1,14 +1,10 @@
 import type { GitRef } from '../api/history';
 import type { RepositoryStatus } from '../api/repositories';
+import { newestFirst } from '../branches/branchRows';
 
 /** The local branches with the newest commits, newest first. */
 export function recentBranches(refs: readonly GitRef[], count: number): GitRef[] {
-  return refs
-    .filter((ref) => ref.kind === 'Branch')
-    .map((ref) => ({ ref, time: Date.parse(ref.tip.committedAt) }))
-    .sort((a, b) => b.time - a.time || a.ref.name.localeCompare(b.ref.name))
-    .slice(0, count)
-    .map(({ ref }) => ref);
+  return newestFirst(refs.filter((ref) => ref.kind === 'Branch')).slice(0, count);
 }
 
 function commits(count: number): string {
