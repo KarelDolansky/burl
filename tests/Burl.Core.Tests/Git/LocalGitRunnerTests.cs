@@ -410,6 +410,7 @@ public sealed class LocalGitRunnerTests : IDisposable
     [InlineData(true)]
     public async Task RunAsync_AProgramThatAHookLeftRunningIsNeitherWaitedForNorEnded(bool chatty)
     {
+        Assert.SkipWhen(InstalledGit.Version == new GitVersion(2, 36, 0), "This git itself waits for the output of its hooks.");
         _repository.WriteFile("a.txt", "a\n");
         _repository.Commit("Add a");
         _repository.Git("branch", "topic");

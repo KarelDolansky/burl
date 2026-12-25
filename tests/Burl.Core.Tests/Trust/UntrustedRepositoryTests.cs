@@ -247,7 +247,7 @@ public sealed class UntrustedRepositoryTests : IDisposable
         {
             // The marker script is no real key command, so git may fail after running it.
         }
-        catch (GitRefusedException)
+        catch (Exception exception) when (exception is GitRefusedException or CommitRefusedException)
         {
             // As above.
         }
