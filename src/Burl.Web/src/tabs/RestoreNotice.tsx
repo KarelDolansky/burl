@@ -45,7 +45,7 @@ export function RestoreNotice() {
           </p>
           <ul className="flex flex-col">
             {skipped.map((tab) => (
-              <li key={tab.path} className="truncate" title={tab.reason}>
+              <li key={tab.path} className="wrap-anywhere">
                 <span className="font-mono">{tab.path}</span>{' '}
                 <span className="text-muted">({tab.reason})</span>
               </li>
