@@ -45,22 +45,22 @@ and pane headers and 4 px to `--pad`. Columns of text are sized in `em`, so they
 
 ### Surfaces and text
 
-| Token            | Light     | Dark      | Use                                                                                |
-| ---------------- | --------- | --------- | ---------------------------------------------------------------------------------- |
-| `--bg`           | `#ffffff` | `#1b1d21` | Editor and window background                                                       |
-| `--panel`        | `#f6f7f9` | `#25282d` | Panes (lists, detail)                                                              |
-| `--panel-2`      | `#f0f1f4` | `#212328` | Navigation rail, pane headers, pills                                               |
-| `--titlebar`     | `#e9ebef` | `#25282d` | Title bar with repository tabs                                                     |
-| `--border`       | `#dcdfe4` | `#363a41` | Dividers, 1 px                                                                     |
-| `--text`         | `#1d2127` | `#d3d6dc` | Primary text                                                                       |
-| `--muted`        | `#656a75` | `#8b9099` | Secondary text, line numbers, paths                                                |
-| `--muted-select` | `#565b66` | `#aeb3bd` | Secondary text on `--select` (the `bg-select` class puts it in place of `--muted`) |
-| `--accent`       | `#2f6fde` | `#3d8bfd` | The one accent: active tab marker, HEAD ref, primary button, focus                 |
-| `--accent-text`  | `#ffffff` | `#ffffff` | Text on the accent                                                                 |
-| `--select`       | `#d3e0fa` | `#2a4170` | Selected row, active rail item                                                     |
-| `--text-select`  | `#a9c6f7` | `#2c5a9e` | Text selection in the editors                                                      |
-| `--hover`        | `#eaecf0` | `#2d3036` | Hovered row, current line                                                          |
-| `--focus`        | `#2f6fde` | `#6aa6ff` | Keyboard focus ring (2 px)                                                         |
+| Token            | Light     | Dark      | Use                                                                                                                               |
+| ---------------- | --------- | --------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `--bg`           | `#ffffff` | `#1b1d21` | Editor and window background                                                                                                      |
+| `--panel`        | `#f6f7f9` | `#25282d` | Panes (lists, detail)                                                                                                             |
+| `--panel-2`      | `#f0f1f4` | `#212328` | Navigation rail, pane headers, pills                                                                                              |
+| `--titlebar`     | `#e9ebef` | `#25282d` | Title bar with repository tabs                                                                                                    |
+| `--border`       | `#dcdfe4` | `#363a41` | Dividers, 1 px                                                                                                                    |
+| `--text`         | `#1d2127` | `#d3d6dc` | Primary text                                                                                                                      |
+| `--muted`        | `#656a75` | `#8b9099` | Secondary text, line numbers, paths                                                                                               |
+| `--muted-select` | `#565b66` | `#aeb3bd` | Secondary text on `--select` and the `--add-bg`, `--del-bg`, `--mod-bg` tints (their `bg-…` classes put it in place of `--muted`) |
+| `--accent`       | `#2f6fde` | `#3d8bfd` | The one accent: active tab marker, HEAD ref, primary button, focus                                                                |
+| `--accent-text`  | `#ffffff` | `#ffffff` | Text on the accent                                                                                                                |
+| `--select`       | `#d3e0fa` | `#2a4170` | Selected row, active rail item                                                                                                    |
+| `--text-select`  | `#a9c6f7` | `#2c5a9e` | Text selection in the editors                                                                                                     |
+| `--hover`        | `#eaecf0` | `#2d3036` | Hovered row, current line                                                                                                         |
+| `--focus`        | `#2f6fde` | `#6aa6ff` | Keyboard focus ring (2 px)                                                                                                        |
 
 ### Dark themes
 

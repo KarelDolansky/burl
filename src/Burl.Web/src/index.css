@@ -22,13 +22,10 @@
   --color-accent-text: var(--accent-text);
   --color-hover: var(--hover);
   --color-focus: var(--focus);
-  --color-add-bg: var(--add-bg);
   --color-add-strong: var(--add-strong);
   --color-add-mark: var(--add-mark);
-  --color-del-bg: var(--del-bg);
   --color-del-strong: var(--del-strong);
   --color-del-mark: var(--del-mark);
-  --color-mod-bg: var(--mod-bg);
   --color-mod-strong: var(--mod-strong);
   --color-mod-mark: var(--mod-mark);
   --color-status-ok: var(--status-ok);
@@ -46,6 +43,22 @@
 @utility bg-select {
   --muted: var(--muted-select);
   background-color: var(--select);
+}
+
+/* The tints of changed lines and notices, with secondary text that stays readable on them. */
+@utility bg-add-bg {
+  --muted: var(--muted-select);
+  background-color: var(--add-bg);
+}
+
+@utility bg-del-bg {
+  --muted: var(--muted-select);
+  background-color: var(--del-bg);
+}
+
+@utility bg-mod-bg {
+  --muted: var(--muted-select);
+  background-color: var(--mod-bg);
 }
 
 /* The squares that show through the transparent parts of an image. */
