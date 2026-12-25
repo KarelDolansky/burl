@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { createQueryClient } from './api/queryClient';
 import { App } from './App';
 import { guardDrops } from './app/dropGuard';
+import { refreshGitHubOnReturn } from './github/gitHubQuery';
 import './index.css';
 
 const root = document.getElementById('root');
@@ -14,6 +15,7 @@ if (root === null) {
 guardDrops(window);
 
 const queryClient = createQueryClient();
+refreshGitHubOnReturn(queryClient, window);
 
 createRoot(root).render(
   <StrictMode>

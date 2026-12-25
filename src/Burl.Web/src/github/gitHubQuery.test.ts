@@ -1,6 +1,15 @@
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PullRequestSummary } from '../api/github';
-import { gitHubFreshMs, gitHubQuery, hasRunningChecks } from './gitHubQuery';
+import { ApiError } from '../api/problem';
+import { queryKeys } from '../api/queryKeys';
+import {
+  gitHubFreshMs,
+  gitHubQuery,
+  gitHubReturnMs,
+  hasRunningChecks,
+  refreshGitHubOnReturn,
+} from './gitHubQuery';
 
 const pullRequest: PullRequestSummary = {
   number: 7,
@@ -31,11 +40,59 @@ describe('data from github.com', () => {
 
   it('is asked for again while checks run', () => {
     const { refetchInterval } = gitHubQuery<PullRequestSummary>(hasRunningChecks);
-    const after = (data: PullRequestSummary | undefined) => refetchInterval({ state: { data } });
+    const after = (data: PullRequestSummary | undefined) => refetchInterval({ state: { data, error: null } });
 
     expect(after({ ...pullRequest, checks: 'Pending' })).toBe(gitHubFreshMs);
     expect(after({ ...pullRequest, checks: 'Success' })).toBe(false);
     expect(after(undefined)).toBe(false);
+  });
+
+  it('is asked for again after a failure that passes on its own', () => {
+    const { refetchInterval } = gitHubQuery<PullRequestSummary>(hasRunningChecks);
+    const after = (kind: string) =>
+      refetchInterval({
+        state: {
+          data: pullRequest,
+          error: new ApiError('read', 502, { type: `https://burl.invalid/${kind}` }),
+        },
+      });
+
+    expect(after('github-unreachable')).toBe(gitHubFreshMs);
+    expect(after('github-rate-limited')).toBe(gitHubFreshMs);
+    expect(after('github-not-signed-in')).toBe(false);
+  });
+
+  it('is asked for again when the user comes back to the window', async () => {
+    const queryClient = new QueryClient();
+    const read = vi.fn(() => Promise.resolve([]));
+    const readIssue = vi.fn(() => Promise.resolve({}));
+    refreshGitHubOnReturn(queryClient, window);
+    const stop = [
+      new QueryObserver(queryClient, {
+        queryKey: queryKeys.gitHubPullRequests('r'),
+        queryFn: read,
+        ...gitHubQuery(() => false),
+      }).subscribe(() => undefined),
+      new QueryObserver(queryClient, {
+        queryKey: queryKeys.gitHubIssue('r', 7),
+        queryFn: readIssue,
+      }).subscribe(() => undefined),
+    ];
+    await vi.advanceTimersByTimeAsync(gitHubReturnMs - 1);
+
+    window.dispatchEvent(new Event('focus'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(read).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(1);
+    window.dispatchEvent(new Event('focus'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(readIssue).toHaveBeenCalledTimes(1);
+
+    stop.forEach((unsubscribe) => {
+      unsubscribe();
+    });
   });
 
   it('expects checks of an open pull request shortly after a push', () => {

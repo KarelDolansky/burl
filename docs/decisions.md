@@ -223,7 +223,8 @@ for them (`SchemaReferenceIds`).
   hold the repository's write lock, so a slow remote never delays a commit, and the user's own fetch, pull or push
   cancels it (`RepositoryWriter.RunInBackgroundAsync`). Nobody is there to answer, so askpass programs, ssh prompts
   (`BatchMode`, unless the user has an ssh command of their own) and the windows of the Git Credential Manager are off.
-  Failures are only logged.
+  Failures are only logged; the first one is tried again after 30 seconds, because the network of a computer that slept
+  comes back a little later.
 - **Fetch** takes a configured remote name or all remotes and otherwise follows the user's config (refspecs,
   `fetch.prune`). **Pull** follows `pull.rebase`, `pull.ff` or `branch.<name>.rebase` when one is set; without them it
   only fast-forwards and a diverged branch is 409 `pull-not-fast-forward`, after which the user chooses `--no-rebase`
@@ -1144,7 +1145,8 @@ for them (`SchemaReferenceIds`).
   request per chunk, and cached by TanStack Query outside the repository's keys so repository changes do not refetch
   them. GitHub counts the checks itself (`checkRunCountsByState`); only the first 30 are read, to find the run to link to.
   GitHub announces no changes, so its data is asked for again when a view or the window is shown and the answer is older
-  than a minute, every minute while checks run, and after a fetch, pull or push in Burl (`gitHubQuery`). Another account
+  than a minute, when the user comes back to the window after more than ten seconds, every minute while checks run or
+  GitHub cannot be reached, and after a fetch, pull or push in Burl (`gitHubQuery`). Another account
   drops all of it. Issue details load when the pointer reaches the reference. A check run links to its workflow run, else its
   details page, on github.com only; otherwise to the commit's checks page.
 - **Pull requests:** the Pull requests view (`Ctrl+7`, on the rail only for a repository on GitHub) lists the open
