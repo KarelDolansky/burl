@@ -75,8 +75,8 @@ public sealed partial class TestRepository : IDisposable
         return this;
     }
 
-    /// <summary>The length of an object id: a variable makes git create SHA-256 repositories.</summary>
-    public static int IdLength { get; } = Environment.GetEnvironmentVariable("GIT_DEFAULT_HASH") == "sha256" ? 64 : 40;
+    /// <summary>The length of an object id: git 3.0, or a variable for an older one, creates SHA-256 repositories.</summary>
+    public static int IdLength { get; } = ReadIdLength();
 
     /// <summary>Stages everything and commits with a deterministic date (one minute after the previous commit).</summary>
     /// <returns>The full commit id.</returns>
@@ -94,6 +94,15 @@ public sealed partial class TestRepository : IDisposable
         return CommitSummary.Match(summary) is { Success: true } match
             ? match.Groups["id"].Value
             : throw new InvalidOperationException($"git commit printed no commit id: {summary}");
+    }
+
+    private static int ReadIdLength()
+    {
+        var directory = Directory.CreateTempSubdirectory("burl-id-length-");
+        GitCli.Expect(directory.FullName, null, "init", "--quiet");
+        var format = GitCli.Expect(directory.FullName, null, "rev-parse", "--show-object-format").Trim();
+        directory.Delete(recursive: true);
+        return format == "sha256" ? 64 : 40;
     }
 
     /// <summary>The first line of <c>git commit</c>, for example <c>[main (root-commit) 1f3c…] Initial</c>.</summary>
