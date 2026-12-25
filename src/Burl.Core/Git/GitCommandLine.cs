@@ -119,6 +119,8 @@ internal static class GitCommandLine
         new("LC_ALL", "C"),
         // Partial clones: a missing object is reported instead of fetched (git >= 2.44; older versions ignore it).
         new("GIT_NO_LAZY_FETCH", "1"),
+        // ssh and ssh-keygen ask in the user's askpass window or fail; nobody looks at a terminal (OpenSSH >= 8.4).
+        new("SSH_ASKPASS_REQUIRE", "force"),
     ];
 
     /// <summary>

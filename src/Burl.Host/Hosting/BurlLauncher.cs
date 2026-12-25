@@ -87,6 +87,11 @@ internal static class BurlLauncher
     /// <param name="request">The launch request when it is known already.</param>
     private static int Show(LaunchOptions options, LaunchServices? launch, LaunchRequest? request)
     {
+        if (OperatingSystem.IsLinux())
+        {
+            ControllingTerminal.GiveUp();
+        }
+
         using var app = BurlApplication.Build(options, launch);
         if (options.Difftool is null)
         {

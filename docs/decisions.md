@@ -128,6 +128,12 @@ for them (`SchemaReferenceIds`).
   open, so waiting for the end of the output kept a commit running for as long as that program did. Half a second
   after git has exited its output counts as complete; the rest is read and dropped, as a closed pipe would end the
   program. On a server ssh itself waits for such a program.
+- **Nothing asks on a terminal.** ssh, `ssh-keygen` and hooks open `/dev/tty` to ask something, and a user who started
+  Burl from a terminal looks at the window: the commit seemed to run until it was ended after 10 minutes. On Linux Burl
+  gives its controlling terminal up at the start (`TIOCNOTTY`), so all of them fail at once and say so, as after a start
+  from the menu; Ctrl+C in the terminal still ends Burl. `SSH_ASKPASS_REQUIRE=force` makes OpenSSH use the user's askpass
+  window everywhere, or fail. gpg-agent asks with the pinentry program the user configured, also on the terminal that
+  `GPG_TTY` names.
 - **Writes use the runner without overrides** and the same global arguments as reads (`--literal-pathspecs`, C
   locale, no prompts).
 - **Unstaging** is `reset --quiet` with paths, which also works before the first commit, when `restore --staged`
@@ -164,8 +170,12 @@ for them (`SchemaReferenceIds`).
   message comes on standard input exactly as written, so no editor starts and lines starting with `#` are kept. The
   repository's hooks run (a repository that allows writes is trusted or defines none) with `Burl:Git:HookTimeout`
   (10 minutes). Exit code 1 is git refusing (nothing staged, a hook failed) and becomes 422 `commit-refused` with
-  git's or the hook's output; a missing `user.name`/`user.email` is 409 `identity-missing`. Burl never sets the
+  git's or the hook's output, and so does a commit that git could not write; a missing `user.name`/`user.email` is 409 `identity-missing`. Burl never sets the
   identity itself and never passes `--no-verify`.
+- **Signing** follows the user's config (`commit.gpgSign`, `gpg.format`). When it fails because nobody unlocked the key,
+  the answer says to unlock it in gpg-agent or ssh-agent, which the messages of gpg and `ssh-keygen` do not say. A merge,
+  rebase or cherry-pick is then in progress (409 `operation-stopped`; a merge ends with 128, not 1). A revert is not: git
+  leaves only its changes staged, which is 409 `revert-not-committed`.
 - **Commit template:** `GET …/commit-message` returns the text of `commit.template` without comment lines
   (`core.commentChar`) and the last messages. git's own rule applies: the unchanged template is not a message. A
   template named by the repository's own config is read only from its working tree, so a repository cannot make Burl
