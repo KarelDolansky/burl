@@ -20,6 +20,7 @@ import { DismissibleError } from '../ui/DismissibleError';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { PaneHeader } from '../ui/PaneHeader';
 import { SplitPane } from '../ui/SplitPane';
+import { useSelectionAhead } from '../ui/useSelectionAhead';
 import { RepositoryOverview } from '../overview/RepositoryOverview';
 import { StashNotices } from '../stashes/StashNotices';
 import { useStashActions } from '../stashes/useStashActions';
@@ -192,10 +193,24 @@ export function ChangesView() {
   );
   const items = useMemo(() => groups.flatMap((group) => group.items), [groups]);
   const shown = useMemo(() => visibleItems(rows), [rows]);
-  const selectedKey = search.get('change');
+  const shownKey = search.get('change');
+  const { ahead, move } = useSelectionAhead<string>(shownKey, (key) => {
+    // Synchronous, so a key pressed right after a click moves on from the new selection.
+    setSearch(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        next.set('change', key);
+        return next;
+      },
+      { replace: true, flushSync: true },
+    );
+  });
+  const selectedKey = ahead ?? shownKey;
   const selected =
     items.find((item) => item.key === selectedKey) ??
     (selectedKey === null && scope.staged ? (items.find((item) => item.group === 'staged') ?? null) : null);
+  /** The change whose diff is open: the selected one, except while a held key moves the selection on. */
+  const opened = ahead === null ? selected : (items.find((item) => item.key === shownKey) ?? selected);
   const count = groups.reduce(
     (total, group) => total + group.items.filter((item) => item.parent === undefined).length,
     0,
@@ -211,15 +226,7 @@ export function ChangesView() {
   ) => {
     setEntry(at === null ? null : { key: item.key, at });
     setMulti(several);
-    // Synchronous, so a key pressed right after a click moves on from the new selection.
-    setSearch(
-      (previous) => {
-        const next = new URLSearchParams(previous);
-        next.set('change', item.key);
-        return next;
-      },
-      { replace: true, flushSync: true },
-    );
+    move(item.key);
   };
 
   const toggleDirectory = (item: ChangeItem) => {
@@ -752,23 +759,23 @@ export function ChangesView() {
         </>
       }
       right={
-        selected === null ? (
+        opened === null ? (
           <RepositoryOverview
             repoId={repoId}
             showCommits
             hint={shown.length > 0 ? 'Select a file to see its changes.' : null}
           />
-        ) : selected.isDirectory ? (
+        ) : opened.isDirectory ? (
           <div className="flex flex-1 items-center justify-center bg-bg text-muted">
-            Untracked directory {selected.path}. Its files are listed under it.
+            Untracked directory {opened.path}. Its files are listed under it.
           </div>
         ) : (
           <ChangeDiff
-            key={selected.key}
+            key={opened.key}
             repoId={repoId}
-            item={selected}
+            item={opened}
             hasCommits={hasCommits}
-            entry={entry?.key === selected.key ? entry.at : null}
+            entry={entry?.key === opened.key ? entry.at : null}
             onNavigateFile={navigateFile}
             {...(writable
               ? {
@@ -779,7 +786,7 @@ export function ChangesView() {
                       writes.resolve([path]);
                     },
                     onTake: (side) => {
-                      setTaking({ item: selected, side });
+                      setTaking({ item: opened, side });
                     },
                   },
                 }

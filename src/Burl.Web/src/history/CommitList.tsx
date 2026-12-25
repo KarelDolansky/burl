@@ -16,6 +16,7 @@ import { ContextMenu, type MenuAction } from '../ui/ContextMenu';
 import { DismissibleError } from '../ui/DismissibleError';
 import { listMoveTarget } from '../ui/listKeys';
 import { useCopyText } from '../ui/useCopyText';
+import { useSelectionAhead } from '../ui/useSelectionAhead';
 import { useViewList } from '../workspace/viewFocus';
 import { AuthorBadge } from './AuthorBadge';
 import { CommitGraph } from './CommitGraph';
@@ -46,7 +47,7 @@ export function CommitList({
   graph,
   lanes,
   labels,
-  selectedId,
+  selectedId: shownId,
   more,
   onLoadMore,
   onSelect,
@@ -77,6 +78,8 @@ export function CommitList({
   /** Called with the indexes of the first and last rendered commit whenever they change. */
   onVisibleRange?: (first: number, last: number) => void;
 }) {
+  const { ahead, move } = useSelectionAhead(shownId, onSelect);
+  const selectedId = ahead?.id ?? shownId;
   const scroller = useRef<HTMLDivElement>(null);
   useViewList(scroller, viewList);
   const keymap = useKeymap();
@@ -135,7 +138,7 @@ export function CommitList({
     const commit = target === null ? undefined : commits[target];
     if (target !== null && commit !== undefined) {
       event.preventDefault();
-      onSelect(commit);
+      move(commit);
       virtualizer.scrollToIndex(target, { align: 'auto' });
     }
   };
@@ -200,12 +203,12 @@ export function CommitList({
                 } ${row === undefined ? 'pl-pad' : 'pl-1'}`}
                 onClick={() => {
                   scroller.current?.focus({ preventScroll: true });
-                  onSelect(commit);
+                  move(commit);
                 }}
                 onContextMenu={(event) => {
                   event.preventDefault();
                   scroller.current?.focus({ preventScroll: true });
-                  onSelect(commit);
+                  move(commit);
                   setMenu({ commit, x: event.clientX, y: event.clientY });
                 }}
               >

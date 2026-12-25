@@ -16,6 +16,9 @@ const nonTextInputs = new Set([
   'submit',
 ]);
 
+/** Shortest time between two runs of a command whose keys are held. */
+const repeatMs = 120;
+
 function isTextField(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
@@ -30,6 +33,8 @@ function isTextField(target: EventTarget | null): boolean {
  * The one listener for global shortcuts: a key press runs the handler of the first command bound to its combination
  * that has one. Presses a component already handled (`defaultPrevented`) and plain typing in text fields are left
  * alone. While a modal dialog is open a bound combination does nothing, not even what the browser would do with it.
+ * Held keys repeat a command a few times a second: many commands open a view, and WebKit allows 100 changes of the
+ * address in 10 seconds.
  */
 export function KeyboardProvider({
   overrides,
@@ -41,6 +46,7 @@ export function KeyboardProvider({
   const keymap = useMemo(() => new Keymap(commands, overrides), [overrides]);
   const handlers = useRef(new Map<CommandId, (() => void)[]>());
   const modals = useRef(0);
+  const lastRun = useRef(Number.NEGATIVE_INFINITY);
 
   const register = useCallback((id: CommandId, run: () => void) => {
     const entry = () => {
@@ -92,7 +98,9 @@ export function KeyboardProvider({
         const handler = handlerOf(id);
         if (handler !== undefined) {
           event.preventDefault();
-          if (modals.current === 0) {
+          const now = performance.now();
+          if (modals.current === 0 && !(event.repeat && now - lastRun.current < repeatMs)) {
+            lastRun.current = now;
             handler();
           }
           return;

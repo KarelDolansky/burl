@@ -156,7 +156,9 @@ describe('FilesView', () => {
     fireEvent.keyDown(tree, { key: 'ArrowRight' });
     fireEvent.keyDown(tree, { key: 'ArrowDown' });
 
-    expect(search().get('path')).toBe('src/main.ts');
+    await waitFor(() => {
+      expect(search().get('path')).toBe('src/main.ts');
+    });
 
     fireEvent.keyDown(tree, { key: 'ArrowLeft' });
     fireEvent.keyDown(tree, { key: 'ArrowLeft' });

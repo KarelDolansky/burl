@@ -8,6 +8,7 @@ import { ChangeList } from '../changes/ChangeList';
 import { flatRows, treeRows } from '../changes/changeRows';
 import { ContextMenu } from '../ui/ContextMenu';
 import { DismissibleError } from '../ui/DismissibleError';
+import { useSelectionAhead } from '../ui/useSelectionAhead';
 import { commitFiles } from './commitFiles';
 
 /**
@@ -46,7 +47,8 @@ export function CommitFileList({
   const [menu, setMenu] = useState<{ item: ChangeItem; x: number; y: number } | null>(null);
   const itemActions = useItemActions(repoId);
   const gitHub = useGitHub(repoId);
-  const selectedFile = openedPath === null ? pickedFile : `commit:${openedPath}`;
+  const { ahead, move } = useSelectionAhead(openedPath, onOpenFile);
+  const selectedFile = openedPath === null ? pickedFile : `commit:${ahead ?? openedPath}`;
   const list = useMemo(() => commitFiles(id, parent, files), [id, parent, files]);
   // The pane header names the files, so the list leaves out its group row.
   const rows = useMemo(
@@ -70,7 +72,7 @@ export function CommitFileList({
         onSelect={(item) => {
           setPickedFile(item.key);
           if (openedPath !== null) {
-            onOpenFile(item.path);
+            move(item.path);
           }
         }}
         onOpen={(item) => {

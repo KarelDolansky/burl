@@ -8,6 +8,7 @@ import { useCommand } from '../keyboard/useCommand';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { PaneHeader } from '../ui/PaneHeader';
 import { SplitPane } from '../ui/SplitPane';
+import { useSelectionAhead } from '../ui/useSelectionAhead';
 import type { AnnotateStep } from './annotations';
 import { AnnotateView } from './AnnotateView';
 import { FileHistory } from './FileHistory';
@@ -104,8 +105,7 @@ export function FilesView() {
     });
   };
 
-  const select = (entry: TreeEntry) => {
-    setCursor(entry.path);
+  const { move } = useSelectionAhead<TreeEntry>(location.path, (entry) => {
     if (entry.kind !== 'Directory' && entry.path !== location.path) {
       setTrail(emptyTrail);
       setSelection(null);
@@ -117,6 +117,10 @@ export function FilesView() {
         commit: null,
       });
     }
+  });
+  const select = (entry: TreeEntry) => {
+    setCursor(entry.path);
+    move(entry);
   };
 
   const step = (to: AnnotateStep) => {

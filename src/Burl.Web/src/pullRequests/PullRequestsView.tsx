@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useRef, type KeyboardEvent } from 'react';
 import { useParams, useSearchParams } from 'react-router';
-import { fetchPullRequests, type PullRequestList, type PullRequestSummary } from '../api/github';
+import { fetchPullRequests, type PullRequestList } from '../api/github';
 import { queryKeys } from '../api/queryKeys';
 import { CheckMark } from '../github/CheckMark';
 import { gitHubQuery, hasRunningChecks } from '../github/gitHubQuery';
@@ -13,6 +13,7 @@ import { listMoveTarget } from '../ui/listKeys';
 import { PaneHeader } from '../ui/PaneHeader';
 import { SplitPane } from '../ui/SplitPane';
 import { useNow } from '../ui/useNow';
+import { useSelectionAhead } from '../ui/useSelectionAhead';
 import { useViewList } from '../workspace/viewFocus';
 import { pullRequestState } from './labels';
 import { PullRequestDetailPane } from './PullRequestDetailPane';
@@ -47,32 +48,30 @@ export function PullRequestsView() {
   const pullRequests = open.data?.pullRequests ?? [];
   const now = useNow();
   const number = selectedNumber(search.get('number'));
-  const selected = pullRequests.find((pullRequest) => pullRequest.number === number) ?? null;
-  const list = useRef<HTMLDivElement>(null);
-  useViewList(list, pullRequests.length > 0);
-  const [active, setActive] = useState<number | null>(null);
-
-  const select = (pullRequest: PullRequestSummary) => {
-    setActive(pullRequest.number);
+  const { ahead, move } = useSelectionAhead<number>(search.get('number'), (next) => {
     setSearch(
       (previous) => {
-        const next = new URLSearchParams(previous);
-        next.set('number', String(pullRequest.number));
-        return next;
+        const changed = new URLSearchParams(previous);
+        changed.set('number', String(next));
+        return changed;
       },
-      { replace: true },
+      { replace: true, flushSync: true },
     );
-  };
+  });
+  const find = (wanted: number | null) =>
+    pullRequests.find((pullRequest) => pullRequest.number === wanted) ?? null;
+  const opened = find(number);
+  const selected = find(ahead ?? number);
+  const list = useRef<HTMLDivElement>(null);
+  useViewList(list, pullRequests.length > 0);
 
   const onKeyDown = (event: KeyboardEvent) => {
-    const current = pullRequests.findIndex(
-      (pullRequest) => pullRequest.number === (active ?? selected?.number),
-    );
+    const current = pullRequests.findIndex((pullRequest) => pullRequest.number === selected?.number);
     const target = listMoveTarget(event, current, pullRequests.length);
     const pullRequest = target === null ? undefined : pullRequests[target];
     if (pullRequest !== undefined) {
       event.preventDefault();
-      select(pullRequest);
+      move(pullRequest.number);
     }
   };
 
@@ -129,7 +128,7 @@ export function PullRequestsView() {
                     }`}
                     onClick={() => {
                       list.current?.focus({ preventScroll: true });
-                      select(pullRequest);
+                      move(pullRequest.number);
                     }}
                   >
                     <span className="w-12 shrink-0 font-mono text-small text-muted">
@@ -160,7 +159,7 @@ export function PullRequestsView() {
         </>
       }
       right={
-        number === null || (selected === null && open.isError) ? (
+        number === null || (opened === null && open.isError) ? (
           <div className="flex flex-1 items-center justify-center bg-bg text-muted">
             Select a pull request to see its reviews and checks.
           </div>
@@ -169,7 +168,7 @@ export function PullRequestsView() {
             key={number}
             repoId={repoId}
             number={number}
-            summary={selected}
+            summary={opened}
             onOpenPage={gitHub.openPage}
           />
         )

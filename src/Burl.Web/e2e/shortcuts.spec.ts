@@ -133,3 +133,31 @@ test('the shortcut of a view moves the focus into its list, and a closed palette
   await page.keyboard.press('Control+1');
   await expect(page.getByRole('listbox', { name: 'Changed files' })).toBeFocused();
 });
+
+test('a held arrow key passes files without loading them', async ({ openBurl, fixtureRepository }) => {
+  const names = Array.from({ length: 30 }, (_, index) => `held-${String(index).padStart(2, '0')}.txt`);
+  for (const name of names) {
+    writeFileSync(join(fixtureRepository, name), `text of ${name}\n`);
+  }
+  const page = await openBurl([fixtureRepository]);
+  const list = page.getByRole('listbox', { name: 'Changed files' });
+  await list.getByRole('option', { name: 'held-00.txt' }).click();
+  await expect(page.getByTestId('diff-new')).toContainText('text of held-00.txt');
+  const loaded = new Set<string>();
+  page.on('request', (request) => {
+    const name = /held-\d\d\.txt/.exec(request.url())?.[0];
+    if (name !== undefined) {
+      loaded.add(name);
+    }
+  });
+
+  for (let moves = 1; moves < names.length; moves++) {
+    await page.keyboard.down('ArrowDown');
+  }
+  await page.keyboard.up('ArrowDown');
+
+  await expect(list.getByRole('option', { name: 'held-29.txt', selected: true })).toBeVisible();
+  await expect(page.getByTestId('diff-new')).toContainText('text of held-29.txt');
+  expect(loaded).toContain('held-29.txt');
+  expect(loaded.size).toBeLessThan(names.length / 2);
+});

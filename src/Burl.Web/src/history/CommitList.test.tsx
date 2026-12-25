@@ -42,16 +42,18 @@ describe('CommitList', () => {
     removeClipboard();
   });
 
-  it('moves the selection with J and K', () => {
+  it('moves the selection with J and K', async () => {
     const { list, onSelect } = renderList(commits[1]?.id ?? null);
 
     fireEvent.keyDown(list, { key: 'j' });
     fireEvent.keyDown(list, { key: 'k' });
 
-    expect(onSelect.mock.calls.map(([commit]) => (commit as CommitSummary).subject)).toEqual([
-      'Commit 3',
-      'Commit 1',
-    ]);
+    await waitFor(() => {
+      expect(onSelect.mock.calls.map(([commit]) => (commit as CommitSummary).subject)).toEqual([
+        'Commit 3',
+        'Commit 1',
+      ]);
+    });
   });
 
   it('copies the selected commit id with Ctrl+C and the subject from the context menu', async () => {

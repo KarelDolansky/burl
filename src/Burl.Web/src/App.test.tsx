@@ -341,7 +341,9 @@ describe('App', () => {
     fireEvent.keyDown(list, { key: 'ArrowDown' });
 
     expect(within(list).getByRole('option', { selected: true }).textContent).toContain('README.md');
-    expect(new URLSearchParams(window.location.search).get('change')).toBe('unstaged:README.md');
+    await vi.waitFor(() => {
+      expect(new URLSearchParams(window.location.search).get('change')).toBe('unstaged:README.md');
+    });
   });
 
   it('saves the next theme when the theme button is clicked', async () => {
