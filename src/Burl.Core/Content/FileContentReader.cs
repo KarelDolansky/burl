@@ -58,7 +58,7 @@ public sealed class FileContentReader(IOptions<ContentOptions> contentOptions, I
         if (LfsPointerParser.TryParse(bytes, out var pointer))
         {
             lfs = pointer;
-            var stored = await repository.Files.ReadAsync(LfsPointerParser.LocalObjectPath(repository.Files, repository.CommonDirectory, pointer), limit, cancellationToken);
+            var stored = await repository.Files.ReadAsync(LfsPointerParser.LocalObjectPath(repository, pointer), limit, cancellationToken);
             if (!stored.Exists)
             {
                 return new FileContent(ContentKind.LfsObjectMissing, pointer.Size, Lfs: pointer);

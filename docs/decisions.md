@@ -698,7 +698,9 @@ for them (`SchemaReferenceIds`).
   compared instead (`ShownDiffService`, the same `git diff --no-index` as for texts being edited): always for a
   pointer, and for another filter only when it changes the hunks. Such a diff is marked `isConverted`: its lines are
   not git's, so the file is staged whole. No `git lfs` command runs. An object that is not in the local store, or is
-  no text, has no lines to compare. The added and deleted counts of the lists stay git's own.
+  no text, has no lines to compare. The store is the one `lfs.storage` names; when the repository's own config sets it, only
+  after the repository is trusted, because the path can lead to another computer. The added and deleted counts of the lists
+  stay git's own.
 - **Images** are files with the name of an image and its first bytes (`ImageSignature`), so a symbolic link or a
   pointer named `logo.png` is shown as the text that it is. SVG files are text. The browser decodes the picture; the
   page says when it cannot.

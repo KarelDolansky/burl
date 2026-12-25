@@ -72,6 +72,7 @@ public sealed class RepositoryOpener(
             stamp.WithIncludes(config))
         {
             DiffAlgorithm = DiffService.Algorithm(config),
+            LfsDirectory = Path.GetFullPath(RepositoryConfig.LfsStorage(config, assessment.IsTrusted), commonDirectory),
             HasFilters = RepositoryConfig.HasFilters(config),
         };
     }
@@ -122,6 +123,7 @@ public sealed class RepositoryOpener(
             sshRunners.CreateFiles(destination))
         {
             DiffAlgorithm = DiffService.Algorithm(config),
+            LfsDirectory = PosixPath.Resolve(commonDirectory, RepositoryConfig.LfsStorage(config, assessment.IsTrusted)),
             HasFilters = RepositoryConfig.HasFilters(config),
         };
     }

@@ -9,7 +9,7 @@ namespace Burl.Core.Repositories;
 /// <summary>An open repository: its locations, the runner that applies its trust decision, and its object reader.</summary>
 /// <param name="WorkingTree">Top-level directory of the working tree; <see langword="null"/> for a bare repository.</param>
 /// <param name="GitDirectory">Absolute git directory of this working tree.</param>
-/// <param name="CommonDirectory">Absolute directory shared by all worktrees (objects, refs, LFS objects).</param>
+/// <param name="CommonDirectory">Absolute directory shared by all worktrees (objects, refs).</param>
 /// <param name="IsPartialClone">Objects may be missing locally; git never downloads them (<c>GIT_NO_LAZY_FETCH</c>).</param>
 /// <param name="Capabilities">Features of the installed git.</param>
 /// <param name="Trust">The trust decision every invocation follows.</param>
@@ -36,6 +36,9 @@ public sealed record RepositoryContext(
     /// changed since; on a server it is, and the repository is opened again.
     /// </summary>
     public string DiffAlgorithm { get; init; } = DiffService.DefaultAlgorithm;
+
+    /// <summary>Absolute directory where Git LFS keeps the objects of the repository.</summary>
+    public required string LfsDirectory { get; init; }
 
     /// <summary>Whether filters other than Git LFS were configured when the repository was opened.</summary>
     public bool HasFilters { get; init; }

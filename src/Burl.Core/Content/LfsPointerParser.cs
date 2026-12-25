@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Burl.Core.Repositories;
 
 namespace Burl.Core.Content;
 
@@ -89,11 +90,11 @@ public static class LfsPointerParser
         return hasObject;
     }
 
-    /// <summary>Where git-lfs keeps the object: <c>lfs/objects/&lt;oid[0:2]&gt;/&lt;oid[2:4]&gt;/&lt;oid&gt;</c> in the common git directory.</summary>
-    public static string LocalObjectPath(Files.IRepositoryFiles files, string commonGitDirectory, LfsPointer lfs)
+    /// <summary>Where git-lfs keeps the object: <c>objects/&lt;oid[0:2]&gt;/&lt;oid[2:4]&gt;/&lt;oid&gt;</c> in its store.</summary>
+    public static string LocalObjectPath(RepositoryContext repository, LfsPointer lfs)
     {
-        ArgumentNullException.ThrowIfNull(files);
+        ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(lfs);
-        return files.Combine(commonGitDirectory, "lfs", "objects", lfs.Oid[..2], lfs.Oid[2..4], lfs.Oid);
+        return repository.Files.Combine(repository.LfsDirectory, "objects", lfs.Oid[..2], lfs.Oid[2..4], lfs.Oid);
     }
 }

@@ -4,8 +4,10 @@ using Burl.Core.Content;
 using Burl.Core.Git;
 using Burl.Core.Repositories;
 using Burl.Core.Tests.Infrastructure;
+using Burl.Core.Trust;
 using Burl.Testing;
 using Microsoft.Extensions.Options;
+using NSubstitute;
 
 namespace Burl.Core.Tests.Content;
 
@@ -153,6 +155,21 @@ public sealed class FileContentReaderTests : IAsyncDisposable
         working.Lfs.ShouldBe(pointer);
         committed.Text.ShouldBe("real content stored by LFS\n");
         committed.Lfs.ShouldBe(pointer);
+    }
+
+    /// <summary>A path of the repository's own could name another computer, which reading would log in to.</summary>
+    [Theory]
+    [InlineData(true, ContentKind.Text)]
+    [InlineData(false, ContentKind.LfsObjectMissing)]
+    public async Task ReadAsync_TheLfsStoreOfTheRepositorysConfigIsUsedOnceItIsTrusted(bool trusted, ContentKind kind)
+    {
+        AddLfsFile("asset.txt", Encoding.UTF8.GetBytes("stored elsewhere\n"), storeObject: true, Path.Combine(_repository.GitDirectory, "other store"));
+        _repository.Git("config", "lfs.storage", "other store");
+        var store = Substitute.For<IRepositoryTrustStore>();
+        store.IsTrustedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(trusted);
+        _context = await Infrastructure.Repositories.CreateOpener(store).OpenAsync(_repository.Path, Token);
+
+        (await ReadAsync(FileSide.WorkingTree, "asset.txt")).Kind.ShouldBe(kind);
     }
 
     [Fact]
@@ -312,7 +329,7 @@ public sealed class FileContentReaderTests : IAsyncDisposable
         return await reader.ReadAsync(_context, side, path, full, encoding, Token);
     }
 
-    private LfsPointer AddLfsFile(string path, byte[] content, bool storeObject)
+    private LfsPointer AddLfsFile(string path, byte[] content, bool storeObject, string? lfsDirectory = null)
     {
         var oid = Convert.ToHexStringLower(SHA256.HashData(content));
         var pointer = new LfsPointer(oid, content.Length);
@@ -320,7 +337,7 @@ public sealed class FileContentReaderTests : IAsyncDisposable
         _repository.Commit("LFS pointer");
         if (storeObject)
         {
-            var objectPath = LfsPointerParser.LocalObjectPath(Burl.Core.Files.LocalRepositoryFiles.Instance, _repository.GitDirectory, pointer);
+            var objectPath = Path.Combine(lfsDirectory ?? Path.Combine(_repository.GitDirectory, "lfs"), "objects", oid[..2], oid[2..4], oid);
             Directory.CreateDirectory(Path.GetDirectoryName(objectPath)!);
             File.WriteAllBytes(objectPath, content);
         }
