@@ -76,6 +76,9 @@ public sealed class WriteSession
     /// <summary>The working tree has links as text files with the path that they lead to.</summary>
     internal bool HasLinksAsFiles { get; set; }
 
+    /// <summary>git takes names that differ only in the case of the letters A to Z for the same.</summary>
+    internal bool IgnoresCase { get; set; }
+
     /// <summary>The working tree has only the files that the rules of <c>git sparse-checkout</c> choose.</summary>
     internal bool IsSparse { get; set; }
 

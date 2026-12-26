@@ -272,6 +272,15 @@ public static class DiscardService
             .ToList();
         var delete = entries.Where(e => e.Kind == StatusEntryKind.Untracked).Select(e => e.Path).Concat(marked).Distinct(StringComparer.Ordinal).ToList();
         var restored = restore.ToHashSet(StringComparer.Ordinal);
+        var renamed = await RenamedInCase.FindAsync(session, delete, cancellationToken);
+        if (renamed.FirstOrDefault(file => !restored.Contains(file.Tracked)) is { } tracked)
+        {
+            throw new ArgumentException(
+                $"'{tracked.Path}' is the file that the repository has as '{tracked.Tracked}', because this disk does not tell upper and lower case apart. Deleting it would delete that one: leave it out, or rename it back.",
+                nameof(paths));
+        }
+
+        delete.RemoveAll(path => renamed.Any(file => file.Path == path));
         var deleted = delete.ToHashSet(StringComparer.Ordinal);
         foreach (var path in DeletedPaths(entries).Except(deletedMarks))
         {

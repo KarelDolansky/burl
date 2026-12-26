@@ -258,6 +258,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
         session.RequiredFilters = RequiredFilters.Of(config);
         session.LineEndings = LineEndingSettings.Of(config, OperatingSystem.IsWindows());
         session.HasLinksAsFiles = !(RepositoryConfig.Find(config, "core.symlinks") ?? !OperatingSystem.IsWindows());
+        session.IgnoresCase = RepositoryConfig.IsSet(config, "core.ignorecase");
         session.IsSparse = RepositoryConfig.IsSet(config, "core.sparsecheckout");
     }
 

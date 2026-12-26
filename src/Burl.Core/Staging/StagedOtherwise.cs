@@ -56,7 +56,7 @@ internal static partial class StagedOtherwise
 /// <param name="leftOut">Files that git would store as something else; they are not staged.</param>
 public sealed class StagedOtherwiseException(IReadOnlyList<string> converted, IReadOnlyList<string> links, FilesLeftOut leftOut)
     : Exception(string.Join(
-        ' ', ((string?[])[OfConverted(converted), OfLinks(links), OfColliding(leftOut.Colliding), OfBrokenLinks(leftOut.BrokenLinks)]).OfType<string>()))
+        ' ', ((string?[])[OfConverted(converted), OfLinks(links), OfColliding(leftOut.Colliding), OfRenamed(leftOut.Renamed), OfBrokenLinks(leftOut.BrokenLinks)]).OfType<string>()))
 {
     public IReadOnlyList<string> Converted => converted;
 
@@ -75,6 +75,10 @@ public sealed class StagedOtherwiseException(IReadOnlyList<string> converted, IR
     private static string? OfColliding(CollidingPaths files) => files.Paths.Count == 0
         ? null
         : $"{FilesInTheWayException.Name(files.Paths)} {(files.Paths.Count == 1 ? "is" : "are")} not staged. This disk does not tell upper and lower case apart, so {FilesInTheWayException.Name(files.Names)} are one file here, and git would store the content of one as that of the other. If the repository needs only one of them, run 'git rm --cached' with the other name and commit.";
+
+    private static string? OfRenamed(RenamedPaths files) => files.First is not { } first
+        ? null
+        : $"{FilesInTheWayException.Name(files.Paths)} {(files.Paths.Count == 1 ? "is" : "are")} not staged. This disk does not tell upper and lower case apart, so '{first.Path}' is the file that the repository has as '{first.Tracked}', and git would store it under both names. To rename it in the repository too, run 'git rm --cached \"{first.Tracked}\"' and stage it again.";
 
     private static string? OfBrokenLinks(IReadOnlyList<string> paths) => paths.Count == 0
         ? null

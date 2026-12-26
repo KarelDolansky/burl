@@ -602,11 +602,9 @@ internal static class FilesInTheWay
             return [];
         }
 
-        var ignoreCase = await session.ReadAsync(["config", "--get", "core.ignorecase"], NoneExitCodes, cancellationToken);
-        var isCaseIgnored = ignoreCase.ExitCode == 0 && RepositoryConfig.IsTrue(Encoding.UTF8.GetString(ignoreCase.StandardOutput.Span).Trim());
         var index = await session.ReadAsync(["ls-files", "-z"], cancellationToken);
         var tracked = Encoding.UTF8.GetString(index.StandardOutput.Span).Split('\0', StringSplitOptions.RemoveEmptyEntries)
-            .ToHashSet(isCaseIgnored ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+            .ToHashSet(session.IgnoresCase ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         existing.RemoveWhere(IsTracked);
         foreach (var candidate in candidates.Where(candidate => !existing.Contains(candidate.Path) && !IsTracked(candidate.Path)))
         {

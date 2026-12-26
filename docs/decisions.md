@@ -610,23 +610,20 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   its `.git` away, or make it a submodule. git puts nothing of such a folder into a stash. Before, a stash of only that
   folder was empty and reported as made; now it is refused (409 `path-not-stashable`). A stash of all changes takes the
   others and leaves the folder in the list of changes. Discarding never deletes one.
-- **Branches whose names are the same here.** git keeps a branch in a file with its name until `git gc` moves all of them
-  to `packed-refs`. On a disk that does not tell upper and lower case apart (`REFS` exists) it then creates `Topic` beside a
-  packed `topic` without a word, and takes the commits of `Topic` for those of `topic`: a commit goes to the wrong branch, and
-  `branch --delete topic` checks whether `Topic` is merged and deletes both. Beside `Fix/one` it stores `fix/two` as
-  `Fix/two`, and after the next `git gc` HEAD names a branch without commits. So Burl (`SharedRefFiles`) refuses a new name
-  that differs from another one, or from its folder, only in letter case (409 `name-collides`), and for tags the same. When
-  such names are there already, from a terminal, it neither switches to, starts from, deletes nor renames a branch
-  whose file belongs to another one, nor commits on it, and says that `git pack-refs --all` separates them (409
-  `names-shared`). A current branch that git has under another spelling can be switched to by that name, which only
-  changes HEAD when git takes it for a branch without commits. When a fetch cannot store two such branches of a remote, it
-  names them (409 `remote-names-collide`). The reftable format has none of this.
 - **Files whose names are the same here.** A repository from Linux can have `A.txt` and `a.txt`. On a disk that does not tell
   upper and lower case apart they are one file: git shows the content of one as a change of the other, and `git add`
   stores it there without a word. So before staging on such a disk (`.GIT` exists) Burl looks for names in the index that
   differ only in letter case and are one file, leaves those out, stages the rest and says so (409 `staged-otherwise`); lines
   of such a file are not staged at all. Staging that the file is deleted works. The checksum at the end of the index says
   whether the names have to be read again.
+- **Files renamed only in letter case.** On such a disk git finds a tracked `École.md` also when it was renamed to
+  `école.md`, and shows the new name as another, untracked file. `core.ignoreCase` should prevent that, but git compares
+  only the letters A to Z, and the setting is missing in a repository from Linux and turned off by people who want to see
+  such a rename. Then `git add` stores the one file under both names, deleting the "new" file deletes the tracked one, and
+  a stash with untracked files has it twice and cannot be applied. So Burl compares the new names with those of the index
+  (`RenamedInCase`), only when the setting or a letter outside of A to Z makes it necessary. It leaves such a file out when
+  staging (409 `staged-otherwise`, with the command that makes a rename of it), and refuses to discard it, unless the
+  tracked name is discarded too, or to stash it (409 `path-not-stashable`).
 - **Links that are text files here.** Git for Windows mostly works with `core.symlinks=false`: a link of the repository is a
   text file with the path that it leads to, and `git add` stores whatever the file has as that path. A text typed into
   `CLAUDE.md`, a link to `AGENTS.md`, or just a line end that an editor adds, becomes a link that leads nowhere on other

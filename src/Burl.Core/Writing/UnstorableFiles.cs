@@ -1,17 +1,19 @@
 using System.Text;
 using Burl.Core.Content;
 using Burl.Core.Files;
+using Burl.Core.Git;
 
 namespace Burl.Core.Writing;
 
 /// <summary>What must not be staged, because git would store it as something else than it is.</summary>
 /// <param name="Colliding">Files that have several names in the index.</param>
+/// <param name="Renamed">Files that the index has under a name in other letter case.</param>
 /// <param name="BrokenLinks">Links that this computer has as text files, with a content that is no path.</param>
-public sealed record FilesLeftOut(CollidingPaths Colliding, IReadOnlyList<string> BrokenLinks)
+public sealed record FilesLeftOut(CollidingPaths Colliding, RenamedPaths Renamed, IReadOnlyList<string> BrokenLinks)
 {
-    public static readonly FilesLeftOut None = new(CollidingPaths.None, []);
+    public static readonly FilesLeftOut None = new(CollidingPaths.None, RenamedPaths.None, []);
 
-    public IReadOnlyList<string> Paths => [.. Colliding.Paths, .. BrokenLinks];
+    public IReadOnlyList<string> Paths => [.. Colliding.Paths.Concat(Renamed.Paths).Concat(BrokenLinks).Distinct(StringComparer.Ordinal)];
 }
 
 /// <param name="Paths">The paths that have to be left out.</param>
@@ -21,12 +23,21 @@ public sealed record CollidingPaths(IReadOnlyList<string> Paths, IReadOnlyList<s
     public static readonly CollidingPaths None = new([], []);
 }
 
+/// <param name="Paths">The paths that have to be left out.</param>
+/// <param name="First">The first file among them.</param>
+public sealed record RenamedPaths(IReadOnlyList<string> Paths, RenamedInCaseFile? First)
+{
+    public static readonly RenamedPaths None = new([], First: null);
+}
+
 /// <summary>
-/// Finds tracked files that git would store wrong without a word:
+/// Finds files that git would store wrong without a word:
 /// <list type="bullet">
 /// <item>Several files that are one in the working tree, because the disk does not tell upper and lower case apart: a
 /// repository from Linux can have <c>A.txt</c> and <c>a.txt</c>. git shows the content of that file as a change of the
 /// other one, and stores it under either name, whichever it was asked for.</item>
+/// <item>A file whose new name differs from the tracked one only in letter case (<see cref="RenamedInCase"/>). git would
+/// store it under both.</item>
 /// <item>Links in a working tree that has them as text files with the path they lead to (<c>core.symlinks=false</c>, usual
 /// on Windows). git stores whatever such a file has as that path.</item>
 /// </list>
@@ -51,16 +62,17 @@ internal sealed class UnstorableFiles
     public async Task<FilesLeftOut> FindAsync(WriteSession session, IReadOnlyList<string> paths, CancellationToken cancellationToken)
     {
         var workingTree = session.Repository.CommandDirectory;
-        var ignoresCase = Path.Exists(Path.Combine(workingTree, ".GIT"));
+        var ignoresCase = IgnoresCase(workingTree);
         if (!ignoresCase && !session.HasLinksAsFiles)
         {
             return FilesLeftOut.None;
         }
 
+        var renamed = ignoresCase ? await FindRenamedAsync(session, paths, cancellationToken) : RenamedPaths.None;
         var checksum = await ReadChecksumAsync(session, cancellationToken);
         if (checksum is not null && _known is { } known && known.Checksum == checksum)
         {
-            return new FilesLeftOut(CollidingPaths.None, await FindBrokenAsync(workingTree, known.Links, paths, cancellationToken));
+            return new FilesLeftOut(CollidingPaths.None, renamed, await FindBrokenAsync(workingTree, known.Links, paths, cancellationToken));
         }
 
         var index = await session.ReadAsync(["ls-files", "--stage", "-z"], cancellationToken);
@@ -70,12 +82,13 @@ internal sealed class UnstorableFiles
         _known = checksum is not null && colliding.Count == 0 ? new KnownIndex(checksum, links) : null;
         return new FilesLeftOut(
             FindColliding(workingTree, colliding, paths),
+            renamed,
             await FindBrokenAsync(workingTree, links, paths, cancellationToken));
     }
 
     /// <summary>
-    /// Call it after paths were added to the index that <see cref="FindAsync"/> looked at. Files of the working tree cannot
-    /// bring names that collide, but they can change which links there are.
+    /// Call it after paths were added to the index that <see cref="FindAsync"/> looked at, without those that it found. The
+    /// others cannot bring names that collide, but they can change which links there are.
     /// </summary>
     public async Task StayKnownAsync(WriteSession session, IReadOnlyList<string> added, CancellationToken cancellationToken)
     {
@@ -89,6 +102,25 @@ internal sealed class UnstorableFiles
             && added.Any(path => known.Links.Any(link => IsAt(link.Path, path))
                 || FileType.Of(Path.Combine(workingTree, path)) is not (FileKind.Regular or FileKind.Missing));
         _known = !hasOtherLinks && await ReadChecksumAsync(session, cancellationToken) is { } checksum ? known with { Checksum = checksum } : null;
+    }
+
+    /// <summary>Whether the disk finds a file under a name in other letter case too.</summary>
+    internal static bool IgnoresCase(string workingTree) => Path.Exists(Path.Combine(workingTree, ".GIT"));
+
+    private static async Task<RenamedPaths> FindRenamedAsync(WriteSession session, IReadOnlyList<string> paths, CancellationToken cancellationToken)
+    {
+        var workingTree = session.Repository.CommandDirectory;
+        var directories = paths.Where(path => FileType.Of(Path.Combine(workingTree, path)) == FileKind.Directory).ToList();
+        var files = paths.Except(directories, StringComparer.Ordinal).ToList();
+        foreach (var batch in PathBatches.Split(directories))
+        {
+            var others = await session.ReadAsync(["ls-files", "--others", "--exclude-standard", "-z", "--", .. batch], cancellationToken);
+            files.AddRange(Encoding.UTF8.GetString(others.StandardOutput.Span).Split('\0', StringSplitOptions.RemoveEmptyEntries).Select(file => file.TrimEnd('/')));
+        }
+
+        var renamed = await RenamedInCase.FindAsync(session, files, cancellationToken);
+        var found = paths.Where(path => renamed.Any(file => IsAt(file.Path, path))).ToList();
+        return found.Count == 0 ? RenamedPaths.None : new RenamedPaths(found, renamed.First(file => IsAt(file.Path, found[0])));
     }
 
     /// <summary>The groups of names that are one file.</summary>
@@ -154,7 +186,7 @@ internal sealed class UnstorableFiles
         file.StartsWith(path, StringComparison.Ordinal) && (file.Length == path.Length || file[path.Length] == '/');
 
     /// <summary>A single directory can tell letter case apart on a disk that does not (<c>fsutil file setCaseSensitiveInfo</c>, WSL).</summary>
-    private static bool IsSameFile(string workingTree, string one, string other)
+    internal static bool IsSameFile(string workingTree, string one, string other)
     {
         var (names, others) = (one.Split('/'), other.Split('/'));
         var depth = names.Zip(others).TakeWhile(pair => pair.First == pair.Second).Count();
