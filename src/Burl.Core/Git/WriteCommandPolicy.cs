@@ -178,6 +178,9 @@ public static class WriteCommandPolicy
             new(["-F", "-"], TakesPaths: false, Values: 1, Parents: 3),
         ],
 
+        // The trees of what is staged, right before the commit that would write them itself; no ref names them yet.
+        ["write-tree"] = [new([], TakesPaths: false)],
+
         // Apply one commit on top of HEAD, or its reverse, with a message git prepares (no editor). One that stopped with
         // conflicts is concluded by a commit or aborted; one of several commits, started elsewhere, continues with the rest.
         ["cherry-pick"] =

@@ -160,6 +160,12 @@ for them (`SchemaReferenceIds`).
   would take 15 s instead of 0.4, so from 50 files on `add` uses `core.fsyncMethod=batch`, and Burl then flushes the
   whole file system once (`syncfs`, about 0.1 s): with btrfs `batch` alone is not enough, and no ref names the objects
   yet. The copies of discarded files are flushed before the files go, and the restored files before the copies go.
+- **Trees are written ahead.** A commit and a stash need a new tree for each directory with a change and for all of its
+  parents, and git flushes them one by one: a commit over 1,000 directories took 3.1 s, one over 60 0.3 s. So from 50
+  directories on Burl runs `write-tree` first, or `stash create` for a stash of all changes, with `core.fsyncMethod=batch`
+  and one `syncfs` after it (`TreesAhead`). git finds the trees there and writes only the commit: 0.3 s and 0.1 s. For a
+  stash this also shortens the time in which a file that an editor saves is lost. When a file has a required filter or
+  more than 512 MB, a stash writes its trees itself, because `stash create` would read that file once more.
 - **A whole file system is flushed only where that is certain.** `syncfs` reports success also when it did nothing: the
   kernel does not tell the program behind a FUSE file system, so with `ntfs-3g` staging 60 files ended without a single
   flush of the disk, and a network share does not tell its server. So `DiskFlush` has a list of file systems that write

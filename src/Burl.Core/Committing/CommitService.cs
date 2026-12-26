@@ -90,6 +90,7 @@ public static class CommitService
                     await FilesInTheWay.EnsureNoneForStashAsync(session, stash, token);
                 }
 
+                await TreesAhead.WriteStagedAsync(session, token);
                 using var input = new MemoryStream(Utf8.GetBytes(message));
                 GitResult result;
                 try

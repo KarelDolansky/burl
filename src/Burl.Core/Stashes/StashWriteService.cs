@@ -111,7 +111,7 @@ public static class StashWriteService
                 command.AddRange(["--message", text]);
             }
 
-            await StashedContents.WriteAheadAsync(session, repository.WorkingTree!, files, token);
+            await StashedContents.WriteAheadAsync(session, repository.WorkingTree!, files, areAll: paths is null, token);
             try
             {
                 await (paths is null ? session.RunAsync(command, token) : session.RunOnPathsAsync(command, paths, token));

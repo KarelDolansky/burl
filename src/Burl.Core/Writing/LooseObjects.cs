@@ -29,7 +29,7 @@ internal sealed class LooseObjects(string commonDirectory)
 
     /// <summary>The commands that store contents, trees or commits.</summary>
     private static readonly FrozenSet<string> Commands = FrozenSet.Create(
-        StringComparer.Ordinal, "add", "apply", "cherry-pick", "commit", "commit-tree", "hash-object", "merge", "rebase", "revert", "stash");
+        StringComparer.Ordinal, "add", "apply", "cherry-pick", "commit", "commit-tree", "hash-object", "merge", "rebase", "revert", "stash", "write-tree");
 
     private static readonly EnumerationOptions Everything = new() { AttributesToSkip = 0 };
 

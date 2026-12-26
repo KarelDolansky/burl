@@ -40,6 +40,7 @@ public sealed class WriteCommandPolicyTests
     [InlineData("stash apply --quiet --index 0123456789abcdef0123456789abcdef01234567")]
     [InlineData("stash apply --quiet 0123456789abcdef0123456789abcdef01234567")]
     [InlineData("stash create")]
+    [InlineData("write-tree")]
     [InlineData("hash-object -w --stdin-paths")]
     [InlineData("hash-object --stdin --path a.txt")]
     [InlineData("hash-object --stdin --path -a.txt")]
