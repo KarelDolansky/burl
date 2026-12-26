@@ -36,8 +36,12 @@ public static class WriteCommandPolicy
         // Record the times of files that did not change, which reset --keep takes for local changes otherwise.
         ["update-index"] = [new(["-q", "--refresh"], TakesPaths: false)],
 
-        // Run the filters of the contents on standard input. It changes nothing, but starts the programs of the config.
-        ["cat-file"] = [new(["--batch", "--filters"], TakesPaths: false)],
+        // Run the filters of contents, given on standard input or as one name and object. It changes nothing, but starts the programs of the config.
+        ["cat-file"] =
+        [
+            new(["--batch", "--filters"], TakesPaths: false),
+            new(["--filters", "--path"], TakesPaths: false, Values: 2, FirstValueIsOptionArgument: true),
+        ],
 
         // Discard unstaged changes: the working-tree files go back to the index.
         ["restore"] = [new(["--worktree"], TakesPaths: true)],

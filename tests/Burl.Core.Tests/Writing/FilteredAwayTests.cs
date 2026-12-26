@@ -73,6 +73,15 @@ public sealed class FilteredAwayTests : IDisposable
         File.Exists(_repository.FullPath("main.md")).ShouldBeFalse();
     }
 
+    [Fact]
+    public async Task ALongFile_IsComparedToItsEnd()
+    {
+        var code = string.Concat(Enumerable.Range(1, 40_000).Select(line => $"code {line}\n"));
+        _repository.WriteFile("a.nb", code + "output: 1\n").WriteFile("b.nb", code).WriteFile("c.swap", code + "ab");
+
+        (await Should.ThrowAsync<FilteredAwayException>(() => StashAsync(evenIfFiltered: false))).Paths.ShouldBe(["a.nb"]);
+    }
+
     /// <summary>git before 2.98 takes a file of another size for changed, and sets it back.</summary>
     [Fact]
     public async Task AFileThatDiffersOnlyInWhatIsLeftOut_KeepsIt()

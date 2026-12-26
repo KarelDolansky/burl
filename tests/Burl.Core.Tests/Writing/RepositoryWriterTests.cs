@@ -109,6 +109,8 @@ public sealed class RepositoryWriterTests : IDisposable
 
         await Should.ThrowAsync<ArgumentException>(() => _writer.RunAsync(
             context, (session, token) => session.ConvertAsync(arguments, WriteInput.None, token), Token));
+        await Should.ThrowAsync<ArgumentException>(() => _writer.RunAsync(
+            context, (session, token) => session.ConvertAsync(arguments, (output, _) => Task.CompletedTask, token), Token));
     }
 
     [Fact]

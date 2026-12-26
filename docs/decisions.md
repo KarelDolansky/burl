@@ -587,7 +587,8 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   files that have a filter, lets git convert them back (`cat-file --filters`) and compares them with the files, line endings
   aside (`FilteredAway`). When one differs, nothing is done (409 `filtered-away`); the user can stash anyway
   (`evenIfFiltered`). Where git would put changes aside itself, for a merge or a rebase, Burl does not ask but says to stash
-  or commit first. Git LFS is left out, because it brings back what it stored. Files over 256 MB are not compared. A
+  or commit first. Git LFS is left out, because it brings back what it stored. The contents are compared while git writes them, so
+  their size does not matter. A
   switch or a rebase replaces committed files without that part, as in every git: the filter says that it does not count.
 - **The staged part of a stash.** `stash.index` makes git restore the index of every stash, and when that has conflicts it
   applies nothing. The user chooses in Burl whether to restore it, so without that choice Burl turns the setting off.

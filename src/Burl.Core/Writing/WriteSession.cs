@@ -41,7 +41,6 @@ public sealed class WriteSession
     private readonly IGitRunner _runner;
     private readonly IndexLock _index;
 
-
     internal WriteSession(RepositoryContext repository, IGitRunner runner, IFreeSpace? freeSpace, IndexLock index, LooseObjects objects)
     {
         _repository = repository;
@@ -211,6 +210,16 @@ public sealed class WriteSession
     internal Task<GitResult> ConvertAsync(IReadOnlyList<string> arguments, WriteInput input, CancellationToken cancellationToken) =>
         arguments is ["cat-file", "--batch", "--filters"] or ["hash-object", "--stdin", "--path", _]
             ? StartAsync(RequestOf(arguments, input), input, cancellationToken)
+            : throw new ArgumentException($"git {arguments[0]} may change the repository.", nameof(arguments));
+
+    /// <summary>Like <see cref="ConvertAsync(IReadOnlyList{string}, WriteInput, CancellationToken)"/>, for contents of any size.</summary>
+    /// <param name="arguments">The command.</param>
+    /// <param name="read">Reads the converted content to its end.</param>
+    /// <param name="cancellationToken">Cancels it.</param>
+    /// <exception cref="ArgumentException">Another command.</exception>
+    internal Task<GitResult> ConvertAsync(IReadOnlyList<string> arguments, Func<Stream, CancellationToken, Task> read, CancellationToken cancellationToken) =>
+        arguments is ["cat-file", "--filters", "--path", _, _]
+            ? _runner.RunStreamingAsync(RequestOf(arguments, WriteInput.None), read, cancellationToken)
             : throw new ArgumentException($"git {arguments[0]} may change the repository.", nameof(arguments));
 
     /// <summary>

@@ -17,9 +17,6 @@ internal static class FilteredAway
     private const string GitLfs = "lfs";
     private const int AtOnce = 4;
 
-    /// <summary>Larger files are not compared; both forms are in memory for that.</summary>
-    private const long LargeFile = 256L * 1024 * 1024;
-
     /// <summary>Checks the changed files that git is going to store and then to set back.</summary>
     /// <param name="session">The write.</param>
     /// <param name="files">Changed, deleted and untracked files.</param>
@@ -62,11 +59,9 @@ internal static class FilteredAway
         return [.. changed.Order(StringComparer.Ordinal)];
     }
 
-    /// <summary><c>hash-object</c> takes one name per line, in quotes when it starts with one, and <c>cat-file</c> the same without quotes.</summary>
+    /// <summary><c>hash-object</c> takes one name per line, in quotes when it starts with one.</summary>
     private static bool IsCompared(string location, string file) =>
-        file[0] != '"' && file.IndexOfAny(['\n', '\r']) < 0
-        && FileType.Of(location) == FileKind.Regular
-        && new FileInfo(location) is { Exists: true, Length: < LargeFile };
+        file[0] != '"' && file.IndexOfAny(['\n', '\r']) < 0 && FileType.Of(location) == FileKind.Regular;
 
     /// <returns>The files with the ids of their contents; none when git cannot store one, which the write then says itself.</returns>
     private static async Task<IReadOnlyList<(string Path, string Id)>> StoreAsync(WriteSession session, string[] files, CancellationToken cancellationToken)
@@ -113,47 +108,26 @@ internal static class FilteredAway
     {
         try
         {
-            using var request = new MemoryStream(Encoding.UTF8.GetBytes($"{id} {file}\n"));
-            var written = await session.ConvertAsync(
-                ["cat-file", "--batch", "--filters"], WriteInput.None with { StandardInput = request }, cancellationToken);
-
-            // <id> <type> <size> LF <content> LF
-            var output = written.StandardOutput;
-            var content = output[(output.Span.IndexOf((byte)'\n') + 1)..^1];
-            var bytes = await File.ReadAllBytesAsync(LocationOf(session, file), cancellationToken);
-            return AreSameLines(content.Span, bytes);
-        }
-        catch (Exception exception) when (exception is GitCommandFailedException or FileNotFoundException or DirectoryNotFoundException)
-        {
-            return true;
-        }
-    }
-
-    /// <summary>Compares contents without the carriage returns before line feeds, which git may add or remove too.</summary>
-    private static bool AreSameLines(ReadOnlySpan<byte> one, ReadOnlySpan<byte> other)
-    {
-        while (true)
-        {
-            var same = one.CommonPrefixLength(other);
-            one = one[same..];
-            other = other[same..];
-            if (one.IsEmpty && other.IsEmpty)
+            await using var bytes = SharedFileReader.TryOpen(LocationOf(session, file));
+            if (bytes is null)
             {
                 return true;
             }
 
-            if (one.StartsWith("\r\n"u8) && other.StartsWith("\n"u8))
-            {
-                one = one[1..];
-            }
-            else if (other.StartsWith("\r\n"u8) && one.StartsWith("\n"u8))
-            {
-                other = other[1..];
-            }
-            else
-            {
-                return false;
-            }
+            var isSame = false;
+            await session.ConvertAsync(
+                ["cat-file", "--filters", "--path", file, id],
+                async (written, token) =>
+                {
+                    isSame = await SameLines.AreInAsync(written, bytes, token);
+                    await written.CopyToAsync(Stream.Null, token);
+                },
+                cancellationToken);
+            return isSame;
+        }
+        catch (GitCommandFailedException)
+        {
+            return true;
         }
     }
 
