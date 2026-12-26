@@ -59,7 +59,7 @@ public sealed class SaveDuringWritesTests : IAsyncLifetime
     [InlineData("z.txt")]
     public async Task ASwitchThatRunsIsWaitedFor(string path)
     {
-        var write = BranchService.SwitchAsync(_writer, _context, "topic", Token);
+        var write = BranchService.SwitchAsync(_writer, _context, "topic", leftCommit: null, Token);
         await SlowFilter.StartedAsync(_repository, Token);
         var save = SaveAsync(path);
 

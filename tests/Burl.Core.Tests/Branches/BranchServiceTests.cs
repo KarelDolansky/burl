@@ -1,4 +1,5 @@
 using Burl.Core.Branches;
+using Burl.Core.Repositories;
 using Burl.Core.Tests.Infrastructure;
 using Burl.Core.Trust;
 using Burl.Core.Writing;
@@ -34,12 +35,129 @@ public sealed class BranchServiceTests : IDisposable
     {
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await BranchService.CreateAsync(Writer, context, "topic", _first, switchTo: true, Token);
+        await BranchService.CreateAsync(Writer, context, "topic", _first, switchTo: true, leftCommit: null, Token);
 
         _repository.Git("symbolic-ref", "--short", "HEAD").ShouldBe("topic");
         _repository.Git("rev-parse", "HEAD").ShouldBe(_first);
         File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("a\n");
         _repository.TryGit("config", "branch.topic.merge").ExitCode.ShouldBe(1);
+    }
+
+    /// <summary>Commits without a branch, on top of <c>main</c>.</summary>
+    private string CommitDetached(int count)
+    {
+        _repository.Git("switch", "--quiet", "--detach");
+        for (var i = 0; i < count; i++)
+        {
+            _repository.WriteFile("work.txt", $"{i}\n").Commit("Work");
+        }
+
+        return _repository.Git("rev-parse", "HEAD");
+    }
+
+    private Task LeaveAsync(string step, RepositoryContext context, string? leftCommit) => step switch
+    {
+        "switch" => BranchService.SwitchAsync(Writer, context, "main", leftCommit, Token),
+        "check out" => BranchService.DetachAsync(Writer, context, _first, leftCommit, Token),
+        "new branch" => BranchService.CreateAsync(Writer, context, "topic", "refs/heads/main", switchTo: true, leftCommit, Token),
+        _ => throw new ArgumentOutOfRangeException(nameof(step), step, null),
+    };
+
+    [Theory]
+    [InlineData("switch")]
+    [InlineData("check out")]
+    [InlineData("new branch")]
+    public async Task CommitsWithoutABranchAreLeftOnlyWhenTheUserAgreed(string step)
+    {
+        var commit = CommitDetached(2);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var question = await Should.ThrowAsync<CommitsLeftBehindException>(() => LeaveAsync(step, context, leftCommit: null));
+
+        question.Commit.ShouldBe(commit);
+        question.Count.ShouldBe(2);
+        _repository.Git("rev-parse", "HEAD").ShouldBe(commit);
+        _repository.Git("branch", "--list", "topic").ShouldBeEmpty();
+
+        var newer = _repository.WriteFile("work.txt", "more\n").Commit("More work");
+        (await Should.ThrowAsync<CommitsLeftBehindException>(() => LeaveAsync(step, context, commit))).Commit.ShouldBe(newer);
+
+        await LeaveAsync(step, context, newer);
+
+        _repository.Git("rev-parse", "HEAD").ShouldBe(step == "check out" ? _first : _second);
+    }
+
+    [Theory]
+    [InlineData("branch")]
+    [InlineData("tag")]
+    [InlineData("nothing new")]
+    public async Task SwitchAsync_DoesNotAskWhenABranchOrTagHasTheCommits(string kept)
+    {
+        CommitDetached(kept == "nothing new" ? 0 : 1);
+        if (kept != "nothing new")
+        {
+            _repository.Git(kept, "kept");
+        }
+
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await BranchService.SwitchAsync(Writer, context, "main", leftCommit: null, Token);
+
+        _repository.Git("symbolic-ref", "--short", "HEAD").ShouldBe("main");
+    }
+
+    [Fact]
+    public async Task DetachAsync_DoesNotAskOnTheWayToALaterCommit()
+    {
+        var earlier = CommitDetached(1);
+        var later = _repository.WriteFile("work.txt", "later\n").Commit("Later");
+        _repository.Git("checkout", "--quiet", earlier);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await BranchService.DetachAsync(Writer, context, later, leftCommit: null, Token);
+        await BranchService.CreateAsync(Writer, context, "topic", later, switchTo: true, leftCommit: null, Token);
+
+        _repository.Git("rev-parse", "HEAD").ShouldBe(later);
+    }
+
+    [Fact]
+    public async Task SwitchAsync_AStashDoesNotKeepTheCommitItWasMadeOn()
+    {
+        var commit = CommitDetached(1);
+        _repository.WriteFile("work.txt", "changed\n").Git("stash");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await Should.ThrowAsync<CommitsLeftBehindException>(() => LeaveAsync("switch", context, leftCommit: null))).Commit.ShouldBe(commit);
+    }
+
+    [Fact]
+    public async Task SwitchAsync_AsksAlsoWhenGitCannotReadABranch()
+    {
+        _repository.Git("switch", "--quiet", "--create", "damaged");
+        var damaged = _repository.WriteFile("b.txt", "b\n").Commit("Damaged");
+        _repository.Git("switch", "--quiet", "main");
+        var commit = CommitDetached(1);
+        _repository.DamageObject(damaged, delete: true);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var question = await Should.ThrowAsync<CommitsLeftBehindException>(() => LeaveAsync("switch", context, leftCommit: null));
+        question.Count.ShouldBe(1);
+
+        await LeaveAsync("switch", context, commit);
+
+        _repository.Git("symbolic-ref", "--short", "HEAD").ShouldBe("main");
+    }
+
+    [Fact]
+    public async Task SwitchAsync_DuringARebase_IsRefusedByGitWithoutAQuestion()
+    {
+        _repository.Git("switch", "--quiet", "--create", "topic", _first);
+        _repository.WriteFile("c.txt", "c\n").Commit("Clean");
+        _repository.WriteFile("a.txt", "topic\n").Commit("Conflict");
+        _repository.TryGit("rebase", "main").ExitCode.ShouldBe(1);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await Should.ThrowAsync<GitRefusedException>(() => LeaveAsync("switch", context, leftCommit: null))).Output.ShouldContain("while rebasing");
     }
 
     [Fact]
@@ -49,7 +167,7 @@ public sealed class BranchServiceTests : IDisposable
         _repository.Git("clone", "--quiet", "--bare", ".", bare);
         await using var context = await Infrastructure.Repositories.OpenAsync(bare);
 
-        await BranchService.CreateAsync(TrustingWriter, context, "topic", _second, switchTo: false, Token);
+        await BranchService.CreateAsync(TrustingWriter, context, "topic", _second, switchTo: false, leftCommit: null, Token);
         await BranchService.RenameAsync(TrustingWriter, context, "topic", "renamed", Token);
         GitCli.Expect(bare, null, "rev-parse", "refs/heads/renamed").ShouldBe(_second);
 
@@ -64,7 +182,7 @@ public sealed class BranchServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         var refused = await Should.ThrowAsync<GitRefusedException>(() =>
-            BranchService.CreateAsync(Writer, context, "topic", _first, switchTo: true, Token));
+            BranchService.CreateAsync(Writer, context, "topic", _first, switchTo: true, leftCommit: null, Token));
 
         refused.Output.ShouldContain("a.txt");
         _repository.Git("branch", "--format=%(refname:short)").ShouldBe("main");
@@ -78,7 +196,7 @@ public sealed class BranchServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         var refused = await Should.ThrowAsync<GitRefusedException>(() =>
-            BranchService.CreateAsync(Writer, context, "feat/x", _first, switchTo: true, Token));
+            BranchService.CreateAsync(Writer, context, "feat/x", _first, switchTo: true, leftCommit: null, Token));
 
         refused.Output.ShouldContain("refs/heads/feat");
         _repository.Git("symbolic-ref", "--short", "HEAD").ShouldBe("main");
@@ -97,7 +215,7 @@ public sealed class BranchServiceTests : IDisposable
         empty.Git("config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*");
         await using var context = await Infrastructure.Repositories.OpenAsync(empty.Path);
 
-        await BranchService.CreateAsync(Writer, context, name, "refs/remotes/origin/main", switchTo: true, Token);
+        await BranchService.CreateAsync(Writer, context, name, "refs/remotes/origin/main", switchTo: true, leftCommit: null, Token);
 
         empty.Git("symbolic-ref", "--short", "HEAD").ShouldBe(name);
         empty.Git("status", "--porcelain").ShouldBeEmpty();
@@ -117,9 +235,9 @@ public sealed class BranchServiceTests : IDisposable
 
         var failed = await Should.ThrowAsync<CheckoutHookFailedException>(() => operation switch
         {
-            "switch" => BranchService.SwitchAsync(TrustingWriter, context, "older", Token),
-            "detach" => BranchService.DetachAsync(TrustingWriter, context, _first, Token),
-            _ => BranchService.CreateAsync(TrustingWriter, context, "topic", _first, switchTo: true, Token),
+            "switch" => BranchService.SwitchAsync(TrustingWriter, context, "older", leftCommit: null, Token),
+            "detach" => BranchService.DetachAsync(TrustingWriter, context, _first, leftCommit: null, Token),
+            _ => BranchService.CreateAsync(TrustingWriter, context, "topic", _first, switchTo: true, leftCommit: null, Token),
         });
 
         failed.Output.ShouldBe("tool not found");
@@ -136,7 +254,7 @@ public sealed class BranchServiceTests : IDisposable
         _repository.WriteFile("a.txt", "edited\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var refused = await Should.ThrowAsync<GitRefusedException>(() => BranchService.SwitchAsync(TrustingWriter, context, "older", Token));
+        var refused = await Should.ThrowAsync<GitRefusedException>(() => BranchService.SwitchAsync(TrustingWriter, context, "older", leftCommit: null, Token));
 
         refused.Output.ShouldContain("a.txt");
         _repository.Git("symbolic-ref", "--short", "HEAD").ShouldBe("main");
@@ -152,7 +270,7 @@ public sealed class BranchServiceTests : IDisposable
         _repository.Git("config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await BranchService.CreateAsync(Writer, context, "feature", "refs/remotes/origin/feature", switchTo, Token);
+        await BranchService.CreateAsync(Writer, context, "feature", "refs/remotes/origin/feature", switchTo, leftCommit: null, Token);
 
         _repository.Git("rev-parse", "feature").ShouldBe(_first);
         _repository.Git("config", "branch.feature.remote").ShouldBe("origin");
@@ -167,14 +285,14 @@ public sealed class BranchServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         var refused = await Should.ThrowAsync<GitRefusedException>(() =>
-            BranchService.CreateAsync(Writer, context, "topic", _first, switchTo: false, Token));
+            BranchService.CreateAsync(Writer, context, "topic", _first, switchTo: false, leftCommit: null, Token));
         refused.Output.ShouldContain("already exists");
         await Should.ThrowAsync<ArgumentException>(() =>
-            BranchService.CreateAsync(Writer, context, "other", "refs/heads/missing", switchTo: false, Token));
+            BranchService.CreateAsync(Writer, context, "other", "refs/heads/missing", switchTo: false, leftCommit: null, Token));
         await Should.ThrowAsync<ArgumentException>(() =>
-            BranchService.CreateAsync(Writer, context, "other", "main", switchTo: false, Token));
+            BranchService.CreateAsync(Writer, context, "other", "main", switchTo: false, leftCommit: null, Token));
         await Should.ThrowAsync<ArgumentException>(() =>
-            BranchService.CreateAsync(Writer, context, "bad name", _first, switchTo: false, Token));
+            BranchService.CreateAsync(Writer, context, "bad name", _first, switchTo: false, leftCommit: null, Token));
     }
 
     [Fact]
@@ -184,13 +302,13 @@ public sealed class BranchServiceTests : IDisposable
         _repository.WriteFile("b.txt", "untracked\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await BranchService.SwitchAsync(Writer, context, "older", Token);
+        await BranchService.SwitchAsync(Writer, context, "older", leftCommit: null, Token);
 
         _repository.Git("symbolic-ref", "--short", "HEAD").ShouldBe("older");
         File.ReadAllText(_repository.FullPath("b.txt")).ShouldBe("untracked\n");
 
         _repository.WriteFile("a.txt", "edited\n");
-        var refused = await Should.ThrowAsync<GitRefusedException>(() => BranchService.SwitchAsync(Writer, context, "main", Token));
+        var refused = await Should.ThrowAsync<GitRefusedException>(() => BranchService.SwitchAsync(Writer, context, "main", leftCommit: null, Token));
         refused.Output.ShouldContain("a.txt");
         _repository.Git("symbolic-ref", "--short", "HEAD").ShouldBe("older");
         File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("edited\n");
@@ -201,7 +319,7 @@ public sealed class BranchServiceTests : IDisposable
     {
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await Should.ThrowAsync<ArgumentException>(() => BranchService.SwitchAsync(Writer, context, "missing", Token));
+        await Should.ThrowAsync<ArgumentException>(() => BranchService.SwitchAsync(Writer, context, "missing", leftCommit: null, Token));
     }
 
     [Fact]
@@ -209,11 +327,11 @@ public sealed class BranchServiceTests : IDisposable
     {
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await BranchService.DetachAsync(Writer, context, _first[..8], Token);
+        await BranchService.DetachAsync(Writer, context, _first[..8], leftCommit: null, Token);
 
         _repository.TryGit("symbolic-ref", "HEAD").ExitCode.ShouldNotBe(0);
         _repository.Git("rev-parse", "HEAD").ShouldBe(_first);
-        await Should.ThrowAsync<ArgumentException>(() => BranchService.DetachAsync(Writer, context, "main", Token));
+        await Should.ThrowAsync<ArgumentException>(() => BranchService.DetachAsync(Writer, context, "main", leftCommit: null, Token));
     }
 
     [Fact]

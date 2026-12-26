@@ -1012,7 +1012,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Switches the working tree to a local branch; local changes stay. 422 git-refused with git's explanation when they would be overwritten, 409 files-in-the-way with the paths when ignored or other untracked files would be. 409 files-held with the paths when another program has a file open that git would replace or delete, and nothing is done; 409 names-too-long with the paths when git cannot create a file, and nothing is done; 409 contents-not-downloaded with git's output when a partial clone does not have the new files and cannot download them, and nothing is done; 409 filter-failed with the output when a filter that the repository needs for the new files fails, and nothing is done; 409 disk-full with neededBytes and freeBytes when the new files may not fit on the disk, and nothing is done; 409 files-not-written with git's output when git found one of these only while it ran. */
+    /** @description Switches the working tree to a local branch; local changes stay. 409 commits-left-behind with the last commit and their count when HEAD has commits without a branch that no branch or tag has, unless leftCommit names it. 422 git-refused with git's explanation when they would be overwritten, 409 files-in-the-way with the paths when ignored or other untracked files would be. 409 files-held with the paths when another program has a file open that git would replace or delete, and nothing is done; 409 names-too-long with the paths when git cannot create a file, and nothing is done; 409 contents-not-downloaded with git's output when a partial clone does not have the new files and cannot download them, and nothing is done; 409 filter-failed with the output when a filter that the repository needs for the new files fails, and nothing is done; 409 disk-full with neededBytes and freeBytes when the new files may not fit on the disk, and nothing is done; 409 files-not-written with git's output when git found one of these only while it ran. */
     post: operations['SwitchBranch'];
     delete?: never;
     options?: never;
@@ -1029,7 +1029,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Checks out a commit without a branch (detached HEAD). 422 git-refused when local changes would be overwritten, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching. */
+    /** @description Checks out a commit without a branch (detached HEAD). 422 git-refused when local changes would be overwritten, 409 commits-left-behind, files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching. */
     post: operations['DetachHead'];
     delete?: never;
     options?: never;
@@ -1046,7 +1046,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Creates a local branch at a commit id or full ref name, optionally switching to it. A branch created from refs/remotes/… tracks it. 422 git-refused when the name exists, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching. */
+    /** @description Creates a local branch at a commit id or full ref name, optionally switching to it. A branch created from refs/remotes/… tracks it. 422 git-refused when the name exists, 409 commits-left-behind, files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching. */
     post: operations['CreateBranch'];
     delete?: never;
     options?: never;
@@ -2256,6 +2256,8 @@ export interface components {
       startPoint: string;
       /** @description Switch to the new branch. */
       switchTo: null | boolean;
+      /** @description The commit that 409 commits-left-behind named: switch although no branch or tag has it. */
+      leftCommit: null | string;
     };
     CreateTagRequest: {
       /** @description Name of the new tag. */
@@ -2305,6 +2307,8 @@ export interface components {
     DetachRequest: {
       /** @description Full or abbreviated commit id. */
       commit: string;
+      /** @description The commit that 409 commits-left-behind named: check out although no branch or tag has it. */
+      leftCommit: null | string;
     };
     /**
      * @description Layout of the diff viewer.
@@ -3217,6 +3221,8 @@ export interface components {
       location: string;
       /** @description The server (`[user@]host[:port]`, an IPv6 address in brackets) of a repository opened over SSH, which Burl only reads; `ssh://`, the server and an absolute path on it form a location. Null for a local repository. */
       remote: null | string;
+      /** @description git notes where HEAD and the branches were, so commits that leave their branch can be found for a while. */
+      keepsReflog: boolean;
     };
     /** @description HEAD, branch, upstream, operation in progress and changes of a repository. A bare repository has no changes. */
     RepositoryStatus: {
@@ -3489,6 +3495,8 @@ export interface components {
     SwitchBranchRequest: {
       /** @description Local branch name without `refs/heads/`. */
       branch: string;
+      /** @description The commit that 409 commits-left-behind named: switch although no branch or tag has it. */
+      leftCommit: null | string;
     };
     /** @description A tab and the view it shows. */
     TabEntry: {

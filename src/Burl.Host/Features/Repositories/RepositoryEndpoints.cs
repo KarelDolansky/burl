@@ -254,10 +254,11 @@ public sealed record TextHunksRequest(string OldContent, string NewContent, Whit
 /// <param name="Trust">Whether commands from the repository's config run.</param>
 /// <param name="Location">The path, or the ssh:// URL of a repository on a server; opening it again opens the same repository.</param>
 /// <param name="Remote">The server (<c>[user@]host[:port]</c>, an IPv6 address in brackets) of a repository opened over SSH, which Burl only reads; <c>ssh://</c>, the server and an absolute path on it form a location. Null for a local repository.</param>
-public sealed record RepositoryInfo(string Id, string? WorkingTree, string GitDirectory, bool IsBare, bool IsPartialClone, TrustInfo Trust, string Location, string? Remote)
+/// <param name="KeepsReflog">git notes where HEAD and the branches were, so commits that leave their branch can be found for a while.</param>
+public sealed record RepositoryInfo(string Id, string? WorkingTree, string GitDirectory, bool IsBare, bool IsPartialClone, TrustInfo Trust, string Location, string? Remote, bool KeepsReflog)
 {
     internal static RepositoryInfo From(string id, RepositoryContext context) =>
-        new(id, context.WorkingTree, context.GitDirectory, context.IsBare, context.IsPartialClone, TrustInfo.From(context), context.Location, context.Remote?.ToString());
+        new(id, context.WorkingTree, context.GitDirectory, context.IsBare, context.IsPartialClone, TrustInfo.From(context), context.Location, context.Remote?.ToString(), context.KeepsReflog);
 }
 
 /// <summary>Commands the repository's own config defines, and whether the user trusted it.</summary>

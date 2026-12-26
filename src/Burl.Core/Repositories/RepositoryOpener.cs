@@ -83,6 +83,7 @@ public sealed class RepositoryOpener(
             DiffAlgorithm = DiffService.Algorithm(config),
             LfsDirectory = Path.GetFullPath(RepositoryConfig.LfsStorage(config, assessment.IsTrusted), commonDirectory),
             HasFilters = RepositoryConfig.HasFilters(config),
+            KeepsReflog = RepositoryConfig.KeepsReflog(config, isBare: workingTree is null),
         };
     }
 
@@ -129,6 +130,7 @@ public sealed class RepositoryOpener(
             DiffAlgorithm = DiffService.Algorithm(config),
             LfsDirectory = PosixPath.Resolve(commonDirectory, RepositoryConfig.LfsStorage(config, assessment.IsTrusted)),
             HasFilters = RepositoryConfig.HasFilters(config),
+            KeepsReflog = RepositoryConfig.KeepsReflog(config, isBare: workingTree is null),
         };
 
         async Task<(Locations Located, IReadOnlyList<ConfigEntry> Config)> AskAsync(string directory)

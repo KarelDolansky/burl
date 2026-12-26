@@ -25,6 +25,7 @@ const modes: readonly { mode: ResetMode; label: string; detail: string }[] = [
 export function ResetDialog({
   branch,
   label,
+  keepsReflog,
   onConfirm,
   onCancel,
 }: {
@@ -32,6 +33,7 @@ export function ResetDialog({
   branch: string | null;
   /** The commit it moves to. */
   label: string;
+  keepsReflog: boolean;
   onConfirm: (mode: ResetMode) => void;
   onCancel: () => void;
 }) {
@@ -51,8 +53,10 @@ export function ResetDialog({
       onCancel={onCancel}
     >
       <p className="text-muted">
-        The commits after it leave the branch. Only git&apos;s reflog still finds them, for a limited time,
-        unless another branch or a tag has them.
+        The commits after it leave the branch.{' '}
+        {keepsReflog
+          ? 'Only git’s reflog still finds them, for a limited time, unless another branch or a tag has them.'
+          : 'This repository keeps no reflog, so nothing finds them any more unless another branch or a tag has them.'}
       </p>
       <fieldset className="mt-1 flex flex-col gap-1">
         <legend className="sr-only">Changes of the commits that leave the branch</legend>

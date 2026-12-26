@@ -2244,7 +2244,7 @@
         "tags": [
           "Branches"
         ],
-        "description": "Switches the working tree to a local branch; local changes stay. 422 git-refused with git's explanation when they would be overwritten, 409 files-in-the-way with the paths when ignored or other untracked files would be. 409 files-held with the paths when another program has a file open that git would replace or delete, and nothing is done; 409 names-too-long with the paths when git cannot create a file, and nothing is done; 409 contents-not-downloaded with git's output when a partial clone does not have the new files and cannot download them, and nothing is done; 409 filter-failed with the output when a filter that the repository needs for the new files fails, and nothing is done; 409 disk-full with neededBytes and freeBytes when the new files may not fit on the disk, and nothing is done; 409 files-not-written with git's output when git found one of these only while it ran.",
+        "description": "Switches the working tree to a local branch; local changes stay. 409 commits-left-behind with the last commit and their count when HEAD has commits without a branch that no branch or tag has, unless leftCommit names it. 422 git-refused with git's explanation when they would be overwritten, 409 files-in-the-way with the paths when ignored or other untracked files would be. 409 files-held with the paths when another program has a file open that git would replace or delete, and nothing is done; 409 names-too-long with the paths when git cannot create a file, and nothing is done; 409 contents-not-downloaded with git's output when a partial clone does not have the new files and cannot download them, and nothing is done; 409 filter-failed with the output when a filter that the repository needs for the new files fails, and nothing is done; 409 disk-full with neededBytes and freeBytes when the new files may not fit on the disk, and nothing is done; 409 files-not-written with git's output when git found one of these only while it ran.",
         "operationId": "SwitchBranch",
         "parameters": [
           {
@@ -2278,7 +2278,7 @@
         "tags": [
           "Branches"
         ],
-        "description": "Checks out a commit without a branch (detached HEAD). 422 git-refused when local changes would be overwritten, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching.",
+        "description": "Checks out a commit without a branch (detached HEAD). 422 git-refused when local changes would be overwritten, 409 commits-left-behind, files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching.",
         "operationId": "DetachHead",
         "parameters": [
           {
@@ -2312,7 +2312,7 @@
         "tags": [
           "Branches"
         ],
-        "description": "Creates a local branch at a commit id or full ref name, optionally switching to it. A branch created from refs/remotes/… tracks it. 422 git-refused when the name exists, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching.",
+        "description": "Creates a local branch at a commit id or full ref name, optionally switching to it. A branch created from refs/remotes/… tracks it. 422 git-refused when the name exists, 409 commits-left-behind, files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching.",
         "operationId": "CreateBranch",
         "parameters": [
           {
@@ -5107,7 +5107,8 @@
         "required": [
           "name",
           "startPoint",
-          "switchTo"
+          "switchTo",
+          "leftCommit"
         ],
         "type": "object",
         "properties": {
@@ -5125,6 +5126,13 @@
               "boolean"
             ],
             "description": "Switch to the new branch."
+          },
+          "leftCommit": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The commit that 409 commits-left-behind named: switch although no branch or tag has it."
           }
         }
       },
@@ -5252,13 +5260,21 @@
       },
       "DetachRequest": {
         "required": [
-          "commit"
+          "commit",
+          "leftCommit"
         ],
         "type": "object",
         "properties": {
           "commit": {
             "type": "string",
             "description": "Full or abbreviated commit id."
+          },
+          "leftCommit": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The commit that 409 commits-left-behind named: check out although no branch or tag has it."
           }
         }
       },
@@ -7662,7 +7678,8 @@
           "isPartialClone",
           "trust",
           "location",
-          "remote"
+          "remote",
+          "keepsReflog"
         ],
         "type": "object",
         "properties": {
@@ -7703,6 +7720,10 @@
               "string"
             ],
             "description": "The server (`[user@]host[:port]`, an IPv6 address in brackets) of a repository opened over SSH, which Burl only reads; `ssh://`, the server and an absolute path on it form a location. Null for a local repository."
+          },
+          "keepsReflog": {
+            "type": "boolean",
+            "description": "git notes where HEAD and the branches were, so commits that leave their branch can be found for a while."
           }
         },
         "description": "An open repository."
@@ -8479,13 +8500,21 @@
       },
       "SwitchBranchRequest": {
         "required": [
-          "branch"
+          "branch",
+          "leftCommit"
         ],
         "type": "object",
         "properties": {
           "branch": {
             "type": "string",
             "description": "Local branch name without `refs/heads/`."
+          },
+          "leftCommit": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The commit that 409 commits-left-behind named: switch although no branch or tag has it."
           }
         }
       },

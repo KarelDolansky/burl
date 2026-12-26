@@ -23,8 +23,15 @@ function lost(id: string, subject: string, commits: number, lostBy: string | nul
   };
 }
 
-function renderDialog(entries: LostCommit[], onCreateBranch?: (commit: LostCommit['commit']) => void) {
-  mockApi({ [`GET /api/repos/${repoId}/lost-commits`]: () => json(entries) });
+function renderDialog(
+  entries: LostCommit[],
+  onCreateBranch?: (commit: LostCommit['commit']) => void,
+  keepsReflog = true,
+) {
+  mockApi({
+    'GET /api/repos': () => json([{ id: repoId, keepsReflog }]),
+    [`GET /api/repos/${repoId}/lost-commits`]: () => json(entries),
+  });
   const onShowHistory = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -73,5 +80,12 @@ describe('LostCommitsDialog', () => {
     renderDialog([]);
 
     expect(await screen.findByText('There are no lost commits.')).toBeDefined();
+  });
+
+  it('does not say so when git keeps no reflog', async () => {
+    renderDialog([], undefined, false);
+
+    expect(await screen.findByText(/keeps no reflog/)).toBeDefined();
+    expect(screen.queryByText('There are no lost commits.')).toBeNull();
   });
 });

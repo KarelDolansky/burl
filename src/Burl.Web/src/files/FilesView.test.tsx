@@ -63,6 +63,7 @@ function handlers(overrides: Record<string, Handler> = {}): Record<string, Handl
           remote: null,
           isBare: false,
           isPartialClone: false,
+          keepsReflog: true,
           trust: { isTrusted: true, isRestricted: false, commandSettings: [] },
         },
       ]),

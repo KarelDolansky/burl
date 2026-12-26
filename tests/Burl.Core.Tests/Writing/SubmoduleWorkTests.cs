@@ -91,13 +91,13 @@ public sealed class SubmoduleWorkTests : IDisposable
         switch (operation)
         {
             case "switch":
-                await BranchService.SwitchAsync(Writer, context, "file", Token);
+                await BranchService.SwitchAsync(Writer, context, "file", leftCommit: null, Token);
                 break;
             case "detach":
-                await BranchService.DetachAsync(Writer, context, file, Token);
+                await BranchService.DetachAsync(Writer, context, file, leftCommit: null, Token);
                 break;
             case "create":
-                await BranchService.CreateAsync(Writer, context, "topic", "refs/heads/file", switchTo: true, Token);
+                await BranchService.CreateAsync(Writer, context, "topic", "refs/heads/file", switchTo: true, leftCommit: null, Token);
                 break;
             case "reset":
                 await ResetService.ResetAsync(Writer, context, head, file, ResetMode.Drop, evenIfPublished: false, Token);
@@ -181,7 +181,7 @@ public sealed class SubmoduleWorkTests : IDisposable
         Directory.CreateDirectory(_repository.FullPath("library"));
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await BranchService.SwitchAsync(Writer, context, "file", Token);
+        await BranchService.SwitchAsync(Writer, context, "file", leftCommit: null, Token);
 
         Read("library").ShouldBe("a\n");
         _repository.Git("status", "--porcelain").ShouldBeEmpty();

@@ -39,10 +39,10 @@ public sealed class BranchWriteEndpointsTests : IAsyncLifetime
     {
         var id = await OpenAsync();
 
-        await ExpectNoContentAsync($"/api/repos/{id}/branches", new CreateBranchRequest("topic", _first, true));
+        await ExpectNoContentAsync($"/api/repos/{id}/branches", new CreateBranchRequest("topic", _first, true, null));
         _repository.Git("symbolic-ref", "--short", "HEAD").ShouldBe("topic");
 
-        await ExpectNoContentAsync($"/api/repos/{id}/branches/switch", new SwitchBranchRequest("main"));
+        await ExpectNoContentAsync($"/api/repos/{id}/branches/switch", new SwitchBranchRequest("main", null));
         await ExpectNoContentAsync($"/api/repos/{id}/branches/rename", new RenameBranchRequest("topic", "old-topic"));
         await ExpectNoContentAsync($"/api/repos/{id}/branches/delete", new DeleteBranchRequest("old-topic", null));
 
@@ -75,7 +75,7 @@ public sealed class BranchWriteEndpointsTests : IAsyncLifetime
             (await moved.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("type").GetString().ShouldEndWith("/branch-moved");
         }
 
-        using (var refused = await _client.PostAsJsonAsync($"/api/repos/{id}/branches/switch", new SwitchBranchRequest("older"), Ct))
+        using (var refused = await _client.PostAsJsonAsync($"/api/repos/{id}/branches/switch", new SwitchBranchRequest("older", null), Ct))
         {
             refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
             var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(Ct);
@@ -83,8 +83,33 @@ public sealed class BranchWriteEndpointsTests : IAsyncLifetime
             problem.GetProperty("output").GetString().ShouldNotBeNull().ShouldContain("a.txt");
         }
 
-        using var invalid = await _client.PostAsJsonAsync($"/api/repos/{id}/branches", new CreateBranchRequest("bad name", _first, null), Ct);
+        using var invalid = await _client.PostAsJsonAsync($"/api/repos/{id}/branches", new CreateBranchRequest("bad name", _first, null, null), Ct);
         invalid.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Commits_without_a_branch_are_named_before_they_are_left()
+    {
+        _repository.Git("switch", "--quiet", "--detach");
+        var commit = _repository.WriteFile("c.txt", "c\n").Commit("Work");
+        var id = await OpenAsync();
+
+        using (var question = await _client.PostAsJsonAsync($"/api/repos/{id}/branches/switch", new SwitchBranchRequest("main", null), Ct))
+        {
+            question.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            var problem = await question.Content.ReadFromJsonAsync<JsonElement>(Ct);
+            problem.GetProperty("type").GetString().ShouldEndWith("/commits-left-behind");
+            problem.GetProperty("commit").GetString().ShouldBe(commit);
+            problem.GetProperty("count").GetInt32().ShouldBe(1);
+        }
+
+        await ExpectNoContentAsync($"/api/repos/{id}/branches", new CreateBranchRequest("work", commit, false, null));
+        await ExpectNoContentAsync($"/api/repos/{id}/branches/switch", new SwitchBranchRequest("main", null));
+        _repository.Git("branch", "--delete", "--force", "work");
+        await ExpectNoContentAsync($"/api/repos/{id}/detach", new DetachRequest(commit, null));
+        await ExpectNoContentAsync($"/api/repos/{id}/branches", new CreateBranchRequest("topic", _first, true, commit));
+
+        _repository.Git("symbolic-ref", "--short", "HEAD").ShouldBe("topic");
     }
 
     [Fact]
@@ -98,7 +123,7 @@ public sealed class BranchWriteEndpointsTests : IAsyncLifetime
             trusted.EnsureSuccessStatusCode();
         }
 
-        using var response = await _client.PostAsJsonAsync($"/api/repos/{id}/branches/switch", new SwitchBranchRequest("older"), Ct);
+        using var response = await _client.PostAsJsonAsync($"/api/repos/{id}/branches/switch", new SwitchBranchRequest("older", null), Ct);
 
         response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
@@ -134,7 +159,7 @@ public sealed class BranchWriteEndpointsTests : IAsyncLifetime
 
         try
         {
-            using var response = await _client.PostAsJsonAsync($"/api/repos/{id}/branches/switch", new SwitchBranchRequest("topic"), Ct);
+            using var response = await _client.PostAsJsonAsync($"/api/repos/{id}/branches/switch", new SwitchBranchRequest("topic", null), Ct);
 
             response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
             var problem = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);

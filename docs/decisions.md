@@ -259,6 +259,12 @@ for them (`SchemaReferenceIds`).
   memory or cannot read a file, but git 2.47 with 1 for a commit it cannot read, and newer ones for the parent of such a
   commit. `cat-file --batch-check` even says `missing` then; a check that took this for a missing `HEAD` or stash would be left out, so
   the write is refused.
+- **Commits without a branch.** git lets a switch leave commits that were made on a detached HEAD and warns only afterwards;
+  then no list shows them, and only the reflog of HEAD keeps them for a while. So a switch, a checkout of a commit and a new
+  branch with a switch first count the commits of HEAD that neither the target nor any ref has (`rev-list --count`), and
+  409 `commits-left-behind` names the last one. The UI offers to keep them on a new branch; leaving them needs that commit in
+  the request. A stash does not count as a ref here, because it goes when it is applied. When git cannot count, for example
+  because an object is unreadable, the question comes too. During a merge, rebase, cherry-pick or revert git refuses the switch itself.
 - **Ignored files in the way.** git refuses to overwrite an untracked file, but overwrites an ignored one without a
   word (`switch`, `reset --keep`, `merge`, `rebase`, `cherry-pick`, `revert`, `stash apply`, `pull`), and deletes it
   when the branch is left again. That file is often the only copy, like a `.env` that was tracked once.
@@ -1127,6 +1133,8 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   Each line of commits is shown once, by its newest commit, since a branch there brings all of them back. The reflog of
   HEAD says when and by what the commit was left. A dropped stash is not found: its reflog entry goes with it, and only
   a scan of all objects (`git fsck`) would show it. The list only reads; a commit is brought back by creating a branch.
+  With `core.logAllRefUpdates=false`, and by default in a bare repository, git keeps no reflog. Nothing finds the commits
+  then, so a reset, a history edit and the list itself say that instead of promising to find them (`keepsReflog`).
 
 ## Files and blame
 

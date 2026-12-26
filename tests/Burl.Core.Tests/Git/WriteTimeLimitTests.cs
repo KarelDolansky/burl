@@ -68,6 +68,6 @@ public sealed class WriteTimeLimitTests : IDisposable
     private async Task SwitchAsync()
     {
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
-        await BranchService.SwitchAsync(Writers.CreateTrusting(Options), context, "topic", Token);
+        await BranchService.SwitchAsync(Writers.CreateTrusting(Options), context, "topic", leftCommit: null, Token);
     }
 }

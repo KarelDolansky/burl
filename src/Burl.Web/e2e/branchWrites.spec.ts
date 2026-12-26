@@ -93,6 +93,40 @@ test('refuses a switch that would overwrite an ignored file and names it', async
   expect(readFileSync(settings, 'utf8')).toBe('mine\n');
 });
 
+test('asks before a switch leaves commits that are on no branch', async ({ openBurl, fixtureRepository }) => {
+  git(fixtureRepository, 'reset', '--quiet', '--hard');
+  git(fixtureRepository, 'switch', '--quiet', '--detach');
+  for (const subject of ['Work', 'More work']) {
+    git(fixtureRepository, 'commit', '--quiet', '--allow-empty', '--message', subject);
+  }
+  const commit = git(fixtureRepository, 'rev-parse', 'HEAD');
+  const page = await openBurl([fixtureRepository]);
+  const list = await openBranches(page);
+  const switchToMain = async () => {
+    await list.getByRole('option', { name: 'main', exact: true }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Switch to main' }).click();
+  };
+
+  await switchToMain();
+  const question = page.getByRole('alertdialog', { name: 'Leave 2 commits behind?' });
+  await expect(question).toContainText(
+    `${commit.slice(0, 7)} and the commit before it are on no branch or tag.`,
+  );
+  await question.getByRole('button', { name: 'Cancel' }).click();
+  expect(git(fixtureRepository, 'rev-parse', 'HEAD')).toBe(commit);
+
+  await switchToMain();
+  await question.getByRole('button', { name: 'Keep them on a branch…' }).click();
+  const keep = page.getByRole('dialog', { name: 'Keep the commits on a branch' });
+  await keep.getByRole('textbox', { name: 'Branch name' }).fill('kept');
+  await keep.getByRole('button', { name: 'Create' }).click();
+
+  await expect.poll(() => git(fixtureRepository, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('main');
+  expect(git(fixtureRepository, 'rev-parse', 'kept')).toBe(commit);
+  await expect(list.getByRole('option', { name: 'kept', exact: true })).toBeVisible();
+  await expect(question).toBeHidden();
+});
+
 test('creates a branch at a commit of the history', async ({ openBurl, fixtureRepository }) => {
   const page = await openBurl([fixtureRepository]);
   await expect(page.getByRole('listbox', { name: 'Changed files' })).toBeVisible();

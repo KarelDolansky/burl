@@ -69,13 +69,13 @@ public sealed class FilesInTheWayTests : IDisposable
         switch (operation)
         {
             case "switch":
-                await BranchService.SwitchAsync(Writer, context, "old", Token);
+                await BranchService.SwitchAsync(Writer, context, "old", leftCommit: null, Token);
                 break;
             case "detach":
-                await BranchService.DetachAsync(Writer, context, _base, Token);
+                await BranchService.DetachAsync(Writer, context, _base, leftCommit: null, Token);
                 break;
             case "create":
-                await BranchService.CreateAsync(Writer, context, "topic", "refs/heads/old", switchTo: true, Token);
+                await BranchService.CreateAsync(Writer, context, "topic", "refs/heads/old", switchTo: true, leftCommit: null, Token);
                 break;
             case "reset":
                 await ResetService.ResetAsync(Writer, context, Head(), _base, ResetMode.Drop, evenIfPublished: false, Token);
@@ -171,7 +171,7 @@ public sealed class FilesInTheWayTests : IDisposable
 
         var refused = await Should.ThrowAsync<FilesInTheWayException>(() => operation == "merge"
             ? OperationService.MergeAsync(Writer, context, "empty", "refs/heads/old", Timeout, Token)
-            : BranchService.SwitchAsync(Writer, context, "old", Token));
+            : BranchService.SwitchAsync(Writer, context, "old", leftCommit: null, Token));
 
         refused.Paths.ShouldBe([".env"]);
         Read(".env").ShouldBe(Mine);
@@ -201,7 +201,7 @@ public sealed class FilesInTheWayTests : IDisposable
         _repository.WriteFile(".gitignore", ".env\n").WriteFile(".env", Mine);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await BranchService.CreateAsync(Writer, context, "untrack", "refs/heads/" + start, switchTo: true, Token);
+        await BranchService.CreateAsync(Writer, context, "untrack", "refs/heads/" + start, switchTo: true, leftCommit: null, Token);
 
         _repository.Git("status", "--porcelain").ShouldBe("D  .env\n?? .gitignore");
         Read(".env").ShouldBe(Mine);
@@ -258,7 +258,7 @@ public sealed class FilesInTheWayTests : IDisposable
         _repository.WriteFile(".git/info/exclude", "/local\n").WriteFile(ignored, Mine);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var switching = BranchService.SwitchAsync(Writer, context, "with-file", Token);
+        var switching = BranchService.SwitchAsync(Writer, context, "with-file", leftCommit: null, Token);
 
         if (inTheWay is null)
         {
@@ -282,7 +282,7 @@ public sealed class FilesInTheWayTests : IDisposable
         _repository.WriteFile("thing/one.txt", "1\n").WriteFile("thing/deep/two.txt", "2\n").Commit("Directory");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await BranchService.SwitchAsync(Writer, context, "file", Token);
+        await BranchService.SwitchAsync(Writer, context, "file", leftCommit: null, Token);
 
         Read("thing").ShouldBe("file\n");
     }
@@ -298,7 +298,7 @@ public sealed class FilesInTheWayTests : IDisposable
         _repository.Git("switch", "--quiet", "main");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await BranchService.SwitchAsync(Writer, context, "renamed", Token);
+        await BranchService.SwitchAsync(Writer, context, "renamed", leftCommit: null, Token);
 
         _repository.Git("ls-files", "README.md").ShouldBe("README.md");
         _repository.Git("status", "--porcelain").ShouldBeEmpty();
@@ -325,7 +325,7 @@ public sealed class FilesInTheWayTests : IDisposable
         _repository.WriteFile(".git/info/exclude", "library\n").WriteFile(file, Mine);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var switching = BranchService.SwitchAsync(Writer, context, "with-submodule", Token);
+        var switching = BranchService.SwitchAsync(Writer, context, "with-submodule", leftCommit: null, Token);
 
         if (isFile)
         {

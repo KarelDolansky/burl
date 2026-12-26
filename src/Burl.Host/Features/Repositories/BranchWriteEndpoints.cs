@@ -14,15 +14,15 @@ internal static class BranchWriteEndpoints
 
         repo.MapPost("/branches/switch", SwitchAsync)
             .WithName("SwitchBranch")
-            .WithDescription("Switches the working tree to a local branch; local changes stay. 422 git-refused with git's explanation when they would be overwritten, 409 files-in-the-way with the paths when ignored or other untracked files would be. 409 files-held with the paths when another program has a file open that git would replace or delete, and nothing is done; 409 names-too-long with the paths when git cannot create a file, and nothing is done; 409 contents-not-downloaded with git's output when a partial clone does not have the new files and cannot download them, and nothing is done; 409 filter-failed with the output when a filter that the repository needs for the new files fails, and nothing is done; 409 disk-full with neededBytes and freeBytes when the new files may not fit on the disk, and nothing is done; 409 files-not-written with git's output when git found one of these only while it ran.");
+            .WithDescription("Switches the working tree to a local branch; local changes stay. 409 commits-left-behind with the last commit and their count when HEAD has commits without a branch that no branch or tag has, unless leftCommit names it. 422 git-refused with git's explanation when they would be overwritten, 409 files-in-the-way with the paths when ignored or other untracked files would be. 409 files-held with the paths when another program has a file open that git would replace or delete, and nothing is done; 409 names-too-long with the paths when git cannot create a file, and nothing is done; 409 contents-not-downloaded with git's output when a partial clone does not have the new files and cannot download them, and nothing is done; 409 filter-failed with the output when a filter that the repository needs for the new files fails, and nothing is done; 409 disk-full with neededBytes and freeBytes when the new files may not fit on the disk, and nothing is done; 409 files-not-written with git's output when git found one of these only while it ran.");
 
         repo.MapPost("/detach", DetachAsync)
             .WithName("DetachHead")
-            .WithDescription("Checks out a commit without a branch (detached HEAD). 422 git-refused when local changes would be overwritten, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching.");
+            .WithDescription("Checks out a commit without a branch (detached HEAD). 422 git-refused when local changes would be overwritten, 409 commits-left-behind, files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching.");
 
         repo.MapPost("/branches", CreateAsync)
             .WithName("CreateBranch")
-            .WithDescription("Creates a local branch at a commit id or full ref name, optionally switching to it. A branch created from refs/remotes/… tracks it. 422 git-refused when the name exists, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching.");
+            .WithDescription("Creates a local branch at a commit id or full ref name, optionally switching to it. A branch created from refs/remotes/… tracks it. 422 git-refused when the name exists, 409 commits-left-behind, files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching.");
 
         repo.MapPost("/branches/delete", DeleteAsync)
             .WithName("DeleteBranch")
@@ -54,7 +54,7 @@ internal static class BranchWriteEndpoints
     /// <param name="cancellationToken">Request aborted.</param>
     private static async Task<NoContent> SwitchAsync(string repoId, SwitchBranchRequest request, RepositoryRegistry registry, RepositoryWriter writer, CancellationToken cancellationToken)
     {
-        await BranchService.SwitchAsync(writer, registry.Get(repoId), request.Branch, cancellationToken);
+        await BranchService.SwitchAsync(writer, registry.Get(repoId), request.Branch, request.LeftCommit, cancellationToken);
         return TypedResults.NoContent();
     }
 
@@ -65,7 +65,7 @@ internal static class BranchWriteEndpoints
     /// <param name="cancellationToken">Request aborted.</param>
     private static async Task<NoContent> DetachAsync(string repoId, DetachRequest request, RepositoryRegistry registry, RepositoryWriter writer, CancellationToken cancellationToken)
     {
-        await BranchService.DetachAsync(writer, registry.Get(repoId), request.Commit, cancellationToken);
+        await BranchService.DetachAsync(writer, registry.Get(repoId), request.Commit, request.LeftCommit, cancellationToken);
         return TypedResults.NoContent();
     }
 
@@ -76,7 +76,7 @@ internal static class BranchWriteEndpoints
     /// <param name="cancellationToken">Request aborted.</param>
     private static async Task<NoContent> CreateAsync(string repoId, CreateBranchRequest request, RepositoryRegistry registry, RepositoryWriter writer, CancellationToken cancellationToken)
     {
-        await BranchService.CreateAsync(writer, registry.Get(repoId), request.Name, request.StartPoint, request.SwitchTo ?? false, cancellationToken);
+        await BranchService.CreateAsync(writer, registry.Get(repoId), request.Name, request.StartPoint, request.SwitchTo ?? false, request.LeftCommit, cancellationToken);
         return TypedResults.NoContent();
     }
 
@@ -137,15 +137,18 @@ internal static class BranchWriteEndpoints
 }
 
 /// <param name="Branch">Local branch name without <c>refs/heads/</c>.</param>
-public sealed record SwitchBranchRequest(string Branch);
+/// <param name="LeftCommit">The commit that 409 commits-left-behind named: switch although no branch or tag has it.</param>
+public sealed record SwitchBranchRequest(string Branch, string? LeftCommit);
 
 /// <param name="Commit">Full or abbreviated commit id.</param>
-public sealed record DetachRequest(string Commit);
+/// <param name="LeftCommit">The commit that 409 commits-left-behind named: check out although no branch or tag has it.</param>
+public sealed record DetachRequest(string Commit, string? LeftCommit);
 
 /// <param name="Name">The new branch's name.</param>
 /// <param name="StartPoint">A commit id or a full ref name (<c>refs/heads/…</c>, <c>refs/remotes/…</c>, <c>refs/tags/…</c>).</param>
 /// <param name="SwitchTo">Switch to the new branch.</param>
-public sealed record CreateBranchRequest(string Name, string StartPoint, bool? SwitchTo);
+/// <param name="LeftCommit">The commit that 409 commits-left-behind named: switch although no branch or tag has it.</param>
+public sealed record CreateBranchRequest(string Name, string StartPoint, bool? SwitchTo, string? LeftCommit);
 
 /// <param name="Branch">Local branch name without <c>refs/heads/</c>.</param>
 /// <param name="UnmergedCommit">The commit that 409 branch-not-merged named: delete the branch although it is not merged, if it is still there.</param>

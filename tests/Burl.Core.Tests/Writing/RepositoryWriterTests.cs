@@ -29,7 +29,7 @@ public sealed class RepositoryWriterTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
 
-        var write = BranchService.SwitchAsync(_writer, context, "topic", caller.Token);
+        var write = BranchService.SwitchAsync(_writer, context, "topic", leftCommit: null, caller.Token);
         await filter.StartedAsync(Token);
         await caller.CancelAsync();
         await write;
@@ -65,7 +65,7 @@ public sealed class RepositoryWriterTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         var writer = CreateWriter(new GitOptions { IndexLockWait = TimeSpan.FromMinutes(1) });
 
-        await BranchService.CreateAsync(writer, context, "topic", "refs/heads/main", switchTo: false, Token)
+        await BranchService.CreateAsync(writer, context, "topic", "refs/heads/main", switchTo: false, leftCommit: null, Token)
             .WaitAsync(TimeSpan.FromSeconds(30), Token);
 
         _repository.Git("rev-parse", "--verify", "refs/heads/topic").ShouldNotBeEmpty();
@@ -78,9 +78,9 @@ public sealed class RepositoryWriterTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
 
-        var running = BranchService.SwitchAsync(_writer, context, "topic", Token);
+        var running = BranchService.SwitchAsync(_writer, context, "topic", leftCommit: null, Token);
         await filter.StartedAsync(Token);
-        var waiting = BranchService.CreateAsync(_writer, context, "other", "refs/heads/main", switchTo: false, caller.Token);
+        var waiting = BranchService.CreateAsync(_writer, context, "other", "refs/heads/main", switchTo: false, leftCommit: null, caller.Token);
         await caller.CancelAsync();
 
         await Should.ThrowAsync<OperationCanceledException>(() => waiting);
@@ -95,7 +95,7 @@ public sealed class RepositoryWriterTests : IDisposable
         _ = new SlowFilter(_repository, "sleep 2");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await BranchService.SwitchAsync(writer, context, "topic", Token);
+        await BranchService.SwitchAsync(writer, context, "topic", leftCommit: null, Token);
 
         _repository.Git("symbolic-ref", "--short", "HEAD").ShouldBe("topic");
     }
@@ -115,7 +115,7 @@ public sealed class RepositoryWriterTests : IDisposable
         await caller.CancelAsync();
         await Should.ThrowAsync<OperationCanceledException>(() => write);
 
-        await BranchService.CreateAsync(_writer, context, "other", "refs/heads/main", switchTo: false, Token);
+        await BranchService.CreateAsync(_writer, context, "other", "refs/heads/main", switchTo: false, leftCommit: null, Token);
         _repository.Git("rev-parse", "other").ShouldBe(_repository.Git("rev-parse", "main"));
     }
 
@@ -131,7 +131,7 @@ public sealed class RepositoryWriterTests : IDisposable
             Token);
         await filter.StartedAsync(Token);
         (await _writer.RunInBackgroundAsync(context, (_, _) => Task.CompletedTask, Token)).ShouldBeFalse();
-        await BranchService.CreateAsync(_writer, context, "local", "refs/heads/main", switchTo: false, Token);
+        await BranchService.CreateAsync(_writer, context, "local", "refs/heads/main", switchTo: false, leftCommit: null, Token);
         background.IsCompleted.ShouldBeFalse();
 
         var backgroundDuringNetwork = await _writer.RunNetworkAsync(
@@ -161,7 +161,7 @@ public sealed class RepositoryWriterTests : IDisposable
         var filter = new SlowFilter(_repository, "sleep 1");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var write = BranchService.SwitchAsync(_writer, context, "topic", Token);
+        var write = BranchService.SwitchAsync(_writer, context, "topic", leftCommit: null, Token);
         await filter.StartedAsync(Token);
         var completed = _writer.CompleteAsync();
         completed.IsCompleted.ShouldBeFalse();

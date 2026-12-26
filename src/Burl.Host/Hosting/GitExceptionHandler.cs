@@ -112,6 +112,10 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             RepositoryNotCreatedException notCreated => WithExtensions(
                 Problem(StatusCodes.Status422UnprocessableEntity, "repository-not-created", "Repository not created", RemoteConnection.HasFailed(notCreated.Output) ? RemoteConnection.Advice : notCreated.Message),
                 ("output", notCreated.Output)),
+            CommitsLeftBehindException left => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "commits-left-behind", "Commits without a branch", left.Message),
+                ("commit", left.Commit),
+                ("count", left.Count)),
             BranchNotMergedException notMerged => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "branch-not-merged", "Branch not merged", notMerged.Message),
                 ("branch", notMerged.Branch),

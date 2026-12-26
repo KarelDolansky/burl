@@ -21,8 +21,10 @@ export interface Problem {
   output?: string;
   /** `branch-not-merged`: the branch that was not deleted; `upstream-missing`, `push-rejected`, `pull-not-fast-forward`: the branch to push or pull. */
   branch?: string;
-  /** `branch-not-merged`: the last commit of the branch; `changes-put-aside`: the stash with the changes. */
+  /** `branch-not-merged`: the last commit of the branch; `changes-put-aside`: the stash with the changes; `commits-left-behind`: the last of them. */
   commit?: string;
+  /** `commits-left-behind`: how many commits no branch or tag has, or null when git could not tell. */
+  count?: number | null;
   /** `upstream-missing`: the upstream with another name (`remote/branch`), or null when there is none. */
   upstream?: string | null;
   /** `commit-published`: a remote branch that contains the commit, or may contain it because git cannot read the branch. */

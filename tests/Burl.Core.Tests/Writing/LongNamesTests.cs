@@ -57,8 +57,8 @@ public sealed class LongNamesTests : IDisposable
 
     private Task DoAsync(string operation, RepositoryContext context) => operation switch
     {
-        "switch" => BranchService.SwitchAsync(Writer, context, "topic", Token),
-        "check out" => BranchService.DetachAsync(Writer, context, Commit("topic"), Token),
+        "switch" => BranchService.SwitchAsync(Writer, context, "topic", leftCommit: null, Token),
+        "check out" => BranchService.DetachAsync(Writer, context, Commit("topic"), leftCommit: null, Token),
         "reset" => ResetService.ResetAsync(Writer, context, Commit("main"), Commit("main~1"), ResetMode.Drop, evenIfPublished: false, Token),
         "merge" or "fast-forward" => OperationService.MergeAsync(Writer, context, "main", "refs/heads/topic", Timeout, Token),
         "rebase" => OperationService.RebaseAsync(Writer, context, "main", "refs/heads/topic", Timeout, Token),
@@ -175,15 +175,15 @@ public sealed class LongNamesTests : IDisposable
         _repository.Git("-c", "core.longpaths=true", "switch", "--quiet", "main");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await BranchService.SwitchAsync(Writer, context, "long", Token);
+        await BranchService.SwitchAsync(Writer, context, "long", leftCommit: null, Token);
 
         File.Exists(_repository.FullPath(path)).ShouldBeTrue();
         using (HeldFile.Hold(_repository.FullPath(path)))
         {
-            (await Should.ThrowAsync<FilesHeldException>(() => BranchService.SwitchAsync(Writer, context, "main", Token))).Paths.ShouldBe([path]);
+            (await Should.ThrowAsync<FilesHeldException>(() => BranchService.SwitchAsync(Writer, context, "main", leftCommit: null, Token))).Paths.ShouldBe([path]);
         }
 
-        await BranchService.SwitchAsync(Writer, context, "main", Token);
+        await BranchService.SwitchAsync(Writer, context, "main", leftCommit: null, Token);
         File.Exists(_repository.FullPath(path)).ShouldBeFalse();
     }
 }

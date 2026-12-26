@@ -39,6 +39,7 @@ export function HistoryEditDialog({
   branch,
   history,
   rows,
+  keepsReflog,
   pending,
   error,
   onChange,
@@ -48,6 +49,7 @@ export function HistoryEditDialog({
   branch: string;
   history: EditableHistory;
   rows: readonly HistoryEditRow[];
+  keepsReflog: boolean;
   pending: boolean;
   error: Error | null;
   onChange: (rows: readonly HistoryEditRow[]) => void;
@@ -102,8 +104,10 @@ export function HistoryEditDialog({
         Edit commits of {branch}
       </h2>
       <p className="text-small text-muted">
-        Changed commits and those above them get new ids. The old ones stay among the lost commits of the
-        Branches view for a while.
+        Changed commits and those above them get new ids.{' '}
+        {keepsReflog
+          ? 'The old ones stay among the lost commits of the Branches view for a while.'
+          : 'This repository keeps no reflog, so nothing finds the old ones unless a branch or tag has them.'}
       </p>
       <div className="flex flex-wrap gap-2" role="group" aria-label="Selected commit">
         <button

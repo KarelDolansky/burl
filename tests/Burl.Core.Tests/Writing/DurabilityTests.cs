@@ -104,7 +104,7 @@ public sealed class DurabilityTests : IDisposable
         _repository.WriteHook("post-checkout", "#!/bin/sh\ngit config --get core.fsyncObjectFiles > .git/seen\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await BranchService.CreateAsync(_writer, context, "topic", "refs/heads/main", switchTo: true, Token);
+        await BranchService.CreateAsync(_writer, context, "topic", "refs/heads/main", switchTo: true, leftCommit: null, Token);
 
         (await File.ReadAllTextAsync(_repository.FullPath(".git/seen"), Token)).Trim().ShouldBe("true");
     }

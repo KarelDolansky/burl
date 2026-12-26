@@ -18,6 +18,7 @@ function repository(id: string): RepositoryInfo {
     remote: null,
     isBare: false,
     isPartialClone: false,
+    keepsReflog: true,
     trust: {
       isTrusted: false,
       isRestricted: false,

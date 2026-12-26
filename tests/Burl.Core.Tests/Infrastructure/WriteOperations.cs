@@ -40,13 +40,13 @@ internal static class WriteOperations
         switch (operation)
         {
             case "switch":
-                await BranchService.SwitchAsync(writer, context, "topic", token);
+                await BranchService.SwitchAsync(writer, context, "topic", leftCommit: null, token);
                 break;
             case "detach":
-                await BranchService.DetachAsync(writer, context, topic, token);
+                await BranchService.DetachAsync(writer, context, topic, leftCommit: null, token);
                 break;
             case "create":
-                await BranchService.CreateAsync(writer, context, "new", "refs/heads/topic", switchTo: true, token);
+                await BranchService.CreateAsync(writer, context, "new", "refs/heads/topic", switchTo: true, leftCommit: null, token);
                 break;
             case "reset":
                 await ResetService.ResetAsync(writer, context, head, topic, ResetMode.Drop, evenIfPublished: true, token);

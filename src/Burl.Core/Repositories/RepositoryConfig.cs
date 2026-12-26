@@ -39,6 +39,15 @@ public static class RepositoryConfig
                 && IsTrue(setting.Value)));
     }
 
+    /// <summary>Whether git notes where HEAD and the branches were (<c>core.logAllRefUpdates</c>); a bare repository does it only when asked to.</summary>
+    public static bool KeepsReflog(IReadOnlyList<ConfigEntry> config, bool isBare)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        return config.LastOrDefault(entry => entry.Key == "core.logallrefupdates") is { } setting
+            ? IsTrue(setting.Value) || string.Equals(setting.Value, "always", StringComparison.OrdinalIgnoreCase)
+            : !isBare;
+    }
+
     /// <summary>The remotes that a partial clone downloads missing objects from, in the order git asks them.</summary>
     public static IReadOnlyList<string> PromisorRemotes(IReadOnlyList<ConfigEntry> config)
     {
