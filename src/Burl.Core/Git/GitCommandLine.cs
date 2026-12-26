@@ -136,6 +136,7 @@ internal static class GitCommandLine
     public static IEnumerable<KeyValuePair<string, string>> VariablesOf(GitRequest request)
     {
         var variables = request.Writes ? Variables.Where(variable => variable.Key != NoLazyFetch.Key) : Variables;
+        variables = request.ReflogAction is { } action ? variables.Append(new("GIT_REFLOG_ACTION", action)) : variables;
         return request.Unattended ? variables.Concat(UnattendedVariables) : variables;
     }
 

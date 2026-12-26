@@ -266,7 +266,7 @@ for them (`SchemaReferenceIds`).
   the request. A stash does not count as a ref here, because it goes when it is applied. When git cannot count, for example
   because an object is unreadable, the question comes too. During a merge, rebase, cherry-pick or revert git refuses the switch itself.
 - **Ignored files in the way.** git refuses to overwrite an untracked file, but overwrites an ignored one without a
-  word (`switch`, `reset --keep`, `merge`, `rebase`, `cherry-pick`, `revert`, `stash apply`, `pull`), and deletes it
+  word (`switch`, `reset --keep`, `merge`, `rebase`, `cherry-pick`, `revert`, `stash apply`), and deletes it
   when the branch is left again. That file is often the only copy, like a `.env` that was tracked once.
   `--no-overwrite-ignore` exists only for `switch` and a fast-forward, so `FilesInTheWay` finds out before each of these
   writes which paths git will create (`diff` and `log --raw` against the index), and 409 `files-in-the-way` names those
@@ -276,8 +276,7 @@ for them (`SchemaReferenceIds`).
   rebase, a history edit or a cherry-pick of several) and counts every directory whose files changed as the new one,
   because the choice is git's. It may refuse a write that git would have done without a loss, never the other way round.
   `--abort` and `--skip` overwrite ignored files too, but they are the way out of an operation: Burl copies such a file
-  with the others it copies then, and refuses only a folder in place of a file or the other way round. A pull fetches
-  first to see the new commits, so it connects twice; commits pushed between the two are not checked.
+  with the others it copies then, and refuses only a folder in place of a file or the other way round.
 - **Work inside submodules.** A write never enters a submodule: every one runs with `submodule.recurse=false`. With that
   setting `switch`, `reset --keep`, `checkout --ours` and the `reset --merge` inside of `merge --abort`,
   `cherry-pick --abort` and `--skip` move a submodule to the recorded commit with a reset that drops its changed files
@@ -304,7 +303,7 @@ for them (`SchemaReferenceIds`).
   that ends a merge look for those first (409 `files-in-the-way`), and abort copies them. git also forgets the changes:
   `merge --abort` deletes the ref before it finds out that it cannot reset the files, a merge without a name and e-mail or
   a killed one leaves the ref behind without a merge in progress, and before git 2.47 so does a rebase that a hook
-  refuses. After a `merge`, `pull`, `rebase` or `commit` that failed, `AutoStash` puts the ref back while the merge is in
+  refuses. After a `merge`, `rebase` or `commit` that failed, `AutoStash` puts the ref back while the merge is in
   progress, and otherwise moves the changes to the list of stashes and says so (409 `changes-put-aside`). When Burl or the
   computer stops as well, or git runs on the command line, nobody does that. The ref does not keep the commit from `git
 gc`, which deletes it after two weeks, and the next merge overwrites the ref (git 2.36) or is refused with `reference
@@ -393,9 +392,15 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   worktrees is left out: there the branches are copies.
 - **Fetch** takes a configured remote name or all remotes and otherwise follows the user's config (refspecs,
   `fetch.prune`). **Pull** follows `pull.rebase`, `pull.ff` or `branch.<name>.rebase` when one is set; without them it
-  only fast-forwards and a diverged branch is 409 `pull-not-fast-forward`, after which the user chooses `--no-rebase`
-  or `--rebase`. A merge or rebase that stops with conflicts returns `stoppedIn` and is continued like one started
-  in Burl.
+  only fast-forwards and a diverged branch is 409 `pull-not-fast-forward`, after which the user chooses a merge or a
+  rebase. A merge or rebase that stops with conflicts returns `stoppedIn` and is continued like one started in Burl.
+- **A pull does not run `git pull`.** That connects by itself, so it could bring commits that nobody has checked for files
+  in the way. Burl fetches, checks what `FETCH_HEAD` names, and then runs what `git pull` runs after its own fetch
+  (`PullPlan`): `git merge … FETCH_HEAD`, or `git rebase --onto <upstream> <fork point>`, where the fork point keeps
+  commits out that the remote has dropped. The settings mean what they mean in the newest git, also with an older one, and
+  an unknown value is refused before the fetch. Two things differ on purpose: a chosen merge or rebase wins over
+  `pull.ff=only`, and a pull that would rebase but only has to fast-forward does not need a clean working tree. A fetch
+  can take long, so the branch, an operation in progress and `FETCH_HEAD` are looked at again right before the merge.
 - **Push** sends exactly one branch with an explicit refspec (`refs/heads/<b>:refs/heads/<b>`, `--porcelain` for
   the result): to its upstream when the upstream has the same name, otherwise only to a remote the user chooses,
   which becomes the upstream (`--set-upstream`), as git's `push.default=simple` would. A rejection is 409
@@ -637,7 +642,7 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   check like in every fetch.
 - **Old contents too.** A merge, rebase, cherry-pick, revert or stash also needs the contents before the changes, and a
   cherry-pick and a revert read them again for the summary they print after the commit: without a connection they end with
-  an error although the commit is made. A merge and a pull print a summary of all files too, so both run with `--no-stat`,
+  an error although the commit is made. A merge and a rebase print a summary of all files too, so both run with `--no-stat`,
   which also makes a merge of 5,000 files 40 % faster.
 - **Files outside of a sparse checkout are left out**, as git does, or a switch in a large repository would download all of
   it. `sparse-checkout check-rules` (git 2.41) tells them; with an older git everything is downloaded. A merge or rebase

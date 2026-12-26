@@ -16,14 +16,14 @@ namespace Burl.Core.Writing;
 internal sealed partial class AutoStash
 {
     private const string Ref = OperationHead.MergeAutoStash;
-    private static readonly FrozenSet<string> Commands = FrozenSet.Create(StringComparer.Ordinal, "merge", "pull", "commit", "rebase");
+    private static readonly FrozenSet<string> Commands = FrozenSet.Create(StringComparer.Ordinal, "merge", "commit", "rebase");
 
     /// <summary>
     /// A merge overwrites the ref of an earlier one (newer git refuses to start), and the others apply its changes in the
     /// middle of their commits. A commit is not one of them: it ends a merge, also one with <c>--squash</c>, and then brings
     /// the changes back.
     /// </summary>
-    private static readonly FrozenSet<string> StartedOnlyWithoutLeftovers = FrozenSet.Create(StringComparer.Ordinal, "merge", "pull", "rebase", "cherry-pick", "revert");
+    private static readonly FrozenSet<string> StartedOnlyWithoutLeftovers = FrozenSet.Create(StringComparer.Ordinal, "merge", "rebase", "cherry-pick", "revert");
 
     private static readonly IReadOnlySet<int> VerifyExitCodes = new HashSet<int> { 0, 1, 128 };
     private static readonly GitVersion FirstWithPullSetting = new(2, 51, 0);

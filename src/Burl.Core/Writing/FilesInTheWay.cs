@@ -80,7 +80,7 @@ internal static class FilesInTheWay
     /// </summary>
     /// <param name="session">The write.</param>
     /// <param name="commit">Full id of the merged commit.</param>
-    /// <param name="onlyFastForward">git is told to refuse anything but a fast-forward, which it does before it changes files.</param>
+    /// <param name="fastForward">What git is told about a fast-forward.</param>
     /// <param name="isPull">A pull does it, which has settings of its own.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
     /// <exception cref="FilesInTheWayException">Files that git does not track are in the way.</exception>
@@ -88,7 +88,7 @@ internal static class FilesInTheWay
     /// <exception cref="LocalChangesInTheWayException">git would refuse the merge because of local changes.</exception>
     /// <exception cref="FilesHeldException">git could not replace or delete some of the files.</exception>
     /// <exception cref="IdentityMissingException">git would refuse the merge because <c>user.name</c> or <c>user.email</c> is not set.</exception>
-    public static async Task EnsureNoneForMergeAsync(WriteSession session, string commit, bool onlyFastForward, bool isPull, CancellationToken cancellationToken)
+    public static async Task EnsureNoneForMergeAsync(WriteSession session, string commit, FastForward fastForward, bool isPull, CancellationToken cancellationToken)
     {
         var files = await TreeChanges.NotInIndexAsync(session, commit, cancellationToken);
         if (!await ExistsAsync(session, "HEAD", cancellationToken))
@@ -100,7 +100,7 @@ internal static class FilesInTheWay
 
         var bases = await MergeBasesAsync(session, "HEAD", commit, cancellationToken);
         var isAhead = bases is [var only] && only == await HeadAsync(session, cancellationToken);
-        if (bases.Contains(commit) || (onlyFastForward && !isAhead))
+        if (bases.Contains(commit) || (fastForward == FastForward.Only && !isAhead))
         {
             return;
         }
@@ -117,7 +117,7 @@ internal static class FilesInTheWay
         }
 
         await EnsureNoneAsync(session, files, new RenamedDirectories("HEAD", steps), cancellationToken);
-        var settings = await MergeSettings.ReadAsync(session, isPull, cancellationToken);
+        var settings = await MergeSettings.ReadAsync(session, fastForward, isPull, cancellationToken);
         await EnsureWritableAsync(session, steps, cancellationToken);
         if (isAhead && !settings.PreventFastForward)
         {
@@ -126,7 +126,7 @@ internal static class FilesInTheWay
             return;
         }
 
-        if (!isAhead)
+        if (!isAhead || fastForward == FastForward.Never)
         {
             await CommitterIdentity.EnsureKnownAsync(session, cancellationToken);
         }
@@ -643,12 +643,16 @@ internal static class FilesInTheWay
     /// <param name="Stashes">git stashes all local changes before a merge and brings them back after it.</param>
     private sealed record MergeSettings(bool PreventFastForward, bool HasOwnOptions, bool Stashes)
     {
-        public static async Task<MergeSettings> ReadAsync(WriteSession session, bool isPull, CancellationToken cancellationToken)
+        public static async Task<MergeSettings> ReadAsync(WriteSession session, FastForward fastForward, bool isPull, CancellationToken cancellationToken)
         {
             var entries = await session.ReadConfigAsync(cancellationToken);
             var hasOwnOptions = entries.Any(entry =>
                 entry.Key is "pull.twohead" || (entry.Key.StartsWith("branch.", StringComparison.Ordinal) && entry.Key.EndsWith(".mergeoptions", StringComparison.Ordinal)));
-            var makesCommit = entries.Any(entry => entry.Key is "merge.ff" or "pull.ff" && entry.Value is not null && !entry.Value.Equals("only", StringComparison.OrdinalIgnoreCase) && !RepositoryConfig.IsTrue(entry.Value));
+            var makesCommit = fastForward switch
+            {
+                FastForward.AsConfigured => entries.Any(entry => entry.Key == "merge.ff" && entry.Value != "only" && !RepositoryConfig.IsTrue(entry.Value)),
+                _ => fastForward == FastForward.Never,
+            };
             var stashes = await AutoStash.IsSetAsync(session, "merge", isPull, cancellationToken);
             return new MergeSettings(hasOwnOptions || makesCommit || stashes, hasOwnOptions, stashes);
         }

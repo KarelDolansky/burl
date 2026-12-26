@@ -40,6 +40,7 @@ public sealed record PushResult(string Remote, string Branch, bool UpToDate);
 public static class RemoteService
 {
     private static readonly IReadOnlySet<int> ConfigExitCodes = new HashSet<int> { 0, 1 };
+    private static readonly IReadOnlySet<int> ForkPointExitCodes = new HashSet<int> { 0, 1, 128 };
     private const long MaxFetchHeadBytes = 64 * 1024 * 1024;
 
     /// <summary>Variables with an ssh program of the user's.</summary>
@@ -189,8 +190,8 @@ public static class RemoteService
         && RepositoryConfig.IsTrue(skip.Value);
 
     /// <summary>
-    /// Pulls the upstream of the current branch into it. It fetches first, to see whether the new commits have files that
-    /// git would overwrite without a word, so git connects twice.
+    /// Pulls the upstream of the current branch into it: fetches, checks whether the new commits have files that git would
+    /// overwrite without a word, and then merges or rebases exactly these commits, like <c>git pull</c> would.
     /// </summary>
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">A repository with a working tree.</param>
@@ -231,43 +232,39 @@ public static class RemoteService
                 throw new UpstreamMissingException(head.Branch, upstream: null);
             }
 
-            var running = await StatusService.DetectOperationAsync(repository, token);
-            if (running is OperationInProgress.Merge or OperationInProgress.CherryPick)
+            await RunningAsync(repository, token);
+            var config = await session.ReadConfigAsync(token);
+            var plan = PullPlan.Read(config, head.Branch, mode);
+            EnsureKeepsBranches(repository, config, [head.UpstreamRemote]);
+            var forkPoint = plan.Rebases ? await ForkPointAsync(session, head, token) : null;
+            await NetworkAsync(session, ["fetch", "--progress", "--no-recurse-submodules", head.UpstreamRemote], new WriteInput(null, timeout, Progress: progress), token);
+
+            // The fetch can take long, and other programs work in the repository meanwhile.
+            await session.HoldWorkingTreeAsync(token);
+            await ExpectedBranch.EnsureAsync(session, head.Branch, token);
+            var running = await RunningAsync(repository, token);
+            var fetched = await FetchedToMergeAsync(repository, token);
+            await EnsureNothingInTheWayAsync(session, plan, fetched, token);
+            var command = await CommandAsync(session, plan, fetched, forkPoint, token);
+            await ExpectedBranch.EnsureAsync(session, head.Branch, token);
+            if (!fetched.SequenceEqual(await FetchedToMergeAsync(repository, token), StringComparer.Ordinal))
             {
-                throw new OperationInProgressException(running.Value, "pull");
+                throw new GitRefusedException("Nothing was merged: another program fetched into this repository meanwhile. Pull again.");
             }
 
-            string[] command = mode switch
-            {
-                PullMode.Merge => ["pull", "--progress", "--no-stat", "--no-recurse-submodules", "--no-rebase"],
-                PullMode.Rebase => ["pull", "--progress", "--no-stat", "--no-recurse-submodules", "--rebase"],
-                _ when await HasPullConfigAsync(session, head.Branch, token) => ["pull", "--progress", "--no-stat", "--no-recurse-submodules"],
-                _ => ["pull", "--progress", "--no-stat", "--no-recurse-submodules", "--ff-only"],
-            };
-
-            EnsureKeepsBranches(repository, await session.ReadConfigAsync(token), [head.UpstreamRemote]);
-            await NetworkAsync(session, ["fetch", "--progress", "--no-recurse-submodules", head.UpstreamRemote], new WriteInput(null, timeout, Progress: progress), token);
-            await session.HoldWorkingTreeAsync(token);
-            await EnsureNothingInTheWayAsync(session, head.Branch, mode, onlyFastForward: command.Contains("--ff-only"), token);
-
-            // git connects again, but then changes files, and stopped at that it would leave half of them behind.
+            // Stopped from here on, git would leave half of the files behind.
             token.ThrowIfCancellationRequested();
             token = CancellationToken.None;
             progress?.StartWriting();
-            var result = await NetworkAsync(session, command, new WriteInput(null, timeout, OperationService.StopExitCodes, progress, OperationService.KeepCommentLines), token);
+            var input = new WriteInput(null, timeout, OperationService.StopExitCodes, progress, OperationService.KeepCommentLines, ReflogAction: "pull");
+            var result = await NetworkAsync(session, command, input, token);
 
             if (result.ExitCode == 0)
             {
                 return new PullResult(null);
             }
 
-            // git pull ends with 1 when its fetch fails, like a merge that stops.
             var failure = new GitCommandFailedException(string.Join(' ', command), result.ExitCode, result.StandardError);
-            if (RemoteAuthenticationFailedException.IsAuthenticationFailure(result.StandardError))
-            {
-                throw new RemoteAuthenticationFailedException(result.StandardError.Trim(), failure);
-            }
-
             if (PullNotFastForwardException.IsNotFastForward(result.StandardError))
             {
                 throw new PullNotFastForwardException(head.Branch, result.StandardError.Trim(), failure);
@@ -389,33 +386,64 @@ public static class RemoteService
         }
     }
 
-    private static async Task<bool> HasPullConfigAsync(WriteSession session, string branch, CancellationToken cancellationToken)
-    {
-        foreach (var key in (string[])["pull.rebase", "pull.ff", $"branch.{branch}.rebase"])
+    /// <returns>An operation in progress that git pulls in spite of.</returns>
+    /// <exception cref="OperationInProgressException">A merge or cherry-pick waits for its commit.</exception>
+    private static async Task<OperationInProgress?> RunningAsync(RepositoryContext repository, CancellationToken cancellationToken) =>
+        await StatusService.DetectOperationAsync(repository, cancellationToken) switch
         {
-            var result = await session.ReadAsync(["config", "--get", key], ConfigExitCodes, cancellationToken);
-            if (result.ExitCode == 0)
-            {
-                return true;
-            }
+            (OperationInProgress.Merge or OperationInProgress.CherryPick) and var running => throw new OperationInProgressException(running, "pull"),
+            var running => running,
+        };
+
+    /// <summary>
+    /// The commit the branch started from, when the remote branch has been rewritten since. Its commits are not the user's
+    /// own, so a rebase must not bring them back.
+    /// </summary>
+    /// <returns><see langword="null"/> when git finds none, also because the remote branch was never fetched.</returns>
+    private static async Task<string?> ForkPointAsync(WriteSession session, HeadBranch head, CancellationToken cancellationToken) =>
+        head.TrackingRef is null
+            ? null
+            : FirstLine(await session.ReadAsync(["merge-base", "--fork-point", head.TrackingRef, "refs/heads/" + head.Branch], ForkPointExitCodes, cancellationToken));
+
+    private static async Task<IReadOnlyList<string>> CommandAsync(WriteSession session, PullPlan plan, IReadOnlyList<string> fetched, string? forkPoint, CancellationToken cancellationToken)
+    {
+        var stashes = await AutoStash.IsSetAsync(session, plan.Rebases ? "rebase" : "merge", isPull: true, cancellationToken);
+        if (!plan.Rebases)
+        {
+            return plan.Merge(stashes);
         }
 
-        return false;
+        if (fetched is not [var onto])
+        {
+            throw new GitRefusedException("The upstream has several branches. git can merge them, but not rebase onto them.");
+        }
+
+        if (await IsAncestorAsync(session, "HEAD", onto, cancellationToken))
+        {
+            return plan.Merge(stashes);
+        }
+
+        return plan.Rebase(onto, forkPoint is null || await IsAncestorAsync(session, forkPoint, onto, cancellationToken) ? onto : forkPoint, stashes);
     }
 
+    private static async Task<bool> IsAncestorAsync(WriteSession session, string commit, string descendant, CancellationToken cancellationToken) =>
+        (await session.ReadAsync(["merge-base", "--is-ancestor", commit, descendant], ConfigExitCodes, cancellationToken)).ExitCode == 0;
+
+    private static string? FirstLine(GitResult result) =>
+        Encoding.ASCII.GetString(result.StandardOutput.Span).Split('\n') is [{ Length: > 0 } line, ..] ? line : null;
+
     /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
-    private static async Task EnsureNothingInTheWayAsync(WriteSession session, string branch, PullMode mode, bool onlyFastForward, CancellationToken cancellationToken)
+    private static async Task EnsureNothingInTheWayAsync(WriteSession session, PullPlan plan, IReadOnlyList<string> fetched, CancellationToken cancellationToken)
     {
-        var rebases = mode == PullMode.Rebase || (mode == PullMode.Default && await RebasesOnPullAsync(session, branch, cancellationToken));
-        foreach (var commit in await FetchedToMergeAsync(session.Repository, cancellationToken))
+        foreach (var commit in fetched)
         {
-            if (rebases)
+            if (plan.Rebases)
             {
                 await FilesInTheWay.EnsureNoneForRebaseAsync(session, commit, isPull: true, cancellationToken);
             }
             else
             {
-                await FilesInTheWay.EnsureNoneForMergeAsync(session, commit, onlyFastForward, isPull: true, cancellationToken);
+                await FilesInTheWay.EnsureNoneForMergeAsync(session, commit, plan.FastForward, isPull: true, cancellationToken);
             }
         }
     }
@@ -424,28 +452,14 @@ public static class RemoteService
     /// What the pull is going to merge, as the fetch noted it: lines <c>&lt;commit&gt; TAB TAB &lt;description&gt;</c>; the others say
     /// <c>not-for-merge</c>.
     /// </summary>
-    /// <returns>Empty when the branch is gone on the remote; the pull then says so.</returns>
+    /// <exception cref="GitRefusedException">The branch is gone on the remote.</exception>
     private static async Task<IReadOnlyList<string>> FetchedToMergeAsync(RepositoryContext repository, CancellationToken cancellationToken)
     {
         var path = repository.Files.Combine(repository.GitDirectory, "FETCH_HEAD");
         var file = await repository.Files.ReadAsync(path, MaxFetchHeadBytes, cancellationToken);
         var content = file.Content ?? throw new GitOutputException($"'{path}' cannot be read, so it is not known what the pull would merge.");
-        return [.. Encoding.UTF8.GetString(content).Split('\n').Select(line => line.Split('\t')).Where(fields => fields is [_, "", ..]).Select(fields => fields[0])];
-    }
-
-    /// <summary>Whether the user's settings make a pull rebase; the one of the branch wins. Besides booleans they can name a kind of rebase.</summary>
-    private static async Task<bool> RebasesOnPullAsync(WriteSession session, string branch, CancellationToken cancellationToken)
-    {
-        foreach (var key in (string[])[$"branch.{branch}.rebase", "pull.rebase"])
-        {
-            var result = await session.ReadAsync(["config", "--get", key], ConfigExitCodes, cancellationToken);
-            if (result.ExitCode == 0)
-            {
-                return Encoding.UTF8.GetString(result.StandardOutput.Span).Trim().ToLowerInvariant() is not ("false" or "no" or "off" or "0");
-            }
-        }
-
-        return false;
+        IReadOnlyList<string> commits = [.. Encoding.UTF8.GetString(content).Split('\n').Select(line => line.Split('\t')).Where(fields => fields is [_, "", ..]).Select(fields => fields[0])];
+        return commits.Count > 0 ? commits : throw new GitRefusedException("The remote does not have the upstream branch any more. Nothing was merged.");
     }
 
     private static async Task<HeadBranch> RequireHeadAsync(WriteSession session, string? expected, CancellationToken cancellationToken)
@@ -462,18 +476,19 @@ public static class RemoteService
     private static async Task<HeadBranch?> ReadHeadAsync(WriteSession session, CancellationToken cancellationToken)
     {
         var result = await session.ReadAsync(
-            ["for-each-ref", "--format=%(HEAD)%00%(refname)%00%(upstream:remotename)%00%(upstream:remoteref)%00%(upstream:short)", "refs/heads/"],
+            ["for-each-ref", "--format=%(HEAD)%00%(refname)%00%(upstream:remotename)%00%(upstream:remoteref)%00%(upstream:short)%00%(upstream)", "refs/heads/"],
             cancellationToken);
         foreach (var line in Encoding.UTF8.GetString(result.StandardOutput.Span).Split('\n'))
         {
             var fields = line.Split('\0');
-            if (fields.Length == 5 && fields[0] == "*" && fields[1].StartsWith("refs/heads/", StringComparison.Ordinal))
+            if (fields.Length == 6 && fields[0] == "*" && fields[1].StartsWith("refs/heads/", StringComparison.Ordinal))
             {
                 return new HeadBranch(
                     fields[1]["refs/heads/".Length..],
                     fields[2].Length > 0 ? fields[2] : null,
                     fields[3].Length > 0 ? fields[3] : null,
-                    fields[4].Length > 0 ? fields[4] : null);
+                    fields[4].Length > 0 ? fields[4] : null,
+                    fields[5].Length > 0 ? fields[5] : null);
             }
         }
 
@@ -496,5 +511,5 @@ public static class RemoteService
         }
     }
 
-    private sealed record HeadBranch(string Branch, string? UpstreamRemote, string? UpstreamRef, string? UpstreamDisplay);
+    private sealed record HeadBranch(string Branch, string? UpstreamRemote, string? UpstreamRef, string? UpstreamDisplay, string? TrackingRef);
 }

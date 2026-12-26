@@ -18,7 +18,7 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
 
     /// <summary>The commands that write files of the working tree, and leave some of them written when they are stopped.</summary>
     private static readonly FrozenSet<string> FileCommands = FrozenSet.Create(
-        StringComparer.Ordinal, "checkout", "cherry-pick", "merge", "pull", "rebase", "reset", "restore", "revert", "stash", "switch");
+        StringComparer.Ordinal, "checkout", "cherry-pick", "merge", "rebase", "reset", "restore", "revert", "stash", "switch");
 
     /// <summary>What to do after a command that was stopped while it changed files.</summary>
     internal const string HalfDone = "Some files may have their new content already and look like changes of yours: discard the changes you did not make, then try again.";
@@ -83,6 +83,7 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
             StandardErrorProgress = input.Progress,
             ConfigOverrides = overrides,
             Unattended = input.Unattended,
+            ReflogAction = input.ReflogAction,
         };
         if (FileCommands.Contains(request.Subcommand))
         {
@@ -220,6 +221,7 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
 /// <param name="Unattended">Nobody is there to answer a prompt (<see cref="GitRequest.Unattended"/>).</param>
 /// <param name="WritesManyObjects">The command writes many objects and no ref to them, so they may reach the disk together at its end.</param>
 /// <param name="IgnoresOutput">The standard output is dropped, however long it is.</param>
+/// <param name="ReflogAction">What the reflog says the command was a part of (<see cref="GitRequest.ReflogAction"/>).</param>
 public sealed record WriteInput(
     Stream? StandardInput,
     TimeSpan? Timeout,
@@ -229,7 +231,8 @@ public sealed record WriteInput(
     IReadOnlyList<string>? Paths = null,
     bool Unattended = false,
     bool WritesManyObjects = false,
-    bool IgnoresOutput = false)
+    bool IgnoresOutput = false,
+    string? ReflogAction = null)
 {
     public static WriteInput None { get; } = new(null, null);
 }

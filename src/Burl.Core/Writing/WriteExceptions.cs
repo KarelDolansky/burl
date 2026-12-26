@@ -85,7 +85,7 @@ public sealed class CloneNotCheckedOutException(string directory, string output,
 }
 
 /// <summary>git refused a write and said why (for example local changes that a switch would overwrite).</summary>
-public sealed class GitRefusedException(string output, GitCommandFailedException inner)
+public sealed class GitRefusedException(string output, GitCommandFailedException? inner = null)
     : Exception("git refused the change.", inner)
 {
     /// <summary>git's explanation (its standard error).</summary>

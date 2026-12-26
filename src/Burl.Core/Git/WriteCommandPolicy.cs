@@ -71,10 +71,10 @@ public static class WriteCommandPolicy
 
         // Network: progress on standard error and submodules never visited (their config is not part of the trust check).
         // Fetch one remote or all of them; in the background without writing FETCH_HEAD, which a pull in a terminal may
-        // be about to read, and without deleting tags, optionally only with the refspecs on standard input. Pull follows the user's pull.rebase/pull.ff when set, else only
-        // fast-forwards, or merges or rebases when the user chose to. Push one branch to an explicit destination
-        // (porcelain status on standard output), optionally setting the upstream, and optionally replacing the remote
-        // branch, but only when it is still where this repository last saw it and that commit is part of the local branch.
+        // be about to read, and without deleting tags, optionally only with the refspecs on standard input. A pull is a
+        // fetch and then a merge or rebase of what it brought. Push one branch to an explicit destination (porcelain
+        // status on standard output), optionally setting the upstream, and optionally replacing the remote branch, but
+        // only when it is still where this repository last saw it and that commit is part of the local branch.
         ["fetch"] =
         [
             new(["--progress", "--no-recurse-submodules"], TakesPaths: false, Values: 1),
@@ -84,13 +84,6 @@ public static class WriteCommandPolicy
             new(["--quiet", "--no-recurse-submodules", "--no-write-fetch-head", "--no-prune-tags", "--refmap=", "--stdin"], TakesPaths: false, Values: 1),
             // The objects on standard input that a partial clone does not have.
             new(["--quiet", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--filter=blob:none", "--stdin"], TakesPaths: false, Values: 1),
-        ],
-        ["pull"] =
-        [
-            new(["--progress", "--no-stat", "--no-recurse-submodules"], TakesPaths: false),
-            new(["--progress", "--no-stat", "--no-recurse-submodules", "--ff-only"], TakesPaths: false),
-            new(["--progress", "--no-stat", "--no-recurse-submodules", "--no-rebase"], TakesPaths: false),
-            new(["--progress", "--no-stat", "--no-recurse-submodules", "--rebase"], TakesPaths: false),
         ],
         ["push"] =
         [
@@ -128,16 +121,29 @@ public static class WriteCommandPolicy
         ],
 
         // Merge a commit into the current branch with git's own message (no editor), rebase the current branch onto a
-        // commit, rewrite its last commits by a list of steps (Burl's sequence.editor puts it in place), and continue, skip or
-        // abort what stopped. A merge that stopped is concluded by a commit. Quitting a rebase that git did not start puts
-        // the changes that it had put aside in the list of stashes.
+        // commit, both also as a pull does with what it fetched, rewrite its last commits by a list of steps (Burl's
+        // sequence.editor puts it in place), and continue, skip or abort what stopped. A merge that stopped is concluded
+        // by a commit. Quitting a rebase that git did not start puts the changes that it had put aside in the list of
+        // stashes.
         ["merge"] =
         [
             new(["--no-edit", "--no-stat"], TakesPaths: false, Values: 1),
             new(["--abort"], TakesPaths: false),
+            new(["--progress", "--no-stat", "--autostash", "FETCH_HEAD"], TakesPaths: false),
+            new(["--progress", "--no-stat", "--autostash", "--ff", "FETCH_HEAD"], TakesPaths: false),
+            new(["--progress", "--no-stat", "--autostash", "--no-ff", "FETCH_HEAD"], TakesPaths: false),
+            new(["--progress", "--no-stat", "--autostash", "--ff-only", "FETCH_HEAD"], TakesPaths: false),
+            new(["--progress", "--no-stat", "--no-autostash", "FETCH_HEAD"], TakesPaths: false),
+            new(["--progress", "--no-stat", "--no-autostash", "--ff", "FETCH_HEAD"], TakesPaths: false),
+            new(["--progress", "--no-stat", "--no-autostash", "--no-ff", "FETCH_HEAD"], TakesPaths: false),
+            new(["--progress", "--no-stat", "--no-autostash", "--ff-only", "FETCH_HEAD"], TakesPaths: false),
         ],
         ["rebase"] =
         [
+            new(["--no-stat", "--autostash", "--onto"], TakesPaths: false, Values: 2),
+            new(["--no-stat", "--no-autostash", "--onto"], TakesPaths: false, Values: 2),
+            new(["--no-stat", "--rebase-merges", "--autostash", "--onto"], TakesPaths: false, Values: 2),
+            new(["--no-stat", "--rebase-merges", "--no-autostash", "--onto"], TakesPaths: false, Values: 2),
             new([], TakesPaths: false, Values: 1),
             new(["--interactive", "--no-autosquash", "--empty=drop"], TakesPaths: false, Values: 1),
             new(["--interactive", "--no-autosquash", "--empty=drop", "--root"], TakesPaths: false),

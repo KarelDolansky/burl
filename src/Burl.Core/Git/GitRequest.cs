@@ -38,6 +38,9 @@ public sealed record GitRequest
     /// </summary>
     public bool Unattended { get; init; }
 
+    /// <summary>What the reflog says the command was a part of; <see langword="null"/> for the command itself.</summary>
+    public string? ReflogAction { get; init; }
+
     /// <summary>Data written to standard input; the stream is read to its end, then stdin is closed.</summary>
     public Stream? StandardInput { get; init; }
 
