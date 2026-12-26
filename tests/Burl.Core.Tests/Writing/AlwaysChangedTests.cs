@@ -41,7 +41,7 @@ public sealed class AlwaysChangedTests : IDisposable
         "ident", "-ident", "text ident", "filter=up", "filter=up text", "filter=down", "filter=down text=auto", "filter=none -text",
         "text=auto working-tree-encoding=UTF-16", "text=auto eol=lf working-tree-encoding=UTF-16LE-BOM", "text=auto working-tree-encoding=ISO-8859-1",
         "text=auto filter=up", "text=auto ident", "-text filter=dos", "text=auto filter=dos", "filter=dos", "text filter=dos",
-        "filter=unix", "text=auto filter=unix",
+        "filter=unix", "text=auto filter=unix", "working-tree-encoding=UTF-16",
     ];
 
     private readonly TestRepository _repository = TestRepository.Create();
