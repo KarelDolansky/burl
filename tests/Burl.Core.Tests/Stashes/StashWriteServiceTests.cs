@@ -454,6 +454,38 @@ public sealed class StashWriteServiceTests : IDisposable
         _repository.TryGit("rev-parse", "--verify", head).ExitCode.ShouldBe(0);
     }
 
+    /// <summary>git stores a file by the .gitattributes of the folder and brings it back by those of the index.</summary>
+    [Theory]
+    [InlineData("* eol=crlf\n", "* -text\n")]
+    [InlineData("a.txt ident\n", "* -text\n")]
+    public async Task PushAsync_RefusesFilesThatChangedAttributesDoNotBringBack(string committed, string changed)
+    {
+        const string content = "$Id: mine $\nmore\n";
+        _repository.WriteFile(".gitattributes", committed).Commit("Attributes");
+        _repository.WriteFile("a.txt", content);
+        _repository.WriteFile(".gitattributes", changed);
+        _repository.Git("stash", "push", "--quiet", "--", "a.txt");
+        _repository.Git("stash", "pop", "--quiet");
+        Read().ShouldNotBe(content);
+        _repository.WriteFile("a.txt", content);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var refused = await Should.ThrowAsync<PathNotStashableException>(PushAsync);
+
+        refused.Message.ShouldBe(
+            "Cannot stash a.txt: git would bring it back as .gitattributes said before you changed it. Stage .gitattributes first, or stash all changes.");
+        Read().ShouldBe(content);
+        _repository.Git("stash", "list").ShouldBeEmpty();
+
+        _repository.Git("add", "--all", ".gitattributes");
+        await PushAsync();
+        await StashWriteService.ApplyAsync(Writer, context, StashId(0), pop: true, restoreIndex: false, Token);
+        Read().ShouldBe(content);
+
+        string Read() => File.ReadAllText(_repository.FullPath("a.txt"));
+        Task PushAsync() => StashWriteService.PushPathsAsync(Writer, context, null, ["a.txt"], evenIfFiltered: false, Token);
+    }
+
     [Theory]
     [InlineData("a.txt", true)]
     [InlineData("a.txt", false)]

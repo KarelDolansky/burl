@@ -61,7 +61,7 @@ public static class StashWriteService
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <returns>False when there was nothing to stash.</returns>
     /// <exception cref="InvalidRepositoryPathException">A path is not allowed.</exception>
-    /// <exception cref="PathNotStashableException">A path has a staged deletion, or it does not exist any more.</exception>
+    /// <exception cref="PathNotStashableException">A path has a staged deletion, does not exist any more, or git would bring it back otherwise.</exception>
     /// <exception cref="RenamedInCaseException">git could not bring a file back whose new name the disk takes for the old one; nothing was stashed.</exception>
     /// <exception cref="FilesInTheWayException">Files that git does not track are in place of tracked ones, and the stash could not be applied.</exception>
     /// <exception cref="FilesHeldException">git could not remove or replace one of the files; nothing was stashed.</exception>
@@ -436,6 +436,13 @@ public static class StashWriteService
             reset,
             cancellationToken);
         await AlwaysChanged.EnsureNoneAsync(session, reset, byUser: true, cancellationToken);
+        if (changes.Written.Any(file => GitAttributes.IsFile(file.Path) && !isStashed(file.Path))
+            && await GitAttributes.FindOtherwiseInIndexAsync(session, files, cancellationToken) is [var otherwise, ..])
+        {
+            throw new PathNotStashableException(
+                otherwise, "git would bring it back as .gitattributes said before you changed it. Stage .gitattributes first, or stash all changes.");
+        }
+
         if (paths is not null && reset.Commit is not null && await AlwaysChanged.FindWrittenWithOldAttributesAsync(session, reset, cancellationToken) is [var file, ..])
         {
             throw new PathNotStashableException(

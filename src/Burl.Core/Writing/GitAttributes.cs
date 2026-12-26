@@ -13,8 +13,30 @@ internal static class GitAttributes
     /// <param name="files">Relative to the top level.</param>
     /// <param name="commit">The commit whose attributes count; null for those of the working tree.</param>
     /// <param name="cancellationToken">Cancels it.</param>
-    public static async Task<IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>> ReadAsync(
-        WriteSession session, IEnumerable<string> files, string? commit, CancellationToken cancellationToken)
+    public static Task<IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>> ReadAsync(
+        WriteSession session, IEnumerable<string> files, string? commit, CancellationToken cancellationToken) =>
+        ReadAsync(session, files, [], commit, cancellationToken);
+
+    /// <summary>
+    /// Finds the files that git writes otherwise than the <c>.gitattributes</c> of the working tree say: it writes by those
+    /// of the index, as long as there are any.
+    /// </summary>
+    /// <param name="session">The write.</param>
+    /// <param name="files">Relative to the top level.</param>
+    /// <param name="cancellationToken">Cancels it.</param>
+    public static async Task<IReadOnlyList<string>> FindOtherwiseInIndexAsync(WriteSession session, IReadOnlyList<string> files, CancellationToken cancellationToken)
+    {
+        var inFolder = ReadAsync(session, files, commit: null, cancellationToken);
+        var inIndex = ReadAsync(session, files, ["--cached"], commit: null, cancellationToken);
+        await Task.WhenAll(inFolder, inIndex);
+        return [.. inFolder.Result
+            .Where(file => inIndex.Result.TryGetValue(file.Key, out var other) && file.Value.Any(attribute => other[attribute.Key] != attribute.Value))
+            .Select(file => file.Key)
+            .Order(StringComparer.Ordinal)];
+    }
+
+    private static async Task<IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>> ReadAsync(
+        WriteSession session, IEnumerable<string> files, IReadOnlyList<string> options, string? commit, CancellationToken cancellationToken)
     {
         using var input = new MemoryStream(Encoding.UTF8.GetBytes(string.Concat(files.Select(file => file + '\0'))));
         if (input.Length == 0)
@@ -22,7 +44,7 @@ internal static class GitAttributes
             return new Dictionary<string, IReadOnlyDictionary<string, string>>();
         }
 
-        var result = await session.ReadAsync(["check-attr", "-z", "--stdin", .. Names], input, SettingsOf(commit), cancellationToken);
+        var result = await session.ReadAsync(["check-attr", .. options, "-z", "--stdin", .. Names], input, SettingsOf(commit), cancellationToken);
 
         // <path> NUL <attribute> NUL <value> NUL
         return Encoding.UTF8.GetString(result.StandardOutput.Span).Split('\0').Chunk(3).Where(answer => answer.Length == 3)

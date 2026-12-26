@@ -602,8 +602,10 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   away, and counts it. A stash from before, or one that git made on the command line, can be applied after
   such files are committed, without conflicts in every line, because Burl sets `merge.renormalize` for it. The attributes
   are those of the working tree, unless the stash takes a `.gitattributes` too: a new one that stays in the folder counts
-  for git as soon as the stash is made. A stash of some files with a `.gitattributes` among them is refused when that would
-  change the others (409 `path-not-stashable`): git writes them with the attributes that it takes away. Not found: contents over 256 MB, and with git before 2.43 a change of
+  for git as soon as the stash is made. A stash of some files with a `.gitattributes` among them is refused when that
+  would change the others (409 `path-not-stashable`): git writes them with the attributes that it takes away. The same
+  answer comes when a changed `.gitattributes` stays in the folder and is not staged: git stores the files by it, but
+  brings them back by the one of the index. Not found: contents over 256 MB, and with git before 2.43 a change of
   `.gitattributes` in the same stash.
   Discarding such a file succeeds but leaves it in the list of changes, so the bar that offers to undo names it and says why.
 - **Files that a filter stores without a part.** A `clean` filter can leave out the results of a notebook (`nbstripout`) or a
