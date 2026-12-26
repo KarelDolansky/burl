@@ -2705,7 +2705,7 @@
         "tags": [
           "Repositories"
         ],
-        "description": "Clones a repository into a new or empty folder; submodules are not cloned. Aborting the request cancels the clone and removes what it wrote. 409 directory-not-usable when the folder is not empty, 422 with git's output when git fails: clone-not-checked-out when the repository is there without all of its files.",
+        "description": "Clones a repository into a new or empty folder; submodules are not cloned. Aborting the request cancels the clone and removes what it wrote. 409 directory-not-usable when the folder is not empty, 422 with git's output when git fails: clone-not-checked-out when the repository is there without all of its files, names-collide with the paths when the file system takes the names of some files for the same.",
         "operationId": "CloneRepository",
         "requestBody": {
           "content": {

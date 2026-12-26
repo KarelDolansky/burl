@@ -140,6 +140,9 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             CloneNotCheckedOutException notCheckedOut => WithExtensions(
                 Problem(StatusCodes.Status422UnprocessableEntity, "clone-not-checked-out", "Cloned, but not all files were written", notCheckedOut.Message),
                 ("output", notCheckedOut.Output)),
+            NamesCollideException collide => WithExtensions(
+                Problem(StatusCodes.Status422UnprocessableEntity, "names-collide", "Cloned, but some names are the same here", collide.Message),
+                ("paths", collide.Paths)),
             RepositoryNotCreatedException notCreated => WithExtensions(
                 Problem(StatusCodes.Status422UnprocessableEntity, "repository-not-created", "Repository not created", RemoteConnection.HasFailed(notCreated.Output) ? RemoteConnection.Advice : notCreated.Message),
                 ("output", notCreated.Output)),

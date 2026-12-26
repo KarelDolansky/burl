@@ -435,6 +435,9 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   rebase): 409 `names-too-long`. A clone is the exception, because its files are not known before: git leaves the
   repository with an empty index then, so all files look deleted and the deletion staged, and 422
   `clone-not-checked-out` says how to get them.
+- **Files whose names are the same here.** In a repository from Linux `File.txt` and `file.txt` can be two files. A clone on
+  Windows writes one over the other and ends with success; only a warning on standard error names them. The second one
+  then looks changed, and a commit of that replaces its content by that of the first. 422 `names-collide` says so.
 - **A failed `post-checkout` hook is not a refusal.** git runs it after `switch`, `restore` and `checkout` have done
   their work and ends with its exit code. Burl looks whether HEAD moved to the target, or whether every file was
   written, and then reports 422 `checkout-hook-failed` ("Done, but a hook failed") with the hook's output; a discard

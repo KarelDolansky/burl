@@ -63,6 +63,26 @@ public sealed class RepositoryCreatorTests : IDisposable
     }
 
     [Fact]
+    public async Task CloneAsync_NamesFilesThatTheFileSystemTakesForTheSame()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "probe"));
+        Assert.SkipUnless(Directory.Exists(Path.Combine(_root, "PROBE")), "The file system tells upper and lower case apart.");
+        foreach (var name in (string[])["it's.txt", "It's.txt"])
+        {
+            _source.WriteFile("content", name);
+            _source.Git("-c", "core.ignoreCase=false", "update-index", "--add", "--cacheinfo", $"100644,{_source.Git("hash-object", "-w", "content")},{name}");
+        }
+
+        _source.Git("-c", "user.name=Alice Example", "-c", "user.email=alice@example.com", "commit", "--quiet", "--message", "Same names");
+
+        var failure = await Should.ThrowAsync<NamesCollideException>(() => Creator().CloneAsync(_source.Path, Target, progress: new Progress<string>(), Token));
+
+        failure.Paths.ShouldBe(["It's.txt", "it's.txt"], ignoreOrder: true);
+        failure.Message.ShouldStartWith($"The repository is in '{Target}', but ");
+        GitCli.Expect(Target, null, "rev-parse", "HEAD").ShouldBe(_source.Git("rev-parse", "HEAD"));
+    }
+
+    [Fact]
     public async Task CloneAsync_UsesAnEmptyDirectoryAndLeavesOneWithFilesAlone()
     {
         Directory.CreateDirectory(Target);
