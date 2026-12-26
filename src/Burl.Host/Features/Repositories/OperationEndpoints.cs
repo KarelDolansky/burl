@@ -57,11 +57,11 @@ internal static class OperationEndpoints
 
         repo.MapPost("/merge", MergeAsync)
             .WithName("Merge")
-            .WithDescription("Merges a commit into the current branch with git's message. stoppedIn is Merge when conflicts are left to resolve; 409 operation-in-progress, 409 branch-changed when the current branch is not the given one, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching, also when something is in place of any tracked file, 409 local-changes-in-the-way with the paths when something is staged or the merge changes files with changes, 409 marked-files-changed with the paths when git could throw away changes that git update-index --assume-unchanged hides, 409 identity-missing when user.name or user.email is not set, 409 changes-put-aside with the stash's commit when git failed after it had put local changes aside (merge.autoStash, rebase.autoStash) and they are in the list of stashes now, 409 operation-stopped with git's output when it stopped for another reason and is still in progress.");
+            .WithDescription("Merges a commit into the current branch with git's message. stoppedIn is Merge when conflicts are left to resolve; 409 operation-in-progress, 409 branch-changed when the current branch is not the given one, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching, also when something is in place of any tracked file, 409 local-changes-in-the-way with the paths when something is staged or the merge changes files with changes, 409 marked-files-changed with the paths when git could throw away changes that git update-index --assume-unchanged hides, 409 binary-as-text like a stash when git may have to put local changes aside, 409 identity-missing when user.name or user.email is not set, 409 changes-put-aside with the stash's commit when git failed after it had put local changes aside (merge.autoStash, rebase.autoStash) and they are in the list of stashes now, 409 operation-stopped with git's output when it stopped for another reason and is still in progress.");
 
         repo.MapPost("/rebase", RebaseAsync)
             .WithName("Rebase")
-            .WithDescription("Rebases the current branch onto a commit. stoppedIn is Rebase when it stopped at a conflict; 409 branch-changed, files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full, identity-missing, changes-put-aside and operation-stopped like merge.");
+            .WithDescription("Rebases the current branch onto a commit. stoppedIn is Rebase when it stopped at a conflict; 409 branch-changed, files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full, binary-as-text, identity-missing, changes-put-aside and operation-stopped like merge.");
 
         repo.MapGet("/history-edit", ReadHistoryAsync)
             .WithName("GetEditableHistory")
@@ -69,7 +69,7 @@ internal static class OperationEndpoints
 
         repo.MapPost("/history-edit", EditHistoryAsync)
             .WithName("EditHistory")
-            .WithDescription("Rewords, squashes, reorders and drops the last commits of the current branch (git rebase --interactive with Burl's steps). stoppedIn is Rebase when a step conflicts; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full and operation-stopped like merge. 409 branch-changed when another branch than the given one is checked out, 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch has commits that change unless evenIfPublished is set.");
+            .WithDescription("Rewords, squashes, reorders and drops the last commits of the current branch (git rebase --interactive with Burl's steps). stoppedIn is Rebase when a step conflicts; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full, binary-as-text and operation-stopped like merge. 409 branch-changed when another branch than the given one is checked out, 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch has commits that change unless evenIfPublished is set.");
 
         repo.MapPost("/cherry-pick", CherryPickAsync)
             .WithName("CherryPick")

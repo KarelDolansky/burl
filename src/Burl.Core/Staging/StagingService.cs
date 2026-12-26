@@ -23,6 +23,7 @@ public static class StagingService
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="InvalidRepositoryPathException">A path is not allowed.</exception>
     /// <exception cref="UnsupportedRepositoryException">The repository is bare.</exception>
+    /// <exception cref="BinaryAsTextException">git stored other bytes of a binary file, because <c>.gitattributes</c> calls it text; all paths are staged.</exception>
     public static Task StageAsync(RepositoryWriter writer, RepositoryContext repository, IReadOnlyList<string> paths, CancellationToken cancellationToken) =>
         RunAsync(
             writer,
@@ -30,8 +31,12 @@ public static class StagingService
             paths,
             async (session, validated, token) =>
             {
-                await StageExistingAsync(session, validated, token);
+                var added = await StageExistingAsync(session, validated, token);
                 await StageSubmodulesAsync(session, validated, token);
+                if (await BinaryAsText.FindAsync(session, BinaryAsText.Reported(added), token) is { Count: > 0 } damaged)
+                {
+                    throw BinaryAsTextException.Staged(damaged);
+                }
             },
             cancellationToken);
 
@@ -89,15 +94,15 @@ public static class StagingService
     /// outside of a sparse checkout, because it may remove them later; the user chose the files that the status shows, and
     /// a conflict in one could not be resolved otherwise.
     /// </summary>
-    private static async Task StageExistingAsync(WriteSession session, IReadOnlyList<string> paths, CancellationToken cancellationToken)
+    /// <returns>What git wrote to its standard error.</returns>
+    private static async Task<string> StageExistingAsync(WriteSession session, IReadOnlyList<string> paths, CancellationToken cancellationToken)
     {
         var input = WriteInput.None with { WritesManyObjects = paths.Count >= DiskFlush.ManyFiles };
         if (await EveryChange.StageCommandAsync(session.Repository, paths, cancellationToken) is { } stageEverything)
         {
             try
             {
-                await session.RunOnPathsAsync(stageEverything, EveryChange.Paths, input, cancellationToken);
-                return;
+                return (await session.RunOnPathsAsync(stageEverything, EveryChange.Paths, input, cancellationToken)).StandardError;
             }
             catch (GitCommandFailedException)
             {
@@ -110,8 +115,7 @@ public static class StagingService
         {
             try
             {
-                await session.RunOnPathsAsync(command, paths, input, cancellationToken);
-                return;
+                return (await session.RunOnPathsAsync(command, paths, input, cancellationToken)).StandardError;
             }
             catch (GitCommandFailedException failed) when (command.Count == 2 && failed.StandardError.Contains(OutsideSparseCheckout, StringComparison.Ordinal))
             {
@@ -128,6 +132,8 @@ public static class StagingService
                 paths = existing;
             }
         }
+
+        return string.Empty;
     }
 
     /// <summary>

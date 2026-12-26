@@ -255,6 +255,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
 
         session.Durability = Durability.Of(config, repository.Capabilities, OperatingSystem.IsWindows());
         session.RequiredFilters = RequiredFilters.Of(config);
+        session.LineEndings = LineEndings.Of(config, OperatingSystem.IsWindows());
         session.IsSparse = RepositoryConfig.IsSet(config, "core.sparsecheckout");
     }
 

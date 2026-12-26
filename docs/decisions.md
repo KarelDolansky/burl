@@ -525,6 +525,22 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   are, nearly all of them for the flushes of the commits and the ref, without which a power cut could take the stash. A
   stash of 400 files takes 0.3 s instead of 1.4. Files with a required filter are left out, because Git LFS would run
   twice. If a content cannot be written ahead, the stash writes it as before.
+- **Binary files that `.gitattributes` calls text.** With `* text` or `* eol=lf` git converts line endings in every file,
+  an image too; only `text=auto` looks at the content. It stores each CR LF as LF, or writes LF as CR LF later, warns on
+  its standard error and ends with success. A stash and a pop damaged an image for good that way: 5443 bytes became
+  5391, and nobody said a word. So Burl looks for such files before it stashes, and before a merge, rebase or pull that
+  may put changes aside (`BinaryAsText`), and does nothing when there is one (409 `binary-as-text`). Staging leaves the
+  file in the folder as it is, so it is not refused, but when it is done the same error names the files that the index
+  has with other bytes. An applied stash is compared with the files afterwards, because the attributes may be others than
+  when it was made: on another branch, or with git 2.30, which writes the new files of a stash by the attributes from
+  before it. A binary file that git changed then keeps the stash in the list, also after a pop (the same error). The
+  messages say which line to add: `*.png -text`. A file is binary when git's own rule for
+  `text=auto` says so, except that a carriage return alone does not count, because that is a text with damaged line
+  endings. The changed files are read first, and `check-attr` runs only when one of them is binary. Staging starts from
+  git's warnings and costs nothing without them; where `core.safecrlf=false` hides them, Burl turns them on for the
+  command. With `core.safecrlf=true` git refuses itself. Texts with mixed line endings are not reported: to convert them
+  is what the attribute is for. Left out are files that a filter changes first, such as Git LFS, and texts in UTF-16 or
+  UTF-32 with a `working-tree-encoding`.
 - **Stashing some files** passes their paths like staging does, always with `--include-untracked`. git then checks the
   paths only after it created the stash, so Burl first refuses (409 `path-not-stashable`) a staged deletion, a staged
   new file missing from the working tree and a path that is gone; git would leave a stash that may not apply. git

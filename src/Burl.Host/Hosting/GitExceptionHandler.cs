@@ -90,6 +90,9 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             NamesTooLongException tooLong => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "names-too-long", "Name too long", tooLong.Message),
                 ("paths", tooLong.Paths)),
+            BinaryAsTextException binary => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "binary-as-text", TitleOf(binary.Stage), binary.Message),
+                ("paths", binary.Paths)),
             ContentsNotDownloadedException notDownloaded => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "contents-not-downloaded", "Files not downloaded", notDownloaded.Message),
                 ("output", notDownloaded.Output)),
@@ -296,6 +299,13 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
 
     private static ProblemDetails HookFailed(CheckoutHookFailedException failure) =>
         Problem(StatusCodes.Status422UnprocessableEntity, "checkout-hook-failed", "Done, but a hook failed", failure.Message);
+
+    private static string TitleOf(BinaryAsTextStage stage) => stage switch
+    {
+        BinaryAsTextStage.Staged => "Staged, but not as in the folder",
+        BinaryAsTextStage.Applied => "Applied, but the stash is kept",
+        _ => "Files would be damaged",
+    };
 
     private static string Kebab(PushRejection reason) => reason switch
     {

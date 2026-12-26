@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text;
 using Burl.Core.Content;
 using Burl.Core.Parsing;
@@ -97,7 +96,7 @@ internal sealed record UnseenFiles(IReadOnlyList<DisplacedFile> Displaced, IRead
         var location = Path.Combine(workingTree, entry.Path);
         try
         {
-            if (FileType.Of(location) == FileKind.Regular && await ObjectIdOfAsync(location, entry.ObjectId.Length, cancellationToken) == entry.ObjectId)
+            if (FileType.Of(location) == FileKind.Regular && await FileObjectId.OfAsync(location, entry.ObjectId.Length, cancellationToken) == entry.ObjectId)
             {
                 return false;
             }
@@ -110,21 +109,6 @@ internal sealed record UnseenFiles(IReadOnlyList<DisplacedFile> Displaced, IRead
 
         var result = await session.ReadAsync(["diff", "--numstat", "-z", entry.ObjectId, "--", entry.Path], cancellationToken);
         return !result.StandardOutput.IsEmpty;
-    }
-
-    private static async Task<string> ObjectIdOfAsync(string location, int length, CancellationToken cancellationToken)
-    {
-        await using var stream = File.Open(location, new FileStreamOptions { Share = FileShare.ReadWrite | FileShare.Delete, Options = FileOptions.Asynchronous | FileOptions.SequentialScan });
-        using var hash = IncrementalHash.CreateHash(length == SHA256.HashSizeInBytes * 2 ? HashAlgorithmName.SHA256 : HashAlgorithmName.SHA1);
-        hash.AppendData(Encoding.ASCII.GetBytes($"blob {stream.Length}\0"));
-        var buffer = new byte[81920];
-        int read;
-        while ((read = await stream.ReadAsync(buffer, cancellationToken)) > 0)
-        {
-            hash.AppendData(buffer, 0, read);
-        }
-
-        return Convert.ToHexStringLower(hash.GetHashAndReset());
     }
 
     /// <summary>

@@ -1,7 +1,9 @@
 using System.Text;
 using Burl.Core.Content;
+using Burl.Core.Files;
 using Burl.Core.Git;
 using Burl.Core.Operations;
+using Burl.Core.Parsing;
 using Burl.Core.Repositories;
 using Burl.Core.Staging;
 using Burl.Core.Writing;
@@ -28,6 +30,7 @@ public static class StashWriteService
     /// <exception cref="FilesInTheWayException">Files that git does not track are in place of tracked ones, and the stash would not have them.</exception>
     /// <exception cref="MarkedFilesChangedException">git would throw away changes of files it was told to take for unchanged.</exception>
     /// <exception cref="FilesHeldException">git could not remove or replace a changed file; nothing was stashed.</exception>
+    /// <exception cref="BinaryAsTextException">git would damage a binary file, because <c>.gitattributes</c> calls it text; nothing was stashed.</exception>
     /// <exception cref="StashIncompleteException">The stash was made, but the working tree was not cleaned.</exception>
     /// <exception cref="GitRefusedException">git refused, for example before the first commit.</exception>
     public static Task<bool> PushAsync(
@@ -52,6 +55,7 @@ public static class StashWriteService
     /// <exception cref="PathNotStashableException">A path has a staged deletion, or it does not exist any more.</exception>
     /// <exception cref="FilesInTheWayException">Files that git does not track are in place of tracked ones, and the stash could not be applied.</exception>
     /// <exception cref="FilesHeldException">git could not remove or replace one of the files; nothing was stashed.</exception>
+    /// <exception cref="BinaryAsTextException">git would damage a binary file, because <c>.gitattributes</c> calls it text; nothing was stashed.</exception>
     /// <exception cref="StashIncompleteException">The stash was made, but the working tree was not cleaned.</exception>
     /// <exception cref="GitRefusedException">git refused.</exception>
     public static Task<bool> PushPathsAsync(
@@ -141,6 +145,7 @@ public static class StashWriteService
     /// <exception cref="StashFilesInTheWayException">Untracked files of the stash exist in the working tree already.</exception>
     /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
     /// <exception cref="StashIndexConflictException">The staged part cannot be restored; applying without it may work.</exception>
+    /// <exception cref="BinaryAsTextException">The stash is applied, but git changed the bytes of a binary file, so it is not dropped.</exception>
     /// <exception cref="StashNotDroppedException">The stash is applied, but it could not be deleted.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because local changes would be overwritten.</exception>
     public static Task<StashApplyResult> ApplyAsync(
@@ -156,8 +161,8 @@ public static class StashWriteService
         return writer.RunAsync(repository, async (session, token) =>
         {
             await EnsureInListAsync(session, commit, token);
-            await EnsureUntrackedFilesFitAsync(session, repository.WorkingTree!, commit, token);
-            await FilesInTheWay.EnsureNoneForStashAsync(session, commit, token);
+            var untracked = await EnsureUntrackedFilesFitAsync(session, repository.WorkingTree!, commit, token);
+            var changed = await FilesInTheWay.EnsureNoneForStashAsync(session, commit, token);
             var wasUnmerged = await HasUnmergedFilesAsync(session, token);
             List<string> command = ["stash", "apply", "--quiet"];
             if (restoreIndex)
@@ -178,6 +183,11 @@ public static class StashWriteService
 
             if (result.ExitCode == 0)
             {
+                if (session.NotWritten is null && await BinaryAsText.FindWrittenAsync(session, [.. changed, .. untracked], token) is { Count: > 0 } damaged)
+                {
+                    throw BinaryAsTextException.Applied(damaged);
+                }
+
                 if (pop && session.NotWritten is null)
                 {
                     await DropAppliedAsync(session, commit);
@@ -305,7 +315,7 @@ public static class StashWriteService
 
     /// <summary>
     /// git makes the stash first. With a file that it then cannot take out of the working tree it stops: the stash is there,
-    /// and some files are still changed, others deleted.
+    /// and some files are still changed, others deleted. With a file that it converts as text the stash has other bytes.
     /// </summary>
     /// <returns>The files that the stash takes: changed, deleted and untracked ones.</returns>
     private static async Task<IReadOnlyList<string>> EnsureNotHeldAsync(
@@ -330,6 +340,7 @@ public static class StashWriteService
         var files = changes.Written.Select(file => file.Path).Concat(changes.Deleted).Concat(untracked.Result).Where(isStashed).ToList();
         await HeldFiles.EnsureNoneAsync(workingTree, files, cancellationToken);
         LongNames.EnsureNone(workingTree, files);
+        await BinaryAsText.EnsureNoneAsync(session, files, cancellationToken);
         session.Space.AddStashed(files, andBack: false);
         await WrittenContents.PrepareForChangedAsync(
             session,
@@ -349,20 +360,23 @@ public static class StashWriteService
     /// git restores the untracked files of a stash last and overwrites nothing: with one of them in the way it stops
     /// after it applied the other changes, and applying the stash again then fails on those.
     /// </summary>
-    private static async Task EnsureUntrackedFilesFitAsync(WriteSession session, string workingTree, string commit, CancellationToken cancellationToken)
+    /// <returns>The untracked files.</returns>
+    private static async Task<IReadOnlyList<WrittenContent>> EnsureUntrackedFilesFitAsync(WriteSession session, string workingTree, string commit, CancellationToken cancellationToken)
     {
         if (await session.ResolveAsync(commit + "^3", cancellationToken) is not { } untracked)
         {
-            return;
+            return [];
         }
 
-        var files = await ReadPathsAsync(session, ["ls-tree", "-r", "--name-only", "-z", untracked], cancellationToken);
+        var listed = await session.ReadAsync(["ls-tree", "-r", "-z", "-l", untracked], cancellationToken);
+        List<WrittenContent> contents = [.. TreeParser.Parse(listed.StandardOutput.Span).Select(entry => new WrittenContent(entry.Path, entry.ObjectId, entry.Kind == TreeEntryKind.Symlink))];
+        var files = contents.ConvertAll(content => content.Path);
         await HeldFiles.EnsureNoneAsync(workingTree, files, cancellationToken);
         LongNames.EnsureNone(workingTree, files);
         var inTheWay = files.Select(file => FilesInTheWay.Find(workingTree, file)).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
         if (inTheWay.Count == 0)
         {
-            return;
+            return contents;
         }
 
         // The stash takes away what it deletes before git gets to the untracked files. A file it only took out of the
@@ -372,10 +386,7 @@ public static class StashWriteService
         string[] deleted = [.. await DeletedAsync(commit), .. await DeletedAsync(commit + "^2")];
         inTheWay.RemoveAll(path => deleted.Any(file =>
             file.Equals(path, StringComparison.OrdinalIgnoreCase) || file.StartsWith(path + "/", StringComparison.OrdinalIgnoreCase)));
-        if (inTheWay.Count > 0)
-        {
-            throw new StashFilesInTheWayException(inTheWay);
-        }
+        return inTheWay.Count > 0 ? throw new StashFilesInTheWayException(inTheWay) : contents;
     }
 
     private static async Task<IReadOnlyList<string>> ReadPathsAsync(WriteSession session, IReadOnlyList<string> command, CancellationToken cancellationToken)

@@ -26,9 +26,11 @@ internal sealed class MergeRollback
     /// <summary>Notes the local changes right before the merge.</summary>
     /// <returns><see langword="null"/> when there are none.</returns>
     /// <exception cref="GitCommandFailedException">git cannot stash the changes, so it could not bring them back either.</exception>
+    /// <exception cref="BinaryAsTextException">git would bring back some of them with other bytes.</exception>
     public static async Task<MergeRollback?> PrepareAsync(WriteSession session, CancellationToken cancellationToken)
     {
         var result = await session.RunAsync(["stash", "create"], cancellationToken);
+        await BinaryAsText.EnsureNoneAsync(session, BinaryAsText.Reported(result.StandardError), cancellationToken);
         var changes = Encoding.ASCII.GetString(result.StandardOutput.Span).Trim();
         return changes.Length == 0 ? null : new MergeRollback(session, changes);
     }

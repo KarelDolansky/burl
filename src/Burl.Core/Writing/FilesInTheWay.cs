@@ -207,8 +207,9 @@ internal static class FilesInTheWay
     /// <param name="session">The write.</param>
     /// <param name="stash">The commit of the stash.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
+    /// <returns>What git writes, but for merged files.</returns>
     /// <exception cref="FilesInTheWayException">Files that git does not track are in the way.</exception>
-    public static async Task EnsureNoneForStashAsync(WriteSession session, string stash, CancellationToken cancellationToken)
+    public static async Task<IReadOnlyList<WrittenContent>> EnsureNoneForStashAsync(WriteSession session, string stash, CancellationToken cancellationToken)
     {
         var step = await StepOfStashAsync(session, stash, cancellationToken);
         await EnsureNoneAsync(session, step.Changes.Written, new RenamedDirectories("HEAD", [step]), cancellationToken);
@@ -218,6 +219,7 @@ internal static class FilesInTheWay
         // git looks at the files that the stash deletes too, and stops half way at one that cannot be there.
         LongNames.EnsureNone(session.Repository.WorkingTree!, step.Changes.Deleted);
         await WrittenContents.PrepareForMergeAsync(session, [step.Changes], readOthers: null, cancellationToken);
+        return step.Changes.Contents;
     }
 
     /// <summary>
@@ -464,7 +466,7 @@ internal static class FilesInTheWay
 
     /// <summary>
     /// Checks that git can bring all files back to HEAD. When it cannot, their changes are in no stash. A tracked file that
-    /// it cannot create is missing, so git tries to write it every time.
+    /// it cannot create is missing, so git tries to write it every time. The changes also have to come back as they were.
     /// </summary>
     private static async Task EnsureResettableAsync(WriteSession session, CancellationToken cancellationToken)
     {
@@ -472,6 +474,7 @@ internal static class FilesInTheWay
         var changed = changes.Written.Select(file => file.Path).Concat(changes.Deleted).ToList();
         await HeldFiles.EnsureNoneAsync(session.Repository.WorkingTree!, changed, cancellationToken);
         LongNames.EnsureNone(session.Repository.WorkingTree!, changed.Concat(await TrackedFilesAsync(session, cancellationToken)));
+        await BinaryAsText.EnsureNoneAsync(session, changed, cancellationToken);
         session.Space.AddStashed(changed, andBack: true);
         await WrittenContents.PrepareForChangedAsync(session, changes, cancellationToken);
     }

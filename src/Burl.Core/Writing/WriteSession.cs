@@ -71,6 +71,9 @@ public sealed class WriteSession
     /// <summary>The filters that must work before a command changes files.</summary>
     internal RequiredFilters RequiredFilters { get; set; } = RequiredFilters.None;
 
+    /// <summary>How git converts the line endings of texts.</summary>
+    internal LineEndings LineEndings { get; set; } = LineEndings.Default;
+
     /// <summary>The working tree has only the files that the rules of <c>git sparse-checkout</c> choose.</summary>
     internal bool IsSparse { get; set; }
 
@@ -107,6 +110,7 @@ public sealed class WriteSession
         [
             .. _repository.IsBare ? [GitCommandLine.AnyBareRepository] : Array.Empty<KeyValuePair<string, string>>(),
             .. Durability.SettingsOf(arguments[0], input.WritesManyObjects),
+            .. LineEndings.SettingsOf(arguments),
             .. input.ConfigOverrides ?? [],
         ];
         var request = new GitRequest(_repository.CommandDirectory, arguments)
