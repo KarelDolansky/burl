@@ -673,7 +673,8 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   tracked files with a conflict or a change; when git is done, those of the files it left alone are deleted again. A file
   staged exactly as in the commit being applied is not copied: git staged it, and the commit has it. A merge of
   thousands of files would otherwise push the copies of real work out of the store. When the copies would be too large,
-  nothing is done and the user is asked to go on without undo.
+  nothing is done and the user is asked to go on without undo. The copies are of the files on the disk: an older version
+  that is only staged is not among them, nor one of an automatic stash that a terminal made.
 - **Continue, skip and abort name the operation and the commit** the banner showed (`SeenOperation`), and the host does
   nothing when it has stopped at another commit since, or when it is over and another operation is in progress (409
   `operation-moved-on`): "Abort the merge?" must not take back a rebase that a terminal has started meanwhile. A commit
