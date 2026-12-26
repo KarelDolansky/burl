@@ -10,16 +10,36 @@ internal static partial class DiskFlush
     /// <summary>From this number of files on they are flushed together: one by one, 5,000 take 15 seconds on a fast disk.</summary>
     public const int ManyFiles = 50;
 
+    private const int CloseOnExec = 0x80000;
+
+    /// <summary>
+    /// Linux file systems whose flush as a whole ends when everything is on the disk. The kernel reports success for the
+    /// others too: for FUSE (<c>ntfs-3g</c>) it does not tell the program behind it, and for a network share not the server.
+    /// </summary>
+    private static readonly HashSet<string> FlushedAsAWhole = new(StringComparer.Ordinal)
+    {
+        "bcachefs", "btrfs", "ext3", "ext4", "f2fs", "overlay", "ramfs", "tmpfs", "xfs", "zfs",
+    };
+
     /// <summary>Writes files to the disk, their names included.</summary>
     /// <param name="files">Existing files, no links.</param>
     /// <param name="cancellationToken">Cancels the wait for another program that holds a file.</param>
     /// <exception cref="IOException">The disk reported an error, or another program holds a file.</exception>
     public static async Task FilesAsync(IReadOnlyList<string> files, CancellationToken cancellationToken)
     {
-        if (OperatingSystem.IsLinux() && files.Count >= ManyFiles)
+        if (files.Count >= ManyFiles)
         {
-            FileSystemOf(files[0]);
-            return;
+            // Each directory can be on a file system of its own. What is on the disk already takes no time.
+            string[] directories = [.. files.Select(file => Path.GetDirectoryName(file)!).Distinct(StringComparer.Ordinal)];
+            if (directories.All(CanFlushAsAWhole))
+            {
+                foreach (var directory in directories)
+                {
+                    FileSystemOf(directory);
+                }
+
+                return;
+            }
         }
 
         foreach (var file in files)
@@ -29,22 +49,37 @@ internal static partial class DiskFlush
     }
 
     /// <summary>
-    /// Writes everything that waits for the file system of <paramref name="file"/>. Only on Linux; elsewhere it does nothing.
+    /// Whether <see cref="FileSystemOf"/> writes everything there to the disk. False when it is not certain, and on
+    /// Windows, where only an administrator may flush a whole volume.
     /// </summary>
-    /// <param name="file">An existing file.</param>
-    /// <exception cref="IOException">The disk reported an error.</exception>
-    public static void FileSystemOf(string file)
+    /// <param name="directory">An existing directory.</param>
+    public static bool CanFlushAsAWhole(string directory)
     {
         if (!OperatingSystem.IsLinux())
         {
-            return;
+            return false;
         }
 
-        using var handle = File.OpenHandle(file, share: FileShare.ReadWrite | FileShare.Delete);
-        if (SyncFileSystem(handle) != 0)
+        try
+        {
+            return FlushedAsAWhole.Contains(new DriveInfo(directory).DriveFormat);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Writes everything that waits for the file system of <paramref name="directory"/>. Only on Linux.</summary>
+    /// <param name="directory">An existing directory for which <see cref="CanFlushAsAWhole"/> is true.</param>
+    /// <exception cref="IOException">The disk reported an error.</exception>
+    public static void FileSystemOf(string directory)
+    {
+        using var handle = Open(directory, CloseOnExec);
+        if (handle.IsInvalid || SyncFileSystem(handle) != 0)
         {
             var error = Marshal.GetLastPInvokeError();
-            throw new IOException($"Not everything could be written to the disk of '{file}': {new Win32Exception(error).Message}.");
+            throw new IOException($"Not everything could be written to the disk of '{directory}': {new Win32Exception(error).Message}.");
         }
     }
 
@@ -78,6 +113,9 @@ internal static partial class DiskFlush
             }
         }
     }
+
+    [LibraryImport("libc", EntryPoint = "open", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial SafeFileHandle Open(string path, int flags);
 
     [LibraryImport("libc", EntryPoint = "syncfs", SetLastError = true)]
     private static partial int SyncFileSystem(SafeFileHandle file);

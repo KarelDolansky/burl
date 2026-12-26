@@ -206,7 +206,7 @@ public sealed class WriteSession
 
             if (input.WritesManyObjects)
             {
-                Durability.FlushMany(_repository.CommonDirectory);
+                Durability.FlushMany(Path.Combine(_repository.CommonDirectory, LooseObjects.DirectoryName));
             }
         }
 

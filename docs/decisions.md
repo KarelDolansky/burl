@@ -159,6 +159,11 @@ for them (`SchemaReferenceIds`).
   would take 15 s instead of 0.4, so from 50 files on `add` uses `core.fsyncMethod=batch`, and Burl then flushes the
   whole file system once (`syncfs`, about 0.1 s): with btrfs `batch` alone is not enough, and no ref names the objects
   yet. The copies of discarded files are flushed before the files go, and the restored files before the copies go.
+- **A whole file system is flushed only where that is certain.** `syncfs` reports success also when it did nothing: the
+  kernel does not tell the program behind a FUSE file system, so with `ntfs-3g` staging 60 files ended without a single
+  flush of the disk, and a network share does not tell its server. So `DiskFlush` has a list of file systems that write
+  everything (btrfs, ext4, xfs and others). On any other one each file is flushed on its own, which takes longer. When
+  the files are in several directories, each of these is asked, because a disk can be mounted inside a working tree.
 - **git's state files are flushed too.** `core.fsync` knows objects, the index and refs, but no other file: after a
   switch `HEAD` is only in memory, like the reflogs, `MERGE_HEAD` and the whole state of a stopped rebase. After a
   power failure an empty `HEAD` means a folder that is no repository, and an empty reflog a list without the last

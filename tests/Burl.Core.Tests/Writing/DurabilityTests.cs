@@ -22,19 +22,19 @@ public sealed class DurabilityTests : IDisposable
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Theory]
-    [InlineData("2.36.0", false, "core.fsync=all", "core.fsync=all core.fsyncMethod=batch", "core.fsync=none", true)]
-    [InlineData("2.36.0", true, "core.fsync=all", "core.fsync=all", "core.fsync=all", false)]
-    [InlineData("2.35.8", false, "core.fsyncObjectFiles=true", "", "", true)]
-    [InlineData("2.35.8", true, "core.fsyncObjectFiles=true", "core.fsyncObjectFiles=true", "core.fsyncObjectFiles=true", false)]
-    public void Of_FlushesWhatTheVersionOfGitCan(string version, bool isWindows, string settings, string settingsForMany, string settingsForContents, bool flushes)
+    [InlineData("2.36.0", true, "core.fsync=all", "core.fsync=all core.fsyncMethod=batch", "core.fsync=none")]
+    [InlineData("2.36.0", false, "core.fsync=all", "core.fsync=all", "core.fsync=all")]
+    [InlineData("2.35.8", true, "core.fsyncObjectFiles=true", "", "")]
+    [InlineData("2.35.8", false, "core.fsyncObjectFiles=true", "core.fsyncObjectFiles=true", "core.fsyncObjectFiles=true")]
+    public void Of_FlushesWhatTheVersionOfGitAndTheFileSystemCan(string version, bool flushesAsAWhole, string settings, string settingsForMany, string settingsForContents)
     {
-        var durability = Durability.Of([], Capabilities(version), isWindows);
+        var durability = Durability.Of([], Capabilities(version), flushesAsAWhole);
 
         Text(durability.SettingsOf("add", writesMany: false)).ShouldBe(settings);
         Text(durability.SettingsOf("add", writesMany: true)).ShouldBe(settingsForMany);
         Text(durability.SettingsOf("hash-object", writesMany: false)).ShouldBe(settings);
         Text(durability.SettingsOf("hash-object", writesMany: true)).ShouldBe(settingsForContents);
-        durability.FlushesAfterMany.ShouldBe(flushes);
+        durability.FlushesAfterMany.ShouldBe(flushesAsAWhole);
     }
 
     [Theory]
@@ -46,7 +46,7 @@ public sealed class DurabilityTests : IDisposable
     [InlineData("core.fscache", "true", false)]
     public void Of_LeavesTheChoiceOfTheUser(string key, string value, bool isChoice)
     {
-        var durability = Durability.Of([new ConfigEntry("global", "file:config", key, value)], Capabilities("2.50.0"), isWindows: false);
+        var durability = Durability.Of([new ConfigEntry("global", "file:config", key, value)], Capabilities("2.50.0"), flushesAsAWhole: true);
 
         ReferenceEquals(durability, Durability.AsConfigured).ShouldBe(isChoice);
         Durability.AsConfigured.SettingsOf("hash-object", writesMany: true).ShouldBeEmpty();
@@ -80,7 +80,7 @@ public sealed class DurabilityTests : IDisposable
     [InlineData(DiskFlush.ManyFiles, "batch")]
     public async Task ManyFilesAreFlushedTogether(int count, string method)
     {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "git flushes objects together on Windows by itself.");
+        Assert.SkipUnless(DiskFlush.CanFlushAsAWhole(_repository.Path), "The file system cannot be flushed as a whole.");
         Assert.SkipUnless(new GitCapabilities(InstalledGit.Version).Fsync, "git has no core.fsyncMethod before 2.36.");
         _repository.WriteFile(".gitattributes", "f0.txt filter=see\n");
         _repository.Git("config", "filter.see.clean", "git config --get core.fsyncMethod > .git/seen; cat");
@@ -129,6 +129,20 @@ public sealed class DurabilityTests : IDisposable
 
         File.GetAttributes(files[0]).HasFlag(FileAttributes.ReadOnly).ShouldBeTrue();
         files.ShouldAllBe(file => File.ReadAllText(file) == "content");
+    }
+
+    /// <summary>The kernel reports success for the flush of any file system as a whole, also when it flushed nothing.</summary>
+    [Theory]
+    [InlineData("/proc")]
+    [InlineData("/sys")]
+    public void CanFlushAsAWhole_OnlyWhereItIsCertain(string directory)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Only Linux flushes a file system as a whole.");
+
+        DiskFlush.CanFlushAsAWhole(directory).ShouldBeFalse();
+        DiskFlush.CanFlushAsAWhole(_repository.FullPath("missing")).ShouldBeFalse();
+        Should.NotThrow(() => DiskFlush.FileSystemOf(_repository.Path));
+        Should.Throw<IOException>(() => DiskFlush.FileSystemOf(_repository.FullPath("missing")));
     }
 
     [Fact]
