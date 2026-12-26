@@ -580,8 +580,8 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   may put changes aside (`BinaryAsText`), and does nothing when there is one (409 `binary-as-text`). Staging leaves the
   file in the folder as it is, so it is not refused, but when it is done an error names the files that the index has with
   other bytes (409 `staged-otherwise`). An applied stash is compared with the files afterwards, because the attributes may be others than
-  when it was made: on another branch, or with git 2.30, which writes the new files of a stash by the attributes from
-  before it. A binary file that git changed then keeps the stash in the list, also after a pop (409 `binary-as-text` again). A
+  when it was made, for example on another branch. A binary file whose line feeds git converted then keeps the stash in the
+  list, also after a pop (409 `binary-as-text` again); one that git merged is not damaged. A
   new `.gitattributes` that goes into the stash comes back last, so the others have to be safe without it as well. The
   messages say which line to add: `*.png -text`. A file is binary when git's own rule for
   `text=auto` says so, except that a carriage return alone does not count, because that is a text with damaged line
@@ -617,14 +617,28 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   or commit first. Git LFS is left out, because it brings back what it stored. The contents are compared while git writes
   them, so their size does not matter. A switch or a rebase replaces committed files without that part, as in every git:
   the filter says that it does not count.
+- **Files that come back before their `.gitattributes`.** git stores all files of a stash by the `.gitattributes` of the
+  folder. Since 2.34 it brings the tracked files back first and the untracked ones after them, so a new `.gitattributes`
+  that is not staged came too late: a file for which it names a filter, Git LFS or a `working-tree-encoding` was left as
+  the repository stores it, encrypted, as a pointer or in UTF-8, and the stash was gone. Burl asks `check-attr` for the
+  attributes of the folder and, with `--cached`, for those of the index, which are the ones that count then. When the
+  filter or the encoding of a file differs, nothing is stashed (409 `path-not-stashable`), and staging `.gitattributes` is
+  enough to go on. Git before 2.34 may do it the other way round, so there an untracked file is refused beside a changed
+  `.gitattributes` until that is committed. Line endings alone are no reason: git makes the same of them in a stash with
+  staged attributes.
 - **The staged part of a stash.** `stash.index` makes git restore the index of every stash, and when that has conflicts it
   applies nothing. The user chooses in Burl whether to restore it, so without that choice Burl turns the setting off.
+  Git before 2.98 takes everything out of the index before it restores the staged part, and then refuses the stash, because
+  the index is not as it was. Everything was unstaged then, and a staged version that differs from the file was nowhere. So
+  with such a git Burl does not start while anything else is staged (409 `stash-index-conflict`) and offers to apply the
+  stash without staging. The same answer comes when that git refuses because the staged part has a new `.gitattributes`.
 - **Repositories inside a repository.** `git add` of a folder that is a repository of its own stores only the id of its
   commit, prints a warning and ends with success; whoever clones the outer repository gets an empty folder. Burl says so
   when the staging is done (409 `staged-otherwise`), unless `.gitmodules` has the folder, and explains both ways out: move
   its `.git` away, or make it a submodule. git puts nothing of such a folder into a stash. Before, a stash of only that
-  folder was empty and reported as made; now it is refused (409 `path-not-stashable`). A stash of all changes takes the
-  others and leaves the folder in the list of changes. Discarding never deletes one.
+  folder was empty and reported as made; now it is refused (409 `path-not-stashable`). A stash of all changes, or of a
+  folder around it, takes the others and leaves the repository in the list of changes. git gets the names of the changed
+  files then instead of the folder, because it stops half way at a repository without commits. Discarding never deletes one.
 - **Files whose names are the same here.** A repository from Linux can have `A.txt` and `a.txt`. On a disk that does not tell
   upper and lower case apart they are one file: git shows the content of one as a change of the other, and `git add`
   stores it there without a word. So before staging on such a disk (`.GIT` exists) Burl looks for names in the index that
@@ -730,9 +744,10 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
 - **A rebase that stopped keeps whole messages**, also lines starting with `#` (`#12 Fix …`) and text below a line that
   looks like git's scissors line. `rebase --continue` cleans the message as if an editor had been open, and a message
   without other lines stops the rebase for good. So `core.editor` is a shell function that puts the commit's own message in
-  place of the one git prepared; for a commit that others are squashed into without their messages it is the one git keeps
-  in `rebase-merge/message-fixup`. A message that git has to put together (`squash`, `fixup -C`, `--signoff`) loses its
-  comments by git's own rule. When the last of several squashed commits is skipped, git cleans the message without an
+  place of the one git prepared; at an `edit` step, where the commit is made already, it is that of HEAD, and for a commit
+  that others are squashed into without their messages the one git keeps
+  in `rebase-merge/message-fixup`. Only a message that git has to put together (`squash`, `fixup -C`, `--signoff`) loses its
+  comments by git's own rule; one of a later `reword` step stays as it is. When the last of several squashed commits is skipped, git cleans the message without an
   editor; Burl then adds a `fixup -C` step with the message (git 2.32). A rebase, a pull and a history edit run with
   `commit.cleanup=scissors`, so the names of the conflicted files are below a scissors line and the messages of the commits
   that follow keep their lines. That setting also removes repeated blank lines and spaces at the ends of lines from the
