@@ -34,20 +34,20 @@ internal static class ChangeEndpoints
 
         repo.MapPost("/discard", DiscardAsync)
             .WithName("DiscardChanges")
-            .WithDescription("Discards unstaged changes: tracked files go back to their index version, untracked files are deleted; ignored files, staged changes and submodules stay. The files are copied first, so the discard can be undone; 413 when they are too large to copy, unless withoutBackup is set. 400 for a conflicted path or a nested repository.");
+            .WithDescription("Discards unstaged changes: tracked files go back to their index version, untracked files are deleted; ignored files, staged changes and submodules stay. The files are copied first, so the discard can be undone; 413 when they are too large to copy, unless withoutBackup is set. 409 files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching a branch. 400 for a conflicted path or a nested repository.");
 
-        repo.MapGet("/discard", (string repoId, RepositoryRegistry registry, DiscardBackupStore backups, CancellationToken cancellationToken) =>
-                DiscardService.ListAsync(backups, registry.Get(repoId), cancellationToken))
+        repo.MapGet("/discard", (string repoId, RepositoryRegistry registry, RepositoryWriter writer, DiscardBackupStore backups, CancellationToken cancellationToken) =>
+                DiscardService.ListAsync(writer, backups, registry.Get(repoId), cancellationToken))
             .WithName("GetDiscards")
-            .WithDescription("The discards of the working tree that can still be undone, newest first. Their copies are kept for 7 days, or until newer ones need the space.");
+            .WithDescription("The discards of the working tree that can still be undone, newest first. Their copies are kept for 7 days, or until newer ones need the space. interrupted names the step that did not run to its end, because Burl or the computer stopped or the end could not be recorded; the paths are then the files that are not as they were before the discard.");
 
         repo.MapPost("/discard/{backupId}/undo", UndoDiscardAsync)
             .WithName("UndoDiscard")
-            .WithDescription("Puts the files of a discard back. 409 when one of them changed since (nothing is put back), 404 when the discard is unknown, expired or already undone.");
+            .WithDescription("Puts the files of a discard back. 409 discard-undo-conflict when one of them changed since, or was left by an interrupted discard with content that git does not have, 409 files-held and disk-full like switching a branch (nothing is put back then), 404 when the discard is unknown, expired or already undone.");
 
         repo.MapPost("/commit", CommitAsync)
             .WithName("Commit")
-            .WithDescription("Commits what is staged, or replaces the last commit with it (amend). The repository's hooks run. 400 for an empty message, 409 identity-missing when user.name or user.email is not set, 409 conflicts-unresolved with the paths in conflict, 422 commit-refused when git does not commit (nothing staged, a hook failed, the commit could not be signed) with git's or the hook's output.");
+            .WithDescription("Commits what is staged, or replaces the last commit with it (amend). The repository's hooks run. 400 for an empty message, 409 identity-missing when user.name or user.email is not set, 409 conflicts-unresolved with the paths in conflict, 409 files-in-the-way when the commit ends a merge whose automatic stash (merge.autoStash) would overwrite files that git does not track, 409 changes-put-aside like merge when git was stopped before it brought them back, 422 commit-refused when git does not commit (nothing staged, a hook failed, the commit could not be signed) with git's or the hook's output.");
 
         repo.MapGet("/commit-message", (string repoId, RepositoryRegistry registry, CancellationToken cancellationToken) =>
                 CommitMessageService.ReadAsync(registry.Get(repoId), cancellationToken))
@@ -75,7 +75,7 @@ internal static class ChangeEndpoints
         UndoCommitService.UndoAsync(writer, registry.Get(repoId), request.Commit, request.EvenIfPublished ?? false, cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
-    /// <param name="request">The message and whether to amend.</param>
+    /// <param name="request">The message and the commit to replace.</param>
     /// <param name="registry">Open repositories.</param>
     /// <param name="writer">Runs write operations.</param>
     /// <param name="options">Time limit of hooks.</param>
@@ -87,7 +87,7 @@ internal static class ChangeEndpoints
         RepositoryWriter writer,
         IOptions<GitOptions> options,
         CancellationToken cancellationToken) =>
-        CommitService.CommitAsync(writer, registry.Get(repoId), request.Message, request.Amend ?? false, options.Value.HookTimeout, cancellationToken);
+        CommitService.CommitAsync(writer, registry.Get(repoId), request.Message, request.Amends, options.Value.HookTimeout, cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
     /// <param name="request">The paths.</param>
@@ -187,8 +187,8 @@ public sealed record PathsRequest(IReadOnlyList<string> Paths);
 public sealed record DiscardRequest(IReadOnlyList<string> Paths, bool? WithoutBackup);
 
 /// <param name="Message">The commit message as written; surrounding whitespace is removed.</param>
-/// <param name="Amend">Replace the last commit instead of adding one.</param>
-public sealed record CommitRequest(string Message, bool? Amend);
+/// <param name="Amends">Full id of the commit to replace: the one HEAD pointed to when the user asked. Null adds a commit.</param>
+public sealed record CommitRequest(string Message, string? Amends);
 
 /// <param name="Commit">Full id of the commit to undo: the one HEAD pointed to when the user asked.</param>
 /// <param name="EvenIfPublished">Undo it although a remote branch contains it.</param>

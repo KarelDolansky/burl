@@ -14,7 +14,7 @@ type BranchDialog =
   | { kind: 'delete'; branch: string }
   | { kind: 'reset'; branch: string | null; head: string; target: string; label: string }
   | { kind: 'create-tag'; commit: string; from: string }
-  | { kind: 'delete-tag'; tag: string };
+  | { kind: 'delete-tag'; tag: string; commit: string };
 
 /**
  * Branch actions with their dialogs, for any view: create (with "switch to it"), switch, check out a commit without a
@@ -87,7 +87,7 @@ export function useBranchActions(
           onConfirm={() => {
             const { branch } = dialog;
             dialogClosed();
-            writes.remove(branch, false);
+            writes.remove(branch, null);
           }}
         >
           <p className="text-muted">
@@ -132,9 +132,9 @@ export function useBranchActions(
           destructive
           onCancel={dialogClosed}
           onConfirm={() => {
-            const { tag } = dialog;
+            const { tag, commit } = dialog;
             dialogClosed();
-            writes.deleteTag(tag);
+            writes.deleteTag(tag, commit);
           }}
         >
           <p className="text-muted">
@@ -190,15 +190,18 @@ export function useBranchActions(
             onDone();
           }}
           onConfirm={() => {
-            const { branch } = writes.unmerged ?? { branch: '' };
+            const { unmerged } = writes;
             writes.dismissUnmerged();
-            writes.remove(branch, true);
+            if (unmerged !== null) {
+              writes.remove(unmerged.branch, unmerged.commit);
+            }
             onDone();
           }}
         >
           <p>
-            Its commits are merged neither into the current branch nor into its upstream. Without the branch,
-            only git&apos;s reflog still finds them, for a limited time.
+            Its commits are merged neither into the current branch nor into its upstream. A new branch at its
+            last commit, {writes.unmerged.commit.slice(0, 7)}, brings them back for a limited time, until git
+            removes them.
           </p>
         </ConfirmDialog>
       )}
@@ -254,8 +257,9 @@ export function useBranchActions(
     createTag: (commit: string, from: string) => {
       setDialog({ kind: 'create-tag', commit, from });
     },
-    deleteTag: (tag: string) => {
-      setDialog({ kind: 'delete-tag', tag });
+    /** Asks before deleting a tag seen at `commit`. */
+    deleteTag: (tag: string, commit: string) => {
+      setDialog({ kind: 'delete-tag', tag, commit });
     },
     rename: (branch: string) => {
       setDialog({ kind: 'rename', branch });

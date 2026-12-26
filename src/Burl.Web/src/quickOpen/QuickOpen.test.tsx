@@ -4,6 +4,7 @@ import { createMemoryRouter, RouterProvider, useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { queryKeys } from '../api/queryKeys';
 import { KeyboardProvider } from '../keyboard/KeyboardProvider';
+import { answerLater } from '../test/answerLater';
 import { InlinePathSearch } from '../test/inlinePathSearch';
 import { json, mockApi, problem } from '../test/mockApi';
 import { PathSearchContext } from './pathSearch';
@@ -101,6 +102,64 @@ describe('QuickOpen', () => {
 
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByTestId('location').textContent).toBe(`/repo/${repoId}/files?path=src%2Fapp%2Fmain.ts`);
+  });
+
+  it('opens the match of the whole text when Enter is pressed before it is found', async () => {
+    const { released, release } = answerLater();
+    mockApi({
+      [`GET /api/repos/${repoId}/files`]: async () => {
+        await released;
+        return json(paths);
+      },
+    });
+    renderQuickOpen();
+    pressCtrlP();
+    const input = await screen.findByRole('combobox', { name: 'File name or path' });
+    fireEvent.change(input, { target: { value: 'main' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(screen.queryByRole('dialog')).not.toBeNull();
+
+    release();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('location').textContent).toBe(
+        `/repo/${repoId}/files?path=src%2Fapp%2Fmain.ts`,
+      );
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    pressCtrlP();
+    expect(await options()).toEqual(paths);
+    const again = screen.getByRole('combobox', { name: 'File name or path' });
+    fireEvent.change(again, { target: { value: 'button' } });
+    fireEvent.keyDown(again, { key: 'Enter' });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('location').textContent).toBe(
+        `/repo/${repoId}/files?path=src%2Fui%2FButton.tsx`,
+      );
+    });
+  });
+
+  it('does not open a file when the text is changed after Enter', async () => {
+    const { released, release } = answerLater();
+    mockApi({
+      [`GET /api/repos/${repoId}/files`]: async () => {
+        await released;
+        return json(paths);
+      },
+    });
+    renderQuickOpen();
+    pressCtrlP();
+    const input = await screen.findByRole('combobox', { name: 'File name or path' });
+    fireEvent.change(input, { target: { value: 'main' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.change(input, { target: { value: 'button' } });
+
+    release();
+
+    expect(await options()).toEqual(['src/ui/Button.tsx', 'tests/button.test.ts']);
+    expect(screen.queryByRole('dialog')).not.toBeNull();
   });
 
   it('keeps the revision of the Files view', async () => {

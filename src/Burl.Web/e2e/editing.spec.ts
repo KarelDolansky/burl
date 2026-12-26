@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { answerLater } from '../src/test/answerLater';
 import { expect, test } from './burl';
 
 test('edits the working-tree side, follows the edit with hunks and saves it with Ctrl+S', async ({
@@ -97,6 +98,84 @@ test('keeps unsaved edits when the file changes on disk and reloads on request',
   await expect(editor).toContainText('# Changed elsewhere');
   await expect(editor).not.toContainText('Mine.');
   await expect(page.getByLabel('Unsaved changes')).toHaveCount(0);
+});
+
+test('takes up a saved file where it was left, before the file is read again', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const page = await openBurl([fixtureRepository]);
+  const list = page.getByRole('listbox', { name: 'Changed files' });
+  const editor = page.getByTestId('diff-new');
+  await list.getByRole('option', { name: /README\.md/ }).click();
+  await expect(editor).toHaveAttribute('data-editable', 'true');
+  await editor.locator('.view-lines').click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.type('saved ');
+  const { released, release } = answerLater();
+  await page.route(/\/file\?/, async (route) => {
+    if (route.request().method() === 'GET') {
+      await released;
+    }
+    await route.fallback();
+  });
+
+  await page.keyboard.press('Control+s');
+  await expect(page.getByLabel('Unsaved changes')).toHaveCount(0);
+  await list
+    .getByRole('option', { name: /app\.ts/ })
+    .first()
+    .click();
+  await expect(editor).toHaveCount(0);
+  await list.getByRole('option', { name: /README\.md/ }).click();
+
+  await expect(editor).toContainText('saved ');
+  await editor.locator('.view-lines').click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.type('again ');
+  release();
+  await page.keyboard.press('Control+s');
+
+  await expect
+    .poll(() => readFile(path.join(fixtureRepository, 'README.md'), 'utf8'))
+    .toMatch(/^again saved /);
+  await expect(page.getByLabel('Unsaved changes')).toHaveCount(0);
+  await expect(page.getByRole('alert').filter({ hasText: 'changed on disk' })).toHaveCount(0);
+});
+
+test('saves what is typed during a save, and stages only when the file is saved', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const page = await openBurl([fixtureRepository]);
+  const list = page.getByRole('listbox', { name: 'Changed files' });
+  const editor = page.getByTestId('diff-new');
+  await list.getByRole('option', { name: /README\.md/ }).click();
+  await expect(editor).toHaveAttribute('data-editable', 'true');
+  await editor.locator('.view-lines').click();
+  await page.keyboard.press('Control+Home');
+  const { released, release } = answerLater();
+  await page.route(/\/file\?/, async (route) => {
+    if (route.request().method() === 'PUT') {
+      await released;
+    }
+    await route.fallback();
+  });
+
+  await page.keyboard.type('one ');
+  await page.keyboard.press('Control+s');
+  await expect(page.getByRole('button', { name: 'Saving…' })).toBeVisible();
+  await page.keyboard.type('two ');
+  await page.keyboard.press('Control+s');
+  await list.getByRole('option', { name: /README\.md/ }).hover();
+  await list.getByRole('button', { name: 'Stage README.md' }).click();
+  release();
+
+  await expect
+    .poll(() => execFileSync('git', ['-C', fixtureRepository, 'show', ':README.md'], { encoding: 'utf8' }))
+    .toMatch(/^one two /);
+  await expect(page.getByLabel('Unsaved changes')).toHaveCount(0);
+  await expect(page.getByRole('alert').filter({ hasText: 'changed on disk' })).toHaveCount(0);
 });
 
 test('asks before closing a repository with unsaved changes', async ({ openBurl, fixtureRepository }) => {
@@ -365,4 +444,51 @@ test('lets the browser ask before a tab with unsaved changes closes', async ({
   expect(prompt.type()).toBe('beforeunload');
   await prompt.dismiss();
   expect(page.isClosed()).toBe(false);
+});
+
+test('keeps the highlighted words in place while lines are typed above them', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const file = path.join(fixtureRepository, 'values.txt');
+  const text = (changed: string) =>
+    Array.from({ length: 400 }, (_, index) =>
+      index % 100 === 10 || index >= 300 ? `value ${String(index)} ${changed}` : `value ${String(index)}`,
+    ).join('\n') + '\n';
+  await writeFile(file, text('old'));
+  execFileSync('git', ['-C', fixtureRepository, 'add', 'values.txt']);
+  await writeFile(file, text('new'));
+  const page = await openBurl([fixtureRepository]);
+  await page
+    .getByRole('listbox', { name: 'Changed files' })
+    .getByRole('option', { name: /values\.txt/ })
+    .last()
+    .click();
+  const editor = page.getByTestId('diff-new');
+  const words = editor.locator('.burl-inline-modified');
+  await expect(editor).toHaveAttribute('data-editable', 'true');
+  await expect(words.first()).toHaveText('new');
+  await editor.locator('.view-lines').click();
+  await page.keyboard.press('Control+End');
+  await expect.poll(() => words.count()).toBeGreaterThan(5);
+  expect(new Set(await words.allTextContents())).toEqual(new Set(['new']));
+  await page.keyboard.press('Control+Home');
+  await expect(editor.locator('.view-line').first()).toHaveText('value 0');
+  await expect(words.first()).toHaveText('new');
+  const { released, release } = answerLater();
+  await page.route(/\/diff\/hunks-for-buffer/, async (route) => {
+    await released;
+    await route.fallback();
+  });
+  const asked = page.waitForRequest(/\/diff\/hunks-for-buffer/);
+
+  await page.keyboard.type('first\nsecond\n');
+  await asked;
+
+  await expect(editor.locator('.view-line').first()).toHaveText('first');
+  expect(new Set(await words.allTextContents())).toEqual(new Set(['new']));
+  release();
+  await expect(editor.locator('.burl-line-added')).toHaveCount(2);
+  await expect(words.first()).toHaveText('new');
+  expect(new Set(await words.allTextContents())).toEqual(new Set(['new']));
 });

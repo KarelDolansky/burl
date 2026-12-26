@@ -56,8 +56,9 @@ public static class DiffService
 
         async Task<FileHunks> CompareAsync(string algorithm)
         {
-            var result = await repository.Runner.RunAsync(
-                repository.Request(["diff", "-U0", "--no-color", "--diff-algorithm=" + algorithm, .. arguments]),
+            var result = await HistogramLimit.RunAsync(
+                algorithm,
+                (used, token) => repository.Runner.RunAsync(repository.Request(["diff", "-U0", "--no-color", "--diff-algorithm=" + used, .. arguments]), token),
                 cancellationToken);
             return HunkParser.Parse(result.StandardOutput.Span);
         }

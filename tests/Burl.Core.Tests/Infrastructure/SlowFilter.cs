@@ -24,17 +24,24 @@ internal sealed class SlowFilter
         repository.WriteFile("slow.dat", "content\n");
         repository.Commit("Slow file");
         repository.Git("switch", "--quiet", "main");
-        repository.Git("config", "filter.slow.smudge", $"echo started > .git/filter-started; {script}; cat");
+        Define(repository, script);
     }
 
     public string IndexLock => Path.Combine(_repository.GitDirectory, "index.lock");
 
     public string File => _repository.FullPath("slow.dat");
 
+    /// <summary>Defines the filter <c>slow</c> in a repository that gets its files from elsewhere.</summary>
+    public static void Define(TestRepository repository, string script) =>
+        repository.Git("config", "filter.slow.smudge", $"echo started > .git/filter-started; {script}; cat");
+
     /// <summary>Waits until git runs the filter.</summary>
-    public async Task StartedAsync(CancellationToken cancellationToken)
+    public Task StartedAsync(CancellationToken cancellationToken) => StartedAsync(_repository, cancellationToken);
+
+    /// <inheritdoc cref="StartedAsync(CancellationToken)"/>
+    public static async Task StartedAsync(TestRepository repository, CancellationToken cancellationToken)
     {
-        var marker = Path.Combine(_repository.GitDirectory, "filter-started");
+        var marker = Path.Combine(repository.GitDirectory, "filter-started");
         var waiting = Stopwatch.StartNew();
         while (!System.IO.File.Exists(marker))
         {

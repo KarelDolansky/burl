@@ -1,5 +1,6 @@
 using System.Text;
 using Burl.Core.Files;
+using Burl.Core.Git;
 using Burl.Core.Repositories;
 
 namespace Burl.Core.Operations;
@@ -14,6 +15,9 @@ internal static class OperationHead
     public const string CherryPick = "CHERRY_PICK_HEAD";
     public const string Revert = "REVERT_HEAD";
     public const string Rebase = "REBASE_HEAD";
+
+    /// <summary>The stash with the changes that a merge put aside (<c>merge.autoStash</c>).</summary>
+    public const string MergeAutoStash = "MERGE_AUTOSTASH";
 
     private const long MaxBytes = 1024 * 1024;
 
@@ -34,10 +38,23 @@ internal static class OperationHead
 
         var tables = TablesIn(files, repository.GitDirectory);
         return (await files.ExistingAsync([tables], cancellationToken)).Contains(tables)
-            ? await ReadFromTablesAsync(repository, name, cancellationToken)
+            ? (await ReadTablesAsync(repository, cancellationToken)).GetValueOrDefault(name)
             : null;
     }
 
-    public static async Task<string?> ReadFromTablesAsync(RepositoryContext repository, string name, CancellationToken cancellationToken) =>
-        (await repository.Objects.GetInfoAsync(name, cancellationToken))?.ObjectId;
+    /// <summary>Reads the refs outside of <c>refs/</c>, with the reftable format only.</summary>
+    /// <returns>The ids by the name of the ref, also of a commit that git cannot find or read.</returns>
+    /// <exception cref="GitCommandFailedException">git could not read the tables.</exception>
+    public static async Task<IReadOnlyDictionary<string, string>> ReadTablesAsync(RepositoryContext repository, CancellationToken cancellationToken)
+    {
+        // They come before refs/, so the count keeps git from reading all branches and tags.
+        var result = await repository.Runner.RunAsync(
+            repository.Request("for-each-ref", "--include-root-refs", "--count=32", "--format=%(objectname) %(refname)"),
+            cancellationToken);
+        return Encoding.UTF8.GetString(result.StandardOutput.Span)
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => line.Split(' ', 2))
+            .Where(fields => !fields[1].StartsWith("refs/", StringComparison.Ordinal))
+            .ToDictionary(fields => fields[1], fields => fields[0], StringComparer.Ordinal);
+    }
 }

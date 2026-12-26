@@ -1,0 +1,59 @@
+using Burl.Core.Git;
+using Burl.Core.Parsing;
+using Burl.Core.Repositories;
+using Burl.Core.Storage;
+
+namespace Burl.Core.Writing;
+
+/// <summary>
+/// Makes git wait until what it wrote is on the disk. By default it does so only for packs (on Windows for all objects):
+/// after a power cut a branch may then name a commit whose file is empty, and git cannot read the repository any more.
+/// </summary>
+/// <param name="Settings">Settings of a write.</param>
+/// <param name="SettingsForMany">Settings of a write that adds many objects and no ref to them.</param>
+/// <param name="FlushesAfterMany">After a write with <paramref name="SettingsForMany"/> the file system has to be flushed.</param>
+internal sealed record Durability(
+    IReadOnlyList<KeyValuePair<string, string>> Settings,
+    IReadOnlyList<KeyValuePair<string, string>> SettingsForMany,
+    bool FlushesAfterMany)
+{
+    private static readonly KeyValuePair<string, string> Everything = new("core.fsync", "all");
+
+    /// <summary>
+    /// On NTFS as safe as a flush of each file. On Linux it only starts the writing, which not every file system ends
+    /// with the flush of another file, so the file system is flushed after it.
+    /// </summary>
+    private static readonly KeyValuePair<string, string> Together = new("core.fsyncMethod", "batch");
+
+    /// <summary>The user's own choice.</summary>
+    public static Durability AsConfigured { get; } = new([], [], FlushesAfterMany: false);
+
+    public static Durability Of(IReadOnlyList<ConfigEntry> config, GitCapabilities capabilities, bool isWindows)
+    {
+        if (config.Any(entry => entry.Key is "core.fsync" or "core.fsyncmethod" || (entry.Key == "core.fsyncobjectfiles" && !RepositoryConfig.IsTrue(entry.Value))))
+        {
+            return AsConfigured;
+        }
+
+        if (!capabilities.Fsync)
+        {
+            KeyValuePair<string, string>[] objects = [new("core.fsyncObjectFiles", "true")];
+            return new Durability(objects, isWindows ? objects : [], FlushesAfterMany: !isWindows);
+        }
+
+        return isWindows
+            ? new Durability([Everything], [Everything], FlushesAfterMany: false)
+            : new Durability([Everything], [Everything, Together], FlushesAfterMany: true);
+    }
+
+    /// <summary>Ends a write with <see cref="SettingsForMany"/>.</summary>
+    /// <param name="commonDirectory">The repository's directory with the objects.</param>
+    /// <exception cref="IOException">The disk reported an error.</exception>
+    public void FlushMany(string commonDirectory)
+    {
+        if (FlushesAfterMany)
+        {
+            DiskFlush.FileSystemOf(Path.Combine(commonDirectory, "HEAD"));
+        }
+    }
+}

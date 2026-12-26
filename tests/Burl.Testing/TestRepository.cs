@@ -117,6 +117,19 @@ public sealed partial class TestRepository : IDisposable
         return Git("hash-object", "-t", "commit", "-w", "--literally", file);
     }
 
+    /// <summary>The path of a file whose name no file system takes.</summary>
+    public static string LongName { get; } = $"deep/{new string('x', 300)}";
+
+    /// <summary>Commits what is staged together with <see cref="LongName"/>. No ref points to it; HEAD and the index stay.</summary>
+    public string WriteCommitWithLongName(string message)
+    {
+        var content = Git("hash-object", "-w", System.IO.Path.Combine(GitDirectory, "HEAD"));
+        Git("update-index", "--add", "--cacheinfo", $"100644,{content},{LongName}");
+        var commit = Git("commit-tree", Git("write-tree"), "-p", "HEAD", "-m", message);
+        Git("update-index", "--force-remove", LongName);
+        return commit;
+    }
+
     /// <summary>Leaves the file of a loose object empty, as a power failure can, or deletes it.</summary>
     public void DamageObject(string id, bool delete)
     {

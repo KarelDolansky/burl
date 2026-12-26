@@ -1,5 +1,6 @@
 using Burl.Core.Git;
 using Burl.Core.Staging;
+using Burl.Core.Storage;
 using Burl.Core.Tests.Infrastructure;
 using Burl.Core.Trust;
 using Burl.Core.Writing;
@@ -483,7 +484,7 @@ public sealed class DiscardServiceTests : IDisposable
 
         failed.Output.ShouldBe("tool not found");
         Status().ShouldBeEmpty();
-        var undoable = (await DiscardService.ListAsync(backups, context, Token)).ShouldHaveSingleItem();
+        var undoable = (await DiscardService.ListAsync(_writer, backups, context, Token)).ShouldHaveSingleItem();
         undoable.Paths.ShouldBe(["a.txt", "new.txt"], ignoreOrder: true);
         await DiscardService.UndoAsync(_writer, backups, context, undoable.BackupId, Token);
         File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("mine\n");
@@ -497,14 +498,16 @@ public sealed class DiscardServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         var backups = Backups();
 
-        using (HeldFile.Hold(_repository.FullPath("dir/c.txt")))
+        using (HeldFile.HoldOnceGitWrites(_repository, "a.txt", "dir/c.txt"))
         {
-            await Should.ThrowAsync<GitRefusedException>(() =>
-                DiscardService.DiscardAsync(_writer, backups, context, ["a.txt", "dir/c.txt"], withoutBackup: false, Token));
+            (await Should.ThrowAsync<FilesNotWrittenException>(() =>
+                DiscardService.DiscardAsync(Writers.CreateTrusting(), backups, context, ["a.txt", "dir/c.txt"], withoutBackup: false, Token))).IsDone.ShouldBeFalse();
         }
 
+        _repository.Git("config", "--remove-section", "filter.hold");
+
         Status().ShouldBe([" M dir/c.txt"]);
-        var undoable = (await DiscardService.ListAsync(backups, context, Token)).ShouldHaveSingleItem();
+        var undoable = (await DiscardService.ListAsync(_writer, backups, context, Token)).ShouldHaveSingleItem();
         undoable.Paths.ShouldBe(["a.txt"]);
         await DiscardService.UndoAsync(_writer, backups, context, undoable.BackupId, Token);
         File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("mine\n");
@@ -527,14 +530,56 @@ public sealed class DiscardServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task DiscardAsync_AFileWrittenWhileItIsCopiedStays()
+    {
+        _repository.WriteFile("a.txt", "mine\n").WriteFile("new.txt", "new\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var backups = new DiscardBackupStore(
+            Options.Create(new DiscardBackupOptions { Directory = _state.FullName }),
+            new WritingTimeProvider(() => _repository.WriteFile("a.txt", "written meanwhile\n")),
+            NullLogger<DiscardBackupStore>.Instance);
+
+        var changed = await Should.ThrowAsync<DiscardFilesChangedException>(() =>
+            DiscardService.DiscardAsync(_writer, backups, context, ["a.txt", "new.txt"], withoutBackup: false, Token));
+
+        changed.Paths.ShouldBe(["a.txt"]);
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("written meanwhile\n");
+        File.ReadAllText(_repository.FullPath("new.txt")).ShouldBe("new\n");
+        _state.EnumerateDirectories().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task DiscardAsync_AFileWrittenBeforeItWouldBeDeletedStays()
+    {
+        _repository.WriteHook("post-checkout", "#!/bin/sh\necho 'written by a hook' > new.txt\n");
+        _repository.WriteFile("a.txt", "mine\n").WriteFile("new.txt", "new\n").WriteFile("other.txt", "other\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        _trust.IsTrustedAsync(context.WorkingTree!, Arg.Any<CancellationToken>()).Returns(true);
+        var backups = Backups();
+
+        var changed = await Should.ThrowAsync<DiscardFilesChangedException>(() =>
+            DiscardService.DiscardAsync(_writer, backups, context, ["a.txt", "new.txt", "other.txt"], withoutBackup: false, Token));
+
+        changed.Paths.ShouldBe(["new.txt"]);
+        File.ReadAllText(_repository.FullPath("new.txt")).ShouldBe("written by a hook\n");
+        var undoable = (await DiscardService.ListAsync(_writer, backups, context, Token)).ShouldHaveSingleItem();
+        undoable.Paths.ShouldBe(["a.txt", "other.txt"], ignoreOrder: true);
+        await DiscardService.UndoAsync(_writer, backups, context, undoable.BackupId, Token);
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("mine\n");
+        File.ReadAllText(_repository.FullPath("new.txt")).ShouldBe("written by a hook\n");
+        File.ReadAllText(_repository.FullPath("other.txt")).ShouldBe("other\n");
+    }
+
+    [Fact]
     public async Task DiscardAsync_AFileThatCannotBeCopiedStaysAndLeavesNoBackup()
     {
         _repository.WriteFile("a.txt", "mine\n").WriteFile("dir/c.txt", "mine too\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         await using (new FileStream(_repository.FullPath("dir/c.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         {
-            await Should.ThrowAsync<IOException>(() =>
+            var failure = await Should.ThrowAsync<Exception>(() =>
                 DiscardService.DiscardAsync(_writer, Backups(), context, ["a.txt", "dir/c.txt"], withoutBackup: false, Token));
+            (OperatingSystem.IsWindows() ? failure is FilesHeldException : failure is IOException).ShouldBeTrue(failure.ToString());
         }
 
         File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("mine\n");
@@ -542,24 +587,224 @@ public sealed class DiscardServiceTests : IDisposable
         _state.EnumerateDirectories().ShouldBeEmpty();
     }
 
+    /// <summary>The copy of the second file cannot be read, as one that cannot be written on a full disk.</summary>
     [Fact]
-    public async Task UndoAsync_ContinuesAfterAFailure()
+    public async Task UndoAsync_ChangesNothingUntilAllFilesAreReady()
+    {
+        _repository.WriteFile("a.txt", "mine\n").WriteFile("b.txt", "mine\n").WriteFile("new/one.txt", "1\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var backups = Backups();
+        var result = await DiscardService.DiscardAsync(_writer, backups, context, ["a.txt", "b.txt", "new/"], withoutBackup: false, Token);
+        var backup = await backups.ReadAsync(result.BackupId!, Token);
+        var copy = backups.CopyOf(backup, backup.Files.Single(file => file.Path == "b.txt"));
+        File.Move(copy, copy + ".away");
+
+        await Should.ThrowAsync<IOException>(() => DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token));
+
+        Status().ShouldBeEmpty();
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("a\n");
+        File.ReadAllText(_repository.FullPath("b.txt")).ShouldBe("b\n");
+        Directory.GetFileSystemEntries(_repository.Path, ".burl-undo-*").ShouldBeEmpty();
+        File.Move(copy + ".away", copy);
+        await DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token);
+        Status().ShouldBe([" M a.txt", " M b.txt", "?? new/one.txt"], ignoreOrder: true);
+        File.ReadAllText(_repository.FullPath("b.txt")).ShouldBe("mine\n");
+    }
+
+    [Fact]
+    public async Task UndoAsync_ChangesNothingWhenAFileIsWrittenWhileTheCopiesAreMade()
+    {
+        _repository.WriteFile("a.txt", "mine\n").WriteFile("b.txt", "mine\n").WriteFile("new.txt", "new\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var backups = Backups();
+        var result = await DiscardService.DiscardAsync(_writer, backups, context, ["a.txt", "b.txt", "new.txt"], withoutBackup: false, Token);
+        var freeSpace = Substitute.For<IFreeSpace>();
+        freeSpace.Below(Arg.Any<string>()).Returns(_ =>
+        {
+            _repository.WriteFile("b.txt", "written meanwhile\n");
+            return long.MaxValue;
+        });
+
+        var conflict = await Should.ThrowAsync<DiscardUndoConflictException>(() =>
+            DiscardService.UndoAsync(Writers.CreateTrusting(freeSpace: freeSpace), backups, context, result.BackupId!, Token));
+
+        conflict.Paths.ShouldBe(["b.txt"]);
+        Status().ShouldBe([" M b.txt"]);
+        File.ReadAllText(_repository.FullPath("b.txt")).ShouldBe("written meanwhile\n");
+        (await DiscardService.ListAsync(_writer, backups, context, Token)).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task UndoAsync_PutsADirectoryBackInThePlaceOfALink()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Creating links needs a permission on Windows.");
+        File.CreateSymbolicLink(_repository.FullPath("link"), "dir");
+        _repository.Commit("Link");
+        File.Delete(_repository.FullPath("link"));
+        _repository.WriteFile("link/c.txt", "mine\n").WriteFile("link/sub/new.txt", "new\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var backups = Backups();
+        var before = Status();
+        var result = await DiscardService.DiscardAsync(_writer, backups, context, ["link"], withoutBackup: false, Token);
+        Status().ShouldBeEmpty();
+        File.ReadAllText(_repository.FullPath("link/c.txt")).ShouldBe("c\n");
+
+        await DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token);
+
+        Status().ShouldBe(before);
+        File.ReadAllText(_repository.FullPath("dir/c.txt")).ShouldBe("c\n");
+        File.ReadAllText(_repository.FullPath("link/c.txt")).ShouldBe("mine\n");
+        File.ReadAllText(_repository.FullPath("link/sub/new.txt")).ShouldBe("new\n");
+    }
+
+    /// <summary>What is left of a discard when Burl is killed after git restored <c>a.txt</c> and Burl deleted <c>new.txt</c>.</summary>
+    private async Task<DiscardBackupStore> InterruptAsync()
+    {
+        _repository.WriteFile("a.txt", "mine\n").WriteFile("b.txt", "mine\n").WriteFile("new.txt", "new\n");
+        var backups = Backups();
+        (string Path, DiscardKind Kind)[] files = [("a.txt", DiscardKind.Restored), ("b.txt", DiscardKind.Restored), ("new.txt", DiscardKind.Deleted)];
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        await backups.CreateAsync(context.WorkingTree!, DiscardCause.Discard, [.. files.Select(file => (file.Path, _repository.FullPath(file.Path), file.Kind))], Token);
+        _repository.Git("restore", "a.txt");
+        _repository.DeleteFile("new.txt");
+        return backups;
+    }
+
+    [Fact]
+    public async Task AnInterruptedDiscardIsListedWithItsFilesAndUndone()
+    {
+        var backups = await InterruptAsync();
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var interrupted = (await DiscardService.ListAsync(_writer, backups, context, Token)).ShouldHaveSingleItem();
+        interrupted.Interrupted.ShouldBe(InterruptedStep.Discard);
+        interrupted.Paths.ShouldBe(["a.txt", "new.txt"]);
+        await DiscardService.UndoAsync(_writer, backups, context, interrupted.BackupId, Token);
+
+        Status().ShouldBe([" M a.txt", " M b.txt", "?? new.txt"]);
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("mine\n");
+        File.ReadAllText(_repository.FullPath("b.txt")).ShouldBe("mine\n");
+        File.ReadAllText(_repository.FullPath("new.txt")).ShouldBe("new\n");
+        (await DiscardService.ListAsync(_writer, backups, context, Token)).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("a.txt")]
+    [InlineData("b.txt")]
+    [InlineData("new.txt")]
+    public async Task UndoAsync_ReplacesNoFileOfAnInterruptedDiscardWhoseContentGitDoesNotHave(string path)
+    {
+        var backups = await InterruptAsync();
+        _repository.WriteFile(path, "written after the crash\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var before = Status();
+        var id = (await DiscardService.ListAsync(_writer, backups, context, Token)).ShouldHaveSingleItem().BackupId;
+
+        var conflict = await Should.ThrowAsync<DiscardUndoConflictException>(() => DiscardService.UndoAsync(_writer, backups, context, id, Token));
+
+        conflict.Paths.ShouldBe([path]);
+        Status().ShouldBe(before);
+        File.ReadAllText(_repository.FullPath(path)).ShouldBe("written after the crash\n");
+        (await DiscardService.ListAsync(_writer, backups, context, Token)).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task ListAsync_LeavesOutADiscardThatChangedNothingOrStillRuns()
+    {
+        var backups = await InterruptAsync();
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var whileWriting = await _writer.RunOnFilesAsync(context, token => DiscardService.ListAsync(_writer, backups, context, token), Token);
+        whileWriting.ShouldBeEmpty();
+        (await DiscardService.ListAsync(_writer, backups, context, Token)).ShouldHaveSingleItem();
+
+        _repository.WriteFile("a.txt", "mine\n").WriteFile("new.txt", "new\n");
+        (await DiscardService.ListAsync(_writer, backups, context, Token)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ADiscardWhoseEndCannotBeRecordedCanBeUndone()
+    {
+        _repository.WriteFile("a.txt", "mine\n").WriteFile("new.txt", "new\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var backups = Backups();
+        var freeSpace = Substitute.For<IFreeSpace>();
+        freeSpace.Below(Arg.Any<string>()).Returns(_ =>
+        {
+            foreach (var backup in _state.GetDirectories())
+            {
+                backup.CreateSubdirectory("manifest.json.tmp");
+            }
+
+            return long.MaxValue;
+        });
+
+        await Should.ThrowAsync<UnauthorizedAccessException>(() =>
+            DiscardService.DiscardAsync(Writers.CreateTrusting(freeSpace: freeSpace), backups, context, ["a.txt", "new.txt"], withoutBackup: false, Token));
+
+        Status().ShouldBeEmpty();
+        var interrupted = (await DiscardService.ListAsync(_writer, backups, context, Token)).ShouldHaveSingleItem();
+        interrupted.Interrupted.ShouldBe(InterruptedStep.Discard);
+        await DiscardService.UndoAsync(_writer, backups, context, interrupted.BackupId, Token);
+        Status().ShouldBe([" M a.txt", "?? new.txt"]);
+        _state.GetDirectories().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AnInterruptedUndoIsListedAndLeavesNothingBehindInTheEnd()
+    {
+        _repository.WriteFile("a.txt", "mine\n").WriteFile("b.txt", "mine\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var backups = Backups();
+        var result = await DiscardService.DiscardAsync(_writer, backups, context, ["a.txt", "b.txt"], withoutBackup: false, Token);
+        (await DiscardService.ListAsync(_writer, backups, context, Token)).ShouldHaveSingleItem().Interrupted.ShouldBeNull();
+        var left = new ReturningFiles(backups, await backups.ReadAsync(result.BackupId!, Token), _repository.Path);
+        await left.PrepareAsync((await backups.ReadAsync(result.BackupId!, Token)).Files, Token);
+        _repository.WriteFile("a.txt", "mine\n").DeleteFile("b.txt");
+
+        Status().ShouldBe([" M a.txt", " D b.txt"]);
+        var interrupted = (await DiscardService.ListAsync(_writer, backups, context, Token)).ShouldHaveSingleItem();
+        interrupted.Interrupted.ShouldBe(InterruptedStep.Undo);
+        interrupted.Paths.ShouldBe(["b.txt"]);
+        await DiscardService.UndoAsync(_writer, backups, context, interrupted.BackupId, Token);
+
+        Status().ShouldBe([" M a.txt", " M b.txt"]);
+        Directory.GetFileSystemEntries(_repository.Path, ".burl-undo-*").ShouldBeEmpty();
+        (await DiscardService.ListAsync(_writer, backups, context, Token)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task UndoAsync_GoesOnWhereAnEarlierOneStopped()
+    {
+        _repository.DeleteFile("a.txt").WriteFile("a.txt/one.txt", "1\n").WriteFile("b.txt", "mine\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var backups = Backups();
+        var before = Status();
+        var result = await DiscardService.DiscardAsync(_writer, backups, context, ["a.txt", "b.txt"], withoutBackup: false, Token);
+        Status().ShouldBeEmpty();
+        _repository.DeleteFile("a.txt").WriteFile("a.txt/one.txt", "1\n");
+
+        await DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token);
+
+        Status().ShouldBe(before);
+        File.ReadAllText(_repository.FullPath("a.txt/one.txt")).ShouldBe("1\n");
+        File.ReadAllText(_repository.FullPath("b.txt")).ShouldBe("mine\n");
+    }
+
+    [Fact]
+    public async Task UndoAsync_LeavesFilesAloneThatAreBackAlready()
     {
         _repository.WriteFile("a.txt", "mine\n").WriteFile("dir/c.txt", "mine too\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         var backups = Backups();
         var result = await DiscardService.DiscardAsync(_writer, backups, context, ["a.txt", "dir/c.txt"], withoutBackup: false, Token);
-        using (HeldFile.Hold(_repository.FullPath("dir/c.txt")))
-        {
-            var failure = await Should.ThrowAsync<Exception>(() => DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token));
-            failure.ShouldBeAssignableTo<SystemException>();
-        }
+        _repository.WriteFile("a.txt", "mine\n");
 
         await DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token);
 
         File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("mine\n");
         File.ReadAllText(_repository.FullPath("dir/c.txt")).ShouldBe("mine too\n");
-        (await DiscardService.ListAsync(backups, context, Token)).ShouldBeEmpty();
+        (await DiscardService.ListAsync(_writer, backups, context, Token)).ShouldBeEmpty();
     }
 
     [Fact]
@@ -634,7 +879,7 @@ public sealed class DiscardServiceTests : IDisposable
             _time.Advance(TimeSpan.FromMinutes(1));
         }
 
-        (await DiscardService.ListAsync(backups, context, Token)).Select(discard => discard.BackupId).ShouldBe(discards[..2]);
+        (await DiscardService.ListAsync(_writer, backups, context, Token)).Select(discard => discard.BackupId).ShouldBe(discards[..2]);
     }
 
     [Fact]
@@ -665,7 +910,7 @@ public sealed class DiscardServiceTests : IDisposable
         backups.Prune();
         _state.GetDirectories().ShouldHaveSingleItem();
         _time.Advance(TimeSpan.FromDays(8));
-        (await DiscardService.ListAsync(backups, context, Token)).ShouldBeEmpty();
+        (await DiscardService.ListAsync(_writer, backups, context, Token)).ShouldBeEmpty();
         backups.Prune();
 
         _state.GetDirectories().ShouldBeEmpty();
@@ -688,14 +933,14 @@ public sealed class DiscardServiceTests : IDisposable
         _state.CreateSubdirectory("20260101T000000000-00000000");
         File.WriteAllText(Path.Combine(_state.CreateSubdirectory("20260101T000000000-00000001").FullName, "manifest.json"), "{");
 
-        var list = await DiscardService.ListAsync(backups, context, Token);
+        var list = await DiscardService.ListAsync(_writer, backups, context, Token);
 
         list.Select(discard => discard.BackupId).ShouldBe([second.BackupId!, first.BackupId!]);
         list[1].Paths.ShouldBe(["a.txt"]);
         list[1].Created.ShouldBe(firstAt);
 
         await DiscardService.UndoAsync(_writer, backups, context, second.BackupId!, Token);
-        (await DiscardService.ListAsync(backups, context, Token)).ShouldHaveSingleItem().BackupId.ShouldBe(first.BackupId!);
+        (await DiscardService.ListAsync(_writer, backups, context, Token)).ShouldHaveSingleItem().BackupId.ShouldBe(first.BackupId!);
     }
 
     [Theory]

@@ -11,7 +11,6 @@ namespace Burl.Core.Branches;
 public static partial class BranchService
 {
     private const string Heads = "refs/heads/";
-    private static readonly IReadOnlySet<int> RevParseExitCodes = new HashSet<int> { 0, 1, 128 };
 
     /// <summary>Switches the working tree to a local branch. Local changes stay; git refuses when they would be lost.</summary>
     /// <param name="writer">Runs the write.</param>
@@ -19,6 +18,7 @@ public static partial class BranchService
     /// <param name="branch">Name of an existing local branch (without <c>refs/heads/</c>).</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="ArgumentException">The branch does not exist or the name is not valid.</exception>
+    /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because local changes would be overwritten.</exception>
     /// <exception cref="CheckoutHookFailedException">It switched, but the repository's hook failed.</exception>
     public static Task SwitchAsync(RepositoryWriter writer, RepositoryContext repository, string branch, CancellationToken cancellationToken)
@@ -27,7 +27,7 @@ public static partial class BranchService
         RefName.ValidateBranch(branch);
         return RunAsync(writer, repository, async (session, token) =>
         {
-            await EnsureBranchAsync(session, branch, token);
+            await FilesInTheWay.EnsureNoneForCheckoutAsync(session, await EnsureBranchAsync(session, branch, token), token);
             await SwitchToAsync(session, branch, token);
         }, cancellationToken);
     }
@@ -38,6 +38,7 @@ public static partial class BranchService
     /// <param name="commit">Full or abbreviated object id of a commit.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="ArgumentException">The id is not a commit id of this repository.</exception>
+    /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because local changes would be overwritten.</exception>
     /// <exception cref="CheckoutHookFailedException">It switched, but the repository's hook failed.</exception>
     public static Task DetachAsync(RepositoryWriter writer, RepositoryContext repository, string commit, CancellationToken cancellationToken)
@@ -52,6 +53,7 @@ public static partial class BranchService
         return RunAsync(writer, repository, async (session, token) =>
         {
             var id = await ResolveCommitAsync(session, commit, token);
+            await FilesInTheWay.EnsureNoneForCheckoutAsync(session, id, token);
             await CheckOutAsync(session, ["switch", "--quiet", "--detach", id], id, token);
         }, cancellationToken);
     }
@@ -65,6 +67,7 @@ public static partial class BranchService
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <remarks>A branch created from <c>refs/remotes/…</c> tracks it (pull and push go there); any other start point is not tracked.</remarks>
     /// <exception cref="ArgumentException">The name or the start point is not valid.</exception>
+    /// <exception cref="FilesInTheWayException">Switching would overwrite files that git does not track; there is no new branch.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because the branch exists or, when switching, because local changes would be overwritten; there is no new branch then.</exception>
     /// <exception cref="CheckoutHookFailedException">It created the branch and switched to it, but the repository's hook failed.</exception>
     public static Task CreateAsync(
@@ -91,7 +94,12 @@ public static partial class BranchService
 
         return RunAsync(writer, repository, async (session, token) =>
         {
-            await ResolveCommitAsync(session, startPoint, token);
+            var commit = await ResolveCommitAsync(session, startPoint, token);
+            if (switchTo)
+            {
+                await FilesInTheWay.EnsureNoneForCheckoutAsync(session, commit, token);
+            }
+
             if (switchTo && await HeadAsync(session, token) is null)
             {
                 // Before the first commit HEAD may name this very branch, which would then exist without its files.
@@ -129,30 +137,39 @@ public static partial class BranchService
         }
     }
 
-    /// <summary>Deletes a local branch. Without <paramref name="force"/> git refuses a branch whose commits are not merged.</summary>
+    /// <summary>
+    /// Deletes a local branch. git refuses one whose commits are not merged, unless the user agreed to lose them: git deletes
+    /// the branch's reflog too, so commits made after the question must not go with it.
+    /// </summary>
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">The repository.</param>
     /// <param name="branch">Name of the local branch.</param>
-    /// <param name="force">Delete it even when its commits are not merged (they stay reachable through the reflog for a while).</param>
+    /// <param name="unmergedCommit">Full id of the last commit when the user agreed to delete the branch unmerged; null to delete only a merged one.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="ArgumentException">The branch does not exist or the name is not valid.</exception>
-    /// <exception cref="BranchNotMergedException">The branch has commits that are not merged and <paramref name="force"/> is false.</exception>
+    /// <exception cref="BranchNotMergedException">The branch has commits that are not merged and <paramref name="unmergedCommit"/> is null.</exception>
+    /// <exception cref="BranchMovedException">The branch is not at <paramref name="unmergedCommit"/> any more.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because the branch is checked out.</exception>
-    public static Task DeleteAsync(RepositoryWriter writer, RepositoryContext repository, string branch, bool force, CancellationToken cancellationToken)
+    public static Task DeleteAsync(RepositoryWriter writer, RepositoryContext repository, string branch, string? unmergedCommit, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repository);
         RefName.ValidateBranch(branch);
         return RunAsync(writer, repository, async (session, token) =>
         {
-            await EnsureBranchAsync(session, branch, token);
-            string[] command = force ? ["branch", "--delete", "--force", branch] : ["branch", "--delete", branch];
+            var commit = await EnsureBranchAsync(session, branch, token);
+            if (unmergedCommit is not null && commit != unmergedCommit)
+            {
+                throw new BranchMovedException(branch);
+            }
+
+            string[] command = unmergedCommit is null ? ["branch", "--delete", branch] : ["branch", "--delete", "--force", branch];
             try
             {
                 await RefusableAsync(session, command, token);
             }
             catch (GitRefusedException refused) when (refused.Output.Contains("is not fully merged", StringComparison.Ordinal))
             {
-                throw new BranchNotMergedException(branch, refused.Output);
+                throw new BranchNotMergedException(branch, commit, refused.Output);
             }
         }, cancellationToken);
     }
@@ -214,20 +231,15 @@ public static partial class BranchService
     /// <summary>The full name of the checked-out branch, or the commit id without one; <see langword="null"/> before the first commit.</summary>
     private static async Task<string?> HeadAsync(WriteSession session, CancellationToken cancellationToken)
     {
-        var commit = await RevParseAsync(session, ["--verify", "--quiet", "HEAD^{commit}"], cancellationToken);
+        var commit = await session.ResolveAsync("HEAD^{commit}", cancellationToken);
         if (commit is null)
         {
             return null;
         }
 
-        var name = await RevParseAsync(session, ["--symbolic-full-name", "HEAD"], cancellationToken);
-        return name is not null && name.StartsWith(Heads, StringComparison.Ordinal) ? name : commit;
-    }
-
-    private static async Task<string?> RevParseAsync(WriteSession session, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
-    {
-        var result = await session.ReadAsync(["rev-parse", .. arguments], RevParseExitCodes, cancellationToken);
-        return result.ExitCode == 0 ? Encoding.UTF8.GetString(result.StandardOutput.Span).Trim() : null;
+        var result = await session.ReadAsync(["rev-parse", "--symbolic-full-name", "HEAD"], cancellationToken);
+        var name = Encoding.UTF8.GetString(result.StandardOutput.Span).Trim();
+        return name.StartsWith(Heads, StringComparison.Ordinal) ? name : commit;
     }
 
     private static async Task RefusableAsync(WriteSession session, IReadOnlyList<string> command, CancellationToken cancellationToken)
@@ -242,13 +254,10 @@ public static partial class BranchService
         }
     }
 
-    private static async Task EnsureBranchAsync(WriteSession session, string branch, CancellationToken cancellationToken)
-    {
-        if (await RevParseAsync(session, ["--verify", "--quiet", Heads + branch], cancellationToken) is null)
-        {
-            throw new ArgumentException($"There is no local branch '{branch}'.", nameof(branch));
-        }
-    }
+    /// <returns>The id of the branch's last commit.</returns>
+    private static async Task<string> EnsureBranchAsync(WriteSession session, string branch, CancellationToken cancellationToken) =>
+        await session.ResolveAsync(Heads + branch, cancellationToken)
+            ?? throw new ArgumentException($"There is no local branch '{branch}'.", nameof(branch));
 
     /// <summary>Whether a branch has exactly this name; <c>rev-parse</c> also finds one in other letter case where file names ignore it.</summary>
     private static async Task<bool> IsListedAsync(WriteSession session, string branch, CancellationToken cancellationToken)
@@ -258,7 +267,7 @@ public static partial class BranchService
     }
 
     private static async Task<string> ResolveCommitAsync(WriteSession session, string revision, CancellationToken cancellationToken) =>
-        await RevParseAsync(session, ["--verify", "--quiet", revision + "^{commit}"], cancellationToken)
+        await session.ResolveAsync(revision + "^{commit}", cancellationToken)
             ?? throw new ArgumentException($"'{revision}' is not a commit of this repository.", nameof(revision));
 
     [GeneratedRegex("^[0-9a-f]{4,64}$", RegexOptions.CultureInvariant)]
@@ -269,10 +278,20 @@ public static partial class BranchService
 }
 
 /// <summary>The branch has commits that are merged neither into HEAD nor into its upstream.</summary>
-public sealed class BranchNotMergedException(string branch, string output)
+public sealed class BranchNotMergedException(string branch, string commit, string output)
     : Exception($"The branch '{branch}' has commits that are not merged. Delete it anyway only if you no longer need them.")
 {
     public string Branch => branch;
 
+    /// <summary>Full id of the branch's last commit.</summary>
+    public string Commit => commit;
+
     public string Output => output;
+}
+
+/// <summary>The branch got or lost commits after the user agreed to delete it.</summary>
+public sealed class BranchMovedException(string branch)
+    : Exception($"The branch '{branch}' has moved to another commit since, so it was not deleted. Look at it again first.")
+{
+    public string Branch => branch;
 }

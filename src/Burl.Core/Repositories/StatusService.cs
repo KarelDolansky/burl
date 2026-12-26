@@ -3,6 +3,7 @@ using Burl.Core.Files;
 using Burl.Core.Models;
 using Burl.Core.Operations;
 using Burl.Core.Parsing;
+using Burl.Core.Writing;
 
 namespace Burl.Core.Repositories;
 
@@ -15,16 +16,16 @@ public static class StatusService
         ArgumentNullException.ThrowIfNull(repository);
         if (repository.IsBare)
         {
-            return new RepositoryStatus(await GetBareBranchAsync(repository, cancellationToken), null, new ChangeCounts(0, 0, 0, 0), []);
+            return new RepositoryStatus(await GetBareBranchAsync(repository, cancellationToken), null, null, new ChangeCounts(0, 0, 0, 0), []);
         }
 
         var status = repository.Runner.RunAsync(
             repository.Request("status", "--porcelain=v2", "-z", "--branch", "--untracked-files=normal"),
             cancellationToken);
-        var operation = DetectOperationAsync(repository, cancellationToken);
-        await Task.WhenAll(status, operation);
+        var state = ReadStateAsync(repository, cancellationToken);
+        await Task.WhenAll(status, state);
         var (branch, entries) = StatusParser.Parse(status.Result.StandardOutput.Span);
-        return new RepositoryStatus(branch, operation.Result, Count(entries), entries);
+        return new RepositoryStatus(branch, state.Result.Operation, state.Result.LeftStash, Count(entries), entries);
     }
 
     private static ChangeCounts Count(IReadOnlyList<StatusEntry> entries) => new(
@@ -60,16 +61,51 @@ public static class StatusService
     public static async Task<OperationInProgress?> DetectOperationAsync(RepositoryContext repository, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repository);
+        return await DetectOperationAsync(repository, await ReadMarkersAsync(repository, cancellationToken), cancellationToken);
+    }
+
+    private static async Task<(OperationInProgress? Operation, string? LeftStash)> ReadStateAsync(RepositoryContext repository, CancellationToken cancellationToken)
+    {
+        var existing = await ReadMarkersAsync(repository, cancellationToken);
+        var operation = await DetectOperationAsync(repository, existing, cancellationToken);
+        var hasStash = existing.Contains(MarkerOf(repository, OperationHead.MergeAutoStash));
+        return (operation, hasStash ? await AutoStash.ReadLeftBehindAsync(repository, cancellationToken) : null);
+    }
+
+    private static string MarkerOf(RepositoryContext repository, params string[] path) => repository.Files.Combine(repository.GitDirectory, path);
+
+    /// <summary>
+    /// The files that tell what is in progress, in one call for a repository on a server. With the reftable format some are
+    /// refs in its tables, which are added as if they were files.
+    /// </summary>
+    private static async Task<IReadOnlySet<string>> ReadMarkersAsync(RepositoryContext repository, CancellationToken cancellationToken)
+    {
+        string Marker(params string[] path) => MarkerOf(repository, path);
+        var tables = OperationHead.TablesIn(repository.Files, repository.GitDirectory);
+        var existing = await repository.Files.ExistingAsync(
+            [
+                Marker("rebase-merge"),
+                Marker("rebase-apply"),
+                Marker("rebase-apply", "applying"),
+                Marker(OperationHead.Merge),
+                Marker(OperationHead.CherryPick),
+                Marker(OperationHead.Revert),
+                Marker(OperationHead.MergeAutoStash),
+                SequencerTodo.PathIn(repository.Files, repository.GitDirectory),
+                Marker("BISECT_LOG"),
+                tables,
+            ],
+            cancellationToken);
+        return existing.Contains(tables)
+            ? existing.Union((await OperationHead.ReadTablesAsync(repository, cancellationToken)).Keys.Select(name => Marker(name))).ToHashSet(StringComparer.Ordinal)
+            : existing;
+    }
+
+    private static async Task<OperationInProgress?> DetectOperationAsync(RepositoryContext repository, IReadOnlySet<string> existing, CancellationToken cancellationToken)
+    {
         var files = repository.Files;
         var gitDirectory = repository.GitDirectory;
-        var tables = OperationHead.TablesIn(files, gitDirectory);
-        string Marker(params string[] path) => files.Combine(gitDirectory, path);
-        var existing = await files.ExistingAsync(
-            [Marker("rebase-merge"), Marker("rebase-apply"), Marker("rebase-apply", "applying"), Marker(OperationHead.Merge), Marker(OperationHead.CherryPick), Marker(OperationHead.Revert), SequencerTodo.PathIn(files, gitDirectory), Marker("BISECT_LOG"), tables],
-            cancellationToken);
-        async Task<bool> HasHeadAsync(string name) =>
-            existing.Contains(Marker(name))
-            || (existing.Contains(tables) && await OperationHead.ReadFromTablesAsync(repository, name, cancellationToken) is not null);
+        string Marker(params string[] path) => MarkerOf(repository, path);
 
         if (existing.Contains(Marker("rebase-merge")))
         {
@@ -86,12 +122,12 @@ public static class StatusService
             return OperationInProgress.Merge;
         }
 
-        if (await HasHeadAsync(OperationHead.CherryPick))
+        if (existing.Contains(Marker(OperationHead.CherryPick)))
         {
             return OperationInProgress.CherryPick;
         }
 
-        if (await HasHeadAsync(OperationHead.Revert))
+        if (existing.Contains(Marker(OperationHead.Revert)))
         {
             return OperationInProgress.Revert;
         }

@@ -36,6 +36,9 @@ public static class WriteCommandPolicy
         // Record the times of files that did not change, which reset --keep takes for local changes otherwise.
         ["update-index"] = [new(["-q", "--refresh"], TakesPaths: false)],
 
+        // Run the filters of the contents on standard input. It changes nothing, but starts the programs of the config.
+        ["cat-file"] = [new(["--batch", "--filters"], TakesPaths: false)],
+
         // Discard unstaged changes: the working-tree files go back to the index.
         ["restore"] = [new(["--worktree"], TakesPaths: true)],
 
@@ -68,7 +71,7 @@ public static class WriteCommandPolicy
 
         // Network: progress on standard error and submodules never visited (their config is not part of the trust check).
         // Fetch one remote or all of them; in the background without writing FETCH_HEAD, which a pull in a terminal may
-        // be about to read. Pull follows the user's pull.rebase/pull.ff when set, else only
+        // be about to read, and without deleting tags, optionally only with the refspecs on standard input. Pull follows the user's pull.rebase/pull.ff when set, else only
         // fast-forwards, or merges or rebases when the user chose to. Push one branch to an explicit destination
         // (porcelain status on standard output), optionally setting the upstream, and optionally replacing the remote
         // branch, but only when it is still where this repository last saw it and that commit is part of the local branch.
@@ -76,15 +79,18 @@ public static class WriteCommandPolicy
         [
             new(["--progress", "--no-recurse-submodules"], TakesPaths: false, Values: 1),
             new(["--progress", "--no-recurse-submodules", "--all"], TakesPaths: false),
-            new(["--quiet", "--no-recurse-submodules", "--no-write-fetch-head", "--all"], TakesPaths: false),
-            new(["--quiet", "--no-recurse-submodules", "--no-write-fetch-head"], TakesPaths: false, Values: 1),
+            new(["--quiet", "--no-recurse-submodules", "--no-write-fetch-head", "--no-prune-tags", "--all"], TakesPaths: false),
+            new(["--quiet", "--no-recurse-submodules", "--no-write-fetch-head", "--no-prune-tags"], TakesPaths: false, Values: 1),
+            new(["--quiet", "--no-recurse-submodules", "--no-write-fetch-head", "--no-prune-tags", "--refmap=", "--stdin"], TakesPaths: false, Values: 1),
+            // The objects on standard input that a partial clone does not have.
+            new(["--quiet", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--filter=blob:none", "--stdin"], TakesPaths: false, Values: 1),
         ],
         ["pull"] =
         [
-            new(["--progress", "--no-recurse-submodules"], TakesPaths: false),
-            new(["--progress", "--no-recurse-submodules", "--ff-only"], TakesPaths: false),
-            new(["--progress", "--no-recurse-submodules", "--no-rebase"], TakesPaths: false),
-            new(["--progress", "--no-recurse-submodules", "--rebase"], TakesPaths: false),
+            new(["--progress", "--no-stat", "--no-recurse-submodules"], TakesPaths: false),
+            new(["--progress", "--no-stat", "--no-recurse-submodules", "--ff-only"], TakesPaths: false),
+            new(["--progress", "--no-stat", "--no-recurse-submodules", "--no-rebase"], TakesPaths: false),
+            new(["--progress", "--no-stat", "--no-recurse-submodules", "--rebase"], TakesPaths: false),
         ],
         ["push"] =
         [
@@ -96,7 +102,7 @@ public static class WriteCommandPolicy
 
         // Stashes: save the local changes (with untracked files when asked), or those of the given paths, under an optional
         // message, which follows --message and so may start with '-'; apply or pop one (restoring what was staged, or not), drop one. Stashes
-        // are named stash@{n}, resolved from their commit id right before the write.
+        // are named stash@{n}, resolved from their commit id right before the write. Add a stash that git made to the list.
         ["stash"] =
         [
             new(["push"], TakesPaths: false),
@@ -110,13 +116,24 @@ public static class WriteCommandPolicy
             new(["pop", "--quiet", "--index"], TakesPaths: false, Values: 1),
             new(["pop", "--quiet"], TakesPaths: false, Values: 1),
             new(["drop", "--quiet"], TakesPaths: false, Values: 1),
+            new(["store", "--quiet", "--message", "autostash"], TakesPaths: false, Values: 1),
+        ],
+
+        // Keep the changes that git puts aside for a merge (merge.autoStash) when it fails: bring back the ref that names
+        // them, or delete it once they are in the list of stashes. No other ref is written.
+        ["update-ref"] =
+        [
+            new(["MERGE_AUTOSTASH"], TakesPaths: false, Values: 1),
+            new(["-d", "MERGE_AUTOSTASH"], TakesPaths: false, Values: 1),
         ],
 
         // Merge a commit into the current branch with git's own message (no editor), rebase the current branch onto a
-        // commit, rewrite its last commits by a list of steps (Burl's sequence.editor puts it in place), and continue, skip or abort what stopped. A merge that stopped is concluded by a commit.
+        // commit, rewrite its last commits by a list of steps (Burl's sequence.editor puts it in place), and continue, skip or
+        // abort what stopped. A merge that stopped is concluded by a commit. Quitting a rebase that git did not start puts
+        // the changes that it had put aside in the list of stashes.
         ["merge"] =
         [
-            new(["--no-edit"], TakesPaths: false, Values: 1),
+            new(["--no-edit", "--no-stat"], TakesPaths: false, Values: 1),
             new(["--abort"], TakesPaths: false),
         ],
         ["rebase"] =
@@ -129,6 +146,7 @@ public static class WriteCommandPolicy
             new(["--continue"], TakesPaths: false),
             new(["--skip"], TakesPaths: false),
             new(["--abort"], TakesPaths: false),
+            new(["--quit"], TakesPaths: false),
         ],
 
         // A commit object with the message from standard input on top of a commit and with a tree; no ref moves.

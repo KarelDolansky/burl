@@ -1,13 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useLayoutEffect, useRef } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { useCallback } from 'react';
+import { useNavigate } from 'react-router';
 import type { RestoredTabs } from '../api/appState';
 import { queryKeys } from '../api/queryKeys';
+import { useShownPath } from '../app/useShownPath';
 import { useTabSession } from './useTabSession';
 
 interface RestoreOptions {
   /** The page that the active tab replaces; another one, where the user went meanwhile, stays. By default the one shown at the call. */
-  from?: string;
+  from?: string | null;
   /**
    * The tabs restored just before: the last one is shown when the active tab is not restored, and those skipped then
    * for good stay listed.
@@ -26,11 +27,7 @@ export function useRestoreTabs(): (
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const session = useTabSession();
-  const { pathname } = useLocation();
-  const shown = useRef(pathname);
-  useLayoutEffect(() => {
-    shown.current = pathname;
-  }, [pathname]);
+  const shown = useShownPath();
 
   return useCallback(
     async (request, { from = shown.current, after } = {}) => {
@@ -68,6 +65,6 @@ export function useRestoreTabs(): (
         session.setRestoring(false);
       }
     },
-    [navigate, queryClient, session],
+    [navigate, queryClient, session, shown],
   );
 }

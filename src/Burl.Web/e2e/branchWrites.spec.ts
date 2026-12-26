@@ -1,9 +1,15 @@
 import { execFileSync } from 'node:child_process';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './burl';
 
 function git(repository: string, ...args: string[]): string {
-  return execFileSync('git', ['-C', repository, ...args], { encoding: 'utf8' }).trim();
+  return execFileSync(
+    'git',
+    ['-C', repository, '-c', 'user.name=Alice Example', '-c', 'user.email=alice@example.com', ...args],
+    { encoding: 'utf8' },
+  ).trim();
 }
 
 async function openBranches(page: Page) {
@@ -61,6 +67,30 @@ test('shows why git refused to check out a tag over local changes', async ({
 
   await expect(page.getByRole('alert')).toContainText('would be overwritten');
   expect(git(fixtureRepository, 'symbolic-ref', '--short', 'HEAD')).toBe('main');
+});
+
+test('refuses a switch that would overwrite an ignored file and names it', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const settings = join(fixtureRepository, 'local.env');
+  const other = join(fixtureRepository, '..', 'with-settings');
+  git(fixtureRepository, 'worktree', 'add', '--quiet', '-b', 'with-settings', other);
+  writeFileSync(join(other, 'local.env'), 'committed\n');
+  git(other, 'add', 'local.env');
+  git(other, 'commit', '--quiet', '--message', 'Add settings');
+  git(fixtureRepository, 'worktree', 'remove', other);
+  appendFileSync(join(fixtureRepository, '.git', 'info', 'exclude'), 'local.env\n');
+  writeFileSync(settings, 'mine\n');
+  const page = await openBurl([fixtureRepository]);
+  const list = await openBranches(page);
+
+  await list.getByRole('option', { name: 'with-settings', exact: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Switch to with-settings' }).click();
+
+  await expect(page.getByRole('alert')).toContainText("git could overwrite 'local.env'");
+  expect(git(fixtureRepository, 'symbolic-ref', '--short', 'HEAD')).toBe('main');
+  expect(readFileSync(settings, 'utf8')).toBe('mine\n');
 });
 
 test('creates a branch at a commit of the history', async ({ openBurl, fixtureRepository }) => {

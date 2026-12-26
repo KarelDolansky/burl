@@ -25,13 +25,15 @@ export function QuitGuard() {
   useEffect(
     () =>
       subscribeAppEvent('close-requested', () => {
-        if (buffers.hasUnsavedChanges()) {
-          setAsking(true);
-        } else {
-          closeWindow().catch((error: unknown) => {
-            setFailure(error instanceof Error ? error : new Error(String(error)));
-          });
-        }
+        buffers.afterSaves(() => {
+          if (buffers.hasUnsavedChanges()) {
+            setAsking(true);
+          } else {
+            closeWindow().catch((error: unknown) => {
+              setFailure(error instanceof Error ? error : new Error(String(error)));
+            });
+          }
+        });
       }),
     [buffers],
   );

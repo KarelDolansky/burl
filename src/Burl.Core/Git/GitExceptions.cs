@@ -66,6 +66,32 @@ public sealed class GitCommandFailedException : GitException
     public int ExitCode { get; }
 
     public string StandardError { get; } = string.Empty;
+
+    /// <summary>
+    /// The signal that ended git, or a hook whose exit code git took over. Linux reports it as the exit code 128 and the
+    /// signal; git's own codes end at 129. <see langword="null"/> for none, and always on Windows, which has no such code.
+    /// </summary>
+    public int? Signal => !OperatingSystem.IsWindows() && ExitCode is > 129 and <= 128 + LastSignal ? ExitCode - 128 : null;
+
+    private const int LastSignal = 64;
+}
+
+/// <summary>git ended in the middle of a write: it crashed, or the system or another program stopped it.</summary>
+public sealed class GitStoppedException : GitException
+{
+    public GitStoppedException()
+    {
+    }
+
+    public GitStoppedException(string message)
+        : base(message)
+    {
+    }
+
+    public GitStoppedException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
 }
 
 /// <summary>git did not finish within the request's time limit; the process was killed.</summary>

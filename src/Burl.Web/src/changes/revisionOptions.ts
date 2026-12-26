@@ -5,6 +5,18 @@ export type RevisionOption =
   | { kind: 'commit'; commit: CommitSummary }
   | { kind: 'expression'; expression: string };
 
+/** Tells the options of the picker apart, whatever their order. */
+export function revisionOptionKey(option: RevisionOption): string {
+  switch (option.kind) {
+    case 'ref':
+      return option.ref.fullName;
+    case 'commit':
+      return option.commit.id;
+    case 'expression':
+      return 'expression';
+  }
+}
+
 export interface RevisionSection {
   title: string;
   options: RevisionOption[];

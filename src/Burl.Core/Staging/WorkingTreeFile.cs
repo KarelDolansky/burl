@@ -1,10 +1,15 @@
+using Burl.Core.Content;
 using Burl.Core.Repositories;
 
 namespace Burl.Core.Staging;
 
-/// <summary>Removes files from the working tree as git does.</summary>
+/// <summary>Finds files in the working tree and removes them as git does.</summary>
 internal static class WorkingTreeFile
 {
+    /// <summary>Whether every directory of the path is one: behind a link the path names a file that git does not track.</summary>
+    public static bool IsInItsDirectory(string workingTree, string path) =>
+        RepositoryPath.DirectoriesOf(path).All(directory => FileType.Of(RepositoryPath.ResolveInWorkingTree(workingTree, directory)) == FileKind.Directory);
+
     /// <summary>
     /// Deletes a file or symlink, and its directory and the ones above while they are empty, up to (not including) the
     /// working tree. A directory that cannot be removed stays, such as the current directory of another program on Windows.

@@ -14,7 +14,8 @@ working changes, diffs, history with a graph, branches, blame and file history.
 - **Changes view:** staged, unstaged, untracked and conflicted files as a flat list or a directory tree, refreshed
   live when anything changes the repository. Stage and unstage files (`Space`), several files at once (`Shift` or
   `Ctrl` with a click, `Shift+↑` / `Shift+↓`), whole groups, single changes (the `+` / `−` beside a change in the
-  side-by-side diff) or selected lines (`Alt+S` in the diff). Discard changes (`Delete`) with undo; **Discarded…** restores those of the last 7 days.
+  side-by-side diff) or selected lines (`Alt+S` in the diff). Discard changes (`Delete`) with undo; **Discarded…** restores those of the
+  last 7 days, and what an aborted merge or rebase, a skipped commit or one side of a conflict replaced.
 - **Commit** or amend (`Ctrl+Enter`) with the repository's hooks. The message starts from `commit.template` or a recent
   one. Undo the last commit while its changes stay staged.
 - **Clone or create** a repository on the start page: from a URL or a folder, with git's progress and Cancel, or make a
@@ -150,7 +151,9 @@ check off with `"CheckForUpdates": false` under `"Preferences"` in the settings 
 - **Live:** edit a file in any editor and the change list and the open diff refresh on their own.
 - **Safe:** reading never modifies the repository; changes run only as actions you choose, each as one fixed git
   command. Opening or changing a repository never runs commands or hooks defined in that repository unless you trust
-  it.
+  it. Where git would overwrite an ignored file (a `.env` that was tracked once) or throw away changes that it was told
+  not to look at, both without a word, Burl refuses and names the file. It also starts no change that git would leave
+  half done because another program has a file open or the disk does not take the name of a file.
 - **Fast on large repositories:** hundreds of thousands of commits and 100k+ files.
 
 ## No telemetry

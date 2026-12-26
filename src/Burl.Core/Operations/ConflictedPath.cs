@@ -4,12 +4,12 @@ using Burl.Core.Writing;
 namespace Burl.Core.Operations;
 
 /// <summary>A path in conflict, from its entries in the index.</summary>
-/// <param name="InHead">HEAD has the file (stage 2).</param>
-/// <param name="InIncoming">The incoming version has the file (stage 3).</param>
+/// <param name="Head">The version of HEAD (stage 2); null when it has none.</param>
+/// <param name="Incoming">The incoming version (stage 3); null when it has none.</param>
 /// <param name="IsSubmodule">One of its versions is a submodule.</param>
-internal readonly record struct ConflictedPath(bool InHead, bool InIncoming, bool IsSubmodule)
+internal readonly record struct ConflictedPath(ConflictedVersion? Head, ConflictedVersion? Incoming, bool IsSubmodule)
 {
-    private const string SubmoduleMode = "160000 ";
+    private const string SubmoduleMode = "160000";
 
     /// <summary>The conflicted paths of the index.</summary>
     public static async Task<IReadOnlyDictionary<string, ConflictedPath>> ReadAllAsync(WriteSession session, CancellationToken cancellationToken)
@@ -29,13 +29,20 @@ internal readonly record struct ConflictedPath(bool InHead, bool InIncoming, boo
             {
                 var path = entry[(tab + 1)..];
                 var known = paths.GetValueOrDefault(path);
+                var fields = entry[..tab].Split(' ');
+                var version = new ConflictedVersion(fields[0], fields[1]);
                 paths[path] = new ConflictedPath(
-                    known.InHead || entry[tab - 1] == '2',
-                    known.InIncoming || entry[tab - 1] == '3',
-                    known.IsSubmodule || entry.StartsWith(SubmoduleMode, StringComparison.Ordinal));
+                    fields[2] == "2" ? version : known.Head,
+                    fields[2] == "3" ? version : known.Incoming,
+                    known.IsSubmodule || version.Mode == SubmoduleMode);
             }
         }
 
         return paths;
     }
 }
+
+/// <summary>One of the versions of a conflicted path.</summary>
+/// <param name="Mode">Octal file mode.</param>
+/// <param name="ObjectId">Full id of the blob.</param>
+internal readonly record struct ConflictedVersion(string Mode, string ObjectId);

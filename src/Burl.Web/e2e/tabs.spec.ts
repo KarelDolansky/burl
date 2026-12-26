@@ -84,3 +84,33 @@ test('the undo of a discard stays with its repository when the view or the tab i
   await expect(undo).toBeHidden();
   expect(readFileSync(readme, 'utf8')).toBe(edited);
 });
+
+test('a key pressed right after a click on a tab works in that tab', async ({
+  openBurl,
+  launchBurlAgain,
+  fixtureRepository,
+}) => {
+  const second = copyRepository(fixtureRepository, 'second');
+  const page = await openBurl([fixtureRepository]);
+  expect(await launchBurlAgain([second])).toEqual({ exitCode: 0, stderr: '' });
+  await expect(tab(page, 'second')).toHaveAttribute('aria-current', 'page');
+
+  for (const [key, view] of [
+    ['Control+2', 'history'],
+    ['Control+4', 'branches'],
+    ['Control+5', 'stashes'],
+    ['Control+1', 'changes'],
+  ] as const) {
+    for (const name of ['fixture', 'second']) {
+      await tab(page, name).click();
+      await page.keyboard.press(key);
+      await expect(tab(page, name)).toHaveAttribute('aria-current', 'page');
+      await expect(page).toHaveURL(new RegExp(`/${view}(\\?|$)`));
+    }
+  }
+
+  await tab(page, 'fixture').click();
+  await page.keyboard.press('Control+w');
+  await expect(tab(page, 'fixture')).toHaveCount(0);
+  await expect(tab(page, 'second')).toBeVisible();
+});

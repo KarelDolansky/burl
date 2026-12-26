@@ -571,7 +571,7 @@ export interface paths {
       cookie?: never;
     };
     get: operations['GetFileContent'];
-    /** @description Saves a working-tree file edited in the diff viewer; 409 when it changed on disk since baseHash. */
+    /** @description Saves a working-tree file edited in the diff viewer, after the writes that may change files; 409 when it changed on disk since baseHash. */
     put: operations['SaveFile'];
     post?: never;
     delete?: never;
@@ -924,10 +924,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description The discards of the working tree that can still be undone, newest first. Their copies are kept for 7 days, or until newer ones need the space. */
+    /** @description The discards of the working tree that can still be undone, newest first. Their copies are kept for 7 days, or until newer ones need the space. interrupted names the step that did not run to its end, because Burl or the computer stopped or the end could not be recorded; the paths are then the files that are not as they were before the discard. */
     get: operations['GetDiscards'];
     put?: never;
-    /** @description Discards unstaged changes: tracked files go back to their index version, untracked files are deleted; ignored files, staged changes and submodules stay. The files are copied first, so the discard can be undone; 413 when they are too large to copy, unless withoutBackup is set. 400 for a conflicted path or a nested repository. */
+    /** @description Discards unstaged changes: tracked files go back to their index version, untracked files are deleted; ignored files, staged changes and submodules stay. The files are copied first, so the discard can be undone; 413 when they are too large to copy, unless withoutBackup is set. 409 files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching a branch. 400 for a conflicted path or a nested repository. */
     post: operations['DiscardChanges'];
     delete?: never;
     options?: never;
@@ -944,7 +944,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Puts the files of a discard back. 409 when one of them changed since (nothing is put back), 404 when the discard is unknown, expired or already undone. */
+    /** @description Puts the files of a discard back. 409 discard-undo-conflict when one of them changed since, or was left by an interrupted discard with content that git does not have, 409 files-held and disk-full like switching a branch (nothing is put back then), 404 when the discard is unknown, expired or already undone. */
     post: operations['UndoDiscard'];
     delete?: never;
     options?: never;
@@ -961,7 +961,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Commits what is staged, or replaces the last commit with it (amend). The repository's hooks run. 400 for an empty message, 409 identity-missing when user.name or user.email is not set, 409 conflicts-unresolved with the paths in conflict, 422 commit-refused when git does not commit (nothing staged, a hook failed, the commit could not be signed) with git's or the hook's output. */
+    /** @description Commits what is staged, or replaces the last commit with it (amend). The repository's hooks run. 400 for an empty message, 409 identity-missing when user.name or user.email is not set, 409 conflicts-unresolved with the paths in conflict, 409 files-in-the-way when the commit ends a merge whose automatic stash (merge.autoStash) would overwrite files that git does not track, 409 changes-put-aside like merge when git was stopped before it brought them back, 422 commit-refused when git does not commit (nothing staged, a hook failed, the commit could not be signed) with git's or the hook's output. */
     post: operations['Commit'];
     delete?: never;
     options?: never;
@@ -1012,7 +1012,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Switches the working tree to a local branch; local changes stay. 422 git-refused with git's explanation when they would be overwritten. */
+    /** @description Switches the working tree to a local branch; local changes stay. 422 git-refused with git's explanation when they would be overwritten, 409 files-in-the-way with the paths when ignored or other untracked files would be. 409 files-held with the paths when another program has a file open that git would replace or delete, and nothing is done; 409 names-too-long with the paths when git cannot create a file, and nothing is done; 409 contents-not-downloaded with git's output when a partial clone does not have the new files and cannot download them, and nothing is done; 409 filter-failed with the output when a filter that the repository needs for the new files fails, and nothing is done; 409 disk-full with neededBytes and freeBytes when the new files may not fit on the disk, and nothing is done; 409 files-not-written with git's output when git found one of these only while it ran. */
     post: operations['SwitchBranch'];
     delete?: never;
     options?: never;
@@ -1029,7 +1029,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Checks out a commit without a branch (detached HEAD). 422 git-refused when local changes would be overwritten. */
+    /** @description Checks out a commit without a branch (detached HEAD). 422 git-refused when local changes would be overwritten, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching. */
     post: operations['DetachHead'];
     delete?: never;
     options?: never;
@@ -1046,7 +1046,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Creates a local branch at a commit id or full ref name, optionally switching to it. A branch created from refs/remotes/… tracks it. 422 git-refused when the name exists. */
+    /** @description Creates a local branch at a commit id or full ref name, optionally switching to it. A branch created from refs/remotes/… tracks it. 422 git-refused when the name exists, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching. */
     post: operations['CreateBranch'];
     delete?: never;
     options?: never;
@@ -1063,7 +1063,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Deletes a local branch. 409 branch-not-merged when it has unmerged commits and force is not set; 422 git-refused for the checked-out branch. */
+    /** @description Deletes a local branch. 409 branch-not-merged when it has unmerged commits and none is named, branch-moved when it is at another commit; 422 git-refused for the checked-out branch. */
     post: operations['DeleteBranch'];
     delete?: never;
     options?: never;
@@ -1097,7 +1097,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Moves the current branch to a commit. The changes of the commits that leave it stay staged, stay unstaged, or go away (git reset --soft, --mixed or --keep, never --hard). 409 head-moved when HEAD is not the given commit, 409 commit-published when a remote branch contains a commit that leaves unless evenIfPublished is set, 409 operation-in-progress, 422 git-refused when local changes would be lost. */
+    /** @description Moves the current branch to a commit. The changes of the commits that leave it stay staged, stay unstaged, or go away (git reset --soft, --mixed or --keep, never --hard). 409 head-moved when HEAD is not the given commit, 409 commit-published when a remote branch contains a commit that leaves unless evenIfPublished is set, 409 operation-in-progress, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching, 422 git-refused when local changes would be lost. */
     post: operations['ResetBranch'];
     delete?: never;
     options?: never;
@@ -1131,7 +1131,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Deletes a tag of this repository; a pushed one stays on the remote. */
+    /** @description Deletes a tag of this repository; a pushed one stays on the remote. 409 tag-moved when it points at another commit than the given one. */
     post: operations['DeleteTag'];
     delete?: never;
     options?: never;
@@ -1182,7 +1182,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Fetches one remote or all, as configured. 422 remote-authentication-failed when credentials are missing or refused; 422 git-refused with git's output for other failures. */
+    /** @description Fetches one remote or all, as configured. 409 fetch-overwrites-branches when a refspec may replace or delete local branches; 422 remote-authentication-failed when credentials are missing or refused; 422 git-refused with git's output for other failures. */
     post: operations['Fetch'];
     delete?: never;
     options?: never;
@@ -1199,7 +1199,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Pulls the upstream into the current branch. 409 no-current-branch, upstream-missing, or pull-not-fast-forward (choose merge or rebase); conflicts return stoppedIn, another stop is 409 operation-stopped with git's output. */
+    /** @description Pulls the upstream into the current branch. 409 no-current-branch, branch-changed when it is not the given one, upstream-missing, or pull-not-fast-forward (choose merge or rebase); 409 fetch-overwrites-branches like fetch; 409 operation-in-progress during a merge or cherry-pick; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed, disk-full, local-changes-in-the-way, marked-files-changed, identity-missing and changes-put-aside like merge, after the fetch; conflicts return stoppedIn, another stop is 409 operation-stopped with git's output. Aborting the request stops git only until it changes files, which the progress says with canCancel. */
     post: operations['Pull'];
     delete?: never;
     options?: never;
@@ -1216,7 +1216,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Pushes the current branch to its upstream of the same name, or to the given remote and tracks it. 409 upstream-missing or push-rejected with the reason. */
+    /** @description Pushes the current branch to its upstream of the same name, or to the given remote and tracks it. 409 branch-changed when it is not the given one, upstream-missing, or push-rejected with the reason. */
     post: operations['Push'];
     delete?: never;
     options?: never;
@@ -1233,7 +1233,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Clones a repository into a new or empty folder; submodules are not cloned. Aborting the request cancels the clone and removes what it wrote. 409 directory-not-usable when the folder is not empty, 422 with git's output when git fails. */
+    /** @description Clones a repository into a new or empty folder; submodules are not cloned. Aborting the request cancels the clone and removes what it wrote. 409 directory-not-usable when the folder is not empty, 422 with git's output when git fails: clone-not-checked-out when the repository is there without all of its files. */
     post: operations['CloneRepository'];
     delete?: never;
     options?: never;
@@ -1285,7 +1285,7 @@ export interface paths {
     /** @description Stashes, newest first, with the commit of each and of its untracked part; their changes come from `/commit/{revision}`. */
     get: operations['GetStashes'];
     put?: never;
-    /** @description Saves the local changes, or those of the given paths, as a stash and cleans the working tree. created is false when there was nothing to stash; 409 path-not-stashable when a path has a staged deletion or no longer exists; 409 operation-not-stashable when all changes are to be stashed while a merge, cherry-pick or revert waits for its commit. */
+    /** @description Saves the local changes, or those of the given paths, as a stash and cleans the working tree. created is false when there was nothing to stash; 409 path-not-stashable when a path has a staged deletion or no longer exists; 409 operation-not-stashable when all changes are to be stashed while a merge, cherry-pick or revert waits for its commit; 409 files-in-the-way when the stash would not have files that are in place of a tracked one; 409 marked-files-changed like merge, 409 files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching. */
     post: operations['PushStash'];
     delete?: never;
     options?: never;
@@ -1302,7 +1302,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Applies a stash, and drops it when pop is set and it applied cleanly. conflicts is true when files are left to resolve; 409 stash-index-conflict when the staged part cannot be restored; 409 stash-files-in-the-way when its untracked files exist already; 404 stash-not-found. */
+    /** @description Applies a stash, and drops it when pop is set and it applied cleanly. conflicts is true when files are left to resolve; 409 stash-index-conflict when the staged part cannot be restored; 409 stash-files-in-the-way when its untracked files exist already; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching; 404 stash-not-found. */
     post: operations['ApplyStash'];
     delete?: never;
     options?: never;
@@ -1321,6 +1321,23 @@ export interface paths {
     put?: never;
     /** @description Deletes a stash. 404 stash-not-found when it no longer exists. */
     post: operations['DropStash'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/stashes/keep': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Adds the changes that git put aside for a merge and did not bring back (leftStash of the status) to the list of stashes. No file changes. 404 stash-not-found when git has none or others put aside now, or a merge in progress brings them back. */
+    post: operations['KeepLeftStash'];
     delete?: never;
     options?: never;
     head?: never;
@@ -1353,7 +1370,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Merges a commit into the current branch with git's message. stoppedIn is Merge when conflicts are left to resolve; 409 operation-in-progress, 409 operation-stopped with git's output when it stopped for another reason and is still in progress. */
+    /** @description Merges a commit into the current branch with git's message. stoppedIn is Merge when conflicts are left to resolve; 409 operation-in-progress, 409 branch-changed when the current branch is not the given one, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching, also when something is in place of any tracked file, 409 local-changes-in-the-way with the paths when something is staged or the merge changes files with changes, 409 marked-files-changed with the paths when git could throw away changes that git update-index --assume-unchanged hides, 409 identity-missing when user.name or user.email is not set, 409 changes-put-aside with the stash's commit when git failed after it had put local changes aside (merge.autoStash, rebase.autoStash) and they are in the list of stashes now, 409 operation-stopped with git's output when it stopped for another reason and is still in progress. */
     post: operations['Merge'];
     delete?: never;
     options?: never;
@@ -1370,7 +1387,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Rebases the current branch onto a commit. stoppedIn is Rebase when it stopped at a conflict; 409 operation-stopped like merge. */
+    /** @description Rebases the current branch onto a commit. stoppedIn is Rebase when it stopped at a conflict; 409 branch-changed, files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed, disk-full, identity-missing, changes-put-aside and operation-stopped like merge. */
     post: operations['Rebase'];
     delete?: never;
     options?: never;
@@ -1388,7 +1405,7 @@ export interface paths {
     /** @description The commits from HEAD back to a commit, newest first with their messages, to edit. 422 history-not-editable when a merge is among them or the commit is not among the last commits of the current branch. */
     get: operations['GetEditableHistory'];
     put?: never;
-    /** @description Rewords, squashes, reorders and drops the last commits of the current branch (git rebase --interactive with Burl's steps). stoppedIn is Rebase when a step conflicts; 409 operation-stopped like merge. 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch has commits that change unless evenIfPublished is set. */
+    /** @description Rewords, squashes, reorders and drops the last commits of the current branch (git rebase --interactive with Burl's steps). stoppedIn is Rebase when a step conflicts; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed, disk-full and operation-stopped like merge. 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch has commits that change unless evenIfPublished is set. */
     post: operations['EditHistory'];
     delete?: never;
     options?: never;
@@ -1405,7 +1422,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Applies one commit on top of the current branch. stoppedIn is CherryPick when conflicts are left to resolve and commit; 409 operation-stopped like merge, 409 nothing-to-apply when the branch has the changes already, 422 git-refused for a merge commit. */
+    /** @description Applies one commit on top of the current branch. stoppedIn is CherryPick when conflicts are left to resolve and commit; 409 branch-changed, files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed, disk-full and operation-stopped like merge, 409 nothing-to-apply when the branch has the changes already, 422 git-refused for a merge commit. */
     post: operations['CherryPick'];
     delete?: never;
     options?: never;
@@ -1439,7 +1456,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Continues the rebase with each commit's message, or a cherry-pick or revert of several commits with the next one. 409 conflicts-unresolved with the paths still conflicted, 409 commit-pending when the commit a cherry-pick or revert stopped at is not made yet, 409 operation-stopped like merge. */
+    /** @description Continues the rebase with each commit's message, or a cherry-pick or revert of several commits with the next one. 409 conflicts-unresolved with the paths still conflicted, 409 commit-pending when the commit a cherry-pick or revert stopped at is not made yet, 409 operation-moved-on when it stopped at another commit than the given one, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed, disk-full and operation-stopped like merge; the files that an automatic stash of the rebase brings back count too. */
     post: operations['ContinueOperation'];
     delete?: never;
     options?: never;
@@ -1456,7 +1473,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. 409 operation-stopped like merge. */
+    /** @description Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. Files whose uncommitted content git replaces are copied first and listed with the discards; 413 discard-too-large and 409 discard-files-changed like discard. 409 operation-moved-on like continue, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed, disk-full and operation-stopped like merge. */
     post: operations['SkipCommit'];
     delete?: never;
     options?: never;
@@ -1473,7 +1490,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Aborts the merge, rebase, cherry-pick or revert in progress. 409 no-operation when there is none. */
+    /** @description Aborts the merge, rebase, cherry-pick or revert in progress. Files are copied first like skip. 409 files-in-the-way when a folder is in place of a file or the other way round, 409 files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching, 409 no-operation when there is none, 409 changes-put-aside like merge when git had not started the rebase, which is over then. */
     post: operations['AbortOperation'];
     delete?: never;
     options?: never;
@@ -1490,7 +1507,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Replaces conflicted files with HEAD's or the incoming version, or deletes them when that side has none; they stay conflicted until staged. 400 for a path that is not conflicted or is a submodule. */
+    /** @description Replaces conflicted files with HEAD's or the incoming version, or deletes them when that side has none; they stay conflicted until staged. The files are copied first, and backupId undoes it like a discard; 413 discard-too-large and 409 discard-files-changed like discard, 409 files-in-the-way when a folder is in place of a file, 409 files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching. 400 for a path that is not conflicted or is a submodule. */
     post: operations['TakeConflictSide'];
     delete?: never;
     options?: never;
@@ -1846,6 +1863,10 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    AbortOperationRequest: {
+      /** @description Abort even if the files are too large to copy. */
+      withoutBackup: null | boolean;
+    };
     /**
      * @description The colour of focus, selection and primary buttons in the standard-contrast themes.
      * @enum {unknown}
@@ -2126,8 +2147,8 @@ export interface components {
     CommitRequest: {
       /** @description The commit message as written; surrounding whitespace is removed. */
       message: string;
-      /** @description Replace the last commit instead of adding one. */
-      amend: null | boolean;
+      /** @description Full id of the commit to replace: the one HEAD pointed to when the user asked. Null adds a commit. */
+      amends: null | string;
     };
     /** @description The commit that was made. */
     CommitResult: {
@@ -2267,12 +2288,14 @@ export interface components {
     DeleteBranchRequest: {
       /** @description Local branch name without `refs/heads/`. */
       branch: string;
-      /** @description Delete it even when its commits are not merged. */
-      force: null | boolean;
+      /** @description The commit that 409 branch-not-merged named: delete the branch although it is not merged, if it is still there. */
+      unmergedCommit: null | string;
     };
     DeleteTagRequest: {
       /** @description Name of the tag. */
       name: string;
+      /** @description Full id of the commit the user saw it at. */
+      commit: string;
     };
     /**
      * @description Height and padding of rows and pane headers.
@@ -2303,6 +2326,11 @@ export interface components {
       hunks: components['schemas']['Hunk'][];
       lineEndings: null | components['schemas']['LineEndingChange'];
     };
+    /**
+     * @description What took the files away.
+     * @enum {unknown}
+     */
+    DiscardCause: 'Discard' | 'TakeSide' | 'SkipCommit' | 'Abort';
     DiscardRequest: {
       /** @description Repository-relative files or directories; a directory may end with `/`. */
       paths: string[];
@@ -2691,6 +2719,8 @@ export interface components {
       /** @description Absolute path of the folder to make a repository; it is created when it does not exist. */
       directory: string;
     };
+    /** @enum {unknown} */
+    InterruptedStep: 'Discard' | 'Undo' | null;
     /**
      * @description Which parts of a changed line pair the diff viewer highlights.
      * @enum {unknown}
@@ -2894,6 +2924,10 @@ export interface components {
     OperationOutcome: {
       stoppedIn: null | components['schemas']['OperationInProgress'];
     };
+    OperationStepRequest: {
+      /** @description Full id of the commit the operation was shown to have stopped at; omit when none was. */
+      stoppedAt: null | string;
+    };
     /** @description A hunk of a patch with its lines, in git's numbering. */
     PatchHunk: {
       /** Format: int32 */
@@ -2997,6 +3031,8 @@ export interface components {
     /** @enum {unknown} */
     PullMode: 'Default' | 'Merge' | 'Rebase' | null;
     PullRequest: {
+      /** @description The branch the user saw as the current one; omit for whichever is. */
+      branch: null | string;
       mode: null | components['schemas']['PullMode'];
       /** @description Id the client subscribed to for progress. */
       operationId: null | string;
@@ -3080,6 +3116,8 @@ export interface components {
       stoppedIn: null | components['schemas']['OperationInProgress'];
     };
     PushRequest: {
+      /** @description The branch the user saw as the current one; omit for whichever is. */
+      branch: null | string;
       /** @description Remote for a branch without an upstream of the same name; it becomes the upstream. Omit to push to the upstream. */
       remote: null | string;
       /** @description Replace the remote branch if it is still where this repository last fetched it and that commit is part of the branch. */
@@ -3140,6 +3178,8 @@ export interface components {
        * @description The percentage of the current phase, when the line has one.
        */
       percent: null | number;
+      /** @description Cancelling still stops the operation. */
+      canCancel: boolean;
     };
     RenameBranchRequest: {
       /** @description Local branch name without `refs/heads/`. */
@@ -3180,9 +3220,17 @@ export interface components {
     };
     /** @description HEAD, branch, upstream, operation in progress and changes of a repository. A bare repository has no changes. */
     RepositoryStatus: {
+      /** @description HEAD, its branch and the upstream. */
       branch: components['schemas']['BranchStatus'];
       operation: null | components['schemas']['OperationInProgress'];
+      /**
+       * @description The commit with changes that git put aside for a merge (`merge.autoStash`) and did not bring back, because it was
+       *     stopped or the merge was a squash. They are not in the list of stashes. Null for none, and while the merge is in progress.
+       */
+      leftStash: null | string;
+      /** @description Numbers of the changes. */
       changes: components['schemas']['ChangeCounts'];
+      /** @description The changed paths. */
       entries: components['schemas']['StatusEntry'][];
     };
     /**
@@ -3279,6 +3327,12 @@ export interface components {
       | 'GoodRevokedKey'
       | 'Bad'
       | 'CannotCheck';
+    SkipCommitRequest: {
+      /** @description Full id of the commit the operation was shown to have stopped at; omit when none was. */
+      stoppedAt: null | string;
+      /** @description Skip even if the files are too large to copy. */
+      withoutBackup: null | boolean;
+    };
     /** @description A tab of the last session that could not be opened again. */
     SkippedTab: {
       /** @description Directory the repository was opened from. */
@@ -3310,6 +3364,8 @@ export interface components {
       reconnectionInterval?: null | string;
     };
     StartOperationRequest: {
+      /** @description The branch the user saw as the current one. */
+      branch: string;
       /** @description A commit id or a full ref name. */
       revision: string;
     };
@@ -3345,6 +3401,11 @@ export interface components {
       untrackedCommit: null | string;
       /** @description Full id of the commit the stash was made on. */
       baseCommit?: null | string;
+    };
+    /** @description Changes that git put aside and did not bring back. */
+    StashKeepRequest: {
+      /** @description The `leftStash` of `GET /status`. */
+      commit: string;
     };
     StashPushRequest: {
       /** @description The stash message; omit or leave blank for git's own. */
@@ -3466,6 +3527,8 @@ export interface components {
       paths: string[];
       /** @description The version to keep. */
       side: components['schemas']['ConflictSide'];
+      /** @description Replace the files even if they are too large to copy. */
+      withoutBackup: null | boolean;
     };
     TerminalInfo: {
       /** @description Terminal name. */
@@ -3545,6 +3608,9 @@ export interface components {
       created: string;
       /** @description The files that were set back or deleted. */
       paths: string[];
+      /** @description What took them away. */
+      cause: components['schemas']['DiscardCause'];
+      interrupted: null | components['schemas']['InterruptedStep'];
     };
     /** @description The commit that was undone. */
     UndoneCommit: {
@@ -5645,6 +5711,30 @@ export interface operations {
       };
     };
   };
+  KeepLeftStash: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['StashKeepRequest'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   GetOperation: {
     parameters: {
       query?: never;
@@ -5830,7 +5920,11 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['OperationStepRequest'];
+      };
+    };
     responses: {
       /** @description OK */
       200: {
@@ -5852,7 +5946,11 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SkipCommitRequest'];
+      };
+    };
     responses: {
       /** @description OK */
       200: {
@@ -5874,7 +5972,11 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AbortOperationRequest'];
+      };
+    };
     responses: {
       /** @description No Content */
       204: {
@@ -5900,12 +6002,14 @@ export interface operations {
       };
     };
     responses: {
-      /** @description No Content */
-      204: {
+      /** @description OK */
+      200: {
         headers: {
           [name: string]: unknown;
         };
-        content?: never;
+        content: {
+          'application/json': components['schemas']['DiscardResult'];
+        };
       };
     };
   };

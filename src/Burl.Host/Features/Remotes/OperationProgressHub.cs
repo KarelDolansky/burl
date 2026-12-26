@@ -57,11 +57,12 @@ public sealed class OperationProgressHub(TimeProvider time)
     private void Remove((string, string) key, Channel<RemoteProgress> channel) =>
         _channels.TryRemove(new KeyValuePair<(string, string), Channel<RemoteProgress>>(key, channel));
 
-    public sealed class Publisher : IProgress<string>, IDisposable
+    public sealed class Publisher : IPullProgress, IDisposable
     {
         private readonly OperationProgressHub _hub;
         private readonly (string, string) _key;
         private readonly Channel<RemoteProgress> _channel;
+        private volatile bool _isWriting;
 
         internal Publisher(OperationProgressHub hub, (string, string) key, Channel<RemoteProgress> channel)
         {
@@ -70,7 +71,13 @@ public sealed class OperationProgressHub(TimeProvider time)
             _channel = channel;
         }
 
-        public void Report(string value) => _channel.Writer.TryWrite(RemoteProgress.Parse(value));
+        public void Report(string value) => _channel.Writer.TryWrite(RemoteProgress.Parse(value) with { CanCancel = !_isWriting });
+
+        public void StartWriting()
+        {
+            _isWriting = true;
+            Report("Updating files");
+        }
 
         public void Dispose() => _hub.End(_key, _channel);
     }

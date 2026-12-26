@@ -25,6 +25,18 @@ public sealed class GitExceptionHandlerTests
         { new IOException("The disk is full."), StatusCodes.Status500InternalServerError, "file-access-failed" },
         { new DriveNotRespondingException("The drive does not answer."), StatusCodes.Status503ServiceUnavailable, "drive-not-responding" },
         { new FileNotFoundException("Could not find the file."), StatusCodes.Status500InternalServerError, "file-access-failed" },
+        { new FilesHeldException(["a.txt"]), StatusCodes.Status409Conflict, "files-held" },
+        { new NamesTooLongException(["a.txt"]), StatusCodes.Status409Conflict, "names-too-long" },
+        { new ContentsNotDownloadedException(2, "error", inner: null), StatusCodes.Status409Conflict, "contents-not-downloaded" },
+        { new FilterFailedException("error", new InvalidOperationException()), StatusCodes.Status409Conflict, "filter-failed" },
+        { new GitStoppedException("git switch ended."), StatusCodes.Status422UnprocessableEntity, "git-stopped" },
+        { new DiskFullException(neededBytes: 2, freeBytes: 1), StatusCodes.Status409Conflict, "disk-full" },
+        { new CloneNotCheckedOutException("/clone", "error", new GitCommandFailedException("git clone", 128, "error")), StatusCodes.Status422UnprocessableEntity, "clone-not-checked-out" },
+        { new ChangesPutAsideException("1234567", StashPlace.List, new GitTimeoutException("git merge did not finish.")), StatusCodes.Status409Conflict, "changes-put-aside" },
+        { new FetchOverwritesBranchesException("origin", "+refs/heads/*:refs/heads/*"), StatusCodes.Status409Conflict, "fetch-overwrites-branches" },
+        { new FilesInTheWayException(["a.txt"]), StatusCodes.Status409Conflict, "files-in-the-way" },
+        { new LocalChangesInTheWayException(["a.txt"], areStaged: false), StatusCodes.Status409Conflict, "local-changes-in-the-way" },
+        { new MarkedFilesChangedException(["a.txt"]), StatusCodes.Status409Conflict, "marked-files-changed" },
     };
 
     public static TheoryData<Exception> Unknown =>
@@ -39,6 +51,26 @@ public sealed class GitExceptionHandlerTests
         _written.ShouldNotBeNull().ProblemDetails.Status.ShouldBe(status);
         _written.HttpContext.Response.StatusCode.ShouldBe(status);
         _written.ProblemDetails.Type.ShouldNotBeNull().ShouldEndWith("/" + kind);
+    }
+
+    [Fact]
+    public async Task Files_that_stop_a_write_are_listed()
+    {
+        string[] paths = ["a.txt", "b/c.txt"];
+        Exception[] thrown =
+        [
+            new FilesHeldException(paths),
+            new NamesTooLongException(paths),
+            new FilesInTheWayException(paths),
+            new LocalChangesInTheWayException(paths, areStaged: true),
+            new MarkedFilesChangedException(paths),
+        ];
+        foreach (var exception in thrown)
+        {
+            await HandleAsync(exception);
+
+            _written.ShouldNotBeNull().ProblemDetails.Extensions["paths"].ShouldBe(paths);
+        }
     }
 
     [Fact]

@@ -1,5 +1,4 @@
 import { diffChars, diffWordsWithSpace } from 'diff';
-import { pairLines, type Hunk } from './hunks';
 
 export type HighlightMode = 'words' | 'characters' | 'lines' | 'none';
 
@@ -15,17 +14,8 @@ export interface ChangedParts {
   new: ColumnRange[];
 }
 
-/** A paired old and new line with its changed parts. */
-export interface PairParts extends ChangedParts {
-  oldLine: number;
-  newLine: number;
-}
-
 /** Added and removed words or characters above which a line counts as changed as a whole; bounds the search. */
 const maxLineEdits = 200;
-
-/** Time for the parts of one diff. Lines after it are highlighted whole, so a huge change does not block typing. */
-const partsBudgetMs = 250;
 
 /**
  * The changed parts of a paired old and new line, by words (whitespace runs count as words) or characters.
@@ -60,29 +50,23 @@ export function intralineRanges(oldLine: string, newLine: string, mode: Highligh
   return result;
 }
 
-/** The changed parts of the paired lines of every hunk, in the order of `hunks`, as far as the time budget goes. */
-export function hunkParts(
-  hunks: readonly Hunk[],
+/** The changed parts of an old line and the new line it is paired with (1-based numbers). */
+export type PartsOfPair = (oldLine: number, newLine: number) => ChangedParts;
+
+/** Finds the changed parts of pairs of lines of two texts when they are asked for, each pair once. */
+export function partsOfPairs(
   oldLines: readonly string[],
   newLines: readonly string[],
   mode: HighlightMode,
-  now: () => number = () => performance.now(),
-): PairParts[][] {
-  if (mode === 'lines' || mode === 'none') {
-    return hunks.map(() => []);
-  }
-  const deadline = now() + partsBudgetMs;
-  return hunks.map((hunk) => {
-    const parts: PairParts[] = [];
-    for (const pair of pairLines(hunk)) {
-      if (now() >= deadline) {
-        break;
-      }
-      parts.push({
-        ...pair,
-        ...intralineRanges(oldLines[pair.oldLine - 1] ?? '', newLines[pair.newLine - 1] ?? '', mode),
-      });
+): PartsOfPair {
+  const found = new Map<number, ChangedParts>();
+  return (oldLine, newLine) => {
+    const known = found.get(oldLine);
+    if (known !== undefined) {
+      return known;
     }
+    const parts = intralineRanges(oldLines[oldLine - 1] ?? '', newLines[newLine - 1] ?? '', mode);
+    found.set(oldLine, parts);
     return parts;
-  });
+  };
 }

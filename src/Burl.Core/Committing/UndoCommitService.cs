@@ -73,9 +73,5 @@ public static class UndoCommitService
     }
 }
 
-/// <summary>HEAD is no longer the commit the user saw.</summary>
-public sealed class HeadMovedException()
-    : Exception("The current branch has moved to another commit since. Look at it again first.");
-
 /// <summary>The last commit cannot be undone by moving the branch to its parent.</summary>
 public sealed class CommitNotUndoableException(string reason) : Exception(reason);

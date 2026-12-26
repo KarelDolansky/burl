@@ -40,7 +40,12 @@ export function noteRestart(query: Query): void {
   readsOf(query).started = performance.now();
 }
 
+/** When the answer that the query holds was asked for; before every other moment when it holds none. */
+export function askedAt(query: Query): number {
+  return readsOf(query).answered;
+}
+
 /** Whether the query holds an answer that was asked for after `moment`. */
 export function answeredAfter(query: Query, moment: number): boolean {
-  return readsOf(query).answered > moment;
+  return askedAt(query) > moment;
 }

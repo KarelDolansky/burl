@@ -3,7 +3,7 @@ namespace Burl.Core.Watching;
 /// <summary>Maps a file changed inside a git directory to what it means for the views.</summary>
 public static class GitDirectoryChanges
 {
-    private static readonly string[] OperationMarkers = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD", "BISECT_LOG"];
+    private static readonly string[] OperationMarkers = ["MERGE_HEAD", "MERGE_AUTOSTASH", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD", "BISECT_LOG"];
 
     private static readonly string[] OperationDirectories = ["rebase-merge/", "rebase-apply/", "sequencer/"];
 

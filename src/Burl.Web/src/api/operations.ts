@@ -1,3 +1,4 @@
+import type { DiscardResult } from './changes';
 import { api } from './client';
 import { ensureOk, unwrap } from './problem';
 import type { components } from './schema';
@@ -17,78 +18,112 @@ export async function fetchOperation(repoId: string, signal: AbortSignal): Promi
   );
 }
 
-/** Merges `revision` (a commit id or full ref name) into the current branch. */
-export async function merge(repoId: string, revision: string): Promise<OperationOutcome> {
+/**
+ * Merges `revision` (a commit id or full ref name) into `branch`. This and the other operations are 409
+ * `branch-changed` when `branch` is not the current one any more.
+ */
+export async function merge(repoId: string, branch: string, revision: string): Promise<OperationOutcome> {
   return unwrap(
     'POST /api/repos/{repoId}/merge',
-    await api.POST('/api/repos/{repoId}/merge', { params: { path: { repoId } }, body: { revision } }),
+    await api.POST('/api/repos/{repoId}/merge', { params: { path: { repoId } }, body: { branch, revision } }),
   );
 }
 
-/** Rebases the current branch onto `revision` (a commit id or full ref name). */
-export async function rebase(repoId: string, revision: string): Promise<OperationOutcome> {
+/** Rebases `branch`, the current one, onto `revision` (a commit id or full ref name). */
+export async function rebase(repoId: string, branch: string, revision: string): Promise<OperationOutcome> {
   return unwrap(
     'POST /api/repos/{repoId}/rebase',
-    await api.POST('/api/repos/{repoId}/rebase', { params: { path: { repoId } }, body: { revision } }),
+    await api.POST('/api/repos/{repoId}/rebase', {
+      params: { path: { repoId } },
+      body: { branch, revision },
+    }),
   );
 }
 
-/** Applies `commit` on top of the current branch; 409 `nothing-to-apply` when the branch has its changes already. */
-export async function cherryPick(repoId: string, commit: string): Promise<OperationOutcome> {
+/** Applies `commit` on top of `branch`, the current one; 409 `nothing-to-apply` when the branch has its changes already. */
+export async function cherryPick(repoId: string, branch: string, commit: string): Promise<OperationOutcome> {
   return unwrap(
     'POST /api/repos/{repoId}/cherry-pick',
     await api.POST('/api/repos/{repoId}/cherry-pick', {
       params: { path: { repoId } },
-      body: { revision: commit },
+      body: { branch, revision: commit },
     }),
   );
 }
 
-/** Adds a commit that takes the changes of `commit` back; 409 `nothing-to-apply` when they are gone already. */
-export async function revertCommit(repoId: string, commit: string): Promise<OperationOutcome> {
+/** Adds a commit to `branch`, the current one, that takes the changes of `commit` back; 409 `nothing-to-apply` when they are gone already. */
+export async function revertCommit(
+  repoId: string,
+  branch: string,
+  commit: string,
+): Promise<OperationOutcome> {
   return unwrap(
     'POST /api/repos/{repoId}/revert',
     await api.POST('/api/repos/{repoId}/revert', {
       params: { path: { repoId } },
-      body: { revision: commit },
+      body: { branch, revision: commit },
     }),
   );
 }
 
-/** Continues a rebase, or a cherry-pick or revert of several commits once the one it stopped at is committed. */
-export async function continueOperation(repoId: string): Promise<OperationOutcome> {
+/**
+ * Continues a rebase, or a cherry-pick or revert of several commits once the one it stopped at is committed; 409
+ * `operation-moved-on` when it is not at `stoppedAt` any more (null: no commit was shown).
+ */
+export async function continueOperation(repoId: string, stoppedAt: string | null): Promise<OperationOutcome> {
   return unwrap(
     'POST /api/repos/{repoId}/operation/continue',
-    await api.POST('/api/repos/{repoId}/operation/continue', { params: { path: { repoId } } }),
+    await api.POST('/api/repos/{repoId}/operation/continue', {
+      params: { path: { repoId } },
+      body: { stoppedAt },
+    }),
   );
 }
 
-/** Leaves out the commit the operation stopped at. */
-export async function skipCommit(repoId: string): Promise<OperationOutcome> {
+/**
+ * Leaves out the commit the operation stopped at; 409 `operation-moved-on` like {@link continueOperation}. The files it
+ * replaces are copied first unless `withoutBackup` (413 when they are too large).
+ */
+export async function skipCommit(
+  repoId: string,
+  stoppedAt: string | null,
+  withoutBackup: boolean,
+): Promise<OperationOutcome> {
   return unwrap(
     'POST /api/repos/{repoId}/operation/skip',
-    await api.POST('/api/repos/{repoId}/operation/skip', { params: { path: { repoId } } }),
+    await api.POST('/api/repos/{repoId}/operation/skip', {
+      params: { path: { repoId } },
+      body: { stoppedAt, withoutBackup },
+    }),
   );
 }
 
-export async function abortOperation(repoId: string): Promise<void> {
+/** Aborts the operation in progress; files are copied like {@link skipCommit}. */
+export async function abortOperation(repoId: string, withoutBackup: boolean): Promise<void> {
   ensureOk(
     'POST /api/repos/{repoId}/operation/abort',
-    await api.POST('/api/repos/{repoId}/operation/abort', { params: { path: { repoId } } }),
+    await api.POST('/api/repos/{repoId}/operation/abort', {
+      params: { path: { repoId } },
+      body: { withoutBackup },
+    }),
   );
 }
 
-/** Replaces conflicted files with HEAD's or the incoming version; they stay conflicted until staged. */
+/**
+ * Replaces conflicted files with HEAD's or the incoming version; they stay conflicted until staged. The files are copied
+ * first unless `withoutBackup` (413 when they are too large).
+ */
 export async function takeConflictSide(
   repoId: string,
   paths: readonly string[],
   side: ConflictSide,
-): Promise<void> {
-  ensureOk(
+  withoutBackup: boolean,
+): Promise<DiscardResult> {
+  return unwrap(
     'POST /api/repos/{repoId}/conflicts/take',
     await api.POST('/api/repos/{repoId}/conflicts/take', {
       params: { path: { repoId } },
-      body: { paths: [...paths], side },
+      body: { paths: [...paths], side, withoutBackup },
     }),
   );
 }

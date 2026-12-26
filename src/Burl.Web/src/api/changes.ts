@@ -74,11 +74,18 @@ export async function fetchCommitMessageHelp(
   );
 }
 
-/** Commits what is staged, or replaces the last commit (`amend`); 422 `commit-refused` with git's output. */
-export async function commitChanges(repoId: string, message: string, amend: boolean): Promise<CommitResult> {
+/**
+ * Commits what is staged, or replaces the commit `amends` with it; 422 `commit-refused` with git's output, 409
+ * `head-moved` when `amends` is not HEAD any more.
+ */
+export async function commitChanges(
+  repoId: string,
+  message: string,
+  amends: string | null,
+): Promise<CommitResult> {
   return unwrap(
     'POST /api/repos/{repoId}/commit',
-    await api.POST('/api/repos/{repoId}/commit', { params: { path: { repoId } }, body: { message, amend } }),
+    await api.POST('/api/repos/{repoId}/commit', { params: { path: { repoId } }, body: { message, amends } }),
   );
 }
 

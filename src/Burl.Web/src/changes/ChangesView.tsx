@@ -32,7 +32,9 @@ import { CommitBox } from './CommitBox';
 import { sideAction } from './conflictActions';
 import { DiscardDialog } from './DiscardDialog';
 import { LayoutToggle } from './LayoutToggle';
+import { TooLargeToCopy } from './TooLargeToCopy';
 import { UndoDiscardBar } from './UndoDiscardBar';
+import { useLeaving } from './useLeaving';
 import { useWorkingTreeWrites } from './useWorkingTreeWrites';
 import { WriteTrustDialog } from './WriteTrustDialog';
 import {
@@ -201,6 +203,7 @@ export function ChangesView() {
     [tree, groups, collapsed],
   );
   const items = useMemo(() => groups.flatMap((group) => group.items), [groups]);
+  const { leaving, add: addLeaving } = useLeaving(items, writes.pending || status.isFetching);
   const shown = useMemo(() => visibleItems(rows), [rows]);
   const shownKey = search.get('change');
   const { ahead, move } = useSelectionAhead<string>(shownKey, (key) => {
@@ -250,12 +253,13 @@ export function ChangesView() {
     selection.some((candidate) => candidate.key === item.key) ? selection : [item];
 
   /** Moves the selection off items that are about to leave the list. */
-  const leave = (leaving: readonly ChangeItem[]) => {
-    const active = leaving.find((item) => item.key === selected?.key);
-    const next = active === undefined ? undefined : neighbourOf(shown, active, leaving);
+  const leave = (items: readonly ChangeItem[]) => {
+    const active = items.find((item) => item.key === selected?.key);
+    const next = active === undefined ? undefined : neighbourOf(shown, active, [...items, ...leaving]);
     if (next !== undefined) {
       select(next);
     }
+    addLeaving(items);
   };
 
   /** Does to all `targets` that allow it what Space does to `item`: stage, unstage or mark as resolved. */
@@ -268,7 +272,12 @@ export function ChangesView() {
     if (direction === null) {
       return;
     }
-    const changed = targets.filter((target) => stageDirection(target) === direction);
+    const changed = targets.filter(
+      (target) => stageDirection(target) === direction && !leaving.some(({ key }) => key === target.key),
+    );
+    if (changed.length === 0) {
+      return;
+    }
     leave(changed);
     if (direction === 'stage') {
       writes.stage(pathsOfAll(changed));
@@ -584,7 +593,7 @@ export function ChangesView() {
           )}
           {writes.undoable !== null && (
             <UndoDiscardBar
-              count={writes.undoable.paths.length}
+              last={writes.undoable}
               pending={writes.pending}
               onUndo={writes.undo}
               onDismiss={writes.dismissUndo}
@@ -606,7 +615,33 @@ export function ChangesView() {
               }}
             />
           )}
-          {writes.oversized !== null && (
+          {writes.oversized !== null && writes.oversized.side !== null && (
+            <ConfirmDialog
+              title="Replace without undo?"
+              confirmLabel="Replace without undo"
+              destructive
+              onCancel={() => {
+                writes.dismissOversized();
+                list.current?.focus();
+              }}
+              onConfirm={() => {
+                const { paths, side } = writes.oversized ?? { paths: [], side: null };
+                writes.dismissOversized();
+                if (side !== null) {
+                  writes.takeSide(paths, side, true);
+                }
+                list.current?.focus();
+              }}
+            >
+              <ul className="max-h-40 overflow-auto font-mono text-small">
+                {writes.oversized.paths.map((path) => (
+                  <li key={path}>{path}</li>
+                ))}
+              </ul>
+              <TooLargeToCopy size={writes.oversized} />
+            </ConfirmDialog>
+          )}
+          {writes.oversized?.side === null && (
             <DiscardDialog
               paths={writes.oversized.paths}
               dirtyPaths={dirtyPaths}
@@ -716,8 +751,8 @@ export function ChangesView() {
                 {takingDeletes
                   ? `${taking.side === 'Head' ? 'HEAD' : 'The incoming version'} does not have the file, so it is deleted from the working tree`
                   : 'The file is replaced'}
-                , unsaved edits and changes made to it so far are lost, and it stays a conflict until you mark
-                it as resolved.
+                , and it stays a conflict until you mark it as resolved. You can undo this, but edits of it
+                that are not saved are lost.
               </p>
             </ConfirmDialog>
           )}

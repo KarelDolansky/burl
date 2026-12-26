@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { expect, test } from './burl';
 
 function status(repository: string): string[] {
@@ -102,6 +102,45 @@ test('restores an earlier discard, but not over a later change', async ({ openBu
   expect(readFileSync(readme, 'utf8')).toBe(edited);
 });
 
+/** Makes the records of all discards look like those of a Burl that was killed in the middle. */
+function interruptDiscards(state: string): void {
+  const discards = join(state, 'discarded');
+  for (const id of readdirSync(discards)) {
+    const path = join(discards, id, 'manifest.json');
+    const manifest = JSON.parse(readFileSync(path, 'utf8')) as { files: object[] };
+    const files = manifest.files.map((file) => ({ ...file, after: null }));
+    writeFileSync(path, JSON.stringify({ ...manifest, complete: false, files }));
+  }
+}
+
+test('offers the files of an interrupted discard', async ({ openBurl, fixtureRepository }) => {
+  const readme = join(fixtureRepository, 'README.md');
+  const edited = readFileSync(readme, 'utf8');
+  const page = await openBurl([fixtureRepository]);
+  await page.getByRole('option', { name: /README\.md/ }).click();
+  await page.keyboard.press('Delete');
+  await page
+    .getByRole('alertdialog', { name: 'Discard changes?' })
+    .getByRole('button', { name: 'Discard' })
+    .click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Discarded the changes of 1 file.' }),
+  ).toBeVisible();
+  const notice = page.getByRole('region', { name: 'Interrupted discard' });
+  await expect(notice).toBeHidden();
+  interruptDiscards(join(dirname(fixtureRepository), 'state'));
+  await page.reload();
+
+  await expect(notice).toContainText('stopped while changes were being discarded. One file is not as before');
+  await notice.getByRole('button', { name: 'Restore…' }).click();
+  const row = page.getByRole('dialog', { name: 'Discarded changes' }).getByRole('listitem');
+  await expect(row).toContainText('README.md');
+  await expect(row).toContainText('(interrupted)');
+  await row.getByRole('button', { name: 'Restore' }).click();
+  await expect(notice).toBeHidden();
+  expect(readFileSync(readme, 'utf8')).toBe(edited);
+});
+
 test('asks to trust a repository with a hook before changing it', async ({ openBurl, fixtureRepository }) => {
   const hooks = join(fixtureRepository, '.git', 'hooks');
   mkdirSync(hooks, { recursive: true });
@@ -173,6 +212,31 @@ test('commits the staged changes and amends the commit', async ({ openBurl, fixt
   await expect(box.getByRole('status')).toContainText('Add the version number');
   expect(git(fixtureRepository, 'log', '-1', '--format=%s')).toBe('Add the version number');
   expect(git(fixtureRepository, 'rev-parse', 'HEAD~1')).toBe(parent);
+});
+
+test('amends only the commit that was the last one when Amend was chosen', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  git(fixtureRepository, 'config', 'user.name', 'Alice Example');
+  git(fixtureRepository, 'config', 'user.email', 'alice@example.com');
+  const page = await openBurl([fixtureRepository]);
+  const amend = page.getByRole('checkbox', { name: 'Amend last commit' });
+  const message = page.getByRole('textbox', { name: 'Commit message' });
+  const last = git(fixtureRepository, 'log', '-1', '--format=%s').trim();
+  await amend.check();
+  await expect(message).toHaveValue(new RegExp(`^${last}`));
+
+  await page.keyboard.press('Control+2');
+  await expect(page).toHaveURL(/history/);
+  await page.keyboard.press('Control+1');
+  await expect(amend).toBeChecked();
+  await expect(message).toHaveValue(new RegExp(`^${last}`));
+
+  git(fixtureRepository, 'commit', '--quiet', '-m', 'Made in a terminal');
+
+  await expect(amend).not.toBeChecked();
+  await expect(message).toHaveValue('');
 });
 
 test('undoes the last commit, and asks first when it is pushed', async ({ openBurl, fixtureRepository }) => {
@@ -372,6 +436,33 @@ test('stages one file after another without waiting', async ({ openBurl, fixture
 
   await expect
     .poll(() => status(fixtureRepository).filter((line) => /q\d\.txt/.test(line)))
+    .toEqual(names.map((name) => `A  ${name}`));
+});
+
+test('Space pressed quickly passes over the files that are being staged', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const names = ['zz1.txt', 'zz2.txt', 'zz3.txt'];
+  for (const name of names) {
+    writeFileSync(join(fixtureRepository, name), `${name}\n`);
+  }
+  const page = await openBurl([fixtureRepository]);
+  const list = page.getByRole('listbox', { name: 'Changed files' });
+  await page.route('**/stage', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await route.continue();
+  });
+
+  await list.getByRole('option', { name: 'zz2.txt' }).click();
+  for (const next of ['zz3.txt', 'zz1.txt']) {
+    await page.keyboard.press('Space');
+    await expect(list.getByRole('option', { name: next })).toHaveAttribute('aria-selected', 'true');
+  }
+  await page.keyboard.press('Space');
+
+  await expect
+    .poll(() => status(fixtureRepository).filter((line) => /zz\d\.txt/.test(line)))
     .toEqual(names.map((name) => `A  ${name}`));
 });
 

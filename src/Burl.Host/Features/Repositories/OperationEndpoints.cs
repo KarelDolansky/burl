@@ -1,6 +1,7 @@
 using Burl.Core.Git;
 using Burl.Core.Operations;
 using Burl.Core.Repositories;
+using Burl.Core.Staging;
 using Burl.Core.Storage;
 using Burl.Core.Writing;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -8,8 +9,19 @@ using Microsoft.Extensions.Options;
 
 namespace Burl.Host.Features.Repositories;
 
+/// <param name="Branch">The branch the user saw as the current one.</param>
 /// <param name="Revision">A commit id or a full ref name.</param>
-public sealed record StartOperationRequest(string Revision);
+public sealed record StartOperationRequest(string Branch, string Revision);
+
+/// <param name="StoppedAt">Full id of the commit the operation was shown to have stopped at; omit when none was.</param>
+public sealed record OperationStepRequest(string? StoppedAt);
+
+/// <param name="StoppedAt">Full id of the commit the operation was shown to have stopped at; omit when none was.</param>
+/// <param name="WithoutBackup">Skip even if the files are too large to copy.</param>
+public sealed record SkipCommitRequest(string? StoppedAt, bool? WithoutBackup);
+
+/// <param name="WithoutBackup">Abort even if the files are too large to copy.</param>
+public sealed record AbortOperationRequest(bool? WithoutBackup);
 
 /// <param name="Head">Full id of the commit shown as HEAD.</param>
 /// <param name="Steps">Every commit from the oldest one to edit to HEAD, each once, in the new order, oldest first.</param>
@@ -18,7 +30,8 @@ public sealed record EditHistoryRequest(string Head, IReadOnlyList<HistoryEditSt
 
 /// <param name="Paths">Conflicted paths, relative to the top level.</param>
 /// <param name="Side">The version to keep.</param>
-public sealed record TakeSideRequest(IReadOnlyList<string> Paths, ConflictSide Side);
+/// <param name="WithoutBackup">Replace the files even if they are too large to copy.</param>
+public sealed record TakeSideRequest(IReadOnlyList<string> Paths, ConflictSide Side, bool? WithoutBackup);
 
 /// <param name="Paths">Conflicted paths about to be marked as resolved, relative to the top level.</param>
 public sealed record ConflictMarkersRequest(IReadOnlyList<string> Paths);
@@ -39,11 +52,11 @@ internal static class OperationEndpoints
 
         repo.MapPost("/merge", MergeAsync)
             .WithName("Merge")
-            .WithDescription("Merges a commit into the current branch with git's message. stoppedIn is Merge when conflicts are left to resolve; 409 operation-in-progress, 409 operation-stopped with git's output when it stopped for another reason and is still in progress.");
+            .WithDescription("Merges a commit into the current branch with git's message. stoppedIn is Merge when conflicts are left to resolve; 409 operation-in-progress, 409 branch-changed when the current branch is not the given one, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching, also when something is in place of any tracked file, 409 local-changes-in-the-way with the paths when something is staged or the merge changes files with changes, 409 marked-files-changed with the paths when git could throw away changes that git update-index --assume-unchanged hides, 409 identity-missing when user.name or user.email is not set, 409 changes-put-aside with the stash's commit when git failed after it had put local changes aside (merge.autoStash, rebase.autoStash) and they are in the list of stashes now, 409 operation-stopped with git's output when it stopped for another reason and is still in progress.");
 
         repo.MapPost("/rebase", RebaseAsync)
             .WithName("Rebase")
-            .WithDescription("Rebases the current branch onto a commit. stoppedIn is Rebase when it stopped at a conflict; 409 operation-stopped like merge.");
+            .WithDescription("Rebases the current branch onto a commit. stoppedIn is Rebase when it stopped at a conflict; 409 branch-changed, files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed, disk-full, identity-missing, changes-put-aside and operation-stopped like merge.");
 
         repo.MapGet("/history-edit", ReadHistoryAsync)
             .WithName("GetEditableHistory")
@@ -51,11 +64,11 @@ internal static class OperationEndpoints
 
         repo.MapPost("/history-edit", EditHistoryAsync)
             .WithName("EditHistory")
-            .WithDescription("Rewords, squashes, reorders and drops the last commits of the current branch (git rebase --interactive with Burl's steps). stoppedIn is Rebase when a step conflicts; 409 operation-stopped like merge. 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch has commits that change unless evenIfPublished is set.");
+            .WithDescription("Rewords, squashes, reorders and drops the last commits of the current branch (git rebase --interactive with Burl's steps). stoppedIn is Rebase when a step conflicts; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed, disk-full and operation-stopped like merge. 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch has commits that change unless evenIfPublished is set.");
 
         repo.MapPost("/cherry-pick", CherryPickAsync)
             .WithName("CherryPick")
-            .WithDescription("Applies one commit on top of the current branch. stoppedIn is CherryPick when conflicts are left to resolve and commit; 409 operation-stopped like merge, 409 nothing-to-apply when the branch has the changes already, 422 git-refused for a merge commit.");
+            .WithDescription("Applies one commit on top of the current branch. stoppedIn is CherryPick when conflicts are left to resolve and commit; 409 branch-changed, files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed, disk-full and operation-stopped like merge, 409 nothing-to-apply when the branch has the changes already, 422 git-refused for a merge commit.");
 
         repo.MapPost("/revert", RevertAsync)
             .WithName("Revert")
@@ -63,19 +76,19 @@ internal static class OperationEndpoints
 
         repo.MapPost("/operation/continue", ContinueAsync)
             .WithName("ContinueOperation")
-            .WithDescription("Continues the rebase with each commit's message, or a cherry-pick or revert of several commits with the next one. 409 conflicts-unresolved with the paths still conflicted, 409 commit-pending when the commit a cherry-pick or revert stopped at is not made yet, 409 operation-stopped like merge.");
+            .WithDescription("Continues the rebase with each commit's message, or a cherry-pick or revert of several commits with the next one. 409 conflicts-unresolved with the paths still conflicted, 409 commit-pending when the commit a cherry-pick or revert stopped at is not made yet, 409 operation-moved-on when it stopped at another commit than the given one, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed, disk-full and operation-stopped like merge; the files that an automatic stash of the rebase brings back count too.");
 
         repo.MapPost("/operation/skip", SkipAsync)
             .WithName("SkipCommit")
-            .WithDescription("Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. 409 operation-stopped like merge.");
+            .WithDescription("Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. Files whose uncommitted content git replaces are copied first and listed with the discards; 413 discard-too-large and 409 discard-files-changed like discard. 409 operation-moved-on like continue, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed, disk-full and operation-stopped like merge.");
 
         repo.MapPost("/operation/abort", AbortAsync)
             .WithName("AbortOperation")
-            .WithDescription("Aborts the merge, rebase, cherry-pick or revert in progress. 409 no-operation when there is none.");
+            .WithDescription("Aborts the merge, rebase, cherry-pick or revert in progress. Files are copied first like skip. 409 files-in-the-way when a folder is in place of a file or the other way round, 409 files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching, 409 no-operation when there is none, 409 changes-put-aside like merge when git had not started the rebase, which is over then.");
 
         repo.MapPost("/conflicts/take", TakeSideAsync)
             .WithName("TakeConflictSide")
-            .WithDescription("Replaces conflicted files with HEAD's or the incoming version, or deletes them when that side has none; they stay conflicted until staged. 400 for a path that is not conflicted or is a submodule.");
+            .WithDescription("Replaces conflicted files with HEAD's or the incoming version, or deletes them when that side has none; they stay conflicted until staged. The files are copied first, and backupId undoes it like a discard; 413 discard-too-large and 409 discard-files-changed like discard, 409 files-in-the-way when a folder is in place of a file, 409 files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching. 400 for a path that is not conflicted or is a submodule.");
 
         repo.MapPost("/conflicts/markers", MarkersAsync)
             .WithName("GetConflictMarkers")
@@ -91,7 +104,7 @@ internal static class OperationEndpoints
     /// <param name="options">The hook time limit.</param>
     /// <param name="cancellationToken">Request aborted.</param>
     private static Task<OperationOutcome> MergeAsync(string repoId, StartOperationRequest request, RepositoryRegistry registry, RepositoryWriter writer, IOptions<GitOptions> options, CancellationToken cancellationToken) =>
-        OperationService.MergeAsync(writer, registry.Get(repoId), request.Revision, options.Value.HookTimeout, cancellationToken);
+        OperationService.MergeAsync(writer, registry.Get(repoId), request.Branch, request.Revision, options.Value.HookTimeout, cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
     /// <param name="request">The commit to rebase onto.</param>
@@ -100,7 +113,7 @@ internal static class OperationEndpoints
     /// <param name="options">The hook time limit.</param>
     /// <param name="cancellationToken">Request aborted.</param>
     private static Task<OperationOutcome> RebaseAsync(string repoId, StartOperationRequest request, RepositoryRegistry registry, RepositoryWriter writer, IOptions<GitOptions> options, CancellationToken cancellationToken) =>
-        OperationService.RebaseAsync(writer, registry.Get(repoId), request.Revision, options.Value.HookTimeout, cancellationToken);
+        OperationService.RebaseAsync(writer, registry.Get(repoId), request.Branch, request.Revision, options.Value.HookTimeout, cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
     /// <param name="from">Full id of the oldest commit to edit.</param>
@@ -126,7 +139,7 @@ internal static class OperationEndpoints
     /// <param name="options">The hook time limit.</param>
     /// <param name="cancellationToken">Request aborted.</param>
     private static Task<OperationOutcome> CherryPickAsync(string repoId, StartOperationRequest request, RepositoryRegistry registry, RepositoryWriter writer, IOptions<GitOptions> options, CancellationToken cancellationToken) =>
-        OperationService.CherryPickAsync(writer, registry.Get(repoId), request.Revision, options.Value.HookTimeout, cancellationToken);
+        OperationService.CherryPickAsync(writer, registry.Get(repoId), request.Branch, request.Revision, options.Value.HookTimeout, cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
     /// <param name="request">The commit to take back.</param>
@@ -135,31 +148,36 @@ internal static class OperationEndpoints
     /// <param name="options">The hook time limit.</param>
     /// <param name="cancellationToken">Request aborted.</param>
     private static Task<OperationOutcome> RevertAsync(string repoId, StartOperationRequest request, RepositoryRegistry registry, RepositoryWriter writer, IOptions<GitOptions> options, CancellationToken cancellationToken) =>
-        OperationService.RevertAsync(writer, registry.Get(repoId), request.Revision, options.Value.HookTimeout, cancellationToken);
+        OperationService.RevertAsync(writer, registry.Get(repoId), request.Branch, request.Revision, options.Value.HookTimeout, cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
+    /// <param name="request">The commit it was shown at.</param>
     /// <param name="registry">Open repositories.</param>
     /// <param name="writer">Runs write operations.</param>
     /// <param name="options">The hook time limit.</param>
     /// <param name="cancellationToken">Request aborted.</param>
-    private static Task<OperationOutcome> ContinueAsync(string repoId, RepositoryRegistry registry, RepositoryWriter writer, IOptions<GitOptions> options, CancellationToken cancellationToken) =>
-        OperationService.ContinueAsync(writer, registry.Get(repoId), options.Value.HookTimeout, cancellationToken);
+    private static Task<OperationOutcome> ContinueAsync(string repoId, OperationStepRequest request, RepositoryRegistry registry, RepositoryWriter writer, IOptions<GitOptions> options, CancellationToken cancellationToken) =>
+        OperationService.ContinueAsync(writer, registry.Get(repoId), request.StoppedAt, options.Value.HookTimeout, cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
+    /// <param name="request">The commit it was shown at.</param>
     /// <param name="registry">Open repositories.</param>
     /// <param name="writer">Runs write operations.</param>
+    /// <param name="backups">Keeps the copies.</param>
     /// <param name="options">The hook time limit.</param>
     /// <param name="cancellationToken">Request aborted.</param>
-    private static Task<OperationOutcome> SkipAsync(string repoId, RepositoryRegistry registry, RepositoryWriter writer, IOptions<GitOptions> options, CancellationToken cancellationToken) =>
-        OperationService.SkipAsync(writer, registry.Get(repoId), options.Value.HookTimeout, cancellationToken);
+    private static Task<OperationOutcome> SkipAsync(string repoId, SkipCommitRequest request, RepositoryRegistry registry, RepositoryWriter writer, DiscardBackupStore backups, IOptions<GitOptions> options, CancellationToken cancellationToken) =>
+        OperationService.SkipAsync(writer, backups, registry.Get(repoId), request.StoppedAt, request.WithoutBackup ?? false, options.Value.HookTimeout, cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
+    /// <param name="request">Whether to do without copies.</param>
     /// <param name="registry">Open repositories.</param>
     /// <param name="writer">Runs write operations.</param>
+    /// <param name="backups">Keeps the copies.</param>
     /// <param name="cancellationToken">Request aborted.</param>
-    private static async Task<NoContent> AbortAsync(string repoId, RepositoryRegistry registry, RepositoryWriter writer, CancellationToken cancellationToken)
+    private static async Task<NoContent> AbortAsync(string repoId, AbortOperationRequest request, RepositoryRegistry registry, RepositoryWriter writer, DiscardBackupStore backups, CancellationToken cancellationToken)
     {
-        await OperationService.AbortAsync(writer, registry.Get(repoId), cancellationToken);
+        await OperationService.AbortAsync(writer, backups, registry.Get(repoId), request.WithoutBackup ?? false, cancellationToken);
         return TypedResults.NoContent();
     }
 
@@ -167,12 +185,10 @@ internal static class OperationEndpoints
     /// <param name="request">The paths and the side.</param>
     /// <param name="registry">Open repositories.</param>
     /// <param name="writer">Runs write operations.</param>
+    /// <param name="backups">Keeps the copies.</param>
     /// <param name="cancellationToken">Request aborted.</param>
-    private static async Task<NoContent> TakeSideAsync(string repoId, TakeSideRequest request, RepositoryRegistry registry, RepositoryWriter writer, CancellationToken cancellationToken)
-    {
-        await OperationService.TakeSideAsync(writer, registry.Get(repoId), request.Paths, request.Side, cancellationToken);
-        return TypedResults.NoContent();
-    }
+    private static Task<DiscardResult> TakeSideAsync(string repoId, TakeSideRequest request, RepositoryRegistry registry, RepositoryWriter writer, DiscardBackupStore backups, CancellationToken cancellationToken) =>
+        OperationService.TakeSideAsync(writer, backups, registry.Get(repoId), request.Paths, request.Side, request.WithoutBackup ?? false, cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
     /// <param name="request">Conflicted paths about to be marked as resolved.</param>

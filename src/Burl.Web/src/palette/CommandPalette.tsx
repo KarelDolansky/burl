@@ -4,6 +4,7 @@ import { KeyboardContext } from '../keyboard/keyboardContext';
 import { useCommand } from '../keyboard/useCommand';
 import { PathIndex } from '../quickOpen/pathIndex';
 import { Modal } from '../ui/Modal';
+import { usePickerSelection } from '../ui/usePickerSelection';
 
 const paletteCommand = 'app.commandPalette';
 
@@ -35,7 +36,6 @@ function PaletteDialog({ onClose }: { onClose: () => void }) {
   const input = useRef<HTMLInputElement>(null);
   const { keymap, isAvailable, run } = useContext(KeyboardContext);
   const [query, setQuery] = useState('');
-  const [active, setActive] = useState(0);
   const [available] = useState(() =>
     keymap.commands.filter((definition) => definition.id !== paletteCommand && isAvailable(definition.id)),
   );
@@ -51,7 +51,7 @@ function PaletteDialog({ onClose }: { onClose: () => void }) {
     const byLabel = new Map(available.map((definition) => [labelOf(definition), definition]));
     return index.search(query, available.length).matches.flatMap((match) => byLabel.get(match.path) ?? []);
   }, [available, index, query]);
-  const current = Math.min(active, shown.length - 1);
+  const { current, moveTo, moveWithKey, reset } = usePickerSelection(shown, (definition) => definition.id);
 
   useEffect(() => {
     input.current?.focus();
@@ -69,17 +69,7 @@ function PaletteDialog({ onClose }: { onClose: () => void }) {
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
-    const targets: Record<string, number> = {
-      ArrowDown: current + 1,
-      ArrowUp: current - 1,
-      PageDown: current + 10,
-      PageUp: current - 10,
-    };
-    const target = targets[event.key];
-    if (target !== undefined) {
-      event.preventDefault();
-      setActive(Math.max(0, Math.min(target, shown.length - 1)));
-    } else if (event.key === 'Enter') {
+    if (!moveWithKey(event) && event.key === 'Enter') {
       event.preventDefault();
       choose(shown[current]);
     }
@@ -100,7 +90,7 @@ function PaletteDialog({ onClose }: { onClose: () => void }) {
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
-            setActive(0);
+            reset();
           }}
         />
       </div>
@@ -121,7 +111,7 @@ function PaletteDialog({ onClose }: { onClose: () => void }) {
               optionIndex === current ? 'bg-select' : 'hover:bg-hover'
             }`}
             onMouseMove={() => {
-              setActive(optionIndex);
+              moveTo(optionIndex);
             }}
             onClick={() => {
               choose(definition);

@@ -18,6 +18,8 @@ export interface EditBuffer {
   version: number;
   /** A newer version on disk that arrived while the buffer had unsaved changes; never applied silently. */
   changedOnDisk: DiskVersion | null;
+  /** When Burl wrote {@link base} (`performance.now()`), until a read asked for later has confirmed it. */
+  savedAt: number | null;
 }
 
 /**
@@ -38,6 +40,9 @@ function key(repoId: string, path: string): string {
 
 const noPaths: ReadonlySet<string> = new Set();
 
+/** How long a question about unsaved changes waits for the saves that are running. */
+const maxWaitForSaves = 1000;
+
 /**
  * Edit buffers of every open repository. A buffer outlives the diff view that created it, so unsaved changes stay
  * when another file is selected. Records are replaced, never changed, so they work as React snapshots.
@@ -45,6 +50,8 @@ const noPaths: ReadonlySet<string> = new Set();
 export class EditBuffers {
   private readonly buffers = new Map<string, EditBuffer>();
   private readonly dirty = new Map<string, ReadonlySet<string>>();
+  /** The last save of each file, while it runs. */
+  private readonly saves = new Map<string, { repoId: string; ended: Promise<void> }>();
   private readonly listeners = new Set<() => void>();
 
   subscribe = (listener: () => void): (() => void) => {
@@ -75,12 +82,21 @@ export class EditBuffers {
   /**
    * Takes a fresh read of the file. A buffer without unsaved changes follows the disk (also a new encoding). With
    * unsaved changes, the same bytes only update how they are decoded, and a file that now holds the edit leaves
-   * nothing unsaved; other bytes are kept aside as {@link EditBuffer.changedOnDisk} for the user to decide.
+   * nothing unsaved; other bytes are kept aside as {@link EditBuffer.changedOnDisk} for the user to decide. A read
+   * asked for before the last save holds the version that the save replaced, and is ignored.
+   * @param askedAt When the read was asked for (`performance.now()`).
    */
-  sync(repoId: string, path: string, disk: DiskVersion): void {
-    const current = this.get(repoId, path);
+  sync(repoId: string, path: string, disk: DiskVersion, askedAt = performance.now()): void {
+    const known = this.get(repoId, path);
+    if (known !== undefined && known.savedAt !== null && askedAt <= known.savedAt) {
+      return;
+    }
+    const current = known === undefined || known.savedAt === null ? known : { ...known, savedAt: null };
     if (current === undefined || !isDirty(current)) {
       if (current !== undefined && sameVersion(current.base, disk) && current.changedOnDisk === null) {
+        if (current !== known) {
+          this.set(current);
+        }
         return;
       }
       this.set({
@@ -90,9 +106,10 @@ export class EditBuffers {
         text: disk.text,
         version: (current?.version ?? 0) + 1,
         changedOnDisk: null,
+        savedAt: null,
       });
     } else if (disk.hash === current.base.hash) {
-      if (!sameVersion(current.base, disk) || current.changedOnDisk !== null) {
+      if (current !== known || !sameVersion(current.base, disk) || current.changedOnDisk !== null) {
         this.set({ ...current, base: disk, changedOnDisk: null });
       }
     } else if (sameContent(disk.text, current.text)) {
@@ -109,11 +126,60 @@ export class EditBuffers {
     }
   }
 
+  /** Runs `write`, a save of the file, after the saves of it that were started before. */
+  async save<T>(repoId: string, path: string, write: () => Promise<T>): Promise<T> {
+    const name = key(repoId, path);
+    const running = (this.saves.get(name)?.ended ?? Promise.resolve()).then(write);
+    const ended = running.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.saves.set(name, { repoId, ended });
+    this.notify();
+    try {
+      return await running;
+    } finally {
+      if (this.saves.get(name)?.ended === ended) {
+        this.saves.delete(name);
+        this.notify();
+      }
+    }
+  }
+
+  isSaving(repoId: string, path: string): boolean {
+    return this.saves.has(key(repoId, path));
+  }
+
+  /** Ends with the saves that are running, of one repository or of all, also when they fail; null without any. */
+  runningSaves(repoId?: string): Promise<unknown> | null {
+    const running = [...this.saves.values()].filter((save) => repoId === undefined || save.repoId === repoId);
+    return running.length === 0 ? null : Promise.all(running.map((save) => save.ended));
+  }
+
+  /**
+   * Runs `ask`, which looks for unsaved changes, once the running saves have ended: a file that was just saved needs
+   * no question. A save that takes long, on a drive that does not answer, is not waited for.
+   */
+  afterSaves(ask: () => void, repoId?: string): void {
+    const running = this.runningSaves(repoId);
+    if (running === null) {
+      ask();
+      return;
+    }
+    const limit = new Promise((resolve) => setTimeout(resolve, maxWaitForSaves));
+    void Promise.race([running, limit]).then(ask);
+  }
+
   /** Records a save of `text` that produced the bytes with `hash`. Edits made during the save stay unsaved. */
   saved(repoId: string, path: string, text: string, hash: string): void {
     const current = this.get(repoId, path);
     if (current !== undefined) {
-      this.set({ ...current, base: { ...current.base, text, hash }, changedOnDisk: null });
+      this.set({
+        ...current,
+        base: { ...current.base, text, hash },
+        changedOnDisk: null,
+        savedAt: performance.now(),
+      });
     }
   }
 
@@ -125,8 +191,11 @@ export class EditBuffers {
     }
   }
 
-  /** Replaces the buffer with a version that is on disk, discarding the unsaved changes. */
-  replace(repoId: string, path: string, disk: DiskVersion): void {
+  /**
+   * Replaces the buffer with a version that is on disk, discarding the unsaved changes.
+   * @param savedAt When Burl wrote that version, or null for one that was read.
+   */
+  replace(repoId: string, path: string, disk: DiskVersion, savedAt: number | null = null): void {
     const current = this.get(repoId, path);
     if (current !== undefined) {
       this.set({
@@ -135,6 +204,7 @@ export class EditBuffers {
         text: disk.text,
         version: current.version + 1,
         changedOnDisk: null,
+        savedAt,
       });
     }
   }
@@ -154,10 +224,13 @@ export class EditBuffers {
     }
   }
 
-  /** Drops the buffer when it has no unsaved changes (its view closed). */
+  /**
+   * Drops the buffer when it has no unsaved changes (its view closed). One that was saved stays until the file is read
+   * again: until then the view would open with the text from before the save.
+   */
   release(repoId: string, path: string): void {
     const current = this.get(repoId, path);
-    if (current !== undefined && !isDirty(current)) {
+    if (current !== undefined && !isDirty(current) && current.savedAt === null) {
       this.buffers.delete(key(repoId, path));
       this.notify();
     }

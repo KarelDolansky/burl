@@ -85,7 +85,7 @@ internal static partial class ProcessTree
 
         // A launcher can start its child between a snapshot and its own death. Snapshots repeat until one finds no
         // new descendant: once every known process has exited, none of them can start another.
-        var known = new Dictionary<int, long> { [process.Id] = CreationTime(process.SafeHandle) };
+        var known = Known(process);
         var opened = new List<SafeProcessHandle>();
         try
         {
@@ -109,6 +109,45 @@ internal static partial class ProcessTree
         finally
         {
             foreach (var descendant in opened)
+            {
+                descendant.Dispose();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Numbers that change whenever the process or one of its descendants starts, ends or uses the processor: the processes
+    /// and the processor time that each has used.
+    /// </summary>
+    /// <exception cref="Win32Exception">Windows does not tell.</exception>
+    public static long[] Work(Process process)
+    {
+        if (OperatingSystem.IsLinux())
+        {
+            var running = RunningProcesses();
+            var known = new Dictionary<int, long>();
+            if (running.TryGetValue(process.Id, out var root))
+            {
+                known[process.Id] = root.Started;
+                AddDescendants(known, running);
+            }
+
+            return [.. known.Keys.Order().SelectMany(id => (long[])[id, running[id].ProcessorTime])];
+        }
+
+        if (!OperatingSystem.IsWindows())
+        {
+            return [];
+        }
+
+        var descendants = OpenNewDescendants(Known(process));
+        try
+        {
+            return [.. descendants.Prepend(process.SafeHandle).Select(Times).Order().SelectMany(times => (long[])[times.Created, times.ProcessorTime])];
+        }
+        finally
+        {
+            foreach (var descendant in descendants)
             {
                 descendant.Dispose();
             }
@@ -202,17 +241,17 @@ internal static partial class ProcessTree
     }
 
     /// <summary>Adds the running descendants of the known processes, with their start times.</summary>
-    private static void AddDescendants(Dictionary<int, long> known, Dictionary<int, (int ParentId, long Started)> running)
+    private static void AddDescendants(Dictionary<int, long> known, Dictionary<int, RunningProcess> running)
     {
         bool grew;
         do
         {
             grew = false;
-            foreach (var (id, (parentId, started)) in running)
+            foreach (var (id, found) in running)
             {
-                if (!known.ContainsKey(id) && known.TryGetValue(parentId, out var parentStarted) && running.TryGetValue(parentId, out var parent) && parent.Started == parentStarted)
+                if (!known.ContainsKey(id) && known.TryGetValue(found.ParentId, out var parentStarted) && running.TryGetValue(found.ParentId, out var parent) && parent.Started == parentStarted)
                 {
-                    known[id] = started;
+                    known[id] = found.Started;
                     grew = true;
                 }
             }
@@ -221,13 +260,13 @@ internal static partial class ProcessTree
     }
 
     /// <summary>
-    /// The processes in <c>/proc</c> that have not exited, with their parents and start times (clock ticks since boot).
-    /// An id together with its start time names one process, also when the id is used again.
+    /// The processes in <c>/proc</c> that have not exited. An id together with its start time names one process, also
+    /// when the id is used again.
     /// </summary>
     [SupportedOSPlatform("linux")]
-    private static Dictionary<int, (int ParentId, long Started)> RunningProcesses()
+    private static Dictionary<int, RunningProcess> RunningProcesses()
     {
-        var running = new Dictionary<int, (int ParentId, long Started)>();
+        var running = new Dictionary<int, RunningProcess>();
         foreach (var directory in Directory.EnumerateDirectories("/proc"))
         {
             if (!int.TryParse(Path.GetFileName(directory), NumberStyles.None, CultureInfo.InvariantCulture, out var id))
@@ -250,12 +289,25 @@ internal static partial class ProcessTree
             var fields = stat[(stat.LastIndexOf(')') + 2)..].Split(' ');
             if (fields[0] is not ("Z" or "X"))
             {
-                running[id] = (int.Parse(fields[1], CultureInfo.InvariantCulture), long.Parse(fields[19], CultureInfo.InvariantCulture));
+                running[id] = new RunningProcess(
+                    int.Parse(fields[1], CultureInfo.InvariantCulture),
+                    long.Parse(fields[19], CultureInfo.InvariantCulture),
+                    fields[11..15].Sum(ticks => long.Parse(ticks, CultureInfo.InvariantCulture)));
             }
         }
 
         return running;
     }
+
+    /// <summary>A process of <c>/proc</c>.</summary>
+    /// <param name="ParentId">Id of the process that started it, or of the one that took it over.</param>
+    /// <param name="Started">Clock ticks from the start of the system.</param>
+    /// <param name="ProcessorTime">Clock ticks used by the process and by its children that have ended.</param>
+    private readonly record struct RunningProcess(int ParentId, long Started, long ProcessorTime);
+
+    /// <summary>The process alone, for <see cref="OpenNewDescendants"/>.</summary>
+    [SupportedOSPlatform("windows")]
+    internal static Dictionary<int, long> Known(Process process) => new() { [process.Id] = Times(process.SafeHandle).Created };
 
     /// <summary>
     /// Handles of the processes from a snapshot whose parent is a known process and which started after it, added to
@@ -263,23 +315,9 @@ internal static partial class ProcessTree
     /// Windows cannot reuse their ids for unrelated processes.
     /// </summary>
     [SupportedOSPlatform("windows")]
-    private static List<SafeProcessHandle> OpenNewDescendants(Dictionary<int, long> known)
+    internal static List<SafeProcessHandle> OpenNewDescendants(Dictionary<int, long> known)
     {
-        var entries = new List<(int Id, int ParentId)>();
-        using (var snapshot = CreateToolhelp32Snapshot(SnapshotProcesses, 0))
-        {
-            if (snapshot.IsInvalid)
-            {
-                throw new Win32Exception(Marshal.GetLastPInvokeError());
-            }
-
-            var entry = new ProcessEntry { Size = (uint)Marshal.SizeOf<ProcessEntry>() };
-            for (var found = Process32First(snapshot, ref entry); found; found = Process32Next(snapshot, ref entry))
-            {
-                entries.Add(((int)entry.ProcessId, (int)entry.ParentProcessId));
-            }
-        }
-
+        var entries = Snapshot();
         var added = new List<SafeProcessHandle>();
         bool grew;
         do
@@ -300,6 +338,31 @@ internal static partial class ProcessTree
         return added;
     }
 
+    /// <summary>All processes of the computer.</summary>
+    [SupportedOSPlatform("windows")]
+    internal static List<(int Id, int ParentId)> Snapshot()
+    {
+        using var snapshot = CreateToolhelp32Snapshot(SnapshotProcesses, 0);
+        if (snapshot.IsInvalid)
+        {
+            throw new Win32Exception(Marshal.GetLastPInvokeError());
+        }
+
+        var entries = new List<(int Id, int ParentId)>();
+        var entry = new ProcessEntry { Size = (uint)Marshal.SizeOf<ProcessEntry>() };
+        for (var found = Process32First(snapshot, ref entry); found; found = Process32Next(snapshot, ref entry))
+        {
+            entries.Add(((int)entry.ProcessId, (int)entry.ParentProcessId));
+        }
+
+        return entries;
+    }
+
+    /// <summary>A handle to look at a process, wait for it, stop it and put it into a job; an invalid one when it is gone or not accessible.</summary>
+    [SupportedOSPlatform("windows")]
+    internal static SafeProcessHandle Open(int id) =>
+        OpenProcess(Synchronize | ProcessTerminate | ProcessSetQuota | ProcessQueryInformation, inheritHandle: false, (uint)id);
+
     /// <summary>
     /// Opens a process by id directly instead of through <see cref="Process.GetProcessById(int)"/>, which treats a
     /// process with an exit code as gone although it still holds its handles (also its working directory) until it
@@ -308,7 +371,7 @@ internal static partial class ProcessTree
     [SupportedOSPlatform("windows")]
     private static (SafeProcessHandle Handle, long Created)? TryOpen(int id, long notBefore)
     {
-        var handle = OpenProcess(Synchronize | ProcessTerminate | ProcessQueryLimitedInformation, inheritHandle: false, (uint)id);
+        var handle = Open(id);
         if (handle.IsInvalid)
         {
             // Gone, or not accessible.
@@ -316,7 +379,7 @@ internal static partial class ProcessTree
             return null;
         }
 
-        var created = CreationTime(handle);
+        var created = Times(handle).Created;
         if (created >= notBefore)
         {
             return (handle, created);
@@ -327,13 +390,13 @@ internal static partial class ProcessTree
     }
 
     [SupportedOSPlatform("windows")]
-    private static long CreationTime(SafeProcessHandle handle) =>
-        GetProcessTimes(handle, out var created, out _, out _, out _)
-            ? created
+    private static (long Created, long ProcessorTime) Times(SafeProcessHandle handle) =>
+        GetProcessTimes(handle, out var created, out _, out var kernel, out var user)
+            ? (created, kernel + user)
             : throw new Win32Exception(Marshal.GetLastPInvokeError());
 
     [SupportedOSPlatform("windows")]
-    private static async Task WaitForExitAsync(SafeProcessHandle process, CancellationToken cancellationToken)
+    internal static async Task WaitForExitAsync(SafeProcessHandle process, CancellationToken cancellationToken)
     {
         var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var wait = new ProcessWaitHandle(process);
@@ -353,6 +416,14 @@ internal static partial class ProcessTree
         }
     }
 
+    /// <summary>Whether the process has also closed its files, which it does after it has an exit code.</summary>
+    [SupportedOSPlatform("windows")]
+    internal static bool HasExited(SafeProcessHandle process)
+    {
+        using var wait = new ProcessWaitHandle(process);
+        return wait.WaitOne(0);
+    }
+
     /// <summary>Waits on a process handle that its owner keeps open and closes.</summary>
     private sealed class ProcessWaitHandle : WaitHandle
     {
@@ -367,10 +438,11 @@ internal static partial class ProcessTree
     [LibraryImport("libc", EntryPoint = "kill", SetLastError = true)]
     private static partial int SendSignal(int processId, int signal);
 
-    private const int KilledExitCode = -1;
+    internal const int KilledExitCode = -1;
     private const uint Synchronize = 0x0010_0000;
     private const uint ProcessTerminate = 0x0001;
-    private const uint ProcessQueryLimitedInformation = 0x1000;
+    private const uint ProcessSetQuota = 0x0100;
+    private const uint ProcessQueryInformation = 0x0400;
     private const uint SnapshotProcesses = 0x2;
 
     [LibraryImport("kernel32.dll", SetLastError = true)]

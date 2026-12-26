@@ -14,19 +14,19 @@ internal static class BranchWriteEndpoints
 
         repo.MapPost("/branches/switch", SwitchAsync)
             .WithName("SwitchBranch")
-            .WithDescription("Switches the working tree to a local branch; local changes stay. 422 git-refused with git's explanation when they would be overwritten.");
+            .WithDescription("Switches the working tree to a local branch; local changes stay. 422 git-refused with git's explanation when they would be overwritten, 409 files-in-the-way with the paths when ignored or other untracked files would be. 409 files-held with the paths when another program has a file open that git would replace or delete, and nothing is done; 409 names-too-long with the paths when git cannot create a file, and nothing is done; 409 contents-not-downloaded with git's output when a partial clone does not have the new files and cannot download them, and nothing is done; 409 filter-failed with the output when a filter that the repository needs for the new files fails, and nothing is done; 409 disk-full with neededBytes and freeBytes when the new files may not fit on the disk, and nothing is done; 409 files-not-written with git's output when git found one of these only while it ran.");
 
         repo.MapPost("/detach", DetachAsync)
             .WithName("DetachHead")
-            .WithDescription("Checks out a commit without a branch (detached HEAD). 422 git-refused when local changes would be overwritten.");
+            .WithDescription("Checks out a commit without a branch (detached HEAD). 422 git-refused when local changes would be overwritten, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching.");
 
         repo.MapPost("/branches", CreateAsync)
             .WithName("CreateBranch")
-            .WithDescription("Creates a local branch at a commit id or full ref name, optionally switching to it. A branch created from refs/remotes/… tracks it. 422 git-refused when the name exists.");
+            .WithDescription("Creates a local branch at a commit id or full ref name, optionally switching to it. A branch created from refs/remotes/… tracks it. 422 git-refused when the name exists, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching.");
 
         repo.MapPost("/branches/delete", DeleteAsync)
             .WithName("DeleteBranch")
-            .WithDescription("Deletes a local branch. 409 branch-not-merged when it has unmerged commits and force is not set; 422 git-refused for the checked-out branch.");
+            .WithDescription("Deletes a local branch. 409 branch-not-merged when it has unmerged commits and none is named, branch-moved when it is at another commit; 422 git-refused for the checked-out branch.");
 
         repo.MapPost("/branches/rename", RenameAsync)
             .WithName("RenameBranch")
@@ -34,7 +34,7 @@ internal static class BranchWriteEndpoints
 
         repo.MapPost("/reset", ResetAsync)
             .WithName("ResetBranch")
-            .WithDescription("Moves the current branch to a commit. The changes of the commits that leave it stay staged, stay unstaged, or go away (git reset --soft, --mixed or --keep, never --hard). 409 head-moved when HEAD is not the given commit, 409 commit-published when a remote branch contains a commit that leaves unless evenIfPublished is set, 409 operation-in-progress, 422 git-refused when local changes would be lost.");
+            .WithDescription("Moves the current branch to a commit. The changes of the commits that leave it stay staged, stay unstaged, or go away (git reset --soft, --mixed or --keep, never --hard). 409 head-moved when HEAD is not the given commit, 409 commit-published when a remote branch contains a commit that leaves unless evenIfPublished is set, 409 operation-in-progress, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching, 422 git-refused when local changes would be lost.");
 
         repo.MapPost("/tags", CreateTagAsync)
             .WithName("CreateTag")
@@ -42,7 +42,7 @@ internal static class BranchWriteEndpoints
 
         repo.MapPost("/tags/delete", DeleteTagAsync)
             .WithName("DeleteTag")
-            .WithDescription("Deletes a tag of this repository; a pushed one stays on the remote.");
+            .WithDescription("Deletes a tag of this repository; a pushed one stays on the remote. 409 tag-moved when it points at another commit than the given one.");
 
         return app;
     }
@@ -109,7 +109,7 @@ internal static class BranchWriteEndpoints
     /// <param name="cancellationToken">Request aborted.</param>
     private static async Task<NoContent> DeleteTagAsync(string repoId, DeleteTagRequest request, RepositoryRegistry registry, RepositoryWriter writer, CancellationToken cancellationToken)
     {
-        await TagService.DeleteAsync(writer, registry.Get(repoId), request.Name, cancellationToken);
+        await TagService.DeleteAsync(writer, registry.Get(repoId), request.Name, request.Commit, cancellationToken);
         return TypedResults.NoContent();
     }
 
@@ -120,7 +120,7 @@ internal static class BranchWriteEndpoints
     /// <param name="cancellationToken">Request aborted.</param>
     private static async Task<NoContent> DeleteAsync(string repoId, DeleteBranchRequest request, RepositoryRegistry registry, RepositoryWriter writer, CancellationToken cancellationToken)
     {
-        await BranchService.DeleteAsync(writer, registry.Get(repoId), request.Branch, request.Force ?? false, cancellationToken);
+        await BranchService.DeleteAsync(writer, registry.Get(repoId), request.Branch, request.UnmergedCommit, cancellationToken);
         return TypedResults.NoContent();
     }
 
@@ -148,8 +148,8 @@ public sealed record DetachRequest(string Commit);
 public sealed record CreateBranchRequest(string Name, string StartPoint, bool? SwitchTo);
 
 /// <param name="Branch">Local branch name without <c>refs/heads/</c>.</param>
-/// <param name="Force">Delete it even when its commits are not merged.</param>
-public sealed record DeleteBranchRequest(string Branch, bool? Force);
+/// <param name="UnmergedCommit">The commit that 409 branch-not-merged named: delete the branch although it is not merged, if it is still there.</param>
+public sealed record DeleteBranchRequest(string Branch, string? UnmergedCommit);
 
 /// <param name="Branch">Local branch name without <c>refs/heads/</c>.</param>
 /// <param name="NewName">The new name.</param>
@@ -167,4 +167,5 @@ public sealed record ResetRequest(string Head, string Target, ResetMode Mode, bo
 public sealed record CreateTagRequest(string Name, string Commit, string? Message);
 
 /// <param name="Name">Name of the tag.</param>
-public sealed record DeleteTagRequest(string Name);
+/// <param name="Commit">Full id of the commit the user saw it at.</param>
+public sealed record DeleteTagRequest(string Name, string Commit);

@@ -15,6 +15,7 @@ If `PLAN.md` exists in the repository root, it is the full specification. Read i
 
 ## Rules
 
+- Keeping the user's repository and work undamaged comes before everything else, speed and features included. When it is not certain what a write would do, refuse it and say why. A faster way that could write something wrong is never taken.
 - Git commands that modify the repository run only as explicit user actions, through `RepositoryWriter` and `WriteCommandPolicy` (one exact command shape per operation), and only in repositories that allow writes (trusted, or no programs defined). Reads never write. The allowlists in `LocalGitRunner` are never bypassed.
 - Run git only via `ArgumentList` (never a shell string), with `--no-optional-locks`, `GIT_OPTIONAL_LOCKS=0`, `GIT_TERMINAL_PROMPT=0`, `LC_ALL=C`. `diff`/`show`/`log -p` always get `--no-ext-diff --no-textconv`.
 - Opening a repository must never run commands defined in its own config unless the user trusted it. Never add `safe.directory` automatically. The marker-file security test is never weakened.

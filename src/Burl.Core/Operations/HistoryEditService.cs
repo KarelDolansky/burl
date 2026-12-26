@@ -61,8 +61,6 @@ public static partial class HistoryEditService
     /// <summary><c>fixup -C</c> came with git 2.32.</summary>
     private static readonly GitVersion MinimumForMessages = new(2, 32, 0);
 
-    private static readonly IReadOnlySet<int> VerifyExitCodes = new HashSet<int> { 0, 1, 128 };
-
     /// <summary>Reads the commits from HEAD back to a commit.</summary>
     /// <param name="repository">The repository.</param>
     /// <param name="from">Full id of the oldest commit to edit.</param>
@@ -111,6 +109,7 @@ public static partial class HistoryEditService
     /// <exception cref="CommitPublishedException">A remote branch contains commits that change and <see cref="HistoryEdit.EvenIfPublished"/> is false.</exception>
     /// <exception cref="OperationInProgressException">A merge, rebase or another operation waits for the user.</exception>
     /// <exception cref="IdentityMissingException"><c>user.name</c> or <c>user.email</c> is not set.</exception>
+    /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because of local changes.</exception>
     public static Task<OperationOutcome> EditAsync(
         RepositoryWriter writer,
@@ -148,7 +147,7 @@ public static partial class HistoryEditService
                     await PublishedCommits.EnsureNoneIsLostAsync(session, onto, token);
                 }
 
-                await CommitterIdentity.EnsureKnownAsync(session, token);
+                await FilesInTheWay.EnsureNoneForHistoryEditAsync(session, onto, edit.Head, isPull: false, token);
                 var list = await TodoListAsync(session, steps.Skip(unchanged), token);
                 using var scratch = temp.CreateScratch();
                 var file = Path.Combine(scratch.Path, "steps");
@@ -210,12 +209,7 @@ public static partial class HistoryEditService
         List<HistoryEditStep> steps,
         CancellationToken cancellationToken)
     {
-        var current = await session.ReadAsync(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], VerifyExitCodes, cancellationToken);
-        if (Encoding.ASCII.GetString(current.StandardOutput.Span).Trim() != head)
-        {
-            throw new HeadMovedException();
-        }
-
+        await ExpectedHead.EnsureAsync(session, head, cancellationToken);
         var result = await session.ReadAsync(LogCommand(steps.Count), cancellationToken);
         var chain = Parse(result.StandardOutput.Span);
         if (chain.Any(entry => entry.Parents.Count > 1))

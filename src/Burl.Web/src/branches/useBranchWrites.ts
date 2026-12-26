@@ -18,7 +18,8 @@ import { useWriteRunner } from '../app/useWriteRunner';
 /** A branch git did not delete because its commits are not merged; the user may delete it anyway. */
 export interface UnmergedBranch {
   branch: string;
-  output: string;
+  /** Its last commit. */
+  commit: string;
 }
 
 /** A move of the current branch from one commit to another. */
@@ -84,14 +85,14 @@ export function useBranchWrites(repoId: string, name: string) {
       [repoId, run],
     ),
     remove: useCallback(
-      (branch: string, force: boolean) => {
+      (branch: string, unmergedCommit: string | null) => {
         run(async () => {
           setUnmerged(null);
           try {
-            await deleteBranch(repoId, branch, force);
+            await deleteBranch(repoId, branch, unmergedCommit);
           } catch (error) {
             if (error instanceof ApiError && error.kind === 'branch-not-merged') {
-              setUnmerged({ branch, output: error.problem?.output ?? '' });
+              setUnmerged({ branch, commit: error.problem?.commit ?? '' });
               return;
             }
             throw error;
@@ -125,8 +126,8 @@ export function useBranchWrites(repoId: string, name: string) {
       [repoId, run],
     ),
     deleteTag: useCallback(
-      (tag: string) => {
-        run(() => deleteTag(repoId, tag));
+      (tag: string, commit: string) => {
+        run(() => deleteTag(repoId, tag, commit));
       },
       [repoId, run],
     ),

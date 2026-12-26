@@ -40,20 +40,9 @@ public sealed class RepositoryTrust(IGitRunner runner, IRepositoryTrustStore sto
             repositoryPath,
             Path.GetFullPath(directories[0].TrimEnd('\r')),
             Path.GetFullPath(Path.Combine(repositoryPath, directories[1])),
-            cancellationToken);
-    }
-
-    /// <param name="repositoryPath">Top-level directory of the working tree (or the git directory of a bare repository).</param>
-    /// <param name="gitDirectory">Absolute git directory of the working tree, which holds the operation in progress.</param>
-    /// <param name="commonDirectory">Absolute directory shared by all worktrees, which holds the hooks.</param>
-    /// <param name="cancellationToken">Cancels the check.</param>
-    public async Task<TrustAssessment> AssessAsync(string repositoryPath, string gitDirectory, string commonDirectory, CancellationToken cancellationToken) =>
-        await AssessAsync(
-            repositoryPath,
-            gitDirectory,
-            commonDirectory,
             await RepositoryConfig.ReadAsync(runner, repositoryPath, cancellationToken),
             cancellationToken);
+    }
 
     /// <summary>The runner without any repository's overrides; write operations use it once writes are allowed.</summary>
     public IGitRunner BaseRunner => runner;

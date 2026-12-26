@@ -133,28 +133,37 @@ public sealed class RemoteEndpointsTests : IAsyncLifetime
         _repository.Commit("Local");
         var id = await OpenAsync();
 
-        using (var push = await _client.PostAsJsonAsync($"/api/repos/{id}/push", new PushRequest(null, null, null), Ct))
+        using (var push = await _client.PostAsJsonAsync($"/api/repos/{id}/push", new PushRequest(null, null, null, null), Ct))
         {
             push.StatusCode.ShouldBe(HttpStatusCode.Conflict);
             var problem = await push.Content.ReadFromJsonAsync<JsonElement>(Ct);
             problem.GetProperty("type").GetString().ShouldEndWith("/push-rejected");
             problem.GetProperty("reason").GetString().ShouldBe("fetch-first");
+            problem.GetProperty("branch").GetString().ShouldBe("main");
         }
 
-        using (var pull = await _client.PostAsJsonAsync($"/api/repos/{id}/pull", new PullRequest(null, null), Ct))
+        using (var pull = await _client.PostAsJsonAsync($"/api/repos/{id}/pull", new PullRequest(null, null, null), Ct))
         {
             pull.StatusCode.ShouldBe(HttpStatusCode.Conflict);
             var problem = await pull.Content.ReadFromJsonAsync<JsonElement>(Ct);
             problem.GetProperty("type").GetString().ShouldEndWith("/pull-not-fast-forward");
+            problem.GetProperty("branch").GetString().ShouldBe("main");
         }
 
         _repository.Git("switch", "--quiet", "--create", "topic");
-        using (var upstream = await _client.PostAsJsonAsync($"/api/repos/{id}/push", new PushRequest(null, null, null), Ct))
+        using (var upstream = await _client.PostAsJsonAsync($"/api/repos/{id}/push", new PushRequest(null, null, null, null), Ct))
         {
             upstream.StatusCode.ShouldBe(HttpStatusCode.Conflict);
             var problem = await upstream.Content.ReadFromJsonAsync<JsonElement>(Ct);
             problem.GetProperty("type").GetString().ShouldEndWith("/upstream-missing");
             problem.GetProperty("branch").GetString().ShouldBe("topic");
+        }
+
+        using (var moved = await _client.PostAsJsonAsync($"/api/repos/{id}/push", new PushRequest("main", null, true, null), Ct))
+        {
+            moved.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            var problem = await moved.Content.ReadFromJsonAsync<JsonElement>(Ct);
+            problem.GetProperty("type").GetString().ShouldEndWith("/branch-changed");
         }
 
         using var invalid = await _client.PostAsJsonAsync($"/api/repos/{id}/fetch", new FetchRequest(null, "not valid"), Ct);

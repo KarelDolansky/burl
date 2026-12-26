@@ -56,9 +56,11 @@ export function RemoteButtons({
           {progress !== null && (progress.percent !== null ? `${String(progress.percent)}% ` : '')}
           {progress?.text.split(':')[0]}
         </span>
-        <button type="button" className={buttonClass} onClick={cancel}>
-          Cancel
-        </button>
+        {progress?.canCancel !== false && (
+          <button type="button" className={buttonClass} onClick={cancel}>
+            Cancel
+          </button>
+        )}
       </span>
     );
   }
@@ -150,21 +152,21 @@ export function RemotePanel({
             {
               label: 'Merge',
               onSelect: () => {
-                remote.pull('Merge');
+                remote.pull({ mode: 'Merge', branch: question.branch });
               },
             },
             {
               label: 'Rebase',
               onSelect: () => {
-                remote.pull('Rebase');
+                remote.pull({ mode: 'Rebase', branch: question.branch });
               },
             },
           ]}
           onCancel={remote.dismissQuestion}
         >
           <p>
-            Your branch and its upstream both have new commits. Merge the upstream into your branch, or rebase
-            your commits onto it.
+            {question.branch} and its upstream both have new commits. Merge the upstream into the branch, or
+            rebase your commits onto it.
           </p>
         </ChoiceDialog>
       )}
@@ -178,14 +180,18 @@ export function RemotePanel({
                   {
                     label: 'Pull',
                     onSelect: () => {
-                      remote.pull();
+                      remote.pull({ branch: question.branch });
                     },
                   },
                   {
                     label: 'Force push',
                     destructive: true,
                     onSelect: () => {
-                      remote.push(question.remote, true);
+                      remote.push({
+                        remote: question.remote,
+                        forceWithLease: true,
+                        branch: question.branch,
+                      });
                     },
                   },
                 ]
@@ -194,8 +200,8 @@ export function RemotePanel({
         >
           <p>
             {question.reason === 'stale-info'
-              ? 'The remote branch has moved since the last fetch. Fetch and look at it before forcing the push again.'
-              : 'The remote branch has commits your branch does not have. Pull them first, or force the push to replace them; it is refused if the remote branch moved since the last fetch.'}
+              ? `The remote branch of ${question.branch} has moved since the last fetch. Fetch and look at it before forcing the push again.`
+              : `The remote branch has commits ${question.branch} does not have. Pull them first, or force the push to replace them; it is refused if the remote branch moved since the last fetch.`}
           </p>
           {question.output !== '' && (
             <pre className="max-h-40 overflow-auto font-mono text-small whitespace-pre-wrap">
@@ -210,7 +216,7 @@ export function RemotePanel({
           branch={question.branch}
           upstream={question.upstream}
           onPush={(name) => {
-            remote.push(name);
+            remote.push({ remote: name, branch: question.branch });
           }}
           onCancel={remote.dismissQuestion}
         />

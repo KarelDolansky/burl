@@ -38,3 +38,24 @@ test('stashes the changes, pops the stash and drops another', async ({ openBurl,
   await expect(throwaway).toBeHidden();
   expect(git(fixtureRepository, 'stash', 'list')).toBe('');
 });
+
+test('adds changes that an interrupted merge left aside to the stashes', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const page = await openBurl([fixtureRepository]);
+  await expect(page.getByRole('listbox', { name: 'Changed files' })).toBeVisible();
+  const notice = page.getByRole('region', { name: 'Changes put aside' });
+  await expect(notice).toBeHidden();
+
+  const left = git(fixtureRepository, 'stash', 'create');
+  git(fixtureRepository, 'update-ref', 'MERGE_AUTOSTASH', left);
+  await notice.getByRole('button', { name: 'Add to Stashes' }).click();
+
+  await expect(notice).toBeHidden();
+  expect(git(fixtureRepository, 'stash', 'list', '--format=%H')).toBe(left);
+  await page.keyboard.press('Control+5');
+  await expect(
+    page.getByRole('listbox', { name: 'Stashes' }).getByRole('option', { name: /autostash/ }),
+  ).toBeVisible();
+});

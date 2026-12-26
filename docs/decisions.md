@@ -122,10 +122,28 @@ for them (`SchemaReferenceIds`).
   (`Burl:Git:IndexLockWait`, 5 s). With 100,000 files and a `git status` twice a second this took failed stagings from
   a third to none. A command that failed is never run again: a `stash push` may already have made its stash.
 - **A local write runs to its end.** Once it has the repository, neither a closed tab nor an aborted request stops it:
-  a git stopped halfway leaves `index.lock` and half of the files behind. Only `Burl:Git:HookTimeout` (10 minutes, as
-  hooks and filters may be slow) limits it. A fetch, pull or push stays cancellable. When Burl ends, the process waits
+  a git stopped halfway leaves `index.lock` and half of the files behind. Only one that does
+  nothing for `Burl:Git:HookTimeout` (10 minutes) is stopped, for example a hook that waits for an answer nobody can
+  give. As long as git, a hook or a filter works, it goes on: with a limit for the whole run, a switch that downloads
+  large files through a filter was stopped after 10 minutes every time and left half of the files switched. Burl looks
+  once a minute whether a process of the write has started, ended or used the processor (`WriteProcesses`). On Windows a job
+  object holds all of them together and counts also what they read and write: the shell of Git for Windows starts a program
+  through a process that ends at once, so the ids of the parents do not lead from git to a program of a hook or filter. Such
+  a program looked idle, and went on writing after git was stopped. The job lets no program leave, because that shell starts
+  all of its programs outside of a job that does. When something
+  else stops git, or it crashes, git says nothing, so Burl does (422 `git-stopped`); Windows has no exit code for that. A fetch or push stays cancellable, and a pull until its commits are here: git
+  then changes files like in a merge, so it runs to its end and the UI offers no Cancel. When Burl ends, the process waits
   for a running write after the window has closed; it gives up the instance lock first, so a new launch meanwhile
   starts its own instance.
+- **What a write made is on the disk when it ends.** By default git waits for the disk only with packs (on Windows with
+  all objects). After a power cut or a crash of the system a branch may then name a commit whose file is empty: git
+  reports a corrupt repository, and does not write the object again, because a file of that name exists. So every
+  write runs with `core.fsync=all` (`Durability`), which its hooks inherit; git before 2.36 gets
+  `core.fsyncObjectFiles=true`, which covers objects but no refs. A `core.fsync` or `core.fsyncMethod` of the user's
+  own stays. A commit takes about 20 ms instead of 6, a rebase of 50 commits 1.2 s instead of 0.2. Staging 5,000 files
+  would take 15 s instead of 0.4, so from 50 files on `add` uses `core.fsyncMethod=batch`, and Burl then flushes the
+  whole file system once (`syncfs`, about 0.1 s): with btrfs `batch` alone is not enough, and no ref names the objects
+  yet. The copies of discarded files are flushed before the files go, and the restored files before the copies go.
 - **A write ends with git, not with its output.** A program that a hook leaves in the background holds git's output
   open, so waiting for the end of the output kept a commit running for as long as that program did. Half a second
   after git has exited its output counts as complete; the rest is read and dropped, as a closed pipe would end the
@@ -148,14 +166,23 @@ for them (`SchemaReferenceIds`).
   files. When the paths are all changes of the status, and there is no conflict and no sparse checkout, the command gets
   the single path `.` instead (`add --update`, `add --all` or `reset --quiet`), which takes 0.5 s. Discarding never does:
   a file changed meanwhile would be lost without a copy.
+- **A file that is being staged** stays in the list until the status is read again. The selection passes over it and
+  another Space leaves it alone (`useLeaving`), so files can be staged faster than git answers. At the end of the list
+  the selection went back to such a file, and the next Space did nothing.
 - **Discarding keeps a copy.** Before `restore --worktree` or deleting untracked files, Burl copies every file it
   will change (content, Unix mode, symlink target) to `discarded/<id>` in its state directory, with a manifest of the
   state each file has afterwards. Undo puts the files back only when none of them has other content by then (409
   `discard-undo-conflict` otherwise) and then deletes the copy; a file that is missing or already back does not stop
-  it, so an undo that failed at a file another program holds can be repeated. On Windows a read-only file is
+  it, so an undo that failed at a file another program holds can be repeated. It first writes all files into a
+  directory `.burl-undo-<id>` in the working tree (`ReturningFiles`), which its own `.gitignore` hides, and only then
+  removes and moves anything, so a full disk or an unreadable copy leaves everything as it was. On Windows a read-only file is
   discarded like any other, as git does it. A copy that cannot be removed loses its manifest, goes when it expires, and
   stops neither the discard nor the undo. A discard that fails halfway keeps the copies of the files it discarded until
-  then. **Restore discarded changes…** lists the discards of the working tree that still have a copy. Copies expire
+  then. When Burl or the computer stops in the middle, or the end cannot be recorded, the manifest has no states. Such a
+  discard is listed as interrupted, with the files that are not as they were before, and a notice leads to it when the
+  repository is opened. So is an undo that left its directory behind. Nobody knows whether its files were edited since, so the undo replaces one only when git has its
+  content as an object (`hash-object` without `-w`, the only form allowed). A file that another program writes while the copies are made stops the discard before it starts, and one written
+  before it would be deleted stays (409 `discard-files-changed`): no copy has its new content. **Restore discarded changes…** lists the discards of the working tree that still have a copy. Copies expire
   after 7 days, or sooner when all of them take more than 2 GB: the oldest go first, at the next discard, at the start
   of Burl and once a day. One discard may copy at most 512 MB (`Burl:DiscardBackups`); above that the user is asked to
   discard without undo (413 `discard-too-large`). Ignored files, staged changes, submodules and nested repositories are
@@ -182,6 +209,9 @@ for them (`SchemaReferenceIds`).
   (10 minutes). Exit code 1 is git refusing (nothing staged, a hook failed) and becomes 422 `commit-refused` with
   git's or the hook's output, and so does a commit that git could not write; a missing `user.name`/`user.email` is 409 `identity-missing`. Burl never sets the
   identity itself and never passes `--no-verify`.
+- **Amending** names the commit it replaces, and the host refuses when HEAD is another one by then (409 `head-moved`,
+  as for undo, reset and "Edit history"). The choice belongs to that commit: it stays when the view is left, and is
+  given up, with the message it filled in, when another commit becomes the last one.
 - **Signing** follows the user's config (`commit.gpgSign`, `gpg.format`). When it fails because nobody unlocked the key,
   the answer says to unlock it in gpg-agent or ssh-agent, which the messages of gpg and `ssh-keygen` do not say. A merge,
   rebase or cherry-pick is then in progress (409 `operation-stopped`; a merge ends with 128, not 1). A revert is not: git
@@ -209,7 +239,8 @@ for them (`SchemaReferenceIds`).
   was made since git stopped (HEAD is not in `sequencer/abort-safety` any more), so the question says which. Continuing before that is 409 `commit-pending`, because git
   would make the commit itself and drop the lines of its message that start with `#`.
 - **Tags** are plain (`tag --no-sign`, so `tag.gpgSign` does not ask for a message) or, with a message from standard
-  input, annotated. Deleting one never touches the remote.
+  input, annotated. Deleting one never touches the remote, and only the tag that was seen is deleted (409 `tag-moved`),
+  because git keeps no log of tags.
 - **Branches.** Switching is `switch --quiet --no-guess` (never creates a branch from a remote one by guessing) and
   checking out a commit is `switch --quiet --detach`; a dirty working tree that would be overwritten is git's to
   refuse, and its message comes back as 422 `git-refused`. Creating is `branch --no-track <name> <start>` from a
@@ -217,12 +248,106 @@ for them (`SchemaReferenceIds`).
   switches to it and deletes it again when the switch is refused: `switch --create` writes the files and the index
   before it finds out that the name cannot be created (`feat/x` beside `feat`) and leaves them so. Only before the
   first commit it is that one command, because HEAD may name the new branch already. Deleting is
-  `branch --delete`; git's "not fully merged" becomes 409 `branch-not-merged` and only a second, explicit
-  confirmation sends `--delete --force`. Renaming is `branch --move`; `--force` is added only for a change of
+  `branch --delete`; git's "not fully merged" becomes 409 `branch-not-merged` with the branch's last commit, and only a
+  second, explicit confirmation of that commit sends `--delete --force`. A branch that has moved since is kept (409
+  `branch-moved`): git deletes its reflog with it, so newer commits would be hard to find. Renaming is `branch --move`; `--force` is added only for a change of
   letter case, which git on Windows would refuse because it takes the branch itself for one with the new name.
   Names are checked with the rules of `git check-ref-format --branch` before git runs (tests compare both), and
   every name or start point is checked with `rev-parse --verify --quiet` first. `--end-of-options` is not used
-  because git 2.30 lacks it; values that start with `-` are refused by the policy instead.
+  because git 2.30 lacks it; values that start with `-` are refused by the policy instead. Only exit code 1 without
+  an `error:` line means that there is no such object (`WriteSession.ResolveAsync`). git ends with 128 when it runs out of
+  memory or cannot read a file, but git 2.47 with 1 for a commit it cannot read, and newer ones for the parent of such a
+  commit. `cat-file --batch-check` even says `missing` then; a check that took this for a missing `HEAD` or stash would be left out, so
+  the write is refused.
+- **Ignored files in the way.** git refuses to overwrite an untracked file, but overwrites an ignored one without a
+  word (`switch`, `reset --keep`, `merge`, `rebase`, `cherry-pick`, `revert`, `stash apply`, `pull`), and deletes it
+  when the branch is left again. That file is often the only copy, like a `.env` that was tracked once.
+  `--no-overwrite-ignore` exists only for `switch` and a fast-forward, so `FilesInTheWay` finds out before each of these
+  writes which paths git will create (`diff` and `log --raw` against the index), and 409 `files-in-the-way` names those
+  that exist and are not tracked. Nothing is done then, not even for untracked files that git would refuse itself, so a
+  rebase does not stop in the middle because of one. A merge can also move an added file into a directory that the other
+  side renamed, a path no commit has: `RenamedDirectories` goes through every merge a write consists of (each commit of a
+  rebase, a history edit or a cherry-pick of several) and counts every directory whose files changed as the new one,
+  because the choice is git's. It may refuse a write that git would have done without a loss, never the other way round.
+  `--abort` and `--skip` overwrite ignored files too, but they are the way out of an operation: Burl copies such a file
+  with the others it copies then, and refuses only a folder in place of a file or the other way round. A pull fetches
+  first to see the new commits, so it connects twice; commits pushed between the two are not checked.
+- **Work inside submodules.** A write never enters a submodule: every one runs with `submodule.recurse=false`. With that
+  setting `switch`, `reset --keep`, `checkout --ours` and the `reset --merge` inside of `merge --abort`,
+  `cherry-pick --abort` and `--skip` move a submodule to the recorded commit with a reset that drops its changed files
+  without a word and leaves commits made on no branch to its reflog. After a switch the submodule is therefore listed as
+  changed until the user updates it, as git does without the setting and Burl after every pull. The other danger needs
+  no setting: when a commit has a file or a link in place of a submodule, git deletes the submodule's directory with
+  everything in it, also a repository whose `.git` is inside and exists nowhere else. `FilesInTheWay` takes the files of a
+  submodule for files that git does not track, so the write is refused (409 `files-in-the-way`), abort and skip too. Only an
+  empty directory, as of a submodule that is not checked out, does not stop it.
+- **Content that git does not see.** `stash push`, `rebase.autoStash`, `merge.autoStash`, `rebase --abort` and `rebase --skip` run `reset --hard`, and
+  so does every real merge that git (2.38 and later) refuses, for example because of local changes: it then brings back
+  only what a stash has. Lost without a word is what stands in place of a tracked file (a folder, a whole repository, or a
+  file or link in place of its folder) and what `git update-index --assume-unchanged` hides. `UnseenFiles` finds both with
+  `diff --raw` and `ls-files -v`: 409 `files-in-the-way` for the first, 409 `marked-files-changed` for the second. A merge
+  that git would refuse is not started at all: 409 `local-changes-in-the-way` when anything is staged or the merge writes a
+  changed file (`TouchedAsync`, which counts any file that may be the target of a rename). `reset --hard` leaves changes
+  that `--skip-worktree` hides, but a conflict overwrites them, so a merge, rebase, cherry-pick or revert that touches
+  such a file is refused with `marked-files-changed` too. Commands that only write the files of commits otherwise lose
+  nothing but a link in place of a folder, so they are refused only when they write below it. Abort and skip copy marked
+  files like the others.
+- **Changes that git puts aside.** With `merge.autoStash` and `rebase.autoStash` git stashes the local changes, but in no
+  list: until the operation ends only the ref `MERGE_AUTOSTASH` or the file `autostash` of the rebase names them. When the
+  operation ends git applies them and overwrites ignored files that were made meanwhile, so continue, skip and the commit
+  that ends a merge look for those first (409 `files-in-the-way`), and abort copies them. git also forgets the changes:
+  `merge --abort` deletes the ref before it finds out that it cannot reset the files, a merge without a name and e-mail or
+  a killed one leaves the ref behind without a merge in progress, and before git 2.47 so does a rebase that a hook
+  refuses. After a `merge`, `pull`, `rebase` or `commit` that failed, `AutoStash` puts the ref back while the merge is in
+  progress, and otherwise moves the changes to the list of stashes and says so (409 `changes-put-aside`). When Burl or the
+  computer stops as well, or git runs on the command line, nobody does that. The ref does not keep the commit from `git
+gc`, which deletes it after two weeks, and the next merge overwrites the ref (git 2.36) or is refused with `reference
+already exists` (git 2.56). So the status names such a commit (`leftStash`: the ref is there and `MERGE_HEAD` is not,
+  which is also so after `merge --squash`, until the commit), a notice offers to add it to the stashes, and a merge, pull,
+  rebase, cherry-pick or revert in Burl adds it first, because git would apply it in the middle of the commits of the last
+  three. When git can neither apply the changes nor add them to that list, for example on a full disk, it only prints
+  `cannot store <commit>`, and a rebase still ends with success. `AutoStash` reads that message after every write, adds
+  the stash to the list, and names the commit when that fails again. `pull.autoStash` (git 2.51) takes the place of both
+  settings in a pull.
+- **Files that git cannot replace.** One file that another program has open on Windows, or that is in a protected folder,
+  stops git in the middle: a fast-forward, reset, cherry-pick or rebase leaves the files written so far as if the user had
+  changed them, `switch` even ends with success, and the old content of the file then looks like a change that takes back
+  the other branch's work. When git refuses a merge or makes an automatic stash meanwhile, its `reset --hard` stops at
+  the file and the changes of all others are in no stash. Before every write Burl asks for each file that git will write
+  or delete whether that is possible (`HeldFiles`), and does nothing when it is not (409 `files-held` with the paths).
+  On Windows nobody may have the file open, not even for reading and with its deletion shared, because before Windows 11
+  the name of a deleted file stays taken until the last program closed it; a scanner that has it open for a moment is
+  waited for. The question is asked with the same rights as git has: in Git Bash an administrator deletes also files that
+  deny it. Elsewhere only the folder has to be writable. A program can still open a file while git runs, so
+  `WriteSession` reads git's messages about files it could not write, and 409 `files-not-written` says whether git went
+  on to the end and what to do with the files. Discards and their undo are checked the same way.
+- **Filters that must not fail.** git runs a filter with `filter.<name>.required` file by file while it changes the working
+  tree. When one fails, for example because Git LFS cannot reach its server, is over its quota or is not installed, git
+  stops at once: files are rewritten or deleted, the branch is the old one, and all of that looks like changes of the user.
+  So `RequiredFilters` runs these filters beforehand, as the last check of a write: `cat-file --batch --filters` on the
+  contents that the write puts into files, with the attributes of their commit (`attr.tree`, git 2.43; older git takes
+  those of the working tree). When one fails, nothing is done (409 `filter-failed` with the output). Git LFS stores
+  what it downloads, so the write itself only copies it; objects that are there already are not run through the filter, except the
+  smallest one, which shows that the program works. The downloads run four at a time, slower than in a checkout, where Git
+  LFS asks for them together. A filter that fails only during the write is reported as `files-not-written`, also when git calls
+  it a success because the filter process never returned a file that it had put off.
+- **Files that do not fit on the disk.** On a full disk git stops in the middle of nearly every write that changes files,
+  says only `unable to write file` without a reason, and an automatic stash can end in no list. So `DiskSpace` adds up
+  before the write what it needs: the files it writes (`cat-file --batch-check`, for Git LFS the size in the pointer and once
+  more what is downloaded), the user's changes that go to a stash and back, the index and 16 MB for all the rest. The old
+  contents of replaced files do not count as free, because a snapshot may keep them. When the disk of the working tree
+  or of the repository has less, nothing is done (409 `disk-full` with both numbers), and after the copies for an undo are
+  made Burl looks again. Staging and committing are not checked: git itself changes nothing when they do not fit. A
+  file system that does not tell its size is not checked, and `Burl:Git:CheckFreeSpace=false` turns the check off for one
+  that tells it wrong.
+- **Files that git cannot create.** Most file systems take names up to 255 bytes, on Windows 255 characters, so a file
+  with 90 Chinese characters in its name from a Mac or Windows does not exist on Linux. git notices it before the write
+  only when the file's folder exists already. Otherwise `switch` ends with success and the file looks deleted, other
+  writes stop in the middle, and an automatic stash is lost because its `reset --hard` fails. `LongNames` checks every
+  file that a write creates, and every tracked file before a write that resets the working tree or whose abort does (a
+  rebase): 409 `names-too-long`. A clone is the exception, because its files are not known before: git leaves the
+  repository with an empty index then, so all files look deleted and the deletion staged, and 422
+  `clone-not-checked-out` says how to get them.
 - **A failed `post-checkout` hook is not a refusal.** git runs it after `switch`, `restore` and `checkout` have done
   their work and ends with its exit code. Burl looks whether HEAD moved to the target, or whether every file was
   written, and then reports 422 `checkout-hook-failed` ("Done, but a hook failed") with the hook's output; a discard
@@ -231,7 +356,8 @@ for them (`SchemaReferenceIds`).
   returns and newlines and reports every line (`GitRequest.StandardErrorProgress`), and keeps only newline-ended
   lines as the error text. The client picks an operation id, subscribes to
   `GET …/operations/{id}/progress` (server-sent events: `ready`, then the latest `progress`), and sends the id with
-  the request, so the request itself keeps plain problem details; cancelling aborts the request, which stops git.
+  the request, so the request itself keeps plain problem details; cancelling aborts the request, which stops git, and
+  `canCancel` in the progress says when it no longer does.
   Ended ids are remembered for a minute, so a subscriber that comes late gets the end instead of waiting for it.
   `Burl:Git:NetworkTimeout` (30 minutes) limits the time without progress, not the whole transfer: a large repository
   can take hours on a slow line, and a stopped clone is removed.
@@ -243,7 +369,7 @@ for them (`SchemaReferenceIds`).
   Submodules are never fetched or pushed (`--no-recurse-submodules`): their config is outside the trust check.
 - **Background fetch** is off until the user turns it on (`fetchInBackground`), because it contacts the remotes of every
   open repository. `BackgroundFetchService` fetches each one every `Burl:BackgroundFetch:Interval` (10 minutes) with
-  `fetch --quiet --no-recurse-submodules --no-write-fetch-head --all`; repositories on servers and those that do not
+  `fetch --quiet --no-recurse-submodules --no-write-fetch-head --no-prune-tags --all`; repositories on servers and those that do not
   allow writes are skipped. git before 2.41 forgets `--no-write-fetch-head` when it fetches all remotes, and a pull in a
   terminal could then merge the wrong commit from `FETCH_HEAD`, so Burl names the remotes one by one there. It does not
   hold the repository's write lock, so a slow remote never delays a commit, and the user's own fetch, pull or push
@@ -251,6 +377,14 @@ for them (`SchemaReferenceIds`).
   (`BatchMode`, unless the user has an ssh command of their own) and the windows of the Git Credential Manager are off.
   Failures are only logged; the first one is tried again after 30 seconds, because the network of a computer that slept
   comes back a little later.
+- **A fetch keeps local branches.** A remote may be set to write them (`remote.<name>.fetch = +refs/heads/*:refs/heads/*`):
+  git then moves a branch away from commits that were never pushed, and with `fetch.prune` deletes the branches that the
+  remote does not have, the current one and its reflog included. A fetch in the background, which nobody asked for,
+  writes only branches of remotes and new tags: a remote set to write anything else gets just the refspecs into
+  `refs/remotes/` (`--refmap= --stdin`; without `--refmap=` git applies the others too), and `fetch.pruneTags` does not
+  delete tags of the user's own. The user's own fetch and a pull are refused when a refspec with `+`, or any with
+  pruning, writes into local branches (409 `fetch-overwrites-branches`, `FetchTargets`). A bare repository without
+  worktrees is left out: there the branches are copies.
 - **Fetch** takes a configured remote name or all remotes and otherwise follows the user's config (refspecs,
   `fetch.prune`). **Pull** follows `pull.rebase`, `pull.ff` or `branch.<name>.rebase` when one is set; without them it
   only fast-forwards and a diverged branch is 409 `pull-not-fast-forward`, after which the user chooses `--no-rebase`
@@ -263,13 +397,18 @@ for them (`SchemaReferenceIds`).
   is only `--force-with-lease --force-if-includes`: the remote branch must still be where the last fetch saw it,
   and that commit must have been part of the local branch. A forced push goes to the remote the rejected one went to
   and sets the upstream like it.
+- **The branch a question named** is sent with the answer. Pull, push, merge, rebase, cherry-pick and revert work on the
+  branch that is checked out, which may be another one by the time the user answers "Merge … into main?" or chooses
+  "Force push"; the host then does nothing and answers 409 `branch-changed`. It asks git with
+  `symbolic-ref --quiet HEAD`, the only form of that command in the read allowlist, which also names a branch without
+  commits.
 - **Stashes** are addressed by their commit id; right before the write Burl finds its `stash@{n}` in
   `stash list`, so a stash added or dropped meanwhile cannot shift the target (404 `stash-not-found` when it is
   gone). Saving is `stash push [--include-untracked] [--message <text>]`, without `--quiet`, with which git does not say
   why it could not save; the message follows `--message`, so the policy allows it to start with `-`. git makes the
   stash first and then cleans the working tree, and stops there at a file that it cannot remove or replace: some files
-  are still changed then, and others are deleted. Burl looks first whether another program has one of the files open or
-  their directory is protected, and stashes nothing then (409 `stash-files-held`). When git stops nevertheless (a
+  are still changed then, and others are deleted. Burl stashes nothing when it cannot replace one of the files (409
+  `files-held`). When git stops nevertheless (a
   program uses an untracked directory), Burl says that the stash was made (409 `stash-incomplete`) and not that git
   refused. Applying and popping restore the staged part (`--index`) unless the user
   chose otherwise after 409 `stash-index-conflict`; conflicts leave unmerged files and keep a popped stash
@@ -283,7 +422,7 @@ for them (`SchemaReferenceIds`).
   paths only after it created the stash, so Burl first refuses (409 `path-not-stashable`) a staged deletion, a staged
   new file missing from the working tree and a path that is gone; git would leave a stash that may not apply. git
   copies what is staged in other files into such a stash too, which the dialog says.
-- **Merge and rebase** start from a branch, tag or commit as `merge --no-edit <rev>` (git's message, the user's
+- **Merge and rebase** start from a branch, tag or commit as `merge --no-edit --no-stat <rev>` (git's message, the user's
   `merge.ff`) or `rebase <rev>`, after `rev-parse --verify`; another operation in progress is 409
   `operation-in-progress`. Exit code 1 with unmerged files is a stop, not a failure: the result's `stoppedIn` names
   the operation. A stop without unmerged files (a hook failed, an untracked file is in the way, a squash leaves no
@@ -295,10 +434,24 @@ for them (`SchemaReferenceIds`).
   (`rebase --skip`) or aborts; a merge aborts with `merge --abort`. Continuing passes `-c core.editor=true`, so each
   commit keeps its message and no editor starts, and the runner removes inherited `GIT_EDITOR`/`GIT_SEQUENCE_EDITOR`,
   which would override it.
+- **Skip and Abort ask first**, because they take away what is not committed: the conflicts resolved so far and, in a
+  rebase, which resets every tracked file, also changes of files without a conflict. The question names those files. A merge,
+  cherry-pick and revert leave them alone.
+- **What they replace is copied first**, and so is a conflicted file before it is replaced with one side: into the same
+  store as discarded files, with the same limits, undo and list (**Restore discarded changes…**). The copies are of all
+  tracked files with a conflict or a change; when git is done, those of the files it left alone are deleted again. A file
+  staged exactly as in the commit being applied is not copied: git staged it, and the commit has it. A merge of
+  thousands of files would otherwise push the copies of real work out of the store. When the copies would be too large,
+  nothing is done and the user is asked to go on without undo.
+- **Continue and skip name the commit** the banner showed, and the host does nothing when the operation has stopped at
+  another one since (409 `operation-moved-on`). The buttons work again before the new state is read, so a second click
+  could leave out a commit nobody saw. The second click of a double click is ignored there and at "Undo last commit":
+  these buttons act on the next commit each time.
 - **Repository formats.** With the reftable format, the default from git 3.0 on, `CHERRY_PICK_HEAD`, `REVERT_HEAD` and
   `REBASE_HEAD` are refs in tables instead of files. A `reftable` directory in the git directory tells, and Burl then
-  asks the running `cat-file` for them. Everything else reads refs through git anyway. CI runs the .NET tests a second
-  time with `GIT_DEFAULT_REF_FORMAT=reftable` and `GIT_DEFAULT_HASH=sha256`.
+  lists them with `for-each-ref --include-root-refs`. It takes no branch of the same name for one, and does not leave out
+  one whose commit is unreadable: that must not pass for "nothing is in progress". Everything else reads refs through git
+  anyway. CI runs the .NET tests a second time with `GIT_DEFAULT_REF_FORMAT=reftable` and `GIT_DEFAULT_HASH=sha256`.
 - **Bare repositories.** `safe.bareRepository=explicit`, the default from git 3.0 on, makes git refuse one because its
   config may name programs. Burl passes `safe.bareRepository=all`, as it runs such programs only in a trusted
   repository; a write passes it only in a bare repository, because hooks inherit it. `--git-dir` would also switch
@@ -336,8 +489,9 @@ for them (`SchemaReferenceIds`).
   messages of rebased commits, as `git commit` does. A stopped cherry-pick or revert offers the message without git's
   list of conflicts, with all lines of its own. A revert always gets the usual title (`revert.reference=false`), because
   git's other form is a placeholder for an editor.
-- **The committer is checked first** (`git var GIT_COMMITTER_IDENT`) by a history edit, a cherry-pick and a revert.
-  Without `user.name` or `user.email` git fails only at the first commit and leaves its changes staged.
+- **The committer is checked first** (`git var GIT_COMMITTER_IDENT`) by a merge, rebase, history edit, cherry-pick and
+  revert. Without `user.name` or `user.email` git fails only at the first commit and leaves its changes staged, or a rebase
+  stopped at its first step.
 - **Marking a conflicted file as resolved** stages it; files that still have lines starting with `<<<<<<< ` or
   `>>>>>>> ` are listed first and need a second confirmation. `checkout --ours`/`--theirs -- <paths>` replaces a
   conflicted file with one side (in a rebase, HEAD is the commit being built on and the incoming side the commit being
@@ -468,6 +622,22 @@ for them (`SchemaReferenceIds`).
   object downloads it, `cat-file --batch-check` included, and `-c remote.<name>.promisor=false` does not prevent that.
   Only `GIT_NO_LAZY_FETCH=1` (git 2.44) makes reads fail instead. With an older git, Burl refuses to open a partial
   clone rather than risk writing to it; missing blobs are shown as "not downloaded".
+- **Writes download what they need, before they start.** Without the contents of the other commit a write cannot work,
+  and git asks for them late: `switch`, `reset --keep` and `rebase` delete the files that the target does not have first,
+  so without a connection they stop with those files gone. `MissingContents` takes the object ids from the changes that
+  the other checks of the write read anyway, looks with `cat-file --batch-check` which are missing, and downloads them all
+  with the `fetch` that git itself uses for it. When that fails, nothing is done (409 `contents-not-downloaded`). A discard,
+  a stash and an abort do the same for the contents they bring back. The remotes and their programs count for the trust
+  check like in every fetch.
+- **Old contents too.** A merge, rebase, cherry-pick, revert or stash also needs the contents before the changes, and a
+  cherry-pick and a revert read them again for the summary they print after the commit: without a connection they end with
+  an error although the commit is made. A merge and a pull print a summary of all files too, so both run with `--no-stat`,
+  which also makes a merge of 5,000 files 40 % faster.
+- **Files outside of a sparse checkout are left out**, as git does, or a switch in a large repository would download all of
+  it. `sparse-checkout check-rules` (git 2.41) tells them; with an older git everything is downloaded. A merge or rebase
+  writes them too when they conflict, and git compares contents to find renames. So such a file is left out there only when
+  our side did not touch it and has deleted nothing, and theirs did not delete a file that ours changed. Required
+  filters and what they download follow the same rule.
 
 ## Untrusted repositories
 
@@ -489,9 +659,9 @@ for them (`SchemaReferenceIds`).
 - **More than config** can run programs in a write, and is listed the same way: the hooks git would run from the
   repository's `hooks` directory (known hook names; executable ones outside Windows) or a repository-local
   `core.hooksPath`; every line of `rebase-merge/git-rebase-todo` that is not one of git's own steps (`exec`); and
-  `submodule.recurse` of any scope in a repository with submodules, whose own config a checkout would then use. Hooks in
-  a `core.hooksPath` from the user's global or system config are the user's own. None of this restricts reads, which
-  never run it.
+  `submodule.recurse` of any scope in a repository with submodules, whose own config a checkout would then use (a second
+  barrier, because Burl's writes turn the setting off). Hooks in a `core.hooksPath` from the user's global or system
+  config are the user's own. None of this restricts reads, which never run it.
 - **Neutralising** adds `-c` overrides to every invocation through a per-repository runner: `core.fsmonitor=false`,
   empty filter commands plus `filter.<name>.required=false` (a required filter without a command is otherwise an
   error), empty `gpg.program` (signature status then shows as unverifiable). Diff drivers need nothing: every diff,
@@ -637,6 +807,12 @@ for them (`SchemaReferenceIds`).
   (filters, selected commit or file), and folded groups and open directories stay (`useKeySet`). Both belong to the
   repository tab and end with it. The icon of the view that is already open clears its filters and selection; links
   inside the views, such as "All commits", open them without any.
+- **A new address is rendered at once.** React Router renders it as a transition by default, which later input may
+  overtake: `Ctrl+W` right after a click on a tab closed the tab shown before. `useTransitions={false}` renders it
+  before the next key or click; switching views and tabs became faster too, because the first frame already shows them.
+- **An action that ends late does not take the user away.** A repository that opens slowly after the user went to
+  another page is only added as a tab (`useShownPath`), closing a tab changes the page only when that tab is still
+  shown, and a dialog that was closed gives up what it asked for.
 - **A held key moves only the selection.** The details of a list and the address follow a single move at once, but
   not the moves of a held key: the last one is shown when they pause for 120 ms (`useSelectionAhead`). Each row passed
   would cost up to four git processes, and WebKit throws once the address has changed 100 times in 10 seconds, which
@@ -747,8 +923,14 @@ for them (`SchemaReferenceIds`).
   ranges (binary search, O(log n) per scroll event). Ribbons between the editors are SVG paths drawn for the visible
   range only.
 - **Intra-line highlighting** (words, characters, whole lines or none) is computed in the browser with `diff`
-  (jsdiff) for changed line pairs. A pair with more than 200 edits is highlighted whole, and so are the pairs left
-  after 250 ms, so a long line or a huge change does not block the window.
+  (jsdiff) for changed line pairs, but only for the visible lines and 50 lines around them, so it does not matter how
+  much changed in the file. A pair with more than 200 edits is highlighted whole. While the user types, the decorations
+  move with the text and are made again when git's hunks of that text arrive.
+- **Files with very many changes.** git's `histogram` looks through the rest of the file again after every change, so
+  20,000 changes in 140,000 lines take it 8 s. When it takes longer than 250 ms, git also compares with `patience`, from
+  which histogram is derived; if the changes times the lines are more than 150 million, that result is used
+  (`HistogramLimit`). The size decides, so staging lines usually finds the same changes as the diff shows; when it does not, it
+  refuses with 409 `diff-changed` and writes nothing.
 - **Navigation.** F7 / Shift+F7 move between changes; at the last change the first press shows a hint and the second
   press opens the next file, as in the change list order.
 - **Preferences** (layout, highlighting, whitespace mode, collapsing and context lines, synchronised scrolling,
@@ -785,6 +967,13 @@ for them (`SchemaReferenceIds`).
   that saves atomically. Read-only files answer 422 `file-read-only`. On Windows another program that has
   the file open for a moment, such as a virus scanner, refuses the replacement, so it is tried again for half a second
   (`FileReplacement`, also for Burl's own files).
+- **A save takes turns with git.** git looks for local changes only before it starts to write, so a file saved during a
+  switch, a pull or a hook that puts changes aside would be overwritten without a word, or would bring the old
+  version onto the new branch. So a save waits for Burl's writes in the same working tree
+  (`RepositoryWriter.RunOnFilesAsync`); a fetch and a push change no files and hold up no save, a pull does from the
+  end of its fetch. For another git process it waits while `index.lock` exists, at most `IndexLockWait`, and is then
+  refused (409 `repository-locked`); the edit stays in the buffer. Right before the swap the file is read again, as
+  other programs know no turns.
 - **Allowed targets.** A path inside the working tree (the same validation as reads: no `.git`, no directory link
   leading outside or into `.git`, also not through another link) that is a regular file. Symbolic links, directories,
   FIFOs, sockets and devices are refused. .NET reports FIFOs and devices as normal files on Linux, so the type comes
@@ -805,6 +994,11 @@ for them (`SchemaReferenceIds`).
   the save, so a change on disk between the banner and the save is still refused. A buffer that differs from its
   file only in line breaks is clean: the editor joins mixed line breaks into one kind as it loads a file, so a
   typed and deleted character would otherwise hold the old text against later changes on disk.
+- **While a save runs** typing goes on, and `Ctrl+S` saves again after it; saves of one file never overlap. The git
+  writes of the repository wait for the saves that are running, so staging right after `Ctrl+S` takes the new text. The
+  questions about unsaved edits wait too, for a second at most (`EditBuffers.afterSaves`). A read of the file that was
+  asked for before the save ended holds the text it replaced and is ignored, also when the file is opened again before
+  it was read once more.
 - **Quitting with unsaved edits.** The UI reports to the host whether it holds unsaved edits
   (`PUT /api/app/unsaved-changes`). While it does, closing the window sends `close-requested` on the app event
   stream instead; the UI asks to save all, discard or cancel (listing the files of every repository) and closes the
@@ -985,6 +1179,9 @@ for them (`SchemaReferenceIds`).
   without `/` is matched in the file name first; a query that continues the previous one searches only its matches.
   The chosen file opens in the Files view, at the Files view's revision when it is open there and at HEAD otherwise.
   A bare repository has no index, so quick-open is off there.
+- **Pickers** (go to file, branches, revisions, commands) share `usePickerSelection`: the option the user moved to
+  stays chosen when the list changes under it, for example after a fetch in the background. Enter pressed before the
+  search of files has caught up with the text waits for it, instead of opening a match of an earlier text.
 - **Quick-open is measured in Node.** `src/Burl.Web/scripts/bench-quick-open.ts` runs the worker's matcher over
   200k paths (the large repository's paths, repeated under numbered top-level directories), types several queries one
   character at a time and reports the slowest keystroke (< 50 ms) in the result format that `compare` reads.

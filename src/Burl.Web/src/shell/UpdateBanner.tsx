@@ -77,11 +77,13 @@ export function UpdateBanner() {
               type="button"
               className={buttonClass}
               onClick={() => {
-                if (buffers.hasUnsavedChanges()) {
-                  setAsking(true);
-                } else {
-                  restart();
-                }
+                buffers.afterSaves(() => {
+                  if (buffers.hasUnsavedChanges()) {
+                    setAsking(true);
+                  } else {
+                    restart();
+                  }
+                });
               }}
             >
               Restart to update

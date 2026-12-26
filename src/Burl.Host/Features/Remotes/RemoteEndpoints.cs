@@ -11,14 +11,16 @@ namespace Burl.Host.Features.Remotes;
 /// <param name="OperationId">Id the client subscribed to for progress (letters, digits and '-', at most 64).</param>
 public sealed record FetchRequest(string? Remote, string? OperationId);
 
+/// <param name="Branch">The branch the user saw as the current one; omit for whichever is.</param>
 /// <param name="Mode">Default follows pull.rebase/pull.ff and otherwise only fast-forwards.</param>
 /// <param name="OperationId">Id the client subscribed to for progress.</param>
-public sealed record PullRequest(PullMode? Mode, string? OperationId);
+public sealed record PullRequest(string? Branch, PullMode? Mode, string? OperationId);
 
+/// <param name="Branch">The branch the user saw as the current one; omit for whichever is.</param>
 /// <param name="Remote">Remote for a branch without an upstream of the same name; it becomes the upstream. Omit to push to the upstream.</param>
 /// <param name="ForceWithLease">Replace the remote branch if it is still where this repository last fetched it and that commit is part of the branch.</param>
 /// <param name="OperationId">Id the client subscribed to for progress.</param>
-public sealed record PushRequest(string? Remote, bool? ForceWithLease, string? OperationId);
+public sealed record PushRequest(string? Branch, string? Remote, bool? ForceWithLease, string? OperationId);
 
 /// <param name="StoppedIn">The merge or rebase that stopped with conflicts; null when the pull completed.</param>
 public sealed record PullResponse(OperationInProgress? StoppedIn);
@@ -40,15 +42,15 @@ internal static class RemoteEndpoints
 
         repo.MapPost("/fetch", FetchAsync)
             .WithName("Fetch")
-            .WithDescription("Fetches one remote or all, as configured. 422 remote-authentication-failed when credentials are missing or refused; 422 git-refused with git's output for other failures.");
+            .WithDescription("Fetches one remote or all, as configured. 409 fetch-overwrites-branches when a refspec may replace or delete local branches; 422 remote-authentication-failed when credentials are missing or refused; 422 git-refused with git's output for other failures.");
 
         repo.MapPost("/pull", PullAsync)
             .WithName("Pull")
-            .WithDescription("Pulls the upstream into the current branch. 409 no-current-branch, upstream-missing, or pull-not-fast-forward (choose merge or rebase); conflicts return stoppedIn, another stop is 409 operation-stopped with git's output.");
+            .WithDescription("Pulls the upstream into the current branch. 409 no-current-branch, branch-changed when it is not the given one, upstream-missing, or pull-not-fast-forward (choose merge or rebase); 409 fetch-overwrites-branches like fetch; 409 operation-in-progress during a merge or cherry-pick; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed, disk-full, local-changes-in-the-way, marked-files-changed, identity-missing and changes-put-aside like merge, after the fetch; conflicts return stoppedIn, another stop is 409 operation-stopped with git's output. Aborting the request stops git only until it changes files, which the progress says with canCancel.");
 
         repo.MapPost("/push", PushAsync)
             .WithName("Push")
-            .WithDescription("Pushes the current branch to its upstream of the same name, or to the given remote and tracks it. 409 upstream-missing or push-rejected with the reason.");
+            .WithDescription("Pushes the current branch to its upstream of the same name, or to the given remote and tracks it. 409 branch-changed when it is not the given one, upstream-missing, or push-rejected with the reason.");
 
         return app;
     }
@@ -108,7 +110,7 @@ internal static class RemoteEndpoints
     /// <param name="writer">Runs write operations.</param>
     /// <param name="hub">Progress of running operations.</param>
     /// <param name="options">The network time limit.</param>
-    /// <param name="cancellationToken">Request aborted; stops git.</param>
+    /// <param name="cancellationToken">Request aborted; stops git until it changes files.</param>
     private static async Task<PullResponse> PullAsync(
         string repoId,
         PullRequest request,
@@ -120,7 +122,7 @@ internal static class RemoteEndpoints
     {
         var repository = registry.Get(repoId);
         using var progress = OperationProgressStream.Publish(hub, repoId, request.OperationId);
-        var result = await RemoteService.PullAsync(writer, repository, request.Mode ?? PullMode.Default, progress, options.Value.NetworkTimeout, cancellationToken);
+        var result = await RemoteService.PullAsync(writer, repository, request.Branch, request.Mode ?? PullMode.Default, progress, options.Value.NetworkTimeout, cancellationToken);
         return new PullResponse(result.StoppedIn);
     }
 
@@ -143,6 +145,6 @@ internal static class RemoteEndpoints
         var repository = registry.Get(repoId);
         using var progress = OperationProgressStream.Publish(hub, repoId, request.OperationId);
         return await RemoteService.PushAsync(
-            writer, repository, request.Remote, request.ForceWithLease ?? false, progress, options.Value.NetworkTimeout, cancellationToken);
+            writer, repository, request.Branch, request.Remote, request.ForceWithLease ?? false, progress, options.Value.NetworkTimeout, cancellationToken);
     }
 }

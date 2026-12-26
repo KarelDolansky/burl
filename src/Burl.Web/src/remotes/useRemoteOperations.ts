@@ -12,6 +12,7 @@ import {
   type RemoteProgress,
 } from '../api/remotes';
 import { useRepositoryState } from '../app/useRepositoryState';
+import { useRepositoryStatus } from '../app/useRepositoryStatus';
 import { useWriteRunner } from '../app/useWriteRunner';
 import { useWorkingTreeGuard } from '../edit/useWorkingTreeGuard';
 
@@ -24,12 +25,26 @@ export interface RunningOperation {
   cancel: () => void;
 }
 
-/** A question the user answers before the operation goes on. */
+/** A question the user answers before the operation goes on. The answer is meant for `branch` only. */
 export type RemoteQuestion =
-  | { kind: 'diverged'; output: string }
+  | { kind: 'diverged'; branch: string }
   | { kind: 'upstream-missing'; branch: string; upstream: string | null }
   /** `remote` is where the push was asked to go; null: the branch's own remote. */
-  | { kind: 'push-rejected'; remote: string | null; reason: string; output: string };
+  | { kind: 'push-rejected'; branch: string; remote: string | null; reason: string; output: string };
+
+interface PullOptions {
+  mode?: PullMode;
+  /** The branch a question was about; without it the one shown as the current one. */
+  branch?: string;
+}
+
+interface PushOptions {
+  /** Where a branch without an upstream of the same name goes. */
+  remote?: string | null;
+  forceWithLease?: boolean;
+  /** Like {@link PullOptions.branch}. */
+  branch?: string;
+}
 
 function newOperationId(): string {
   return crypto.randomUUID();
@@ -49,6 +64,7 @@ export function useRemoteOperations(repoId: string) {
   const [question, setQuestion] = useRepositoryState<RemoteQuestion | null>(repoId, 'remote.question', null);
   const workingTree = useWorkingTreeGuard(repoId);
   const { guard } = workingTree;
+  const shownBranch = useRepositoryStatus(repoId).data?.branch.head ?? null;
 
   const run = useCallback(
     (
@@ -75,11 +91,12 @@ export function useRemoteOperations(repoId: string) {
           if (controller.signal.aborted) {
             return;
           }
-          if (error instanceof ApiError) {
-            const problem = error.problem;
+          const problem = error instanceof ApiError ? error.problem : undefined;
+          const branch = problem?.branch;
+          if (error instanceof ApiError && branch !== undefined) {
             switch (error.kind) {
               case 'pull-not-fast-forward':
-                setQuestion({ kind: 'diverged', output: problem?.output ?? '' });
+                setQuestion({ kind: 'diverged', branch });
                 return;
               case 'upstream-missing':
                 if (operation !== 'push') {
@@ -87,7 +104,7 @@ export function useRemoteOperations(repoId: string) {
                 }
                 setQuestion({
                   kind: 'upstream-missing',
-                  branch: problem?.branch ?? '',
+                  branch,
                   upstream: problem?.upstream ?? null,
                 });
                 return;
@@ -95,6 +112,7 @@ export function useRemoteOperations(repoId: string) {
                 if (problem?.reason !== 'remote-rejected' && problem?.reason !== 'other') {
                   setQuestion({
                     kind: 'push-rejected',
+                    branch,
                     remote,
                     reason: problem?.reason ?? 'other',
                     output: problem?.output ?? '',
@@ -129,26 +147,28 @@ export function useRemoteOperations(repoId: string) {
     }, [repoId, run]),
     /** Pulls after unsaved edits were saved or dropped. */
     pull: useCallback(
-      (mode: PullMode = 'Default') => {
+      ({ mode = 'Default', branch }: PullOptions = {}) => {
+        const pulled = branch ?? shownBranch;
         guard('Pull', () => {
           run('pull', async (operationId, signal) => {
-            await pull(repoId, mode, operationId, signal);
+            await pull(repoId, pulled, mode, operationId, signal);
           });
         });
       },
-      [guard, repoId, run],
+      [guard, repoId, run, shownBranch],
     ),
     push: useCallback(
-      (remote: string | null = null, forceWithLease = false) => {
+      ({ remote = null, forceWithLease = false, branch }: PushOptions = {}) => {
+        const pushed = branch ?? shownBranch;
         run(
           'push',
           async (operationId, signal) => {
-            await push(repoId, remote, forceWithLease, operationId, signal);
+            await push(repoId, pushed, remote, forceWithLease, operationId, signal);
           },
           remote,
         );
       },
-      [repoId, run],
+      [repoId, run, shownBranch],
     ),
     dismissFailure: runner.dismissFailure,
     dismissTrustRequest: runner.dismissTrustRequest,

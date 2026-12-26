@@ -1,6 +1,7 @@
 import { hashKey, keepPreviousData, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { queryKeys } from '../api/queryKeys';
+import { askedAt } from '../api/reads';
 import { refreshRepository } from '../api/refreshRepository';
 import { fetchBufferHunks, fetchFile, fetchHunks, type FileContent, type Hunk } from '../api/repositories';
 import { useOpenInEditor } from '../app/useOpenInEditor';
@@ -15,7 +16,7 @@ import { editorHunks, gitSelection } from '../diff/gitLines';
 import { isDirty, sameContent, type DiskVersion } from '../edit/editBuffers';
 import { EditNotice } from '../edit/EditNotice';
 import { saveBuffer, saveMerge, type SaveOutcome } from '../edit/saveBuffer';
-import { useEditBuffer, useEditBuffers } from '../edit/useEditBuffers';
+import { useEditBuffer, useEditBuffers, useIsSaving } from '../edit/useEditBuffers';
 import type { Direction } from '../diff/navigation';
 import { splitLines } from '../diff/unified';
 import { DismissibleError } from '../ui/DismissibleError';
@@ -221,25 +222,33 @@ export function ChangeDiff({
 
   const queryClient = useQueryClient();
   const buffers = useEditBuffers();
-  const disk = current.data;
+  const { data: disk, dataUpdatedAt: diskReadAt } = current;
   const inWorkingTreeFile = spec.new?.rev === 'worktree';
   const textOnDisk = access.writable && inWorkingTreeFile && isTextOnDisk(disk) ? disk : null;
   const canEdit = textOnDisk !== null && !textOnDisk.isLossy;
   const buffer = useEditBuffer(repoId, item.path);
-  const [saving, setSaving] = useState(false);
+  const saving = useIsSaving(repoId, item.path);
   const [saveError, setSaveError] = useState<{ key: string; error: Error } | null>(null);
   const [merging, setMerging] = useRepositoryState<Merge | null>(repoId, `merge:${item.path}`, null);
 
   useEffect(() => {
     if (canEdit) {
-      buffers.sync(repoId, item.path, {
-        text: textOnDisk.text,
-        hash: textOnDisk.contentHash,
-        encoding: textOnDisk.encoding,
-        hasByteOrderMark: textOnDisk.hasByteOrderMark,
+      const read = queryClient.getQueryCache().find({
+        queryKey: queryKeys.file(repoId, 'worktree', item.path, full, encoding),
       });
+      buffers.sync(
+        repoId,
+        item.path,
+        {
+          text: textOnDisk.text,
+          hash: textOnDisk.contentHash,
+          encoding: textOnDisk.encoding,
+          hasByteOrderMark: textOnDisk.hasByteOrderMark,
+        },
+        read === undefined ? undefined : askedAt(read),
+      );
     }
-  }, [buffers, repoId, item.path, canEdit, textOnDisk]);
+  }, [buffers, queryClient, repoId, item.path, full, encoding, canEdit, textOnDisk, diskReadAt]);
 
   useEffect(
     () => () => {
@@ -308,10 +317,9 @@ export function ChangeDiff({
   );
 
   const save = async (write: () => Promise<SaveOutcome>): Promise<SaveOutcome | null> => {
-    if (!canEdit || saving) {
+    if (!canEdit) {
       return null;
     }
-    setSaving(true);
     setSaveError(null);
     try {
       return await write();
@@ -319,7 +327,6 @@ export function ChangeDiff({
       setSaveError({ key: item.key, error: error instanceof Error ? error : new Error(String(error)) });
       return null;
     } finally {
-      setSaving(false);
       void refreshRepository(queryClient, repoId);
     }
   };
@@ -355,6 +362,9 @@ export function ChangeDiff({
         })
       : undefined;
   const saveMergeOf = async (disk: DiskVersion, result: string) => {
+    if (saving) {
+      return;
+    }
     const outcome = await save(() => saveMerge(buffers, repoId, item.path, disk, result));
     if (outcome === 'saved' || outcome === 'unchanged') {
       setMerging(null);
@@ -420,7 +430,7 @@ export function ChangeDiff({
           <ConflictBar
             item={item}
             missing={current.data?.kind === 'Missing'}
-            pending={saving || resolving?.pending === true}
+            pending={resolving?.pending === true}
             onMergeView={
               conflictVersions === null
                 ? undefined

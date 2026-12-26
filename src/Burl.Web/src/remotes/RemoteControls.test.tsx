@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { queryKeys } from '../api/queryKeys';
 import type { RepositoryStatus } from '../api/repositories';
 import { RepositoryStatesProvider } from '../app/RepositoryStatesProvider';
 import { EditBuffersProvider } from '../edit/EditBuffersProvider';
@@ -27,6 +28,7 @@ function status(
       isUpstreamGone: false,
     },
     operation: null,
+    leftStash: null,
     changes: { staged: 0, unstaged: 0, untracked: 0, conflicted: 0 },
     entries: [],
   };
@@ -42,9 +44,10 @@ function Harness() {
   );
 }
 
-function renderControls() {
-  return render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+function renderControls(): QueryClient {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
       <RepositoryStatesProvider>
         <EditBuffersProvider>
           <Harness />
@@ -52,6 +55,7 @@ function renderControls() {
       </RepositoryStatesProvider>
     </QueryClientProvider>,
   );
+  return client;
 }
 
 /** Records the JSON body of every call to a handler and answers with the next response. */
@@ -91,6 +95,7 @@ describe('RemoteControls', () => {
       [`POST /api/repos/${repoId}/push`]: sequence(bodies, [
         () =>
           problem(409, 'push-rejected', 'Rejected', {
+            branch: 'main',
             reason: 'fetch-first',
             output: '[rejected] (fetch first)',
           }),
@@ -102,7 +107,10 @@ describe('RemoteControls', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Push 1' }));
     const stream = await progressStream();
     stream.emit('ready');
-    stream.emit('progress', JSON.stringify({ text: 'Writing objects:  45% (9/20)', percent: 45 }));
+    stream.emit(
+      'progress',
+      JSON.stringify({ text: 'Writing objects:  45% (9/20)', percent: 45, canCancel: true }),
+    );
 
     const dialog = await screen.findByRole('alertdialog', { name: 'Push rejected' });
     expect(dialog.textContent).toContain('[rejected] (fetch first)');
@@ -112,11 +120,44 @@ describe('RemoteControls', () => {
     await waitFor(() => {
       expect(bodies).toHaveLength(2);
     });
-    expect(bodies[0]).toMatchObject({ remote: null, forceWithLease: false });
-    expect(bodies[1]).toMatchObject({ remote: null, forceWithLease: true });
+    expect(bodies[0]).toMatchObject({ branch: 'main', remote: null, forceWithLease: false });
+    expect(bodies[1]).toMatchObject({ branch: 'main', remote: null, forceWithLease: true });
     await waitFor(() => {
       expect(screen.queryByRole('alertdialog')).toBeNull();
     });
+  });
+
+  it('answers for the branch the question was about after another one was checked out', async () => {
+    const bodies: unknown[] = [];
+    let head = 'main';
+    mockApi({
+      [`GET /api/repos/${repoId}/status`]: () => json(status(head, `origin/${head}`, 1, 0)),
+      [`POST /api/repos/${repoId}/push`]: sequence(bodies, [
+        () => {
+          head = 'topic';
+          return problem(409, 'push-rejected', 'Rejected', {
+            branch: 'main',
+            reason: 'fetch-first',
+            output: '',
+          });
+        },
+        () => problem(409, 'branch-changed', "it was meant for the branch 'main'"),
+      ]),
+    });
+    const client = renderControls();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Push 1' }));
+    (await progressStream()).emit('ready');
+    const dialog = await screen.findByRole('alertdialog', { name: 'Push rejected' });
+    expect(dialog.textContent).toContain('commits main does not have');
+    await waitFor(() => {
+      expect(client.getQueryData<RepositoryStatus>(queryKeys.status(repoId))?.branch.head).toBe('topic');
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Force push' }));
+    (await progressStream()).emit('ready');
+
+    expect((await screen.findByRole('alert')).textContent).toContain("meant for the branch 'main'");
+    expect(bodies[1]).toMatchObject({ branch: 'main', forceWithLease: true });
   });
 
   it('forces the push to the remote the rejected push went to', async () => {
@@ -126,7 +167,12 @@ describe('RemoteControls', () => {
       [`GET /api/repos/${repoId}/remotes`]: () => json([{ name: 'backup', url: '/srv/backup.git' }]),
       [`POST /api/repos/${repoId}/push`]: sequence(bodies, [
         () => problem(409, 'upstream-missing', 'No upstream', { branch: 'topic', upstream: null }),
-        () => problem(409, 'push-rejected', 'Rejected', { reason: 'non-fast-forward', output: '' }),
+        () =>
+          problem(409, 'push-rejected', 'Rejected', {
+            branch: 'topic',
+            reason: 'non-fast-forward',
+            output: '',
+          }),
         () => json({ remote: 'backup', branch: 'topic', upToDate: false }),
       ]),
     });
@@ -146,7 +192,7 @@ describe('RemoteControls', () => {
     await waitFor(() => {
       expect(bodies).toHaveLength(3);
     });
-    expect(bodies[2]).toMatchObject({ remote: 'backup', forceWithLease: true });
+    expect(bodies[2]).toMatchObject({ branch: 'topic', remote: 'backup', forceWithLease: true });
   });
 
   it('shows git progress while an operation runs and cancels it', async () => {
@@ -166,7 +212,10 @@ describe('RemoteControls', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Fetch' }));
     const stream = await progressStream();
     stream.emit('ready');
-    stream.emit('progress', JSON.stringify({ text: 'Receiving objects:  45% (9/20)', percent: 45 }));
+    stream.emit(
+      'progress',
+      JSON.stringify({ text: 'Receiving objects:  45% (9/20)', percent: 45, canCancel: true }),
+    );
 
     await waitFor(() => {
       expect(screen.getByRole('status').textContent).toContain('Fetching… 45% Receiving objects');
@@ -178,12 +227,35 @@ describe('RemoteControls', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('offers no Cancel once a pull changes files', async () => {
+    mockApi({
+      [`GET /api/repos/${repoId}/status`]: () => json(status('main', 'origin/main', 0, 2)),
+      [`POST /api/repos/${repoId}/pull`]: () => new Promise<Response>(() => undefined),
+    });
+    renderControls();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Pull 2' }));
+    const stream = await progressStream();
+    stream.emit('ready');
+    screen.getByRole('button', { name: 'Cancel' });
+    stream.emit('progress', JSON.stringify({ text: 'Updating files', percent: null, canCancel: false }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    });
+    expect(screen.getByRole('status').textContent).toContain('Pulling… Updating files');
+  });
+
   it('asks whether to merge or rebase when the pull cannot fast-forward', async () => {
     const bodies: unknown[] = [];
     mockApi({
       [`GET /api/repos/${repoId}/status`]: () => json(status('main', 'origin/main', 1, 2)),
       [`POST /api/repos/${repoId}/pull`]: sequence(bodies, [
-        () => problem(409, 'pull-not-fast-forward', 'Diverged', { output: 'Not possible to fast-forward' }),
+        () =>
+          problem(409, 'pull-not-fast-forward', 'Diverged', {
+            branch: 'main',
+            output: 'Not possible to fast-forward',
+          }),
         () => json({ stoppedIn: 'Merge' }),
       ]),
     });
@@ -199,8 +271,8 @@ describe('RemoteControls', () => {
       expect(bodies).toHaveLength(2);
     });
     expect(bodies).toEqual([
-      expect.objectContaining({ mode: 'Default' }),
-      expect.objectContaining({ mode: 'Rebase' }),
+      expect.objectContaining({ branch: 'main', mode: 'Default' }),
+      expect.objectContaining({ branch: 'main', mode: 'Rebase' }),
     ]);
   });
 
@@ -234,6 +306,6 @@ describe('RemoteControls', () => {
     await waitFor(() => {
       expect(bodies).toHaveLength(2);
     });
-    expect(bodies[1]).toMatchObject({ remote: 'origin', forceWithLease: false });
+    expect(bodies[1]).toMatchObject({ branch: 'topic', remote: 'origin', forceWithLease: false });
   });
 });

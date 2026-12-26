@@ -4,6 +4,7 @@ using System.Text.Json;
 using Burl.Host.Features.Repositories;
 using Burl.Host.Tests.Infrastructure;
 using Burl.Testing;
+using Xunit.Sdk;
 
 namespace Burl.Host.Tests.Features;
 
@@ -65,6 +66,13 @@ public sealed class BranchWriteEndpointsTests : IAsyncLifetime
             var problem = await notMerged.Content.ReadFromJsonAsync<JsonElement>(Ct);
             problem.GetProperty("type").GetString().ShouldEndWith("/branch-not-merged");
             problem.GetProperty("branch").GetString().ShouldBe("topic");
+            problem.GetProperty("commit").GetString().ShouldBe(_repository.Git("rev-parse", "topic"));
+        }
+
+        using (var moved = await _client.PostAsJsonAsync($"/api/repos/{id}/branches/delete", new DeleteBranchRequest("topic", _first), Ct))
+        {
+            moved.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            (await moved.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("type").GetString().ShouldEndWith("/branch-moved");
         }
 
         using (var refused = await _client.PostAsJsonAsync($"/api/repos/{id}/branches/switch", new SwitchBranchRequest("older"), Ct))
@@ -97,6 +105,47 @@ public sealed class BranchWriteEndpointsTests : IAsyncLifetime
         problem.GetProperty("type").GetString().ShouldEndWith("/checkout-hook-failed");
         problem.GetProperty("output").GetString().ShouldBe("tool not found");
         _repository.Git("symbolic-ref", "--short", "HEAD").ShouldBe("older");
+    }
+
+    [Fact]
+    public async Task A_switch_that_could_not_write_every_file_is_reported_as_done()
+    {
+        if (OperatingSystem.IsWindows() || Environment.IsPrivilegedProcess)
+        {
+            throw SkipException.ForSkip("Uses the permissions of a folder.");
+        }
+
+        _repository.WriteFile("held/f.txt", "old\n");
+        _repository.Commit("Third");
+        _repository.Git("switch", "--quiet", "-c", "topic");
+        _repository.WriteFile("a.txt", "c\n");
+        _repository.WriteFile("held/f.txt", "new\n");
+        _repository.Commit("Topic");
+        _repository.Git("switch", "--quiet", "main");
+        var directory = _repository.FullPath("held");
+        var mode = File.GetUnixFileMode(directory);
+        _repository.WriteFile(".git/info/attributes", "a.txt filter=hold\n");
+        _repository.Git("config", "filter.hold.smudge", $"chmod 555 '{directory}'; cat");
+        var id = await OpenAsync();
+        using (var trusted = await _client.PutAsync($"/api/repos/{id}/trust", null, Ct))
+        {
+            trusted.EnsureSuccessStatusCode();
+        }
+
+        try
+        {
+            using var response = await _client.PostAsJsonAsync($"/api/repos/{id}/branches/switch", new SwitchBranchRequest("topic"), Ct);
+
+            response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+            problem.GetProperty("type").GetString().ShouldEndWith("/files-not-written");
+            problem.GetProperty("title").GetString().ShouldBe("Done, but not all files were written");
+            problem.GetProperty("output").GetString().ShouldNotBeNull().ShouldContain("held/f.txt");
+        }
+        finally
+        {
+            File.SetUnixFileMode(directory, mode);
+        }
     }
 
     [Fact]
@@ -134,7 +183,13 @@ public sealed class BranchWriteEndpointsTests : IAsyncLifetime
             taken.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
         }
 
-        await ExpectNoContentAsync($"/api/repos/{id}/tags/delete", new DeleteTagRequest("v1"));
+        using (var moved = await _client.PostAsJsonAsync($"/api/repos/{id}/tags/delete", new DeleteTagRequest("v1", new string('1', 40)), Ct))
+        {
+            moved.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            (await moved.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("type").GetString().ShouldEndWith("/tag-moved");
+        }
+
+        await ExpectNoContentAsync($"/api/repos/{id}/tags/delete", new DeleteTagRequest("v1", _first));
         _repository.Git("tag", "--list").ShouldBeEmpty();
     }
 

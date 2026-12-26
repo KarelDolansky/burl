@@ -25,7 +25,6 @@ public enum ResetMode
 /// <summary>Moves the current branch to another commit.</summary>
 public static partial class ResetService
 {
-    private static readonly IReadOnlySet<int> VerifyExitCodes = new HashSet<int> { 0, 1, 128 };
 
     /// <summary>Exit code 1: some files have changes, which stay as they are.</summary>
     private static readonly IReadOnlySet<int> RefreshExitCodes = new HashSet<int> { 0, 1 };
@@ -42,6 +41,7 @@ public static partial class ResetService
     /// <exception cref="HeadMovedException">HEAD is another commit now.</exception>
     /// <exception cref="CommitPublishedException">A remote branch contains commits that leave the branch and <paramref name="evenIfPublished"/> is false.</exception>
     /// <exception cref="OperationInProgressException">A merge, rebase or another operation waits for the user.</exception>
+    /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
     /// <exception cref="GitRefusedException">git refused because local changes would be lost.</exception>
     public static Task ResetAsync(
         RepositoryWriter writer,
@@ -76,12 +76,8 @@ public static partial class ResetService
                     throw new OperationInProgressException(running, "reset");
                 }
 
-                if (await ResolveAsync(session, "HEAD", token) != head)
-                {
-                    throw new HeadMovedException();
-                }
-
-                var commit = await ResolveAsync(session, target, token)
+                await ExpectedHead.EnsureAsync(session, head, token);
+                var commit = await session.ResolveAsync(target + "^{commit}", token)
                     ?? throw new ArgumentException($"'{target}' is not a commit of this repository.", nameof(target));
                 if (!evenIfPublished)
                 {
@@ -90,18 +86,13 @@ public static partial class ResetService
 
                 if (mode == ResetMode.Drop)
                 {
+                    await FilesInTheWay.EnsureNoneForCheckoutAsync(session, commit, token);
                     await session.RunAsync(["update-index", "-q", "--refresh"], WriteInput.None with { SuccessExitCodes = RefreshExitCodes }, token);
                 }
 
                 await session.RunAsync(["reset", "--quiet", option, commit], token);
             },
             cancellationToken);
-    }
-
-    private static async Task<string?> ResolveAsync(WriteSession session, string revision, CancellationToken cancellationToken)
-    {
-        var result = await session.ReadAsync(["rev-parse", "--verify", "--quiet", revision + "^{commit}"], VerifyExitCodes, cancellationToken);
-        return result.ExitCode == 0 ? Encoding.ASCII.GetString(result.StandardOutput.Span).Trim() : null;
     }
 
     [GeneratedRegex("^[0-9a-f]{4,64}$", RegexOptions.CultureInvariant)]

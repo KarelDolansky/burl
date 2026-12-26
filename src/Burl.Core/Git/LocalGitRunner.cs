@@ -53,8 +53,7 @@ public sealed class LocalGitRunner(IOptions<GitOptions> options, GitProgram git,
             info.Environment.Remove(GitProgram.EnvironmentIsSetVariable);
         }
 
-        var variables = request.Unattended ? GitCommandLine.Variables.Concat(GitCommandLine.UnattendedVariables) : GitCommandLine.Variables;
-        foreach (var (name, value) in variables)
+        foreach (var (name, value) in GitCommandLine.VariablesOf(request))
         {
             info.Environment[name] = value;
         }

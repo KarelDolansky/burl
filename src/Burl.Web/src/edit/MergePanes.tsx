@@ -1,5 +1,6 @@
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
 import type { Preferences } from '../api/settings';
+import { useChangeHighlight } from '../diff/changeHighlight';
 import {
   highlightMode,
   positionAtScrollTop,
@@ -16,7 +17,7 @@ import {
   type Hunk,
   type HunkRanges,
 } from '../diff/hunks';
-import { hunkParts } from '../diff/intraline';
+import { partsOfPairs } from '../diff/intraline';
 import { createDiffModel, forgetModel, monaco } from '../diff/monaco';
 import type { TextReplacement } from '../diff/revert';
 import { RibbonGutter } from '../diff/RibbonGutter';
@@ -96,7 +97,7 @@ export function MergePanes({
   result,
   resultLabel,
   initialLine,
-  readOnly,
+  readOnly = false,
   preferences,
   onResultChange,
   onCursorLine,
@@ -110,7 +111,7 @@ export function MergePanes({
   /** Where the result opens. */
   initialLine?: number;
   /** The result takes no input now, for example while it is saved. */
-  readOnly: boolean;
+  readOnly?: boolean;
   preferences: Preferences;
   onResultChange: (text: string) => void;
   onCursorLine?: (line: number) => void;
@@ -119,6 +120,9 @@ export function MergePanes({
   const [leftEditor, leftRef] = useDiffEditor();
   const [resultEditor, resultRef] = useDiffEditor();
   const [rightEditor, rightRef] = useDiffEditor();
+  const leftChanges = useChangeHighlight(leftEditor);
+  const resultChanges = useChangeHighlight(resultEditor);
+  const rightChanges = useChangeHighlight(rightEditor);
   const latest = useRef({ result, initialLine, onResultChange, onCursorLine });
   useEffect(() => {
     latest.current = { result, initialLine, onResultChange, onCursorLine };
@@ -241,28 +245,18 @@ export function MergePanes({
     const leftLines = splitLines(left.text);
     const resultLines = splitLines(result);
     const rightLines = splitLines(right.text);
-    const leftParts = hunkParts(leftHunks, leftLines, resultLines, mode);
-    const rightParts = hunkParts(rightHunks, resultLines, rightLines, mode);
-    const collections = [
-      leftEditor.createDecorationsCollection(
-        sideDecorations('old', leftHunks, leftParts, mode, leftConflicts),
-      ),
-      resultEditor.createDecorationsCollection(
-        sideDecorations('new', leftHunks, leftParts, mode, leftConflicts),
-      ),
-      rightEditor.createDecorationsCollection(
-        sideDecorations('new', rightHunks, rightParts, mode, rightConflicts),
-      ),
-    ];
-    return () => {
-      collections.forEach((collection) => {
-        collection.clear();
-      });
-    };
+    const leftParts = partsOfPairs(leftLines, resultLines, mode);
+    const rightParts = partsOfPairs(resultLines, rightLines, mode);
+    leftChanges.current?.show(sideDecorations('old', leftHunks, leftParts, mode, leftConflicts));
+    resultChanges.current?.show(sideDecorations('new', leftHunks, leftParts, mode, leftConflicts));
+    rightChanges.current?.show(sideDecorations('new', rightHunks, rightParts, mode, rightConflicts));
   }, [
     leftEditor,
     resultEditor,
     rightEditor,
+    leftChanges,
+    resultChanges,
+    rightChanges,
     left.name,
     left.text,
     result,

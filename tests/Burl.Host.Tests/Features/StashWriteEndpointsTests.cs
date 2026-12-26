@@ -66,6 +66,28 @@ public sealed class StashWriteEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Changes_that_a_merge_left_aside_are_added_to_the_stashes()
+    {
+        _repository.WriteFile("a.txt", "changed\n");
+        var left = _repository.Git("stash", "create");
+        _repository.Git("update-ref", "MERGE_AUTOSTASH", left);
+        var id = await OpenAsync();
+        (await _client.GetFromJsonAsync<JsonElement>($"/api/repos/{id}/status", Ct)).GetProperty("leftStash").GetString().ShouldBe(left);
+
+        using (var keep = await _client.PostAsJsonAsync($"/api/repos/{id}/stashes/keep", new StashKeepRequest(left), Ct))
+        {
+            keep.StatusCode.ShouldBe(HttpStatusCode.NoContent, await keep.Content.ReadAsStringAsync(Ct));
+        }
+
+        _repository.Git("stash", "list", "--format=%H").ShouldBe(left);
+        (await _client.GetFromJsonAsync<JsonElement>($"/api/repos/{id}/status", Ct)).GetProperty("leftStash").ValueKind.ShouldBe(JsonValueKind.Null);
+
+        using var gone = await _client.PostAsJsonAsync($"/api/repos/{id}/stashes/keep", new StashKeepRequest(left), Ct);
+        gone.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await gone.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("type").GetString().ShouldEndWith("/stash-not-found");
+    }
+
+    [Fact]
     public async Task Stash_of_paths_leaves_the_other_changes()
     {
         _repository.WriteFile("a.txt", "changed\n");
@@ -103,6 +125,23 @@ public sealed class StashWriteEndpointsTests : IAsyncLifetime
         var problem = await apply.Content.ReadFromJsonAsync<JsonElement>(Ct);
         problem.GetProperty("type").GetString().ShouldEndWith("/stash-files-in-the-way");
         problem.GetProperty("paths").EnumerateArray().Select(path => path.GetString()).ShouldBe(["new.txt"]);
+    }
+
+    [Fact]
+    public async Task Changes_that_git_was_told_to_ignore_are_named_and_kept()
+    {
+        _repository.WriteFile("settings.txt", "settings\n").Commit("Settings");
+        _repository.Git("update-index", "--assume-unchanged", "settings.txt");
+        _repository.WriteFile("settings.txt", "mine\n").WriteFile("a.txt", "changed\n");
+        var id = await OpenAsync();
+
+        using var stash = await _client.PostAsJsonAsync($"/api/repos/{id}/stashes", new StashPushRequest(null, null), Ct);
+
+        stash.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var problem = await stash.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        problem.GetProperty("type").GetString().ShouldEndWith("/marked-files-changed");
+        problem.GetProperty("paths").EnumerateArray().Select(path => path.GetString()).ShouldBe(["settings.txt"]);
+        File.ReadAllText(_repository.FullPath("settings.txt")).ShouldBe("mine\n");
     }
 
     private async Task<string> OpenAsync()

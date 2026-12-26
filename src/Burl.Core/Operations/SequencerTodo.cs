@@ -21,4 +21,8 @@ internal static class SequencerTodo
             ? []
             : [.. Encoding.UTF8.GetString(file.Content).Split('\n').Where(line => line.Length > 0 && !line.StartsWith('#'))];
     }
+
+    /// <returns>The ids of the commits after the one it stopped at.</returns>
+    public static async Task<IReadOnlyList<string>> ReadRestAsync(IRepositoryFiles files, string gitDirectory, CancellationToken cancellationToken) =>
+        [.. (await ReadAsync(files, gitDirectory, cancellationToken)).Skip(1).Select(line => line.Split(' ')).Where(words => words.Length > 1).Select(words => words[1])];
 }

@@ -67,7 +67,7 @@ export function useOperationActions(repoId: string, hasWorkingTree: boolean, onD
   const run = (chosen: Start) => {
     workingTree.guard(question(chosen).confirmLabel, () => {
       runner.perform('operation', async () => {
-        await starts[chosen.kind](repoId, chosen.revision);
+        await starts[chosen.kind](repoId, chosen.branch, chosen.revision);
       });
     });
   };

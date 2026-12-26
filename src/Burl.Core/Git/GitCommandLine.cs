@@ -63,6 +63,13 @@ internal static class GitCommandLine
         "-c", "log.showRoot=true",
     ];
 
+    /// <summary>
+    /// Keeps writes out of submodules. With <c>submodule.recurse</c> a switch and a reset, also the one inside of
+    /// <c>merge --abort</c>, reset the files of a submodule and drop its changes without a word, and move its HEAD away
+    /// from commits that are nowhere else.
+    /// </summary>
+    private static readonly IReadOnlyList<string> NoSubmodules = ["-c", "submodule.recurse=false"];
+
     private static readonly FrozenSet<string> LogSubcommands = FrozenSet.Create(StringComparer.Ordinal, "log", "show", "stash");
 
     /// <summary>
@@ -107,21 +114,30 @@ internal static class GitCommandLine
         "GIT_SEQUENCE_EDITOR",
     ];
 
+    /// <summary>Partial clones: a missing object is reported instead of fetched (git >= 2.44; older versions ignore it).</summary>
+    private static readonly KeyValuePair<string, string> NoLazyFetch = new("GIT_NO_LAZY_FETCH", "1");
+
     /// <summary>Variables removed from the inherited environment.</summary>
     public static IEnumerable<string> RemovedVariables => RepositoryLocationVariables.Concat(PathspecVariables).Concat(EditorVariables).Append(DiffOptionsVariable);
 
-    /// <summary>Variables every git process runs with.</summary>
+    /// <summary>Variables every git process that reads runs with.</summary>
     public static IReadOnlyList<KeyValuePair<string, string>> Variables { get; } =
     [
         new("GIT_OPTIONAL_LOCKS", "0"),
         new("GIT_TERMINAL_PROMPT", "0"),
         new("GIT_PAGER", "cat"),
         new("LC_ALL", "C"),
-        // Partial clones: a missing object is reported instead of fetched (git >= 2.44; older versions ignore it).
-        new("GIT_NO_LAZY_FETCH", "1"),
+        NoLazyFetch,
         // ssh and ssh-keygen ask in the user's askpass window or fail; nobody looks at a terminal (OpenSSH >= 8.4).
         new("SSH_ASKPASS_REQUIRE", "force"),
     ];
+
+    /// <summary>The variables a request runs with. A write may download the objects it needs, or it could stop part way.</summary>
+    public static IEnumerable<KeyValuePair<string, string>> VariablesOf(GitRequest request)
+    {
+        var variables = request.Writes ? Variables.Where(variable => variable.Key != NoLazyFetch.Key) : Variables;
+        return request.Unattended ? variables.Concat(UnattendedVariables) : variables;
+    }
 
     /// <summary>
     /// Added for a request that is <see cref="GitRequest.Unattended"/>: no askpass program for git (an empty one counts
@@ -145,7 +161,11 @@ internal static class GitCommandLine
             arguments.Add("core.longpaths=true");
         }
 
-        if (!request.Writes)
+        if (request.Writes)
+        {
+            arguments.AddRange(NoSubmodules);
+        }
+        else
         {
             arguments.Add("-c");
             arguments.Add($"{AnyBareRepository.Key}={AnyBareRepository.Value}");

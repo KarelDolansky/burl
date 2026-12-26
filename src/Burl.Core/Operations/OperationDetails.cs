@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Burl.Core.Repositories;
+using Burl.Core.Writing;
 
 namespace Burl.Core.Operations;
 
@@ -84,12 +85,75 @@ public sealed record OperationDetails(
 
     /// <summary>Whether the commit a cherry-pick or revert stopped at is not made yet.</summary>
     internal static async Task<bool> IsAtCommitAsync(RepositoryContext repository, OperationInProgress operation, CancellationToken cancellationToken) =>
-        await OperationHead.ReadAsync(repository, HeadOf(operation), cancellationToken) is not null;
+        await StoppedAtAsync(repository, operation, cancellationToken) is not null;
+
+    /// <summary>The commit that a rebase, cherry-pick or revert stopped at: <see cref="StoppedAt"/> or <see cref="Incoming"/>.</summary>
+    internal static Task<string?> StoppedAtAsync(RepositoryContext repository, OperationInProgress operation, CancellationToken cancellationToken) =>
+        OperationHead.ReadAsync(repository, HeadOf(operation), cancellationToken);
+
+    /// <summary>The commit that aborting goes back to: the branch before the rebase, or before a cherry-pick or revert of several commits.</summary>
+    /// <returns><see langword="null"/> for a merge and for one commit, which HEAD did not move for.</returns>
+    internal static Task<string?> StartAsync(RepositoryContext repository, OperationInProgress operation, CancellationToken cancellationToken) =>
+        ReadFirstAsync(
+            repository,
+            operation switch
+            {
+                OperationInProgress.Rebase => [["rebase-merge", "orig-head"], ["rebase-apply", "orig-head"]],
+                OperationInProgress.CherryPick or OperationInProgress.Revert => [["sequencer", "head"]],
+                _ => [],
+            },
+            cancellationToken);
+
+    /// <summary>
+    /// The stash with the changes that git put aside when the operation started (<c>rebase.autoStash</c>,
+    /// <c>merge.autoStash</c>) and applies when it ends, also when it is aborted. It is not in the list of stashes.
+    /// </summary>
+    /// <returns>
+    /// <see langword="null"/> when there is none, also when <c>git gc</c> deleted it in the meantime: git then says so at the
+    /// end of the operation and writes no file.
+    /// </returns>
+    internal static async Task<string?> AutoStashAsync(WriteSession session, OperationInProgress operation, CancellationToken cancellationToken) =>
+        await NamedAutoStashAsync(session.Repository, operation, cancellationToken) is { } stash
+            ? await session.ResolveAsync(stash + "^{commit}", cancellationToken)
+            : null;
+
+    private static Task<string?> NamedAutoStashAsync(RepositoryContext repository, OperationInProgress operation, CancellationToken cancellationToken) => operation switch
+    {
+        OperationInProgress.Merge => OperationHead.ReadAsync(repository, OperationHead.MergeAutoStash, cancellationToken),
+        OperationInProgress.Rebase => ReadFirstAsync(repository, [["rebase-merge", "autostash"], ["rebase-apply", "autostash"]], cancellationToken),
+        _ => Task.FromResult<string?>(null),
+    };
+
+    /// <summary>
+    /// The automatic stash of a rebase that git did not start (before git 2.47 when a hook refuses it, and when it is
+    /// stopped then): the stash is all there is of the rebase, so git can neither continue nor abort it.
+    /// </summary>
+    /// <returns><see langword="null"/> when there is none.</returns>
+    internal static async Task<string?> StashOfUnstartedRebaseAsync(RepositoryContext repository, CancellationToken cancellationToken) =>
+        await NamedAutoStashAsync(repository, OperationInProgress.Rebase, cancellationToken) is { } stash
+        && await ReadFirstAsync(repository, [["rebase-merge", "head-name"], ["rebase-apply", "head-name"]], cancellationToken) is null
+            ? stash
+            : null;
+
+    private static async Task<string?> ReadFirstAsync(RepositoryContext repository, string[][] places, CancellationToken cancellationToken)
+    {
+        foreach (var place in places)
+        {
+            var file = await repository.Files.ReadAsync(repository.Files.Combine(repository.GitDirectory, place), MaxStateFileBytes, cancellationToken);
+            if (file.Content is { } content && FirstLineOf(Encoding.UTF8.GetString(content)) is { Length: > 0 } commit)
+            {
+                return commit;
+            }
+        }
+
+        return null;
+    }
 
     private static string HeadOf(OperationInProgress operation) => operation switch
     {
         OperationInProgress.CherryPick => OperationHead.CherryPick,
         OperationInProgress.Revert => OperationHead.Revert,
+        OperationInProgress.Rebase => OperationHead.Rebase,
         _ => OperationHead.Merge,
     };
 

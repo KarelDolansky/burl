@@ -28,6 +28,7 @@ public sealed partial class RepositoryCreator(IGitRunner runner, IOptions<GitOpt
     /// <exception cref="ArgumentException">The source is neither a network URL nor an existing path, or the directory is not absolute.</exception>
     /// <exception cref="DirectoryNotUsableException">The directory is not empty, or a repository is being created in it.</exception>
     /// <exception cref="RemoteAuthenticationFailedException">The remote refused or needed credentials.</exception>
+    /// <exception cref="CloneNotCheckedOutException">The repository is there, but not all of its files.</exception>
     /// <exception cref="RepositoryNotCreatedException">git failed and said why.</exception>
     public async Task<string> CloneAsync(string source, string directory, IProgress<string>? progress, CancellationToken cancellationToken)
     {
@@ -97,6 +98,10 @@ public sealed partial class RepositoryCreator(IGitRunner runner, IOptions<GitOpt
         catch (GitCommandFailedException failed) when (RemoteAuthenticationFailedException.IsAuthenticationFailure(failed.StandardError))
         {
             throw new RemoteAuthenticationFailedException(failed.StandardError.Trim(), failed);
+        }
+        catch (GitCommandFailedException failed) when (CloneNotCheckedOutException.IsReported(failed.StandardError))
+        {
+            throw new CloneNotCheckedOutException(target, failed.StandardError.Trim(), failed);
         }
         catch (GitCommandFailedException failed)
         {

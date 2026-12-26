@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { queryKeys } from '../api/queryKeys';
 import { RepositoryStatesProvider } from '../app/RepositoryStatesProvider';
+import { EditBuffersProvider } from '../edit/EditBuffersProvider';
 import { json, mockApi, problem, type Handler } from '../test/mockApi';
 import { SharedIndexNotice } from './SharedIndexNotice';
 
@@ -15,7 +16,9 @@ function renderNotice(handlers: Record<string, Handler>) {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <RepositoryStatesProvider>
-        <SharedIndexNotice repoId={repoId} />
+        <EditBuffersProvider>
+          <SharedIndexNotice repoId={repoId} />
+        </EditBuffersProvider>
       </RepositoryStatesProvider>
     </QueryClientProvider>,
   );
@@ -108,7 +111,9 @@ describe('SharedIndexNotice', () => {
     render(
       <QueryClientProvider client={client}>
         <RepositoryStatesProvider>
-          <SharedIndexNotice repoId={repoId} />
+          <EditBuffersProvider>
+            <SharedIndexNotice repoId={repoId} />
+          </EditBuffersProvider>
         </RepositoryStatesProvider>
       </QueryClientProvider>,
     );

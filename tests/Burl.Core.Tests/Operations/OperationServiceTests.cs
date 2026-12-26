@@ -1,3 +1,4 @@
+using Burl.Core.Branches;
 using Burl.Core.Committing;
 using Burl.Core.Git;
 using Burl.Core.Operations;
@@ -15,6 +16,7 @@ public sealed class OperationServiceTests : IDisposable
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(1);
     private readonly TestRepository _repository = TestRepository.Create();
+    private readonly TestBackups _backups = new();
     private readonly string _base;
 
     public OperationServiceTests()
@@ -26,7 +28,11 @@ public sealed class OperationServiceTests : IDisposable
         _repository.Git("config", "user.email", "alice@example.com");
     }
 
-    public void Dispose() => _repository.Dispose();
+    public void Dispose()
+    {
+        _backups.Dispose();
+        _repository.Dispose();
+    }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -70,7 +76,7 @@ public sealed class OperationServiceTests : IDisposable
         Diverge("a.txt", "main\n", "b.txt", "topic\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var outcome = await OperationService.MergeAsync(Writer, context, "refs/heads/topic", Timeout, Token);
+        var outcome = await OperationService.MergeAsync(Writer, context, "main", "refs/heads/topic", Timeout, Token);
 
         outcome.StoppedIn.ShouldBeNull();
         _repository.Git("log", "-1", "--format=%s").ShouldBe("Merge branch 'topic'");
@@ -89,9 +95,9 @@ public sealed class OperationServiceTests : IDisposable
         await File.WriteAllTextAsync(lockFile, "", Token);
 
         var merge = await Should.ThrowAsync<RepositoryLockedException>(() =>
-            OperationService.MergeAsync(Writer, context, "refs/heads/topic", Timeout, Token));
+            OperationService.MergeAsync(Writer, context, "main", "refs/heads/topic", Timeout, Token));
         var rebase = await Should.ThrowAsync<RepositoryLockedException>(() =>
-            OperationService.RebaseAsync(Writer, context, "refs/heads/topic", Timeout, Token));
+            OperationService.RebaseAsync(Writer, context, "main", "refs/heads/topic", Timeout, Token));
 
         merge.Message.ShouldContain("index.lock");
         rebase.Message.ShouldContain("index.lock");
@@ -107,7 +113,7 @@ public sealed class OperationServiceTests : IDisposable
         var topic = _repository.Git("rev-parse", "topic");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var outcome = await OperationService.MergeAsync(Writer, context, "refs/heads/topic", Timeout, Token);
+        var outcome = await OperationService.MergeAsync(Writer, context, "main", "refs/heads/topic", Timeout, Token);
 
         outcome.StoppedIn.ShouldBe(OperationInProgress.Merge);
         var details = await OperationDetails.ReadAsync(context, Token);
@@ -117,9 +123,9 @@ public sealed class OperationServiceTests : IDisposable
         (await OperationService.PathsWithConflictMarkersAsync(context, ["a.txt", "b.txt"], Token)).ShouldBe(["a.txt"]);
 
         await Should.ThrowAsync<OperationInProgressException>(() =>
-            OperationService.RebaseAsync(Writer, context, "refs/heads/topic", Timeout, Token));
+            OperationService.RebaseAsync(Writer, context, "main", "refs/heads/topic", Timeout, Token));
 
-        await OperationService.AbortAsync(Writer, context, Token);
+        await OperationService.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token);
 
         _repository.Git("rev-parse", "HEAD").ShouldBe(head);
         _repository.Git("status", "--porcelain").ShouldBeEmpty();
@@ -141,11 +147,11 @@ public sealed class OperationServiceTests : IDisposable
         _repository.Git("switch", "--quiet", "main");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        (await OperationService.MergeAsync(Writer, context, "refs/heads/topic", Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.Merge);
+        (await OperationService.MergeAsync(Writer, context, "main", "refs/heads/topic", Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.Merge);
         (await OperationDetails.ReadAsync(context, Token)).Message.ShouldBe("Merge branch 'topic'");
-        await OperationService.AbortAsync(Writer, context, Token);
+        await OperationService.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token);
 
-        (await OperationService.CherryPickAsync(Writer, context, _repository.Git("rev-parse", "topic"), Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.CherryPick);
+        (await OperationService.CherryPickAsync(Writer, context, "main", _repository.Git("rev-parse", "topic"), Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.CherryPick);
         (await OperationDetails.ReadAsync(context, Token)).Message.ShouldBe($"{Subject}\n\nBody\n# Heading\n; Note\nEnd");
     }
 
@@ -156,7 +162,7 @@ public sealed class OperationServiceTests : IDisposable
         var main = _repository.Git("rev-parse", "HEAD");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var outcome = await OperationService.CherryPickAsync(Writer, context, _repository.Git("rev-parse", "topic"), Timeout, Token);
+        var outcome = await OperationService.CherryPickAsync(Writer, context, "main", _repository.Git("rev-parse", "topic"), Timeout, Token);
 
         outcome.StoppedIn.ShouldBeNull();
         _repository.Git("rev-parse", "HEAD~1").ShouldBe(main);
@@ -176,16 +182,16 @@ public sealed class OperationServiceTests : IDisposable
         var topic = _repository.Git("rev-parse", "topic");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var outcome = await OperationService.CherryPickAsync(Writer, context, topic, Timeout, Token);
+        var outcome = await OperationService.CherryPickAsync(Writer, context, "main", topic, Timeout, Token);
 
         outcome.StoppedIn.ShouldBe(OperationInProgress.CherryPick);
         var details = await OperationDetails.ReadAsync(context, Token);
         details.Incoming.ShouldBe(topic);
         details.Message.ShouldBe("Topic by Bob");
 
-        await OperationService.TakeSideAsync(Writer, context, ["a.txt"], ConflictSide.Incoming, Token);
+        await OperationService.TakeSideAsync(Writer, _backups.Store, context, ["a.txt"], ConflictSide.Incoming, withoutBackup: false, Token);
         await StagingService.StageAsync(Writer, context, ["a.txt"], Token);
-        await CommitService.CommitAsync(Writer, context, details.Message!, amend: false, Timeout, Token);
+        await CommitService.CommitAsync(Writer, context, details.Message!, amends: null, Timeout, Token);
 
         _repository.Git("log", "-1", "--format=%s|%an|%cn").ShouldBe("Topic by Bob|Bob Example|Alice Example");
         (await OperationDetails.ReadAsync(context, Token)).Operation.ShouldBeNull();
@@ -199,7 +205,7 @@ public sealed class OperationServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         (await Should.ThrowAsync<NothingToApplyException>(() =>
-            OperationService.CherryPickAsync(Writer, context, "refs/heads/topic", Timeout, Token))).Message.ShouldContain("cherry-pick");
+            OperationService.CherryPickAsync(Writer, context, "main", "refs/heads/topic", Timeout, Token))).Message.ShouldContain("cherry-pick");
 
         _repository.Git("rev-parse", "HEAD").ShouldBe(head);
         (await OperationDetails.ReadAsync(context, Token)).Operation.ShouldBeNull();
@@ -223,7 +229,7 @@ public sealed class OperationServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         (await Should.ThrowAsync<NothingToApplyException>(() =>
-            OperationService.RevertAsync(Writer, context, second, Timeout, Token))).Message.ShouldContain("revert");
+            OperationService.RevertAsync(Writer, context, "main", second, Timeout, Token))).Message.ShouldContain("revert");
 
         _repository.Git("rev-parse", "HEAD").ShouldBe(head);
         (await OperationDetails.ReadAsync(context, Token)).Operation.ShouldBeNull();
@@ -235,11 +241,11 @@ public sealed class OperationServiceTests : IDisposable
         Diverge("a.txt", "main\n", "b.txt", "topic\n");
         _repository.Git("merge", "--quiet", "--no-edit", "topic");
         var merge = _repository.Git("rev-parse", "HEAD");
-        _repository.Git("switch", "--quiet", "--detach", _base);
+        _repository.Git("switch", "--quiet", "--create", "other", _base);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         (await Should.ThrowAsync<GitRefusedException>(() =>
-            OperationService.CherryPickAsync(Writer, context, merge, Timeout, Token))).Output.ShouldContain("is a merge");
+            OperationService.CherryPickAsync(Writer, context, "other", merge, Timeout, Token))).Output.ShouldContain("is a merge");
         (await OperationDetails.ReadAsync(context, Token)).Operation.ShouldBeNull();
     }
 
@@ -251,18 +257,18 @@ public sealed class OperationServiceTests : IDisposable
         var second = _repository.Commit("Second");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        (await OperationService.RevertAsync(Writer, context, second, Timeout, Token)).StoppedIn.ShouldBeNull();
+        (await OperationService.RevertAsync(Writer, context, "main", second, Timeout, Token)).StoppedIn.ShouldBeNull();
         _repository.Git("log", "-1", "--format=%s").ShouldBe("Revert \"Second\"");
         File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("a\n");
 
         _repository.WriteFile("a.txt", "third\n");
         var third = _repository.Commit("Third");
-        (await OperationService.RevertAsync(Writer, context, second, Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.Revert);
+        (await OperationService.RevertAsync(Writer, context, "main", second, Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.Revert);
         var details = await OperationDetails.ReadAsync(context, Token);
         details.Incoming.ShouldBe(second);
         details.Message.ShouldNotBeNull().ShouldStartWith("Revert \"Second\"");
 
-        await OperationService.AbortAsync(Writer, context, Token);
+        await OperationService.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token);
 
         _repository.Git("rev-parse", "HEAD").ShouldBe(third);
         _repository.Git("status", "--porcelain").ShouldBeEmpty();
@@ -275,7 +281,7 @@ public sealed class OperationServiceTests : IDisposable
         _repository.Commit("Longer markers");
         Diverge("a.txt", "main\n", "a.txt", "topic\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
-        await OperationService.MergeAsync(Writer, context, "refs/heads/topic", Timeout, Token);
+        await OperationService.MergeAsync(Writer, context, "main", "refs/heads/topic", Timeout, Token);
 
         File.ReadAllText(_repository.FullPath("a.txt")).ShouldStartWith("<<<<<<<<<< HEAD\n");
         (await OperationService.PathsWithConflictMarkersAsync(context, ["a.txt"], Token)).ShouldBe(["a.txt"]);
@@ -286,18 +292,18 @@ public sealed class OperationServiceTests : IDisposable
     {
         Diverge("a.txt", "main\n", "a.txt", "topic\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
-        await OperationService.MergeAsync(Writer, context, "refs/heads/topic", Timeout, Token);
+        await OperationService.MergeAsync(Writer, context, "main", "refs/heads/topic", Timeout, Token);
 
-        await OperationService.TakeSideAsync(Writer, context, ["a.txt"], ConflictSide.Incoming, Token);
+        await OperationService.TakeSideAsync(Writer, _backups.Store, context, ["a.txt"], ConflictSide.Incoming, withoutBackup: false, Token);
 
         File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("topic\n");
         (await OperationService.PathsWithConflictMarkersAsync(context, ["a.txt"], Token)).ShouldBeEmpty();
 
-        await OperationService.TakeSideAsync(Writer, context, ["a.txt"], ConflictSide.Head, Token);
+        await OperationService.TakeSideAsync(Writer, _backups.Store, context, ["a.txt"], ConflictSide.Head, withoutBackup: false, Token);
 
         File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("main\n");
         await Should.ThrowAsync<ArgumentException>(() =>
-            OperationService.TakeSideAsync(Writer, context, ["b.txt"], ConflictSide.Head, Token));
+            OperationService.TakeSideAsync(Writer, _backups.Store, context, ["b.txt"], ConflictSide.Head, withoutBackup: false, Token));
     }
 
     [Fact]
@@ -309,10 +315,12 @@ public sealed class OperationServiceTests : IDisposable
         var writer = Writers.CreateTrusting();
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var failed = await Should.ThrowAsync<CheckoutHookFailedException>(() =>
-            OperationService.TakeSideAsync(writer, context, ["a.txt"], ConflictSide.Incoming, Token));
+        var failed = await Should.ThrowAsync<DiscardHookFailedException>(() =>
+            OperationService.TakeSideAsync(writer, _backups.Store, context, ["a.txt"], ConflictSide.Incoming, withoutBackup: false, Token));
 
         failed.Output.ShouldBe("tool not found");
+        failed.Result.Paths.ShouldBe(["a.txt"]);
+        failed.Result.BackupId.ShouldNotBeNull();
         File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("topic\n");
     }
 
@@ -329,19 +337,19 @@ public sealed class OperationServiceTests : IDisposable
         _repository.WriteFile("docs/guide/old.txt", "main\n").WriteFile("a.txt", "main\n");
         _repository.Commit("Main");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
-        await OperationService.MergeAsync(Writer, context, "refs/heads/topic", Timeout, Token);
+        await OperationService.MergeAsync(Writer, context, "main", "refs/heads/topic", Timeout, Token);
 
-        await OperationService.TakeSideAsync(Writer, context, ["docs/guide/old.txt", "a.txt"], ConflictSide.Incoming, Token);
+        await OperationService.TakeSideAsync(Writer, _backups.Store, context, ["docs/guide/old.txt", "a.txt"], ConflictSide.Incoming, withoutBackup: false, Token);
 
         Directory.Exists(_repository.FullPath("docs")).ShouldBeFalse();
         File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("topic\n");
         _repository.Git("status", "--porcelain").ShouldBe("UU a.txt\nUD docs/guide/old.txt");
 
-        await OperationService.TakeSideAsync(Writer, context, ["docs/guide/old.txt"], ConflictSide.Head, Token);
+        await OperationService.TakeSideAsync(Writer, _backups.Store, context, ["docs/guide/old.txt"], ConflictSide.Head, withoutBackup: false, Token);
 
         File.ReadAllText(_repository.FullPath("docs/guide/old.txt")).ShouldBe("main\n");
 
-        await OperationService.TakeSideAsync(Writer, context, ["docs/guide/old.txt"], ConflictSide.Incoming, Token);
+        await OperationService.TakeSideAsync(Writer, _backups.Store, context, ["docs/guide/old.txt"], ConflictSide.Incoming, withoutBackup: false, Token);
         await StagingService.StageAsync(Writer, context, ["docs/guide/old.txt", "a.txt"], Token);
 
         _repository.Git("status", "--porcelain").ShouldBe("M  a.txt\nD  docs/guide/old.txt");
@@ -367,7 +375,7 @@ public sealed class OperationServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         var refused = await Should.ThrowAsync<ArgumentException>(() =>
-            OperationService.TakeSideAsync(Writer, context, ["lib"], ConflictSide.Incoming, Token));
+            OperationService.TakeSideAsync(Writer, _backups.Store, context, ["lib"], ConflictSide.Incoming, withoutBackup: false, Token));
 
         refused.Message.ShouldStartWith("'lib' is a submodule");
     }
@@ -395,7 +403,7 @@ public sealed class OperationServiceTests : IDisposable
 
         (await OperationService.PathsWithConflictMarkersAsync(context, ["link"], Token)).ShouldBeEmpty();
 
-        await OperationService.TakeSideAsync(Writer, context, ["link"], ConflictSide.Incoming, Token);
+        await OperationService.TakeSideAsync(Writer, _backups.Store, context, ["link"], ConflictSide.Incoming, withoutBackup: false, Token);
 
         new FileInfo(_repository.FullPath("link")).LinkTarget.ShouldBe("nowhere");
         (await OperationService.PathsWithConflictMarkersAsync(context, ["link"], Token)).ShouldBeEmpty();
@@ -411,7 +419,7 @@ public sealed class OperationServiceTests : IDisposable
         var main = _repository.Git("rev-parse", "main");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var outcome = await OperationService.RebaseAsync(Writer, context, "refs/heads/main", Timeout, Token);
+        var outcome = await OperationService.RebaseAsync(Writer, context, "topic", "refs/heads/main", Timeout, Token);
 
         outcome.StoppedIn.ShouldBe(OperationInProgress.Rebase);
         var details = await OperationDetails.ReadAsync(context, Token);
@@ -421,12 +429,12 @@ public sealed class OperationServiceTests : IDisposable
         details.Total.ShouldBe(2);
         details.StoppedAt.ShouldBe(_repository.Git("rev-parse", "topic~1"));
 
-        var unresolved = await Should.ThrowAsync<ConflictsUnresolvedException>(() => OperationService.ContinueAsync(Writer, context, Timeout, Token));
+        var unresolved = await Should.ThrowAsync<ConflictsUnresolvedException>(() => OperationService.ContinueAsync(Writer, context, stoppedAt: null, Timeout, Token));
         unresolved.Paths.ShouldBe(["a.txt"]);
 
         _repository.WriteFile("a.txt", "resolved\n");
         _repository.Git("add", "a.txt");
-        var finished = await OperationService.ContinueAsync(Writer, context, Timeout, Token);
+        var finished = await OperationService.ContinueAsync(Writer, context, stoppedAt: null, Timeout, Token);
 
         finished.StoppedIn.ShouldBeNull();
         _repository.Git("log", "--format=%s", "main..topic").ShouldBe("Topic second\nTopic");
@@ -441,11 +449,11 @@ public sealed class OperationServiceTests : IDisposable
         DivergeWithMessages(First, Second);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        (await OperationService.RebaseAsync(Writer, context, "refs/heads/main", Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.Rebase);
+        (await OperationService.RebaseAsync(Writer, context, "topic", "refs/heads/main", Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.Rebase);
         Resolve("first\n");
-        (await OperationService.ContinueAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.Rebase);
+        (await OperationService.ContinueAsync(Writer, context, stoppedAt: null, Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.Rebase);
         Resolve("second\n");
-        (await OperationService.ContinueAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBeNull();
+        (await OperationService.ContinueAsync(Writer, context, stoppedAt: null, Timeout, Token)).StoppedIn.ShouldBeNull();
 
         Message("topic~1").ShouldBe(First);
         Message("topic").ShouldBe(Second);
@@ -459,9 +467,9 @@ public sealed class OperationServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         Resolve("first\n");
-        (await OperationService.ContinueAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.Rebase);
+        (await OperationService.ContinueAsync(Writer, context, stoppedAt: null, Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.Rebase);
         Resolve("second\n");
-        (await OperationService.ContinueAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBeNull();
+        (await OperationService.ContinueAsync(Writer, context, stoppedAt: null, Timeout, Token)).StoppedIn.ShouldBeNull();
 
         Message("topic~1").ShouldBe("Topic");
         Message("topic").ShouldBe("Topic second");
@@ -487,7 +495,7 @@ public sealed class OperationServiceTests : IDisposable
             _repository.Git("commit", "--quiet", "--message", "Topic");
         }
 
-        (await OperationService.ContinueAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBeNull();
+        (await OperationService.ContinueAsync(Writer, context, stoppedAt: null, Timeout, Token)).StoppedIn.ShouldBeNull();
 
         Message("topic~1").ShouldBe("Topic");
         Message("topic").ShouldBe(Later);
@@ -512,7 +520,7 @@ public sealed class OperationServiceTests : IDisposable
             Resolve("first\n");
         }
 
-        var finished = await (skip ? OperationService.SkipAsync(Writer, context, Timeout, Token) : OperationService.ContinueAsync(Writer, context, Timeout, Token));
+        var finished = await (skip ? OperationService.SkipAsync(Writer, _backups.Store, context, stoppedAt: null, withoutBackup: false, Timeout, Token) : OperationService.ContinueAsync(Writer, context, stoppedAt: null, Timeout, Token));
 
         finished.StoppedIn.ShouldBeNull();
         Message("topic").ShouldBe("Second\n\nThird");
@@ -529,7 +537,7 @@ public sealed class OperationServiceTests : IDisposable
         _repository.Git("config", "commit.cleanup", cleanup);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        (await OperationService.CherryPickAsync(Writer, context, "refs/heads/topic", Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.CherryPick);
+        (await OperationService.CherryPickAsync(Writer, context, "main", "refs/heads/topic", Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.CherryPick);
 
         (await OperationDetails.ReadAsync(context, Token)).Message.ShouldBe(Text);
     }
@@ -542,18 +550,18 @@ public sealed class OperationServiceTests : IDisposable
         _repository.WriteFile("c.txt", "c\n");
         _repository.Commit("Topic second");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
-        (await OperationService.RebaseAsync(Writer, context, "refs/heads/main", Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.Rebase);
+        (await OperationService.RebaseAsync(Writer, context, "topic", "refs/heads/main", Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.Rebase);
         _repository.WriteFile("a.txt", "resolved\n");
         _repository.Git("add", "a.txt");
-        _repository.WriteFile("c.txt", "in the way\n");
+        _repository.WriteHook("post-commit", "#!/bin/sh\necho 'in the way' > c.txt\n");
 
-        var stopped = await Should.ThrowAsync<OperationStoppedException>(() => OperationService.ContinueAsync(Writer, context, Timeout, Token));
+        var stopped = await Should.ThrowAsync<OperationStoppedException>(() => OperationService.ContinueAsync(Writers.CreateTrusting(), context, stoppedAt: null, Timeout, Token));
 
         stopped.Operation.ShouldBe(OperationInProgress.Rebase);
         stopped.Output.ShouldContain("c.txt");
         stopped.Output.ShouldNotContain("Rebasing (");
-        File.Delete(_repository.FullPath("c.txt"));
-        (await OperationService.ContinueAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBeNull();
+        _repository.DeleteFile(".git/hooks/post-commit").DeleteFile("c.txt");
+        (await OperationService.ContinueAsync(Writer, context, stoppedAt: null, Timeout, Token)).StoppedIn.ShouldBeNull();
         _repository.Git("log", "--format=%s", "main..topic").ShouldBe("Topic second\nTopic");
     }
 
@@ -565,11 +573,11 @@ public sealed class OperationServiceTests : IDisposable
         var writer = Writers.CreateTrusting();
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var stopped = await Should.ThrowAsync<OperationStoppedException>(() => OperationService.MergeAsync(writer, context, "refs/heads/topic", Timeout, Token));
+        var stopped = await Should.ThrowAsync<OperationStoppedException>(() => OperationService.MergeAsync(writer, context, "main", "refs/heads/topic", Timeout, Token));
 
         stopped.Operation.ShouldBe(OperationInProgress.Merge);
         stopped.Output.ShouldContain("no ticket number");
-        await OperationService.AbortAsync(writer, context, Token);
+        await OperationService.AbortAsync(writer, _backups.Store, context, withoutBackup: false, Token);
         _repository.Git("status", "--porcelain").ShouldBeEmpty();
     }
 
@@ -587,15 +595,15 @@ public sealed class OperationServiceTests : IDisposable
 
         var stopped = await Should.ThrowAsync<OperationStoppedException>(() => command switch
         {
-            "merge" => OperationService.MergeAsync(writer, context, "refs/heads/topic", Timeout, Token),
-            "rebase" => OperationService.RebaseAsync(writer, context, "refs/heads/topic", Timeout, Token),
-            _ => OperationService.CherryPickAsync(writer, context, "refs/heads/topic", Timeout, Token),
+            "merge" => OperationService.MergeAsync(writer, context, "main", "refs/heads/topic", Timeout, Token),
+            "rebase" => OperationService.RebaseAsync(writer, context, "main", "refs/heads/topic", Timeout, Token),
+            _ => OperationService.CherryPickAsync(writer, context, "main", "refs/heads/topic", Timeout, Token),
         });
 
         stopped.Operation.ShouldBe(operation);
         SigningFailure.IsIn(stopped.Output).ShouldBeTrue(stopped.Output);
 
-        await OperationService.AbortAsync(writer, context, Token);
+        await OperationService.AbortAsync(writer, _backups.Store, context, withoutBackup: false, Token);
         _repository.Git("rev-parse", "main").ShouldBe(head);
         _repository.Git("status", "--porcelain").ShouldBeEmpty();
     }
@@ -609,13 +617,13 @@ public sealed class OperationServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         var notCommitted = await Should.ThrowAsync<RevertNotCommittedException>(() =>
-            OperationService.RevertAsync(Writers.CreateTrusting(), context, changed, Timeout, Token));
+            OperationService.RevertAsync(Writers.CreateTrusting(), context, "main", changed, Timeout, Token));
 
         SigningFailure.IsIn(notCommitted.Output).ShouldBeTrue(notCommitted.Output);
         _repository.Git("rev-parse", "HEAD").ShouldBe(changed);
         _repository.Git("status", "--porcelain").ShouldBe("M  a.txt");
         await Should.ThrowAsync<GitRefusedException>(() =>
-            OperationService.RevertAsync(Writers.CreateTrusting(), context, changed, Timeout, Token));
+            OperationService.RevertAsync(Writers.CreateTrusting(), context, "main", changed, Timeout, Token));
     }
 
     [Fact]
@@ -624,9 +632,9 @@ public sealed class OperationServiceTests : IDisposable
         Diverge("a.txt", "main\n", "a.txt", "topic\n");
         _repository.Git("switch", "--quiet", "topic");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
-        await OperationService.RebaseAsync(Writer, context, "refs/heads/main", Timeout, Token);
+        await OperationService.RebaseAsync(Writer, context, "topic", "refs/heads/main", Timeout, Token);
 
-        var outcome = await OperationService.SkipAsync(Writer, context, Timeout, Token);
+        var outcome = await OperationService.SkipAsync(Writer, _backups.Store, context, stoppedAt: null, withoutBackup: false, Timeout, Token);
 
         outcome.StoppedIn.ShouldBeNull();
         _repository.Git("rev-parse", "topic").ShouldBe(_repository.Git("rev-parse", "main"));
@@ -665,21 +673,21 @@ public sealed class OperationServiceTests : IDisposable
         details.Remaining.ShouldBe(2);
         var head = _repository.Git("rev-parse", "HEAD");
         details.HeadWhenStopped.ShouldBe(head);
-        await Should.ThrowAsync<ConflictsUnresolvedException>(() => OperationService.ContinueAsync(Writer, context, Timeout, Token));
+        await Should.ThrowAsync<ConflictsUnresolvedException>(() => OperationService.ContinueAsync(Writer, context, stoppedAt: null, Timeout, Token));
 
         Resolve("both\n");
-        await Should.ThrowAsync<CommitPendingException>(() => OperationService.ContinueAsync(Writer, context, Timeout, Token));
+        await Should.ThrowAsync<CommitPendingException>(() => OperationService.ContinueAsync(Writer, context, stoppedAt: null, Timeout, Token));
 
-        await CommitService.CommitAsync(Writer, context, details.Message!, amend: false, Timeout, Token);
+        await CommitService.CommitAsync(Writer, context, details.Message!, amends: null, Timeout, Token);
         (await DetailsAsync()).ShouldBe(new OperationDetails(OperationInProgress.CherryPick, null, null, null, null, null, null, null, 2, head));
 
-        (await OperationService.ContinueAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.CherryPick);
+        (await OperationService.ContinueAsync(Writer, context, stoppedAt: null, Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.CherryPick);
 
         details = await DetailsAsync();
         details.Incoming.ShouldBe(_repository.Git("rev-parse", "topic"));
         details.Remaining.ShouldBe(0);
         Resolve("all\n");
-        await CommitService.CommitAsync(Writer, context, details.Message!, amend: false, Timeout, Token);
+        await CommitService.CommitAsync(Writer, context, details.Message!, amends: null, Timeout, Token);
 
         (await DetailsAsync()).Operation.ShouldBeNull();
         _repository.Git("log", "-4", "--format=%s").ShouldBe("Three\nTwo\nOne\nMain");
@@ -696,14 +704,83 @@ public sealed class OperationServiceTests : IDisposable
         var main = _repository.Git("rev-parse", "HEAD");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        (await OperationService.SkipAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBe(operation);
+        (await OperationService.SkipAsync(Writer, _backups.Store, context, stoppedAt: null, withoutBackup: false, Timeout, Token)).StoppedIn.ShouldBe(operation);
 
         _repository.Git("log", "-2", "--format=%s").ShouldBe(command == "revert" ? "Revert \"Two\"\nMain" : "Two\nMain");
         (await OperationDetails.ReadAsync(context, Token)).Remaining.ShouldBe(0);
 
-        await OperationService.AbortAsync(Writer, context, Token);
+        await OperationService.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token);
 
         _repository.Git("rev-parse", "HEAD").ShouldBe(main);
+        (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("rebase")]
+    [InlineData("cherry-pick")]
+    [InlineData("revert")]
+    public async Task SkipAndContinue_DoNothingWhenTheOperationIsAtAnotherCommitThanTheUserSaw(string command)
+    {
+        if (command == "rebase")
+        {
+            DivergeWithMessages("One", "Two", "Three");
+            _repository.TryGit("rebase", "main").ExitCode.ShouldBe(1);
+        }
+        else
+        {
+            StopASequence(command);
+        }
+
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var seen = await OperationDetails.ReadAsync(context, Token);
+        var stoppedAt = (seen.StoppedAt ?? seen.Incoming).ShouldNotBeNull();
+
+        await OperationService.SkipAsync(Writer, _backups.Store, context, stoppedAt, withoutBackup: false, Timeout, Token);
+
+        var next = await OperationDetails.ReadAsync(context, Token);
+        (next.StoppedAt ?? next.Incoming).ShouldNotBe(stoppedAt);
+        await Should.ThrowAsync<OperationMovedOnException>(() => OperationService.SkipAsync(Writer, _backups.Store, context, stoppedAt, withoutBackup: false, Timeout, Token));
+        await Should.ThrowAsync<OperationMovedOnException>(() => OperationService.ContinueAsync(Writer, context, stoppedAt, Timeout, Token));
+        (await OperationDetails.ReadAsync(context, Token)).ShouldBe(next);
+    }
+
+    [Theory]
+    [InlineData("rebase", true)]
+    [InlineData("rebase", false)]
+    [InlineData("cherry-pick", true)]
+    [InlineData("cherry-pick", false)]
+    [InlineData("revert", true)]
+    [InlineData("revert", false)]
+    [InlineData("merge", false)]
+    public async Task SkipAndAbort_AreRefusedWhileAnotherProgramHoldsAFile(string command, bool skip)
+    {
+        _repository.WriteFile("dir/a.txt", "base\n").Commit("Folder");
+        _repository.Git("switch", "--quiet", "--create", "topic");
+        _repository.WriteFile("dir/a.txt", "topic\n").Commit("Topic");
+        var topic = _repository.Git("rev-parse", "HEAD");
+        _repository.WriteFile("dir/a.txt", "again\n").Commit("Again");
+        if (command != "revert")
+        {
+            _repository.Git("switch", "--quiet", "main");
+            _repository.WriteFile("dir/a.txt", "main\n").Commit("Main");
+        }
+
+        _repository.TryGit(command, command == "rebase" ? "topic" : topic).ExitCode.ShouldBe(1);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var before = await OperationDetails.ReadAsync(context, Token);
+        var status = _repository.Git("status", "--porcelain=v2");
+        Task LeaveAsync() => skip
+            ? OperationService.SkipAsync(Writer, _backups.Store, context, stoppedAt: null, withoutBackup: false, Timeout, Token)
+            : OperationService.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token);
+
+        using (HeldFile.Hold(_repository.FullPath("dir/a.txt")))
+        {
+            await Should.ThrowAsync<FilesHeldException>(LeaveAsync);
+        }
+
+        (await OperationDetails.ReadAsync(context, Token)).ShouldBe(before);
+        _repository.Git("status", "--porcelain=v2").ShouldBe(status);
+        await LeaveAsync();
         (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
     }
 
@@ -715,7 +792,7 @@ public sealed class OperationServiceTests : IDisposable
         StopASequence(command, ("c.txt", "Four"));
         var main = _repository.Git("rev-parse", "HEAD");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
-        await OperationService.SkipAsync(Writer, context, Timeout, Token);
+        await OperationService.SkipAsync(Writer, _backups.Store, context, stoppedAt: null, withoutBackup: false, Timeout, Token);
         var stopped = _repository.Git("rev-parse", "HEAD");
         _repository.Git("reset", "--quiet", "--hard");
 
@@ -726,7 +803,7 @@ public sealed class OperationServiceTests : IDisposable
         details.HeadWhenStopped.ShouldBe(stopped);
         stopped.ShouldNotBe(main);
 
-        await OperationService.AbortAsync(Writer, context, Token);
+        await OperationService.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token);
 
         _repository.Git("rev-parse", "HEAD").ShouldBe(main);
         (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
@@ -763,9 +840,33 @@ public sealed class OperationServiceTests : IDisposable
         (details.Incoming ?? details.StoppedAt).ShouldBe(command == "revert" ? main.Git("rev-parse", "main~1") : topic);
         (await StatusService.GetStatusAsync(context, Token)).Operation.ShouldBe(operation);
 
-        await OperationService.AbortAsync(Writer, context, Token);
+        await OperationService.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token);
 
         (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task DetectOperationAsync_WithTheReftableFormat_TakesNoBranchForAnOperationAndMissesNoneThatGitCannotRead()
+    {
+        Assert.SkipUnless(InstalledGit.Version >= new GitVersion(2, 45, 0), "Older git has no reftable format.");
+        using var repository = TestRepository.Create();
+        TestDirectory.Delete(repository.GitDirectory);
+        repository.Git("init", "--quiet", "--ref-format=reftable", "--initial-branch=main");
+        repository.WriteFile("a.txt", "one\n").Commit("One");
+        repository.Git("branch", "REVERT_HEAD");
+        repository.Git("switch", "--quiet", "--create", "topic");
+        repository.WriteFile("a.txt", "topic\n");
+        var topic = repository.Commit("Topic");
+        repository.Git("switch", "--quiet", "main");
+        repository.WriteFile("a.txt", "main\n").Commit("Main");
+        await using var context = await Infrastructure.Repositories.OpenAsync(repository.Path);
+        (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
+        repository.TryGit("cherry-pick", "topic").ExitCode.ShouldBe(1);
+
+        repository.DamageObject(topic, delete: true);
+
+        (await StatusService.DetectOperationAsync(context, Token)).ShouldBe(OperationInProgress.CherryPick);
+        (await OperationDetails.ReadAsync(context, Token)).Incoming.ShouldBe(topic);
     }
 
     [Fact]
@@ -774,10 +875,10 @@ public sealed class OperationServiceTests : IDisposable
         StopASequence("revert");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         Resolve("both\n");
-        var commit = await CommitService.CommitAsync(Writer, context, "Revert One", amend: false, Timeout, Token);
+        var commit = await CommitService.CommitAsync(Writer, context, "Revert One", amends: null, Timeout, Token);
         (await StatusService.DetectOperationAsync(context, Token)).ShouldBe(OperationInProgress.Revert);
 
-        await OperationService.AbortAsync(Writer, context, Token);
+        await OperationService.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token);
 
         _repository.Git("rev-parse", "HEAD").ShouldBe(commit.Id);
         (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
@@ -792,10 +893,32 @@ public sealed class OperationServiceTests : IDisposable
         _repository.Git("config", "user.useConfigOnly", "true");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await Should.ThrowAsync<IdentityMissingException>(() => OperationService.CherryPickAsync(Writer, context, _repository.Git("rev-parse", "topic"), Timeout, Token));
-        await Should.ThrowAsync<IdentityMissingException>(() => OperationService.RevertAsync(Writer, context, _repository.Git("rev-parse", "HEAD"), Timeout, Token));
+        await Should.ThrowAsync<IdentityMissingException>(() => OperationService.CherryPickAsync(Writer, context, "main", _repository.Git("rev-parse", "topic"), Timeout, Token));
+        await Should.ThrowAsync<IdentityMissingException>(() => OperationService.RevertAsync(Writer, context, "main", _repository.Git("rev-parse", "HEAD"), Timeout, Token));
 
         _repository.Git("status", "--porcelain=v2").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task RebaseAsync_IsNotStartedWithoutAnIdentity()
+    {
+        Assert.SkipWhen(InstalledGit.Version < new GitVersion(2, 32, 0), "Older git also reads the settings of the user who runs the tests.");
+        Diverge("a.txt", "main\n", "b.txt", "topic\n");
+        _repository.Git("branch", "behind", "main~1");
+        _repository.Git("config", "--unset", "user.name");
+        _repository.Git("config", "--unset", "user.email");
+        _repository.Git("config", "user.useConfigOnly", "true");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await Should.ThrowAsync<IdentityMissingException>(() => OperationService.RebaseAsync(Writer, context, "main", "refs/heads/topic", Timeout, Token));
+
+        (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
+        _repository.Git("branch", "--show-current").ShouldBe("main");
+        _repository.Git("switch", "--quiet", "behind");
+
+        await OperationService.RebaseAsync(Writer, context, "behind", "refs/heads/topic", Timeout, Token);
+
+        _repository.Git("rev-parse", "behind").ShouldBe(_repository.Git("rev-parse", "topic"));
     }
 
     [Fact]
@@ -803,9 +926,53 @@ public sealed class OperationServiceTests : IDisposable
     {
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await Should.ThrowAsync<ArgumentException>(() => OperationService.MergeAsync(Writer, context, "refs/heads/missing", Timeout, Token));
-        await Should.ThrowAsync<ArgumentException>(() => OperationService.MergeAsync(Writer, context, "--abort", Timeout, Token));
-        await Should.ThrowAsync<NoOperationInProgressException>(() => OperationService.AbortAsync(Writer, context, Token));
+        await Should.ThrowAsync<ArgumentException>(() => OperationService.MergeAsync(Writer, context, "main", "refs/heads/missing", Timeout, Token));
+        await Should.ThrowAsync<ArgumentException>(() => OperationService.MergeAsync(Writer, context, "main", "--abort", Timeout, Token));
+        await Should.ThrowAsync<NoOperationInProgressException>(() => OperationService.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token));
+        _repository.Git("bisect", "start");
+        await Should.ThrowAsync<NoOperationInProgressException>(() => OperationService.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token));
         _repository.Git("rev-parse", "HEAD").ShouldBe(_base);
     }
+
+    [Theory]
+    [InlineData("merge", "topic")]
+    [InlineData("rebase", "topic")]
+    [InlineData("cherry-pick", "topic")]
+    [InlineData("revert", "topic")]
+    [InlineData("merge", null)]
+    [InlineData("rebase", null)]
+    public async Task Operations_ChangeNothingWhenTheBranchTheUserSawIsNotCheckedOutAnyMore(string operation, string? current)
+    {
+        Diverge("a.txt", "main\n", "b.txt", "topic\n");
+        _repository.Git("switch", "--quiet", "--create", "other", _base);
+        _repository.WriteFile("c.txt", "c\n");
+        var other = _repository.Commit("Other");
+        _repository.Git(["switch", "--quiet", .. current is null ? ["--detach", "main"] : new[] { current }]);
+        var before = _repository.Git("rev-parse", "HEAD");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var changed = await Should.ThrowAsync<BranchChangedException>(() => operation switch
+        {
+            "merge" => OperationService.MergeAsync(Writer, context, "main", "refs/heads/other", Timeout, Token),
+            "rebase" => OperationService.RebaseAsync(Writer, context, "main", "refs/heads/other", Timeout, Token),
+            "cherry-pick" => OperationService.CherryPickAsync(Writer, context, "main", other, Timeout, Token),
+            _ => OperationService.RevertAsync(Writer, context, "main", before, Timeout, Token),
+        });
+
+        changed.Message.ShouldContain(current is null ? "no branch is checked out" : $"'{current}' is checked out");
+        _repository.Git("rev-parse", "HEAD").ShouldBe(before);
+        _repository.Git("status", "--porcelain").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task MergeAsync_StartsABranchWithoutCommits()
+    {
+        _repository.Git("switch", "--quiet", "--orphan", "empty");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await OperationService.MergeAsync(Writer, context, "empty", "refs/heads/main", Timeout, Token)).StoppedIn.ShouldBeNull();
+
+        _repository.Git("rev-parse", "refs/heads/empty").ShouldBe(_base);
+    }
+
 }

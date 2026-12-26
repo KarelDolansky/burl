@@ -20,6 +20,7 @@ const status: RepositoryStatus = {
     isUpstreamGone: false,
   },
   operation: null,
+  leftStash: null,
   changes: { staged: 0, unstaged: 0, untracked: 0, conflicted: 0 },
   entries: [],
 };

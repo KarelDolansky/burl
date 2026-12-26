@@ -1,12 +1,11 @@
-import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
-import { fetchDiscards, type UndoableDiscard } from '../api/changes';
-import { queryKeys } from '../api/queryKeys';
+import type { UndoableDiscard } from '../api/changes';
 import { absoluteTime, relativeTime } from '../history/relativeTime';
 import { DismissibleError } from '../ui/DismissibleError';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { Modal } from '../ui/Modal';
 import { useNow } from '../ui/useNow';
+import { discardCauses, useDiscards } from './useDiscards';
 
 const buttonClass =
   'h-6 shrink-0 rounded-ui border border-border px-2 text-small hover:bg-hover disabled:opacity-60';
@@ -39,7 +38,8 @@ function DiscardRow({
           )}
         </div>
         <div className="text-small text-muted" title={absoluteTime(created)}>
-          {relativeTime(created, now)}
+          {relativeTime(created, now)}, {discardCauses[discard.cause]}
+          {discard.interrupted !== null && ' (interrupted)'}
         </div>
       </div>
       <button type="button" className={buttonClass} disabled={pending} onClick={onRestore}>
@@ -49,7 +49,7 @@ function DiscardRow({
   );
 }
 
-/** Lists the discards whose copies are still kept, to put their files back. */
+/** Lists the discards whose copies are still kept, and what operations replaced, to put their files back. */
 export function DiscardedChangesDialog({
   repoId,
   pending,
@@ -66,11 +66,7 @@ export function DiscardedChangesDialog({
   onClose: () => void;
 }) {
   const closeButton = useRef<HTMLButtonElement>(null);
-  const discards = useQuery({
-    queryKey: queryKeys.discards(repoId),
-    queryFn: ({ signal }) => fetchDiscards(repoId, signal),
-    staleTime: 0,
-  });
+  const discards = useDiscards(repoId);
   const now = useNow();
 
   useEffect(() => {
@@ -83,8 +79,9 @@ export function DiscardedChangesDialog({
         Discarded changes
       </h2>
       <p className="text-small text-muted">
-        Burl keeps a copy of discarded files for 7 days, or until newer copies need the space. Restoring puts
-        them back unless one of them changed since.
+        Burl keeps a copy of files that were discarded, or replaced by an abort, a skipped commit or one side
+        of a conflict, for 7 days, or until newer copies need the space. Restoring puts them back unless one
+        of them changed since.
       </p>
       {failure !== null && <DismissibleError error={failure} onDismiss={onDismissFailure} />}
       {discards.error !== null ? (

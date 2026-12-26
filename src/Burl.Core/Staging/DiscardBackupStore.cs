@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Burl.Core.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -29,6 +30,22 @@ public sealed class DiscardBackupOptions
 [OptionsValidator]
 public sealed partial class DiscardBackupOptionsValidator : IValidateOptions<DiscardBackupOptions>;
 
+/// <summary>What took the files away.</summary>
+public enum DiscardCause
+{
+    /// <summary>The user discarded them.</summary>
+    Discard,
+
+    /// <summary>Conflicted files were replaced with the version of one side.</summary>
+    TakeSide,
+
+    /// <summary>A rebase, cherry-pick or revert left out the commit it stopped at.</summary>
+    SkipCommit,
+
+    /// <summary>A merge, rebase, cherry-pick or revert was aborted.</summary>
+    Abort,
+}
+
 /// <summary>What a discard does to one path.</summary>
 public enum DiscardKind
 {
@@ -52,9 +69,13 @@ public sealed record DiscardedFile(string Path, DiscardKind Kind, string? Backup
 /// <param name="Id">Names the backup in the undo request.</param>
 /// <param name="Repository">Working tree the discard happened in.</param>
 /// <param name="Created">When the discard happened.</param>
-/// <param name="Complete">The discard finished and <see cref="DiscardedFile.After"/> is recorded.</param>
+/// <param name="Complete">
+/// The discard finished and <see cref="DiscardedFile.After"/> is recorded. Without it the discard still runs, or it was
+/// interrupted: Burl or the computer stopped, or the record could not be written.
+/// </param>
 /// <param name="Files">The files.</param>
-public sealed record DiscardBackup(string Id, string Repository, DateTimeOffset Created, bool Complete, IReadOnlyList<DiscardedFile> Files);
+/// <param name="Cause">What took the files away; copies that do not say so are of a discard.</param>
+public sealed record DiscardBackup(string Id, string Repository, DateTimeOffset Created, bool Complete, IReadOnlyList<DiscardedFile> Files, DiscardCause Cause = DiscardCause.Discard);
 
 /// <summary>
 /// Copies of discarded files in Burl's state directory, kept for <see cref="DiscardBackupOptions.Retention"/> and
@@ -83,11 +104,13 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
 
     /// <summary>Copies the files as they are now. Backups that are too old or do not fit are removed first.</summary>
     /// <param name="repository">Working tree the files belong to.</param>
+    /// <param name="cause">What takes the files away.</param>
     /// <param name="files">Repository-relative path, absolute location and what the discard will do.</param>
     /// <param name="cancellationToken">Cancels the copy.</param>
     /// <exception cref="DiscardBackupTooLargeException">The files are larger than <see cref="DiscardBackupOptions.MaxBytes"/>.</exception>
     public async Task<DiscardBackup> CreateAsync(
         string repository,
+        DiscardCause cause,
         IReadOnlyList<(string Path, string Location, DiscardKind Kind)> files,
         CancellationToken cancellationToken)
     {
@@ -103,7 +126,8 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
         var directory = Directory.CreateDirectory(Path.Combine(options.Value.Directory, id));
         try
         {
-            var backup = new DiscardBackup(id, repository, now, Complete: false, Copy(files, directory.FullName, cancellationToken));
+            var backup = new DiscardBackup(id, repository, now, Complete: false, Copy(files, directory.FullName, cancellationToken), cause);
+            await DiskFlush.FilesAsync([.. backup.Files.Where(file => file.Backup is not null).Select(file => CopyOf(backup, file))], cancellationToken);
             await WriteManifestAsync(backup, cancellationToken);
             return backup;
         }
@@ -145,7 +169,7 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
         return copied;
     }
 
-    /// <summary>Records the state the discard left each file in; only a complete backup can be undone.</summary>
+    /// <summary>Records the state the discard left each file in.</summary>
     public async Task<DiscardBackup> CompleteAsync(DiscardBackup backup, IReadOnlyDictionary<string, string> after, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(backup);
@@ -176,13 +200,13 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
         await CompleteAsync(backup with { Files = [.. backup.Files.Where(file => after.ContainsKey(file.Path))] }, after, cancellationToken);
     }
 
-    /// <exception cref="DiscardBackupNotFoundException">No complete backup has this id (unknown, expired or undone).</exception>
+    /// <exception cref="DiscardBackupNotFoundException">No backup has this id (unknown, expired or undone).</exception>
     public async Task<DiscardBackup> ReadAsync(string id, CancellationToken cancellationToken)
     {
-        return (IdPattern().IsMatch(id) ? await ReadCompleteAsync(id, cancellationToken) : null) ?? throw new DiscardBackupNotFoundException(id);
+        return (IdPattern().IsMatch(id) ? await ReadManifestAsync(id, cancellationToken) : null) ?? throw new DiscardBackupNotFoundException(id);
     }
 
-    /// <summary>The complete backups of a working tree that are not older than the retention, newest first.</summary>
+    /// <summary>The backups of a working tree that are not older than the retention, newest first; also those that are not complete.</summary>
     /// <param name="repository">The working tree.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     public async Task<IReadOnlyList<DiscardBackup>> ListAsync(string repository, CancellationToken cancellationToken)
@@ -190,7 +214,7 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
         var backups = new List<DiscardBackup>();
         foreach (var directory in NewestFirst().Where(directory => !IsExpired(directory)))
         {
-            if (await ReadCompleteAsync(directory.Name, cancellationToken) is { } backup && BelongsTo(backup, repository))
+            if (await ReadManifestAsync(directory.Name, cancellationToken) is { } backup && BelongsTo(backup, repository))
             {
                 backups.Add(backup);
             }
@@ -214,6 +238,16 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
         return file.LinkTarget is { } target ? "link:" + target
             : file.Backup is null ? Missing
             : StateOf(CopyOf(backup, file));
+    }
+
+    /// <summary>Whether a file is as it was before the discard. Reads its content only when the sizes are the same.</summary>
+    public bool IsAsBefore(DiscardBackup backup, DiscardedFile file, string location)
+    {
+        ArgumentNullException.ThrowIfNull(backup);
+        ArgumentNullException.ThrowIfNull(file);
+        var info = new FileInfo(location);
+        var hasOtherSize = file.Backup is not null && info.LinkTarget is null && info.Exists && info.Length != new FileInfo(CopyOf(backup, file)).Length;
+        return !hasOtherSize && StateOf(location) == OriginalStateOf(backup, file);
     }
 
     /// <summary>The location of a file's copy.</summary>
@@ -282,14 +316,13 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
 
     private bool IsExpired(DirectoryInfo directory) => directory.CreationTimeUtc < (time.GetUtcNow() - options.Value.Retention).UtcDateTime;
 
-    /// <returns><see langword="null"/> when the backup is incomplete, damaged or gone.</returns>
-    private async Task<DiscardBackup?> ReadCompleteAsync(string id, CancellationToken cancellationToken)
+    /// <returns><see langword="null"/> when the backup is damaged or gone, or was not finished: the discard did not start then.</returns>
+    private async Task<DiscardBackup?> ReadManifestAsync(string id, CancellationToken cancellationToken)
     {
         try
         {
             await using var stream = File.OpenRead(Path.Combine(options.Value.Directory, id, ManifestName));
-            var backup = await JsonSerializer.DeserializeAsync<DiscardBackup>(stream, Json, cancellationToken);
-            return backup is { Complete: true } ? backup : null;
+            return await JsonSerializer.DeserializeAsync<DiscardBackup>(stream, Json, cancellationToken);
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or JsonException)
         {
@@ -304,9 +337,12 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
         await using (var stream = File.Create(temporary))
         {
             await JsonSerializer.SerializeAsync(stream, backup, Json, cancellationToken);
+            stream.Flush(flushToDisk: true);
         }
 
-        File.Move(temporary, Path.Combine(directory, ManifestName), overwrite: true);
+        var manifest = Path.Combine(directory, ManifestName);
+        File.Move(temporary, manifest, overwrite: true);
+        await DiskFlush.FilesAsync([manifest], cancellationToken);
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Removing the discard backup {Id} failed")]
@@ -316,12 +352,12 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
     private static partial Regex IdPattern();
 }
 
-/// <summary>No complete backup has the id: it is unknown, expired or already undone.</summary>
+/// <summary>No backup has the id: it is unknown, expired or already undone.</summary>
 public sealed class DiscardBackupNotFoundException(string id) : Exception($"There is no discard '{id}' to undo; it may have expired or been undone already.");
 
-/// <summary>The files are too large to copy before discarding them.</summary>
+/// <summary>The files are too large to copy before they are discarded or replaced.</summary>
 public sealed class DiscardBackupTooLargeException(long totalBytes, long maxBytes)
-    : Exception($"The files to discard take {totalBytes} bytes, more than the {maxBytes} bytes Burl copies for undo.")
+    : Exception($"The files that would be lost take {totalBytes} bytes, more than the {maxBytes} bytes Burl copies for undo.")
 {
     public long TotalBytes => totalBytes;
 

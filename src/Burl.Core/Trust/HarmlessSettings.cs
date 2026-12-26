@@ -62,7 +62,7 @@ internal static class HarmlessSettings
         "pack.island", "pack.packsizelimit", "pack.threads", "pack.usebitmaps", "pack.usesparse", "pack.window",
         "pack.windowmemory", "pack.writebitmaphashcache", "pack.writebitmaplookuptable", "pack.writereverseindex",
         "protocol.version",
-        "pull.ff",
+        "pull.autostash", "pull.ff",
         "push.autosetupremote", "push.default", "push.followtags", "push.gpgsign", "push.negotiate", "push.pushoption",
         "push.recursesubmodules", "push.usebitmaps", "push.useforceifincludes",
         "rebase.abbreviatecommands", "rebase.autosquash", "rebase.autostash", "rebase.backend", "rebase.forkpoint",

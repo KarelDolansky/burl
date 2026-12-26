@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Burl.Core.Git;
 using Burl.Core.Trust;
 
@@ -41,7 +42,7 @@ public sealed class NotOnThisComputerException()
 }
 
 /// <summary>Another git process holds a lock file of the repository (for example <c>index.lock</c> or <c>config.lock</c>).</summary>
-public sealed class RepositoryLockedException(string message, GitCommandFailedException inner) : Exception(message, inner)
+public sealed class RepositoryLockedException(string message, GitCommandFailedException? inner = null) : Exception(message, inner)
 {
     /// <summary>git's messages when it cannot create a lock file because one exists (stable in the C locale).</summary>
     internal static bool IsLockFailure(string standardError) =>
@@ -69,12 +70,140 @@ public sealed class RepositoryNotCreatedException(string output, GitCommandFaile
     public string Output => output;
 }
 
+/// <summary>
+/// git cloned a repository, but could not write all of its files. It leaves the index empty then, so that every file
+/// looks deleted, and the deletion staged.
+/// </summary>
+public sealed class CloneNotCheckedOutException(string directory, string output, GitCommandFailedException inner)
+    : Exception($"The repository is in '{directory}', but git could not write all of its files. They look deleted there: do not commit that. Solve what git says, then run 'git restore --source=HEAD --staged --worktree :/' in the folder.", inner)
+{
+    /// <summary>git's explanation (its standard error).</summary>
+    public string Output => output;
+
+    /// <summary>What git says then (stable in the C locale).</summary>
+    internal static bool IsReported(string standardError) => standardError.Contains("Clone succeeded, but checkout failed", StringComparison.Ordinal);
+}
+
 /// <summary>git refused a write and said why (for example local changes that a switch would overwrite).</summary>
 public sealed class GitRefusedException(string output, GitCommandFailedException inner)
     : Exception("git refused the change.", inner)
 {
     /// <summary>git's explanation (its standard error).</summary>
     public string Output => output;
+}
+
+/// <summary>Where the changes are that git put aside.</summary>
+public enum StashPlace
+{
+    /// <summary>The newest one in the list of stashes.</summary>
+    List,
+
+    /// <summary>Only a commit, which git could not add to the list.</summary>
+    Commit,
+
+    /// <summary>Nowhere: the commit is not in the repository any more.</summary>
+    Deleted,
+}
+
+/// <summary>git put the local changes aside (<c>merge.autoStash</c>, <c>rebase.autoStash</c>) and did not bring them back.</summary>
+public sealed class ChangesPutAsideException(string commit, StashPlace place, Exception? inner)
+    : Exception(
+        "git put your changes aside and did not bring them back. " + place switch
+        {
+            StashPlace.List => "They are safe in the newest stash, 'autostash'. Look at what git did, then apply the stash.",
+            StashPlace.Commit => $"They are safe in the commit {commit}, but not in the list of stashes. Run 'git stash store {commit}', then look at what git did and apply the stash.",
+            _ => $"That was some time ago: their commit {commit} is not in the repository any more, because git deletes such commits after two weeks. When git refuses to merge because of them, run 'git update-ref -d MERGE_AUTOSTASH'.",
+        },
+        inner)
+{
+    /// <summary>The stash with the changes.</summary>
+    public string Commit => commit;
+
+    public StashPlace Place => place;
+
+    /// <summary>Why git stopped; empty when that was before Burl started.</summary>
+    public string Output => InnerException switch
+    {
+        null => string.Empty,
+        GitRefusedException refused => refused.Output,
+        GitCommandFailedException failed => failed.StandardError.Trim(),
+        var other => other.Message,
+    };
+}
+
+/// <summary>git could not replace or delete files that the write has to change; nothing was done.</summary>
+public sealed class FilesHeldException(IReadOnlyList<string> paths)
+    : Exception($"Nothing was done: another program has {FilesInTheWayException.Name(paths)} open, or the folder is protected against changes. Close the program, then try again.")
+{
+    public IReadOnlyList<string> Paths => paths;
+}
+
+/// <summary>
+/// git could not replace or delete files while it changed the working tree, or a filter that it needs for them failed. Some
+/// commands go on then and even end with success, others stop part way; the files that are not written look like changes of
+/// the user in both cases.
+/// </summary>
+public sealed partial class FilesNotWrittenException : Exception
+{
+    private FilesNotWrittenException(string message, string output, bool isDone, Exception? inner)
+        : base(message, inner)
+    {
+        Output = output;
+        IsDone = isDone;
+    }
+
+    /// <summary>What git wrote.</summary>
+    public string Output { get; }
+
+    /// <summary>git went on to the end; otherwise it stopped part way.</summary>
+    public bool IsDone { get; }
+
+    /// <summary>Tells what happened from what git wrote.</summary>
+    /// <param name="output">What git wrote.</param>
+    /// <param name="failure">How git failed; null when it ended as after a success or a stop with conflicts.</param>
+    internal static FilesNotWrittenException Of(string output, Exception? failure) => (FilterReport().IsMatch(output), failure) switch
+    {
+        (true, null) when !StopAtFilter().IsMatch(output) => NotFiltered(output),
+        (true, _) => StoppedAtFilter(output, failure),
+        (false, null) => Done(output),
+        (false, _) => PartWay(output, failure),
+    };
+
+    private static FilesNotWrittenException Done(string output) => new(
+        "The change was made, but git could not replace or delete some files: another program has them open, their folder is protected against changes, or the disk is full. They have their old content or are missing, and now look like changes of yours. Do not commit them: solve the cause, then discard them.",
+        output,
+        isDone: true,
+        inner: null);
+
+    private static FilesNotWrittenException PartWay(string output, Exception inner) => new(
+        "git stopped part way, because it could not replace or delete some files: another program has them open, their folder is protected against changes, or the disk is full. Other files may have their new content already, or be missing, and look like changes of yours. Solve the cause and discard the changes you did not make, then try again.",
+        output,
+        isDone: false,
+        inner);
+
+    private static FilesNotWrittenException NotFiltered(string output) => new(
+        "The change was made, but a filter that this repository needs for its files, such as Git LFS, did not return some of them. They are missing and look deleted now. Do not commit that: solve what the filter says, then discard these changes.",
+        output,
+        isDone: true,
+        inner: null);
+
+    private static FilesNotWrittenException StoppedAtFilter(string output, Exception? inner) => new(
+        "git stopped part way, because a filter that this repository needs for its files, such as Git LFS, failed. Other files may have their new content already, or be missing, and look like changes of yours. Solve what the filter says and discard the changes you did not make, then try again.",
+        output,
+        isDone: false,
+        inner);
+
+    /// <summary>Whether git reports a file of the working tree (stable in the C locale). Those of the repository itself have an absolute path or <c>.git</c>.</summary>
+    internal static bool IsReported(string standardError) => Report().IsMatch(standardError) || FilterReport().IsMatch(standardError);
+
+    [GeneratedRegex(@"(?:^|\r)(?:error|warning): unable to (?:unlink (?:old )?'|create file |create symlink |write file )(?!\.git/|/|[A-Za-z]:)", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex Report();
+
+    [GeneratedRegex(@"^(?:fatal: .+: smudge filter .+ failed|error: '.+' was not filtered properly)\r?$", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex FilterReport();
+
+    [GeneratedRegex("^fatal: ", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex StopAtFilter();
 }
 
 /// <summary>git made the change, but the repository's <c>post-checkout</c> hook failed; git ends with the hook's exit code as its own.</summary>

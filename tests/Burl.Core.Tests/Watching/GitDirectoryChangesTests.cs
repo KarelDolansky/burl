@@ -10,6 +10,7 @@ public sealed class GitDirectoryChangesTests
     [InlineData("info/exclude", RepositoryChanges.Status)]
     [InlineData("info/attributes", RepositoryChanges.Status)]
     [InlineData("MERGE_HEAD", RepositoryChanges.Status)]
+    [InlineData("MERGE_AUTOSTASH", RepositoryChanges.Status)]
     [InlineData("CHERRY_PICK_HEAD", RepositoryChanges.Status)]
     [InlineData("REVERT_HEAD", RepositoryChanges.Status)]
     [InlineData("BISECT_LOG", RepositoryChanges.Status)]
