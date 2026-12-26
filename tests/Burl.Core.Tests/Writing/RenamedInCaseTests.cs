@@ -1,4 +1,7 @@
 using System.Diagnostics;
+using Burl.Core.Branches;
+using Burl.Core.Operations;
+using Burl.Core.Repositories;
 using Burl.Core.Staging;
 using Burl.Core.Stashes;
 using Burl.Core.Storage;
@@ -190,10 +193,10 @@ public sealed class RenamedInCaseTests : IDisposable
         _repository.WriteFile("école.md", "mine\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        (await Should.ThrowAsync<PathNotStashableException>(() => chosen
+        (await Should.ThrowAsync<RenamedInCaseException>(() => chosen
                 ? StashWriteService.PushPathsAsync(Writer, context, message: null, ["École.md", "école.md"], evenIfFiltered: false, Token)
                 : StashWriteService.PushAsync(Writer, context, message: null, includeUntracked: true, evenIfFiltered: false, Token)))
-            .Message.ShouldStartWith("Cannot stash école.md: it is the file that the repository has as 'École.md'");
+            .Message.ShouldContain("'école.md' is the file that the repository has as 'École.md'");
 
         _repository.Git("stash", "list").ShouldBeEmpty();
         File.ReadAllText(_repository.FullPath("école.md")).ShouldBe("mine\n");
@@ -204,6 +207,152 @@ public sealed class RenamedInCaseTests : IDisposable
         File.ReadAllText(_repository.FullPath("École.md")).ShouldBe("text\n");
         await StashWriteService.ApplyAsync(Writer, context, _repository.Git("rev-parse", "stash@{0}"), pop: true, restoreIndex: false, Token);
         File.ReadAllText(_repository.FullPath("École.md")).ShouldBe("mine\n");
+    }
+
+    /// <summary>After it has put the changes aside, git writes the old name again, and that is in the way of the new one.</summary>
+    [Theory]
+    [InlineData("stash", "École.md", "école.md", true)]
+    [InlineData("stash", "Été/a.txt", "été/a.txt", true)]
+    [InlineData("stash", "Read.md", "READ.md", false)]
+    [InlineData("stash", "Read.md", "READ.md", true)]
+    [InlineData("merge", "École.md", "école.md", true)]
+    [InlineData("merge", "Read.md", "READ.md", true)]
+    public async Task ChangesWithAStagedRename_AreNotPutAside(string operation, string tracked, string name, bool ignoreCase)
+    {
+        CreateTopic();
+        StageRename(tracked, name, ignoreCase);
+        _repository.WriteFile(name, "mine\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var before = Status();
+
+        var failure = await Should.ThrowAsync<RenamedInCaseException>(() => PutAsideAsync(operation, context));
+
+        failure.Paths.ShouldBe([name]);
+        failure.Message.ShouldContain($"'{name}' is the file that the repository has as '{tracked}'");
+        Status().ShouldBe(before);
+        _repository.Git("stash", "list").ShouldBeEmpty();
+        File.ReadAllText(_repository.FullPath(name)).ShouldBe("mine\n");
+    }
+
+    /// <summary>It checks out the base, which has the old name.</summary>
+    [Theory]
+    [InlineData("École.md", "école.md")]
+    [InlineData("Read.md", "READ.md")]
+    public async Task ARebase_DoesNotReplaceAFileWithAStagedRename(string tracked, string name)
+    {
+        CreateTopic();
+        StageRename(tracked, name, ignoreCase: true);
+        _repository.WriteFile(name, "mine\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var before = Status();
+
+        var failure = await Should.ThrowAsync<FilesInTheWayException>(() => PutAsideAsync("rebase", context));
+
+        failure.Paths.ShouldBe([name]);
+        Status().ShouldBe(before);
+        _repository.Git("stash", "list").ShouldBeEmpty();
+        File.ReadAllText(_repository.FullPath(name)).ShouldBe("mine\n");
+    }
+
+    /// <summary>As one from a terminal.</summary>
+    [Fact]
+    public async Task ApplyAsync_KeepsAFileOfAStashUnderOneName()
+    {
+        StageRename("Read.md", "READ.md", ignoreCase: true);
+        _repository.Git("stash", "push", "--quiet");
+        var stash = _repository.Git("rev-parse", "stash@{0}");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var failure = await Should.ThrowAsync<RenamedInCaseException>(() => StashWriteService.ApplyAsync(Writer, context, stash, pop: true, restoreIndex: false, Token));
+
+        failure.IsStashKept.ShouldBeTrue();
+        failure.Message.ShouldContain("It has 'READ.md', and the repository has 'Read.md'");
+        Status().ShouldBeEmpty();
+
+        await StashWriteService.ApplyAsync(Writer, context, stash, pop: true, restoreIndex: true, Token);
+        IndexNames().ShouldContain("READ.md");
+        IndexNames().ShouldNotContain("Read.md");
+        _repository.Git("stash", "list").ShouldBeEmpty();
+    }
+
+    /// <summary>git takes such a file for the one that comes and replaces it, with <c>core.ignoreCase</c>.</summary>
+    [Theory]
+    [InlineData("switch", "New.md", "new.md")]
+    [InlineData("merge", "New.md", "new.md")]
+    [InlineData("merge", "Folder/a.txt", "folder/a.txt")]
+    [InlineData("merge", "Folder/a.txt", "folder")]
+    [InlineData("merge", "Folder", "folder/a.txt")]
+    [InlineData("pop", "New.md", "new.md")]
+    public async Task AStagedFile_IsNotReplacedByOneInOtherCase(string operation, string staged, string name)
+    {
+        SkipUnlessLetterCaseIsIgnored();
+        _repository.Git("config", "core.ignoreCase", "true");
+        CreateTopic(name);
+        var stash = StashNewFile(name);
+        _repository.WriteFile(staged, "mine\n").Git("add", staged);
+        var before = Status();
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var failure = await Should.ThrowAsync<FilesInTheWayException>(BringAsync);
+
+        failure.Paths.ShouldBe([staged]);
+        failure.Message.ShouldContain($"git could overwrite '{staged}' with a file whose name differs only in upper and lower case");
+        Status().ShouldBe(before);
+        File.ReadAllText(_repository.FullPath(staged)).ShouldBe("mine\n");
+
+        Task BringAsync() => operation switch
+        {
+            "switch" => BranchService.SwitchAsync(Writer, context, "topic", leftCommit: null, Token),
+            "merge" => OperationService.MergeAsync(Writer, context, "main", "refs/heads/topic", TimeSpan.FromMinutes(1), Token),
+            _ => StashWriteService.ApplyAsync(Writer, context, stash, pop: true, restoreIndex: true, Token),
+        };
+    }
+
+    [Fact]
+    public async Task ACommittedFile_DoesNotStopAMergeThatBringsItInOtherCase()
+    {
+        SkipUnlessLetterCaseIsIgnored();
+        _repository.Git("config", "core.ignoreCase", "true");
+        CreateTopic("new.md");
+        _repository.WriteFile("New.md", "mine\n").Commit("Mine");
+        _repository.WriteFile("other.txt", "mine\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await OperationService.MergeAsync(Writer, context, "main", "refs/heads/topic", TimeSpan.FromMinutes(1), Token);
+
+        IndexNames().ShouldContain("New.md");
+        IndexNames().ShouldContain("new.md");
+        Status().ShouldContain(" M other.txt");
+    }
+
+    private static async Task PutAsideAsync(string operation, RepositoryContext context) => await (operation switch
+    {
+        "stash" => (Task)StashWriteService.PushAsync(Writer, context, message: null, includeUntracked: false, evenIfFiltered: false, Token),
+        "merge" => OperationService.MergeAsync(Writer, context, "main", "refs/heads/topic", TimeSpan.FromMinutes(1), Token),
+        _ => OperationService.RebaseAsync(Writer, context, "main", "refs/heads/topic", TimeSpan.FromMinutes(1), Token),
+    });
+
+    private void CreateTopic(string file = "topic.txt")
+    {
+        _repository.Git("config", "merge.autoStash", "true");
+        _repository.Git("config", "rebase.autoStash", "true");
+        _repository.Git("switch", "--quiet", "--create", "topic");
+        _repository.WriteFile(file, "topic\n").Commit("Topic");
+        _repository.Git("switch", "--quiet", "main");
+    }
+
+    private string StashNewFile(string name)
+    {
+        _repository.WriteFile(name, "stashed\n").Git("add", name);
+        _repository.Git("stash", "push", "--quiet");
+        return _repository.Git("rev-parse", "stash@{0}");
+    }
+
+    private void StageRename(string tracked, string name, bool ignoreCase)
+    {
+        Rename(tracked.Split('/')[0], name.Split('/')[0], ignoreCase);
+        _repository.Git("rm", "--quiet", "--cached", tracked);
+        _repository.Git("add", name);
     }
 
     /// <summary>In two steps, because a file system can take the change of letter case alone for none.</summary>

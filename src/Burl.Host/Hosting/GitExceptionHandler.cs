@@ -97,6 +97,9 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             AlwaysChangedException always => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "always-changed", always.IsStashKept ? "Stash not applied" : "Changes would not come back", always.Message),
                 ("paths", always.Paths)),
+            RenamedInCaseException renamed => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "renamed-in-case", renamed.IsStashKept ? "Stash not applied" : "Changes would not come back", renamed.Message),
+                ("paths", renamed.Paths)),
             FilteredAwayException filtered => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "filtered-away", "Files would not come back whole", filtered.Message),
                 ("paths", filtered.Paths)),

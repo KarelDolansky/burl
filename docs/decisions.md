@@ -623,7 +623,13 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   a stash with untracked files has it twice and cannot be applied. So Burl compares the new names with those of the index
   (`RenamedInCase`), only when the setting or a letter outside of A to Z makes it necessary. It leaves such a file out when
   staging (409 `staged-otherwise`, with the command that makes a rename of it), and refuses to discard it, unless the
-  tracked name is discarded too, or to stash it (409 `path-not-stashable`).
+  tracked name is discarded too, or to stash it (409 `renamed-in-case`). A rename that is staged cannot be put aside
+  either, by a stash or by a merge or rebase that may do so itself, whatever the setting is: git writes the old name
+  again, which is the same file, and then either stops half way or keeps both names. A stash with such a rename, made in a
+  terminal, is applied only together with its staged part.
+- **Staged files in other letter case.** With `core.ignoreCase` git takes a tracked `Read.md` for the `read.md` that a
+  switch, merge or stash brings, and replaces it when it has the staged content, which is in no commit. `FilesInTheWay`
+  looks for such files among the staged ones and refuses (409 `files-in-the-way`). A committed file does not stop anything.
 - **Links that are text files here.** Git for Windows mostly works with `core.symlinks=false`: a link of the repository is a
   text file with the path that it leads to, and `git add` stores whatever the file has as that path. A text typed into
   `CLAUDE.md`, a link to `AGENTS.md`, or just a line end that an editor adds, becomes a link that leads nowhere on other

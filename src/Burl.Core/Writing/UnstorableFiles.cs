@@ -68,11 +68,13 @@ internal sealed class UnstorableFiles
             return FilesLeftOut.None;
         }
 
-        var renamed = ignoresCase ? await FindRenamedAsync(session, paths, cancellationToken) : RenamedPaths.None;
         var checksum = await ReadChecksumAsync(session, cancellationToken);
         if (checksum is not null && _known is { } known && known.Checksum == checksum)
         {
-            return new FilesLeftOut(CollidingPaths.None, renamed, await FindBrokenAsync(workingTree, known.Links, paths, cancellationToken));
+            return new FilesLeftOut(
+                CollidingPaths.None,
+                await FindRenamedAsync(session, ignoresCase, [], paths, cancellationToken),
+                await FindBrokenAsync(workingTree, known.Links, paths, cancellationToken));
         }
 
         var index = await session.ReadAsync(["ls-files", "--stage", "-z"], cancellationToken);
@@ -82,7 +84,7 @@ internal sealed class UnstorableFiles
         _known = checksum is not null && colliding.Count == 0 ? new KnownIndex(checksum, links) : null;
         return new FilesLeftOut(
             FindColliding(workingTree, colliding, paths),
-            renamed,
+            await FindRenamedAsync(session, ignoresCase, colliding, paths, cancellationToken),
             await FindBrokenAsync(workingTree, links, paths, cancellationToken));
     }
 
@@ -107,18 +109,29 @@ internal sealed class UnstorableFiles
     /// <summary>Whether the disk finds a file under a name in other letter case too.</summary>
     internal static bool IgnoresCase(string workingTree) => Path.Exists(Path.Combine(workingTree, ".GIT"));
 
-    private static async Task<RenamedPaths> FindRenamedAsync(WriteSession session, IReadOnlyList<string> paths, CancellationToken cancellationToken)
+    /// <param name="session">The write.</param>
+    /// <param name="ignoresCase">Whether the disk does.</param>
+    /// <param name="colliding">The groups of names in the index that are one file. They are no new names.</param>
+    /// <param name="paths">Files and directories to be staged.</param>
+    /// <param name="cancellationToken">Cancels it.</param>
+    private static async Task<RenamedPaths> FindRenamedAsync(
+        WriteSession session, bool ignoresCase, List<List<string>> colliding, IReadOnlyList<string> paths, CancellationToken cancellationToken)
     {
+        if (!ignoresCase)
+        {
+            return RenamedPaths.None;
+        }
+
         var workingTree = session.Repository.CommandDirectory;
         var directories = paths.Where(path => FileType.Of(Path.Combine(workingTree, path)) == FileKind.Directory).ToList();
         var files = paths.Except(directories, StringComparer.Ordinal).ToList();
         foreach (var batch in PathBatches.Split(directories))
         {
             var others = await session.ReadAsync(["ls-files", "--others", "--exclude-standard", "-z", "--", .. batch], cancellationToken);
-            files.AddRange(Encoding.UTF8.GetString(others.StandardOutput.Span).Split('\0', StringSplitOptions.RemoveEmptyEntries).Select(file => file.TrimEnd('/')));
+            files.AddRange(Encoding.UTF8.GetString(others.StandardOutput.Span).Split('\0', StringSplitOptions.RemoveEmptyEntries));
         }
 
-        var renamed = await RenamedInCase.FindAsync(session, files, cancellationToken);
+        var renamed = await RenamedInCase.FindUntrackedAsync(session, files.Except(colliding.SelectMany(names => names), StringComparer.Ordinal), cancellationToken);
         var found = paths.Where(path => renamed.Any(file => IsAt(file.Path, path))).ToList();
         return found.Count == 0 ? RenamedPaths.None : new RenamedPaths(found, renamed.First(file => IsAt(file.Path, found[0])));
     }

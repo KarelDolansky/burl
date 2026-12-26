@@ -272,7 +272,7 @@ public static class DiscardService
             .ToList();
         var delete = entries.Where(e => e.Kind == StatusEntryKind.Untracked).Select(e => e.Path).Concat(marked).Distinct(StringComparer.Ordinal).ToList();
         var restored = restore.ToHashSet(StringComparer.Ordinal);
-        var renamed = await RenamedInCase.FindAsync(session, delete, cancellationToken);
+        var renamed = await RenamedInCase.FindUntrackedAsync(session, delete, cancellationToken);
         if (renamed.FirstOrDefault(file => !restored.Contains(file.Tracked)) is { } tracked)
         {
             throw new ArgumentException(

@@ -474,6 +474,7 @@ internal static class FilesInTheWay
         var changed = changes.Written.Select(file => file.Path).Concat(changes.Deleted).ToList();
         await HeldFiles.EnsureNoneAsync(session.Repository.WorkingTree!, changed, cancellationToken);
         LongNames.EnsureNone(session.Repository.WorkingTree!, changed.Concat(await TrackedFilesAsync(session, cancellationToken)));
+        await RenamedInCase.EnsureNoneAsync(session, changes, untracked: [], cancellationToken);
         await BinaryAsText.EnsureNoneAsync(session, changed, cancellationToken);
         session.Space.AddStashed(changed, andBack: true);
         await WrittenContents.PrepareForChangedAsync(session, changes, cancellationToken);
@@ -579,11 +580,26 @@ internal static class FilesInTheWay
     private static async Task<bool> ExistsAsync(WriteSession session, string revision, CancellationToken cancellationToken) =>
         await session.ResolveAsync(revision + "^{commit}", cancellationToken) is not null;
 
-    private static async Task EnsureNoneAsync(WriteSession session, IEnumerable<WrittenFile> written, RenamedDirectories? renamed, CancellationToken cancellationToken) =>
-        ThrowIfAny(await FindAsync(session, written, renamed, cancellationToken));
+    private static async Task EnsureNoneAsync(WriteSession session, IEnumerable<WrittenFile> written, RenamedDirectories? renamed, CancellationToken cancellationToken)
+    {
+        var (untracked, trackedOtherwise) = await FindAllAsync(session, written, renamed, cancellationToken);
+        ThrowIfAny(untracked);
+        if (trackedOtherwise.Count > 0 && await StagedOfAsync(session, trackedOtherwise, cancellationToken) is { Count: > 0 } staged)
+        {
+            throw new FilesInTheWayException(staged, areStaged: true);
+        }
+    }
 
     /// <summary>What git does not track and stands at one of the paths, sorted.</summary>
-    private static async Task<IReadOnlyList<string>> FindAsync(WriteSession session, IEnumerable<WrittenFile> written, RenamedDirectories? renamed, CancellationToken cancellationToken)
+    private static async Task<IReadOnlyList<string>> FindAsync(WriteSession session, IEnumerable<WrittenFile> written, RenamedDirectories? renamed, CancellationToken cancellationToken) =>
+        (await FindAllAsync(session, written, renamed, cancellationToken)).Untracked;
+
+    /// <summary>
+    /// What stands at one of the paths, sorted: what git does not track, and files of the index whose names differ from the
+    /// path in letter case. With <c>core.ignoreCase</c> git replaces those without a look at what is staged.
+    /// </summary>
+    private static async Task<(IReadOnlyList<string> Untracked, IReadOnlyList<string> TrackedOtherwise)> FindAllAsync(
+        WriteSession session, IEnumerable<WrittenFile> written, RenamedDirectories? renamed, CancellationToken cancellationToken)
     {
         var workingTree = session.Repository.WorkingTree!;
         var existing = new HashSet<string>(StringComparer.Ordinal);
@@ -599,12 +615,13 @@ internal static class FilesInTheWay
         var candidates = renamed is null ? [] : await renamed.FindAsync(session, cancellationToken);
         if (existing.Count == 0 && candidates.Count == 0)
         {
-            return [];
+            return ([], []);
         }
 
         var index = await session.ReadAsync(["ls-files", "-z"], cancellationToken);
-        var tracked = Encoding.UTF8.GetString(index.StandardOutput.Span).Split('\0', StringSplitOptions.RemoveEmptyEntries)
-            .ToHashSet(session.IgnoresCase ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        var names = Encoding.UTF8.GetString(index.StandardOutput.Span).Split('\0', StringSplitOptions.RemoveEmptyEntries);
+        var tracked = names.ToHashSet(session.IgnoresCase ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        var trackedOtherwise = session.IgnoresCase ? InOtherCase(names, existing) : [];
         existing.RemoveWhere(IsTracked);
         foreach (var candidate in candidates.Where(candidate => !existing.Contains(candidate.Path) && !IsTracked(candidate.Path)))
         {
@@ -614,10 +631,25 @@ internal static class FilesInTheWay
             }
         }
 
-        return [.. existing.Order(StringComparer.Ordinal)];
+        return ([.. existing.Order(StringComparer.Ordinal)], trackedOtherwise);
 
         bool IsTracked(string path) => FilesInTheWay.IsTracked(workingTree, path, tracked);
     }
+
+    /// <summary>The names that are one of the paths, or in one of them, but only when letter case is ignored.</summary>
+    private static List<string> InOtherCase(string[] names, HashSet<string> paths)
+    {
+        var others = paths.Except(names, StringComparer.Ordinal).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return others.Count == 0
+            ? []
+            : [.. names.Where(name => RepositoryPath.DirectoriesOf(name).Append(name).Any(path => others.Contains(path) && !paths.Contains(path))).Order(StringComparer.Ordinal)];
+    }
+
+    /// <summary>Those of the files that the index has in another state than HEAD.</summary>
+    private static async Task<IReadOnlyList<string>> StagedOfAsync(WriteSession session, IReadOnlyList<string> files, CancellationToken cancellationToken) =>
+        await ExistsAsync(session, "HEAD", cancellationToken)
+            ? [.. files.Intersect((await TreeChanges.ToIndexAsync(session, "HEAD", cancellationToken)).Files, StringComparer.Ordinal)]
+            : files;
 
     /// <summary>
     /// Whether what stands at a path is tracked, for a directory all its files. Those of a submodule are not, although
@@ -668,9 +700,14 @@ internal static class FilesInTheWay
     }
 }
 
-/// <summary>git could overwrite or delete files that it does not track; nothing was done.</summary>
-public sealed class FilesInTheWayException(IReadOnlyList<string> paths)
-    : Exception($"Nothing was done: git could overwrite {Name(paths)}, which {(paths.Count == 1 ? "is" : "are")} in no commit. Move, rename or delete {(paths.Count == 1 ? "it" : "them")} first.")
+/// <summary>
+/// git could overwrite or delete files that it does not track, or staged ones whose name the disk does not tell apart from
+/// that of a file that comes; nothing was done.
+/// </summary>
+public sealed class FilesInTheWayException(IReadOnlyList<string> paths, bool areStaged = false)
+    : Exception(areStaged
+        ? $"Nothing was done: git could overwrite {Name(paths)} with a file whose name differs only in upper and lower case, which this disk does not tell apart. What you staged there is in no commit. Commit it first, or rename {(paths.Count == 1 ? "the file" : "the files")}."
+        : $"Nothing was done: git could overwrite {Name(paths)}, which {(paths.Count == 1 ? "is" : "are")} in no commit. Move, rename or delete {(paths.Count == 1 ? "it" : "them")} first.")
 {
     private const int NamedPaths = 5;
 

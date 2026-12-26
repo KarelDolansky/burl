@@ -31,7 +31,7 @@ public static class StashWriteService
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <returns>False when there was nothing to stash.</returns>
     /// <exception cref="OperationNotStashableException">A merge, cherry-pick or revert waits for its commit.</exception>
-    /// <exception cref="PathNotStashableException">An untracked file is a tracked one under a name in other letter case.</exception>
+    /// <exception cref="RenamedInCaseException">git could not bring a file back whose new name the disk takes for the old one; nothing was stashed.</exception>
     /// <exception cref="FilesInTheWayException">Files that git does not track are in place of tracked ones, and the stash would not have them.</exception>
     /// <exception cref="MarkedFilesChangedException">git would throw away changes of files it was told to take for unchanged.</exception>
     /// <exception cref="FilesHeldException">git could not remove or replace a changed file; nothing was stashed.</exception>
@@ -61,7 +61,8 @@ public static class StashWriteService
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <returns>False when there was nothing to stash.</returns>
     /// <exception cref="InvalidRepositoryPathException">A path is not allowed.</exception>
-    /// <exception cref="PathNotStashableException">A path has a staged deletion, it does not exist any more, or it is a tracked file under a name in other letter case.</exception>
+    /// <exception cref="PathNotStashableException">A path has a staged deletion, or it does not exist any more.</exception>
+    /// <exception cref="RenamedInCaseException">git could not bring a file back whose new name the disk takes for the old one; nothing was stashed.</exception>
     /// <exception cref="FilesInTheWayException">Files that git does not track are in place of tracked ones, and the stash could not be applied.</exception>
     /// <exception cref="FilesHeldException">git could not remove or replace one of the files; nothing was stashed.</exception>
     /// <exception cref="BinaryAsTextException">git would damage a binary file, because <c>.gitattributes</c> calls it text; nothing was stashed.</exception>
@@ -160,6 +161,7 @@ public static class StashWriteService
     /// <exception cref="StashIndexConflictException">The staged part cannot be restored; applying without it may work.</exception>
     /// <exception cref="BinaryAsTextException">The stash is applied, but git changed the bytes of a binary file, so it is not dropped.</exception>
     /// <exception cref="AlwaysChangedException">git takes files of the stash for changed whatever they have; nothing was applied.</exception>
+    /// <exception cref="RenamedInCaseException">Without <paramref name="restoreIndex"/> git would have a file under two names that are one on the disk; nothing was applied.</exception>
     /// <exception cref="StashNotDroppedException">The stash is applied, but it could not be deleted.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because local changes would be overwritten.</exception>
     public static Task<StashApplyResult> ApplyAsync(
@@ -177,6 +179,11 @@ public static class StashWriteService
             await EnsureInListAsync(session, commit, token);
             var untracked = await EnsureUntrackedFilesFitAsync(session, repository.WorkingTree!, commit, token);
             var changed = await FilesInTheWay.EnsureNoneForStashAsync(session, commit, token);
+            if (!restoreIndex)
+            {
+                await RenamedInCase.EnsureNoneWithoutIndexAsync(session, changed, token);
+            }
+
             var wasUnmerged = await HasUnmergedFilesAsync(session, token);
             List<string> command = ["stash", "apply", "--quiet"];
             List<KeyValuePair<string, string>> settings = [];
@@ -391,13 +398,8 @@ public static class StashWriteService
             throw new PathNotStashableException(repository.TrimEnd('/'), "it is a repository of its own, whose files git does not put into a stash.");
         }
 
-        if (await RenamedInCase.FindAsync(session, untracked.Result.Where(isStashed), cancellationToken) is [var renamed, ..])
-        {
-            throw new PathNotStashableException(
-                renamed.Path,
-                $"it is the file that the repository has as '{renamed.Tracked}', because this disk does not tell upper and lower case apart. git would stash it twice and not bring it back. Rename it back first, or leave untracked files out of the stash.");
-        }
-
+        await RenamedInCase.EnsureNoneAsync(
+            session, changes with { Deleted = [.. changes.Deleted.Where(isStashed)] }, untracked.Result.Where(isStashed), cancellationToken);
         await HeldFiles.EnsureNoneAsync(workingTree, files, cancellationToken);
         LongNames.EnsureNone(workingTree, files);
         await BinaryAsText.EnsureNoneAsync(session, files, cancellationToken);
