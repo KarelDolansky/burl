@@ -102,6 +102,7 @@ public sealed class ResetServiceTests : IDisposable
     public async Task ResetAsync_LeavesStagedFilesThatDidNotChangeSince(ResetMode mode)
     {
         _repository.WriteFile("new.txt", "staged\n").Git("add", "new.txt");
+        File.SetLastWriteTimeUtc(_repository.FullPath("new.txt"), new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
         _repository.Git("rm", "--quiet", "local.txt");
         _repository.WriteFile("a.txt", "edited\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);

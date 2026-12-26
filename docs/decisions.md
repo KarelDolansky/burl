@@ -316,7 +316,8 @@ for them (`SchemaReferenceIds`).
   changes but refuses when that would lose an uncommitted one. `--keep` compares only the times and sizes in the index, so
   `update-index -q --refresh` runs before it; otherwise a file saved without a change would count as an uncommitted one.
   HEAD and pushed commits are checked as for undo. `--mixed` and `--keep` also make the index match the commit, so what is
-  staged of a file that was changed or deleted since would be nowhere: 409 `files-in-the-way` names such files.
+  staged of a file that was changed or deleted since would be nowhere: 409 `files-in-the-way` names such files. The same goes
+  for a merge, rebase, pull and history edit with an automatic stash, which git brings back without the index.
 - **Cherry-pick and revert** apply one commit (`cherry-pick <id>`, `revert --no-edit <id>`). One that stops at conflicts
   is concluded with a commit from the message box, like a merge (git keeps the original author of a cherry-pick), or
   aborted. One that would make an empty commit is taken back and reported as 409 `nothing-to-apply`. One of several
@@ -365,11 +366,12 @@ for them (`SchemaReferenceIds`).
   because the choice is git's. It may refuse a write that git would have done without a loss, never the other way round.
   `--abort` and `--skip` overwrite ignored files too, but they are the way out of an operation: Burl copies such a file
   with the others it copies then, and refuses only a folder in place of a file or the other way round.
-- **Staged files in place of a folder.** When the other commit has a file where the index has a folder, or a folder where it
-  has a file, git replaces what is there as long as the files are as in the index (`switch`, a fast-forward, `reset --keep`,
-  all versions so far). Whether HEAD has it too is not looked at, so a staged change or a new staged file is gone from the
-  index and the disk without a word. `FilesInTheWay` compares the paths that only the index and only the commit have, and
-  409 `files-in-the-way` names the staged ones. In all other places git refuses to replace staged changes itself.
+- **Staged files in place of a folder.** Where a path is a file in one of HEAD, the index and the other commit, and a folder
+  in another one, git looks only whether the files are as in the index, not whether HEAD has them too (`switch`, a
+  fast-forward, `reset --keep`, all versions so far). A staged change or a new staged file is then gone from the index and
+  the disk without a word. `FilesInTheWay` looks for files of the index in or above the paths that change from HEAD to the
+  commit, and 409 `files-in-the-way` names the staged ones. In all other places git refuses to replace staged changes
+  itself; the tests go through all combinations with real git.
 - **Work inside submodules.** A write never enters a submodule: every one runs with `submodule.recurse=false`. With that
   setting `switch`, `reset --keep`, `checkout --ours` and the `reset --merge` inside of `merge --abort`,
   `cherry-pick --abort` and `--skip` move a submodule to the recorded commit with a reset that drops its changed files
