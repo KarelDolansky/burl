@@ -44,28 +44,40 @@ internal sealed partial record LineEndingSettings(bool WritesCarriageReturns, bo
     /// <summary>Whether git changes the bytes of a binary file, when it stores the file or when it writes it again.</summary>
     /// <param name="found">The line feeds of the file.</param>
     /// <param name="attributes">What <c>git check-attr</c> says of it.</param>
-    public bool Change(LineFeeds found, IReadOnlyDictionary<string, string> attributes)
-    {
-        if (IsChangedBefore(attributes))
-        {
-            return false;
-        }
+    public bool Change(LineFeeds found, IReadOnlyDictionary<string, string> attributes) =>
+        !IsChangedBefore(attributes)
+        && WritesCarriageReturnsTo(attributes) is { } writes
+        && (found == LineFeeds.WithCarriageReturn || (found == LineFeeds.Alone && writes));
 
-        // `crlf` is an older name of `text`. `eol` implies `text`.
-        var text = IsKnown(attributes["text"]) ? attributes["text"] : attributes["crlf"];
-        var writesCrLf = attributes["eol"] switch
+    /// <summary>Whether git stores the lines of a file without carriage returns, also when the repository has them already.</summary>
+    /// <param name="attributes">What <c>git check-attr</c> says of it.</param>
+    public bool StoresNoCarriageReturns(IReadOnlyDictionary<string, string> attributes) => WritesCarriageReturnsTo(attributes) is not null;
+
+    /// <summary>Whether git looks at the content of a file to find out if it is a text.</summary>
+    /// <param name="attributes">What <c>git check-attr</c> says of it.</param>
+    public static bool IsAuto(IReadOnlyDictionary<string, string> attributes) => TextOf(attributes) == "auto";
+
+    /// <summary>Whether the lines of a text end with CR LF in the working tree; null when the attributes do not call the file text.</summary>
+    private bool? WritesCarriageReturnsTo(IReadOnlyDictionary<string, string> attributes)
+    {
+        // `eol` implies `text`.
+        var text = TextOf(attributes);
+        return attributes["eol"] switch
         {
             _ when text is "unset" or "auto" => null,
             "crlf" => true,
             "lf" => false,
-            _ => text switch { "set" => WritesCarriageReturns, "input" => false, _ => (bool?)null },
+            _ => text switch { "set" => WritesCarriageReturns, "input" => false, _ => null },
         };
-        return writesCrLf is { } writes && (found == LineFeeds.WithCarriageReturn || (found == LineFeeds.Alone && writes));
     }
 
     /// <summary>A text in one of them has NUL bytes, and git converts its lines in UTF-8.</summary>
     [GeneratedRegex("^(?:UTF-?(?:16|32)|UCS-?[24])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex WideEncoding();
+
+    /// <summary><c>crlf</c> is an older name of <c>text</c>.</summary>
+    private static string TextOf(IReadOnlyDictionary<string, string> attributes) =>
+        IsKnown(attributes["text"]) ? attributes["text"] : attributes["crlf"];
 
     private static bool IsKnown(string text) => text is "set" or "unset" or "auto" or "input";
 

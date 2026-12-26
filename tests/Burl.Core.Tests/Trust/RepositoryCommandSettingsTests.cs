@@ -142,6 +142,7 @@ public sealed class RepositoryCommandSettingsTests
     [InlineData("mergetool.compare.cmd", "tools/compare")]
     [InlineData("difftool.compare.cmd", "tools/compare")]
     [InlineData("revert.reference", "true")]
+    [InlineData("stash.index", "true")]
     public void DetectForWrites_IgnoresHarmlessSettings(string key, string value)
     {
         using var common = new TemporaryDirectory();

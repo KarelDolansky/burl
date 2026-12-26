@@ -93,6 +93,9 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             BinaryAsTextException binary => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "binary-as-text", binary.IsApplied ? "Applied, but the stash is kept" : "Files would be damaged", binary.Message),
                 ("paths", binary.Paths)),
+            AlwaysChangedException always => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "always-changed", always.IsStashKept ? "Stash not applied" : "Changes would not come back", always.Message),
+                ("paths", always.Paths)),
             StagedOtherwiseException otherwise => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "staged-otherwise", "Staged, but not as in the folder", otherwise.Message),
                 ("paths", otherwise.Converted.Concat(otherwise.Links))),
@@ -128,7 +131,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 Problem(StatusCodes.Status409Conflict, "files-not-written", notWritten.IsDone ? "Done, but not all files were written" : "Stopped part way", notWritten.Message),
                 ("output", notWritten.Output)),
             ChangesPutAsideException putAside => WithExtensions(
-                Problem(StatusCodes.Status409Conflict, "changes-put-aside", putAside.Place == StashPlace.List ? "Stopped, your changes are in a stash" : "Stopped, your changes were put aside", putAside.Message),
+                Problem(StatusCodes.Status409Conflict, "changes-put-aside", putAside.Place == StashPlace.List ? "Your changes are in a stash" : "Your changes were put aside", putAside.Message),
                 ("commit", putAside.Commit),
                 ("output", putAside.Output)),
             DiscardHookFailedException hookFailed => WithExtensions(

@@ -392,7 +392,9 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   three. When git can neither apply the changes nor add them to that list, for example on a full disk, it only prints
   `cannot store <commit>`, and a rebase still ends with success. `AutoStash` reads that message after every write, adds
   the stash to the list, and names the commit when that fails again. `pull.autoStash` (git 2.51) takes the place of both
-  settings in a pull.
+  settings in a pull. git also ends with success when it could not apply the changes, for example because a hook changed
+  the same file, and leaves them in the list with one line on its standard error. Burl reads that line too (409
+  `changes-put-aside`), but not when the changes are back with conflicts, which the status shows.
 - **Changes that a merge resets.** Since git 2.38 a merge that git gives up, for example at a file that it cannot write,
   resets all tracked files and then applies the local changes again, those of files outside the merge too. When that
   fails as well, git does not say so: on a disk that another program had filled, a change in a file that the merge does
@@ -549,6 +551,20 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   command. With `core.safecrlf=true` git refuses itself. Texts with mixed line endings are not reported: to convert them
   is what the attribute is for. Left out are files that a filter changes first, such as Git LFS, and texts in UTF-16 or
   UTF-32 with a `working-tree-encoding`.
+- **Files that are always changed.** The repository can have a file in another form than `.gitattributes` asks for: a text
+  with CR LF under `* text`, a file that Git LFS should have, one from before a filter or an encoding was set. git takes
+  such a file for changed as soon as it has written it, and it does not overwrite a changed file, so a stash with one of
+  them is never applied, not even in part: the changes were stuck in the list, and git only said to commit or stash the
+  changes first. `AlwaysChanged` looks for such files before a stash and before a merge, rebase, pull or history edit that
+  may put changes aside, and nothing is done when there is one (409 `always-changed`, which says to commit it first). Line
+  endings and Git LFS pointers are read from the contents; for other filters, encodings and `$Id$` git converts the
+  content once there and back (`cat-file --filters`, `hash-object --path`). `text=auto` is no problem, because git keeps
+  the CR LF of a file that has them. A stash from before, or one that git made on the command line, can be applied after
+  such files are committed, without conflicts in every line, because Burl sets `merge.renormalize` for it. Not found: a
+  filter that changes the CR LF of a `text=auto` file, contents over 256 MB, and with git before 2.43 a change of
+  `.gitattributes` in the same stash.
+- **The staged part of a stash.** `stash.index` makes git restore the index of every stash, and when that has conflicts it
+  applies nothing. The user chooses in Burl whether to restore it, so without that choice Burl turns the setting off.
 - **Repositories inside a repository.** `git add` of a folder that is a repository of its own stores only the id of its
   commit, prints a warning and ends with success; whoever clones the outer repository gets an empty folder. Burl says so
   when the staging is done (409 `staged-otherwise`), unless `.gitmodules` has the folder, and explains both ways out: move

@@ -323,6 +323,23 @@ public sealed class StashWriteServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ApplyAsync_DoesNotRestoreTheIndexBecauseOfASetting()
+    {
+        _repository.WriteFile("a.txt", "1\n2\n3\n4\n5\n").Commit("Lines");
+        _repository.WriteFile("a.txt", "one\n2\n3\n4\n5\n");
+        _repository.Git("add", "a.txt");
+        _repository.Git("stash", "push", "--quiet");
+        _repository.WriteFile("a.txt", "1\n2\n3\n4\nfive\n").Commit("Changed a");
+        _repository.Git("config", "stash.index", "true");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await StashWriteService.ApplyAsync(Writer, context, StashId(0), pop: true, restoreIndex: false, Token)).Conflicts.ShouldBeFalse();
+
+        _repository.Git("status", "--porcelain").ShouldBe(" M a.txt");
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("one\n2\n3\n4\nfive\n");
+    }
+
+    [Fact]
     public async Task ApplyAsync_ReportsAnIndexThatCannotBeRestoredAndChangesThatWouldBeOverwritten()
     {
         _repository.WriteFile("a.txt", "staged\n");

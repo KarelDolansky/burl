@@ -13,7 +13,7 @@ namespace Burl.Core.Stashes;
 /// </summary>
 internal static class UnlistedStashes
 {
-    private const string Ref = "refs/stash";
+    private const string Ref = StashList.Ref;
     private const long MaxLogBytes = 16 * 1024 * 1024;
     private const int AddAttempts = 2;
     private const string NoWalk = "--no-walk=unsorted";

@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Text;
 using System.Text.RegularExpressions;
 using Burl.Core.Content;
 using Burl.Core.Files;
@@ -16,7 +15,6 @@ internal static partial class BinaryAsText
 {
     private const int BufferSize = 81920;
     private const int AtOnce = 4;
-    private static readonly string[] Attributes = ["text", "crlf", "eol", "filter", "working-tree-encoding"];
 
     /// <summary>Checks the changed files that git is going to store and then to set back.</summary>
     /// <param name="session">The write.</param>
@@ -77,23 +75,8 @@ internal static partial class BinaryAsText
     private static async Task<IReadOnlyList<string>> SelectAsync(
         WriteSession session, string[] files, Func<string, IReadOnlyDictionary<string, string>, bool> isSelected, CancellationToken cancellationToken)
     {
-        if (files.Length == 0)
-        {
-            return [];
-        }
-
-        using var input = new MemoryStream(Encoding.UTF8.GetBytes(string.Concat(files.Select(file => file + '\0'))));
-        var result = await session.ReadAsync(["check-attr", "-z", "--stdin", .. Attributes], input, cancellationToken);
-
-        // <path> NUL <attribute> NUL <value> NUL
-        return
-        [
-            .. Encoding.UTF8.GetString(result.StandardOutput.Span).Split('\0').Chunk(3).Where(answer => answer.Length == 3)
-                .GroupBy(answer => answer[0], StringComparer.Ordinal)
-                .Where(file => isSelected(file.Key, file.ToDictionary(answer => answer[1], answer => answer[2], StringComparer.Ordinal)))
-                .Select(file => file.Key)
-                .Order(StringComparer.Ordinal),
-        ];
+        var attributes = await GitAttributes.ReadAsync(session, files, commit: null, cancellationToken);
+        return [.. attributes.Where(file => isSelected(file.Key, file.Value)).Select(file => file.Key).Order(StringComparer.Ordinal)];
     }
 
     /// <summary>The files that git warns of when it stores them (stable in the C locale), texts included.</summary>

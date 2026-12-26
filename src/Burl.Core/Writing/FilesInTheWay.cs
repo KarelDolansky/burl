@@ -207,9 +207,9 @@ internal static class FilesInTheWay
     /// <param name="session">The write.</param>
     /// <param name="stash">The commit of the stash.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
-    /// <returns>What git writes, but for merged files.</returns>
+    /// <returns>What the stash changes; git writes merged files otherwise.</returns>
     /// <exception cref="FilesInTheWayException">Files that git does not track are in the way.</exception>
-    public static async Task<IReadOnlyList<WrittenContent>> EnsureNoneForStashAsync(WriteSession session, string stash, CancellationToken cancellationToken)
+    public static async Task<TreeChanges> EnsureNoneForStashAsync(WriteSession session, string stash, CancellationToken cancellationToken)
     {
         var step = await StepOfStashAsync(session, stash, cancellationToken);
         await EnsureNoneAsync(session, step.Changes.Written, new RenamedDirectories("HEAD", [step]), cancellationToken);
@@ -219,7 +219,7 @@ internal static class FilesInTheWay
         // git looks at the files that the stash deletes too, and stops half way at one that cannot be there.
         LongNames.EnsureNone(session.Repository.WorkingTree!, step.Changes.Deleted);
         await WrittenContents.PrepareForMergeAsync(session, [step.Changes], readOthers: null, cancellationToken);
-        return step.Changes.Contents;
+        return step.Changes;
     }
 
     /// <summary>
@@ -477,6 +477,7 @@ internal static class FilesInTheWay
         await BinaryAsText.EnsureNoneAsync(session, changed, cancellationToken);
         session.Space.AddStashed(changed, andBack: true);
         await WrittenContents.PrepareForChangedAsync(session, changes, cancellationToken);
+        await AlwaysChanged.EnsureNoneAsync(session, changes, byUser: false, cancellationToken);
     }
 
     private static async Task<IReadOnlyList<string>> TrackedFilesAsync(WriteSession session, CancellationToken cancellationToken) =>

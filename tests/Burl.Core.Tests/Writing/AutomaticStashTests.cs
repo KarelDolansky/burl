@@ -135,16 +135,18 @@ public sealed class AutomaticStashTests : IDisposable
             return;
         }
 
-        await EndAsync("abort", context);
-
-        (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
         if (InstalledGit.Version < new GitVersion(2, 34, 0) && file == "dev.key")
         {
+            (await Should.ThrowAsync<ChangesPutAsideException>(() => EndAsync("abort", context))).Place.ShouldBe(StashPlace.List);
+            (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
             Read(file).ShouldBe(Mine);
             Stashes().ShouldEndWith(" autostash");
             return;
         }
 
+        await EndAsync("abort", context);
+
+        (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
         Read(file).ShouldBe(Stashed);
         var kept = (await DiscardService.ListAsync(Writer, _backups.Store, context, Token)).ShouldHaveSingleItem();
         kept.Paths.ShouldContain(file);
@@ -287,6 +289,57 @@ public sealed class AutomaticStashTests : IDisposable
         _repository.Git("log", "-1", "--format=%s").ShouldBe("Merge");
         Ref().ShouldBeNull();
         Stashes().ShouldBe($"{failure.Commit} autostash");
+    }
+
+    /// <summary>git ends with success then, and only its message says where the changes are.</summary>
+    [Theory]
+    [InlineData("merge", "post-merge")]
+    [InlineData("commit", "post-commit")]
+    [InlineData("rebase", "post-rewrite")]
+    public async Task AnOperationThatIsDone_SaysThatTheChangesDidNotComeBack(string operation, string hook)
+    {
+        PrepareCleanMerge();
+        _repository.Git("config", "rebase.autoStash", "true");
+        if (operation == "commit")
+        {
+            _repository.Git("merge", "--quiet", "--no-commit", "adds");
+        }
+
+        _repository.WriteHook(hook, "#!/bin/sh\necho hook > settings.txt\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var writer = Writers.CreateTrusting();
+
+        var failure = await Should.ThrowAsync<ChangesPutAsideException>(() => operation switch
+        {
+            "merge" => OperationService.MergeAsync(writer, context, "topic", "refs/heads/adds", Timeout, Token),
+            "commit" => OperationSteps.CommitAsync(writer, context, "topic", "Merge", Timeout, Token),
+            _ => OperationService.RebaseAsync(writer, context, "topic", "refs/heads/adds", Timeout, Token),
+        });
+
+        failure.InnerException.ShouldBeNull();
+        failure.Place.ShouldBe(StashPlace.List);
+        Stashes().ShouldBe($"{failure.Commit} autostash");
+        _repository.Git("show", "stash@{0}:settings.txt").ShouldBe(Stashed.TrimEnd());
+        Read("settings.txt").ShouldBe("hook\n");
+        File.Exists(_repository.FullPath("new.txt")).ShouldBeTrue();
+        (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ChangesThatComeBackWithConflicts_AreNotReportedAsPutAside()
+    {
+        _repository.Git("config", "rebase.autoStash", "true");
+        _repository.Git("switch", "--quiet", "--create", "adds", "main~1");
+        _repository.WriteFile("settings.txt", "adds\n").Commit("Change the settings");
+        _repository.Git("switch", "--quiet", "topic");
+        _repository.WriteFile("settings.txt", Stashed);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await OperationService.RebaseAsync(Writer, context, "topic", "refs/heads/adds", Timeout, Token)).StoppedIn.ShouldBeNull();
+
+        Read("settings.txt").ShouldContain("<<<<<<<");
+        _repository.Git("ls-files", "--unmerged").ShouldNotBeEmpty();
+        _repository.Git("stash", "list").ShouldNotBeEmpty();
     }
 
     [Theory]

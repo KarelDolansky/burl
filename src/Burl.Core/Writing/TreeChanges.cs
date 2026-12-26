@@ -76,10 +76,11 @@ internal sealed record TreeChanges(
     public static TreeChanges Of(IEnumerable<(string Path, string Mode, string ObjectId)> files) =>
         new([], [], [], [.. files.Select(file => new WrittenContent(file.Path, file.ObjectId, file.Mode == LinkMode))]);
 
-    /// <summary>What changes when the tracked files of the working tree go back to a commit.</summary>
-    public static async Task<TreeChanges> FromWorkingTreeAsync(WriteSession session, string to, CancellationToken cancellationToken)
+    /// <summary>What changes when the tracked files of the working tree go back to a commit, or to the index when it is null.</summary>
+    public static async Task<TreeChanges> FromWorkingTreeAsync(WriteSession session, string? to, CancellationToken cancellationToken)
     {
-        var result = await session.ReadAsync(["diff", "-R", .. Format, to, "--"], cancellationToken);
+        IReadOnlyList<string> commit = to is null ? [] : [to];
+        var result = await session.ReadAsync(["diff", "-R", .. Format, .. commit, "--"], cancellationToken);
         return Parse(result.StandardOutput.Span)[0].Changes with { Commit = to };
     }
 

@@ -163,8 +163,8 @@ public sealed class BinaryAsTextTests : IDisposable
     [Fact]
     public async Task AFilterThatChangesTheFileFirst_IsNoReasonToRefuse()
     {
-        _repository.WriteFile(".gitattributes", "* text\n*.png filter=hex\n").Commit("Filter");
-        _repository.Git("config", "filter.hex.clean", "od -An -v -tx1");
+        _repository.Git("config", "filter.printable.clean", "tr -cd 'A-Z'");
+        _repository.WriteFile(".gitattributes", "* text\n*.png filter=printable\n").WriteFile("logo.png", "LOGO").Commit("Filter");
         _repository.WriteFile("logo.png", Image);
         await using var repository = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 

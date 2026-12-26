@@ -216,10 +216,10 @@ public sealed partial class FilesNotWrittenException : Exception
     [GeneratedRegex(@"(?:^|\r)(?:error|warning): unable to (?:unlink (?:old )?'|create file |create symlink |write file )(?!\.git/|/|[A-Za-z]:)", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
     private static partial Regex Report();
 
-    [GeneratedRegex(@"^(?:fatal: .+: smudge filter .+ failed|error: '.+' was not filtered properly)\r?$", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?:^|\r)(?:fatal: .+: smudge filter .+ failed|error: '.+' was not filtered properly)\r?$", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
     private static partial Regex FilterReport();
 
-    [GeneratedRegex("^fatal: ", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?:^|\r)fatal: ", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
     private static partial Regex StopAtFilter();
 }
 

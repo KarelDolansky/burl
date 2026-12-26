@@ -32,7 +32,7 @@ export interface Problem {
   isUnreadable?: boolean;
   /** `push-rejected`: `fetch-first`, `non-fast-forward`, `stale-info`, `remote-rejected` or `other`. */
   reason?: string;
-  /** `discard-undo-conflict`, `discard-files-changed`: the files that changed since or during the discard; `conflicts-unresolved`, `files-in-the-way`, `marked-files-changed`, `stash-files-in-the-way`, `files-held`, `names-too-long`, `local-changes-in-the-way`: the files to deal with first; `contents-damaged`: the files whose contents git cannot read; `binary-as-text`: binary files that `.gitattributes` calls text; `names-collide`: files whose names are the same on this file system; `staged-otherwise`: such binary files and repositories inside this one; `objects-damaged`, `operation-damaged`: files of the repository itself. */
+  /** `discard-undo-conflict`, `discard-files-changed`: the files that changed since or during the discard; `conflicts-unresolved`, `files-in-the-way`, `marked-files-changed`, `stash-files-in-the-way`, `files-held`, `names-too-long`, `local-changes-in-the-way`: the files to deal with first; `contents-damaged`: the files whose contents git cannot read; `binary-as-text`: binary files that `.gitattributes` calls text; `always-changed`: files that git takes for changed whatever they have; `names-collide`: files whose names are the same on this file system; `staged-otherwise`: such binary files and repositories inside this one; `objects-damaged`, `operation-damaged`: files of the repository itself. */
   paths?: string[];
   /** `checkout-hook-failed` of a discard: what was discarded although the hook failed. */
   discarded?: DiscardResult;

@@ -75,7 +75,7 @@ internal static class HarmlessSettings
         "repack.updateserverinfo", "repack.usedeltabaseoffset", "repack.usedeltaislands", "repack.writebitmaps",
         "rerere.autoupdate", "rerere.enabled",
         "revert.reference",
-        "stash.showincludeuntracked", "stash.showpatch", "stash.showstat",
+        "stash.index", "stash.showincludeuntracked", "stash.showpatch", "stash.showstat",
         "submodule.active", "submodule.alternateerrorstrategy", "submodule.alternatelocation", "submodule.fetchjobs",
         "submodule.propagatebranches", "submodule.recurse",
         "submodule.*.active", "submodule.*.branch", "submodule.*.fetchrecursesubmodules", "submodule.*.ignore",

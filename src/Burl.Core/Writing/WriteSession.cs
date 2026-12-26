@@ -106,25 +106,7 @@ public sealed class WriteSession
     public async Task<GitResult> RunAsync(IReadOnlyList<string> arguments, WriteInput input, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(input);
-        IReadOnlyList<KeyValuePair<string, string>> overrides =
-        [
-            .. _repository.IsBare ? [GitCommandLine.AnyBareRepository] : Array.Empty<KeyValuePair<string, string>>(),
-            .. Durability.SettingsOf(arguments[0], input.WritesManyObjects),
-            .. LineEndings.SettingsOf(arguments),
-            .. input.ConfigOverrides ?? [],
-        ];
-        var request = new GitRequest(_repository.CommandDirectory, arguments)
-        {
-            Writes = true,
-            StandardInput = input.StandardInput,
-            StandardInputPaths = input.Paths,
-            Timeout = input.Timeout,
-            SuccessExitCodes = input.SuccessExitCodes ?? GitRequest.DefaultSuccessExitCodes,
-            StandardErrorProgress = input.Progress,
-            ConfigOverrides = overrides,
-            Unattended = input.Unattended,
-            ReflogAction = input.ReflogAction,
-        };
+        var request = RequestOf(arguments, input);
         var changesFiles = ChangesFiles(arguments);
         if (changesFiles)
         {
@@ -157,9 +139,7 @@ public sealed class WriteSession
         var errors = string.Empty;
         try
         {
-            result = input.IgnoresOutput
-                ? await _runner.RunStreamingAsync(request, (output, token) => output.CopyToAsync(Stream.Null, token), cancellationToken)
-                : await _runner.RunAsync(request, cancellationToken);
+            result = await StartAsync(request, input, cancellationToken);
             errors = result.StandardError;
         }
         catch (GitCommandFailedException failed)
@@ -191,7 +171,7 @@ public sealed class WriteSession
                 _index.NoteOwn(request.Subcommand);
             }
 
-            var aside = await AutoStash.KeepNamedAsync(this, errors);
+            var aside = await AutoStash.KeepNamedAsync(this, errors) ?? await AutoStash.FindNotAppliedAsync(this, errors);
             if (aside is null && autoStash is not null && result?.ExitCode != 0)
             {
                 aside = await autoStash.KeepAsync();
@@ -219,6 +199,16 @@ public sealed class WriteSession
                 new GitCommandFailedException(request.ToString(), result.ExitCode, result.StandardError))
             : result;
     }
+
+    /// <summary>
+    /// Runs a command that only converts contents between the working tree and the repository. It is a write command because
+    /// it starts the filters of the repository, but it changes nothing, so several of them can run at once.
+    /// </summary>
+    /// <exception cref="ArgumentException">Another command.</exception>
+    internal Task<GitResult> ConvertAsync(IReadOnlyList<string> arguments, WriteInput input, CancellationToken cancellationToken) =>
+        arguments is ["cat-file", "--batch", "--filters"] or ["hash-object", "--stdin", "--path", _]
+            ? StartAsync(RequestOf(arguments, input), input, cancellationToken)
+            : throw new ArgumentException($"git {arguments[0]} may change the repository.", nameof(arguments));
 
     /// <summary>
     /// Waits for a save that runs and lets no other start until the write ends. A network write calls it before it looks
@@ -251,6 +241,33 @@ public sealed class WriteSession
 
     /// <summary>Waits as a command does that takes the lock of the index.</summary>
     internal Task WaitForOthersAsync(CancellationToken cancellationToken) => _index.WaitAsync(cancellationToken);
+
+    private GitRequest RequestOf(IReadOnlyList<string> arguments, WriteInput input)
+    {
+        IReadOnlyList<KeyValuePair<string, string>> overrides =
+        [
+            .. _repository.IsBare ? [GitCommandLine.AnyBareRepository] : Array.Empty<KeyValuePair<string, string>>(),
+            .. Durability.SettingsOf(arguments[0], input.WritesManyObjects),
+            .. LineEndings.SettingsOf(arguments),
+            .. input.ConfigOverrides ?? [],
+        ];
+        return new GitRequest(_repository.CommandDirectory, arguments)
+        {
+            Writes = true,
+            StandardInput = input.StandardInput,
+            StandardInputPaths = input.Paths,
+            Timeout = input.Timeout,
+            SuccessExitCodes = input.SuccessExitCodes ?? GitRequest.DefaultSuccessExitCodes,
+            StandardErrorProgress = input.Progress,
+            ConfigOverrides = overrides,
+            Unattended = input.Unattended,
+            ReflogAction = input.ReflogAction,
+        };
+    }
+
+    private Task<GitResult> StartAsync(GitRequest request, WriteInput input, CancellationToken cancellationToken) => input.IgnoresOutput
+        ? _runner.RunStreamingAsync(request, (output, token) => output.CopyToAsync(Stream.Null, token), cancellationToken)
+        : _runner.RunAsync(request, cancellationToken);
 
     private Task TakeWorkingTreeAsync(CancellationToken cancellationToken) => WorkingTree?.TakeAsync(cancellationToken) ?? Task.CompletedTask;
 

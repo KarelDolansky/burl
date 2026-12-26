@@ -113,7 +113,12 @@ public static class WriteCommandPolicy
         ],
 
         // Write the contents of files, whose names come from standard input, right before they are stashed.
-        ["hash-object"] = [new(["-w", "--stdin-paths"], TakesPaths: false)],
+        // Without -w it stores nothing: it tells what a file of that name would be stored as, which starts the filters.
+        ["hash-object"] =
+        [
+            new(["-w", "--stdin-paths"], TakesPaths: false),
+            new(["--stdin", "--path"], TakesPaths: false, Values: 1, FirstValueIsOptionArgument: true),
+        ],
 
         // Keep the changes that git puts aside for a merge (merge.autoStash) when it fails: bring back the ref that names
         // them, or delete it once they are in the list of stashes. No other ref is written.

@@ -1,0 +1,40 @@
+using System.Text;
+
+namespace Burl.Core.Writing;
+
+/// <summary>What <c>.gitattributes</c> say of the conversion of files.</summary>
+internal static class GitAttributes
+{
+    private static readonly string[] Names = ["text", "crlf", "eol", "filter", "ident", "working-tree-encoding"];
+
+    /// <summary>Reads the attributes of files, by their paths.</summary>
+    /// <param name="session">The write.</param>
+    /// <param name="files">Relative to the top level.</param>
+    /// <param name="commit">The commit whose attributes count; null for those of the working tree.</param>
+    /// <param name="cancellationToken">Cancels it.</param>
+    public static async Task<IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>> ReadAsync(
+        WriteSession session, IEnumerable<string> files, string? commit, CancellationToken cancellationToken)
+    {
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(string.Concat(files.Select(file => file + '\0'))));
+        if (input.Length == 0)
+        {
+            return new Dictionary<string, IReadOnlyDictionary<string, string>>();
+        }
+
+        var result = await session.ReadAsync(["check-attr", "-z", "--stdin", .. Names], input, SettingsOf(commit), cancellationToken);
+
+        // <path> NUL <attribute> NUL <value> NUL
+        return Encoding.UTF8.GetString(result.StandardOutput.Span).Split('\0').Chunk(3).Where(answer => answer.Length == 3)
+            .GroupBy(answer => answer[0], StringComparer.Ordinal)
+            .ToDictionary(
+                file => file.Key,
+                IReadOnlyDictionary<string, string> (file) => file.ToDictionary(answer => answer[1], answer => answer[2], StringComparer.Ordinal),
+                StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Makes git use the attributes of a commit, which git older than 2.43 ignores and takes those of the working tree. Both
+    /// are the same unless the write changes <c>.gitattributes</c>.
+    /// </summary>
+    public static IReadOnlyList<KeyValuePair<string, string>> SettingsOf(string? commit) => commit is null ? [] : [new("attr.tree", commit)];
+}

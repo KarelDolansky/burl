@@ -11,6 +11,9 @@ namespace Burl.Core.Stashes;
 /// </summary>
 internal static partial class StashList
 {
+    /// <summary>Names the newest stash.</summary>
+    public const string Ref = "refs/stash";
+
     private const int DropAttempts = 3;
 
     /// <returns>The commit ids, the newest stash first.</returns>
