@@ -42,7 +42,7 @@ public sealed class SharedRefFilesTests : IDisposable
 
     [Theory]
     [InlineData("Topic", "Choose another name")]
-    [InlineData("TOPIC/one", "Write the folder as in 'topic'")]
+    [InlineData("TOPIC/one", "'TOPIC/one' and 'topic' cannot both exist")]
     public async Task ANewBranchIsRefusedWhenItWouldShareAFile(string name, string advice)
     {
         await using var context = await OpenAsync();
@@ -68,6 +68,8 @@ public sealed class SharedRefFilesTests : IDisposable
 
         (await Should.ThrowAsync<RefNameCollidesException>(() => BranchService.CreateAsync(Writer, context, "fix/two", _first, switchTo: true, leftCommit: null, Token)))
             .Message.ShouldContain("Write the folder as in 'Fix/one'");
+        (await Should.ThrowAsync<RefNameCollidesException>(() => BranchService.CreateAsync(Writer, context, "fix", _first, switchTo: true, leftCommit: null, Token)))
+            .Message.ShouldContain("'fix' and 'Fix/one' cannot both exist");
         await BranchService.CreateAsync(Writer, context, "Fix/two", _first, switchTo: true, leftCommit: null, Token);
 
         _repository.Git("branch", "--show-current").ShouldBe("Fix/two");
@@ -81,7 +83,7 @@ public sealed class SharedRefFilesTests : IDisposable
         Directory.CreateDirectory(_repository.FullPath(".git/refs/heads/Fix"));
 
         (await Should.ThrowAsync<RefNameCollidesException>(() => BranchService.CreateAsync(Writer, context, "fix/two", _first, switchTo: false, leftCommit: null, Token)))
-            .Existing.ShouldBe("Fix");
+            .Message.ShouldContain("Write the folder as in 'Fix'");
     }
 
     [Fact]

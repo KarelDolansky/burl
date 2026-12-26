@@ -28,13 +28,13 @@ internal static class SharedRefFiles
         }
 
         var kind = name[..(name.IndexOf('/', "refs/".Length) + 1)];
-        var refs = (await ListAsync(session, kind, cancellationToken)).Where(existing => existing != renamed);
+        var refs = (await ListAsync(session, kind, cancellationToken)).Where(existing => existing != renamed).ToHashSet(StringComparer.Ordinal);
         var directories = Directory.EnumerateDirectories(Path.Combine(directory, "refs"), "*", SearchOption.AllDirectories)
             .Select(path => Path.GetRelativePath(directory, path).Replace(Path.DirectorySeparatorChar, '/'))
             .Where(existing => renamed is null || !renamed.StartsWith(existing + "/", StringComparison.Ordinal));
         if (refs.Concat(directories).FirstOrDefault(existing => Collide(existing, name)) is { } other)
         {
-            throw new RefNameCollidesException(ShortName(name), ShortName(other));
+            throw new RefNameCollidesException(ShortName(name), ShortName(other), isFolder: !refs.Contains(other));
         }
     }
 
@@ -132,9 +132,14 @@ internal static class SharedRefFiles
 }
 
 /// <summary>The disk does not tell upper and lower case apart, and git would mix up the new branch or tag with another one. Nothing was changed.</summary>
-public sealed class RefNameCollidesException(string name, string existing)
+/// <param name="name">The new name.</param>
+/// <param name="existing">The other branch or tag.</param>
+/// <param name="isFolder">There is only a folder of that name.</param>
+public sealed class RefNameCollidesException(string name, string existing, bool isFolder = false)
     : Exception(string.Equals(name, existing, StringComparison.OrdinalIgnoreCase)
         ? $"'{name}' and '{existing}' differ only in upper and lower case, which this disk does not tell apart: git would keep both in one file and mix up their commits. Choose another name."
+        : !isFolder && ($"{name}/".StartsWith($"{existing}/", StringComparison.OrdinalIgnoreCase) || $"{existing}/".StartsWith($"{name}/", StringComparison.OrdinalIgnoreCase))
+        ? $"'{name}' and '{existing}' cannot both exist: this disk does not tell upper and lower case apart, so one would be a folder in place of the other. Choose another name, or rename '{existing}' first."
         : $"This disk does not tell upper and lower case apart, so git would put '{name}' into the folder of '{existing}' and later not find it under its name. Write the folder as in '{existing}', or rename that one first.")
 {
     public string Name => name;

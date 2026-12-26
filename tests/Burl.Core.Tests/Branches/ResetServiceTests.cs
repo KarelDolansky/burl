@@ -86,7 +86,7 @@ public sealed class ResetServiceTests : IDisposable
 
         refused.Paths.ShouldBe([file]);
         refused.Message.ShouldBe(
-            $"Nothing was done: '{file}' changed after it was staged, and git would drop what is staged. It is in no commit. Commit, stash or unstage it first.");
+            $"Nothing was done: '{file}' changed after it was staged, and git would drop what is staged. It is in no commit. Commit or stash it first.");
         _repository.Git("status", "--porcelain=v2").ShouldBe(before);
         _repository.Git("rev-parse", "HEAD").ShouldBe(_third);
 

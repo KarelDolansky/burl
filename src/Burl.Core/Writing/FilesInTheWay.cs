@@ -788,7 +788,7 @@ public sealed class FilesInTheWayException(IReadOnlyList<string> paths, InTheWay
         InTheWay.StagedInPlace =>
             $"git would drop {Name(paths)}, because a folder is in place of a file there, or the other way round. What you staged is in no commit. Commit or stash it first.",
         InTheWay.OnlyStaged =>
-            $"{Name(paths)} changed after {(paths.Count == 1 ? "it was" : "they were")} staged, and git would drop what is staged. It is in no commit. Commit, stash or unstage it first.",
+            $"{Name(paths)} changed after {(paths.Count == 1 ? "it was" : "they were")} staged, and git would drop what is staged. It is in no commit. Commit or stash it first.",
         _ => $"git could overwrite {Name(paths)}, which {(paths.Count == 1 ? "is" : "are")} in no commit. Move, rename or delete {(paths.Count == 1 ? "it" : "them")} first.",
     })
 {

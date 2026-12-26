@@ -48,7 +48,7 @@ function ReplacedList({ replaced }: { replaced: ReplacedCommits }) {
   );
 }
 
-/** Asks how to go on after the remote refused a push. Forcing is offered only when git would do it. */
+/** Asks how to go on after the remote refused a push. Forcing is offered only when it is known what it deletes. */
 export function PushRejectedDialog({
   question,
   remote,
