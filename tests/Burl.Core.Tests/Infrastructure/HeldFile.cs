@@ -16,7 +16,7 @@ internal static class HeldFile
             return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         }
 
-        Assert.SkipWhen(Environment.IsPrivilegedProcess, "Permissions do not stop root.");
+        SkipForRoot();
         return new ChangedMode(Path.GetDirectoryName(path)!, UnixFileMode.UserRead | UnixFileMode.UserExecute);
     }
 
@@ -28,9 +28,13 @@ internal static class HeldFile
             return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
         }
 
-        Assert.SkipWhen(Environment.IsPrivilegedProcess, "Permissions do not stop root.");
+        SkipForRoot();
         return new ChangedMode(path, UnixFileMode.None);
     }
+
+    /// <summary>Skips the test where nothing can be held. A test that holds a file while Burl runs asks before it starts Burl.</summary>
+    public static void SkipForRoot() =>
+        Assert.SkipWhen(!OperatingSystem.IsWindows() && Environment.IsPrivilegedProcess, "Permissions do not stop root.");
 
     /// <summary>Until disposed, the user may not delete the file.</summary>
     public static IDisposable Protect(string path)
