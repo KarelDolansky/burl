@@ -70,14 +70,16 @@ public sealed class ProcessTreeTests
         await using var write = new WriteProcesses(process);
         (await write.HaveWorkedAsync()).ShouldBeFalse();
         await WaitForChangeAsync(alive);
-        for (var look = 0; look < 5; look++)
+        var looks = new List<bool>();
+        while (looks.Count < 5)
         {
             await WaitForChangeAsync(alive);
-            (await write.HaveWorkedAsync()).ShouldBeTrue($"look {look}");
+            looks.Add(await write.HaveWorkedAsync());
         }
 
         await write.StopAsync(TimeSpan.FromSeconds(5));
 
+        looks.ShouldAllBe(hasWorked => hasWorked);
         process.HasExited.ShouldBeTrue();
         Should.NotThrow(() => new FileStream(directory.FullPath("held"), FileMode.Open, FileAccess.ReadWrite, FileShare.None).Dispose());
         var last = await File.ReadAllTextAsync(alive, TestContext.Current.CancellationToken);

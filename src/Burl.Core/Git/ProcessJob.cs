@@ -19,16 +19,14 @@ internal sealed partial class ProcessJob : IDisposable
 
     /// <summary>
     /// Takes a process that has just started and what it has started since. The job has no limits: its programs go on when
-    /// it is disposed or Burl ends, and one that asks for it may leave (a daemon that outlives git).
+    /// it is disposed or Burl ends. None may leave it either, because the shell of Git for Windows starts every program
+    /// outside of a job that allows it.
     /// </summary>
     /// <returns><see langword="null"/> when Windows refuses, for example because the process has already exited.</returns>
     public static ProcessJob? TryHold(Process process)
     {
         var job = CreateJobObject(0, 0);
-        var limits = new ExtendedLimits { Flags = LimitBreakawayOk };
-        if (job.IsInvalid
-            || !SetInformationJobObject(job, ExtendedLimitInformation, in limits, (uint)Marshal.SizeOf<ExtendedLimits>())
-            || !AssignProcessToJobObject(job, process.SafeHandle))
+        if (job.IsInvalid || !AssignProcessToJobObject(job, process.SafeHandle))
         {
             job.Dispose();
             return null;
@@ -82,17 +80,17 @@ internal sealed partial class ProcessJob : IDisposable
 
     public void Dispose() => _job.Dispose();
 
+    /// <summary>
+    /// The programs that have not exited yet. The list that Windows has of a job is without those that are just exiting,
+    /// although they still hold their files and their working directory.
+    /// </summary>
     private List<SafeProcessHandle> OpenProcesses()
     {
-        // With more processes than fit, Windows fills the list with the first ones; the next round finds the others.
-        QueryInformationJobObject(_job, BasicProcessIdList, out ProcessIds ids, (uint)Marshal.SizeOf<ProcessIds>(), 0);
         var opened = new List<SafeProcessHandle>();
-        foreach (var id in ids.List[..(int)ids.Count])
+        foreach (var (id, _) in ProcessTree.Snapshot())
         {
-            var process = ProcessTree.Open((int)id);
-
-            // Another process can have the id by now.
-            if (!process.IsInvalid && IsProcessInJob(process, _job, out var isInJob) && isInJob)
+            var process = ProcessTree.Open(id);
+            if (!process.IsInvalid && IsProcessInJob(process, _job, out var isInJob) && isInJob && !ProcessTree.HasExited(process))
             {
                 opened.Add(process);
             }
@@ -105,10 +103,7 @@ internal sealed partial class ProcessJob : IDisposable
         return opened;
     }
 
-    private const int BasicProcessIdList = 3;
     private const int BasicAndIoAccountingInformation = 8;
-    private const int ExtendedLimitInformation = 9;
-    private const uint LimitBreakawayOk = 0x800;
 
     [LibraryImport("kernel32.dll", EntryPoint = "CreateJobObjectW", SetLastError = true)]
     private static partial SafeFileHandle CreateJobObject(nint attributes, nint name);
@@ -119,15 +114,7 @@ internal sealed partial class ProcessJob : IDisposable
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool SetInformationJobObject(SafeFileHandle job, int kind, in ExtendedLimits limits, uint size);
-
-    [LibraryImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool QueryInformationJobObject(SafeFileHandle job, int kind, out Accounting accounting, uint size, nint returned);
-
-    [LibraryImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool QueryInformationJobObject(SafeFileHandle job, int kind, out ProcessIds ids, uint size, nint returned);
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -162,40 +149,5 @@ internal sealed partial class ProcessJob : IDisposable
         public ulong ReadBytes;
         public ulong WrittenBytes;
         public ulong OtherBytes;
-    }
-
-    /// <summary>JOBOBJECT_EXTENDED_LIMIT_INFORMATION.</summary>
-    [StructLayout(LayoutKind.Sequential)]
-    private struct ExtendedLimits
-    {
-        public long ProcessUserTime;
-        public long JobUserTime;
-        public uint Flags;
-        public nuint MinimumWorkingSet;
-        public nuint MaximumWorkingSet;
-        public uint ActiveProcesses;
-        public nuint Affinity;
-        public uint PriorityClass;
-        public uint SchedulingClass;
-        public IoCounters Io;
-        public nuint ProcessMemory;
-        public nuint JobMemory;
-        public nuint PeakProcessMemory;
-        public nuint PeakJobMemory;
-    }
-
-    /// <summary>JOBOBJECT_BASIC_PROCESS_ID_LIST.</summary>
-    [StructLayout(LayoutKind.Sequential)]
-    private struct ProcessIds
-    {
-        public uint Assigned;
-        public uint Count;
-        public IdList List;
-    }
-
-    [System.Runtime.CompilerServices.InlineArray(1024)]
-    private struct IdList
-    {
-        private nuint _first;
     }
 }

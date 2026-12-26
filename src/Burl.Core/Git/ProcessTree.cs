@@ -317,21 +317,7 @@ internal static partial class ProcessTree
     [SupportedOSPlatform("windows")]
     internal static List<SafeProcessHandle> OpenNewDescendants(Dictionary<int, long> known)
     {
-        var entries = new List<(int Id, int ParentId)>();
-        using (var snapshot = CreateToolhelp32Snapshot(SnapshotProcesses, 0))
-        {
-            if (snapshot.IsInvalid)
-            {
-                throw new Win32Exception(Marshal.GetLastPInvokeError());
-            }
-
-            var entry = new ProcessEntry { Size = (uint)Marshal.SizeOf<ProcessEntry>() };
-            for (var found = Process32First(snapshot, ref entry); found; found = Process32Next(snapshot, ref entry))
-            {
-                entries.Add(((int)entry.ProcessId, (int)entry.ParentProcessId));
-            }
-        }
-
+        var entries = Snapshot();
         var added = new List<SafeProcessHandle>();
         bool grew;
         do
@@ -350,6 +336,26 @@ internal static partial class ProcessTree
         while (grew);
 
         return added;
+    }
+
+    /// <summary>All processes of the computer.</summary>
+    [SupportedOSPlatform("windows")]
+    internal static List<(int Id, int ParentId)> Snapshot()
+    {
+        using var snapshot = CreateToolhelp32Snapshot(SnapshotProcesses, 0);
+        if (snapshot.IsInvalid)
+        {
+            throw new Win32Exception(Marshal.GetLastPInvokeError());
+        }
+
+        var entries = new List<(int Id, int ParentId)>();
+        var entry = new ProcessEntry { Size = (uint)Marshal.SizeOf<ProcessEntry>() };
+        for (var found = Process32First(snapshot, ref entry); found; found = Process32Next(snapshot, ref entry))
+        {
+            entries.Add(((int)entry.ProcessId, (int)entry.ParentProcessId));
+        }
+
+        return entries;
     }
 
     /// <summary>A handle to look at a process, wait for it, stop it and put it into a job; an invalid one when it is gone or not accessible.</summary>
@@ -408,6 +414,14 @@ internal static partial class ProcessTree
         {
             registration.Unregister(null);
         }
+    }
+
+    /// <summary>Whether the process has also closed its files, which it does after it has an exit code.</summary>
+    [SupportedOSPlatform("windows")]
+    internal static bool HasExited(SafeProcessHandle process)
+    {
+        using var wait = new ProcessWaitHandle(process);
+        return wait.WaitOne(0);
     }
 
     /// <summary>Waits on a process handle that its owner keeps open and closes.</summary>
