@@ -50,6 +50,39 @@ public sealed class BlameServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task LooksThroughTheCommitsOfAList()
+    {
+        var (first, format) = CommitAndFormat();
+        _repository.WriteFile("list", $"# Formatting\n{format}\n").Git("config", "blame.ignoreRevsFile", _repository.FullPath("list"));
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        LineOwners(await BlameAsync(context, "HEAD", "a.txt"), 3).ShouldBe([first, first, format]);
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("list")]
+    public async Task LeavesOutAListThatGitCannotRead(string file)
+    {
+        var (_, format) = CommitAndFormat();
+        _repository.WriteFile("list", "0123456\n").Git("config", "blame.ignoreRevsFile", file);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        LineOwners(await BlameAsync(context, "HEAD", "a.txt"), 3).ShouldBe([format, format, format]);
+    }
+
+    /// <summary>git reads this list by itself since 2.98.</summary>
+    [Fact]
+    public async Task LeavesOutAListOfTheRepositoryThatGitCannotRead()
+    {
+        var (_, format) = CommitAndFormat();
+        _repository.WriteFile(".git-blame-ignore-revs", format[..7] + "\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        LineOwners(await BlameAsync(context, "HEAD", "a.txt"), 3).ShouldBe([format, format, format]);
+    }
+
+    [Fact]
     public async Task FollowsARenameToTheCommitThatAddedTheLines()
     {
         _repository.WriteFile("src/util.ts", "export const a = 1;\nexport const b = 2;\nexport const c = 3;\n");
@@ -105,6 +138,15 @@ public sealed class BlameServiceTests : IDisposable
         await Should.ThrowAsync<RevisionNotFoundException>(() => BlameService.ResolveAsync(context, "no-such-branch", "src/app.ts", Token));
         await Should.ThrowAsync<InvalidRepositoryPathException>(() => BlameService.ResolveAsync(context, "HEAD", ".git/config", Token));
         (await BlameService.ResolveAsync(context, "HEAD~1", "src/app.ts", Token)).ShouldBe(first);
+    }
+
+    /// <summary>The second commit only indents the lines of the first one, and adds a third line.</summary>
+    private (string First, string Format) CommitAndFormat()
+    {
+        _repository.WriteFile("a.txt", "one\ntwo\n");
+        var first = _repository.Commit("Add two lines");
+        _repository.WriteFile("a.txt", "  one\n  two\n  three\n");
+        return (first, _repository.Commit("Indent"));
     }
 
     private static async Task<List<BlameChunk>> BlameAsync(RepositoryContext context, string revision, string path)
