@@ -582,10 +582,11 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   nothing is done and the user is asked to go on without undo.
 - **Continue, skip and abort name the operation and the commit** the banner showed (`SeenOperation`), and the host does
   nothing when it has stopped at another commit since, or when it is over and another operation is in progress (409
-  `operation-moved-on`): "Abort the merge?" must not take back a rebase that a terminal has started meanwhile. After a
-  step the buttons work again before the new state is read, so a second click could leave out a commit nobody saw. The
-  second click of a double click is ignored there and at "Undo last commit":
-  these buttons act on the next commit each time.
+  `operation-moved-on`): "Abort the merge?" must not take back a rebase that a terminal has started meanwhile. A commit
+  names them too: it would end a merge that the terminal has just started, or give an ordinary commit the message of a
+  merge that is over. After a step the buttons work again before the new state is read, so a second click could leave
+  out a commit nobody saw. The second click of a double click is ignored there and at "Undo last commit": these buttons
+  act on the next commit each time.
 - **Repository formats.** With the reftable format, the default from git 3.0 on, `CHERRY_PICK_HEAD`, `REVERT_HEAD` and
   `REBASE_HEAD` are refs in tables instead of files. A `reftable` directory in the git directory tells, and Burl then
   lists them with `for-each-ref --include-root-refs`. It takes no branch of the same name for one, and does not leave out

@@ -191,7 +191,7 @@ public sealed class OperationServiceTests : IDisposable
 
         await OperationService.TakeSideAsync(Writer, _backups.Store, context, ["a.txt"], ConflictSide.Incoming, withoutBackup: false, Token);
         await StagingService.StageAsync(Writer, context, ["a.txt"], Token);
-        await CommitService.CommitAsync(Writer, context, "main", details.Message!, amends: null, Timeout, Token);
+        await OperationSteps.CommitAsync(Writer, context, "main", details.Message!, Timeout, Token);
 
         _repository.Git("log", "-1", "--format=%s|%an|%cn").ShouldBe("Topic by Bob|Bob Example|Alice Example");
         (await OperationDetails.ReadAsync(context, Token)).Operation.ShouldBeNull();
@@ -678,7 +678,7 @@ public sealed class OperationServiceTests : IDisposable
         Resolve("both\n");
         await Should.ThrowAsync<CommitPendingException>(() => OperationSteps.ContinueAsync(Writer, context, Timeout, Token));
 
-        await CommitService.CommitAsync(Writer, context, "main", details.Message!, amends: null, Timeout, Token);
+        await OperationSteps.CommitAsync(Writer, context, "main", details.Message!, Timeout, Token);
         (await DetailsAsync()).ShouldBe(new OperationDetails(OperationInProgress.CherryPick, null, null, null, null, null, null, null, 2, head));
 
         (await OperationSteps.ContinueAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.CherryPick);
@@ -687,7 +687,7 @@ public sealed class OperationServiceTests : IDisposable
         details.Incoming.ShouldBe(_repository.Git("rev-parse", "topic"));
         details.Remaining.ShouldBe(0);
         Resolve("all\n");
-        await CommitService.CommitAsync(Writer, context, "main", details.Message!, amends: null, Timeout, Token);
+        await OperationSteps.CommitAsync(Writer, context, "main", details.Message!, Timeout, Token);
 
         (await DetailsAsync()).Operation.ShouldBeNull();
         _repository.Git("log", "-4", "--format=%s").ShouldBe("Three\nTwo\nOne\nMain");
@@ -762,6 +762,39 @@ public sealed class OperationServiceTests : IDisposable
         moved.Message.ShouldBe("Nothing was done: the merge is over, and a rebase is in progress now.");
         (await OperationDetails.ReadAsync(context, Token)).ShouldBe(rebase);
         _repository.Git("show", ":a.txt").ShouldBe("resolved");
+    }
+
+    [Fact]
+    public async Task ACommit_EndsOnlyTheOperationTheUserSaw()
+    {
+        _repository.WriteFile("base.txt", "base\n").Commit("Base");
+        foreach (var side in (string[])["one", "two"])
+        {
+            _repository.Git("switch", "--quiet", "--create", side, "main");
+            _repository.WriteFile($"{side}.txt", "side\n").Commit(side);
+        }
+
+        _repository.Git("switch", "--quiet", "main");
+        _repository.WriteFile("mine.txt", "mine\n").Git("add", "mine.txt");
+        var head = _repository.Git("rev-parse", "HEAD");
+        var one = new SeenOperation(OperationInProgress.Merge, _repository.Git("rev-parse", "one"));
+        var two = one with { StoppedAt = _repository.Git("rev-parse", "two") };
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await RefuseCommitAsync(one)).ShouldBe("Nothing was done: the merge is over.");
+        _repository.Git("commit", "--quiet", "--message", "Mine");
+        _repository.Git("merge", "--no-commit", "--no-ff", "one");
+        (await RefuseCommitAsync(null)).ShouldBe("Nothing was done: a merge is in progress now, which had not started yet. Look at its changes first.");
+        (await RefuseCommitAsync(one with { Kind = OperationInProgress.Revert })).ShouldBe("Nothing was done: the revert is over, and a merge is in progress now.");
+        (await RefuseCommitAsync(two)).ShouldBe("Nothing was done: the merge has moved on since. Look at the commit it stopped at now first.");
+        _repository.Git("rev-parse", "HEAD^").ShouldBe(head);
+
+        await CommitAsync(one);
+
+        _repository.Git("rev-parse", "HEAD^2").ShouldBe(one.StoppedAt);
+
+        Task<CommitResult> CommitAsync(SeenOperation? seen) => CommitService.CommitAsync(Writer, context, "main", seen, "Mine", amends: null, Timeout, Token);
+        async Task<string> RefuseCommitAsync(SeenOperation? seen) => (await Should.ThrowAsync<OperationMovedOnException>(() => CommitAsync(seen))).Message;
     }
 
     private async Task<OperationMovedOnException> RefuseStepsAsync(RepositoryContext context, SeenOperation seen)
@@ -902,7 +935,7 @@ public sealed class OperationServiceTests : IDisposable
         StopASequence("revert");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         Resolve("both\n");
-        var commit = await CommitService.CommitAsync(Writer, context, "topic", "Revert One", amends: null, Timeout, Token);
+        var commit = await OperationSteps.CommitAsync(Writer, context, "topic", "Revert One", Timeout, Token);
         (await StatusService.DetectOperationAsync(context, Token)).ShouldBe(OperationInProgress.Revert);
 
         await OperationSteps.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token);

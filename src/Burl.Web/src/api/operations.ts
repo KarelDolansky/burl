@@ -69,9 +69,12 @@ export async function revertCommit(
 /** The operations Burl starts, concludes and aborts. */
 export type OperationKind = 'Merge' | 'Rebase' | 'CherryPick' | 'Revert';
 
-/** The operation in progress as the user saw it when they asked for one of its steps. */
-export interface SeenOperation {
-  operation: OperationKind;
+/** Any operation that git waits in, also one that Burl does not run, such as a bisect. */
+export type OperationInProgress = NonNullable<components['schemas']['OperationInProgress']>;
+
+/** The operation in progress as the user saw it when they asked for one of its steps, or for a commit during it. */
+export interface SeenOperation<T extends OperationInProgress = OperationKind> {
+  operation: T;
   /** The merged commit, or the one it stopped at; null when none was shown. */
   stoppedAt: string | null;
 }

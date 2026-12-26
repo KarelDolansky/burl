@@ -1,3 +1,4 @@
+using Burl.Core.Committing;
 using Burl.Core.Operations;
 using Burl.Core.Repositories;
 using Burl.Core.Staging;
@@ -22,6 +23,20 @@ internal static class OperationSteps
 
     public static async Task AbortAsync(RepositoryWriter writer, DiscardBackupStore backups, RepositoryContext context, bool withoutBackup, CancellationToken cancellationToken) =>
         await OperationService.AbortAsync(writer, backups, context, await SeenAsync(context, cancellationToken), withoutBackup, cancellationToken);
+
+    /// <summary>Commits what is staged, and ends the operation in progress with it.</summary>
+    public static async Task<CommitResult> CommitAsync(
+        RepositoryWriter writer,
+        RepositoryContext context,
+        string? branch,
+        string message,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+    {
+        var details = await OperationDetails.ReadAsync(context, cancellationToken);
+        var seen = details.Operation is null ? null : await SeenAsync(context, cancellationToken);
+        return await CommitService.CommitAsync(writer, context, branch, seen, message, amends: null, timeout, cancellationToken);
+    }
 
     /// <returns>A merge when nothing is in progress.</returns>
     public static async Task<SeenOperation> SeenAsync(RepositoryContext context, CancellationToken cancellationToken)

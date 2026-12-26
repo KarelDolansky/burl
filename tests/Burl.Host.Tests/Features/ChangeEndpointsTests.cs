@@ -220,7 +220,7 @@ public sealed class ChangeEndpointsTests : IAsyncLifetime
         _repository.WriteFile("a.txt", "changed\n");
         var id = await OpenAsync();
 
-        using (var refused = await _client.PostAsJsonAsync($"/api/repos/{id}/commit", new CommitRequest("main", "Nothing staged", null), Ct))
+        using (var refused = await _client.PostAsJsonAsync($"/api/repos/{id}/commit", new CommitRequest("main", "Nothing staged", null, null, null), Ct))
         {
             refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
             var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(Ct);
@@ -228,13 +228,13 @@ public sealed class ChangeEndpointsTests : IAsyncLifetime
             problem.GetProperty("output").GetString().ShouldNotBeNull().ShouldContain("no changes added to commit");
         }
 
-        using (var empty = await _client.PostAsJsonAsync($"/api/repos/{id}/commit", new CommitRequest("main", "  ", null), Ct))
+        using (var empty = await _client.PostAsJsonAsync($"/api/repos/{id}/commit", new CommitRequest("main", "  ", null, null, null), Ct))
         {
             empty.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         }
 
         _repository.Git("add", "a.txt");
-        using var committed = await _client.PostAsJsonAsync($"/api/repos/{id}/commit", new CommitRequest("main", "Change a\n\nWith a body.", null), Ct);
+        using var committed = await _client.PostAsJsonAsync($"/api/repos/{id}/commit", new CommitRequest("main", "Change a\n\nWith a body.", null, null, null), Ct);
         committed.StatusCode.ShouldBe(HttpStatusCode.OK, await committed.Content.ReadAsStringAsync(Ct));
         var result = await committed.Content.ReadFromJsonAsync<JsonElement>(Ct);
         result.GetProperty("id").GetString().ShouldBe(_repository.Git("rev-parse", "HEAD"));

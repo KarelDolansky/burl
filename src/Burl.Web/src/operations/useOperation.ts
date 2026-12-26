@@ -17,6 +17,11 @@ export interface CurrentOperation {
   details: OperationDetails | undefined;
 }
 
+/** The merged commit, or the one the operation stopped at; null when there is none, and until the details are read. */
+export function stoppedAt(operation: CurrentOperation | null): string | null {
+  return operation?.details?.stoppedAt ?? operation?.details?.incoming ?? null;
+}
+
 /** The commit a cherry-pick or revert of several commits stopped at is made or left out, and the remaining ones wait. */
 export function waitsToContinue({ kind, details }: CurrentOperation): boolean {
   return (kind === 'CherryPick' || kind === 'Revert') && details?.incoming === null;

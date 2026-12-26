@@ -11,7 +11,13 @@ import {
   type DiscardResult,
   type LinesSelection,
 } from '../api/changes';
-import { pathsWithConflictMarkers, takeConflictSide, type ConflictSide } from '../api/operations';
+import {
+  pathsWithConflictMarkers,
+  takeConflictSide,
+  type ConflictSide,
+  type OperationInProgress,
+  type SeenOperation,
+} from '../api/operations';
 import { ApiError } from '../api/problem';
 import { publishedOn, type PublishedOn } from '../app/publishedOn';
 import { useRepositoryState } from '../app/useRepositoryState';
@@ -187,12 +193,13 @@ export function useWorkingTreeWrites(repoId: string) {
   const commit = useCallback(
     (
       branch: string | null,
+      seen: SeenOperation<OperationInProgress> | null,
       message: string,
       amends: string | null,
       onCommitted: (result: CommitResult) => void,
     ) => {
       perform(async () => {
-        onCommitted(await commitChanges(repoId, branch, message, amends));
+        onCommitted(await commitChanges(repoId, branch, seen, message, amends));
       }, 'commit');
     },
     [perform, repoId],

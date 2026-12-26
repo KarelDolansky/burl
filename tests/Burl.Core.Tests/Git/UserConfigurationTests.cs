@@ -110,7 +110,7 @@ public sealed class UserConfigurationTests(UserConfigurationTests.Original origi
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         var result = await CommitWriteService.CommitAsync(
-            Writer(), context, "main", "Žluťoučký kůň", amends: null, TimeSpan.FromMinutes(1), Token);
+            Writer(), context, "main", seen: null, "Žluťoučký kůň", amends: null, TimeSpan.FromMinutes(1), Token);
 
         result.ShouldBe(new CommitResult(_repository.Git("rev-parse", "HEAD"), "Žluťoučký kůň"));
         var stored = _repository.Git("cat-file", "commit", "HEAD");

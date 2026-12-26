@@ -238,7 +238,7 @@ public sealed class HeadPositionTests : IDisposable
         _repository.Git("rev-parse", "HEAD").ShouldBe(commit.Id);
         _repository.Git("rev-parse", "HEAD^", "main").Split('\n').ShouldBe([_second, _second]);
 
-        Task<CommitResult> CommitAsync(string? branch) => CommitService.CommitAsync(Writers.CreateTrusting(), context, branch, "New", amends: null, Timeout, Token);
+        Task<CommitResult> CommitAsync(string? branch) => CommitService.CommitAsync(Writers.CreateTrusting(), context, branch, seen: null, "New", amends: null, Timeout, Token);
     }
 
     [Theory]
@@ -264,7 +264,7 @@ public sealed class HeadPositionTests : IDisposable
         Task<CommitResult> CommitAsync(string branch)
         {
             empty.WriteFile("new.txt", Guid.NewGuid().ToString()).Git("add", "new.txt");
-            return CommitService.CommitAsync(Writers.CreateTrusting(), context, branch, "New", amends: null, Timeout, Token);
+            return CommitService.CommitAsync(Writers.CreateTrusting(), context, branch, seen: null, "New", amends: null, Timeout, Token);
         }
     }
 
@@ -296,8 +296,8 @@ public sealed class HeadPositionTests : IDisposable
         "reset" => ResetService.ResetAsync(writer, context, "main", _second, _first, ResetMode.Drop, evenIfPublished: false, Token),
         "reset --soft" => ResetService.ResetAsync(writer, context, "main", _second, _first, ResetMode.KeepStaged, evenIfPublished: false, Token),
         "undo" => UndoCommitService.UndoAsync(writer, context, "main", _second, evenIfPublished: true, Token),
-        "commit" => CommitService.CommitAsync(writer, context, "main", "New", amends: null, Timeout, Token),
-        "amend" => CommitService.CommitAsync(writer, context, "main", "Better", _second, Timeout, Token),
+        "commit" => CommitService.CommitAsync(writer, context, "main", seen: null, "New", amends: null, Timeout, Token),
+        "amend" => CommitService.CommitAsync(writer, context, "main", seen: null, "Better", _second, Timeout, Token),
         "edit" => HistoryEditService.EditAsync(
             writer,
             _temp,

@@ -80,7 +80,14 @@ public sealed class OperationEndpointsTests : IAsyncLifetime
             stage.StatusCode.ShouldBe(HttpStatusCode.NoContent, await stage.Content.ReadAsStringAsync(Ct));
         }
 
-        using (var commit = await _client.PostAsJsonAsync($"/api/repos/{id}/commit", new CommitRequest("main", details.Message, null), Ct))
+        using (var unseen = await _client.PostAsJsonAsync($"/api/repos/{id}/commit", new CommitRequest("main", details.Message, null, null, null), Ct))
+        {
+            unseen.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            (await unseen.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("type").GetString().ShouldEndWith("/operation-moved-on");
+        }
+
+        var seen = new CommitRequest("main", details.Message, null, details.Operation, details.Incoming);
+        using (var commit = await _client.PostAsJsonAsync($"/api/repos/{id}/commit", seen, Json, Ct))
         {
             commit.StatusCode.ShouldBe(HttpStatusCode.OK, await commit.Content.ReadAsStringAsync(Ct));
         }

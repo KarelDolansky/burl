@@ -1,4 +1,5 @@
 import { api } from './client';
+import type { OperationInProgress, SeenOperation } from './operations';
 import { ensureOk, unwrap } from './problem';
 import type { components } from './schema';
 
@@ -76,12 +77,13 @@ export async function fetchCommitMessageHelp(
 
 /**
  * Commits what is staged on `branch` (null: a detached HEAD), or replaces the commit `amends` with it; 422
- * `commit-refused` with git's output, 409 `branch-changed` when another branch is checked out, 409 `head-moved` when
- * `amends` is not HEAD any more.
+ * `commit-refused` with git's output, 409 `branch-changed` when another branch is checked out, 409 `operation-moved-on`
+ * when the operation in progress is not the one that was `seen`, 409 `head-moved` when `amends` is not HEAD any more.
  */
 export async function commitChanges(
   repoId: string,
   branch: string | null,
+  seen: SeenOperation<OperationInProgress> | null,
   message: string,
   amends: string | null,
 ): Promise<CommitResult> {
@@ -89,7 +91,13 @@ export async function commitChanges(
     'POST /api/repos/{repoId}/commit',
     await api.POST('/api/repos/{repoId}/commit', {
       params: { path: { repoId } },
-      body: { branch, message, amends },
+      body: {
+        branch,
+        message,
+        amends,
+        operation: seen?.operation ?? null,
+        stoppedAt: seen?.stoppedAt ?? null,
+      },
     }),
   );
 }

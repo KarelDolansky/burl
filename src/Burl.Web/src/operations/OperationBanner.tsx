@@ -16,6 +16,7 @@ import { visibleText } from '../ui/visibleText';
 import {
   abortKeepsCommits,
   operationNames,
+  stoppedAt,
   useOperation,
   waitsToContinue,
   type CurrentOperation,
@@ -173,7 +174,7 @@ export function OperationBanner({ repoId }: { repoId: string }) {
   const isLoading = operation.details === undefined && error === null;
   const seen: SeenOperation = {
     operation: operation.kind,
-    stoppedAt: operation.details?.stoppedAt ?? operation.details?.incoming ?? null,
+    stoppedAt: stoppedAt(operation),
   };
   const canContinue = operation.kind === 'Rebase' || waiting;
   const canSkip = operation.kind === 'Rebase' || (!waiting && (operation.details?.remaining ?? 0) > 0);

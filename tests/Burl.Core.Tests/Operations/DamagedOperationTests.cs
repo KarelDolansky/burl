@@ -63,7 +63,7 @@ public sealed class DamagedOperationTests : IDisposable
 
     private Task AbortAsync(RepositoryContext context) => OperationSteps.AbortAsync(_writer, _backups.Store, context, withoutBackup: false, Token);
 
-    private Task<CommitResult> CommitAsync(RepositoryContext context) => CommitService.CommitAsync(_writer, context, "main", "Done", amends: null, Timeout, Token);
+    private Task<CommitResult> CommitAsync(RepositoryContext context) => OperationSteps.CommitAsync(_writer, context, "main", "Done", Timeout, Token);
 
     private void Damage(string file, bool isEmpty)
     {

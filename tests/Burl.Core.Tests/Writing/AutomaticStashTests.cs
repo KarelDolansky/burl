@@ -74,7 +74,7 @@ public sealed class AutomaticStashTests : IDisposable
     {
         "continue" => OperationSteps.ContinueAsync(Writer, context, Timeout, Token),
         "skip" => OperationSteps.SkipAsync(Writer, _backups.Store, context, withoutBackup: false, Timeout, Token),
-        "commit" => CommitService.CommitAsync(Writer, context, "topic", "Merge", amends: null, Timeout, Token),
+        "commit" => OperationSteps.CommitAsync(Writer, context, "topic", "Merge", Timeout, Token),
         "abort" => OperationSteps.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token),
         _ => throw new ArgumentOutOfRangeException(nameof(step), step, null),
     };
@@ -282,7 +282,7 @@ public sealed class AutomaticStashTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         var failure = await Should.ThrowAsync<ChangesPutAsideException>(() =>
-            CommitService.CommitAsync(Writers.CreateTrusting(), context, "topic", "Merge", amends: null, TimeSpan.FromSeconds(3), Token));
+            OperationSteps.CommitAsync(Writers.CreateTrusting(), context, "topic", "Merge", TimeSpan.FromSeconds(3), Token));
 
         _repository.Git("log", "-1", "--format=%s").ShouldBe("Merge");
         Ref().ShouldBeNull();
@@ -300,7 +300,7 @@ public sealed class AutomaticStashTests : IDisposable
         _repository.WriteHook("pre-commit", "#!/bin/sh\nexit 1\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        Task<CommitResult> CommitAsync() => CommitService.CommitAsync(Writers.CreateTrusting(), context, "topic", "Merge", amends: null, Timeout, Token);
+        Task<CommitResult> CommitAsync() => OperationSteps.CommitAsync(Writers.CreateTrusting(), context, "topic", "Merge", Timeout, Token);
         await Should.ThrowAsync<CommitRefusedException>(CommitAsync);
 
         Ref().ShouldBe(stash);

@@ -70,7 +70,7 @@ public sealed class DurabilityTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         await StagingService.StageAsync(_writer, context, ["a.txt"], Token);
-        await CommitService.CommitAsync(_writer, context, "main", "First", amends: null, HookTimeout, Token);
+        await CommitService.CommitAsync(_writer, context, "main", seen: null, "First", amends: null, HookTimeout, Token);
 
         (await File.ReadAllTextAsync(_repository.FullPath(".git/seen"), Token)).Trim().ShouldBe(expected);
     }
