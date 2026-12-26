@@ -28,6 +28,17 @@ internal static class GitCommandLine
     ];
 
     /// <summary>
+    /// Added on Windows. <c>core.longpaths=true</c>: paths over 260 characters are read instead of failing.
+    /// <c>core.fileMode=false</c>: git on Windows sees no file as executable, and in a repository that git on Linux made,
+    /// whose config says <c>true</c>, staging a script would take that away from it.
+    /// </summary>
+    private static readonly IReadOnlyList<string> WindowsArguments =
+    [
+        "-c", "core.longpaths=true",
+        "-c", "core.fileMode=false",
+    ];
+
+    /// <summary>
     /// Lets git work with a bare repository, which <c>safe.bareRepository=explicit</c> (the default from git 3.0 on)
     /// refuses because of the programs its config may name; Burl runs those only once the user trusts the repository.
     /// <c>--git-dir</c> would lift the refusal too, and with it the check of who owns the repository.
@@ -160,9 +171,7 @@ internal static class GitCommandLine
         List<string> arguments = [.. GlobalArguments];
         if (windows)
         {
-            // Paths over 260 characters are read instead of failing.
-            arguments.Add("-c");
-            arguments.Add("core.longpaths=true");
+            arguments.AddRange(WindowsArguments);
         }
 
         if (request.Writes)

@@ -52,6 +52,28 @@ public sealed class StagingServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task StageAsync_KeepsAScriptExecutableInARepositoryOfGitOnLinux()
+    {
+        _repository.WriteFile("run.sh", "echo one\n");
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(_repository.FullPath("run.sh"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        _repository.Git("add", "run.sh");
+        _repository.Git("update-index", "--chmod=+x", "run.sh");
+        _repository.Git("commit", "--quiet", "--message", "Add a script");
+        _repository.Git("config", "core.fileMode", "true");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        (await StatusService.GetStatusAsync(context, Token)).Changes.ShouldBe(new ChangeCounts(0, 0, 0, 0));
+        _repository.WriteFile("run.sh", "echo two\n").WriteFile("a.txt", "changed\n");
+
+        await StagingService.StageAsync(Writer, context, ["a.txt", "run.sh"], Token);
+
+        _repository.Git("diff", "--cached", "--raw", "--abbrev=7", "--", "run.sh").ShouldStartWith(":100755 100755 ");
+    }
+
+    [Fact]
     public async Task StageAsync_TakesPathsLiterally()
     {
         _repository.WriteFile("[a].txt", "bracket\n").WriteFile("a.txt", "changed\n");

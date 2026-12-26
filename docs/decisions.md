@@ -703,6 +703,11 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   POST requests with a JSON body: a long list does not fit in a URL.
 - **Long paths on Windows.** `-c core.longpaths=true` is a global argument on Windows, so git reads working trees with
   paths over 260 characters; it changes how files are accessed, not what is written.
+- **Executable files on Windows.** Git on Windows sees no file as executable. A repository that git on Linux made (in
+  WSL, or copied) says `core.fileMode=true` in its config, so there each script looks changed, and staging it with other
+  changes would take the executable bit away for everyone. `-c core.fileMode=false` is a global argument on Windows: git
+  then keeps the mode the repository has. So a mode that WSL changed is not shown on Windows, also not with
+  `core.WSLCompat`. A repository opened over SSH uses git on Linux and is read with its own setting.
 - **Reserved names on Windows.** Windows takes a device for names such as `nul` and `aux.c`, and drops dots and spaces at
   the end of a name. WSL and other programs do create such files, and git lists them. `RepositoryPath` then returns the
   location with the `\\?\` prefix, which names exactly that file; without it, discarding `a.` would delete `a`.
