@@ -162,6 +162,23 @@ internal static class FilesInTheWay
             cancellationToken);
     }
 
+    /// <summary>
+    /// Checks a write that takes everything out of the index and leaves the files as they are. What is staged of a file that
+    /// was changed or deleted since is then nowhere.
+    /// </summary>
+    /// <param name="session">The write.</param>
+    /// <param name="cancellationToken">Cancels the check.</param>
+    /// <exception cref="FilesInTheWayException">There are such files.</exception>
+    public static async Task EnsureNothingIsOnlyStagedAsync(WriteSession session, CancellationToken cancellationToken)
+    {
+        var staged = (await TreeChanges.ToIndexAsync(session, "HEAD", cancellationToken)).Contents.Select(content => content.Path).ToList();
+        if (staged.Count > 0
+            && staged.Intersect(await ChangedFilesAsync(session, from: null, cancellationToken), StringComparer.Ordinal).ToList() is { Count: > 0 } changed)
+        {
+            throw new FilesInTheWayException([.. changed.Order(StringComparer.Ordinal)], InTheWay.OnlyStaged);
+        }
+    }
+
     /// <summary>Checks a new stash: git makes it and then resets the working tree, or the paths it is for.</summary>
     /// <param name="session">The write.</param>
     /// <param name="paths">The files or directories to stash; null for everything.</param>
@@ -745,6 +762,9 @@ public enum InTheWay
 
     /// <summary>It is staged, and a file comes in place of its folder, or a folder in place of the file.</summary>
     StagedInPlace,
+
+    /// <summary>It was changed or deleted after it was staged, and what is staged would go.</summary>
+    OnlyStaged,
 }
 
 /// <summary>git could overwrite or delete files whose contents are in no commit; nothing was done.</summary>
@@ -755,6 +775,8 @@ public sealed class FilesInTheWayException(IReadOnlyList<string> paths, InTheWay
             $"git could overwrite {Name(paths)} with a file whose name differs only in upper and lower case, which this disk does not tell apart. What you staged there is in no commit. Commit it first, or rename {(paths.Count == 1 ? "the file" : "the files")}.",
         InTheWay.StagedInPlace =>
             $"git would drop {Name(paths)}, because a file comes in place of a folder there, or a folder in place of a file. What you staged is in no commit. Commit or stash it first.",
+        InTheWay.OnlyStaged =>
+            $"{Name(paths)} changed after {(paths.Count == 1 ? "it was" : "they were")} staged, and git would drop what is staged. It is in no commit. Commit, stash or unstage it first.",
         _ => $"git could overwrite {Name(paths)}, which {(paths.Count == 1 ? "is" : "are")} in no commit. Move, rename or delete {(paths.Count == 1 ? "it" : "them")} first.",
     })
 {

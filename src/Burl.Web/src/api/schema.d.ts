@@ -1097,7 +1097,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Moves the current branch to a commit. The changes of the commits that leave it stay staged, stay unstaged, or go away (git reset --soft, --mixed or --keep, never --hard). 409 branch-changed when another branch than the given one is checked out, 409 head-moved when HEAD is not the given commit, 409 commit-published when a remote branch contains a commit that leaves unless evenIfPublished is set, 409 operation-in-progress, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching, 422 git-refused when local changes would be lost. */
+    /** @description Moves the current branch to a commit. The changes of the commits that leave it stay staged, stay unstaged, or go away (git reset --soft, --mixed or --keep, never --hard). 409 branch-changed when another branch than the given one is checked out, 409 head-moved when HEAD is not the given commit, 409 commit-published when a remote branch contains a commit that leaves unless evenIfPublished is set, 409 operation-in-progress, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching, files-in-the-way also with files that were changed after they were staged unless the changes stay staged, 422 git-refused when local changes would be lost. */
     post: operations['ResetBranch'];
     delete?: never;
     options?: never;

@@ -310,8 +310,9 @@ public sealed class FilesInTheWayTests : IDisposable
         var refused = await Should.ThrowAsync<FilesInTheWayException>(() => BringAsync(operation, context));
 
         refused.Paths.ShouldBe([staged]);
-        refused.Message.ShouldBe(
-            $"Nothing was done: git would drop '{staged}', because a file comes in place of a folder there, or a folder in place of a file. What you staged is in no commit. Commit or stash it first.");
+        refused.Message.ShouldStartWith(operation == "reset" && !isOnDisk
+            ? $"Nothing was done: '{staged}' changed after it was staged, and git would drop what is staged."
+            : $"Nothing was done: git would drop '{staged}', because a file comes in place of a folder there, or a folder in place of a file. What you staged is in no commit. Commit or stash it first.");
         _repository.Git("status", "--porcelain=v2").ShouldBe(before);
         _repository.Git("show", ":" + staged).ShouldBe(Mine.TrimEnd());
         File.Exists(_repository.FullPath(staged)).ShouldBe(isOnDisk);
