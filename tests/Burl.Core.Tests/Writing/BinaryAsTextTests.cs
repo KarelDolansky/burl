@@ -160,6 +160,25 @@ public sealed class BinaryAsTextTests : IDisposable
         Read("logo.png").ShouldBe(Image);
     }
 
+    /// <summary>git copies what is staged in other files into the stash, but leaves them alone when it comes back.</summary>
+    [Fact]
+    public async Task AStashOfOtherFiles_ComesBackBesideAStagedFileWithOtherBytes()
+    {
+        _repository.WriteFile(".gitattributes", "* text eol=crlf\n").WriteFile("logo.png", "one\0\r\n").Commit("All files are text");
+        _repository.WriteFile("logo.png", Image);
+        _repository.Git("add", "logo.png");
+        _repository.WriteFile("a.txt", "mine\r\n");
+        await using var repository = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        (await StashWriteService.PushPathsAsync(Writers.Create(), repository, null, ["a.txt"], evenIfFiltered: false, Token)).ShouldBeTrue();
+        _repository.Git("rev-parse", "stash@{0}:logo.png").ShouldNotBe(IdOf(Image));
+
+        (await PopAsync()).Conflicts.ShouldBeFalse();
+
+        Read("logo.png").ShouldBe(Image);
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("mine\r\n");
+        _repository.Git("stash", "list").ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task AFilterThatChangesTheFileFirst_IsNoReasonToRefuse()
     {

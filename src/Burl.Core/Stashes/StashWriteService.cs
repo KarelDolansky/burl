@@ -195,6 +195,9 @@ public static class StashWriteService
                 settings.AddRange(AlwaysChanged.MergeSettings);
             }
 
+            // The stash of some files also has what was staged in others, which git does not write when it is staged already.
+            FileStamp StampOf(WrittenContent content) => FileStamp.Of(Path.Combine(repository.WorkingTree!, content.Path));
+            var before = changed.Contents.Concat(untracked).Select(content => (Content: content, Stamp: StampOf(content))).ToList();
             GitResult result;
             try
             {
@@ -212,7 +215,8 @@ public static class StashWriteService
 
             if (result.ExitCode == 0)
             {
-                if (session.NotWritten is null && await BinaryAsText.FindWrittenAsync(session, [.. changed.Contents, .. untracked], token) is { Count: > 0 } damaged)
+                var written = before.Where(file => StampOf(file.Content) != file.Stamp).Select(file => file.Content);
+                if (session.NotWritten is null && await BinaryAsText.FindWrittenAsync(session, written, token) is { Count: > 0 } damaged)
                 {
                     throw BinaryAsTextException.Applied(damaged);
                 }
