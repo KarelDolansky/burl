@@ -15,7 +15,8 @@ public static class StagingService
 
     /// <summary>
     /// Stages the paths as they are in the working tree, including deletions and both sides of a rename. A path that is
-    /// neither in the working tree nor in the index any more is left out: there is nothing of it to stage.
+    /// neither in the working tree nor in the index any more is left out: there is nothing of it to stage. So is one that is
+    /// the same file as another tracked one (<see cref="CollidingNames"/>).
     /// </summary>
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">A repository with a working tree.</param>
@@ -23,7 +24,7 @@ public static class StagingService
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="InvalidRepositoryPathException">A path is not allowed.</exception>
     /// <exception cref="UnsupportedRepositoryException">The repository is bare.</exception>
-    /// <exception cref="StagedOtherwiseException">All paths are staged, but some not as they are in the working tree.</exception>
+    /// <exception cref="StagedOtherwiseException">Some paths are not staged as they are in the working tree, or not at all; the others are.</exception>
     public static Task StageAsync(RepositoryWriter writer, RepositoryContext repository, IReadOnlyList<string> paths, CancellationToken cancellationToken) =>
         RunAsync(
             writer,
@@ -31,9 +32,13 @@ public static class StagingService
             paths,
             async (session, validated, token) =>
             {
-                var added = await StageExistingAsync(session, validated, token);
-                await StageSubmodulesAsync(session, validated, token);
-                await StagedOtherwise.EnsureNoneAsync(session, added, token);
+                var names = session.Repository.CollidingNames;
+                var colliding = await names.FindAsync(session, validated, token);
+                IReadOnlyList<string> staged = [.. validated.Except(colliding.Paths, StringComparer.Ordinal)];
+                var added = await StageExistingAsync(session, staged, token);
+                await StageSubmodulesAsync(session, staged, token);
+                await names.StayCleanAsync(session, token);
+                await StagedOtherwise.EnsureNoneAsync(session, added, colliding, token);
             },
             cancellationToken);
 

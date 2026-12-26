@@ -858,7 +858,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Stages files or directories as they are in the working tree (git add --all), deletions included. 409 when the repository is not trusted to be changed or another git process holds its index. 409 objects-damaged with the paths when object files of the repository are empty or half written, as after a power failure: git would take their contents for stored, so nothing is done, like in every write that stores something. 409 staged-otherwise with the paths when everything is staged, but some of it not as it is in the folder: binary files that .gitattributes calls text have other bytes, and of a repository inside this one there is only the id of its commit. */
+    /** @description Stages files or directories as they are in the working tree (git add --all), deletions included. 409 when the repository is not trusted to be changed or another git process holds its index. 409 objects-damaged with the paths when object files of the repository are empty or half written, as after a power failure: git would take their contents for stored, so nothing is done, like in every write that stores something. 409 staged-otherwise with the paths when everything is staged, but some of it not as it is in the folder: binary files that .gitattributes calls text have other bytes, and of a repository inside this one there is only the id of its commit. The paths of the same failure are not staged when they are one file with another tracked one, because the disk does not tell upper and lower case apart. */
     post: operations['StagePaths'];
     delete?: never;
     options?: never;
@@ -892,7 +892,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Stages selected lines of a file's working-tree changes (git apply --cached). The hunks are the ones the user saw (index → working tree, no whitespace ignored); 409 diff-changed when the file's diff is different now, 409 lines-not-applied when git cannot apply the lines alone, 400 for a new, deleted, renamed or binary file. */
+    /** @description Stages selected lines of a file's working-tree changes (git apply --cached). The hunks are the ones the user saw (index → working tree, no whitespace ignored); 409 diff-changed when the file's diff is different now, 409 lines-not-applied when git cannot apply the lines alone, 409 staged-otherwise when the file is one with another tracked one on this disk, 400 for a new, deleted, renamed or binary file. */
     post: operations['StageLines'];
     delete?: never;
     options?: never;

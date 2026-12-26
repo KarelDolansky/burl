@@ -24,6 +24,7 @@ public static class LineStagingService
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="DiffChangedException">The diff changed since the user saw it.</exception>
     /// <exception cref="LinesNotAppliedException">git could not apply the selected lines.</exception>
+    /// <exception cref="StagedOtherwiseException">The file is also another tracked one; nothing is staged.</exception>
     /// <exception cref="ArgumentException">Nothing is selected, a selected line is not a change, or the file can only be staged whole.</exception>
     /// <exception cref="InvalidRepositoryPathException">The path is not allowed.</exception>
     /// <exception cref="UnsupportedRepositoryException">The repository is bare.</exception>
@@ -52,6 +53,11 @@ public static class LineStagingService
             repository,
             async (session, token) =>
             {
+                if (direction == LineStagingDirection.Stage && await repository.CollidingNames.FindAsync(session, [path], token) is { Paths.Count: > 0 } colliding)
+                {
+                    throw new StagedOtherwiseException([], [], colliding);
+                }
+
                 var algorithm = await DiffService.GetAlgorithmAsync(repository, token);
                 string[] sides = direction == LineStagingDirection.Unstage ? ["--cached"] : [];
                 var output = await HistogramLimit.RunAsync(

@@ -98,8 +98,8 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 Problem(StatusCodes.Status409Conflict, "always-changed", always.IsStashKept ? "Stash not applied" : "Changes would not come back", always.Message),
                 ("paths", always.Paths)),
             StagedOtherwiseException otherwise => WithExtensions(
-                Problem(StatusCodes.Status409Conflict, "staged-otherwise", "Staged, but not as in the folder", otherwise.Message),
-                ("paths", otherwise.Converted.Concat(otherwise.Links))),
+                Problem(StatusCodes.Status409Conflict, "staged-otherwise", otherwise.Colliding.Count > 0 ? "Not everything staged" : "Staged, but not as in the folder", otherwise.Message),
+                ("paths", otherwise.Converted.Concat(otherwise.Links).Concat(otherwise.Colliding))),
             ContentsNotDownloadedException notDownloaded => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "contents-not-downloaded", "Files not downloaded", notDownloaded.Message),
                 ("output", notDownloaded.Output)),

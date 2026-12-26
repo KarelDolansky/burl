@@ -360,12 +360,99 @@ public sealed class StagingServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task StageAsync_LeavesOutFilesThatAreOneFileOnTheDisk()
+    {
+        SkipUnlessLetterCaseIsIgnored();
+        AddToIndex("Read.txt", "upper\n");
+        AddToIndex("read.txt", "lower\n");
+        AddToIndex("Dir/x.txt", "upper\n");
+        AddToIndex("dir/x.txt", "lower\n");
+        _repository.Git("commit", "--quiet", "--message", "Names that differ in letter case");
+        var stored = Index("*ead.txt", "*ir/x.txt");
+        _repository.WriteFile("Read.txt", "changed\n").WriteFile("dir/x.txt", "changed\n").WriteFile("a.txt", "changed\n").WriteFile("new.txt", "new\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var failure = await Should.ThrowAsync<StagedOtherwiseException>(
+            () => StagingService.StageAsync(Writer, context, ["a.txt", "read.txt", "dir/x.txt", "new.txt"], Token));
+
+        failure.Colliding.ShouldBe(["read.txt", "dir/x.txt"]);
+        failure.Message.ShouldStartWith("'read.txt', 'dir/x.txt' are not staged.");
+        failure.Message.ShouldContain("so 'Read.txt', 'read.txt' are one file here");
+        Status().ShouldContain("M  a.txt");
+        Status().ShouldContain("A  new.txt");
+        Index("*ead.txt", "*ir/x.txt").ShouldBe(stored);
+
+        _repository.Git("rm", "--quiet", "--cached", "Read.txt");
+        await StagingService.StageAsync(Writer, context, ["read.txt"], Token);
+        _repository.Git("show", ":read.txt").ShouldBe("changed");
+    }
+
+    [Fact]
+    public async Task StageAsync_FindsNamesThatAnotherProgramBroughtSinceTheLastTime()
+    {
+        SkipUnlessLetterCaseIsIgnored();
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        _repository.WriteFile("a.txt", "one\n");
+        await StagingService.StageAsync(Writer, context, ["a.txt"], Token);
+        AddToIndex("A.txt", "upper\n");
+        _repository.WriteFile("a.txt", "two\n");
+
+        (await Should.ThrowAsync<StagedOtherwiseException>(() => StagingService.StageAsync(Writer, context, ["a.txt"], Token)))
+            .Colliding.ShouldBe(["a.txt"]);
+
+        _repository.Git("show", ":a.txt").ShouldBe("one");
+        _repository.Git("show", ":A.txt").ShouldBe("upper");
+    }
+
+    [Fact]
+    public async Task StageAsync_StagesThatAFileOfSeveralNamesIsDeleted()
+    {
+        SkipUnlessLetterCaseIsIgnored();
+        AddToIndex("A.txt", "upper\n");
+        _repository.Git("commit", "--quiet", "--message", "Names that differ in letter case");
+        _repository.DeleteFile("a.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await StagingService.StageAsync(Writer, context, ["a.txt", "A.txt"], Token);
+
+        Status().ShouldBe(["D  A.txt", "D  a.txt"]);
+    }
+
+    [Fact]
+    public async Task StageAsync_StagesFilesThatTheDiskTellsApart()
+    {
+        Assert.SkipWhen(IsLetterCaseIgnored(), "The file system takes them for one file.");
+        AddToIndex("A.txt", "upper\n");
+        _repository.WriteFile("A.txt", "changed\n").WriteFile("a.txt", "changed too\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await StagingService.StageAsync(Writer, context, ["a.txt", "A.txt"], Token);
+
+        _repository.Git("show", ":A.txt").ShouldBe("changed");
+        _repository.Git("show", ":a.txt").ShouldBe("changed too");
+    }
+
+    [Fact]
     public async Task StageAsync_NeedsAPath()
     {
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         await Should.ThrowAsync<ArgumentException>(() => StagingService.StageAsync(Writer, context, [], Token));
     }
+
+    private bool IsLetterCaseIgnored() => Path.Exists(_repository.FullPath(".GIT"));
+
+    private void SkipUnlessLetterCaseIsIgnored() => Assert.SkipUnless(IsLetterCaseIgnored(), "The file system tells upper and lower case apart.");
+
+    private void AddToIndex(string name, string content)
+    {
+        _repository.WriteFile("content", content);
+        var blob = _repository.Git("hash-object", "-w", "content");
+        _repository.DeleteFile("content");
+        _repository.Git("-c", "core.ignoreCase=false", "update-index", "--add", "--cacheinfo", $"100644,{blob},{name}");
+    }
+
+    private string Index(params string[] patterns) => _repository.Git(["ls-files", "--stage", "--", .. patterns]);
 
     private void CreateRepositoryInside(string path)
     {

@@ -589,6 +589,12 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   its `.git` away, or make it a submodule. git puts nothing of such a folder into a stash. Before, a stash of only that
   folder was empty and reported as made; now it is refused (409 `path-not-stashable`). A stash of all changes takes the
   others and leaves the folder in the list of changes. Discarding never deletes one.
+- **Files whose names are the same here.** A repository from Linux can have `A.txt` and `a.txt`. On a disk that does not tell
+  upper and lower case apart they are one file: git shows the content of one as a change of the other, and `git add`
+  stores it there without a word. So before staging on such a disk (`.GIT` exists) Burl looks for names in the index that
+  differ only in letter case and are one file, leaves those out, stages the rest and says so (409 `staged-otherwise`); lines
+  of such a file are not staged at all. Staging that the file is deleted works. The checksum at the end of the index says
+  whether the names have to be read again.
 - **Stashing some files** passes their paths like staging does, always with `--include-untracked`. git then checks the
   paths only after it created the stash, so Burl first refuses (409 `path-not-stashable`) a staged deletion, a staged
   new file missing from the working tree and a path that is gone; git would leave a stash that may not apply. git
