@@ -101,6 +101,10 @@ public sealed class StashNotDroppedException : Exception
     {
     }
 
+    /// <summary>Its changes are in the working tree, but it was applied without its staged versions.</summary>
+    public static StashNotDroppedException HasStaged(IReadOnlyList<string> paths) =>
+        new($"The changes of the stash are in the working tree. The stash is still in the list, because only it has the staged {(paths.Count == 1 ? "version" : "versions")} of {FilesInTheWayException.Name(paths)}. Delete it when you do not need {(paths.Count == 1 ? "that" : "those")}.");
+
     private static string ReasonOf(Exception exception) =>
         exception is GitCommandFailedException failed ? failed.StandardError.Trim() : exception.Message;
 }

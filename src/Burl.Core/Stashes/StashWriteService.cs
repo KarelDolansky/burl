@@ -162,7 +162,7 @@ public static class StashWriteService
     /// <exception cref="BinaryAsTextException">The stash is applied, but git changed the bytes of a binary file, so it is not dropped.</exception>
     /// <exception cref="AlwaysChangedException">git takes files of the stash for changed whatever they have; nothing was applied.</exception>
     /// <exception cref="RenamedInCaseException">Without <paramref name="restoreIndex"/> git would have a file under two names that are one on the disk; nothing was applied.</exception>
-    /// <exception cref="StashNotDroppedException">The stash is applied, but it could not be deleted.</exception>
+    /// <exception cref="StashNotDroppedException">The stash is applied, but it could not be deleted, or has staged versions that are nowhere else.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because local changes would be overwritten.</exception>
     public static Task<StashApplyResult> ApplyAsync(
         RepositoryWriter writer,
@@ -230,6 +230,11 @@ public static class StashWriteService
 
                 if (pop && session.NotWritten is null)
                 {
+                    if (!restoreIndex && await FindOnlyStagedAsync(session, commit, changed, token) is { Count: > 0 } staged)
+                    {
+                        throw StashNotDroppedException.HasStaged(staged);
+                    }
+
                     await DropAppliedAsync(session, commit);
                 }
 
@@ -251,6 +256,17 @@ public static class StashWriteService
             await EnsureNoneAlwaysChangedAsync(session, changed, token);
             throw new GitRefusedException(OutputOf(result), failure);
         }, cancellationToken);
+    }
+
+    /// <summary>Finds the files that a stash has staged with another content than in the folder.</summary>
+    /// <param name="session">The write.</param>
+    /// <param name="stash">The commit of the stash.</param>
+    /// <param name="changed">What it has in the folder.</param>
+    /// <param name="cancellationToken">Cancels it.</param>
+    private static async Task<IReadOnlyList<string>> FindOnlyStagedAsync(WriteSession session, string stash, TreeChanges changed, CancellationToken cancellationToken)
+    {
+        var staged = await TreeChanges.BetweenAsync(session, stash + "^1", stash + "^2", cancellationToken);
+        return [.. staged.Contents.Except(changed.Contents).Select(content => content.Path).Order(StringComparer.Ordinal)];
     }
 
     /// <summary>Finds the files because of which git never applies the stash, so that its message does not send the user in circles.</summary>

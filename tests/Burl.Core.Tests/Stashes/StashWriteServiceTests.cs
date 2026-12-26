@@ -454,6 +454,50 @@ public sealed class StashWriteServiceTests : IDisposable
         _repository.TryGit("rev-parse", "--verify", head).ExitCode.ShouldBe(0);
     }
 
+    [Theory]
+    [InlineData("a.txt", true)]
+    [InlineData("a.txt", false)]
+    [InlineData("new.txt", true)]
+    public async Task ApplyAsync_KeepsAStashThatOnlyHasAStagedVersion(string file, bool isOnDisk)
+    {
+        _repository.WriteFile(file, "staged\n").Git("add", file);
+        _repository.DeleteFile(file);
+        if (isOnDisk)
+        {
+            _repository.WriteFile(file, "later\n");
+        }
+
+        _repository.Git("stash", "push", "--quiet");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var failure = await Should.ThrowAsync<StashNotDroppedException>(() =>
+            StashWriteService.ApplyAsync(Writer, context, StashId(0), pop: true, restoreIndex: false, Token));
+
+        failure.Message.ShouldBe(
+            $"The changes of the stash are in the working tree. The stash is still in the list, because only it has the staged version of '{file}'. Delete it when you do not need that.");
+        File.Exists(_repository.FullPath(file)).ShouldBe(isOnDisk);
+        _repository.Git("show", "stash@{0}^2:" + file).ShouldBe("staged");
+        _repository.Git("reset", "--quiet", "--hard");
+
+        (await StashWriteService.ApplyAsync(Writer, context, StashId(0), pop: true, restoreIndex: true, Token)).Conflicts.ShouldBeFalse();
+        _repository.Git("show", ":" + file).ShouldBe("staged");
+        _repository.Git("stash", "list").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ApplyAsync_BringsBackANewFileThatWasDeletedAfterItWasStaged()
+    {
+        _repository.WriteFile("new.txt", "staged\n").Git("add", "new.txt");
+        _repository.DeleteFile("new.txt");
+        _repository.Git("stash", "push", "--quiet");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await StashWriteService.ApplyAsync(Writer, context, StashId(0), pop: true, restoreIndex: false, Token);
+
+        File.ReadAllText(_repository.FullPath("new.txt")).ShouldBe("staged\n");
+        _repository.Git("stash", "list").ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task DropAsync_DeletesTheStashWithThatCommit()
     {
