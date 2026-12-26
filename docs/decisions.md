@@ -594,7 +594,8 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   may put changes aside, and nothing is done when there is one (409 `always-changed`, which says to commit it first). Line
   endings and Git LFS pointers are read from the contents; for other filters, encodings and `$Id$` git converts the
   content once there and back (`cat-file --filters`, `hash-object --path`). `text=auto` is no problem, because git keeps
-  the CR LF of a file that has them. A stash from before, or one that git made on the command line, can be applied after
+  the CR LF of a file that has them; only when the file has a filter as well, Burl cannot tell which of the two takes them
+  away, and counts it. A stash from before, or one that git made on the command line, can be applied after
   such files are committed, without conflicts in every line, because Burl sets `merge.renormalize` for it. The attributes
   are those of the working tree, unless the stash takes a `.gitattributes` too: a new one that stays in the folder counts
   for git as soon as the stash is made. A stash of some files with a `.gitattributes` among them is refused when that would

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Burl.Core.Operations;
 using Burl.Core.Staging;
@@ -38,7 +39,8 @@ public sealed class AlwaysChangedTests : IDisposable
         "text working-tree-encoding=UTF-16", "-text working-tree-encoding=UTF-16", "-text working-tree-encoding=UTF-16LE-BOM", "-working-tree-encoding",
         "ident", "-ident", "text ident", "filter=up", "filter=up text", "filter=down", "filter=down text=auto", "filter=none -text",
         "text=auto working-tree-encoding=UTF-16", "text=auto eol=lf working-tree-encoding=UTF-16LE-BOM", "text=auto working-tree-encoding=ISO-8859-1",
-        "text=auto filter=up", "text=auto ident",
+        "text=auto filter=up", "text=auto ident", "-text filter=dos", "text=auto filter=dos", "filter=dos", "text filter=dos",
+        "filter=unix", "text=auto filter=unix",
     ];
 
     private readonly TestRepository _repository = TestRepository.Create();
@@ -85,6 +87,9 @@ public sealed class AlwaysChangedTests : IDisposable
 
         _repository.Git("config", "filter.up.clean", "tr a-z A-Z");
         _repository.Git("config", "filter.up.smudge", "tr A-Z a-z");
+        _repository.Git("config", "filter.dos.clean", "tr -d '\\r'");
+        _repository.Git("config", "filter.dos.smudge", "cat");
+        _repository.Git("config", "filter.unix.smudge", "tr -d '\\r'");
         _repository.Git("config", "filter.down.smudge", "tr a-z A-Z");
         _repository.Git("config", "filter.down.clean", "tr A-Z a-z");
         foreach (var file in files)
@@ -97,11 +102,15 @@ public sealed class AlwaysChangedTests : IDisposable
         changed.ShouldNotBeEmpty();
         var failure = await Should.ThrowAsync<AlwaysChangedException>(() => StashAsync());
 
+        // git keeps the CR LF of these, which nothing tells apart from a filter that takes them away.
+        var uncertain = files.Where(file => Attributes[int.Parse(file.Split('-')[0], CultureInfo.InvariantCulture)].StartsWith("filter=down", StringComparison.Ordinal)
+            && Contents[file.Split('-')[1]].Contains("\r\n", StringComparison.Ordinal));
         failure.IsStashKept.ShouldBeFalse();
-        failure.Paths.ShouldBe(changed, ignoreOrder: true);
+        failure.Paths.Except(uncertain).ShouldBe(changed.Except(uncertain), ignoreOrder: true);
+        changed.Except(failure.Paths).ShouldBeEmpty();
         _repository.Git("stash", "list").ShouldBeEmpty();
 
-        (await StashAsync([.. files.Except(changed)])).ShouldBeTrue();
+        (await StashAsync([.. files.Except(failure.Paths)])).ShouldBeTrue();
         (await PopAsync()).Conflicts.ShouldBeFalse();
     }
 

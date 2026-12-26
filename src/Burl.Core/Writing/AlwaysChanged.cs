@@ -95,7 +95,7 @@ internal static class AlwaysChanged
         WriteSession session, WrittenContent content, IReadOnlyDictionary<string, string> attributes, string? commit, CancellationToken cancellationToken)
     {
         var isText = session.LineEndings.StoresNoCarriageReturns(attributes);
-        var isFiltered = session.LineEndings.Filters.Contains(attributes["filter"]);
+        var isFiltered = session.LineEndings.HasFilter(attributes);
         var isLfs = isFiltered && attributes["filter"] == GitLfs;
         var isEncoded = attributes["working-tree-encoding"] is not ("unspecified" or "unset" or "set");
         var hasIdent = attributes["ident"] == "set";
@@ -152,9 +152,13 @@ internal static class AlwaysChanged
         CancellationToken cancellationToken)
     {
         // hash-object does not know that git keeps the CR LF of a file that has them in the index already, when it looks for texts itself.
+        // With a filter it is not known which of the two took them away.
         var id = await StoreAgainAsync(session, content, writtenWith, storedWith, cancellationToken);
         return id != content.ObjectId
-            && !(HasCarriageReturns(bytes) && session.LineEndings.IsAuto(attributes) && id == FileObjectId.Of(WithLineFeeds(bytes.Span), content.ObjectId.Length));
+            && !(HasCarriageReturns(bytes)
+                && session.LineEndings.IsAuto(attributes)
+                && !session.LineEndings.HasFilter(attributes)
+                && id == FileObjectId.Of(WithLineFeeds(bytes.Span), content.ObjectId.Length));
     }
 
     private static bool HasCarriageReturns(ReadOnlyMemory<byte> bytes) => bytes.Span.IndexOf("\r\n"u8) >= 0;
