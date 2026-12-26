@@ -66,6 +66,7 @@ public sealed class AlwaysChangedTests : IDisposable
     [InlineData("core.eol=lf", "core.safecrlf=false")]
     public async Task AStash_IsRefusedWhenGitCouldNotBringItBack(params string[] settings)
     {
+        _repository.Git("rm", "--quiet", "--force", "a.cs", "b.cs");
         string[] files = [.. Enumerable.Range(0, Attributes.Length).SelectMany(i => Contents.Keys.Select(name => $"{i}-{name}"))];
         foreach (var file in files)
         {
