@@ -555,6 +555,57 @@ public sealed class OperationServiceTests : IDisposable
     }
 
     [Theory]
+    [InlineData("edit", null)]
+    [InlineData("e", "auto")]
+    [InlineData("edit", ";")]
+    [InlineData("edit", null, "--signoff")]
+    public async Task ARebaseThatStopsForAnEdit_KeepsTheMessages(string command, string? commentCharacter, params string[] options)
+    {
+        Assert.SkipWhen(commentCharacter == "auto" && InstalledGit.Version >= new GitVersion(3, 0, 0), "git 3.0 knows no 'auto'.");
+        const string Edited = "#12 Fix it\n\n; Body\n# Heading\nEnd";
+        const string Reworded = "Later\n\n#13 explains it\n; note\nEnd";
+        var signature = options.Length == 0 ? "" : "\n\nSigned-off-by: Alice Example <alice@example.com>";
+        DivergeWithMessages("Topic", Edited);
+        _repository.WriteFile("c.txt", "c\n");
+        _repository.Commit(Reworded);
+        if (commentCharacter is not null)
+        {
+            _repository.Git("config", "core.commentChar", commentCharacter);
+        }
+
+        GitCli.Run(_repository.Path, null, ["-c", $"sequence.editor=sed -i '1s/^pick/{command}/;2s/^pick/reword/'", "rebase", .. options, "--interactive", "topic~2"]).ExitCode.ShouldBe(0);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        _repository.WriteFile("d.txt", "added\n").Git("add", "d.txt");
+
+        (await OperationSteps.ContinueAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBeNull();
+
+        Message("topic~1").ShouldBe(Edited + signature);
+        Message("topic").ShouldBe(Reworded + signature);
+        _repository.Git("show", "topic~1:d.txt").ShouldBe("added");
+    }
+
+    [Fact]
+    public async Task ARebaseThatStopsAtAMerge_KeepsItsMessage()
+    {
+        const string Merged = "#14 Merge\n\n# Heading\nEnd";
+        Diverge("a.txt", "main\n", "a.txt", "topic\n");
+        _repository.Git("switch", "--quiet", "--create", "side", "main~1");
+        _repository.WriteFile("a.txt", "side\n");
+        _repository.Commit("Side");
+        _repository.TryGit("merge", "--quiet", "topic").ExitCode.ShouldBe(1);
+        _repository.WriteFile("a.txt", "merged\n").Git("add", "a.txt");
+        _repository.Git("commit", "--quiet", "--cleanup=verbatim", "--message", Merged);
+        GitCli.Run(_repository.Path, null, "rebase", "--rebase-merges", "--force-rebase", "main~1").ExitCode.ShouldBe(1);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        Resolve("merged\n");
+
+        (await OperationSteps.ContinueAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBeNull();
+
+        Message("side").ShouldBe(Merged);
+        _repository.Git("log", "-1", "--format=%P", "side").Split(' ').Length.ShouldBe(2);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task ARebaseStartedElsewhere_LeavesGitsCommentsOutOfAMessageItCombines(bool skip)

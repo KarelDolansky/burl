@@ -40,15 +40,12 @@ internal static class RebaseSteps
     /// <summary>
     /// Settings for a continue or skip that keep whole messages. git takes the message that it prepared, with the names of the
     /// conflicted files or the messages of squashed commits as comments, and with them go the lines of the message itself that
-    /// look like comments. So the commit gets its own message in place of git's.
+    /// look like comments. So the commit gets its own message in place of git's, and only messages with git's comments lose them.
     /// </summary>
     /// <param name="session">The write.</param>
     /// <param name="scratch">Holds the message until git ends.</param>
     /// <param name="stoppedAt">The commit that the rebase stopped at.</param>
-    /// <param name="makesCommit">
-    /// Something is staged. Without a commit to make, the message would go to the next one whose message git lets edit; those of
-    /// a rebase started elsewhere lose their comments, as by git's own rule.
-    /// </param>
+    /// <param name="makesCommit">Something is staged. Without a commit to make, the message would go to the next one whose message git lets edit.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
     public static async Task<IReadOnlyList<KeyValuePair<string, string>>> KeepMessagesAsync(
         WriteSession session,
@@ -63,11 +60,18 @@ internal static class RebaseSteps
         {
             await File.WriteAllBytesAsync(file, message, cancellationToken);
         }
+        else if (makesCommit)
+        {
+            await File.WriteAllBytesAsync(file + ".comments", [], cancellationToken);
+        }
 
-        var (own, stripped) = (Quote(file), Quote(file + ".stripped"));
+        var (own, comments, stripped) = (Quote(file), Quote(file + ".comments"), Quote(file + ".stripped"));
         return
         [
-            new("core.editor", $"edit() {{ if test -f {own}; then cat {own} >\"$1\" && rm {own}; else git stripspace --strip-comments <\"$1\" >{stripped} && cat {stripped} >\"$1\"; fi; }}; edit"),
+            new("core.editor",
+                $"strip() {{ git stripspace --strip-comments <\"$1\" >{stripped} && cat {stripped} >\"$1\"; }}; " +
+                $"edit() {{ if test -f {own}; then cat {own} >\"$1\" && rm {own}; elif test -f {comments}; then rm {comments} && strip \"$1\"; " +
+                "else read -r first <\"$1\"; case $first in *' This is a combination of '[0-9]*' commits.'*) strip \"$1\";; esac; fi; }; edit"),
             message is not null && OperationDetails.HasScissors(Encoding.UTF8.GetString(message)) ? new("commit.cleanup", "whitespace") : KeepCommentLines,
         ];
     }
@@ -76,14 +80,25 @@ internal static class RebaseSteps
     private static async Task<byte[]?> OwnMessageAsync(WriteSession session, string? stoppedAt, CancellationToken cancellationToken)
     {
         var last = await LastDoneAsync(session, cancellationToken);
-        if (stoppedAt is null || last?.Commit != stoppedAt || await ReadFileAsync(session, "signoff", cancellationToken) is not null)
+        if (stoppedAt is null || last?.Commit != stoppedAt)
+        {
+            return null;
+        }
+
+        if (last.Command == "edit" && await ReadFileAsync(session, "amend", cancellationToken) is not null)
+        {
+            // The commit is made already, and what is staged is added to it.
+            return await MessageOfAsync(session, "HEAD", cancellationToken);
+        }
+
+        if (await ReadFileAsync(session, "signoff", cancellationToken) is not null)
         {
             return null;
         }
 
         return last switch
         {
-            { IsPick: true } => await MessageOfAsync(session, stoppedAt, cancellationToken),
+            { IsPick: true } or { Command: "edit" or "merge" } => await MessageOfAsync(session, stoppedAt, cancellationToken),
 
             // The message of the commit that the others are squashed into, as long as git takes nothing from theirs.
             { Command: "fixup", Option: null } => await ReadFileAsync(session, "message-fixup", cancellationToken),
@@ -267,8 +282,8 @@ internal static class RebaseSteps
     /// <summary>One line of the list.</summary>
     /// <param name="Line">The line itself.</param>
     /// <param name="Command">Its command by the full name; empty for a comment.</param>
-    /// <param name="Option"><c>-C</c> or <c>-c</c>: the commit replaces the message too.</param>
-    /// <param name="Commit">Full id of the commit that a pick, reword, fixup or squash names.</param>
+    /// <param name="Option"><c>-C</c> or <c>-c</c>: a fixup takes the message of the commit too, and a merge has no other.</param>
+    /// <param name="Commit">Full id of the commit that a pick, reword, edit, fixup, squash or merge names.</param>
     private sealed record Step(string Line, string Command, string? Option, string? Commit)
     {
         public bool IsPick => Command is "pick" or "reword";
@@ -285,18 +300,22 @@ internal static class RebaseSteps
             {
                 "p" => "pick",
                 "r" => "reword",
+                "e" => "edit",
                 "f" => "fixup",
                 "s" => "squash",
                 "d" => "drop",
                 "x" => "exec",
                 "b" => "break",
                 "l" => "label",
+                "m" => "merge",
                 "u" => "update-ref",
                 { } word when char.IsAsciiLetterLower(word[0]) => word,
                 _ => "",
             };
-            var option = command is "fixup" or "squash" && words is [_, "-C" or "-c", ..] ? words[1] : null;
-            var commit = command is "pick" or "reword" or "fixup" or "squash" ? words.ElementAtOrDefault(option is null ? 1 : 2) : null;
+            var option = command is "fixup" or "squash" or "merge" && words is [_, "-C" or "-c", ..] ? words[1] : null;
+            var commit = command is "pick" or "reword" or "edit" or "fixup" or "squash" || (command == "merge" && option is not null)
+                ? words.ElementAtOrDefault(option is null ? 1 : 2)
+                : null;
             return new Step(line, command, option, commit);
         }
     }
