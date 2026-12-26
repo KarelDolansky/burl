@@ -321,6 +321,14 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   `cannot store <commit>`, and a rebase still ends with success. `AutoStash` reads that message after every write, adds
   the stash to the list, and names the commit when that fails again. `pull.autoStash` (git 2.51) takes the place of both
   settings in a pull.
+- **Changes that a merge resets.** Since git 2.38 a merge that git gives up, for example at a file that it cannot write,
+  resets all tracked files and then applies the local changes again, those of files outside the merge too. When that
+  fails as well, git does not say so: on a disk that another program had filled, a change in a file that the merge does
+  not touch was gone, and only a commit without a name had it. So before a merge that is no fast-forward `MergeRollback`
+  makes such a commit itself (`git stash create`, when there are local changes), and when git has given up the merge, it
+  compares the files and the index with it. What is missing goes to the list of stashes (409 `changes-put-aside`), or
+  the message names the commit when the disk has no room for that either. Cost: about 10 ms for a merge with local
+  changes, nothing without them.
 - **Files that git cannot replace.** One file that another program has open on Windows, or that is in a protected folder,
   stops git in the middle: a fast-forward, reset, cherry-pick or rebase leaves the files written so far as if the user had
   changed them, `switch` even ends with success, and the old content of the file then looks like a change that takes back
@@ -420,22 +428,25 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   "Force push"; the host then does nothing and answers 409 `branch-changed`. It asks git with
   `symbolic-ref --quiet HEAD`, the only form of that command in the read allowlist, which also names a branch without
   commits.
-- **Stashes** are addressed by their commit id; right before the write Burl finds its `stash@{n}` in
-  `stash list`, so a stash added or dropped meanwhile cannot shift the target (404 `stash-not-found` when it is
-  gone). Saving is `stash push [--include-untracked] [--message <text>]`, without `--quiet`, with which git does not say
-  why it could not save; the message follows `--message`, so the policy allows it to start with `-`. git makes the
-  stash first and then cleans the working tree, and stops there at a file that it cannot remove or replace: some files
-  are still changed then, and others are deleted. Burl stashes nothing when it cannot replace one of the files (409
-  `files-held`). When git stops nevertheless (a
-  program uses an untracked directory), Burl says that the stash was made (409 `stash-incomplete`) and not that git
-  refused. Applying and popping restore the staged part (`--index`) unless the user
-  chose otherwise after 409 `stash-index-conflict`; conflicts leave unmerged files and keep a popped stash
-  (`conflicts: true`). Without paths `stash` runs without `--literal-pathspecs`, because it hands its own `:/`
-  pathspec to the commands it runs, which literal pathspecs would turn into a file name. git ends a merge, cherry-pick
-  or revert when it cleans the whole working tree, and popping the stash does not bring it back, so all changes are not
-  stashed while one waits for its commit (409 `operation-not-stashable`). git restores untracked files last and stops at
-  one that exists, with the other changes applied already; Burl looks first and applies nothing then (409
-  `stash-files-in-the-way`).
+- **Stashes** are addressed by their commit id (404 `stash-not-found` when it is gone), and `git stash apply` takes it.
+  git deletes a stash only by its place in the list, and a `git stash` in a terminal shifts the places: a drop that had
+  waited for its lock deleted the stash that the terminal had just saved, and `stash pop` can do that as well. So a pop
+  is an apply and then a drop, and a drop (`StashList`) lets a program that holds the index finish, finds the place, and
+  compares what git says it deleted and the list before and after. A wrong one goes back to the list at once with its
+  message, and Burl tries again (409 `stash-not-dropped` when that fails three times, or when a pop has applied the
+  stash and cannot delete it). Saving is `stash push [--include-untracked] [--message <text>]`, without `--quiet`, with
+  which git does not say why it could not save; the message follows `--message`, so the policy allows it to start with
+  `-`. git makes the stash first and then cleans the working tree, and stops there at a file that it cannot remove or
+  replace: some files are still changed then, and others are deleted. Burl stashes nothing when it cannot replace one of
+  the files (409 `files-held`). When git stops nevertheless (a program uses an untracked directory), Burl says that the
+  stash was made (409 `stash-incomplete`) and not that git refused. Applying and popping restore the staged part
+  (`--index`) unless the user chose otherwise after 409 `stash-index-conflict`; conflicts leave unmerged files and keep
+  a popped stash (`conflicts: true`). Without paths `stash` runs without `--literal-pathspecs`, because it hands its own
+  `:/` pathspec to the commands it runs, which literal pathspecs would turn into a file name. git ends a merge,
+  cherry-pick or revert when it cleans the whole working tree, and popping the stash does not bring it back, so all
+  changes are not stashed while one waits for its commit (409 `operation-not-stashable`). git restores untracked files
+  last and stops at one that exists, with the other changes applied already; Burl looks first and applies nothing then
+  (409 `stash-files-in-the-way`).
 - **Stashing some files** passes their paths like staging does, always with `--include-untracked`. git then checks the
   paths only after it created the stash, so Burl first refuses (409 `path-not-stashable`) a staged deletion, a staged
   new file missing from the working tree and a path that is gone; git would leave a stash that may not apply. git

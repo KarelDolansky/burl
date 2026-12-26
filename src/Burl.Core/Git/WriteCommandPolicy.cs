@@ -94,8 +94,9 @@ public static class WriteCommandPolicy
         ],
 
         // Stashes: save the local changes (with untracked files when asked), or those of the given paths, under an optional
-        // message, which follows --message and so may start with '-'; apply or pop one (restoring what was staged, or not), drop one. Stashes
-        // are named stash@{n}, resolved from their commit id right before the write. Add a stash that git made to the list.
+        // message, which follows --message and so may start with '-'; apply one by its commit id (restoring what was
+        // staged, or not); delete one as stash@{n}, found by its commit id right before; make a commit with the changes
+        // that is in no list, and add such a commit to the list.
         ["stash"] =
         [
             new(["push"], TakesPaths: false),
@@ -106,10 +107,9 @@ public static class WriteCommandPolicy
             new(["push", "--include-untracked", "--message"], TakesPaths: true, Values: 1, FirstValueIsOptionArgument: true),
             new(["apply", "--quiet", "--index"], TakesPaths: false, Values: 1),
             new(["apply", "--quiet"], TakesPaths: false, Values: 1),
-            new(["pop", "--quiet", "--index"], TakesPaths: false, Values: 1),
-            new(["pop", "--quiet"], TakesPaths: false, Values: 1),
-            new(["drop", "--quiet"], TakesPaths: false, Values: 1),
-            new(["store", "--quiet", "--message", "autostash"], TakesPaths: false, Values: 1),
+            new(["create"], TakesPaths: false),
+            new(["drop"], TakesPaths: false, Values: 1),
+            new(["store", "--quiet", "--message"], TakesPaths: false, Values: 2, FirstValueIsOptionArgument: true),
         ],
 
         // Keep the changes that git puts aside for a merge (merge.autoStash) when it fails: bring back the ref that names

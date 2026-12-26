@@ -29,7 +29,12 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
     internal const string HalfDone = "Some files may have their new content already and look like changes of yours: discard the changes you did not make, then try again.";
 
     /// <param name="command">A git command line, as a <see cref="GitCommandFailedException"/> names it.</param>
-    internal static bool ChangesFiles(string command) => command.Split(' ') is ["git", var subcommand, ..] && FileCommands.Contains(subcommand);
+    internal static bool ChangesFiles(string command) => command.Split(' ') is ["git", _, ..] words && ChangesFiles(words[1..]);
+
+    private static bool ChangesFiles(IReadOnlyList<string> arguments) => FileCommands.Contains(arguments[0]) && arguments is not ["stash", "create" or "drop" or "store", ..];
+
+    /// <summary>The list of stashes depends neither on the index nor on HEAD, and the place of a stash in it changes with time.</summary>
+    private static bool ChangesOnlyStashList(IReadOnlyList<string> arguments) => arguments is ["stash", "drop" or "store", ..];
 
     /// <summary>What HEAD named before the write looked at anything; null when it does not matter.</summary>
     private HeadPosition? _head;
@@ -53,6 +58,9 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
 
     /// <summary>The working tree has only the files that the rules of <c>git sparse-checkout</c> choose.</summary>
     internal bool IsSparse { get; set; }
+
+    /// <summary>A merge that git gives up resets the files, and there are local changes that it has to bring back then.</summary>
+    internal bool MergeMayLoseChanges { get; set; }
 
     /// <summary>What git wrote when it could not replace, delete or filter files of the working tree; null when it could.</summary>
     internal string? NotWritten { get; private set; }
@@ -96,15 +104,21 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
             Unattended = input.Unattended,
             ReflogAction = input.ReflogAction,
         };
-        if (FileCommands.Contains(request.Subcommand))
+        var changesFiles = ChangesFiles(arguments);
+        if (changesFiles)
         {
             await TakeWorkingTreeAsync(cancellationToken);
         }
 
         var movesHead = HeadCommands.Contains(request.Subcommand);
-        var dependsOnHead = movesHead || FileCommands.Contains(request.Subcommand);
-        await WaitForIndexAsync(request.Subcommand, dependsOnHead, cancellationToken);
+        var dependsOnHead = movesHead || changesFiles;
+        if (!ChangesOnlyStashList(arguments))
+        {
+            await WaitForIndexAsync(request.Subcommand, dependsOnHead, cancellationToken);
+        }
+
         var autoStash = await AutoStash.BeforeAsync(this, arguments, cancellationToken);
+        var rollback = MergeMayLoseChanges && request.Subcommand == "merge" ? await MergeRollback.PrepareAsync(this, cancellationToken) : null;
         if (dependsOnHead && _head is { } seen)
         {
             seen.EnsureIsStill(await HeadPosition.ReadAsync(this, cancellationToken));
@@ -131,7 +145,7 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
 
             throw;
         }
-        catch (GitTimeoutException stopped) when (FileCommands.Contains(request.Subcommand))
+        catch (GitTimeoutException stopped) when (changesFiles)
         {
             throw new GitTimeoutException(
                 $"{stopped.Message} {HalfDone}",
@@ -143,6 +157,11 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
             if (aside is null && autoStash is not null && result?.ExitCode != 0)
             {
                 aside = await autoStash.KeepAsync();
+            }
+
+            if (aside is null && rollback is not null)
+            {
+                aside = await rollback.KeepAsync(result?.ExitCode);
             }
 
             PutAside ??= aside;
@@ -176,6 +195,9 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
     /// <summary>Lets the next command that depends on HEAD run only while HEAD names what it names now.</summary>
     internal async Task NoteHeadAsync(CancellationToken cancellationToken) => _head = await HeadPosition.ReadAsync(this, cancellationToken);
 
+    /// <summary>Waits as a command that depends on HEAD does: a program that changes files may add a stash when it has released the index.</summary>
+    internal Task WaitForOthersAsync(CancellationToken cancellationToken) => WaitForIndexAsync("stash", dependsOnHead: true, cancellationToken);
+
     private Task TakeWorkingTreeAsync(CancellationToken cancellationToken) => WorkingTree?.TakeAsync(cancellationToken) ?? Task.CompletedTask;
 
     /// <summary>Waits for a process that holds the index, and before a command that depends on HEAD also until that process has moved it.</summary>
@@ -202,7 +224,7 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
 
     private void NoteNotWritten(GitRequest request, string standardError)
     {
-        if (FileCommands.Contains(request.Subcommand) && FilesNotWrittenException.IsReported(standardError))
+        if (ChangesFiles(request.Arguments) && FilesNotWrittenException.IsReported(standardError))
         {
             NotWritten = standardError.Trim();
         }

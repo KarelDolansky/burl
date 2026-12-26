@@ -18,6 +18,9 @@ public sealed record GitCapabilities(GitVersion Version)
     /// <summary><c>core.fsync</c>: refs and the index reach the disk before a write ends, not only objects (2.36).</summary>
     public bool Fsync => Version >= new GitVersion(2, 36, 0);
 
+    /// <summary>A <c>merge</c> that git gives up resets the files and applies the local changes again; older git leaves both alone (2.38).</summary>
+    public bool MergeRollsBack => Version >= new GitVersion(2, 38, 0);
+
     /// <summary><c>sparse-checkout check-rules</c>: which files a sparse checkout has in the working tree (2.41).</summary>
     public bool SparseCheckoutRules => Version >= new GitVersion(2, 41, 0);
 

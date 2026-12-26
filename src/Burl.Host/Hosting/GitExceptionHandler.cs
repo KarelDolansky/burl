@@ -144,6 +144,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 Problem(StatusCodes.Status409Conflict, "conflicts-unresolved", "Conflicts not resolved", unresolved.Message),
                 ("paths", unresolved.Paths)),
             StashNotFoundException => Problem(StatusCodes.Status404NotFound, "stash-not-found", "Stash not found", exception.Message),
+            StashNotDroppedException => Problem(StatusCodes.Status409Conflict, "stash-not-dropped", "Stash not deleted", exception.Message),
             PathNotStashableException => Problem(StatusCodes.Status409Conflict, "path-not-stashable", "File not stashed", exception.Message),
             StashIncompleteException incomplete => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "stash-incomplete", "Stashed, but not everything was cleaned up", incomplete.Message),

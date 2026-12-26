@@ -2,6 +2,7 @@ using Burl.Core.Committing;
 using Burl.Core.Files;
 using Burl.Core.Git;
 using Burl.Core.Remotes;
+using Burl.Core.Stashes;
 using Burl.Core.Writing;
 using Burl.Host.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -33,6 +34,7 @@ public sealed class GitExceptionHandlerTests
         { new DiskFullException(neededBytes: 2, freeBytes: 1), StatusCodes.Status409Conflict, "disk-full" },
         { new CloneNotCheckedOutException("/clone", "error", new GitCommandFailedException("git clone", 128, "error")), StatusCodes.Status422UnprocessableEntity, "clone-not-checked-out" },
         { new ChangesPutAsideException("1234567", StashPlace.List, new GitTimeoutException("git merge did not finish.")), StatusCodes.Status409Conflict, "changes-put-aside" },
+        { new StashNotDroppedException(new RepositoryLockedException("The list is locked.")), StatusCodes.Status409Conflict, "stash-not-dropped" },
         { new FetchOverwritesBranchesException("origin", "+refs/heads/*:refs/heads/*"), StatusCodes.Status409Conflict, "fetch-overwrites-branches" },
         { new FilesInTheWayException(["a.txt"]), StatusCodes.Status409Conflict, "files-in-the-way" },
         { new LocalChangesInTheWayException(["a.txt"], areStaged: false), StatusCodes.Status409Conflict, "local-changes-in-the-way" },

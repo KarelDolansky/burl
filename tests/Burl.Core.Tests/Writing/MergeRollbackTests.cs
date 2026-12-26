@@ -1,0 +1,143 @@
+using Burl.Core.Git;
+using Burl.Core.Operations;
+using Burl.Core.Repositories;
+using Burl.Core.Tests.Infrastructure;
+using Burl.Core.Writing;
+using Burl.Testing;
+
+namespace Burl.Core.Tests.Writing;
+
+/// <summary>git gives up a merge, resets the files and brings back the local changes, or does not.</summary>
+public sealed class MergeRollbackTests : IDisposable
+{
+    private const string Mine = "mine\n";
+    private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(1);
+    private readonly TestRepository _repository = TestRepository.Create();
+
+    public MergeRollbackTests()
+    {
+        _repository.Git("config", "user.name", "Alice Example");
+        _repository.Git("config", "user.email", "alice@example.com");
+        _repository
+            .WriteFile("a.txt", "a\n")
+            .WriteFile("held/merged.txt", "base\n")
+            .WriteFile("held/notes.txt", "base\n")
+            .WriteFile("notes.txt", "base\n")
+            .Commit("First");
+        _repository.Git("switch", "--quiet", "--create", "topic");
+        _repository.WriteFile("a.txt", "topic\n").WriteFile("held/merged.txt", "topic\n").Commit("Topic");
+        _repository.Git("switch", "--quiet", "main");
+        _repository.WriteFile("main.txt", "main\n").Commit("Main");
+    }
+
+    public void Dispose() => _repository.Dispose();
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private string Read(string path) => File.ReadAllText(_repository.FullPath(path));
+
+    private string Stashes() => _repository.Git("stash", "list", "--format=%H %gs");
+
+    [Fact]
+    public async Task ChangesThatGitDoesNotBringBack_GoToTheListOfStashes()
+    {
+        Assert.SkipWhen(InstalledGit.Version < new GitVersion(2, 38, 0), "Older git does not reset the files.");
+        _repository.WriteFile("notes.txt", Mine).WriteFile("held/notes.txt", Mine);
+        using var held = HoldFolderOnceGitWrites();
+
+        var failure = await Should.ThrowAsync<ChangesPutAsideException>(MergeAsync);
+
+        failure.Output.ShouldContain("held/merged.txt");
+        failure.Place.ShouldBe(StashPlace.List);
+        Read("notes.txt").ShouldBe("base\n");
+        Stashes().ShouldBe($"{failure.Commit} autostash");
+        _repository.Git("show", "stash@{0}:notes.txt").ShouldBe(Mine.TrimEnd());
+        _repository.Git("show", "stash@{0}:held/notes.txt").ShouldBe(Mine.TrimEnd());
+        _repository.Git("log", "-1", "--format=%s").ShouldBe("Main");
+    }
+
+    [Fact]
+    public async Task ChangesThatGitBringsBack_StayWhereTheyAre()
+    {
+        _repository.WriteFile("notes.txt", Mine);
+        using var held = HoldFolderOnceGitWrites();
+
+        var failure = await Should.ThrowAsync<FilesNotWrittenException>(MergeAsync);
+
+        failure.Output.ShouldContain("held/merged.txt");
+        Read("notes.txt").ShouldBe(Mine);
+        Stashes().ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("topic", null)]
+    [InlineData("conflict", OperationInProgress.Merge)]
+    public async Task AMergeThatIsNotGivenUp_MakesNoStash(string branch, OperationInProgress? stoppedIn)
+    {
+        _repository.Git("branch", "conflict", "topic");
+        if (stoppedIn is not null)
+        {
+            _repository.WriteFile("a.txt", "main\n").Commit("Conflict");
+        }
+
+        _repository.WriteFile("notes.txt", Mine);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var outcome = await OperationService.MergeAsync(Writers.Create(), context, "main", "refs/heads/" + branch, Timeout, Token);
+
+        outcome.StoppedIn.ShouldBe(stoppedIn);
+        Read("notes.txt").ShouldBe(Mine);
+        Stashes().ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AMergeWhoseCommitCannotBeSigned_MakesNoSecondStash(bool stashesByItself)
+    {
+        _repository.Git("config", "commit.gpgSign", "true");
+        _repository.Git("config", "gpg.program", "no-such-program");
+        _repository.WriteFile("notes.txt", Mine);
+        if (stashesByItself)
+        {
+            _repository.Git("config", "branch.main.mergeOptions", "--autostash");
+        }
+
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await Should.ThrowAsync<OperationStoppedException>(() =>
+            OperationService.MergeAsync(Writers.CreateTrusting(), context, "main", "refs/heads/topic", Timeout, Token));
+
+        Read("notes.txt").ShouldBe(stashesByItself ? "base\n" : Mine);
+        _repository.TryGit("rev-parse", "--verify", "--quiet", "MERGE_AUTOSTASH").ExitCode.ShouldBe(stashesByItself ? 0 : 1);
+        Stashes().ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ChangesAreNotedOnlyBeforeAMergeThatCouldLoseThem(bool hasChanges)
+    {
+        if (hasChanges)
+        {
+            _repository.WriteFile("notes.txt", Mine);
+        }
+
+        using var runner = new ObservedGitRunner(Runners.Create());
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await OperationService.MergeAsync(Writers.CreateTrusting(runner: runner), context, "main", "refs/heads/topic", Timeout, Token);
+
+        runner.Requests.Exists(request => request.Arguments is ["stash", "create"])
+            .ShouldBe(hasChanges && InstalledGit.Version >= new GitVersion(2, 38, 0));
+    }
+
+    /// <summary>The folder <c>held</c> cannot be changed any more once git has written the first file of the merge.</summary>
+    private IDisposable HoldFolderOnceGitWrites() => HeldFile.HoldOnceGitWrites(_repository, "a.txt", "held/merged.txt");
+
+    private async Task MergeAsync()
+    {
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        await OperationService.MergeAsync(Writers.CreateTrusting(), context, "main", "refs/heads/topic", Timeout, Token);
+    }
+}

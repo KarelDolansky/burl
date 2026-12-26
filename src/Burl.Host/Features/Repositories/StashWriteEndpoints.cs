@@ -38,11 +38,11 @@ internal static class StashWriteEndpoints
 
         repo.MapPost("/apply", ApplyAsync)
             .WithName("ApplyStash")
-            .WithDescription("Applies a stash, and drops it when pop is set and it applied cleanly. conflicts is true when files are left to resolve; 409 stash-index-conflict when the staged part cannot be restored; 409 stash-files-in-the-way when its untracked files exist already; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching; 404 stash-not-found.");
+            .WithDescription("Applies a stash, and drops it when pop is set and it applied cleanly. conflicts is true when files are left to resolve; 409 stash-index-conflict when the staged part cannot be restored; 409 stash-files-in-the-way when its untracked files exist already; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching; 409 stash-not-dropped when it applied and is still in the list; 404 stash-not-found.");
 
         repo.MapPost("/drop", DropAsync)
             .WithName("DropStash")
-            .WithDescription("Deletes a stash. 404 stash-not-found when it no longer exists.");
+            .WithDescription("Deletes a stash. 404 stash-not-found when it no longer exists; 409 stash-not-dropped when other programs kept changing the list.");
 
         repo.MapPost("/keep", KeepAsync)
             .WithName("KeepLeftStash")

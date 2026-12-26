@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Burl.Core.Git;
 using Burl.Core.Operations;
 using Burl.Core.Repositories;
+using Burl.Core.Stashes;
 
 namespace Burl.Core.Writing;
 
@@ -164,12 +165,15 @@ internal sealed partial class AutoStash
     /// <returns><see langword="null"/> when there are none.</returns>
     public static async Task<ChangesPutAside?> KeepNamedAsync(WriteSession session, string standardError)
     {
-        if (NotStored().Match(standardError) is not { Success: true } message)
-        {
-            return null;
-        }
+        return NotStored().Match(standardError) is { Success: true } message
+            ? await AddToListAsync(session, message.Groups["commit"].Value)
+            : null;
+    }
 
-        var stash = message.Groups["commit"].Value;
+    /// <summary>Adds changes that no file has any more to the list of stashes.</summary>
+    /// <returns>Where they are now.</returns>
+    public static async Task<ChangesPutAside> AddToListAsync(WriteSession session, string stash)
+    {
         try
         {
             await StoreAsync(session, stash, isInRef: false);
@@ -199,7 +203,7 @@ internal sealed partial class AutoStash
 
     private static async Task StoreAsync(WriteSession session, string stash, bool isInRef)
     {
-        await session.RunAsync(["stash", "store", "--quiet", "--message", "autostash", stash], CancellationToken.None);
+        await StashList.StoreAsync(session, stash, "autostash");
         if (isInRef)
         {
             await session.RunAsync(["update-ref", "-d", Ref, stash], CancellationToken.None);

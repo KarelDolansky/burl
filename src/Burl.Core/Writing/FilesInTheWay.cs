@@ -133,7 +133,8 @@ internal static class FilesInTheWay
 
         var unseen = await UnseenFiles.ReadAsync(session, withHead: true, cancellationToken);
         ThrowIfAny([.. unseen.Displaced.Select(file => file.Obstacle)]);
-        await EnsureNoLocalChangesInTheWayAsync(session, commit, unseen, steps, mayHaveChanges: settings.HasOwnOptions || settings.Stashes, cancellationToken);
+        var hasChanges = await EnsureNoLocalChangesInTheWayAsync(session, commit, unseen, steps, mayHaveChanges: settings.HasOwnOptions || settings.Stashes, cancellationToken);
+        session.MergeMayLoseChanges = hasChanges && !settings.Stashes && (session.Repository.Capabilities.MergeRollsBack || settings.HasOwnOptions);
         if (!settings.HasOwnOptions && !settings.Stashes)
         {
             await PrepareAsync();
@@ -497,9 +498,10 @@ internal static class FilesInTheWay
     /// <param name="steps">What the merge changes.</param>
     /// <param name="mayHaveChanges">The user's settings may let git merge in spite of changes that it sees.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
+    /// <returns>Whether there are, or may be, other changes that git sees.</returns>
     /// <exception cref="LocalChangesInTheWayException">There are such files.</exception>
     /// <exception cref="MarkedFilesChangedException">There are such files, and git does not see their changes.</exception>
-    private static async Task EnsureNoLocalChangesInTheWayAsync(
+    private static async Task<bool> EnsureNoLocalChangesInTheWayAsync(
         WriteSession session,
         string commit,
         UnseenFiles unseen,
@@ -508,6 +510,7 @@ internal static class FilesInTheWay
         CancellationToken cancellationToken)
     {
         var files = unseen.Hidden.ToList();
+        var hasChanges = mayHaveChanges;
         if (!mayHaveChanges)
         {
             var staged = (await TreeChanges.ToIndexAsync(session, "HEAD", cancellationToken)).Files.ToList();
@@ -518,6 +521,7 @@ internal static class FilesInTheWay
 
             var changed = await session.ReadAsync(["diff", "--numstat", "-z", "--no-renames", "--"], cancellationToken);
             var fields = Encoding.UTF8.GetString(changed.StandardOutput.Span).Split('\0', StringSplitOptions.RemoveEmptyEntries);
+            hasChanges = fields.Length > 0;
             for (var i = 0; i < fields.Length;)
             {
                 files.Add(NumstatParser.ReadEntry(fields, ref i).Path);
@@ -536,6 +540,8 @@ internal static class FilesInTheWay
         {
             throw new LocalChangesInTheWayException([.. touched.Order(StringComparer.Ordinal)], areStaged: false);
         }
+
+        return hasChanges;
     }
 
     private static async Task<string> HeadAsync(WriteSession session, CancellationToken cancellationToken) =>
