@@ -1,0 +1,32 @@
+using Burl.Core.Operations;
+using Burl.Core.Repositories;
+using Burl.Core.Staging;
+using Burl.Core.Writing;
+
+namespace Burl.Core.Tests.Infrastructure;
+
+/// <summary>The steps of an operation, asked for while the user sees the state that it has now.</summary>
+internal static class OperationSteps
+{
+    public static async Task<OperationOutcome> ContinueAsync(RepositoryWriter writer, RepositoryContext context, TimeSpan timeout, CancellationToken cancellationToken) =>
+        await OperationService.ContinueAsync(writer, context, await SeenAsync(context, cancellationToken), timeout, cancellationToken);
+
+    public static async Task<OperationOutcome> SkipAsync(
+        RepositoryWriter writer,
+        DiscardBackupStore backups,
+        RepositoryContext context,
+        bool withoutBackup,
+        TimeSpan timeout,
+        CancellationToken cancellationToken) =>
+        await OperationService.SkipAsync(writer, backups, context, await SeenAsync(context, cancellationToken), withoutBackup, timeout, cancellationToken);
+
+    public static async Task AbortAsync(RepositoryWriter writer, DiscardBackupStore backups, RepositoryContext context, bool withoutBackup, CancellationToken cancellationToken) =>
+        await OperationService.AbortAsync(writer, backups, context, await SeenAsync(context, cancellationToken), withoutBackup, cancellationToken);
+
+    /// <returns>A merge when nothing is in progress.</returns>
+    public static async Task<SeenOperation> SeenAsync(RepositoryContext context, CancellationToken cancellationToken)
+    {
+        var details = await OperationDetails.ReadAsync(context, cancellationToken);
+        return new SeenOperation(details.Operation ?? OperationInProgress.Merge, details.StoppedAt ?? details.Incoming);
+    }
+}

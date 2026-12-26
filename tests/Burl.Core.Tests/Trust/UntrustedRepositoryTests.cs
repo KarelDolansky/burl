@@ -131,7 +131,7 @@ public sealed class UntrustedRepositoryTests : IDisposable
         plain.Git("add", "a.txt");
 
         await RefusedThenRunOnceTrustedAsync(plain, (writer, context) =>
-            CommitService.CommitAsync(writer, context, "Change", amends: null, TimeSpan.FromMinutes(1), Token));
+            CommitService.CommitAsync(writer, context, "main", "Change", amends: null, TimeSpan.FromMinutes(1), Token));
     }
 
     [Fact]
@@ -145,7 +145,7 @@ public sealed class UntrustedRepositoryTests : IDisposable
         Directory.CreateSymbolicLink(link, plain.FullPath("dir/sub"));
 
         await RefusedThenRunOnceTrustedAsync(plain, link, (writer, context) =>
-            CommitService.CommitAsync(writer, context, "Change", amends: null, TimeSpan.FromMinutes(1), Token));
+            CommitService.CommitAsync(writer, context, "main", "Change", amends: null, TimeSpan.FromMinutes(1), Token));
     }
 
     [Fact]
@@ -160,7 +160,7 @@ public sealed class UntrustedRepositoryTests : IDisposable
         GitCli.Expect(inner, null, "config", "core.worktree", plain.Path);
 
         await RefusedThenRunOnceTrustedAsync(plain, inner, (writer, context) =>
-            CommitService.CommitAsync(writer, context, "Change", amends: null, TimeSpan.FromMinutes(1), Token));
+            CommitService.CommitAsync(writer, context, "main", "Change", amends: null, TimeSpan.FromMinutes(1), Token));
     }
 
     [Fact]
@@ -173,7 +173,7 @@ public sealed class UntrustedRepositoryTests : IDisposable
         File.AppendAllText(plain.FullPath(".git/rebase-merge/git-rebase-todo"), $"exec {_marker.ShellCommand} x\n");
 
         await RefusedThenRunOnceTrustedAsync(plain, (writer, context) =>
-            OperationService.ContinueAsync(writer, context, stoppedAt: null, TimeSpan.FromMinutes(1), Token));
+            OperationSteps.ContinueAsync(writer, context, TimeSpan.FromMinutes(1), Token));
     }
 
     [Fact]

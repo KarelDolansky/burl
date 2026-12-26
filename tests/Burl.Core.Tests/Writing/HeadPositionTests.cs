@@ -197,6 +197,77 @@ public sealed class HeadPositionTests : IDisposable
         empty.Git("log", "-1", "--format=%s").ShouldBe(write == "commit" ? "New" : "Other");
     }
 
+    /// <summary>The branches are at the same commit, so only the name tells them apart.</summary>
+    [Theory]
+    [InlineData("commit", "topic")]
+    [InlineData("amend", "topic")]
+    [InlineData("undo", "topic")]
+    [InlineData("reset", "topic")]
+    [InlineData("reset --soft", "topic")]
+    [InlineData("edit", "topic")]
+    [InlineData("commit", null)]
+    [InlineData("amend", null)]
+    [InlineData("undo", null)]
+    [InlineData("reset", null)]
+    [InlineData("edit", null)]
+    public async Task AWriteAskedForBeforeASwitch_LeavesTheOtherBranchAlone(string write, string? now)
+    {
+        _repository.WriteFile("new.txt", "new\n").Git("add", "new.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        _repository.Git(now is null ? ["switch", "--quiet", "--detach"] : ["switch", "--quiet", now]);
+
+        var changed = await Should.ThrowAsync<BranchChangedException>(() => WriteAsync(write, Writers.CreateTrusting(), context));
+
+        changed.Message.ShouldBe($"Nothing was done: it was meant for the branch 'main', but {(now is null ? "no branch" : $"'{now}'")} is checked out now.");
+        _repository.Git("rev-parse", "HEAD", "main", "topic").Split('\n').ShouldBe([_second, _second, _second]);
+        _repository.Git("status", "--porcelain").ShouldBe("A  new.txt");
+    }
+
+    [Theory]
+    [InlineData("--detach", null)]
+    [InlineData("topic", "topic")]
+    public async Task ACommit_GoesOnlyWhereTheUserSawIt(string checkedOut, string? seen)
+    {
+        _repository.WriteFile("new.txt", "new\n").Git("add", "new.txt");
+        _repository.Git("switch", "--quiet", checkedOut);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await Should.ThrowAsync<BranchChangedException>(() => CommitAsync(seen is null ? "topic" : null));
+        var commit = await CommitAsync(seen);
+
+        _repository.Git("rev-parse", "HEAD").ShouldBe(commit.Id);
+        _repository.Git("rev-parse", "HEAD^", "main").Split('\n').ShouldBe([_second, _second]);
+
+        Task<CommitResult> CommitAsync(string? branch) => CommitService.CommitAsync(Writers.CreateTrusting(), context, branch, "New", amends: null, Timeout, Token);
+    }
+
+    [Theory]
+    [InlineData("refs/heads/other", "other")]
+    [InlineData("refs/reviews/other", "refs/reviews/other")]
+    public async Task TheFirstCommit_GoesOnlyToTheBranchTheUserSaw(string head, string name)
+    {
+        using var empty = TestRepository.Create();
+        empty.Git("config", "user.name", "Alice Example");
+        empty.Git("config", "user.email", "alice@example.com");
+        empty.WriteFile("new.txt", "new\n").Git("add", "new.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(empty.Path);
+        empty.Git("symbolic-ref", "HEAD", head);
+
+        var changed = await Should.ThrowAsync<BranchChangedException>(() => CommitAsync("main"));
+
+        changed.Message.ShouldBe($"Nothing was done: it was meant for the branch 'main', but '{name}' is checked out now.");
+        (await StatusService.GetStatusAsync(context, Token)).Branch.Head.ShouldBe(name);
+        var first = await CommitAsync(name);
+        var second = await CommitAsync(name);
+        empty.Git("rev-parse", head, head + "^").Split('\n').ShouldBe([second.Id, first.Id]);
+
+        Task<CommitResult> CommitAsync(string branch)
+        {
+            empty.WriteFile("new.txt", Guid.NewGuid().ToString()).Git("add", "new.txt");
+            return CommitService.CommitAsync(Writers.CreateTrusting(), context, branch, "New", amends: null, Timeout, Token);
+        }
+    }
+
     private static bool IsLookAtHead(GitRequest request) => request.Arguments is ["rev-parse", "HEAD", ..];
 
     /// <summary>Does something once, right after the first command that matches.</summary>
@@ -222,16 +293,16 @@ public sealed class HeadPositionTests : IDisposable
         "rebase" => OperationService.RebaseAsync(writer, context, "main", _other, Timeout, Token),
         "cherry-pick" => OperationService.CherryPickAsync(writer, context, "main", _other, Timeout, Token),
         "revert" => OperationService.RevertAsync(writer, context, "main", _second, Timeout, Token),
-        "reset" => ResetService.ResetAsync(writer, context, _second, _first, ResetMode.Drop, evenIfPublished: false, Token),
-        "reset --soft" => ResetService.ResetAsync(writer, context, _second, _first, ResetMode.KeepStaged, evenIfPublished: false, Token),
-        "undo" => UndoCommitService.UndoAsync(writer, context, _second, evenIfPublished: true, Token),
-        "commit" => CommitService.CommitAsync(writer, context, "New", amends: null, Timeout, Token),
-        "amend" => CommitService.CommitAsync(writer, context, "Better", _second, Timeout, Token),
+        "reset" => ResetService.ResetAsync(writer, context, "main", _second, _first, ResetMode.Drop, evenIfPublished: false, Token),
+        "reset --soft" => ResetService.ResetAsync(writer, context, "main", _second, _first, ResetMode.KeepStaged, evenIfPublished: false, Token),
+        "undo" => UndoCommitService.UndoAsync(writer, context, "main", _second, evenIfPublished: true, Token),
+        "commit" => CommitService.CommitAsync(writer, context, "main", "New", amends: null, Timeout, Token),
+        "amend" => CommitService.CommitAsync(writer, context, "main", "Better", _second, Timeout, Token),
         "edit" => HistoryEditService.EditAsync(
             writer,
             _temp,
             context,
-            new HistoryEdit(_second, [new HistoryEditStep(_first, HistoryEditAction.Keep, null), new HistoryEditStep(_second, HistoryEditAction.Squash, null)], EvenIfPublished: true),
+            new HistoryEdit("main", _second, [new HistoryEditStep(_first, HistoryEditAction.Keep, null), new HistoryEditStep(_second, HistoryEditAction.Squash, null)], EvenIfPublished: true),
             Timeout,
             Token),
         "switch" => BranchService.SwitchAsync(writer, context, "other", leftCommit: null, Token),

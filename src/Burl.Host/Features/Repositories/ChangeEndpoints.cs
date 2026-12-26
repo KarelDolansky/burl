@@ -47,7 +47,7 @@ internal static class ChangeEndpoints
 
         repo.MapPost("/commit", CommitAsync)
             .WithName("Commit")
-            .WithDescription("Commits what is staged, or replaces the last commit with it (amend). The repository's hooks run. 400 for an empty message, 409 identity-missing when user.name or user.email is not set, 409 conflicts-unresolved with the paths in conflict, 409 files-in-the-way when the commit ends a merge whose automatic stash (merge.autoStash) would overwrite files that git does not track, 409 changes-put-aside like merge when git was stopped before it brought them back, 409 head-unreadable like the status, 409 operation-damaged with the path when a merge or cherry-pick would lose its second parent or author because of a damaged file, 422 commit-refused when git does not commit (nothing staged, a hook failed, the commit could not be signed) with git's or the hook's output.");
+            .WithDescription("Commits what is staged, or replaces the last commit with it (amend). The repository's hooks run. 400 for an empty message, 409 branch-changed when another branch than the given one is checked out, 409 head-moved when the commit to replace is not HEAD any more, 409 identity-missing when user.name or user.email is not set, 409 conflicts-unresolved with the paths in conflict, 409 files-in-the-way when the commit ends a merge whose automatic stash (merge.autoStash) would overwrite files that git does not track, 409 changes-put-aside like merge when git was stopped before it brought them back, 409 head-unreadable like the status, 409 operation-damaged with the path when a merge or cherry-pick would lose its second parent or author because of a damaged file, 422 commit-refused when git does not commit (nothing staged, a hook failed, the commit could not be signed) with git's or the hook's output.");
 
         repo.MapGet("/commit-message", (string repoId, RepositoryRegistry registry, CancellationToken cancellationToken) =>
                 CommitMessageService.ReadAsync(registry.Get(repoId), cancellationToken))
@@ -56,7 +56,7 @@ internal static class ChangeEndpoints
 
         repo.MapPost("/commit/undo", UndoCommitAsync)
             .WithName("UndoCommit")
-            .WithDescription("Takes the last commit off the current branch (git reset --soft to its parent); its changes stay staged, and its message is returned. The commit is the one the user saw: 409 head-moved when HEAD is another one, 409 commit-published when a remote branch contains it unless evenIfPublished is set, 409 operation-in-progress, 422 commit-not-undoable for the first commit or a merge.");
+            .WithDescription("Takes the last commit off the current branch (git reset --soft to its parent); its changes stay staged, and its message is returned. The branch and the commit are the ones the user saw: 409 branch-changed when another branch is checked out, 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch contains it unless evenIfPublished is set, 409 operation-in-progress, 422 commit-not-undoable for the first commit or a merge.");
 
         return app;
     }
@@ -72,7 +72,7 @@ internal static class ChangeEndpoints
         RepositoryRegistry registry,
         RepositoryWriter writer,
         CancellationToken cancellationToken) =>
-        UndoCommitService.UndoAsync(writer, registry.Get(repoId), request.Commit, request.EvenIfPublished ?? false, cancellationToken);
+        UndoCommitService.UndoAsync(writer, registry.Get(repoId), request.Branch, request.Commit, request.EvenIfPublished ?? false, cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
     /// <param name="request">The message and the commit to replace.</param>
@@ -87,7 +87,7 @@ internal static class ChangeEndpoints
         RepositoryWriter writer,
         IOptions<GitOptions> options,
         CancellationToken cancellationToken) =>
-        CommitService.CommitAsync(writer, registry.Get(repoId), request.Message, request.Amends, options.Value.HookTimeout, cancellationToken);
+        CommitService.CommitAsync(writer, registry.Get(repoId), request.Branch, request.Message, request.Amends, options.Value.HookTimeout, cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
     /// <param name="request">The paths.</param>
@@ -186,13 +186,15 @@ public sealed record PathsRequest(IReadOnlyList<string> Paths);
 /// <param name="WithoutBackup">Discard without keeping a copy for undo (after the user agreed to a 413).</param>
 public sealed record DiscardRequest(IReadOnlyList<string> Paths, bool? WithoutBackup);
 
+/// <param name="Branch">The branch shown as the current one; null when none was checked out.</param>
 /// <param name="Message">The commit message as written; surrounding whitespace is removed.</param>
 /// <param name="Amends">Full id of the commit to replace: the one HEAD pointed to when the user asked. Null adds a commit.</param>
-public sealed record CommitRequest(string Message, string? Amends);
+public sealed record CommitRequest(string? Branch, string Message, string? Amends);
 
+/// <param name="Branch">The branch shown as the current one; null when none was checked out.</param>
 /// <param name="Commit">Full id of the commit to undo: the one HEAD pointed to when the user asked.</param>
 /// <param name="EvenIfPublished">Undo it although a remote branch contains it.</param>
-public sealed record UndoCommitRequest(string Commit, bool? EvenIfPublished);
+public sealed record UndoCommitRequest(string? Branch, string Commit, bool? EvenIfPublished);
 
 /// <param name="Path">The file.</param>
 /// <param name="Hunks">The hunks of the diff the lines were selected in.</param>

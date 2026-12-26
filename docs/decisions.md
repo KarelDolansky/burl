@@ -132,8 +132,8 @@ for them (`SchemaReferenceIds`).
   then applies the local changes again. A write of Burl that took the lock in such a moment worked on the old branch, or
   made the other command fail there, and the user's changes were in no file any more. So a write that uses the index,
   and a save of a file, waits until nobody else has written the index for 250 ms (`Burl:Git:IndexQuietTime`, at most
-  `IndexLockWait` in all), before it looks at anything and again before each command. It reads HEAD before that wait: a
-  commit names no branch, and must not go to the one that a terminal has switched to in the meantime. `IndexLock` knows
+  `IndexLockWait` in all), before it looks at anything and again before each command. It reads HEAD before that wait, and
+  what a terminal has checked out in the meantime is another branch for it. `IndexLock` knows
   the index that Burl itself has written last by its time and length, so writes in Burl do not wait for each other, and
   a `git status` that only holds the lock does not count.
 - **A local write runs to its end.** Once it has the repository, neither a closed tab nor an aborted request stops it:
@@ -490,11 +490,14 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   is only `--force-with-lease --force-if-includes`: the remote branch must still be where the last fetch saw it,
   and that commit must have been part of the local branch. A forced push goes to the remote the rejected one went to
   and sets the upstream like it.
-- **The branch a question named** is sent with the answer. Pull, push, merge, rebase, cherry-pick and revert work on the
-  branch that is checked out, which may be another one by the time the user answers "Merge … into main?" or chooses
-  "Force push"; the host then does nothing and answers 409 `branch-changed`. It asks git with
-  `symbolic-ref --quiet HEAD`, the only form of that command in the read allowlist, which also names a branch without
-  commits.
+- **The branch a question named** is sent with the answer. Every write that moves the current branch works on the one that
+  is checked out, which may be another one by the time the user answers "Merge … into main?", chooses "Force push" or
+  presses Commit; the host then does nothing and answers 409 `branch-changed`. A commit, "Undo last commit", "Reset" and an
+  edit of the history name the commit as well, but that is not enough: right after `git switch --create` two branches are at
+  the same one, and the reset asked for on `main` moved the new branch. The name costs nothing, because the write knows
+  HEAD already (`HeadPosition`). Only before the first commit it asks git with `symbolic-ref --quiet HEAD`, the only form
+  of that command in the read allowlist. git prints `(null)` for a HEAD that points outside of `refs/heads/`; the status
+  then has the full name of the ref.
 - **Stashes** are addressed by their commit id (404 `stash-not-found` when it is gone), and `git stash apply` takes it.
   git deletes a stash only by its place in the list, and a `git stash` in a terminal shifts the places: a drop that had
   waited for its lock deleted the stash that the terminal had just saved, and `stash pop` can do that as well. So a pop
@@ -547,9 +550,11 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   staged exactly as in the commit being applied is not copied: git staged it, and the commit has it. A merge of
   thousands of files would otherwise push the copies of real work out of the store. When the copies would be too large,
   nothing is done and the user is asked to go on without undo.
-- **Continue and skip name the commit** the banner showed, and the host does nothing when the operation has stopped at
-  another one since (409 `operation-moved-on`). The buttons work again before the new state is read, so a second click
-  could leave out a commit nobody saw. The second click of a double click is ignored there and at "Undo last commit":
+- **Continue, skip and abort name the operation and the commit** the banner showed (`SeenOperation`), and the host does
+  nothing when it has stopped at another commit since, or when it is over and another operation is in progress (409
+  `operation-moved-on`): "Abort the merge?" must not take back a rebase that a terminal has started meanwhile. After a
+  step the buttons work again before the new state is read, so a second click could leave out a commit nobody saw. The
+  second click of a double click is ignored there and at "Undo last commit":
   these buttons act on the next commit each time.
 - **Repository formats.** With the reftable format, the default from git 3.0 on, `CHERRY_PICK_HEAD`, `REVERT_HEAD` and
   `REBASE_HEAD` are refs in tables instead of files. A `reftable` directory in the git directory tells, and Burl then

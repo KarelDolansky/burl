@@ -132,19 +132,19 @@ public static partial class OperationService
     /// </summary>
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">A repository with a working tree.</param>
-    /// <param name="stoppedAt">The commit the user saw it stopped at; null when none was named.</param>
+    /// <param name="seen">The operation the user saw.</param>
     /// <param name="timeout">Time limit, the repository's hooks included.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because conflicts are not resolved yet.</exception>
     /// <exception cref="ConflictsUnresolvedException">Conflicted files are not resolved and staged yet.</exception>
     /// <exception cref="CommitPendingException">The commit a cherry-pick or revert stopped at is not made yet.</exception>
-    /// <exception cref="OperationMovedOnException">It stopped at another commit since.</exception>
+    /// <exception cref="OperationMovedOnException">It stopped at another commit since, or it is over and another one is in progress.</exception>
     /// <exception cref="NoOperationInProgressException">Nothing that can continue is in progress.</exception>
     /// <exception cref="OperationDamagedException">git would leave out commits or changes, because a file with its state is damaged.</exception>
     /// <exception cref="OperationStoppedException">It stopped again, but not at a conflict.</exception>
-    public static Task<OperationOutcome> ContinueAsync(RepositoryWriter writer, RepositoryContext repository, string? stoppedAt, TimeSpan timeout, CancellationToken cancellationToken) =>
-        StepAsync(writer, repository, Continue, stoppedAt, keepCopies: null, timeout, cancellationToken);
+    public static Task<OperationOutcome> ContinueAsync(RepositoryWriter writer, RepositoryContext repository, SeenOperation seen, TimeSpan timeout, CancellationToken cancellationToken) =>
+        StepAsync(writer, repository, Continue, seen, keepCopies: null, timeout, cancellationToken);
 
     /// <summary>
     /// Leaves out the commit the rebase, cherry-pick or revert stopped at and continues with the next one. Uncommitted
@@ -153,7 +153,7 @@ public static partial class OperationService
     /// <param name="writer">Runs the write.</param>
     /// <param name="backups">Keeps the copies.</param>
     /// <param name="repository">A repository with a working tree.</param>
-    /// <param name="stoppedAt">The commit the user saw it stopped at; null when none was named.</param>
+    /// <param name="seen">The operation the user saw.</param>
     /// <param name="withoutBackup">Skip without copies (the user agreed after <see cref="DiscardBackupTooLargeException"/>).</param>
     /// <param name="timeout">Time limit, the repository's hooks included.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
@@ -164,7 +164,7 @@ public static partial class OperationService
         RepositoryWriter writer,
         DiscardBackupStore backups,
         RepositoryContext repository,
-        string? stoppedAt,
+        SeenOperation seen,
         bool withoutBackup,
         TimeSpan timeout,
         CancellationToken cancellationToken)
@@ -174,7 +174,7 @@ public static partial class OperationService
             writer,
             repository,
             Skip,
-            stoppedAt,
+            seen,
             (session, operation, token) => KeepUncommittedAsync(session, backups, operation, "HEAD", DiscardCause.SkipCommit, withoutBackup, token),
             timeout,
             cancellationToken);
@@ -187,9 +187,11 @@ public static partial class OperationService
     /// <param name="writer">Runs the write.</param>
     /// <param name="backups">Keeps the copies.</param>
     /// <param name="repository">A repository with a working tree.</param>
+    /// <param name="seen">The operation the user saw.</param>
     /// <param name="withoutBackup">Abort without copies (the user agreed after <see cref="DiscardBackupTooLargeException"/>).</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="NoOperationInProgressException">Nothing that can be aborted is in progress.</exception>
+    /// <exception cref="OperationMovedOnException">It is at another commit since, or it is over and another one is in progress.</exception>
     /// <exception cref="OperationDamagedException">git would not bring back changes that it put aside, or cannot abort, because a file with its state is damaged.</exception>
     /// <exception cref="DiscardBackupTooLargeException">The files are too large to copy; nothing was aborted.</exception>
     /// <exception cref="DiscardFilesChangedException">Another program wrote files meanwhile; nothing was aborted.</exception>
@@ -200,11 +202,13 @@ public static partial class OperationService
         RepositoryWriter writer,
         DiscardBackupStore backups,
         RepositoryContext repository,
+        SeenOperation seen,
         bool withoutBackup,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(backups);
+        ArgumentNullException.ThrowIfNull(seen);
         StagingService.EnsureWorkingTree(repository);
         return writer.RunAsync(repository, async (session, token) =>
         {
@@ -214,6 +218,7 @@ public static partial class OperationService
                 throw new NoOperationInProgressException();
             }
 
+            await seen.EnsureIsStillAsync(repository, operation, token);
             await DamagedOperation.EnsureNoneAsync(repository, operation, OperationStep.Abort, token);
             if (operation == OperationInProgress.Rebase && await AutoStash.EndUnstartedRebaseAsync(session) is { } aside)
             {
@@ -543,12 +548,13 @@ public static partial class OperationService
         RepositoryWriter writer,
         RepositoryContext repository,
         string step,
-        string? stoppedAt,
+        SeenOperation seen,
         Func<WriteSession, OperationInProgress, CancellationToken, Task<KeptCopies>>? keepCopies,
         TimeSpan timeout,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(seen);
         StagingService.EnsureWorkingTree(repository);
         return writer.RunAsync(repository, async (session, token) =>
         {
@@ -558,10 +564,7 @@ public static partial class OperationService
                 throw new NoOperationInProgressException();
             }
 
-            if (stoppedAt is not null && await OperationDetails.StoppedAtAsync(repository, operation, token) != stoppedAt)
-            {
-                throw new OperationMovedOnException(operation);
-            }
+            await seen.EnsureIsStillAsync(repository, operation, token);
 
             if (step == Continue && await ConflictedPath.ReadAllAsync(session, token) is { Count: > 0 } conflicted)
             {
@@ -745,10 +748,6 @@ public sealed class NothingToApplyException(OperationInProgress operation)
 /// <summary>The commit a cherry-pick or revert of several commits stopped at must be made before the others are applied.</summary>
 public sealed class CommitPendingException(OperationInProgress operation)
     : Exception($"Commit the {OperationNames.Of(operation)} before you continue it, or skip the commit.");
-
-/// <summary>The operation is not at the commit the user saw any more, so continuing or skipping would concern another one.</summary>
-public sealed class OperationMovedOnException(OperationInProgress operation)
-    : Exception($"Nothing was done: the {OperationNames.Of(operation)} has moved on since. Look at the commit it stopped at now first.");
 
 /// <summary>Nothing that Burl can continue or abort is in progress (for continue and skip: a merge).</summary>
 public sealed class NoOperationInProgressException()

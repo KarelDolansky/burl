@@ -49,10 +49,10 @@ internal static class WriteOperations
                 await BranchService.CreateAsync(writer, context, "new", "refs/heads/topic", switchTo: true, leftCommit: null, token);
                 break;
             case "reset":
-                await ResetService.ResetAsync(writer, context, head, topic, ResetMode.Drop, evenIfPublished: true, token);
+                await ResetService.ResetAsync(writer, context, "main", head, topic, ResetMode.Drop, evenIfPublished: true, token);
                 break;
             case "mixed reset":
-                await ResetService.ResetAsync(writer, context, head, repository.Git("rev-parse", "HEAD~2"), ResetMode.KeepUnstaged, evenIfPublished: true, token);
+                await ResetService.ResetAsync(writer, context, "main", head, repository.Git("rev-parse", "HEAD~2"), ResetMode.KeepUnstaged, evenIfPublished: true, token);
                 break;
             case "merge":
                 await OperationService.MergeAsync(writer, context, "main", "refs/heads/topic", Timeout, token);

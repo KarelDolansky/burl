@@ -35,6 +35,8 @@ export interface OversizedDiscard extends Oversized {
 
 /** A commit to undo that a remote branch contains already; the user may undo it all the same. */
 export interface PublishedCommit extends PublishedOn {
+  /** The branch it is to leave, or null for a detached HEAD. */
+  branch: string | null;
   commit: string;
 }
 
@@ -183,24 +185,29 @@ export function useWorkingTreeWrites(repoId: string) {
   );
 
   const commit = useCallback(
-    (message: string, amends: string | null, onCommitted: (result: CommitResult) => void) => {
+    (
+      branch: string | null,
+      message: string,
+      amends: string | null,
+      onCommitted: (result: CommitResult) => void,
+    ) => {
       perform(async () => {
-        onCommitted(await commitChanges(repoId, message, amends));
+        onCommitted(await commitChanges(repoId, branch, message, amends));
       }, 'commit');
     },
     [perform, repoId],
   );
 
   const undoCommit = useCallback(
-    (commitId: string, evenIfPublished = false) => {
+    (branch: string | null, commitId: string, evenIfPublished = false) => {
       perform(async () => {
         setPublishedCommit(null);
         try {
-          restoreMessage((await undoCommitOf(repoId, commitId, evenIfPublished)).message);
+          restoreMessage((await undoCommitOf(repoId, branch, commitId, evenIfPublished)).message);
         } catch (error) {
           const published = publishedOn(error);
           if (published !== null) {
-            setPublishedCommit({ commit: commitId, ...published });
+            setPublishedCommit({ branch, commit: commitId, ...published });
             return;
           }
           throw error;

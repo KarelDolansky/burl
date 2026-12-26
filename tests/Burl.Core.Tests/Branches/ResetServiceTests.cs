@@ -42,7 +42,7 @@ public sealed class ResetServiceTests : IDisposable
         _repository.WriteFile("local.txt", "edited\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await ResetService.ResetAsync(Writer, context, _third, _first, mode, evenIfPublished: false, Token);
+        await ResetService.ResetAsync(Writer, context, "main", _third, _first, mode, evenIfPublished: false, Token);
 
         _repository.Git("rev-parse", "refs/heads/main").ShouldBe(_first);
         _repository.Git("symbolic-ref", "HEAD").ShouldBe("refs/heads/main");
@@ -57,7 +57,7 @@ public sealed class ResetServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         var refused = await Should.ThrowAsync<GitRefusedException>(() =>
-            ResetService.ResetAsync(Writer, context, _third, _first, ResetMode.Drop, evenIfPublished: false, Token));
+            ResetService.ResetAsync(Writer, context, "main", _third, _first, ResetMode.Drop, evenIfPublished: false, Token));
 
         refused.Output.ShouldContain("a.txt");
         _repository.Git("rev-parse", "HEAD").ShouldBe(_third);
@@ -71,7 +71,7 @@ public sealed class ResetServiceTests : IDisposable
         File.SetLastWriteTimeUtc(_repository.FullPath("a.txt"), new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await ResetService.ResetAsync(Writer, context, _third, _first, ResetMode.Drop, evenIfPublished: false, Token);
+        await ResetService.ResetAsync(Writer, context, "main", _third, _first, ResetMode.Drop, evenIfPublished: false, Token);
 
         _repository.Git("rev-parse", "HEAD").ShouldBe(_first);
         File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("a\n");
@@ -85,16 +85,16 @@ public sealed class ResetServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         (await Should.ThrowAsync<CommitPublishedException>(() =>
-            ResetService.ResetAsync(Writer, context, _third, _first, ResetMode.Drop, evenIfPublished: false, Token))).RemoteBranch.ShouldBe("origin/main");
+            ResetService.ResetAsync(Writer, context, "main", _third, _first, ResetMode.Drop, evenIfPublished: false, Token))).RemoteBranch.ShouldBe("origin/main");
         _repository.Git("rev-parse", "HEAD").ShouldBe(_third);
 
-        await ResetService.ResetAsync(Writer, context, _third, _second, ResetMode.Drop, evenIfPublished: false, Token);
+        await ResetService.ResetAsync(Writer, context, "main", _third, _second, ResetMode.Drop, evenIfPublished: false, Token);
         _repository.Git("rev-parse", "HEAD").ShouldBe(_second);
 
-        await ResetService.ResetAsync(Writer, context, _second, _first, ResetMode.Drop, evenIfPublished: true, Token);
+        await ResetService.ResetAsync(Writer, context, "main", _second, _first, ResetMode.Drop, evenIfPublished: true, Token);
         _repository.Git("rev-parse", "HEAD").ShouldBe(_first);
 
-        await ResetService.ResetAsync(Writer, context, _first, _third, ResetMode.Drop, evenIfPublished: false, Token);
+        await ResetService.ResetAsync(Writer, context, "main", _first, _third, ResetMode.Drop, evenIfPublished: false, Token);
         _repository.Git("rev-parse", "HEAD").ShouldBe(_third);
     }
 
@@ -104,15 +104,15 @@ public sealed class ResetServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         await Should.ThrowAsync<HeadMovedException>(() =>
-            ResetService.ResetAsync(Writer, context, _second, _first, ResetMode.KeepStaged, evenIfPublished: false, Token));
+            ResetService.ResetAsync(Writer, context, "main", _second, _first, ResetMode.KeepStaged, evenIfPublished: false, Token));
         await Should.ThrowAsync<ArgumentException>(() =>
-            ResetService.ResetAsync(Writer, context, _third, new string('1', 40), ResetMode.KeepStaged, evenIfPublished: false, Token));
+            ResetService.ResetAsync(Writer, context, "main", _third, new string('1', 40), ResetMode.KeepStaged, evenIfPublished: false, Token));
         await Should.ThrowAsync<ArgumentException>(() =>
-            ResetService.ResetAsync(Writer, context, _third, "main~1", ResetMode.KeepStaged, evenIfPublished: false, Token));
+            ResetService.ResetAsync(Writer, context, "main", _third, "main~1", ResetMode.KeepStaged, evenIfPublished: false, Token));
 
         File.WriteAllText(Path.Combine(_repository.GitDirectory, "MERGE_HEAD"), _first + "\n");
         await Should.ThrowAsync<OperationInProgressException>(() =>
-            ResetService.ResetAsync(Writer, context, _third, _first, ResetMode.KeepStaged, evenIfPublished: false, Token));
+            ResetService.ResetAsync(Writer, context, "main", _third, _first, ResetMode.KeepStaged, evenIfPublished: false, Token));
         _repository.Git("rev-parse", "HEAD").ShouldBe(_third);
     }
 }

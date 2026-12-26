@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using Burl.Core.Branches;
 using Burl.Core.Committing;
 using Burl.Core.Git;
 using Burl.Core.Parsing;
@@ -41,10 +42,11 @@ public enum HistoryEditAction
 /// <param name="Message">A new message for a kept commit; null to keep its own.</param>
 public sealed record HistoryEditStep(string Commit, HistoryEditAction Action, string? Message);
 
+/// <param name="Branch">The branch the user saw as the current one; null when none was checked out.</param>
 /// <param name="Head">Full id of the commit the user saw as HEAD; it must still be.</param>
 /// <param name="Steps">Every commit from some commit of the branch to HEAD, each once, in the new order, oldest first.</param>
 /// <param name="EvenIfPublished">Edit commits although a remote branch contains them.</param>
-public sealed record HistoryEdit(string Head, IReadOnlyList<HistoryEditStep> Steps, bool EvenIfPublished);
+public sealed record HistoryEdit(string? Branch, string Head, IReadOnlyList<HistoryEditStep> Steps, bool EvenIfPublished);
 
 /// <summary>
 /// Rewords, squashes, reorders and drops the last commits of the current branch with an interactive rebase whose list of
@@ -104,6 +106,7 @@ public static partial class HistoryEditService
     /// <param name="timeout">Time limit, the repository's hooks included.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="ArgumentException">The steps are not the last commits of the branch, keep none of them, or change nothing.</exception>
+    /// <exception cref="BranchChangedException">Another branch is checked out now, or none.</exception>
     /// <exception cref="HeadMovedException">HEAD is another commit now.</exception>
     /// <exception cref="HistoryNotEditableException">One of the commits is a merge, or git is too old to change messages.</exception>
     /// <exception cref="CommitPublishedException">A remote branch contains commits that change and <see cref="HistoryEdit.EvenIfPublished"/> is false.</exception>
@@ -133,6 +136,7 @@ public static partial class HistoryEditService
                     throw new OperationInProgressException(running, "history edit");
                 }
 
+                await ExpectedBranch.EnsureAsync(session, edit.Branch, token);
                 var chain = await ReadChainAsync(session, edit.Head, steps, token);
                 steps = WithoutUnchangedMessages(steps, chain);
                 var unchanged = UnchangedCount(steps, chain);

@@ -220,7 +220,7 @@ public sealed class ChangeEndpointsTests : IAsyncLifetime
         _repository.WriteFile("a.txt", "changed\n");
         var id = await OpenAsync();
 
-        using (var refused = await _client.PostAsJsonAsync($"/api/repos/{id}/commit", new CommitRequest("Nothing staged", null), Ct))
+        using (var refused = await _client.PostAsJsonAsync($"/api/repos/{id}/commit", new CommitRequest("main", "Nothing staged", null), Ct))
         {
             refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
             var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(Ct);
@@ -228,13 +228,13 @@ public sealed class ChangeEndpointsTests : IAsyncLifetime
             problem.GetProperty("output").GetString().ShouldNotBeNull().ShouldContain("no changes added to commit");
         }
 
-        using (var empty = await _client.PostAsJsonAsync($"/api/repos/{id}/commit", new CommitRequest("  ", null), Ct))
+        using (var empty = await _client.PostAsJsonAsync($"/api/repos/{id}/commit", new CommitRequest("main", "  ", null), Ct))
         {
             empty.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         }
 
         _repository.Git("add", "a.txt");
-        using var committed = await _client.PostAsJsonAsync($"/api/repos/{id}/commit", new CommitRequest("Change a\n\nWith a body.", null), Ct);
+        using var committed = await _client.PostAsJsonAsync($"/api/repos/{id}/commit", new CommitRequest("main", "Change a\n\nWith a body.", null), Ct);
         committed.StatusCode.ShouldBe(HttpStatusCode.OK, await committed.Content.ReadAsStringAsync(Ct));
         var result = await committed.Content.ReadFromJsonAsync<JsonElement>(Ct);
         result.GetProperty("id").GetString().ShouldBe(_repository.Git("rev-parse", "HEAD"));
@@ -251,13 +251,13 @@ public sealed class ChangeEndpointsTests : IAsyncLifetime
         _repository.Git("update-ref", "refs/remotes/origin/main", commit);
         var id = await OpenAsync();
 
-        using (var moved = await _client.PostAsJsonAsync($"/api/repos/{id}/commit/undo", new UndoCommitRequest(parent, null), Ct))
+        using (var moved = await _client.PostAsJsonAsync($"/api/repos/{id}/commit/undo", new UndoCommitRequest("main", parent, null), Ct))
         {
             moved.StatusCode.ShouldBe(HttpStatusCode.Conflict);
             (await moved.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("type").GetString().ShouldEndWith("/head-moved");
         }
 
-        using (var published = await _client.PostAsJsonAsync($"/api/repos/{id}/commit/undo", new UndoCommitRequest(commit, null), Ct))
+        using (var published = await _client.PostAsJsonAsync($"/api/repos/{id}/commit/undo", new UndoCommitRequest("main", commit, null), Ct))
         {
             published.StatusCode.ShouldBe(HttpStatusCode.Conflict);
             var problem = await published.Content.ReadFromJsonAsync<JsonElement>(Ct);
@@ -265,7 +265,7 @@ public sealed class ChangeEndpointsTests : IAsyncLifetime
             problem.GetProperty("remoteBranch").GetString().ShouldBe("origin/main");
         }
 
-        using (var undone = await _client.PostAsJsonAsync($"/api/repos/{id}/commit/undo", new UndoCommitRequest(commit, true), Ct))
+        using (var undone = await _client.PostAsJsonAsync($"/api/repos/{id}/commit/undo", new UndoCommitRequest("main", commit, true), Ct))
         {
             undone.StatusCode.ShouldBe(HttpStatusCode.OK, await undone.Content.ReadAsStringAsync(Ct));
             (await undone.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("message").GetString().ShouldBe("Change a");
@@ -273,7 +273,7 @@ public sealed class ChangeEndpointsTests : IAsyncLifetime
 
         _repository.Git("rev-parse", "HEAD").ShouldBe(parent);
 
-        using var first = await _client.PostAsJsonAsync($"/api/repos/{id}/commit/undo", new UndoCommitRequest(parent, null), Ct);
+        using var first = await _client.PostAsJsonAsync($"/api/repos/{id}/commit/undo", new UndoCommitRequest("main", parent, null), Ct);
         first.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
         (await first.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("type").GetString().ShouldEndWith("/commit-not-undoable");
     }

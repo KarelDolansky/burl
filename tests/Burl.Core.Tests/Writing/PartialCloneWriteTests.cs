@@ -251,7 +251,7 @@ public sealed class PartialCloneWriteTests : IDisposable
         (await StatusService.DetectOperationAsync(context, Token)).ShouldNotBeNull();
         _clone.Git("remote", "set-url", "origin", new Uri(_clone.FullPath("no-such-repository")).AbsoluteUri);
 
-        await OperationService.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token);
+        await OperationSteps.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token);
 
         Read("a.txt").ShouldBe("ours\n");
         (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();

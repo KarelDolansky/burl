@@ -121,10 +121,10 @@ export function useBranchActions(
           keepsReflog={keepsReflog}
           onCancel={dialogClosed}
           onConfirm={(mode) => {
-            const { head, target, label } = dialog;
+            const { branch, head, target, label } = dialog;
             dialogClosed();
             const reset = () => {
-              writes.reset({ head, target, mode }, false);
+              writes.reset({ branch, head, target, mode }, false);
             };
             if (mode === 'Drop') {
               changeWorkingTree(`Reset to ${label}`, reset);

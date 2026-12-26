@@ -174,7 +174,7 @@ public sealed class DamagedObjectTests : IDisposable
         await using var context = await OpenAsync();
         await Should.ThrowAsync<DamagedObjectsException>(() => StagingService.StageAsync(_writer, context, ["a.txt"], Token));
 
-        await OperationService.AbortAsync(_writer, _backups.Store, context, withoutBackup: false, Token);
+        await OperationSteps.AbortAsync(_writer, _backups.Store, context, withoutBackup: false, Token);
 
         State().ShouldBe(before);
         Read("a.txt").ShouldBe("main\n");
@@ -215,7 +215,7 @@ public sealed class DamagedObjectTests : IDisposable
     private Task StoreAsync(string operation, RepositoryContext context) => operation switch
     {
         "stage" => StagingService.StageAsync(_writer, context, ["work.txt"], Token),
-        "commit" => CommitService.CommitAsync(_writer, context, "Work", amends: null, Timeout, Token),
+        "commit" => CommitService.CommitAsync(_writer, context, "main", "Work", amends: null, Timeout, Token),
         "stash" => StashWriteService.PushAsync(_writer, context, message: null, includeUntracked: true, Token),
         _ => throw new ArgumentOutOfRangeException(nameof(operation), operation, null),
     };

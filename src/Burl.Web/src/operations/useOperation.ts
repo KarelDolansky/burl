@@ -1,10 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
-import { fetchOperation, type OperationDetails } from '../api/operations';
+import { fetchOperation, type OperationDetails, type OperationKind } from '../api/operations';
 import { queryKeys } from '../api/queryKeys';
 import { useRepositoryStatus } from '../app/useRepositoryStatus';
-
-/** The operations Burl starts, concludes and aborts. */
-export type OperationKind = 'Merge' | 'Rebase' | 'CherryPick' | 'Revert';
 
 /** Their names in the middle of a sentence. */
 export const operationNames: Record<OperationKind, string> = {

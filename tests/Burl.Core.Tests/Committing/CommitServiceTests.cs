@@ -39,7 +39,7 @@ public sealed class CommitServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         const string message = "\n  Fix the parser – naïve\n\n#42 stays, it is not a comment\n\n\n";
 
-        var result = await CommitService.CommitAsync(Writer, context, message, amends: null, HookTimeout, Token);
+        var result = await CommitService.CommitAsync(Writer, context, "main", message, amends: null, HookTimeout, Token);
 
         result.Id.ShouldBe(_repository.Git("rev-parse", "HEAD"));
         result.Summary.ShouldBe("  Fix the parser – naïve");
@@ -59,7 +59,7 @@ public sealed class CommitServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         var refused = await Should.ThrowAsync<CommitRefusedException>(() =>
-            CommitService.CommitAsync(Writers.CreateTrusting(), context, "Fix", amend ? _initial : null, HookTimeout, Token));
+            CommitService.CommitAsync(Writers.CreateTrusting(), context, "main", "Fix", amend ? _initial : null, HookTimeout, Token));
 
         SigningFailure.IsIn(refused.Output).ShouldBeTrue(refused.Output);
         _repository.Git("rev-parse", "HEAD").ShouldBe(_initial);
@@ -80,7 +80,7 @@ public sealed class CommitServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         var refused = await Should.ThrowAsync<CommitRefusedException>(() =>
-            CommitService.CommitAsync(Writers.CreateTrusting(), context, "Fix", amends: null, HookTimeout, Token));
+            CommitService.CommitAsync(Writers.CreateTrusting(), context, "main", "Fix", amends: null, HookTimeout, Token));
 
         SigningFailure.IsIn(refused.Output).ShouldBeTrue(refused.Output);
     }
@@ -96,7 +96,7 @@ public sealed class CommitServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         var unresolved = await Should.ThrowAsync<ConflictsUnresolvedException>(() =>
-            CommitService.CommitAsync(Writer, context, "Fix", amends: null, HookTimeout, Token));
+            CommitService.CommitAsync(Writer, context, "main", "Fix", amends: null, HookTimeout, Token));
 
         unresolved.Paths.ShouldBe(["a.txt"]);
         _repository.Git("rev-parse", "HEAD").ShouldBe(head);
@@ -111,7 +111,7 @@ public sealed class CommitServiceTests : IDisposable
         _repository.Git("add", "c.txt");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var result = await CommitService.CommitAsync(Writer, context, "Second, with c", amends: second, HookTimeout, Token);
+        var result = await CommitService.CommitAsync(Writer, context, "main", "Second, with c", amends: second, HookTimeout, Token);
 
         result.Id.ShouldNotBe(second);
         _repository.Git("rev-parse", "HEAD~1").ShouldBe(_initial);
@@ -128,7 +128,7 @@ public sealed class CommitServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         await Should.ThrowAsync<HeadMovedException>(() =>
-            CommitService.CommitAsync(Writer, context, "Initial, with c", amends: _initial, HookTimeout, Token));
+            CommitService.CommitAsync(Writer, context, "main", "Initial, with c", amends: _initial, HookTimeout, Token));
 
         _repository.Git("rev-parse", "HEAD").ShouldBe(second);
         _repository.Git("status", "--porcelain").ShouldBe("A  c.txt");
@@ -144,7 +144,7 @@ public sealed class CommitServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         var refused = await Should.ThrowAsync<CommitRefusedException>(() =>
-            CommitService.CommitAsync(Writer, context, "Fix", amends: odd, HookTimeout, Token));
+            CommitService.CommitAsync(Writer, context, "main", "Fix", amends: odd, HookTimeout, Token));
 
         refused.Output.ShouldContain(reason);
         _repository.Git("rev-parse", "HEAD").ShouldBe(odd);
@@ -157,7 +157,7 @@ public sealed class CommitServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         var refused = await Should.ThrowAsync<CommitRefusedException>(() =>
-            CommitService.CommitAsync(Writer, context, "Nothing", amends: null, HookTimeout, Token));
+            CommitService.CommitAsync(Writer, context, "main", "Nothing", amends: null, HookTimeout, Token));
 
         refused.Output.ShouldContain("no changes added to commit");
         _repository.Git("rev-parse", "HEAD").ShouldBe(_initial);
@@ -174,7 +174,7 @@ public sealed class CommitServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         var refused = await Should.ThrowAsync<CommitRefusedException>(() =>
-            CommitService.CommitAsync(Writer, context, "Blocked", amends: null, HookTimeout, Token));
+            CommitService.CommitAsync(Writer, context, "main", "Blocked", amends: null, HookTimeout, Token));
 
         refused.Output.ShouldBe("tests failed");
         File.Exists(marker).ShouldBeTrue();
@@ -191,7 +191,7 @@ public sealed class CommitServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         await Should.ThrowAsync<WritesNotAllowedException>(() =>
-            CommitService.CommitAsync(Writer, context, "Blocked", amends: null, HookTimeout, Token));
+            CommitService.CommitAsync(Writer, context, "main", "Blocked", amends: null, HookTimeout, Token));
 
         _repository.Git("rev-parse", "HEAD").ShouldBe(_initial);
     }
@@ -207,7 +207,7 @@ public sealed class CommitServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         await Should.ThrowAsync<IdentityMissingException>(() =>
-            CommitService.CommitAsync(Writer, context, "Who", amends: null, HookTimeout, Token));
+            CommitService.CommitAsync(Writer, context, "main", "Who", amends: null, HookTimeout, Token));
     }
 
     [Theory]
@@ -218,6 +218,6 @@ public sealed class CommitServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         await Should.ThrowAsync<ArgumentException>(() =>
-            CommitService.CommitAsync(Writer, context, message, amends: null, HookTimeout, Token));
+            CommitService.CommitAsync(Writer, context, "main", message, amends: null, HookTimeout, Token));
     }
 }

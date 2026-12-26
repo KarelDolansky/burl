@@ -570,6 +570,7 @@ export function ChangesView() {
             <CommitBox
               key={operation?.details?.incoming ?? undefined}
               repoId={repoId}
+              branch={status.data.branch.head ?? null}
               head={status.data.branch.commit ?? null}
               operation={
                 operation === null
@@ -669,9 +670,8 @@ export function ChangesView() {
               destructive
               onCancel={writes.dismissPublishedCommit}
               onConfirm={() => {
-                const { commit } = writes.publishedCommit ?? { commit: null };
-                if (commit !== null) {
-                  writes.undoCommit(commit, true);
+                if (writes.publishedCommit !== null) {
+                  writes.undoCommit(writes.publishedCommit.branch, writes.publishedCommit.commit, true);
                 }
               }}
             >

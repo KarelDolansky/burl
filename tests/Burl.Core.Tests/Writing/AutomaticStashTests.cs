@@ -72,10 +72,10 @@ public sealed class AutomaticStashTests : IDisposable
 
     private Task EndAsync(string step, RepositoryContext context) => step switch
     {
-        "continue" => OperationService.ContinueAsync(Writer, context, stoppedAt: null, Timeout, Token),
-        "skip" => OperationService.SkipAsync(Writer, _backups.Store, context, stoppedAt: null, withoutBackup: false, Timeout, Token),
-        "commit" => CommitService.CommitAsync(Writer, context, "Merge", amends: null, Timeout, Token),
-        "abort" => OperationService.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token),
+        "continue" => OperationSteps.ContinueAsync(Writer, context, Timeout, Token),
+        "skip" => OperationSteps.SkipAsync(Writer, _backups.Store, context, withoutBackup: false, Timeout, Token),
+        "commit" => CommitService.CommitAsync(Writer, context, "topic", "Merge", amends: null, Timeout, Token),
+        "abort" => OperationSteps.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token),
         _ => throw new ArgumentOutOfRangeException(nameof(step), step, null),
     };
 
@@ -282,7 +282,7 @@ public sealed class AutomaticStashTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         var failure = await Should.ThrowAsync<ChangesPutAsideException>(() =>
-            CommitService.CommitAsync(Writers.CreateTrusting(), context, "Merge", amends: null, TimeSpan.FromSeconds(3), Token));
+            CommitService.CommitAsync(Writers.CreateTrusting(), context, "topic", "Merge", amends: null, TimeSpan.FromSeconds(3), Token));
 
         _repository.Git("log", "-1", "--format=%s").ShouldBe("Merge");
         Ref().ShouldBeNull();
@@ -300,7 +300,7 @@ public sealed class AutomaticStashTests : IDisposable
         _repository.WriteHook("pre-commit", "#!/bin/sh\nexit 1\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        Task<CommitResult> CommitAsync() => CommitService.CommitAsync(Writers.CreateTrusting(), context, "Merge", amends: null, Timeout, Token);
+        Task<CommitResult> CommitAsync() => CommitService.CommitAsync(Writers.CreateTrusting(), context, "topic", "Merge", amends: null, Timeout, Token);
         await Should.ThrowAsync<CommitRefusedException>(CommitAsync);
 
         Ref().ShouldBe(stash);
@@ -518,7 +518,7 @@ public sealed class AutomaticStashTests : IDisposable
         _repository.Git("update-ref", "MERGE_AUTOSTASH", stash);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await OperationService.ContinueAsync(Writer, context, stoppedAt: null, Timeout, Token);
+        await OperationSteps.ContinueAsync(Writer, context, Timeout, Token);
 
         File.Exists(_repository.FullPath("other.txt")).ShouldBeFalse();
         Ref().ShouldBeNull();
@@ -630,7 +630,7 @@ public sealed class AutomaticStashTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         var failure = await Should.ThrowAsync<ChangesPutAsideException>(() =>
-            OperationService.AbortAsync(Writers.CreateTrusting(), _backups.Store, context, withoutBackup: false, Token));
+            OperationSteps.AbortAsync(Writers.CreateTrusting(), _backups.Store, context, withoutBackup: false, Token));
 
         failure.Commit.ShouldBe(stash);
         failure.Message.ShouldContain(always ? $"git stash store {stash}" : "newest stash");

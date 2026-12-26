@@ -59,7 +59,7 @@ public sealed class LongNamesTests : IDisposable
     {
         "switch" => BranchService.SwitchAsync(Writer, context, "topic", leftCommit: null, Token),
         "check out" => BranchService.DetachAsync(Writer, context, Commit("topic"), leftCommit: null, Token),
-        "reset" => ResetService.ResetAsync(Writer, context, Commit("main"), Commit("main~1"), ResetMode.Drop, evenIfPublished: false, Token),
+        "reset" => ResetService.ResetAsync(Writer, context, "main", Commit("main"), Commit("main~1"), ResetMode.Drop, evenIfPublished: false, Token),
         "merge" or "fast-forward" => OperationService.MergeAsync(Writer, context, "main", "refs/heads/topic", Timeout, Token),
         "rebase" => OperationService.RebaseAsync(Writer, context, "main", "refs/heads/topic", Timeout, Token),
         "cherry-pick" => OperationService.CherryPickAsync(Writer, context, "main", Commit("topic"), Timeout, Token),

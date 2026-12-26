@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { abortOperation, continueOperation, skipCommit } from '../api/operations';
+import { abortOperation, continueOperation, skipCommit, type SeenOperation } from '../api/operations';
 import type { StatusEntry } from '../api/repositories';
 import { useRepositoryAccess } from '../app/repositoryAccess';
 import { useRepositoryState } from '../app/useRepositoryState';
@@ -65,13 +65,19 @@ function filesHaveConflicts(count: number): string {
   return `${String(count)} ${count === 1 ? 'file has' : 'files have'} conflicts`;
 }
 
-type Step = { kind: 'skip'; commit: string | null } | { kind: 'abort' };
+/** A step the user is asked about, with the operation as it was then. */
+interface Step {
+  kind: 'skip' | 'abort';
+  seen: SeenOperation;
+}
 
 /** A step whose files are too large to copy; the user may take it without undo. */
 interface OversizedStep extends Oversized {
   step: Step;
-  /** The operation it was asked about, and where that had stopped. */
-  at: string;
+}
+
+function isSame(one: SeenOperation, other: SeenOperation): boolean {
+  return one.operation === other.operation && one.stoppedAt === other.stoppedAt;
 }
 
 const namedFiles = 5;
@@ -138,8 +144,7 @@ export function OperationBanner({ repoId }: { repoId: string }) {
   const { status, operation, error } = useOperation(repoId);
   const runner = useWriteRunner<'operation'>(repoId, 'operation-banner');
   const workingTree = useWorkingTreeGuard(repoId);
-  const [confirmAbort, setConfirmAbort] = useState(false);
-  const [skipping, setSkipping] = useState<{ commit: string | null } | null>(null);
+  const [asked, setAsked] = useState<Step | null>(null);
   const [oversized, setOversized] = useRepositoryState<OversizedStep | null>(
     repoId,
     'operation.oversized',
@@ -149,6 +154,9 @@ export function OperationBanner({ repoId }: { repoId: string }) {
 
   if (status === undefined) {
     return null;
+  }
+  if (operation === null && asked !== null) {
+    setAsked(null);
   }
 
   const conflicts = status.changes.conflicted;
@@ -162,8 +170,11 @@ export function OperationBanner({ repoId }: { repoId: string }) {
   const name = operationNames[operation.kind];
   const waiting = waitsToContinue(operation);
   const keepsCommits = abortKeepsCommits(operation, status.branch.commit);
-  const stoppedAt = operation.details?.stoppedAt ?? operation.details?.incoming ?? null;
-  const at = `${operation.kind} ${stoppedAt ?? ''}`;
+  const isLoading = operation.details === undefined && error === null;
+  const seen: SeenOperation = {
+    operation: operation.kind,
+    stoppedAt: operation.details?.stoppedAt ?? operation.details?.incoming ?? null,
+  };
   const canContinue = operation.kind === 'Rebase' || waiting;
   const canSkip = operation.kind === 'Rebase' || (!waiting && (operation.details?.remaining ?? 0) > 0);
   const run = (action: string, write: () => Promise<unknown>) => {
@@ -176,15 +187,13 @@ export function OperationBanner({ repoId }: { repoId: string }) {
   const runStep = (step: Step, withoutBackup = false) => {
     run(step.kind === 'skip' ? 'Skip the commit' : 'Abort', async () => {
       try {
-        await (step.kind === 'skip'
-          ? skipCommit(repoId, step.commit, withoutBackup)
-          : abortOperation(repoId, withoutBackup));
+        await (step.kind === 'skip' ? skipCommit : abortOperation)(repoId, step.seen, withoutBackup);
       } catch (error) {
         const size = oversizedOf(error);
         if (size === null) {
           throw error;
         }
-        setOversized({ ...size, step, at });
+        setOversized({ ...size, step });
       }
     });
   };
@@ -212,10 +221,10 @@ export function OperationBanner({ repoId }: { repoId: string }) {
           <button
             type="button"
             className={buttonClass}
-            disabled={runner.pending || conflicts > 0}
+            disabled={isLoading || runner.pending || conflicts > 0}
             title={conflicts > 0 ? 'Mark the conflicts as resolved first.' : undefined}
             onClick={onSingleClick(() => {
-              run(`Continue the ${name}`, () => continueOperation(repoId, stoppedAt));
+              run(`Continue the ${name}`, () => continueOperation(repoId, seen));
             })}
           >
             Continue
@@ -225,10 +234,10 @@ export function OperationBanner({ repoId }: { repoId: string }) {
           <button
             type="button"
             className={buttonClass}
-            disabled={runner.pending}
+            disabled={isLoading || runner.pending}
             title={`Leave out the commit the ${name} stopped at`}
             onClick={() => {
-              setSkipping({ commit: stoppedAt });
+              setAsked({ kind: 'skip', seen });
             }}
           >
             Skip commit
@@ -238,17 +247,17 @@ export function OperationBanner({ repoId }: { repoId: string }) {
           <button
             type="button"
             className={buttonClass}
-            disabled={runner.pending}
+            disabled={isLoading || runner.pending}
             onClick={() => {
-              setConfirmAbort(true);
+              setAsked({ kind: 'abort', seen });
             }}
           >
             Abort {name}
           </button>
         )}
       </div>
-      {operation.kind === 'Rebase' && stoppedAt !== null && (
-        <p className="text-small text-muted">Stopped at {short(stoppedAt)}.</p>
+      {operation.kind === 'Rebase' && seen.stoppedAt !== null && (
+        <p className="text-small text-muted">Stopped at {short(seen.stoppedAt)}.</p>
       )}
       {error !== null && <ErrorMessage error={error} />}
       {runner.failure !== null && (
@@ -261,17 +270,17 @@ export function OperationBanner({ repoId }: { repoId: string }) {
           </button>
         </div>
       )}
-      {skipping !== null && (
+      {asked?.kind === 'skip' && (
         <ConfirmDialog
-          title={`Leave out commit ${short(skipping.commit)}?`}
+          title={`Leave out commit ${short(asked.seen.stoppedAt)}?`}
           confirmLabel="Skip commit"
           destructive
           onCancel={() => {
-            setSkipping(null);
+            setAsked(null);
           }}
           onConfirm={() => {
-            setSkipping(null);
-            runStep({ kind: 'skip', commit: skipping.commit });
+            setAsked(null);
+            runStep(asked);
           }}
         >
           <p className="text-muted">
@@ -279,17 +288,17 @@ export function OperationBanner({ repoId }: { repoId: string }) {
           </p>
         </ConfirmDialog>
       )}
-      {confirmAbort && (
+      {asked?.kind === 'abort' && (
         <ConfirmDialog
-          title={`Abort the ${name}?`}
+          title={`Abort the ${operationNames[asked.seen.operation]}?`}
           confirmLabel="Abort"
           destructive
           onCancel={() => {
-            setConfirmAbort(false);
+            setAsked(null);
           }}
           onConfirm={() => {
-            setConfirmAbort(false);
-            runStep({ kind: 'abort' });
+            setAsked(null);
+            runStep(asked);
           }}
         >
           <p className="text-muted">
@@ -299,7 +308,7 @@ export function OperationBanner({ repoId }: { repoId: string }) {
           </p>
         </ConfirmDialog>
       )}
-      {oversized?.at === at && (
+      {oversized !== null && isSame(oversized.step.seen, seen) && (
         <ConfirmDialog
           title={oversized.step.kind === 'skip' ? 'Skip without undo?' : 'Abort without undo?'}
           confirmLabel={oversized.step.kind === 'skip' ? 'Skip without undo' : 'Abort without undo'}

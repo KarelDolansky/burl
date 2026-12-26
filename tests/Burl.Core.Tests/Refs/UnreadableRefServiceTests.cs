@@ -176,11 +176,11 @@ public sealed class UnreadableRefServiceTests : IDisposable
         await using var context = await OpenAsync();
 
         var published = await Should.ThrowAsync<CommitPublishedException>(() =>
-            UndoCommitService.UndoAsync(Infrastructure.Writers.Create(), context, _second, evenIfPublished: false, Token));
+            UndoCommitService.UndoAsync(Infrastructure.Writers.Create(), context, "main", _second, evenIfPublished: false, Token));
         (published.RemoteBranch, published.IsUnreadable).ShouldBe(("origin/broken", true));
         _repository.Git("rev-parse", "HEAD").ShouldBe(_second);
 
-        await UndoCommitService.UndoAsync(Infrastructure.Writers.Create(), context, _second, evenIfPublished: true, Token);
+        await UndoCommitService.UndoAsync(Infrastructure.Writers.Create(), context, "main", _second, evenIfPublished: true, Token);
         _repository.Git("rev-parse", "HEAD").ShouldBe(_first);
     }
 
@@ -192,7 +192,7 @@ public sealed class UnreadableRefServiceTests : IDisposable
         _repository.DamageObject(other, ObjectDamage.Deleted);
         await using var context = await OpenAsync();
 
-        await UndoCommitService.UndoAsync(Infrastructure.Writers.Create(), context, _second, evenIfPublished: false, Token);
+        await UndoCommitService.UndoAsync(Infrastructure.Writers.Create(), context, "main", _second, evenIfPublished: false, Token);
 
         _repository.Git("rev-parse", "HEAD").ShouldBe(_first);
     }
@@ -207,7 +207,7 @@ public sealed class UnreadableRefServiceTests : IDisposable
         await using var context = await OpenAsync();
 
         var published = await Should.ThrowAsync<CommitPublishedException>(() =>
-            UndoCommitService.UndoAsync(Infrastructure.Writers.Create(), context, _second, evenIfPublished: false, Token));
+            UndoCommitService.UndoAsync(Infrastructure.Writers.Create(), context, "main", _second, evenIfPublished: false, Token));
         (published.RemoteBranch, published.IsUnreadable).ShouldBe(("origin/main", false));
     }
 }

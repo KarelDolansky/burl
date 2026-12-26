@@ -124,7 +124,7 @@ public sealed class UnseenFilesTests : IDisposable
             case "history edit with a stash":
                 _repository.Git("config", "rebase.autoStash", "true");
                 var (last, before) = (_repository.Git("rev-parse", "main"), _repository.Git("rev-parse", "main~1"));
-                var edit = new HistoryEdit(last, [new(before, HistoryEditAction.Keep, "Reworded"), new(last, HistoryEditAction.Keep, null)], EvenIfPublished: false);
+                var edit = new HistoryEdit("main", last, [new(before, HistoryEditAction.Keep, "Reworded"), new(last, HistoryEditAction.Keep, null)], EvenIfPublished: false);
                 await HistoryEditService.EditAsync(Writer, _temp, context, edit, Timeout, Token);
                 break;
             case "switch":
@@ -132,7 +132,7 @@ public sealed class UnseenFilesTests : IDisposable
                 break;
             case "reset":
                 _repository.Git("switch", "--quiet", "ahead");
-                await ResetService.ResetAsync(Writer, context, _repository.Git("rev-parse", "ahead"), _repository.Git("rev-parse", "main"), ResetMode.Drop, evenIfPublished: false, Token);
+                await ResetService.ResetAsync(Writer, context, "ahead", _repository.Git("rev-parse", "ahead"), _repository.Git("rev-parse", "main"), ResetMode.Drop, evenIfPublished: false, Token);
                 break;
             case "fast-forward":
                 await OperationService.MergeAsync(Writer, context, "main", "refs/heads/ahead", Timeout, Token);
@@ -452,7 +452,7 @@ public sealed class UnseenFilesTests : IDisposable
         _repository.WriteFile("settings.txt", Mine);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await OperationService.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token);
+        await OperationSteps.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token);
 
         if (Read("settings.txt") != Mine)
         {
@@ -473,7 +473,7 @@ public sealed class UnseenFilesTests : IDisposable
         _repository.DeleteFile(file).WriteFile(file + "/mine.txt", Mine);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        Task AbortAsync() => OperationService.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token);
+        Task AbortAsync() => OperationSteps.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token);
         if (isAborted)
         {
             await AbortAsync();

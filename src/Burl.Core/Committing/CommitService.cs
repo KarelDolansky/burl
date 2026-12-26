@@ -1,4 +1,5 @@
 using System.Text;
+using Burl.Core.Branches;
 using Burl.Core.Git;
 using Burl.Core.Operations;
 using Burl.Core.Repositories;
@@ -26,6 +27,7 @@ public static class CommitService
     /// </summary>
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">A repository with a working tree.</param>
+    /// <param name="branch">The branch the user saw as the current one; null when none was checked out.</param>
     /// <param name="message">The commit message; it must contain more than whitespace.</param>
     /// <param name="amends">Full id of the commit to replace, which must still be HEAD; null adds a commit.</param>
     /// <param name="hookTimeout">Time limit of the commit including its hooks.</param>
@@ -34,6 +36,7 @@ public static class CommitService
     /// <exception cref="UnsupportedRepositoryException">The repository is bare.</exception>
     /// <exception cref="IdentityMissingException"><c>user.name</c> or <c>user.email</c> is not set.</exception>
     /// <exception cref="CommitRefusedException">git did not commit: nothing staged, a hook failed, the commit could not be signed, the amended commit has no author name.</exception>
+    /// <exception cref="BranchChangedException">Another branch is checked out now, or none.</exception>
     /// <exception cref="HeadMovedException">HEAD is not the commit to replace any more.</exception>
     /// <exception cref="ConflictsUnresolvedException">Conflicted files are not resolved and staged yet.</exception>
     /// <exception cref="OperationDamagedException">The commit ends a merge or cherry-pick, and a file with its state is damaged.</exception>
@@ -41,6 +44,7 @@ public static class CommitService
     public static Task<CommitResult> CommitAsync(
         RepositoryWriter writer,
         RepositoryContext repository,
+        string? branch,
         string message,
         string? amends,
         TimeSpan hookTimeout,
@@ -62,6 +66,7 @@ public static class CommitService
             repository,
             async (session, token) =>
             {
+                await ExpectedBranch.EnsureAsync(session, branch, token);
                 if (amends is not null)
                 {
                     await ExpectedHead.EnsureAsync(session, amends, token);

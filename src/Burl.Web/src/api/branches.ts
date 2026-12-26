@@ -128,11 +128,13 @@ export async function renameBranch(repoId: string, branch: string, newName: stri
 export type ResetMode = components['schemas']['ResetMode'];
 
 /**
- * Moves the current branch from `head` (the commit the user saw) to `target`. 409 `commit-published` when a remote
+ * Moves `branch` (the current one as the user saw it, null: a detached HEAD) from `head` to `target`. 409 `branch-changed`
+ * when another branch is checked out, 409 `head-moved` when it is at another commit, 409 `commit-published` when a remote
  * branch contains a commit that leaves the branch, unless `evenIfPublished`.
  */
 export async function resetBranch(
   repoId: string,
+  branch: string | null,
   head: string,
   target: string,
   mode: ResetMode,
@@ -142,7 +144,7 @@ export async function resetBranch(
     'POST /api/repos/{repoId}/reset',
     await api.POST('/api/repos/{repoId}/reset', {
       params: { path: { repoId } },
-      body: { head, target, mode, evenIfPublished },
+      body: { branch, head, target, mode, evenIfPublished },
     }),
   );
 }

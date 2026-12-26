@@ -961,7 +961,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Commits what is staged, or replaces the last commit with it (amend). The repository's hooks run. 400 for an empty message, 409 identity-missing when user.name or user.email is not set, 409 conflicts-unresolved with the paths in conflict, 409 files-in-the-way when the commit ends a merge whose automatic stash (merge.autoStash) would overwrite files that git does not track, 409 changes-put-aside like merge when git was stopped before it brought them back, 409 head-unreadable like the status, 409 operation-damaged with the path when a merge or cherry-pick would lose its second parent or author because of a damaged file, 422 commit-refused when git does not commit (nothing staged, a hook failed, the commit could not be signed) with git's or the hook's output. */
+    /** @description Commits what is staged, or replaces the last commit with it (amend). The repository's hooks run. 400 for an empty message, 409 branch-changed when another branch than the given one is checked out, 409 head-moved when the commit to replace is not HEAD any more, 409 identity-missing when user.name or user.email is not set, 409 conflicts-unresolved with the paths in conflict, 409 files-in-the-way when the commit ends a merge whose automatic stash (merge.autoStash) would overwrite files that git does not track, 409 changes-put-aside like merge when git was stopped before it brought them back, 409 head-unreadable like the status, 409 operation-damaged with the path when a merge or cherry-pick would lose its second parent or author because of a damaged file, 422 commit-refused when git does not commit (nothing staged, a hook failed, the commit could not be signed) with git's or the hook's output. */
     post: operations['Commit'];
     delete?: never;
     options?: never;
@@ -995,7 +995,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Takes the last commit off the current branch (git reset --soft to its parent); its changes stay staged, and its message is returned. The commit is the one the user saw: 409 head-moved when HEAD is another one, 409 commit-published when a remote branch contains it unless evenIfPublished is set, 409 operation-in-progress, 422 commit-not-undoable for the first commit or a merge. */
+    /** @description Takes the last commit off the current branch (git reset --soft to its parent); its changes stay staged, and its message is returned. The branch and the commit are the ones the user saw: 409 branch-changed when another branch is checked out, 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch contains it unless evenIfPublished is set, 409 operation-in-progress, 422 commit-not-undoable for the first commit or a merge. */
     post: operations['UndoCommit'];
     delete?: never;
     options?: never;
@@ -1097,7 +1097,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Moves the current branch to a commit. The changes of the commits that leave it stay staged, stay unstaged, or go away (git reset --soft, --mixed or --keep, never --hard). 409 head-moved when HEAD is not the given commit, 409 commit-published when a remote branch contains a commit that leaves unless evenIfPublished is set, 409 operation-in-progress, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching, 422 git-refused when local changes would be lost. */
+    /** @description Moves the current branch to a commit. The changes of the commits that leave it stay staged, stay unstaged, or go away (git reset --soft, --mixed or --keep, never --hard). 409 branch-changed when another branch than the given one is checked out, 409 head-moved when HEAD is not the given commit, 409 commit-published when a remote branch contains a commit that leaves unless evenIfPublished is set, 409 operation-in-progress, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching, 422 git-refused when local changes would be lost. */
     post: operations['ResetBranch'];
     delete?: never;
     options?: never;
@@ -1405,7 +1405,7 @@ export interface paths {
     /** @description The commits from HEAD back to a commit, newest first with their messages, to edit. 422 history-not-editable when a merge is among them or the commit is not among the last commits of the current branch. */
     get: operations['GetEditableHistory'];
     put?: never;
-    /** @description Rewords, squashes, reorders and drops the last commits of the current branch (git rebase --interactive with Burl's steps). stoppedIn is Rebase when a step conflicts; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full and operation-stopped like merge. 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch has commits that change unless evenIfPublished is set. */
+    /** @description Rewords, squashes, reorders and drops the last commits of the current branch (git rebase --interactive with Burl's steps). stoppedIn is Rebase when a step conflicts; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full and operation-stopped like merge. 409 branch-changed when another branch than the given one is checked out, 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch has commits that change unless evenIfPublished is set. */
     post: operations['EditHistory'];
     delete?: never;
     options?: never;
@@ -1456,7 +1456,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Continues the rebase with each commit's message, or a cherry-pick or revert of several commits with the next one. 409 conflicts-unresolved with the paths still conflicted, 409 commit-pending when the commit a cherry-pick or revert stopped at is not made yet, 409 operation-moved-on when it stopped at another commit than the given one, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full and operation-stopped like merge; the files that an automatic stash of the rebase brings back count too. 409 operation-damaged with the path when a file in which git keeps the state of the operation is empty or damaged, as after a power failure: git would leave out commits or changes and report success. */
+    /** @description Continues the rebase with each commit's message, or a cherry-pick or revert of several commits with the next one. 409 conflicts-unresolved with the paths still conflicted, 409 commit-pending when the commit a cherry-pick or revert stopped at is not made yet, 409 operation-moved-on when it stopped at another commit than the given one or another operation is in progress, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full and operation-stopped like merge; the files that an automatic stash of the rebase brings back count too. 409 operation-damaged with the path when a file in which git keeps the state of the operation is empty or damaged, as after a power failure: git would leave out commits or changes and report success. */
     post: operations['ContinueOperation'];
     delete?: never;
     options?: never;
@@ -1490,7 +1490,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Aborts the merge, rebase, cherry-pick or revert in progress. Files are copied first like skip. 409 files-in-the-way when a folder is in place of a file or the other way round, 409 files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching, 409 no-operation when there is none, 409 operation-damaged like continue when git could not abort or would not bring back an automatic stash, 409 changes-put-aside like merge when git had not started the rebase, which is over then. */
+    /** @description Aborts the merge, rebase, cherry-pick or revert in progress. Files are copied first like skip. 409 files-in-the-way when a folder is in place of a file or the other way round, 409 files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching, 409 no-operation when there is none, 409 operation-moved-on like continue, 409 operation-damaged like continue when git could not abort or would not bring back an automatic stash, 409 changes-put-aside like merge when git had not started the rebase, which is over then. */
     post: operations['AbortOperation'];
     delete?: never;
     options?: never;
@@ -1864,6 +1864,10 @@ export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
     AbortOperationRequest: {
+      /** @description The operation that was shown. */
+      operation: components['schemas']['OperationInProgress'];
+      /** @description Full id of the commit it was shown to have stopped at, or of the merged one; omit when none was. */
+      stoppedAt: null | string;
       /** @description Abort even if the files are too large to copy. */
       withoutBackup: null | boolean;
     };
@@ -2145,6 +2149,8 @@ export interface components {
       recent: string[];
     };
     CommitRequest: {
+      /** @description The branch shown as the current one; null when none was checked out. */
+      branch: null | string;
       /** @description The commit message as written; surrounding whitespace is removed. */
       message: string;
       /** @description Full id of the commit to replace: the one HEAD pointed to when the user asked. Null adds a commit. */
@@ -2349,6 +2355,8 @@ export interface components {
       paths: string[];
     };
     EditHistoryRequest: {
+      /** @description The branch shown as the current one; null when none was checked out. */
+      branch: null | string;
       /** @description Full id of the commit shown as HEAD. */
       head: string;
       /** @description Every commit from the oldest one to edit to HEAD, each once, in the new order, oldest first. */
@@ -2929,7 +2937,9 @@ export interface components {
       stoppedIn: null | components['schemas']['OperationInProgress'];
     };
     OperationStepRequest: {
-      /** @description Full id of the commit the operation was shown to have stopped at; omit when none was. */
+      /** @description The operation that was shown. */
+      operation: components['schemas']['OperationInProgress'];
+      /** @description Full id of the commit it was shown to have stopped at; omit when none was. */
       stoppedAt: null | string;
     };
     /** @description A hunk of a patch with its lines, in git's numbering. */
@@ -3245,6 +3255,8 @@ export interface components {
      */
     ResetMode: 'KeepStaged' | 'KeepUnstaged' | 'Drop';
     ResetRequest: {
+      /** @description The branch shown as the current one; null when none was checked out. */
+      branch: null | string;
       /** @description Full id of the commit HEAD pointed to when the user asked. */
       head: string;
       /** @description Id of the commit to move the branch to. */
@@ -3334,7 +3346,9 @@ export interface components {
       | 'Bad'
       | 'CannotCheck';
     SkipCommitRequest: {
-      /** @description Full id of the commit the operation was shown to have stopped at; omit when none was. */
+      /** @description The operation that was shown. */
+      operation: components['schemas']['OperationInProgress'];
+      /** @description Full id of the commit it was shown to have stopped at; omit when none was. */
       stoppedAt: null | string;
       /** @description Skip even if the files are too large to copy. */
       withoutBackup: null | boolean;
@@ -3605,6 +3619,8 @@ export interface components {
       writeCommandSettings: components['schemas']['CommandSetting'][];
     };
     UndoCommitRequest: {
+      /** @description The branch shown as the current one; null when none was checked out. */
+      branch: null | string;
       /** @description Full id of the commit to undo: the one HEAD pointed to when the user asked. */
       commit: string;
       /** @description Undo it although a remote branch contains it. */

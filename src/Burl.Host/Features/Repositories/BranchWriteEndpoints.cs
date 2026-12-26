@@ -34,7 +34,7 @@ internal static class BranchWriteEndpoints
 
         repo.MapPost("/reset", ResetAsync)
             .WithName("ResetBranch")
-            .WithDescription("Moves the current branch to a commit. The changes of the commits that leave it stay staged, stay unstaged, or go away (git reset --soft, --mixed or --keep, never --hard). 409 head-moved when HEAD is not the given commit, 409 commit-published when a remote branch contains a commit that leaves unless evenIfPublished is set, 409 operation-in-progress, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching, 422 git-refused when local changes would be lost.");
+            .WithDescription("Moves the current branch to a commit. The changes of the commits that leave it stay staged, stay unstaged, or go away (git reset --soft, --mixed or --keep, never --hard). 409 branch-changed when another branch than the given one is checked out, 409 head-moved when HEAD is not the given commit, 409 commit-published when a remote branch contains a commit that leaves unless evenIfPublished is set, 409 operation-in-progress, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching, 422 git-refused when local changes would be lost.");
 
         repo.MapPost("/tags", CreateTagAsync)
             .WithName("CreateTag")
@@ -87,7 +87,7 @@ internal static class BranchWriteEndpoints
     /// <param name="cancellationToken">Request aborted.</param>
     private static async Task<NoContent> ResetAsync(string repoId, ResetRequest request, RepositoryRegistry registry, RepositoryWriter writer, CancellationToken cancellationToken)
     {
-        await ResetService.ResetAsync(writer, registry.Get(repoId), request.Head, request.Target, request.Mode, request.EvenIfPublished ?? false, cancellationToken);
+        await ResetService.ResetAsync(writer, registry.Get(repoId), request.Branch, request.Head, request.Target, request.Mode, request.EvenIfPublished ?? false, cancellationToken);
         return TypedResults.NoContent();
     }
 
@@ -158,11 +158,12 @@ public sealed record DeleteBranchRequest(string Branch, string? UnmergedCommit);
 /// <param name="NewName">The new name.</param>
 public sealed record RenameBranchRequest(string Branch, string NewName);
 
+/// <param name="Branch">The branch shown as the current one; null when none was checked out.</param>
 /// <param name="Head">Full id of the commit HEAD pointed to when the user asked.</param>
 /// <param name="Target">Id of the commit to move the branch to.</param>
 /// <param name="Mode">What happens to the changes of the commits that leave the branch.</param>
 /// <param name="EvenIfPublished">Move it although a remote branch contains commits that leave it.</param>
-public sealed record ResetRequest(string Head, string Target, ResetMode Mode, bool? EvenIfPublished);
+public sealed record ResetRequest(string? Branch, string Head, string Target, ResetMode Mode, bool? EvenIfPublished);
 
 /// <param name="Name">Name of the new tag.</param>
 /// <param name="Commit">Id of the commit to tag.</param>

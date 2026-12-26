@@ -78,7 +78,7 @@ public sealed class FilesInTheWayTests : IDisposable
                 await BranchService.CreateAsync(Writer, context, "topic", "refs/heads/old", switchTo: true, leftCommit: null, Token);
                 break;
             case "reset":
-                await ResetService.ResetAsync(Writer, context, Head(), _base, ResetMode.Drop, evenIfPublished: false, Token);
+                await ResetService.ResetAsync(Writer, context, "main", Head(), _base, ResetMode.Drop, evenIfPublished: false, Token);
                 break;
             case "merge":
                 await OperationService.MergeAsync(Writer, context, "main", "refs/heads/changed", Timeout, Token);
@@ -94,7 +94,7 @@ public sealed class FilesInTheWayTests : IDisposable
                 break;
             case "history edit":
                 var steps = new HistoryEditStep[] { new(Head(), HistoryEditAction.Keep, null), new(_untracked, HistoryEditAction.Keep, null) };
-                await HistoryEditService.EditAsync(Writer, _temp, context, new HistoryEdit(Head(), steps, EvenIfPublished: false), Timeout, Token);
+                await HistoryEditService.EditAsync(Writer, _temp, context, new HistoryEdit("main", Head(), steps, EvenIfPublished: false), Timeout, Token);
                 break;
             case "stash":
                 await StashWriteService.ApplyAsync(Writer, context, _stash, pop: true, restoreIndex: false, Token);
@@ -385,7 +385,7 @@ public sealed class FilesInTheWayTests : IDisposable
         var steps = new HistoryEditStep[] { new(add, HistoryEditAction.Keep, null), new(rename, HistoryEditAction.Keep, null) };
 
         var refused = await Should.ThrowAsync<FilesInTheWayException>(() =>
-            HistoryEditService.EditAsync(Writer, _temp, context, new HistoryEdit(add, steps, EvenIfPublished: false), Timeout, Token));
+            HistoryEditService.EditAsync(Writer, _temp, context, new HistoryEdit("renames", add, steps, EvenIfPublished: false), Timeout, Token));
 
         refused.Paths.ShouldBe(["old/dev.key"]);
         Read("old/dev.key").ShouldBe(Mine);
@@ -405,7 +405,7 @@ public sealed class FilesInTheWayTests : IDisposable
         _repository.Git("commit", "--quiet", "--all", "--no-edit");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var refused = await Should.ThrowAsync<FilesInTheWayException>(() => OperationService.ContinueAsync(Writer, context, stoppedAt: null, Timeout, Token));
+        var refused = await Should.ThrowAsync<FilesInTheWayException>(() => OperationSteps.ContinueAsync(Writer, context, Timeout, Token));
 
         refused.Paths.ShouldBe(["new/dev.key"]);
         Read("new/dev.key").ShouldBe(Mine);
@@ -473,8 +473,8 @@ public sealed class FilesInTheWayTests : IDisposable
     }
 
     private Task LeaveAsync(string step, RepositoryContext context) => step == "abort"
-        ? OperationService.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token)
-        : OperationService.SkipAsync(Writer, _backups.Store, context, _repository.Git("rev-parse", "old"), withoutBackup: false, Timeout, Token);
+        ? OperationSteps.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token)
+        : OperationSteps.SkipAsync(Writer, _backups.Store, context, withoutBackup: false, Timeout, Token);
 
     [Theory]
     [InlineData("abort")]
@@ -549,7 +549,7 @@ public sealed class FilesInTheWayTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         var before = State();
 
-        var refused = await Should.ThrowAsync<FilesInTheWayException>(() => OperationService.ContinueAsync(Writer, context, stoppedAt: null, Timeout, Token));
+        var refused = await Should.ThrowAsync<FilesInTheWayException>(() => OperationSteps.ContinueAsync(Writer, context, Timeout, Token));
 
         refused.Paths.ShouldBe(["dev.key"]);
         Read("dev.key").ShouldBe(Mine);

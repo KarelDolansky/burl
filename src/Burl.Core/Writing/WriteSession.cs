@@ -41,8 +41,6 @@ public sealed class WriteSession
     private readonly IGitRunner _runner;
     private readonly IndexLock _index;
 
-    /// <summary>What HEAD named before the write looked at anything; null when it does not matter.</summary>
-    private HeadPosition? _head;
 
     internal WriteSession(RepositoryContext repository, IGitRunner runner, IFreeSpace? freeSpace, IndexLock index, LooseObjects objects)
     {
@@ -54,6 +52,9 @@ public sealed class WriteSession
     }
 
     public RepositoryContext Repository => _repository;
+
+    /// <summary>What HEAD named before the write looked at anything; null when it does not matter.</summary>
+    internal HeadPosition? Head { get; private set; }
 
     /// <summary>The turn to change files; null for a write that changes none.</summary>
     internal WorkingTreeHold? WorkingTree { get; init; }
@@ -136,7 +137,7 @@ public sealed class WriteSession
         await Objects.EnsureNoneDamagedAsync(arguments, cancellationToken);
         var autoStash = await AutoStash.BeforeAsync(this, arguments, cancellationToken);
         var rollback = MergeMayLoseChanges && request.Subcommand == "merge" ? await MergeRollback.PrepareAsync(this, cancellationToken) : null;
-        if (dependsOnHead && _head is { } seen)
+        if (dependsOnHead && Head is { } seen)
         {
             seen.EnsureIsStill(await HeadPosition.ReadAsync(this, cancellationToken));
             if (!seen.HasCommit && request.Subcommand != "symbolic-ref" && await UnreadableHead.FindAsync(_repository, cancellationToken) is { } unreadable)
@@ -144,7 +145,7 @@ public sealed class WriteSession
                 throw unreadable;
             }
 
-            _head = movesHead ? null : seen;
+            Head = movesHead ? null : seen;
         }
 
         var state = Durability.FlushesStateFiles ? StateFiles.Before(_repository) : null;
@@ -241,7 +242,7 @@ public sealed class WriteSession
             seen.EnsureIsStill(await HeadPosition.ReadAsync(this, cancellationToken));
         }
 
-        _head = seen;
+        Head = seen;
     }
 
     /// <summary>Waits as a command does that takes the lock of the index.</summary>

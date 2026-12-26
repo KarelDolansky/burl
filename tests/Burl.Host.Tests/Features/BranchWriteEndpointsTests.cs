@@ -179,7 +179,13 @@ public sealed class BranchWriteEndpointsTests : IAsyncLifetime
         var head = _repository.Git("rev-parse", "HEAD");
         _repository.Git("update-ref", "refs/remotes/origin/main", head);
         var id = await OpenAsync();
-        var request = new { head, target = _first, mode = "KeepStaged" };
+        var request = new { branch = "main", head, target = _first, mode = "KeepStaged" };
+
+        using (var other = await _client.PostAsJsonAsync($"/api/repos/{id}/reset", request with { branch = "other" }, Ct))
+        {
+            other.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            (await other.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("type").GetString().ShouldEndWith("/branch-changed");
+        }
 
         using (var published = await _client.PostAsJsonAsync($"/api/repos/{id}/reset", request, Ct))
         {
@@ -190,7 +196,7 @@ public sealed class BranchWriteEndpointsTests : IAsyncLifetime
             problem.GetProperty("isUnreadable").GetBoolean().ShouldBeFalse();
         }
 
-        await ExpectNoContentAsync($"/api/repos/{id}/reset", new { head, target = _first, mode = "KeepStaged", evenIfPublished = true });
+        await ExpectNoContentAsync($"/api/repos/{id}/reset", new { branch = "main", head, target = _first, mode = "KeepStaged", evenIfPublished = true });
 
         _repository.Git("rev-parse", "refs/heads/main").ShouldBe(_first);
         _repository.Git("diff", "--cached", "--name-only").ShouldNotBeEmpty();

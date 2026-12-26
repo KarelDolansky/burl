@@ -1,4 +1,5 @@
 using System.Text;
+using Burl.Core.Branches;
 using Burl.Core.Operations;
 using Burl.Core.Repositories;
 using Burl.Core.Staging;
@@ -20,9 +21,11 @@ public static class UndoCommitService
     /// </summary>
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">A repository with a working tree.</param>
+    /// <param name="branch">The branch the user saw as the current one; null when none was checked out.</param>
     /// <param name="commit">Full id of the commit the user asked to undo; it must still be HEAD.</param>
     /// <param name="evenIfPublished">Undo it although a remote branch contains it.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
+    /// <exception cref="BranchChangedException">Another branch is checked out now, or none.</exception>
     /// <exception cref="HeadMovedException">HEAD is another commit now.</exception>
     /// <exception cref="CommitNotUndoableException">The commit is the first one or a merge.</exception>
     /// <exception cref="CommitPublishedException">A remote branch contains the commit and <paramref name="evenIfPublished"/> is false.</exception>
@@ -30,6 +33,7 @@ public static class UndoCommitService
     public static Task<UndoneCommit> UndoAsync(
         RepositoryWriter writer,
         RepositoryContext repository,
+        string? branch,
         string commit,
         bool evenIfPublished,
         CancellationToken cancellationToken)
@@ -46,6 +50,7 @@ public static class UndoCommitService
                     throw new OperationInProgressException(running, "commit undo");
                 }
 
+                await ExpectedBranch.EnsureAsync(session, branch, token);
                 var head = await session.ReadAsync(["log", "-1", "--encoding=UTF-8", "--format=%H%x00%P%x00%B", "HEAD", "--"], token);
                 var fields = Encoding.UTF8.GetString(head.StandardOutput.Span).Split('\0', 3);
                 if (!string.Equals(fields[0], commit, StringComparison.Ordinal))

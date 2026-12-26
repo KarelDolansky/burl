@@ -157,7 +157,7 @@ public sealed class UnreadableHeadTests : IDisposable
         await using var context = await OpenAsync();
 
         (await Should.ThrowAsync<HeadUnreadableException>(() =>
-            CommitService.CommitAsync(_writer, context, "Three", amends: null, TimeSpan.FromMinutes(1), Token))).Branch.ShouldBe("main");
+            CommitService.CommitAsync(_writer, context, "main", "Three", amends: null, TimeSpan.FromMinutes(1), Token))).Branch.ShouldBe("main");
 
         _repository.TryGit("rev-parse", "--verify", "HEAD").ExitCode.ShouldNotBe(0);
     }
@@ -168,7 +168,7 @@ public sealed class UnreadableHeadTests : IDisposable
         _repository.Git("symbolic-ref", "HEAD", "refs/heads/new");
         await using var context = await OpenAsync();
 
-        await CommitService.CommitAsync(_writer, context, "Three", amends: null, TimeSpan.FromMinutes(1), Token);
+        await CommitService.CommitAsync(_writer, context, "new", "Three", amends: null, TimeSpan.FromMinutes(1), Token);
 
         _repository.Git("log", "--format=%s").ShouldBe("Three");
     }

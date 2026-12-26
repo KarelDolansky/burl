@@ -19,6 +19,7 @@ function renderBox(
     <RepositoryStatesProvider>
       <CommitBox
         repoId={repoId}
+        branch="main"
         head="a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
         operation={operation}
         stagedCount={0}
@@ -67,12 +68,17 @@ describe('CommitBox', () => {
     expect(screen.getByRole('checkbox').hasAttribute('disabled')).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Commit merge' }));
 
-    expect(onCommit).toHaveBeenCalledWith("Merge branch 'feature'", null, expect.any(Function));
+    expect(onCommit).toHaveBeenCalledWith('main', "Merge branch 'feature'", null, expect.any(Function));
   });
 
   it('starts from the template, which has to be filled in, and again after the commit', () => {
     const onCommit = vi.fn(
-      (_message: string, _amends: string | null, onCommitted: (result: CommitResult) => void) => {
+      (
+        _branch: string | null,
+        _message: string,
+        _amends: string | null,
+        onCommitted: (result: CommitResult) => void,
+      ) => {
         onCommitted({ id: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', summary: 'Fix' });
       },
     );
@@ -127,6 +133,7 @@ describe('CommitBox', () => {
           {shown && (
             <CommitBox
               repoId={repoId}
+              branch="main"
               head={head}
               operation={null}
               stagedCount={1}
@@ -158,9 +165,16 @@ describe('CommitBox', () => {
 
     it('takes the commit just made, also before the new HEAD is read', async () => {
       const { onCommit } = renderAt(
-        vi.fn((_message: string, _amends: string | null, onCommitted: (result: CommitResult) => void) => {
-          onCommitted({ id: second, summary: 'Second' });
-        }),
+        vi.fn(
+          (
+            _branch: string | null,
+            _message: string,
+            _amends: string | null,
+            onCommitted: (result: CommitResult) => void,
+          ) => {
+            onCommitted({ id: second, summary: 'Second' });
+          },
+        ),
       );
       fireEvent.change(message(), { target: { value: 'Second' } });
       fireEvent.click(screen.getByRole('button', { name: 'Commit 1' }));
@@ -169,7 +183,7 @@ describe('CommitBox', () => {
       await filledWith('Second');
       fireEvent.click(screen.getByRole('button', { name: 'Amend' }));
 
-      expect(onCommit).toHaveBeenLastCalledWith('Second', second, expect.any(Function));
+      expect(onCommit).toHaveBeenLastCalledWith('main', 'Second', second, expect.any(Function));
     });
 
     it('stays chosen when the view is left, also before the message arrived', async () => {
@@ -184,7 +198,7 @@ describe('CommitBox', () => {
       show(first);
       fireEvent.click(screen.getByRole('button', { name: 'Amend' }));
 
-      expect(onCommit).toHaveBeenCalledWith('First', first, expect.any(Function));
+      expect(onCommit).toHaveBeenCalledWith('main', 'First', first, expect.any(Function));
       fireEvent.click(checkbox());
       expect(message().value).toBe('');
     });
@@ -303,15 +317,22 @@ describe('CommitBox', () => {
     const committed: CommitResult = { id: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', summary: 'First' };
     renderBox(
       null,
-      vi.fn((_message: string, _amends: string | null, onCommitted: (result: CommitResult) => void) => {
-        onCommitted(committed);
-      }),
+      vi.fn(
+        (
+          _branch: string | null,
+          _message: string,
+          _amends: string | null,
+          onCommitted: (result: CommitResult) => void,
+        ) => {
+          onCommitted(committed);
+        },
+      ),
       onUndoCommit,
     );
     const undo = screen.getByRole('button', { name: 'Undo last commit' });
 
     fireEvent.click(undo);
-    expect(onUndoCommit).toHaveBeenLastCalledWith('a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1');
+    expect(onUndoCommit).toHaveBeenLastCalledWith('main', 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1');
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'Amend last commit' }));
     fireEvent.change(message(), { target: { value: 'First' } });
@@ -319,7 +340,7 @@ describe('CommitBox', () => {
     expect(screen.getByRole('status').textContent).toContain('First');
     fireEvent.click(undo);
 
-    expect(onUndoCommit).toHaveBeenLastCalledWith(committed.id);
+    expect(onUndoCommit).toHaveBeenLastCalledWith('main', committed.id);
     expect(screen.queryByRole('status')).toBeNull();
   });
 
@@ -329,6 +350,7 @@ describe('CommitBox', () => {
       <RepositoryStatesProvider>
         <CommitBox
           repoId={repoId}
+          branch="main"
           head={head}
           operation={null}
           stagedCount={1}
@@ -336,7 +358,7 @@ describe('CommitBox', () => {
           pending={false}
           failure={null}
           onDismissFailure={() => undefined}
-          onCommit={(_message, _amends, onCommitted) => {
+          onCommit={(_branch, _message, _amends, onCommitted) => {
             onCommitted({ id: 'new', summary: 'New' });
           }}
           onUndoCommit={onUndoCommit}
@@ -351,16 +373,23 @@ describe('CommitBox', () => {
     rerender(box('old'));
     fireEvent.click(screen.getByRole('button', { name: 'Undo last commit' }));
 
-    expect(onUndoCommit).toHaveBeenCalledWith('old');
+    expect(onUndoCommit).toHaveBeenCalledWith('main', 'old');
   });
 
   it('clears the message after the commit, but not one written meanwhile', () => {
     const results: ((result: CommitResult) => void)[] = [];
     renderBox(
       { kind: 'Merge', message: null, waiting: false },
-      vi.fn((_message: string, _amends: string | null, onCommitted: (result: CommitResult) => void) => {
-        results.push(onCommitted);
-      }),
+      vi.fn(
+        (
+          _branch: string | null,
+          _message: string,
+          _amends: string | null,
+          onCommitted: (result: CommitResult) => void,
+        ) => {
+          results.push(onCommitted);
+        },
+      ),
     );
     const committed: CommitResult = { id: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', summary: 'First' };
 

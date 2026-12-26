@@ -43,10 +43,10 @@ export function useHistoryEdit(repoId: string, onDone: () => void) {
     onDone();
   };
 
-  const submit = ({ history, rows }: Edit, evenIfPublished: boolean) => {
+  const submit = ({ branch, history, rows }: Edit, evenIfPublished: boolean) => {
     runner.perform('history-edit', async () => {
       try {
-        await editHistory(repoId, history.head, editSteps(rows), evenIfPublished);
+        await editHistory(repoId, branch, history.head, editSteps(rows), evenIfPublished);
       } catch (error) {
         const remote = publishedOn(error);
         if (remote !== null) {

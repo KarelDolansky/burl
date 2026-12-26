@@ -95,7 +95,7 @@ public sealed class SaveDuringWritesTests : IAsyncLifetime
         _repository.WriteFile("a.txt", "staged\n");
         _repository.Git("add", "a.txt");
 
-        var commit = CommitService.CommitAsync(_writer, _context, "Staged", amends: null, Timeout, Token);
+        var commit = CommitService.CommitAsync(_writer, _context, "main", "Staged", amends: null, Timeout, Token);
         await SlowFilter.StartedAsync(_repository, Token);
         await SaveAsync("z.txt");
         await commit;
