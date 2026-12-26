@@ -225,7 +225,10 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
     private RepositoryGate GateOf(RepositoryContext repository) => _gates.GetOrAdd(repository.CommonDirectory, _ => new RepositoryGate());
 
     private WriteSession SessionOf(RepositoryContext repository, WorkingTreeHold? files) =>
-        new(repository, trust.BaseRunner, options.Value.CheckFreeSpace ? freeSpace : null, IndexOf(repository), ObjectsOf(repository)) { WorkingTree = files };
+        new(repository, RunnerOf(repository), options.Value.CheckFreeSpace ? freeSpace : null, IndexOf(repository), ObjectsOf(repository)) { WorkingTree = files };
+
+    private BoundedGitRunner RunnerOf(RepositoryContext repository) =>
+        new(trust.BaseRunner, RepositorySearchEnd.Of(repository.CommandDirectory, repository.GitDirectory));
 
     private IndexLock IndexOf(RepositoryContext repository) =>
         _indexes.GetOrAdd(repository.GitDirectory, directory => new IndexLock(directory, options.Value));
@@ -240,7 +243,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
     private async Task PrepareAsync(WriteSession session, CancellationToken cancellationToken)
     {
         var repository = session.Repository;
-        var config = await RepositoryConfig.ReadAsync(trust.BaseRunner, repository.CommandDirectory, cancellationToken);
+        var config = await RepositoryConfig.ReadAsync(RunnerOf(repository), repository.CommandDirectory, cancellationToken);
         var assessment = await trust.AssessAsync(repository.CommandDirectory, repository.GitDirectory, repository.CommonDirectory, config, cancellationToken);
         if (!assessment.AllowsWrites)
         {

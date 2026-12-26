@@ -97,6 +97,23 @@ public sealed class ReplacedRepositoryTests : IAsyncLifetime
         closed.StatusCode.ShouldBe(HttpStatusCode.NoContent);
     }
 
+    [Fact]
+    public async Task A_damaged_head_is_reported_until_it_is_repaired()
+    {
+        var id = (await OpenAsync()).Id;
+        var head = Path.Combine(_repository.GitDirectory, "HEAD");
+        var content = await File.ReadAllTextAsync(head, Ct);
+        await File.WriteAllTextAsync(head, string.Empty, Ct);
+
+        using var status = await _client.GetAsync(new Uri($"/api/repos/{id}/status", UriKind.Relative), Ct);
+        await File.WriteAllTextAsync(head, content, Ct);
+        using var repaired = await _client.GetAsync(new Uri($"/api/repos/{id}/status", UriKind.Relative), Ct);
+
+        status.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await status.Content.ReadAsStringAsync(Ct)).ShouldContain("ref: refs/heads/");
+        repaired.StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
     private void CreateAgain(string content)
     {
         _repository.Recreate();

@@ -34,6 +34,8 @@ public sealed class GitExceptionHandlerTests
         { new DamagedContentsException(["a.txt"]), StatusCodes.Status409Conflict, "contents-damaged" },
         { new DamagedObjectsException("/repository/.git", ["objects/12/34"]), StatusCodes.Status409Conflict, "objects-damaged" },
         { new HeadUnreadableException("main"), StatusCodes.Status409Conflict, "head-unreadable" },
+        { new GitCommandFailedException("git status", 128, "fatal: .git/index: index file smaller than expected"), StatusCodes.Status409Conflict, "index-damaged" },
+        { new GitCommandFailedException("git status", 128, "fatal: not a git repository (or any of the parent directories): .git"), StatusCodes.Status404NotFound, "not-a-repository" },
         { new OperationDamagedException(OperationInProgress.Merge, "MERGE_HEAD", "git would not make a merge.", "Abort it."), StatusCodes.Status409Conflict, "operation-damaged" },
         { new FilterFailedException("error", new InvalidOperationException()), StatusCodes.Status409Conflict, "filter-failed" },
         { new GitStoppedException("git switch ended."), StatusCodes.Status422UnprocessableEntity, "git-stopped" },

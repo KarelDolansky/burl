@@ -26,7 +26,7 @@ public sealed class RepositoryOpener(
 {
     private readonly ConcurrentDictionary<SshDestination, GitEnvironment> _remoteEnvironments = new();
 
-    /// <exception cref="NotARepositoryException">The path is not inside a repository.</exception>
+    /// <exception cref="NotARepositoryException">The path is not inside a repository that git recognizes.</exception>
     /// <exception cref="DriveNotRespondingException">The drive of the path does not answer.</exception>
     /// <exception cref="DubiousOwnershipException">git refuses the repository because another user owns it.</exception>
     /// <exception cref="GitUnavailableException">git is missing or older than the minimum version.</exception>
@@ -52,6 +52,11 @@ public sealed class RepositoryOpener(
                 throw new NotARepositoryException($"The drive of '{path}' is not connected.");
         }
 
+        if (DamagedHeadFile.Find(directory) is { } damaged)
+        {
+            throw damaged;
+        }
+
         var located = await LocateAsync(runner, directory, cancellationToken);
         var workingTree = located.TopLevel is null ? null : Path.GetFullPath(located.TopLevel);
         var commandDirectory = workingTree ?? Path.GetFullPath(located.GitDirectory);
@@ -63,11 +68,12 @@ public sealed class RepositoryOpener(
         var gitDirectory = Path.GetFullPath(located.GitDirectory);
         var commonDirectory = Path.GetFullPath(located.CommonDirectory, commandDirectory);
         var stamp = await RepositoryStamp.OfAsync(workingTree, gitDirectory, commonDirectory, options.Value.DriveTimeout, time, cancellationToken);
-        var config = await RepositoryConfig.ReadAsync(runner, commandDirectory, cancellationToken);
+        var bounded = new BoundedGitRunner(runner, RepositorySearchEnd.Of(commandDirectory, gitDirectory));
+        var config = await RepositoryConfig.ReadAsync(bounded, commandDirectory, cancellationToken);
         var isPartialClone = RepositoryConfig.IsPartialClone(config);
         EnsureReadable(isPartialClone, capabilities);
         var assessment = await trust.AssessAsync(commandDirectory, gitDirectory, commonDirectory, config, cancellationToken);
-        var repositoryRunner = trust.CreateRunner(assessment);
+        var repositoryRunner = RepositoryTrust.CreateRunner(assessment, bounded);
         var objects = new GitObjectReader(repositoryRunner, commandDirectory, cache, options, options.Value.ObjectReaderIdleLimit, time);
         return new RepositoryContext(
             workingTree,
@@ -112,7 +118,7 @@ public sealed class RepositoryOpener(
         EnsureReadable(isPartialClone, capabilities);
         var url = new SshLocation(destination, commandDirectory).ToString();
         var assessment = await trust.AssessRemoteAsync(url, config, cancellationToken);
-        var repositoryRunner = RepositoryTrust.CreateRunner(assessment, remoteRunner);
+        var repositoryRunner = RepositoryTrust.CreateRunner(assessment, new BoundedGitRunner(remoteRunner, RepositorySearchEnd.OfRemote(commandDirectory, gitDirectory)));
         var objects = new GitObjectReader(repositoryRunner, commandDirectory, cache, options, Timeout.InfiniteTimeSpan, time);
         return new RepositoryContext(
             workingTree,

@@ -519,7 +519,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description Branch, operation in progress and changes. A bare repository has no changes. 409 head-unreadable with the branch when git cannot read the last commit, as after a power failure, or takes the branch for one without commits. */
+    /** @description Branch, operation in progress and changes. A bare repository has no changes. 409 head-unreadable with the branch when git cannot read the last commit, as after a power failure, or takes the branch for one without commits, and 409 index-damaged, as from every endpoint that needs the index, when git cannot read that file. */
     get: operations['GetRepositoryStatus'];
     put?: never;
     post?: never;

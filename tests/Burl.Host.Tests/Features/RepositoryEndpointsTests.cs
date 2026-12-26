@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using Burl.Core.Content;
 using Burl.Core.Diff;
 using Burl.Core.Models;
@@ -80,6 +81,38 @@ public sealed class RepositoryEndpointsTests : IAsyncLifetime
         file.Kind.ShouldBe(ContentKind.Text);
         file.Text.ShouldBe("one\ntwo\nthree\n");
         hunks.Hunks.ShouldHaveSingleItem().ShouldBe(new Hunk(2, 1, 2, 1));
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(200, false)]
+    [InlineData(200, true)]
+    public async Task Damaged_index_is_reported_with_commands_that_repair_it(int zeros, bool isSparse)
+    {
+        _repository.WriteFile("other/b.txt", "b\n");
+        _repository.Commit("Other");
+        if (isSparse)
+        {
+            _repository.Git("sparse-checkout", "set", "--cone", "src");
+        }
+
+        _repository.WriteFile("src/a.txt", "one\n2\nthree\n");
+        var repository = await OpenAsync(_repository.Path);
+        await File.WriteAllBytesAsync(Path.Combine(_repository.GitDirectory, "index"), new byte[zeros], Ct);
+
+        using var response = await _client.GetAsync($"/api/repos/{repository.Id}/status", Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var problem = await ReadProblemAsync(response);
+        problem.GetProperty("type").GetString().ShouldBe(ProblemTypes.Base + "index-damaged");
+        var detail = problem.GetProperty("detail").GetString().ShouldNotBeNull();
+        foreach (var command in Regex.Matches(detail, "'git (?<arguments>[^']+)'").Select(match => match.Groups["arguments"].Value).Take(isSparse ? 2 : 1))
+        {
+            _repository.Git(command.Split(' '));
+        }
+
+        var status = await GetAsync<RepositoryStatus>($"/api/repos/{repository.Id}/status");
+        status.Entries.Select(entry => entry.Path).ShouldBe(["src/a.txt"]);
     }
 
     [Fact]

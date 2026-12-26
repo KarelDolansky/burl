@@ -177,6 +177,20 @@ for them (`SchemaReferenceIds`).
   Burl stores a copy, then the stash itself, and deletes the copy: at every moment one of them is named. Without any
   reflog `git stash push` deletes the ref first, and with it the last stash, so Burl brings missing ones back before
   it makes a new one.
+- **A damaged `HEAD` or `index` is named, with the way to repair it.** With an empty `HEAD` git says "not a git
+  repository", and inside another repository it silently works with the outer one. So before it opens a folder Burl looks
+  for the first `.git` from there up (`DamagedHeadFile`) and, when only `HEAD` is missing there, names the file and the
+  line to write; the last branch comes from the reflog. A damaged index stops every command that needs it (409
+  `index-damaged`). `git read-tree HEAD` writes it again without touching a file, unlike `git reset`, which cannot read
+  the old one. In a sparse checkout it loses which files are left out, and they would look deleted until
+  `git sparse-checkout reapply`. Burl runs neither by itself: what was staged would be gone without a question.
+- **git never works with the repository around.** When git does not recognize the open repository, because `HEAD`,
+  `objects` or `refs` is missing, it takes the next one above, and staging or stashing would change that one without a word.
+  So every command of an open repository gets the folder above it as `GIT_CEILING_DIRECTORIES` (`BoundedGitRunner`), where
+  git ends its search. `--git-dir` would do the same, but it lifts the check of who owns the repository. The list
+  separates folders with `:` (`;` on Windows) and cannot name one that contains it; there only the check of `HEAD`
+  before each request remains. Hooks inherit the variable: it only hides repositories that lie above the open one from
+  folders beside it.
 - **Nothing is stored beside damaged objects.** Other programs do not wait for the disk, so after a power failure the
   repository can have object files that are empty, full of zeros or half written. git takes such an object for stored: `add`,
   `commit` and `stash` do not write the content again and report nothing, the status is clean, and the next switch deletes the

@@ -38,6 +38,12 @@ public sealed record GitRequest
     /// </summary>
     public bool Unattended { get; init; }
 
+    /// <summary>
+    /// The folder where git ends its search for the repository, without looking in it: whatever lies there or above is another
+    /// one. <see langword="null"/> lets git look everywhere, as for a folder whose repository is not known yet.
+    /// </summary>
+    public string? SearchEnd { get; init; }
+
     /// <summary>What the reflog says the command was a part of; <see langword="null"/> for the command itself.</summary>
     public string? ReflogAction { get; init; }
 

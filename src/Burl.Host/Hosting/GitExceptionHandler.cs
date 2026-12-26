@@ -38,6 +38,12 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 Problem(StatusCodes.Status409Conflict, "dubious-ownership", "Repository owned by another user", dubious.Message),
                 ("repositoryPath", dubious.RepositoryPath),
                 ("safeDirectoryCommand", dubious.SafeDirectoryCommand)),
+            GitCommandFailedException failed when failed.StandardError.Contains("not a git repository", StringComparison.Ordinal) => WithExtensions(
+                Problem(StatusCodes.Status404NotFound, "not-a-repository", "Not a git repository", NotRecognized),
+                ("standardError", failed.StandardError)),
+            GitCommandFailedException failed when IsIndexDamaged(failed.StandardError) => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "index-damaged", "Repository damaged", IndexDamaged),
+                ("standardError", failed.StandardError)),
             GitCommandFailedException failed => WithExtensions(
                 Problem(StatusCodes.Status500InternalServerError, "git-command-failed", "git command failed", failed.Message),
                 ("command", failed.Command),
@@ -254,6 +260,17 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
         });
         return true;
     }
+
+    private const string NotRecognized = "git does not recognize the repository any more. Its git directory is damaged, or something is deleting or moving it.";
+
+    private const string IndexDamaged =
+        "The file 'index' of the repository, which holds what is staged, is damaged, as after a power failure, so git can do nothing with the files. "
+        + "Your files and commits are as they were. To go on, run 'git read-tree HEAD' in the folder: it writes the file again and changes no others. What was staged is not staged then. "
+        + "In a sparse checkout, run 'git sparse-checkout reapply' after it, or the files that are left out look deleted.";
+
+    /// <summary>Stable in the C locale.</summary>
+    private static bool IsIndexDamaged(string standardError) =>
+        standardError.Contains("index file corrupt", StringComparison.Ordinal) || standardError.Contains(": index file smaller than expected", StringComparison.Ordinal);
 
     private static ProblemDetails Refused(string output)
     {

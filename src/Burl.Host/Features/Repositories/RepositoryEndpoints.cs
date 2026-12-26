@@ -28,7 +28,7 @@ internal static class RepositoryEndpoints
 
         repo.MapGet("/status", GetStatusAsync)
             .WithName("GetRepositoryStatus")
-            .WithDescription("Branch, operation in progress and changes. A bare repository has no changes. 409 head-unreadable with the branch when git cannot read the last commit, as after a power failure, or takes the branch for one without commits.");
+            .WithDescription("Branch, operation in progress and changes. A bare repository has no changes. 409 head-unreadable with the branch when git cannot read the last commit, as after a power failure, or takes the branch for one without commits, and 409 index-damaged, as from every endpoint that needs the index, when git cannot read that file.");
 
         repo.MapGet("/untracked", (string repoId, string dir, RepositoryRegistry registry, CancellationToken cancellationToken) =>
                 FileListService.ListUntrackedAsync(registry.Get(repoId), dir, cancellationToken))

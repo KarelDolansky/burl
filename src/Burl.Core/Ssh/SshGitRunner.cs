@@ -24,7 +24,7 @@ public sealed class SshGitRunner(SshDestination destination, SshConnections conn
         ArgumentNullException.ThrowIfNull(request);
         var command = new StringBuilder();
         command.Append("unset ").AppendJoin(' ', GitCommandLine.RemovedVariables).Append("; ");
-        command.Append("export ").AppendJoin(' ', GitCommandLine.Variables.Select(v => $"{v.Key}={PosixShell.Quote(v.Value)}")).Append("; ");
+        command.Append("export ").AppendJoin(' ', GitCommandLine.VariablesOf(request).Select(v => $"{v.Key}={PosixShell.Quote(v.Value)}")).Append("; ");
         command.Append("if cd -- ").Append(PosixShell.QuotePath(request.WorkingDirectory)).Append(" 2>/dev/null; then exec git");
         foreach (var argument in GitCommandLine.Arguments(request, windows: false))
         {
