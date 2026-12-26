@@ -67,6 +67,7 @@ public static class RemoteService
     /// <param name="cancellationToken">Cancels the fetch.</param>
     /// <exception cref="ArgumentException">The remote is not configured.</exception>
     /// <exception cref="FetchOverwritesBranchesException">The configuration lets the fetch replace or delete local branches.</exception>
+    /// <exception cref="RemoteNamesCollideException">The remote has names that this disk does not tell apart.</exception>
     /// <exception cref="RemoteAuthenticationFailedException">The remote refused or needed credentials.</exception>
     /// <exception cref="GitRefusedException">git failed and said why (for example an unreachable host).</exception>
     public static Task FetchAsync(
@@ -89,7 +90,7 @@ public static class RemoteService
 
             var config = await session.ReadConfigAsync(token);
             EnsureKeepsBranches(repository, config, remote is null ? FetchedByAll(config) : [remote]);
-            await NetworkAsync(session, command, new WriteInput(null, timeout, Progress: progress), token);
+            await FetchAsync(session, command, new WriteInput(null, timeout, Progress: progress), isPull: false, token);
         }, cancellationToken);
     }
 
@@ -207,6 +208,8 @@ public static class RemoteService
     /// <exception cref="UpstreamMissingException">The branch has no upstream.</exception>
     /// <exception cref="PullNotFastForwardException">Only fast-forwarding was allowed and the branches have diverged.</exception>
     /// <exception cref="FetchOverwritesBranchesException">The configuration lets the fetch replace or delete local branches.</exception>
+    /// <exception cref="RefFileSharedException">git takes another branch for the current one, whose name differs only in letter case.</exception>
+    /// <exception cref="RemoteNamesCollideException">The remote has names that this disk does not tell apart.</exception>
     /// <exception cref="RemoteAuthenticationFailedException">The remote refused or needed credentials.</exception>
     /// <exception cref="EarlierCommitsMissingException">git needs commits that a shallow clone does not have.</exception>
     /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
@@ -240,7 +243,7 @@ public static class RemoteService
             var plan = PullPlan.Read(config, head.Branch, mode);
             EnsureKeepsBranches(repository, config, [head.UpstreamRemote]);
             var forkPoint = plan.Rebases ? await ForkPointAsync(session, head, token) : null;
-            await NetworkAsync(session, ["fetch", "--progress", "--no-recurse-submodules", head.UpstreamRemote], new WriteInput(null, timeout, Progress: progress), token);
+            await FetchAsync(session, ["fetch", "--progress", "--no-recurse-submodules", head.UpstreamRemote], new WriteInput(null, timeout, Progress: progress), isPull: true, token);
 
             // The fetch can take long, and other programs work in the repository meanwhile.
             await session.HoldWorkingTreeAsync(token);
@@ -301,6 +304,7 @@ public static class RemoteService
     /// <exception cref="ArgumentException">The remote is not configured.</exception>
     /// <exception cref="NoCurrentBranchException">HEAD is not on a branch with commits.</exception>
     /// <exception cref="BranchChangedException">Another branch than the given one is checked out.</exception>
+    /// <exception cref="RefFileSharedException">git takes another branch for the current one, whose name differs only in letter case.</exception>
     /// <exception cref="UpstreamMissingException">No remote was given and the branch has no upstream of the same name.</exception>
     /// <exception cref="EarlierCommitsMissingException">The push would delete commits from the remote that a shallow clone does not have.</exception>
     /// <exception cref="PushRejectedException">The remote refused the branch.</exception>
@@ -503,15 +507,21 @@ public static class RemoteService
     /// <exception cref="GitRefusedException">The branch is gone on the remote.</exception>
     private static async Task<IReadOnlyList<string>> FetchedToMergeAsync(RepositoryContext repository, CancellationToken cancellationToken)
     {
+        IReadOnlyList<string> commits = [.. (await ReadFetchHeadAsync(repository, cancellationToken)).Where(fields => fields is [_, "", ..]).Select(fields => fields[0])];
+        return commits.Count > 0 ? commits : throw new GitRefusedException("The remote does not have the upstream branch any more. Nothing was merged.");
+    }
+
+    private static async Task<IEnumerable<string[]>> ReadFetchHeadAsync(RepositoryContext repository, CancellationToken cancellationToken)
+    {
         var path = repository.Files.Combine(repository.GitDirectory, "FETCH_HEAD");
         var file = await repository.Files.ReadAsync(path, MaxFetchHeadBytes, cancellationToken);
-        var content = file.Content ?? throw new GitOutputException($"'{path}' cannot be read, so it is not known what the pull would merge.");
-        IReadOnlyList<string> commits = [.. Encoding.UTF8.GetString(content).Split('\n').Select(line => line.Split('\t')).Where(fields => fields is [_, "", ..]).Select(fields => fields[0])];
-        return commits.Count > 0 ? commits : throw new GitRefusedException("The remote does not have the upstream branch any more. Nothing was merged.");
+        var content = file.Content ?? throw new GitOutputException($"'{path}' cannot be read, so it is not known what was fetched.");
+        return Encoding.UTF8.GetString(content).Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.Split('\t'));
     }
 
     private static async Task<HeadBranch> RequireHeadAsync(WriteSession session, string? expected, CancellationToken cancellationToken)
     {
+        await EnsureHeadIsStoredAsync(session, cancellationToken);
         var head = await ReadHeadAsync(session, cancellationToken) ?? throw new NoCurrentBranchException();
         if (expected is not null)
         {
@@ -519,6 +529,16 @@ public static class RemoteService
         }
 
         return head;
+    }
+
+    /// <exception cref="RefFileSharedException">git has the current branch under another name, or takes another one for it.</exception>
+    private static async Task EnsureHeadIsStoredAsync(WriteSession session, CancellationToken cancellationToken)
+    {
+        var name = await session.ReadAsync(["symbolic-ref", "--quiet", "HEAD"], ConfigExitCodes, cancellationToken);
+        if (Encoding.UTF8.GetString(name.StandardOutput.Span).Trim() is { Length: > 0 } head)
+        {
+            await SharedRefFiles.EnsureIsOwnAsync(session, head, cancellationToken);
+        }
     }
 
     private static async Task<HeadBranch?> ReadHeadAsync(WriteSession session, CancellationToken cancellationToken)
@@ -542,6 +562,34 @@ public static class RemoteService
 
         return null;
     }
+
+    private static async Task FetchAsync(WriteSession session, IReadOnlyList<string> command, WriteInput input, bool isPull, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await NetworkAsync(session, command, input, cancellationToken);
+        }
+        catch (GitRefusedException refused) when (refused.Output.Contains("unable to update local ref", StringComparison.Ordinal))
+        {
+            var names = await FetchedNamesThatCollideAsync(session.Repository, cancellationToken);
+            if (names.Count > 0 && SharedRefFiles.IgnoresCase(session.Repository.CommonDirectory))
+            {
+                throw new RemoteNamesCollideException(names, isPull, refused);
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>The fetch notes everything the remote has, also what it could not store: <c>branch 'name' of address</c>.</summary>
+    private static async Task<IReadOnlyList<string>> FetchedNamesThatCollideAsync(RepositoryContext repository, CancellationToken cancellationToken) =>
+        [.. (await ReadFetchHeadAsync(repository, cancellationToken))
+            .Select(fields => fields[^1])
+            .Distinct(StringComparer.Ordinal)
+            .GroupBy(description => description, StringComparer.OrdinalIgnoreCase)
+            .Where(same => same.Count() > 1)
+            .SelectMany(same => same)
+            .Select(description => description.Split('\'') is [_, var name, _, ..] ? name : description)];
 
     private static async Task<GitResult> NetworkAsync(WriteSession session, IReadOnlyList<string> command, WriteInput input, CancellationToken cancellationToken)
     {

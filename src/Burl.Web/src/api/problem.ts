@@ -30,6 +30,8 @@ export interface Problem {
   output?: string;
   /** `branch-not-merged`: the branch that was not deleted; `upstream-missing`, `push-rejected`, `pull-not-fast-forward`: the branch to push or pull; `head-unreadable`: the current branch, or null when HEAD is detached. */
   branch?: string | null;
+  /** `head-unreadable`: the name in other letter case that git has the branch under, or null when that is not the cause. */
+  stored?: string | null;
   /** `branch-not-merged`: the last commit of the branch; `changes-put-aside`: the stash with the changes; `commits-left-behind`: the last of them. */
   commit?: string;
   /** `commits-left-behind`: how many commits no branch or tag has, or null when git could not tell. */

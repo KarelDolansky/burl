@@ -1,4 +1,5 @@
 using Burl.Core.Git;
+using Burl.Core.Writing;
 
 namespace Burl.Core.Remotes;
 
@@ -39,6 +40,22 @@ public sealed class RemoteAuthenticationFailedException(string output, GitComman
 /// </summary>
 public sealed class FetchOverwritesBranchesException(string remote, string refspec)
     : Exception($"A fetch from '{remote}' may replace or delete your local branches, also those with commits that are nowhere else, because git is set to 'remote.{remote}.fetch = {refspec}'. Nothing was fetched. Set it to '+refs/heads/*:refs/remotes/{remote}/*' to keep your branches apart from those of '{remote}'.");
+
+/// <summary>
+/// The remote has branches or tags whose names differ only in letter case, and the disk does not tell it apart. git has the
+/// commits of all of them then, but cannot store where each of them is.
+/// </summary>
+/// <param name="names">The names.</param>
+/// <param name="isPull">Something was going to be merged.</param>
+/// <param name="refused">What git said.</param>
+public sealed class RemoteNamesCollideException(IReadOnlyList<string> names, bool isPull, GitRefusedException refused)
+    : Exception($"The remote has names that differ only in upper and lower case: {string.Join(", ", names.Select(name => $"'{name}'"))}. This disk does not tell it apart, so git cannot store where each of them is.{(isPull ? " Nothing was merged." : string.Empty)} Rename one of them on the remote.", refused)
+{
+    public IReadOnlyList<string> Names => names;
+
+    /// <summary>git's explanation (its standard error).</summary>
+    public string Output => refused.Output;
+}
 
 /// <summary>HEAD is detached or its branch has no commits yet, so there is no branch to pull into or push.</summary>
 public sealed class NoCurrentBranchException()

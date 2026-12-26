@@ -9,6 +9,7 @@ namespace Burl.Core.Branches;
 /// <summary>Creates and deletes tags.</summary>
 public static partial class TagService
 {
+    private const string Tags = "refs/tags/";
 
     /// <summary>Tags a commit: with a message as an annotated tag, which has an author and a date, else as a plain name.</summary>
     /// <param name="writer">Runs the write.</param>
@@ -18,6 +19,7 @@ public static partial class TagService
     /// <param name="message">Message of an annotated tag; null or blank for a plain one.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="ArgumentException">The name is not valid, or the commit is not one of the repository.</exception>
+    /// <exception cref="RefNameCollidesException">git would mix up the new tag with another one.</exception>
     /// <exception cref="IdentityMissingException">An annotated tag needs <c>user.name</c> and <c>user.email</c>.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because the tag exists.</exception>
     public static Task CreateAsync(
@@ -45,6 +47,7 @@ public static partial class TagService
                     throw new ArgumentException($"'{commit}' is not a commit of this repository.", nameof(commit));
                 }
 
+                await SharedRefFiles.EnsureNewIsApartAsync(session, Tags + name, renamed: null, token);
                 if (string.IsNullOrWhiteSpace(message))
                 {
                     await RefusableAsync(session, ["tag", "--no-sign", name, commit], WriteInput.None, token);
@@ -71,6 +74,7 @@ public static partial class TagService
     /// <param name="commit">Full id of the commit the tag pointed at when the user agreed.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="ArgumentException">There is no such tag.</exception>
+    /// <exception cref="RefFileSharedException">git takes the tag for another one, whose name differs only in letter case.</exception>
     /// <exception cref="TagMovedException">The tag points at another commit now.</exception>
     /// <exception cref="GitRefusedException">git refused.</exception>
     public static Task DeleteAsync(RepositoryWriter writer, RepositoryContext repository, string name, string commit, CancellationToken cancellationToken)
@@ -82,7 +86,8 @@ public static partial class TagService
             repository,
             async (session, token) =>
             {
-                var target = await session.ResolveAsync($"refs/tags/{name}^{{commit}}", token)
+                await SharedRefFiles.EnsureIsOwnAsync(session, Tags + name, token);
+                var target = await session.ResolveAsync($"{Tags}{name}^{{commit}}", token)
                     ?? throw new ArgumentException($"There is no tag '{name}'.", nameof(name));
                 if (target != commit)
                 {

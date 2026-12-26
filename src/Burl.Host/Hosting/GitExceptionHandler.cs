@@ -114,7 +114,8 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 ("paths", objects.Paths)),
             HeadUnreadableException unreadable => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "head-unreadable", "Last commit not readable", unreadable.Message),
-                ("branch", unreadable.Branch)),
+                ("branch", unreadable.Branch),
+                ("stored", unreadable.Stored)),
             RefsDamagedException refs => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "refs-damaged", "Branches lost", refs.Message),
                 ("output", string.Join('\n', refs.Lines))),
@@ -153,6 +154,11 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             RepositoryNotCreatedException notCreated => WithExtensions(
                 Problem(StatusCodes.Status422UnprocessableEntity, "repository-not-created", "Repository not created", RemoteConnection.HasFailed(notCreated.Output) ? RemoteConnection.Advice : notCreated.Message),
                 ("output", notCreated.Output)),
+            RefNameCollidesException => Problem(StatusCodes.Status409Conflict, "name-collides", "Name not usable on this disk", exception.Message),
+            RefFileSharedException => Problem(StatusCodes.Status409Conflict, "names-shared", "Names that this disk mixes up", exception.Message),
+            RemoteNamesCollideException remote => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "remote-names-collide", "Names that this disk mixes up", remote.Message),
+                ("output", remote.Output)),
             CommitsLeftBehindException left => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "commits-left-behind", "Commits without a branch", left.Message),
                 ("commit", left.Commit),

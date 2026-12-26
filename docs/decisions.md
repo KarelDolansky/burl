@@ -336,8 +336,9 @@ for them (`SchemaReferenceIds`).
   first commit it is that one command, because HEAD may name the new branch already. Deleting is
   `branch --delete`; git's "not fully merged" becomes 409 `branch-not-merged` with the branch's last commit, and only a
   second, explicit confirmation of that commit sends `--delete --force`. A branch that has moved since is kept (409
-  `branch-moved`): git deletes its reflog with it, so newer commits would be hard to find. Renaming is `branch --move`; `--force` is added only for a change of
-  letter case, which git on Windows would refuse because it takes the branch itself for one with the new name.
+  `branch-moved`): git deletes its reflog with it, so newer commits would be hard to find. Renaming is `branch --move`;
+  `--force` is added only for a change of letter case, which git on Windows would refuse because it takes the branch
+  itself for one with the new name.
   Names are checked with the rules of `git check-ref-format --branch` before git runs (tests compare both), and
   every name or start point is checked with `rev-parse --verify --quiet` first. `--end-of-options` is not used
   because git 2.30 lacks it; values that start with `-` are refused by the policy instead. Only exit code 1 without
@@ -449,6 +450,17 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   rebase): 409 `names-too-long`. A clone is the exception, because its files are not known before: git leaves the
   repository with an empty index then, so all files look deleted and the deletion staged, and 422
   `clone-not-checked-out` says how to get them.
+- **Branches whose names are the same here.** git keeps a branch in a file with its name until `git gc` moves all of them
+  to `packed-refs`. On a disk that does not tell upper and lower case apart (`REFS` exists) it then creates `Topic` beside a
+  packed `topic` without a word, and takes the commits of `Topic` for those of `topic`: a commit goes to the wrong branch, and
+  `branch --delete topic` checks whether `Topic` is merged and deletes both. Beside `Fix/one` it stores `fix/two` as
+  `Fix/two`, and after the next `git gc` HEAD names a branch without commits. So Burl (`SharedRefFiles`) refuses a new name
+  that differs from another one, or from its folder, only in letter case (409 `name-collides`), and for tags the same. When
+  such names are there already, from a terminal, it neither switches to, starts from, deletes nor renames a branch
+  whose file belongs to another one, nor commits on it, and says that `git pack-refs --all` separates them (409
+  `names-shared`). A current branch that git has under another spelling can be switched to by that name, which only
+  changes HEAD when git takes it for a branch without commits. When a fetch cannot store two such branches of a remote, it
+  names them (409 `remote-names-collide`). The reftable format has none of this.
 - **Files whose names are the same here.** In a repository from Linux `File.txt` and `file.txt` can be two files. A clone on
   Windows writes one over the other and ends with success; only a warning on standard error names them. The second one
   then looks changed, and a commit of that replaces its content by that of the first. 422 `names-collide` says so.
@@ -587,9 +599,9 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   files that have a filter, lets git convert them back (`cat-file --filters`) and compares them with the files, line endings
   aside (`FilteredAway`). When one differs, nothing is done (409 `filtered-away`); the user can stash anyway
   (`evenIfFiltered`). Where git would put changes aside itself, for a merge or a rebase, Burl does not ask but says to stash
-  or commit first. Git LFS is left out, because it brings back what it stored. The contents are compared while git writes them, so
-  their size does not matter. A
-  switch or a rebase replaces committed files without that part, as in every git: the filter says that it does not count.
+  or commit first. Git LFS is left out, because it brings back what it stored. The contents are compared while git writes
+  them, so their size does not matter. A switch or a rebase replaces committed files without that part, as in every git:
+  the filter says that it does not count.
 - **The staged part of a stash.** `stash.index` makes git restore the index of every stash, and when that has conflicts it
   applies nothing. The user chooses in Burl whether to restore it, so without that choice Burl turns the setting off.
 - **Repositories inside a repository.** `git add` of a folder that is a repository of its own stores only the id of its
@@ -598,6 +610,17 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   its `.git` away, or make it a submodule. git puts nothing of such a folder into a stash. Before, a stash of only that
   folder was empty and reported as made; now it is refused (409 `path-not-stashable`). A stash of all changes takes the
   others and leaves the folder in the list of changes. Discarding never deletes one.
+- **Branches whose names are the same here.** git keeps a branch in a file with its name until `git gc` moves all of them
+  to `packed-refs`. On a disk that does not tell upper and lower case apart (`REFS` exists) it then creates `Topic` beside a
+  packed `topic` without a word, and takes the commits of `Topic` for those of `topic`: a commit goes to the wrong branch, and
+  `branch --delete topic` checks whether `Topic` is merged and deletes both. Beside `Fix/one` it stores `fix/two` as
+  `Fix/two`, and after the next `git gc` HEAD names a branch without commits. So Burl (`SharedRefFiles`) refuses a new name
+  that differs from another one, or from its folder, only in letter case (409 `name-collides`), and for tags the same. When
+  such names are there already, from a terminal, it neither switches to, starts from, deletes nor renames a branch
+  whose file belongs to another one, nor commits on it, and says that `git pack-refs --all` separates them (409
+  `names-shared`). A current branch that git has under another spelling can be switched to by that name, which only
+  changes HEAD when git takes it for a branch without commits. When a fetch cannot store two such branches of a remote, it
+  names them (409 `remote-names-collide`). The reftable format has none of this.
 - **Files whose names are the same here.** A repository from Linux can have `A.txt` and `a.txt`. On a disk that does not tell
   upper and lower case apart they are one file: git shows the content of one as a change of the other, and `git add`
   stores it there without a word. So before staging on such a disk (`.GIT` exists) Burl looks for names in the index that

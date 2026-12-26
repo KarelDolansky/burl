@@ -14,7 +14,7 @@ internal static class BranchWriteEndpoints
 
         repo.MapPost("/branches/switch", SwitchAsync)
             .WithName("SwitchBranch")
-            .WithDescription("Switches the working tree to a local branch; local changes stay. 409 commits-left-behind with the last commit and their count when HEAD has commits without a branch that no branch or tag has, unless leftCommit names it. 422 git-refused with git's explanation when they would be overwritten, 409 files-in-the-way with the paths when ignored or other untracked files would be. 409 files-held with the paths when another program has a file open that git would replace or delete, and nothing is done; 409 names-too-long with the paths when git cannot create a file, and nothing is done; 409 contents-not-downloaded with git's output when a partial clone does not have the new files and cannot download them, and nothing is done; 409 contents-damaged with the paths when git cannot read the new content of a file or the one it replaces, as after a power failure, and nothing is done; 409 filter-failed with the output when a filter that the repository needs for the new files fails, and nothing is done; 409 disk-full with neededBytes and freeBytes when the new files may not fit on the disk, and nothing is done; 409 files-not-written with git's output when git found one of these only while it ran. 409 branch-changed or head-moved when another program switches to another branch or moves this one before git starts, and nothing is done, like in every write that works on the checked-out branch.");
+            .WithDescription("Switches the working tree to a local branch; local changes stay. 409 commits-left-behind with the last commit and their count when HEAD has commits without a branch that no branch or tag has, unless leftCommit names it. 422 git-refused with git's explanation when they would be overwritten, 409 files-in-the-way with the paths when ignored or other untracked files would be. 409 files-held with the paths when another program has a file open that git would replace or delete, and nothing is done; 409 names-too-long with the paths when git cannot create a file, and nothing is done; 409 contents-not-downloaded with git's output when a partial clone does not have the new files and cannot download them, and nothing is done; 409 contents-damaged with the paths when git cannot read the new content of a file or the one it replaces, as after a power failure, and nothing is done; 409 filter-failed with the output when a filter that the repository needs for the new files fails, and nothing is done; 409 disk-full with neededBytes and freeBytes when the new files may not fit on the disk, and nothing is done; 409 files-not-written with git's output when git found one of these only while it ran. 409 branch-changed or head-moved when another program switches to another branch or moves this one before git starts, and nothing is done, like in every write that works on the checked-out branch. 409 names-shared when the disk does not tell upper and lower case apart and git has the file of another branch for this one, also in every such write.");
 
         repo.MapPost("/detach", DetachAsync)
             .WithName("DetachHead")
@@ -22,15 +22,15 @@ internal static class BranchWriteEndpoints
 
         repo.MapPost("/branches", CreateAsync)
             .WithName("CreateBranch")
-            .WithDescription("Creates a local branch at a commit id or full ref name, optionally switching to it. A branch created from refs/remotes/… tracks it. When git cannot read HEAD (head-unreadable), switching changes neither files nor the index, and 409 operation-in-progress during an operation. 422 git-refused when the name exists, 409 commits-left-behind, files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching.");
+            .WithDescription("Creates a local branch at a commit id or full ref name, optionally switching to it. A branch created from refs/remotes/… tracks it. When git cannot read HEAD (head-unreadable), switching changes neither files nor the index, and 409 operation-in-progress during an operation. 422 git-refused when the name exists, 409 name-collides when it differs from another name, or from its folder, only in letter case and the disk does not tell it apart, names-shared for such a start point, 409 commits-left-behind, files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching.");
 
         repo.MapPost("/branches/delete", DeleteAsync)
             .WithName("DeleteBranch")
-            .WithDescription("Deletes a local branch. 409 branch-not-merged when it has unmerged commits and none is named, branch-moved when it is at another commit; 422 git-refused for the checked-out branch.");
+            .WithDescription("Deletes a local branch. 409 branch-not-merged when it has unmerged commits and none is named, branch-moved when it is at another commit; names-shared like switching; 422 git-refused for the checked-out branch.");
 
         repo.MapPost("/branches/rename", RenameAsync)
             .WithName("RenameBranch")
-            .WithDescription("Renames a local branch with its upstream and reflog. 422 git-refused when the new name exists.");
+            .WithDescription("Renames a local branch with its upstream and reflog. 422 git-refused when the new name exists, 409 name-collides like creating, names-shared like switching.");
 
         repo.MapPost("/reset", ResetAsync)
             .WithName("ResetBranch")
@@ -38,11 +38,11 @@ internal static class BranchWriteEndpoints
 
         repo.MapPost("/tags", CreateTagAsync)
             .WithName("CreateTag")
-            .WithDescription("Tags a commit; with a message as an annotated tag. 422 git-refused when the tag exists, 409 identity-missing.");
+            .WithDescription("Tags a commit; with a message as an annotated tag. 422 git-refused when the tag exists, 409 name-collides like a branch, identity-missing.");
 
         repo.MapPost("/tags/delete", DeleteTagAsync)
             .WithName("DeleteTag")
-            .WithDescription("Deletes a tag of this repository; a pushed one stays on the remote. 409 tag-moved when it points at another commit than the given one.");
+            .WithDescription("Deletes a tag of this repository; a pushed one stays on the remote. 409 tag-moved when it points at another commit than the given one, names-shared like a branch.");
 
         return app;
     }

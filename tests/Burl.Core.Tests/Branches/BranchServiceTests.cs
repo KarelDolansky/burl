@@ -408,7 +408,7 @@ public sealed class BranchServiceTests : IDisposable
     [Fact]
     public async Task RenameAsync_RefusesAnExistingNameInOtherLetterCase()
     {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "File names ignore case there, so there cannot be two such branches.");
+        Assert.SkipWhen(Path.Exists(_repository.FullPath(".GIT")), "The file system has one file for both, so there cannot be two such branches.");
         _repository.Git("branch", "Topic", _first);
         _repository.Git("branch", "topic", _second);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);

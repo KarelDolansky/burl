@@ -154,6 +154,21 @@ describe('RepositoryOverview', () => {
     expect(run.mock.calls).toEqual([['branch.recover'], ['view.history']]);
   });
 
+  it('leads to the branches when git has the current one under another name', async () => {
+    const run = vi.fn<KeyboardContextValue['run']>(() => true);
+    mockApi({
+      ...unreadable,
+      [`GET ${path}/status`]: () =>
+        problem(409, 'head-unreadable', 'Switch to it.', { branch: 'fix/two', stored: 'Fix/two' }),
+    });
+    renderOverview({ showChanges: true }, run);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Switch to a branch…' }));
+
+    expect(run.mock.calls).toEqual([['branch.switch']]);
+    expect(screen.queryByRole('button', { name: 'Lost commits…' })).toBeNull();
+  });
+
   it('leaves the failed status to the view with the changes', async () => {
     mockApi(unreadable);
     renderOverview({ showCommits: true });

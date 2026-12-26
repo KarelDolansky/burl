@@ -519,7 +519,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description Branch, operation in progress and changes. A bare repository has no changes. 409 head-unreadable with the branch when git cannot read the last commit, as after a power failure, or takes the branch for one without commits, and 409 index-damaged, as from every endpoint that needs the index, when git cannot read that file. */
+    /** @description Branch, operation in progress and changes. A bare repository has no changes. 409 head-unreadable with the branch when git cannot read the last commit, as after a power failure, or takes the branch for one without commits, also because it has the branch under a name in other letter case (stored), and 409 index-damaged, as from every endpoint that needs the index, when git cannot read that file. */
     get: operations['GetRepositoryStatus'];
     put?: never;
     post?: never;
@@ -1012,7 +1012,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Switches the working tree to a local branch; local changes stay. 409 commits-left-behind with the last commit and their count when HEAD has commits without a branch that no branch or tag has, unless leftCommit names it. 422 git-refused with git's explanation when they would be overwritten, 409 files-in-the-way with the paths when ignored or other untracked files would be. 409 files-held with the paths when another program has a file open that git would replace or delete, and nothing is done; 409 names-too-long with the paths when git cannot create a file, and nothing is done; 409 contents-not-downloaded with git's output when a partial clone does not have the new files and cannot download them, and nothing is done; 409 contents-damaged with the paths when git cannot read the new content of a file or the one it replaces, as after a power failure, and nothing is done; 409 filter-failed with the output when a filter that the repository needs for the new files fails, and nothing is done; 409 disk-full with neededBytes and freeBytes when the new files may not fit on the disk, and nothing is done; 409 files-not-written with git's output when git found one of these only while it ran. 409 branch-changed or head-moved when another program switches to another branch or moves this one before git starts, and nothing is done, like in every write that works on the checked-out branch. */
+    /** @description Switches the working tree to a local branch; local changes stay. 409 commits-left-behind with the last commit and their count when HEAD has commits without a branch that no branch or tag has, unless leftCommit names it. 422 git-refused with git's explanation when they would be overwritten, 409 files-in-the-way with the paths when ignored or other untracked files would be. 409 files-held with the paths when another program has a file open that git would replace or delete, and nothing is done; 409 names-too-long with the paths when git cannot create a file, and nothing is done; 409 contents-not-downloaded with git's output when a partial clone does not have the new files and cannot download them, and nothing is done; 409 contents-damaged with the paths when git cannot read the new content of a file or the one it replaces, as after a power failure, and nothing is done; 409 filter-failed with the output when a filter that the repository needs for the new files fails, and nothing is done; 409 disk-full with neededBytes and freeBytes when the new files may not fit on the disk, and nothing is done; 409 files-not-written with git's output when git found one of these only while it ran. 409 branch-changed or head-moved when another program switches to another branch or moves this one before git starts, and nothing is done, like in every write that works on the checked-out branch. 409 names-shared when the disk does not tell upper and lower case apart and git has the file of another branch for this one, also in every such write. */
     post: operations['SwitchBranch'];
     delete?: never;
     options?: never;
@@ -1046,7 +1046,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Creates a local branch at a commit id or full ref name, optionally switching to it. A branch created from refs/remotes/… tracks it. When git cannot read HEAD (head-unreadable), switching changes neither files nor the index, and 409 operation-in-progress during an operation. 422 git-refused when the name exists, 409 commits-left-behind, files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching. */
+    /** @description Creates a local branch at a commit id or full ref name, optionally switching to it. A branch created from refs/remotes/… tracks it. When git cannot read HEAD (head-unreadable), switching changes neither files nor the index, and 409 operation-in-progress during an operation. 422 git-refused when the name exists, 409 name-collides when it differs from another name, or from its folder, only in letter case and the disk does not tell it apart, names-shared for such a start point, 409 commits-left-behind, files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching. */
     post: operations['CreateBranch'];
     delete?: never;
     options?: never;
@@ -1063,7 +1063,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Deletes a local branch. 409 branch-not-merged when it has unmerged commits and none is named, branch-moved when it is at another commit; 422 git-refused for the checked-out branch. */
+    /** @description Deletes a local branch. 409 branch-not-merged when it has unmerged commits and none is named, branch-moved when it is at another commit; names-shared like switching; 422 git-refused for the checked-out branch. */
     post: operations['DeleteBranch'];
     delete?: never;
     options?: never;
@@ -1080,7 +1080,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Renames a local branch with its upstream and reflog. 422 git-refused when the new name exists. */
+    /** @description Renames a local branch with its upstream and reflog. 422 git-refused when the new name exists, 409 name-collides like creating, names-shared like switching. */
     post: operations['RenameBranch'];
     delete?: never;
     options?: never;
@@ -1114,7 +1114,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Tags a commit; with a message as an annotated tag. 422 git-refused when the tag exists, 409 identity-missing. */
+    /** @description Tags a commit; with a message as an annotated tag. 422 git-refused when the tag exists, 409 name-collides like a branch, identity-missing. */
     post: operations['CreateTag'];
     delete?: never;
     options?: never;
@@ -1131,7 +1131,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Deletes a tag of this repository; a pushed one stays on the remote. 409 tag-moved when it points at another commit than the given one. */
+    /** @description Deletes a tag of this repository; a pushed one stays on the remote. 409 tag-moved when it points at another commit than the given one, names-shared like a branch. */
     post: operations['DeleteTag'];
     delete?: never;
     options?: never;
@@ -1182,7 +1182,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Fetches one remote or all, as configured. 409 fetch-overwrites-branches when a refspec may replace or delete local branches; 422 remote-authentication-failed when credentials are missing or refused; 422 git-refused with git's output for other failures. */
+    /** @description Fetches one remote or all, as configured. 409 fetch-overwrites-branches when a refspec may replace or delete local branches; 409 remote-names-collide with git's output when the disk does not tell upper and lower case apart and the remote has names that differ only in it; 422 remote-authentication-failed when credentials are missing or refused; 422 git-refused with git's output for other failures. */
     post: operations['Fetch'];
     delete?: never;
     options?: never;
@@ -1199,7 +1199,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Pulls the upstream into the current branch. 409 no-current-branch, branch-changed when it is not the given one, upstream-missing, or pull-not-fast-forward (choose merge or rebase); 409 fetch-overwrites-branches like fetch; 409 operation-in-progress during a merge or cherry-pick; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full, local-changes-in-the-way, marked-files-changed, binary-as-text, always-changed, filtered-away, commits-not-downloaded, identity-missing and changes-put-aside like merge, after the fetch; conflicts return stoppedIn, another stop is 409 operation-stopped with git's output. Aborting the request stops git only until it changes files, which the progress says with canCancel. */
+    /** @description Pulls the upstream into the current branch. 409 no-current-branch, branch-changed when it is not the given one, upstream-missing, or pull-not-fast-forward (choose merge or rebase); 409 fetch-overwrites-branches and remote-names-collide like fetch, names-shared like switching; 409 operation-in-progress during a merge or cherry-pick; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full, local-changes-in-the-way, marked-files-changed, binary-as-text, always-changed, filtered-away, commits-not-downloaded, identity-missing and changes-put-aside like merge, after the fetch; conflicts return stoppedIn, another stop is 409 operation-stopped with git's output. Aborting the request stops git only until it changes files, which the progress says with canCancel. */
     post: operations['Pull'];
     delete?: never;
     options?: never;
@@ -1216,7 +1216,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Pushes the current branch to its upstream of the same name, or to the given remote and tracks it. 409 branch-changed when it is not the given one, upstream-missing, or push-rejected with the reason: fetch-first, non-fast-forward with the commits that forcing it would delete from the remote (replaced: count, latest, isWholeBranch), stale-info when the remote branch moved since the last fetch, not-integrated when it has fetched commits that the branch never had, remote-rejected or other. 409 commits-not-downloaded when a forced push would delete history that a shallow clone does not have, and nothing is pushed. */
+    /** @description Pushes the current branch to its upstream of the same name, or to the given remote and tracks it. 409 branch-changed when it is not the given one, upstream-missing, or push-rejected with the reason: fetch-first, non-fast-forward with the commits that forcing it would delete from the remote (replaced: count, latest, isWholeBranch), stale-info when the remote branch moved since the last fetch, not-integrated when it has fetched commits that the branch never had, remote-rejected or other. 409 commits-not-downloaded when a forced push would delete history that a shallow clone does not have, and nothing is pushed; names-shared like switching. */
     post: operations['Push'];
     delete?: never;
     options?: never;

@@ -105,6 +105,7 @@ public sealed class WriteSession
     /// <exception cref="RepositoryLockedException">Another git process holds a lock of the repository.</exception>
     /// <exception cref="DamagedObjectsException">The repository has damaged objects that git takes for stored.</exception>
     /// <exception cref="HeadUnreadableException">git would take the current branch for one without commits.</exception>
+    /// <exception cref="RefFileSharedException">git takes the commits of another branch for those of the current one.</exception>
     public async Task<GitResult> RunAsync(IReadOnlyList<string> arguments, WriteInput input, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(input);
@@ -133,6 +134,7 @@ public sealed class WriteSession
                 throw unreadable;
             }
 
+            await SharedRefFiles.EnsureHeadIsOwnAsync(this, seen.Name, cancellationToken);
             Head = movesHead ? null : seen;
         }
 
