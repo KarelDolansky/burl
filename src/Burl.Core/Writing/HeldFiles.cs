@@ -21,6 +21,7 @@ internal static partial class HeldFiles
     private const uint WriteAccess = 0x2;
     private const uint OpenExisting = 3;
     private const uint OpenLinkItself = 0x0020_0000;
+    private const uint BackupSemantics = 0x0200_0000;
     private const int WindowsAccessDenied = 5;
     private const int SharingViolation = 32;
     private const int LongPath = 260;
@@ -88,20 +89,25 @@ internal static partial class HeldFiles
     [SupportedOSPlatform("windows")]
     private static bool IsHeldOnWindows(string location)
     {
-        var error = ErrorOfOpening(location, DeleteAccess | WriteAccess);
+        var error = ErrorOfOpening(location, DeleteAccess | WriteAccess, OpenLinkItself);
         if (error == WindowsAccessDenied)
         {
-            // A read-only file cannot be written, but git deletes it.
-            error = ErrorOfOpening(location, DeleteAccess);
+            if (Directory.Exists(location))
+            {
+                return false;
+            }
+
+            // git also deletes a read-only file and, with the backup privilege of an administrator, one that denies it.
+            error = ErrorOfOpening(location, DeleteAccess, OpenLinkItself | BackupSemantics);
         }
 
-        return error == SharingViolation || (error == WindowsAccessDenied && !Directory.Exists(location));
+        return error is SharingViolation or WindowsAccessDenied;
     }
 
     [SupportedOSPlatform("windows")]
-    private static int ErrorOfOpening(string location, uint access)
+    private static int ErrorOfOpening(string location, uint access, uint flags)
     {
-        using var handle = CreateFile(Extended(location), access, share: 0, 0, OpenExisting, OpenLinkItself, 0);
+        using var handle = CreateFile(Extended(location), access, share: 0, 0, OpenExisting, flags, 0);
         return handle.IsInvalid ? Marshal.GetLastPInvokeError() : 0;
     }
 

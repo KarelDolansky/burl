@@ -43,6 +43,36 @@ internal static class HeldFile
         return new ProtectedFile(path);
     }
 
+    /// <summary>
+    /// Whether this process and the programs it starts delete a file in spite of <see cref="Protect"/>. The shell of Git for
+    /// Windows gives an administrator's programs the privilege for backups.
+    /// </summary>
+    public static bool ProtectionIsIgnored()
+    {
+        var directory = Directory.CreateTempSubdirectory("burl-protected-").FullName;
+        try
+        {
+            var file = Path.Combine(directory, "f.txt");
+            File.WriteAllText(file, "");
+            using (Protect(file))
+            {
+                try
+                {
+                    File.Delete(file);
+                    return true;
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    return false;
+                }
+            }
+        }
+        finally
+        {
+            TestDirectory.Delete(directory);
+        }
+    }
+
     /// <summary>The file is held from the moment on when git writes another one, until this is disposed. git needs to trust the repository.</summary>
     public static IDisposable HoldOnceGitWrites(TestRepository repository, string trigger, string path)
     {
@@ -78,9 +108,13 @@ internal static class HeldFile
 
         private void Change(Action<FileSecurity> changeFile, Action<DirectorySecurity> changeDirectory)
         {
-            var file = _file.GetAccessControl();
-            changeFile(file);
-            _file.SetAccessControl(file);
+            if (File.Exists(_file.FullName))
+            {
+                var file = _file.GetAccessControl();
+                changeFile(file);
+                _file.SetAccessControl(file);
+            }
+
             var folder = _file.Directory!;
             var directory = folder.GetAccessControl();
             changeDirectory(directory);

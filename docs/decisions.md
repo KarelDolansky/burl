@@ -315,7 +315,8 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   or delete whether that is possible (`HeldFiles`), and does nothing when it is not (409 `files-held` with the paths).
   On Windows nobody may have the file open, not even for reading and with its deletion shared, because before Windows 11
   the name of a deleted file stays taken until the last program closed it; a scanner that has it open for a moment is
-  waited for. Elsewhere only the folder has to be writable. A program can still open a file while git runs, so
+  waited for. The question is asked with the same rights as git has: in Git Bash an administrator deletes also files that
+  deny it. Elsewhere only the folder has to be writable. A program can still open a file while git runs, so
   `WriteSession` reads git's messages about files it could not write, and 409 `files-not-written` says whether git went
   on to the end and what to do with the files. Discards and their undo are checked the same way.
 - **Filters that must not fail.** git runs a filter with `filter.<name>.required` file by file while it changes the working

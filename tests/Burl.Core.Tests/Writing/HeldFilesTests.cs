@@ -157,7 +157,15 @@ public sealed class HeldFilesTests : IDisposable
 
         using (HeldFile.Protect(_repository.FullPath("changed/f.txt")))
         {
-            await RefusesWhatGitCannotDoAsync(context);
+            if (HeldFile.ProtectionIsIgnored())
+            {
+                await DoAsync("switch", context);
+                Read("changed/f.txt").ShouldBe("topic\n");
+            }
+            else
+            {
+                await RefusesWhatGitCannotDoAsync(context);
+            }
         }
     }
 
