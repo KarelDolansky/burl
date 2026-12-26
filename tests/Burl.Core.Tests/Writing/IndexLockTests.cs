@@ -13,7 +13,10 @@ namespace Burl.Core.Tests.Writing;
 public sealed class IndexLockTests : IDisposable
 {
     private static readonly TimeSpan QuietTime = TimeSpan.FromSeconds(2);
-    private static readonly TimeSpan NoTime = TimeSpan.FromSeconds(1.5);
+
+    /// <summary>For writes that must not wait: longer than a slow computer needs for them.</summary>
+    private static readonly TimeSpan LongQuietTime = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan NoWait = LongQuietTime * 0.75;
     private readonly TestRepository _repository = TestRepository.Create();
     private readonly string _index;
 
@@ -28,29 +31,29 @@ public sealed class IndexLockTests : IDisposable
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private static RepositoryWriter CreateWriter(TimeSpan? limit = null) =>
-        Writers.CreateTrusting(new GitOptions { IndexLockWait = limit ?? TimeSpan.FromMinutes(1), IndexQuietTime = QuietTime });
+    private static RepositoryWriter CreateWriter(TimeSpan? limit = null, TimeSpan? quietTime = null) =>
+        Writers.CreateTrusting(new GitOptions { IndexLockWait = limit ?? TimeSpan.FromMinutes(1), IndexQuietTime = quietTime ?? QuietTime });
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task AWrite_WaitsUntilNobodyHasWrittenTheIndexForAWhile(bool isSave)
     {
-        WrittenByAnotherProgram(DateTime.UtcNow);
-        var writer = CreateWriter();
+        WrittenByAnotherProgram(DateTime.UtcNow - LongQuietTime + QuietTime);
+        var writer = CreateWriter(quietTime: LongQuietTime);
 
-        (await TimeOfAsync(() => WriteAsync(writer, isSave))).ShouldBeInRange(QuietTime * 0.5, QuietTime * 5);
-        (await TimeOfAsync(() => WriteAsync(writer, isSave))).ShouldBeLessThan(NoTime);
+        (await TimeOfAsync(() => WriteAsync(writer, isSave))).ShouldBeInRange(QuietTime * 0.5, NoWait);
+        (await TimeOfAsync(() => WriteAsync(writer, isSave))).ShouldBeLessThan(NoWait);
     }
 
     [Fact]
     public async Task AWrite_DoesNotWaitForAnIndexThatIsOldOrThatThisApplicationHasWritten()
     {
-        WrittenByAnotherProgram(DateTime.UtcNow - QuietTime);
-        var writer = CreateWriter();
+        WrittenByAnotherProgram(DateTime.UtcNow - LongQuietTime);
+        var writer = CreateWriter(quietTime: LongQuietTime);
 
-        (await TimeOfAsync(() => StageAsync(writer, "a.txt"))).ShouldBeLessThan(NoTime);
-        (await TimeOfAsync(() => StageAsync(writer, "b.txt"))).ShouldBeLessThan(NoTime);
+        (await TimeOfAsync(() => StageAsync(writer, "a.txt"))).ShouldBeLessThan(NoWait);
+        (await TimeOfAsync(() => StageAsync(writer, "b.txt"))).ShouldBeLessThan(NoWait);
 
         _repository.Git("status", "--porcelain").ShouldBe("M  a.txt\nM  b.txt");
     }
@@ -75,14 +78,14 @@ public sealed class IndexLockTests : IDisposable
     {
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         WrittenByAnotherProgram(DateTime.UtcNow);
-        var writer = CreateWriter();
+        var writer = CreateWriter(quietTime: LongQuietTime);
 
         (await TimeOfAsync(async () =>
         {
             await BranchService.CreateAsync(writer, context, "topic", "refs/heads/main", switchTo: false, leftCommit: null, Token);
             await BranchService.RenameAsync(writer, context, "topic", "other", Token);
             await BranchService.DeleteAsync(writer, context, "other", unmergedCommit: null, Token);
-        })).ShouldBeLessThan(NoTime);
+        })).ShouldBeLessThan(NoWait);
     }
 
     [Fact]

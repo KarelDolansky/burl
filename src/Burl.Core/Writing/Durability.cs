@@ -49,6 +49,9 @@ internal sealed record Durability(
             : new Durability([Everything], [Everything, Together], FlushesAfterMany: true);
     }
 
+    /// <summary>The files that no setting is for are flushed after each command (<see cref="StateFiles"/>).</summary>
+    public bool FlushesStateFiles => Settings.Count > 0;
+
     /// <param name="command">git's subcommand.</param>
     /// <param name="writesMany">It writes many objects and no ref to them.</param>
     public IReadOnlyList<KeyValuePair<string, string>> SettingsOf(string command, bool writesMany) =>

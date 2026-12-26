@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { StashEntry } from '../api/branches';
 import { ApiError } from '../api/problem';
-import { applyStash, dropStash, pushStash } from '../api/stashWrites';
+import { applyStash, dropStash, keepStash, pushStash } from '../api/stashWrites';
 import { useRepositoryState } from '../app/useRepositoryState';
 import { useWriteRunner } from '../app/useWriteRunner';
 import { WriteTrustDialog } from '../changes/WriteTrustDialog';
@@ -166,6 +166,15 @@ export function useStashActions(repoId: string, name: string, onDone: () => void
     },
     pop: (stash: StashEntry) => {
       apply(stash, true, true);
+    },
+    /** Adds stashes that git does not list any more to its list again. */
+    addToList: (stashes: readonly StashEntry[]) => {
+      perform('stash', async () => {
+        setNotice(null);
+        for (const stash of stashes.toReversed()) {
+          await keepStash(repoId, stash.commit.id);
+        }
+      });
     },
     /** Asks, then drops the stash. */
     drop: (stash: StashEntry) => {

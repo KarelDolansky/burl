@@ -21,8 +21,8 @@ public sealed record StashApplyRequest(string Commit, bool? Pop, bool? RestoreIn
 /// <param name="Commit">The stash's commit id.</param>
 public sealed record StashDropRequest(string Commit);
 
-/// <summary>Changes that git put aside and did not bring back.</summary>
-/// <param name="Commit">The <c>leftStash</c> of <c>GET /status</c>.</param>
+/// <summary>Changes that no list of git shows.</summary>
+/// <param name="Commit">The <c>leftStash</c> of <c>GET /status</c>, or a stash of <c>GET /stashes</c> that is not listed.</param>
 public sealed record StashKeepRequest(string Commit);
 
 /// <summary>Write operations on stashes.</summary>
@@ -45,8 +45,8 @@ internal static class StashWriteEndpoints
             .WithDescription("Deletes a stash. 404 stash-not-found when it no longer exists; 409 stash-not-dropped when other programs kept changing the list.");
 
         repo.MapPost("/keep", KeepAsync)
-            .WithName("KeepLeftStash")
-            .WithDescription("Adds the changes that git put aside for a merge and did not bring back (leftStash of the status) to the list of stashes. No file changes. 404 stash-not-found when git has none or others put aside now, or a merge in progress brings them back.");
+            .WithName("KeepStash")
+            .WithDescription("Adds the changes that git put aside for a merge and did not bring back (leftStash of the status), or a stash that is missing in the list of git (isListed false), to the list of stashes. No file changes. 404 stash-not-found when git has none or others put aside now, a merge in progress brings them back, or the stash is in the list; 422 git-refused when git does not add it.");
 
         return app;
     }
@@ -87,7 +87,7 @@ internal static class StashWriteEndpoints
     /// <param name="cancellationToken">Request aborted.</param>
     private static async Task<NoContent> KeepAsync(string repoId, StashKeepRequest request, RepositoryRegistry registry, RepositoryWriter writer, CancellationToken cancellationToken)
     {
-        await StashWriteService.KeepLeftAsync(writer, registry.Get(repoId), request.Commit, cancellationToken);
+        await StashWriteService.KeepAsync(writer, registry.Get(repoId), request.Commit, cancellationToken);
         return TypedResults.NoContent();
     }
 }

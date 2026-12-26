@@ -961,7 +961,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Commits what is staged, or replaces the last commit with it (amend). The repository's hooks run. 400 for an empty message, 409 identity-missing when user.name or user.email is not set, 409 conflicts-unresolved with the paths in conflict, 409 files-in-the-way when the commit ends a merge whose automatic stash (merge.autoStash) would overwrite files that git does not track, 409 changes-put-aside like merge when git was stopped before it brought them back, 409 head-unreadable like the status, 422 commit-refused when git does not commit (nothing staged, a hook failed, the commit could not be signed) with git's or the hook's output. */
+    /** @description Commits what is staged, or replaces the last commit with it (amend). The repository's hooks run. 400 for an empty message, 409 identity-missing when user.name or user.email is not set, 409 conflicts-unresolved with the paths in conflict, 409 files-in-the-way when the commit ends a merge whose automatic stash (merge.autoStash) would overwrite files that git does not track, 409 changes-put-aside like merge when git was stopped before it brought them back, 409 head-unreadable like the status, 409 operation-damaged with the path when a merge or cherry-pick would lose its second parent or author because of a damaged file, 422 commit-refused when git does not commit (nothing staged, a hook failed, the commit could not be signed) with git's or the hook's output. */
     post: operations['Commit'];
     delete?: never;
     options?: never;
@@ -1282,7 +1282,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description Stashes, newest first, with the commit of each and of its untracked part; their changes come from `/commit/{revision}`. */
+    /** @description Stashes, newest first, with the commit of each and of its untracked part; their changes come from `/commit/{revision}`. First come those that git does not list any more after a power failure (isListed false); `/stashes/keep` adds them again. */
     get: operations['GetStashes'];
     put?: never;
     /** @description Saves the local changes, or those of the given paths, as a stash and cleans the working tree. created is false when there was nothing to stash; 409 path-not-stashable when a path has a staged deletion or no longer exists; 409 operation-not-stashable when all changes are to be stashed while a merge, cherry-pick or revert waits for its commit; 409 files-in-the-way when the stash would not have files that are in place of a tracked one; 409 marked-files-changed like merge, 409 files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching. */
@@ -1336,8 +1336,8 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Adds the changes that git put aside for a merge and did not bring back (leftStash of the status) to the list of stashes. No file changes. 404 stash-not-found when git has none or others put aside now, or a merge in progress brings them back. */
-    post: operations['KeepLeftStash'];
+    /** @description Adds the changes that git put aside for a merge and did not bring back (leftStash of the status), or a stash that is missing in the list of git (isListed false), to the list of stashes. No file changes. 404 stash-not-found when git has none or others put aside now, a merge in progress brings them back, or the stash is in the list; 422 git-refused when git does not add it. */
+    post: operations['KeepStash'];
     delete?: never;
     options?: never;
     head?: never;
@@ -1456,7 +1456,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Continues the rebase with each commit's message, or a cherry-pick or revert of several commits with the next one. 409 conflicts-unresolved with the paths still conflicted, 409 commit-pending when the commit a cherry-pick or revert stopped at is not made yet, 409 operation-moved-on when it stopped at another commit than the given one, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full and operation-stopped like merge; the files that an automatic stash of the rebase brings back count too. */
+    /** @description Continues the rebase with each commit's message, or a cherry-pick or revert of several commits with the next one. 409 conflicts-unresolved with the paths still conflicted, 409 commit-pending when the commit a cherry-pick or revert stopped at is not made yet, 409 operation-moved-on when it stopped at another commit than the given one, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full and operation-stopped like merge; the files that an automatic stash of the rebase brings back count too. 409 operation-damaged with the path when a file in which git keeps the state of the operation is empty or damaged, as after a power failure: git would leave out commits or changes and report success. */
     post: operations['ContinueOperation'];
     delete?: never;
     options?: never;
@@ -1473,7 +1473,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. Files whose uncommitted content git replaces are copied first and listed with the discards; 413 discard-too-large and 409 discard-files-changed like discard. 409 operation-moved-on like continue, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full and operation-stopped like merge. */
+    /** @description Leaves out the commit the rebase, cherry-pick or revert stopped at and continues. Files whose uncommitted content git replaces are copied first and listed with the discards; 413 discard-too-large and 409 discard-files-changed like discard. 409 operation-moved-on and operation-damaged like continue, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full and operation-stopped like merge. */
     post: operations['SkipCommit'];
     delete?: never;
     options?: never;
@@ -1490,7 +1490,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Aborts the merge, rebase, cherry-pick or revert in progress. Files are copied first like skip. 409 files-in-the-way when a folder is in place of a file or the other way round, 409 files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching, 409 no-operation when there is none, 409 changes-put-aside like merge when git had not started the rebase, which is over then. */
+    /** @description Aborts the merge, rebase, cherry-pick or revert in progress. Files are copied first like skip. 409 files-in-the-way when a folder is in place of a file or the other way round, 409 files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching, 409 no-operation when there is none, 409 operation-damaged like continue when git could not abort or would not bring back an automatic stash, 409 changes-put-aside like merge when git had not started the rebase, which is over then. */
     post: operations['AbortOperation'];
     delete?: never;
     options?: never;
@@ -3394,7 +3394,7 @@ export interface components {
     };
     /** @description One stash, newest first in `git stash list`. */
     StashEntry: {
-      /** @description The reflog selector, `stash@{0}` for the newest. */
+      /** @description The reflog selector, `stash@{0}` for the newest; `not listed` without one. */
       name: string;
       /** @description The stash message (`WIP on main: …` or `On main: &lt;message&gt;`). */
       message: string;
@@ -3405,12 +3405,17 @@ export interface components {
       commit: components['schemas']['CommitSummary'];
       /** @description Full id of the commit of the stashed untracked files; `null` for none. */
       untrackedCommit: null | string;
+      /**
+       * @description Whether git has it in the list. After a power failure one can be missing there, although nothing of it is lost: git
+       *     applies and deletes only those in the list, so it has to be added again first.
+       */
+      isListed: boolean;
       /** @description Full id of the commit the stash was made on. */
       baseCommit?: null | string;
     };
-    /** @description Changes that git put aside and did not bring back. */
+    /** @description Changes that no list of git shows. */
     StashKeepRequest: {
-      /** @description The `leftStash` of `GET /status`. */
+      /** @description The `leftStash` of `GET /status`, or a stash of `GET /stashes` that is not listed. */
       commit: string;
     };
     StashPushRequest: {
@@ -5719,7 +5724,7 @@ export interface operations {
       };
     };
   };
-  KeepLeftStash: {
+  KeepStash: {
     parameters: {
       query?: never;
       header?: never;

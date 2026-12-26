@@ -163,8 +163,14 @@ public static class WriteCommandPolicy
             new(["--quit"], TakesPaths: false),
         ],
 
-        // A commit object with the message from standard input on top of a commit and with a tree; no ref moves.
-        ["commit-tree"] = [new(["-F", "-", "-p"], TakesPaths: false, Values: 2)],
+        // A commit object with the message from standard input on top of a commit and with a tree; no ref moves. With two
+        // or three parents it is a copy of a stash.
+        ["commit-tree"] =
+        [
+            new(["-F", "-", "-p"], TakesPaths: false, Values: 2),
+            new(["-F", "-"], TakesPaths: false, Values: 1, Parents: 2),
+            new(["-F", "-"], TakesPaths: false, Values: 1, Parents: 3),
+        ],
 
         // Apply one commit on top of HEAD, or its reverse, with a message git prepares (no editor). One that stopped with
         // conflicts is concluded by a commit or aborted; one of several commits, started elsewhere, continues with the rest.
@@ -240,8 +246,9 @@ public static class WriteCommandPolicy
     /// value as an option and it may start with <c>-</c>; it must still not be empty.
     /// </param>
     /// <param name="ValuesDifferInCase">The two values must be the same name in different letter case.</param>
+    /// <param name="Parents">Number of <c>-p &lt;commit&gt;</c> before the values; none may be empty or start with <c>-</c>.</param>
     /// <param name="CreatesBranch">The first value is the full name of a branch, and an empty old value after the values makes git refuse one that exists.</param>
-    private sealed record WriteCommandShape(string[] Options, bool TakesPaths, int Values = 0, bool FirstValueIsOptionArgument = false, bool ValuesDifferInCase = false, bool CreatesBranch = false)
+    private sealed record WriteCommandShape(string[] Options, bool TakesPaths, int Values = 0, bool FirstValueIsOptionArgument = false, bool ValuesDifferInCase = false, int Parents = 0, bool CreatesBranch = false)
     {
         public bool Matches(GitRequest request)
         {
@@ -251,7 +258,13 @@ public static class WriteCommandPolicy
                 return false;
             }
 
-            var tail = rest.Skip(Options.Length).ToList();
+            var parents = rest.Skip(Options.Length).Take(2 * Parents).ToList();
+            if (parents.Count < 2 * Parents || parents.Chunk(2).Any(parent => parent is not ["-p", { Length: > 0 } id] || id[0] == '-'))
+            {
+                return false;
+            }
+
+            var tail = rest.Skip(Options.Length + parents.Count).ToList();
             if (tail.Count < Values || !tail.Take(Values).Select((value, index) => value.Length > 0 && (value[0] != '-' || (index == 0 && FirstValueIsOptionArgument))).All(valid => valid))
             {
                 return false;

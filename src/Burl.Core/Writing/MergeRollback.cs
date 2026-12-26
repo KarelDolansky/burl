@@ -39,7 +39,7 @@ internal sealed class MergeRollback
     public async Task<ChangesPutAside?> KeepAsync(int? exitCode)
     {
         if (exitCode is Done or Conflicts
-            || await OperationHead.ReadAsync(_session.Repository, OperationHead.Merge, CancellationToken.None) is not null)
+            || await OperationHead.IsMergingAsync(_session.Repository, CancellationToken.None))
         {
             return null;
         }

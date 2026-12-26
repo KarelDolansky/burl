@@ -344,7 +344,7 @@ public sealed class AutomaticStashTests : IDisposable
     [Theory]
     [InlineData("files")]
     [InlineData("reftable")]
-    public async Task KeepLeftAsync_AddsTheChangesThatAMergeLeftBehindToTheListOfStashes(string refs)
+    public async Task KeepAsync_AddsTheChangesThatAMergeLeftBehindToTheListOfStashes(string refs)
     {
         UseRefs(refs);
 
@@ -353,18 +353,18 @@ public sealed class AutomaticStashTests : IDisposable
         var stash = LeaveBehind();
         (await StatusService.GetStatusAsync(context, Token)).LeftStash.ShouldBe(stash);
 
-        await StashWriteService.KeepLeftAsync(Writer, context, stash, Token);
+        await StashWriteService.KeepAsync(Writer, context, stash, Token);
 
         Ref().ShouldBeNull();
         Stashes().ShouldBe($"{stash} autostash");
         Read("settings.txt").ShouldBe("settings\n");
         (await StatusService.GetStatusAsync(context, Token)).LeftStash.ShouldBeNull();
-        await Should.ThrowAsync<StashNotFoundException>(() => StashWriteService.KeepLeftAsync(Writer, context, stash, Token));
+        await Should.ThrowAsync<StashNotFoundException>(() => StashWriteService.KeepAsync(Writer, context, stash, Token));
         Stashes().ShouldBe($"{stash} autostash");
     }
 
     [Fact]
-    public async Task KeepLeftAsync_LeavesOtherChangesAlone()
+    public async Task KeepAsync_LeavesOtherChangesAlone()
     {
         var seen = LeaveBehind();
         _repository.WriteFile("a.txt", Mine);
@@ -372,21 +372,21 @@ public sealed class AutomaticStashTests : IDisposable
         _repository.Git("update-ref", "MERGE_AUTOSTASH", newer);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await Should.ThrowAsync<StashNotFoundException>(() => StashWriteService.KeepLeftAsync(Writer, context, seen, Token));
+        await Should.ThrowAsync<StashNotFoundException>(() => StashWriteService.KeepAsync(Writer, context, seen, Token));
 
         Ref().ShouldBe(newer);
         Stashes().ShouldBeEmpty();
     }
 
     [Fact]
-    public async Task KeepLeftAsync_LeavesTheChangesToAMergeInProgress()
+    public async Task KeepAsync_LeavesTheChangesToAMergeInProgress()
     {
         Stop("merge", "settings.txt");
         var stash = Ref().ShouldNotBeNull();
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         (await StatusService.GetStatusAsync(context, Token)).LeftStash.ShouldBeNull();
-        await Should.ThrowAsync<StashNotFoundException>(() => StashWriteService.KeepLeftAsync(Writer, context, stash, Token));
+        await Should.ThrowAsync<StashNotFoundException>(() => StashWriteService.KeepAsync(Writer, context, stash, Token));
 
         Ref().ShouldBe(stash);
         Stashes().ShouldBeEmpty();

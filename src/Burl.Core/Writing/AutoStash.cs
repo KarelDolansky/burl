@@ -73,7 +73,7 @@ internal sealed partial class AutoStash
 
     private static async Task<string?> NamedLeftBehindAsync(RepositoryContext repository, CancellationToken cancellationToken) =>
         await OperationHead.ReadAsync(repository, Ref, cancellationToken) is { } stash
-        && await OperationHead.ReadAsync(repository, OperationHead.Merge, cancellationToken) is null
+        && !await OperationHead.IsMergingAsync(repository, cancellationToken)
             ? stash
             : null;
 
@@ -128,7 +128,7 @@ internal sealed partial class AutoStash
     public async Task<ChangesPutAside?> KeepAsync()
     {
         var left = await ReadAsync(_session, Ref, CancellationToken.None);
-        var isMerging = await ReadAsync(_session, OperationHead.Merge, CancellationToken.None) is not null;
+        var isMerging = await OperationHead.IsMergingAsync(_session.Repository, CancellationToken.None);
 
         // A commit deletes the ref only after it applied the changes, and leaves it alone when it is not made.
         var isCommit = _headOfCommit is not null;

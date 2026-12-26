@@ -14,6 +14,7 @@ import { ErrorMessage } from '../ui/ErrorMessage';
 import { listMoveTarget } from '../ui/listKeys';
 import { useCopyText } from '../ui/useCopyText';
 import { PaneHeader } from '../ui/PaneHeader';
+import { onSingleClick } from '../ui/singleClick';
 import { SplitPane } from '../ui/SplitPane';
 import { StashDetail, type StashPart } from './StashDetail';
 import { StashNotices } from './StashNotices';
@@ -113,7 +114,11 @@ function StashList({
                 setMenu({ stash, x: event.clientX, y: event.clientY });
               }}
             >
-              <span className="w-[7.3em] shrink-0 font-mono text-small text-muted">{stash.name}</span>
+              <span
+                className={`w-[7.3em] shrink-0 font-mono text-small ${stash.isListed ? 'text-muted' : 'text-status-fail'}`}
+              >
+                {stash.name}
+              </span>
               <span className="min-w-0 flex-1 truncate">{stash.message}</span>
               {stash.untrackedCommit !== null && (
                 <span
@@ -175,7 +180,19 @@ export function StashesView() {
   const actions = useStashActions(repoId, 'stashes', focusList);
   const { writable } = useRepositoryAccess();
   const noWorkingTree = hasWorkingTree ? undefined : 'A bare repository has no working tree';
-  const actionsOf = (stash: StashEntry): MenuAction[] => [
+  const unlisted = stashes.data?.filter((stash) => !stash.isListed) ?? [];
+  const actionsOf = (stash: StashEntry): MenuAction[] =>
+    stash.isListed
+      ? actionsOfListed(stash)
+      : [
+          {
+            label: 'Add to the list',
+            onSelect: () => {
+              actions.addToList([stash]);
+            },
+          },
+        ];
+  const actionsOfListed = (stash: StashEntry): MenuAction[] => [
     {
       label: 'Apply',
       disabled: !hasWorkingTree,
@@ -273,6 +290,36 @@ export function StashesView() {
               <div className="p-pad">
                 <ErrorMessage error={stashes.error} />
               </div>
+            )}
+            {unlisted.length > 0 && (
+              <section
+                aria-label="Stashes that git does not list"
+                className="flex flex-wrap items-center gap-2 border-b border-border bg-panel-2 p-pad"
+              >
+                <p className="min-w-0 flex-1">
+                  <span className="font-semibold">
+                    git does not list{' '}
+                    {unlisted.length === 1 ? 'a stash' : `${String(unlisted.length)} stashes`} any more.
+                  </span>{' '}
+                  <span className="text-muted">
+                    The computer probably lost power before the list was on the disk. The changes are all
+                    there: add {unlisted.length === 1 ? 'it' : 'them'} to the list to use{' '}
+                    {unlisted.length === 1 ? 'it' : 'them'} again.
+                  </span>
+                </p>
+                {writable && (
+                  <button
+                    type="button"
+                    className="rounded-ui border border-border px-2 text-small hover:bg-hover disabled:text-muted"
+                    disabled={actions.pending}
+                    onClick={onSingleClick(() => {
+                      actions.addToList(unlisted);
+                    })}
+                  >
+                    Add to the list
+                  </button>
+                )}
+              </section>
             )}
             {stashes.data?.length === 0 && <p className="p-pad text-muted">No stashes.</p>}
             {stashes.data !== undefined && stashes.data.length > 0 && (

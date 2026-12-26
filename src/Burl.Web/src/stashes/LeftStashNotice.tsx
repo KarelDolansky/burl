@@ -1,4 +1,4 @@
-import { keepLeftStash } from '../api/stashWrites';
+import { keepStash } from '../api/stashWrites';
 import { useRepositoryAccess } from '../app/repositoryAccess';
 import { useRepositoryStatus } from '../app/useRepositoryStatus';
 import { useWriteRunner } from '../app/useWriteRunner';
@@ -40,7 +40,7 @@ export function LeftStashNotice({ repoId }: { repoId: string }) {
             className={buttonClass}
             disabled={runner.pending}
             onClick={onSingleClick(() => {
-              runner.perform('stash', () => keepLeftStash(repoId, stash));
+              runner.perform('stash', () => keepStash(repoId, stash));
             })}
           >
             Add to Stashes

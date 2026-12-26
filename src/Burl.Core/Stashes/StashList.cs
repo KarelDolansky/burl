@@ -24,6 +24,13 @@ internal static partial class StashList
     public static Task StoreAsync(WriteSession session, string commit, string message) =>
         session.RunAsync(["stash", "store", "--quiet", "--message", message, commit], CancellationToken.None);
 
+    /// <summary>The message of a stash, which the list shows too.</summary>
+    public static async Task<string> MessageOfAsync(WriteSession session, string commit)
+    {
+        var message = await session.ReadAsync(["log", "-1", "--encoding=UTF-8", "--format=%B", commit, "--"], CancellationToken.None);
+        return Encoding.UTF8.GetString(message.StandardOutput.Span).Trim();
+    }
+
     /// <summary>
     /// Deletes a stash. When another program has made a stash in between and git has deleted that one, it goes back to the
     /// list.
@@ -60,8 +67,7 @@ internal static partial class StashList
 
             foreach (var other in others)
             {
-                var message = await session.ReadAsync(["log", "-1", "--encoding=UTF-8", "--format=%B", other, "--"], CancellationToken.None);
-                await StoreAsync(session, other, Encoding.UTF8.GetString(message.StandardOutput.Span).Trim());
+                await StoreAsync(session, other, await MessageOfAsync(session, other));
             }
 
             if (isDropped)

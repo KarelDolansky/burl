@@ -1,6 +1,7 @@
 using Burl.Core.Committing;
 using Burl.Core.Files;
 using Burl.Core.Git;
+using Burl.Core.Operations;
 using Burl.Core.Remotes;
 using Burl.Core.Repositories;
 using Burl.Core.Stashes;
@@ -33,6 +34,7 @@ public sealed class GitExceptionHandlerTests
         { new DamagedContentsException(["a.txt"]), StatusCodes.Status409Conflict, "contents-damaged" },
         { new DamagedObjectsException("/repository/.git", ["objects/12/34"]), StatusCodes.Status409Conflict, "objects-damaged" },
         { new HeadUnreadableException("main"), StatusCodes.Status409Conflict, "head-unreadable" },
+        { new OperationDamagedException(OperationInProgress.Merge, "MERGE_HEAD", "git would not make a merge.", "Abort it."), StatusCodes.Status409Conflict, "operation-damaged" },
         { new FilterFailedException("error", new InvalidOperationException()), StatusCodes.Status409Conflict, "filter-failed" },
         { new GitStoppedException("git switch ended."), StatusCodes.Status422UnprocessableEntity, "git-stopped" },
         { new DiskFullException(neededBytes: 2, freeBytes: 1), StatusCodes.Status409Conflict, "disk-full" },

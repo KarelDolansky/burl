@@ -147,6 +147,7 @@ public sealed class WriteSession
             _head = movesHead ? null : seen;
         }
 
+        var state = Durability.FlushesStateFiles ? StateFiles.Before(_repository) : null;
         GitResult? result = null;
         var errors = string.Empty;
         try
@@ -175,6 +176,11 @@ public sealed class WriteSession
         }
         finally
         {
+            if (state is not null)
+            {
+                await state.FlushChangedAsync();
+            }
+
             if (!ChangesOnlyStashList(arguments) && !RepositoryLockedException.IsLockFailure(errors))
             {
                 _index.NoteOwn(request.Subcommand);

@@ -79,13 +79,15 @@ public static class StashWriteService
             {
                 await EnsureStashableAsync(session, repository.WorkingTree!, paths, token);
             }
-            else if (await OperationDetails.ReadAsync(repository, token) is { Operation: { } running, Incoming: not null })
+            else if (await OperationDetails.ReadAsync(repository, token) is { Operation: { } running } details
+                && (details.Incoming is not null || running == OperationInProgress.Merge))
             {
                 throw new OperationNotStashableException(running);
             }
 
             await FilesInTheWay.EnsureNoneForNewStashAsync(session, paths, includeUntracked, token);
             var files = await EnsureNotHeldAsync(session, repository.WorkingTree!, paths, includeUntracked, token);
+            await UnlistedStashes.AddAllToListAsync(session, token);
             var before = await StashTipAsync(session, token);
 
             // With --quiet git keeps to itself why it could not stash.
@@ -215,26 +217,33 @@ public static class StashWriteService
     }
 
     /// <summary>
-    /// Adds the changes that git put aside for a merge and did not bring back (<see cref="RepositoryStatus.LeftStash"/>) to
-    /// the list of stashes. No file changes.
+    /// Adds changes that no list shows to the list of stashes: those that git put aside for a merge and did not bring back
+    /// (<see cref="RepositoryStatus.LeftStash"/>), or a stash that is missing in the list. No file changes.
     /// </summary>
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">The repository.</param>
     /// <param name="commit">The commit with the changes.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
-    /// <exception cref="StashNotFoundException">git has other changes put aside now, or none, or a merge in progress brings them back.</exception>
-    public static Task KeepLeftAsync(RepositoryWriter writer, RepositoryContext repository, string commit, CancellationToken cancellationToken)
+    /// <exception cref="StashNotFoundException">git has other changes put aside now, or none, a merge in progress brings them back, or the stash is in the list.</exception>
+    /// <exception cref="GitRefusedException">git did not add a stash that is missing in the list.</exception>
+    public static Task KeepAsync(RepositoryWriter writer, RepositoryContext repository, string commit, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentException.ThrowIfNullOrEmpty(commit);
         return writer.RunAsync(repository, async (session, token) =>
         {
-            if (await AutoStash.LeftBehindAsync(session, token) is not { } left || left != commit)
+            if (await AutoStash.LeftBehindAsync(session, token) == commit)
+            {
+                await AutoStash.KeepLeftBehindAsync(session, commit);
+            }
+            else if ((await StashService.ListAsync(repository, token)).Any(stash => !stash.IsListed && stash.Commit.Id == commit))
+            {
+                await UnlistedStashes.AddToListAsync(session, commit);
+            }
+            else
             {
                 throw new StashNotFoundException(commit);
             }
-
-            await AutoStash.KeepLeftBehindAsync(session, left);
         }, cancellationToken);
     }
 

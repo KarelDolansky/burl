@@ -51,17 +51,27 @@ public static class ReflogParser
         return moves;
     }
 
-    /// <summary>
-    /// The commits in the file of a reflog, last move first. Each line is <c>&lt;old id&gt; &lt;new id&gt; &lt;who and when&gt; TAB
-    /// &lt;message&gt;</c>; after a power failure the last ones can be cut off or hold nothing, so other lines are left out.
-    /// </summary>
-    public static IEnumerable<string> ParseFile(ReadOnlySpan<byte> content) =>
-        Encoding.UTF8.GetString(content)
+    /// <summary>The commits in the file of a reflog, last move first.</summary>
+    /// <inheritdoc cref="Entries"/>
+    public static IEnumerable<string> ParseFile(ReadOnlySpan<byte> content) => Entries(content).Select(entry => entry.New).Reverse();
+
+    /// <summary>All ids in the file of a reflog, last move first: also those that a move left, whose own entry can be missing.</summary>
+    /// <inheritdoc cref="Entries"/>
+    public static IEnumerable<string> IdsInFile(ReadOnlySpan<byte> content) =>
+        Entries(content).SelectMany(entry => new[] { entry.Old, entry.New }).Reverse().Where(id => id.Any(character => character != '0'));
+
+    /// <remarks>
+    /// Each line is <c>&lt;old id&gt; &lt;new id&gt; &lt;who and when&gt; TAB &lt;message&gt;</c>. After a power failure the last
+    /// ones can be cut off or full of zeros, and the next one then follows the zeros. Other lines are left out.
+    /// </remarks>
+    private static List<(string Old, string New)> Entries(ReadOnlySpan<byte> content) =>
+    [
+        .. Encoding.UTF8.GetString(content)
             .Split('\n')
-            .Select(line => line.Split(' ', 3))
+            .Select(line => line.TrimStart('\0').Split(' ', 3))
             .Where(fields => fields.Length == 3 && fields.Take(2).All(IsObjectId))
-            .Select(fields => fields[1])
-            .Reverse();
+            .Select(fields => (fields[0], fields[1])),
+    ];
 
     private static bool IsObjectId(string text) => text.Length is 40 or 64 && text.All(char.IsAsciiHexDigit);
 }

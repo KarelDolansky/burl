@@ -141,6 +141,7 @@ public static partial class OperationService
     /// <exception cref="CommitPendingException">The commit a cherry-pick or revert stopped at is not made yet.</exception>
     /// <exception cref="OperationMovedOnException">It stopped at another commit since.</exception>
     /// <exception cref="NoOperationInProgressException">Nothing that can continue is in progress.</exception>
+    /// <exception cref="OperationDamagedException">git would leave out commits or changes, because a file with its state is damaged.</exception>
     /// <exception cref="OperationStoppedException">It stopped again, but not at a conflict.</exception>
     public static Task<OperationOutcome> ContinueAsync(RepositoryWriter writer, RepositoryContext repository, string? stoppedAt, TimeSpan timeout, CancellationToken cancellationToken) =>
         StepAsync(writer, repository, Continue, stoppedAt, keepCopies: null, timeout, cancellationToken);
@@ -189,6 +190,7 @@ public static partial class OperationService
     /// <param name="withoutBackup">Abort without copies (the user agreed after <see cref="DiscardBackupTooLargeException"/>).</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="NoOperationInProgressException">Nothing that can be aborted is in progress.</exception>
+    /// <exception cref="OperationDamagedException">git would not bring back changes that it put aside, or cannot abort, because a file with its state is damaged.</exception>
     /// <exception cref="DiscardBackupTooLargeException">The files are too large to copy; nothing was aborted.</exception>
     /// <exception cref="DiscardFilesChangedException">Another program wrote files meanwhile; nothing was aborted.</exception>
     /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
@@ -212,6 +214,7 @@ public static partial class OperationService
                 throw new NoOperationInProgressException();
             }
 
+            await DamagedOperation.EnsureNoneAsync(repository, operation, OperationStep.Abort, token);
             if (operation == OperationInProgress.Rebase && await AutoStash.EndUnstartedRebaseAsync(session) is { } aside)
             {
                 throw new ChangesPutAsideException(aside.Commit, aside.Place, inner: null);
@@ -571,6 +574,7 @@ public static partial class OperationService
                 throw new CommitPendingException(operation);
             }
 
+            await DamagedOperation.EnsureNoneAsync(repository, operation, OperationStep.Continue, token);
             await EnsureNothingInTheWayOfRestAsync(session, operation, token);
             var overrides = operation == OperationInProgress.Rebase ? await CleanupOfRebaseAsync(session, token) : UsualRevertTitle;
             var skipped = step == Skip ? await OperationDetails.StoppedAtAsync(repository, operation, token) : null;

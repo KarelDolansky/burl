@@ -159,6 +159,24 @@ for them (`SchemaReferenceIds`).
   would take 15 s instead of 0.4, so from 50 files on `add` uses `core.fsyncMethod=batch`, and Burl then flushes the
   whole file system once (`syncfs`, about 0.1 s): with btrfs `batch` alone is not enough, and no ref names the objects
   yet. The copies of discarded files are flushed before the files go, and the restored files before the copies go.
+- **git's state files are flushed too.** `core.fsync` knows objects, the index and refs, but no other file: after a
+  switch `HEAD` is only in memory, like the reflogs, `MERGE_HEAD` and the whole state of a stopped rebase. After a
+  power failure an empty `HEAD` means a folder that is no repository, and an empty reflog a list without the last
+  stash. So after each command Burl flushes those of these files that changed (`StateFiles`), at the same time: 4 ms
+  more for staging, 7 ms for a commit or a switch. With a `core.fsync` of the user's own it does not.
+- **An operation with a damaged state does not go on.** git takes an empty file for an answer and reports success. A
+  rebase whose list of commits is empty leaves out those that remain, a merge without its `MERGE_HEAD` becomes a
+  commit with one parent, and with an empty `autostash` the changes put aside do not come back, not even after an
+  abort. So commit, continue, skip and abort look at the files first (`DamagedOperation`) and refuse with 409
+  `operation-damaged`, which names the file and the way out. An empty list of commits is right only at the last step,
+  so it is compared with the step numbers.
+- **A stash that git does not list is still shown.** The list is the reflog of `refs/stash`. When its end is lost, the
+  last stash is not shown, although the ref names it, and the next stash gets lost in the same place when the end is
+  full of zeros. Each entry names the one before it, so the ref and the file tell which are missing
+  (`UnlistedStashes`, `isListed`). git adds no entry for the commit that the ref has already, so to bring one back
+  Burl stores a copy, then the stash itself, and deletes the copy: at every moment one of them is named. Without any
+  reflog `git stash push` deletes the ref first, and with it the last stash, so Burl brings missing ones back before
+  it makes a new one.
 - **Nothing is stored beside damaged objects.** Other programs do not wait for the disk, so after a power failure the
   repository can have object files that are empty, full of zeros or half written. git takes such an object for stored: `add`,
   `commit` and `stash` do not write the content again and report nothing, the status is clean, and the next switch deletes the

@@ -95,6 +95,9 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             HeadUnreadableException unreadable => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "head-unreadable", "Last commit not readable", unreadable.Message),
                 ("branch", unreadable.Branch)),
+            OperationDamagedException damaged => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "operation-damaged", "Repository damaged", damaged.Message),
+                ("paths", new[] { damaged.File })),
             FilterFailedException filterFailed => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "filter-failed", "Files not ready", filterFailed.Message),
                 ("output", filterFailed.Output)),
