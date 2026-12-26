@@ -179,10 +179,9 @@ public static class StashWriteService
             await EnsureInListAsync(session, commit, token);
             var untracked = await EnsureUntrackedFilesFitAsync(session, repository.WorkingTree!, commit, token);
             var changed = await FilesInTheWay.EnsureNoneForStashAsync(session, commit, token);
-            if (!restoreIndex)
-            {
-                await RenamedInCase.EnsureNoneWithoutIndexAsync(session, changed, token);
-            }
+            await (restoreIndex
+                ? EnsureIndexIsKeptAsync(session, commit, token)
+                : RenamedInCase.EnsureNoneWithoutIndexAsync(session, changed, token));
 
             var wasUnmerged = await HasUnmergedFilesAsync(session, token);
             List<string> command = ["stash", "apply", "--quiet"];
@@ -256,6 +255,24 @@ public static class StashWriteService
             await EnsureNoneAlwaysChangedAsync(session, changed, token);
             throw new GitRefusedException(OutputOf(result), failure);
         }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Older git takes everything out of the index before it restores what a stash has staged, and then refuses the stash
+    /// because the index is not as it was. A staged version that differs from the file would then be nowhere.
+    /// </summary>
+    /// <exception cref="StashIndexConflictException">Something else is staged.</exception>
+    private static async Task EnsureIndexIsKeptAsync(WriteSession session, string stash, CancellationToken cancellationToken)
+    {
+        if (session.Repository.Capabilities.StashMergesIndex
+            || !(await TreeChanges.BetweenAsync(session, stash + "^1", stash + "^2", cancellationToken)).IsAny
+            || !(await TreeChanges.ToIndexAsync(session, stash + "^2", cancellationToken)).IsAny
+            || !(await TreeChanges.ToIndexAsync(session, "HEAD", cancellationToken)).IsAny)
+        {
+            return;
+        }
+
+        throw new StashIndexConflictException($"git {session.Repository.Capabilities.Version} restores staged changes only when nothing else is staged.");
     }
 
     /// <summary>Finds the files that a stash has staged with another content than in the folder.</summary>
@@ -563,7 +580,7 @@ public sealed class StashFilesInTheWayException(IReadOnlyList<string> paths)
 }
 
 /// <summary>The staged part of a stash cannot be restored on top of the current index.</summary>
-public sealed class StashIndexConflictException(string output, GitCommandFailedException inner)
+public sealed class StashIndexConflictException(string output, GitCommandFailedException? inner = null)
     : Exception("The staged changes of the stash cannot be restored. Apply it without restoring them: all its changes stay unstaged.", inner)
 {
     public string Output => output;

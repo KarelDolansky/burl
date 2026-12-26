@@ -40,5 +40,7 @@ public sealed class GitVersionTests
         new GitCapabilities(new GitVersion(2, 41, 0)).FetchAllKeepsFetchHead.ShouldBeTrue();
         new GitCapabilities(new GitVersion(2, 43, 0)).NoLazyFetch.ShouldBeFalse();
         new GitCapabilities(new GitVersion(2, 44, 0)).NoLazyFetch.ShouldBeTrue();
+        new GitCapabilities(new GitVersion(2, 97, 9)).StashMergesIndex.ShouldBeFalse();
+        new GitCapabilities(new GitVersion(2, 98, 0)).StashMergesIndex.ShouldBeTrue();
     }
 }

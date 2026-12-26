@@ -516,6 +516,57 @@ public sealed class StashWriteServiceTests : IDisposable
         _repository.Git("stash", "list").ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData("b.txt", true)]
+    [InlineData("b.txt", false)]
+    [InlineData("new.txt", true)]
+    [InlineData("new.txt", false)]
+    public async Task ApplyAsync_KeepsWhatIsStagedWhenItRestoresTheIndex(string file, bool isOnDisk)
+    {
+        _repository.WriteFile("a.txt", "stashed\n").Git("add", "a.txt");
+        _repository.Git("stash", "push", "--quiet");
+        _repository.WriteFile(file, "staged\n").Git("add", file);
+        _repository.DeleteFile(file);
+        if (isOnDisk)
+        {
+            _repository.WriteFile(file, "later\n");
+        }
+
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        Task ApplyAsync(bool restoreIndex) => StashWriteService.ApplyAsync(Writer, context, StashId(0), pop: true, restoreIndex, Token);
+
+        if (context.Capabilities.StashMergesIndex)
+        {
+            await ApplyAsync(restoreIndex: true);
+            _repository.Git("show", ":a.txt").ShouldBe("stashed");
+        }
+        else
+        {
+            await Should.ThrowAsync<StashIndexConflictException>(() => ApplyAsync(restoreIndex: true));
+            _repository.Git("show", ":" + file).ShouldBe("staged");
+            await ApplyAsync(restoreIndex: false);
+            _repository.Git("show", ":a.txt").ShouldBe("a");
+        }
+
+        _repository.Git("show", ":" + file).ShouldBe("staged");
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("stashed\n");
+        _repository.Git("stash", "list").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ApplyAsync_RestoresTheIndexWhenTheSameIsStaged()
+    {
+        _repository.WriteFile("a.txt", "stashed\n").Git("add", "a.txt");
+        _repository.Git("stash", "push", "--quiet");
+        _repository.WriteFile("a.txt", "stashed\n").Git("add", "a.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await StashWriteService.ApplyAsync(Writer, context, StashId(0), pop: true, restoreIndex: true, Token);
+
+        _repository.Git("status", "--porcelain").ShouldBe("M  a.txt");
+        _repository.Git("stash", "list").ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task ApplyAsync_BringsBackANewFileThatWasDeletedAfterItWasStaged()
     {

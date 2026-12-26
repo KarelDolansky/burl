@@ -34,6 +34,9 @@ internal sealed record TreeChanges(
     /// <param name="commit">The commit that they are made from.</param>
     public TreeChanges ContentsBefore(string commit) => new([], [], [], OldContents) { Commit = commit };
 
+    /// <summary>Whether anything changes, also a submodule.</summary>
+    public bool IsAny => Written.Count + Deleted.Count > 0;
+
     /// <summary>The paths of all changed files. git leaves the files of a submodule alone.</summary>
     public IEnumerable<string> Files => Written.Where(file => !file.IsSubmodule).Select(file => file.Path).Concat(Deleted);
 
