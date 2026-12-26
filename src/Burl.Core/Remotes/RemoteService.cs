@@ -258,7 +258,7 @@ public static class RemoteService
             token.ThrowIfCancellationRequested();
             token = CancellationToken.None;
             progress?.StartWriting();
-            var input = new WriteInput(null, timeout, OperationService.StopExitCodes, progress, OperationService.KeepCommentLines, ReflogAction: "pull");
+            var input = new WriteInput(null, timeout, OperationService.StopExitCodes, progress, [RebaseSteps.KeepCommentLines], ReflogAction: "pull");
             var result = await NetworkAsync(session, command, input, token);
 
             if (result.ExitCode == 0)

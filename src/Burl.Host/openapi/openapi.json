@@ -3130,7 +3130,7 @@
         "tags": [
           "Operations"
         ],
-        "description": "Rewords, squashes, reorders and drops the last commits of the current branch (git rebase --interactive with Burl's steps). stoppedIn is Rebase when a step conflicts; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full, binary-as-text, always-changed and operation-stopped like merge. 409 branch-changed when another branch than the given one is checked out, 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch has commits that change unless evenIfPublished is set, 409 commits-not-downloaded when the oldest commit of a shallow clone would change.",
+        "description": "Rewords, squashes, reorders and drops the last commits of the current branch (git rebase --interactive with Burl's steps). stoppedIn is Rebase when a step conflicts; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full, binary-as-text, always-changed and operation-stopped like merge. 409 branch-changed when another branch than the given one is checked out, 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch has commits that change unless evenIfPublished is set, 409 commits-not-downloaded when the oldest commit of a shallow clone would change. 422 history-not-editable like reading them, and when the history would start with a commit that changes files of the commits before it.",
         "operationId": "EditHistory",
         "parameters": [
           {

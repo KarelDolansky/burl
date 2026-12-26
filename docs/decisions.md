@@ -92,7 +92,8 @@ for them (`SchemaReferenceIds`).
   overridden with `-c` for the commands they affect (`GitCommandLine`), and `GIT_DIFF_OPTS` is removed. Settings that
   choose among correct results (`diff.algorithm`, `status.renames`) stay the user's. `UserConfigurationTests` reads a
   repository through every service with each such setting and expects the same result as without it. Writes keep the
-  user's settings, except `i18n.commitEncoding`: Burl passes commit messages as UTF-8.
+  user's settings, except `i18n.commitEncoding`, because Burl passes commit messages as UTF-8, and `commit.verbose`, with
+  which `git commit` cuts every message at a line that looks like its scissors line.
 - **Dates are read raw** (`<seconds> <±hhmm>`) by `CommitDate`, which never fails: git stores any date another program
   wrote, and one such commit must not hide the whole history.
 - **An abandoned read is killed at once.** `GitObjectReader` replaces a `cat-file` process whose answer nobody waits
@@ -645,14 +646,24 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   `commit --fixup=amend:`, a subject that git removes before the message, because git would remove the first line of a
   message that starts with `amend!`. When something is squashed or gets a new message, the option is `--empty=keep`: git
   does both to HEAD, and if the commit meant left the branch because its changes are there already, HEAD is the one before. A
-  conflict stops the edit like any other rebase.
-- **Lines starting with `#` stay in the messages of a rebase that stopped** (`#12 Fix …`). `rebase --continue` cleans the
-  message as if an editor had been open, which drops them, and a message without other lines stops the rebase for good.
-  Burl starts a rebase, a pull and a history edit with `commit.cleanup=scissors`, so git writes the names of the
-  conflicted files below a scissors line, and continues with the same setting only when that line is there: a rebase
-  started elsewhere would keep the names in the message, and a squash git's own comments, so those continue by git's own
-  rule (`commit.cleanup=default`, given only when the user set another value): the pending message loses its lines with
-  `#`, the commits that follow keep theirs. The scissors setting also removes repeated blank lines and spaces at the ends of lines from the
+  conflict stops the edit like any other rebase. The history cannot start with a commit that changes files of the ones
+  before it (422 `history-not-editable`): git resolves such a conflict only on top of an empty commit without a message,
+  which then stays.
+- **Steps stay with the commit they are for.** When nothing is left of the commit that a rebase stopped at, because it is
+  skipped or resolved so, git applies the `fixup` and `squash` steps after it to the commit before, even to one that the
+  rebase does not contain. Before such a step Burl changes the rest of the list (`rebase --edit-todo`): the first commit
+  with changes becomes a commit of its own and new messages for the missing one are left out. A `fixup -C` with changes,
+  which only a rebase started elsewhere can have, is refused. A commit that the user made by hand at the stop is what the
+  steps are for, and the list stays.
+- **A rebase that stopped keeps whole messages**, also lines starting with `#` (`#12 Fix …`) and text below a line that
+  looks like git's scissors line. `rebase --continue` cleans the message as if an editor had been open, and a message
+  without other lines stops the rebase for good. So `core.editor` is a shell function that puts the commit's own message in
+  place of the one git prepared; for a commit that others are squashed into without their messages it is the one git keeps
+  in `rebase-merge/message-fixup`. A message that git has to put together (`squash`, `fixup -C`, `--signoff`) loses its
+  comments by git's own rule. When the last of several squashed commits is skipped, git cleans the message without an
+  editor; Burl then adds a `fixup -C` step with the message (git 2.32). A rebase, a pull and a history edit run with
+  `commit.cleanup=scissors`, so the names of the conflicted files are below a scissors line and the messages of the commits
+  that follow keep their lines. That setting also removes repeated blank lines and spaces at the ends of lines from the
   messages of rebased commits, as `git commit` does. A stopped cherry-pick or revert offers the message without git's
   list of conflicts, with all lines of its own. A revert always gets the usual title (`revert.reference=false`), because
   git's other form is a placeholder for an editor.

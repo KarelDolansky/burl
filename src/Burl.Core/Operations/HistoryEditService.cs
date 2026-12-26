@@ -60,9 +60,6 @@ public static partial class HistoryEditService
 
     private const int FieldsPerCommit = 5;
 
-    /// <summary><c>fixup -C</c> came with git 2.32.</summary>
-    private static readonly GitVersion MinimumForMessages = new(2, 32, 0);
-
     /// <summary>Reads the commits from HEAD back to a commit.</summary>
     /// <param name="repository">The repository.</param>
     /// <param name="from">Full id of the oldest commit to edit.</param>
@@ -108,7 +105,7 @@ public static partial class HistoryEditService
     /// <exception cref="ArgumentException">The steps are not the last commits of the branch, keep none of them, or change nothing.</exception>
     /// <exception cref="BranchChangedException">Another branch is checked out now, or none.</exception>
     /// <exception cref="HeadMovedException">HEAD is another commit now.</exception>
-    /// <exception cref="HistoryNotEditableException">One of the commits is a merge, or git is too old to change messages.</exception>
+    /// <exception cref="HistoryNotEditableException">One of the commits is a merge, git is too old to change messages, or the history cannot start with the first of them.</exception>
     /// <exception cref="EarlierCommitsMissingException">The edit replaces the oldest commit of a shallow clone.</exception>
     /// <exception cref="CommitPublishedException">A remote branch contains commits that change and <see cref="HistoryEdit.EvenIfPublished"/> is false.</exception>
     /// <exception cref="OperationInProgressException">A merge, rebase or another operation waits for the user.</exception>
@@ -150,6 +147,7 @@ public static partial class HistoryEditService
                 if (onto is null)
                 {
                     await EarlierCommits.EnsureAreHereAsync(session, chain[0].Commit.Id, EarlierCommits.CutOff, token);
+                    await EnsureCanBeFirstAsync(session, steps.First(step => step.Action != HistoryEditAction.Drop).Commit, chain[0].Commit.Id, token);
                 }
 
                 if (!edit.EvenIfPublished)
@@ -158,23 +156,15 @@ public static partial class HistoryEditService
                 }
 
                 await FilesInTheWay.EnsureNoneForHistoryEditAsync(session, onto, edit.Head, isPull: false, token);
-                var list = await TodoListAsync(session, steps.Skip(unchanged), token);
+                var list = await TodoListAsync(session, steps, unchanged, token);
                 using var scratch = temp.CreateScratch();
-                var file = Path.Combine(scratch.Path, "steps");
-                await File.WriteAllTextAsync(file, list, token);
+                var editor = await RebaseSteps.WriteAsync(scratch, list, token);
                 string[] command = ["rebase", "--interactive", "--no-autosquash", EmptyCommits(steps), onto ?? "--root"];
-                var input = new WriteInput(null, timeout, OperationService.StopExitCodes, ConfigOverrides: [CopyInsteadOfEditing(file), .. OperationService.KeepMessage, .. OperationService.KeepCommentLines]);
+                var input = new WriteInput(null, timeout, OperationService.StopExitCodes, ConfigOverrides: [editor, .. OperationService.KeepMessage, RebaseSteps.KeepCommentLines]);
                 return await OperationService.RunStoppableAsync(session, repository, command, input, token);
             },
             cancellationToken);
     }
-
-    /// <summary>
-    /// git runs the sequence editor in its shell with its list of steps as the last argument; <c>cp</c> puts Burl's list
-    /// in its place. Git for Windows has both the shell and <c>cp</c>.
-    /// </summary>
-    private static KeyValuePair<string, string> CopyInsteadOfEditing(string file) =>
-        new("sequence.editor", $"cp '{file.Replace('\\', '/').Replace("'", @"'\''", StringComparison.Ordinal)}'");
 
     /// <summary>
     /// A commit whose changes the edited history has already leaves it, unless something is squashed or gets a new
@@ -182,6 +172,25 @@ public static partial class HistoryEditService
     /// </summary>
     private static string EmptyCommits(IReadOnlyList<HistoryEditStep> steps) =>
         steps.Any(step => step.Action == HistoryEditAction.Squash || step.Message is not null) ? "--empty=keep" : "--empty=drop";
+
+    /// <summary>
+    /// A commit that changes files of the ones before it conflicts when it is to be the first one. git resolves that only on
+    /// top of an empty commit without a message, which then stays in the history.
+    /// </summary>
+    private static async Task EnsureCanBeFirstAsync(WriteSession session, string commit, string first, CancellationToken cancellationToken)
+    {
+        if (commit == first)
+        {
+            return;
+        }
+
+        var changed = await session.ReadAsync(["diff", "--name-only", "-z", "--no-renames", "--diff-filter=a", commit + "^", commit, "--"], OperationService.ShowSubmodules, cancellationToken);
+        if (!changed.StandardOutput.IsEmpty)
+        {
+            throw new HistoryNotEditableException(
+                $"The history cannot start with {commit[..7]}: it changes files that the commits before it add. Squash it into the first commit instead.");
+        }
+    }
 
     private static List<HistoryEditStep> Validate(IReadOnlyList<HistoryEditStep> steps)
     {
@@ -261,11 +270,11 @@ public static partial class HistoryEditService
         return count;
     }
 
-    private static async Task<string> TodoListAsync(WriteSession session, IEnumerable<HistoryEditStep> steps, CancellationToken cancellationToken)
+    private static async Task<string> TodoListAsync(WriteSession session, List<HistoryEditStep> steps, int unchanged, CancellationToken cancellationToken)
     {
         var list = new StringBuilder();
         string? message = null;
-        foreach (var step in steps)
+        foreach (var step in steps.Skip(unchanged))
         {
             if (step.Action == HistoryEditAction.Keep)
             {
@@ -295,22 +304,11 @@ public static partial class HistoryEditService
         }
     }
 
-    /// <summary>
-    /// A commit without changes on top of <paramref name="commit"/> that only carries a message. No ref points to it. git
-    /// takes the message without a subject that starts with <c>amend!</c>, so it has one besides the user's.
-    /// </summary>
-    private static async Task<string> MessageCommitAsync(WriteSession session, string commit, string message, CancellationToken cancellationToken)
-    {
-        var version = await session.ReadAsync(["version"], cancellationToken);
-        if (GitVersion.TryParse(Encoding.UTF8.GetString(version.StandardOutput.Span), out var git) && git < MinimumForMessages)
-        {
-            throw new HistoryNotEditableException($"Changing messages needs git {MinimumForMessages.Major}.{MinimumForMessages.Minor} or newer.");
-        }
-
-        using var input = new MemoryStream(Encoding.UTF8.GetBytes($"amend! {commit}\n\n{Normalize(message)}\n"));
-        var result = await session.RunAsync(["commit-tree", "-F", "-", "-p", commit, commit + "^{tree}"], new WriteInput(input, null), cancellationToken);
-        return Encoding.ASCII.GetString(result.StandardOutput.Span).Trim();
-    }
+    private static async Task<string> MessageCommitAsync(WriteSession session, string commit, string message, CancellationToken cancellationToken) =>
+        await RebaseSteps.CanChangeMessagesAsync(session, cancellationToken)
+            ? await RebaseSteps.MessageCommitAsync(session, commit, Encoding.UTF8.GetBytes(Normalize(message)), cancellationToken)
+            : throw new HistoryNotEditableException(
+                $"Changing messages needs git {RebaseSteps.MinimumForMessages.Major}.{RebaseSteps.MinimumForMessages.Minor} or newer.");
 
     private static string Normalize(string message) => message.ReplaceLineEndings("\n").Trim();
 

@@ -8,6 +8,7 @@ using Burl.Core.Models;
 using Burl.Core.Parsing;
 using Burl.Core.Repositories;
 using Burl.Core.Staging;
+using Burl.Core.Storage;
 using Burl.Core.Writing;
 
 namespace Burl.Core.Operations;
@@ -48,17 +49,8 @@ public static partial class OperationService
     /// <summary>Burl's editor for commands that would open one: <c>true</c> exits at once and keeps git's message.</summary>
     internal static readonly IReadOnlyList<KeyValuePair<string, string>> KeepMessage = [new("core.editor", "true")];
 
-    /// <summary>
-    /// A rebase that stops at a conflict writes the names of the files below a scissors line, so a continue takes only
-    /// them off the message and not its own lines that start with <c>#</c>.
-    /// </summary>
-    internal static readonly IReadOnlyList<KeyValuePair<string, string>> KeepCommentLines = [new("commit.cleanup", "scissors")];
-
-    /// <summary>
-    /// git's own rule: comments leave the messages that would open in an editor, those of the pending commit and of
-    /// combined commits. The commits a rebase applies as they are keep their lines that start with <c>#</c>.
-    /// </summary>
-    private static readonly IReadOnlyList<KeyValuePair<string, string>> DropCommentsOfEditedMessages = [new("commit.cleanup", "default")];
+    /// <summary>A <c>diff</c> by which Burl decides also has the submodules that the user does not want to see.</summary>
+    internal static readonly IReadOnlyList<KeyValuePair<string, string>> ShowSubmodules = [new("diff.ignoreSubmodules", "none")];
 
     /// <summary>With the user's <c>revert.reference</c> git writes a placeholder as the title and expects an editor to replace it.</summary>
     private static readonly IReadOnlyList<KeyValuePair<string, string>> UsualRevertTitle = [new("revert.reference", "false")];
@@ -132,6 +124,7 @@ public static partial class OperationService
     /// revert once the one it stopped at is committed.
     /// </summary>
     /// <param name="writer">Runs the write.</param>
+    /// <param name="temp">Holds the message of a rebased commit, or the steps when they have to change.</param>
     /// <param name="repository">A repository with a working tree.</param>
     /// <param name="seen">The operation the user saw.</param>
     /// <param name="timeout">Time limit, the repository's hooks included.</param>
@@ -144,14 +137,21 @@ public static partial class OperationService
     /// <exception cref="NoOperationInProgressException">Nothing that can continue is in progress.</exception>
     /// <exception cref="OperationDamagedException">git would leave out commits or changes, because a file with its state is damaged.</exception>
     /// <exception cref="OperationStoppedException">It stopped again, but not at a conflict.</exception>
-    public static Task<OperationOutcome> ContinueAsync(RepositoryWriter writer, RepositoryContext repository, SeenOperation seen, TimeSpan timeout, CancellationToken cancellationToken) =>
-        StepAsync(writer, repository, Continue, seen, keepCopies: null, timeout, cancellationToken);
+    public static Task<OperationOutcome> ContinueAsync(
+        RepositoryWriter writer,
+        SessionTempDirectory temp,
+        RepositoryContext repository,
+        SeenOperation seen,
+        TimeSpan timeout,
+        CancellationToken cancellationToken) =>
+        StepAsync(writer, temp, repository, Continue, seen, keepCopies: null, timeout, cancellationToken);
 
     /// <summary>
     /// Leaves out the commit the rebase, cherry-pick or revert stopped at and continues with the next one. Uncommitted
     /// content that git replaces is copied first and can be restored like a discard.
     /// </summary>
     /// <param name="writer">Runs the write.</param>
+    /// <param name="temp">Holds the steps of a rebase when they have to change.</param>
     /// <param name="backups">Keeps the copies.</param>
     /// <param name="repository">A repository with a working tree.</param>
     /// <param name="seen">The operation the user saw.</param>
@@ -163,6 +163,7 @@ public static partial class OperationService
     /// <inheritdoc cref="ContinueAsync"/>
     public static Task<OperationOutcome> SkipAsync(
         RepositoryWriter writer,
+        SessionTempDirectory temp,
         DiscardBackupStore backups,
         RepositoryContext repository,
         SeenOperation seen,
@@ -173,6 +174,7 @@ public static partial class OperationService
         ArgumentNullException.ThrowIfNull(backups);
         return StepAsync(
             writer,
+            temp,
             repository,
             Skip,
             seen,
@@ -493,7 +495,7 @@ public static partial class OperationService
             {
                 var overrides = command[0] switch
                 {
-                    "rebase" => KeepCommentLines,
+                    "rebase" => [RebaseSteps.KeepCommentLines],
                     "revert" => UsualRevertTitle,
                     _ => null,
                 };
@@ -561,6 +563,7 @@ public static partial class OperationService
 
     private static Task<OperationOutcome> StepAsync(
         RepositoryWriter writer,
+        SessionTempDirectory temp,
         RepositoryContext repository,
         string step,
         SeenOperation seen,
@@ -569,6 +572,7 @@ public static partial class OperationService
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(temp);
         ArgumentNullException.ThrowIfNull(seen);
         StagingService.EnsureWorkingTree(repository);
         return writer.RunAsync(repository, async (session, token) =>
@@ -594,22 +598,40 @@ public static partial class OperationService
 
             await DamagedOperation.EnsureNoneAsync(repository, operation, OperationStep.Continue, token);
             await EnsureNothingInTheWayOfRestAsync(session, operation, token);
-            var overrides = operation == OperationInProgress.Rebase ? await CleanupOfRebaseAsync(session, token) : UsualRevertTitle;
-            var skipped = step == Skip ? await OperationDetails.StoppedAtAsync(repository, operation, token) : null;
+            IReadOnlyList<KeyValuePair<string, string>> overrides = [.. KeepMessage, .. UsualRevertTitle];
+            var stoppedAt = await OperationDetails.StoppedAtAsync(repository, operation, token);
+            using var scratch = temp.CreateScratch();
             var copies = keepCopies is null ? null : await keepCopies(session, operation, token);
+            RebaseSteps.Change? change = null;
             try
             {
                 session.Space.EnsureEnough();
+                if (operation == OperationInProgress.Rebase)
+                {
+                    var makesCommit = step == Continue && await HasStagedAsync(session, token);
+                    if (!makesCommit)
+                    {
+                        change = await RebaseSteps.PrepareForNothingLeftAsync(session, scratch, stoppedAt, token);
+                    }
+
+                    overrides = await RebaseSteps.KeepMessagesAsync(session, scratch, stoppedAt, makesCommit, token);
+                }
+
                 return await RunStoppableAsync(
                     session,
                     repository,
                     [OperationNames.Of(operation), step],
-                    new WriteInput(null, timeout, StopExitCodes, ConfigOverrides: [.. KeepMessage, .. overrides]),
+                    new WriteInput(null, timeout, StopExitCodes, ConfigOverrides: overrides),
                     token,
-                    skipped);
+                    skipped: step == Skip ? stoppedAt : null);
             }
             finally
             {
+                if (change is not null)
+                {
+                    await RebaseSteps.TakeBackUnusedAsync(session, scratch, change);
+                }
+
                 if (copies is not null)
                 {
                     await copies.CompleteAsync();
@@ -618,15 +640,9 @@ public static partial class OperationService
         }, cancellationToken);
     }
 
-    /// <summary>A rebase started elsewhere has no scissors line: the names of the files would stay in the message.</summary>
-    private static async Task<IReadOnlyList<KeyValuePair<string, string>>> CleanupOfRebaseAsync(WriteSession session, CancellationToken cancellationToken) =>
-        await OperationDetails.HasScissorsAsync(session.Repository, cancellationToken) ? KeepCommentLines
-        : await HasCleanupAsync(session, cancellationToken) ? DropCommentsOfEditedMessages
-        : [];
-
-    /// <summary>Whether the user set <c>commit.cleanup</c>. A rebase warns about the value <c>default</c>, so it is given only instead of another one.</summary>
-    private static async Task<bool> HasCleanupAsync(WriteSession session, CancellationToken cancellationToken) =>
-        (await session.ReadAsync(["config", "--get", "commit.cleanup"], DifferenceExitCodes, cancellationToken)).ExitCode == 0;
+    /// <summary>Whether a continue makes a commit.</summary>
+    private static async Task<bool> HasStagedAsync(WriteSession session, CancellationToken cancellationToken) =>
+        !(await session.ReadAsync(["diff", "--cached", "--name-only", "-z", "HEAD", "--"], ShowSubmodules, cancellationToken)).StandardOutput.IsEmpty;
 
     /// <summary>
     /// Runs a command that may stop for the user; an exit code of a stop without an operation in progress is a refusal, and so

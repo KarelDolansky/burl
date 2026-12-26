@@ -4,6 +4,7 @@ using Burl.Core.Git;
 using Burl.Core.Operations;
 using Burl.Core.Repositories;
 using Burl.Core.Staging;
+using Burl.Core.Storage;
 using Burl.Core.Tests.Infrastructure;
 using Burl.Core.Trust;
 using Burl.Core.Writing;
@@ -17,6 +18,7 @@ public sealed class OperationServiceTests : IDisposable
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(1);
     private readonly TestRepository _repository = TestRepository.Create();
     private readonly TestBackups _backups = new();
+    private readonly SessionTempDirectory _temp = new();
     private readonly string _base;
 
     public OperationServiceTests()
@@ -31,6 +33,7 @@ public sealed class OperationServiceTests : IDisposable
     public void Dispose()
     {
         _backups.Dispose();
+        _temp.Dispose();
         _repository.Dispose();
     }
 
@@ -476,6 +479,56 @@ public sealed class OperationServiceTests : IDisposable
     }
 
     [Theory]
+    [InlineData("#12 Fix it")]
+    [InlineData("#12 Fix it\n\nBody\n# Heading\nEnd")]
+    [InlineData("Paste\n\n# ------------------------ >8 ------------------------\nBelow\n# Heading")]
+    public async Task ContinueRebaseAsync_KeepsTheWholeMessageAlsoInARebaseStartedElsewhere(string message)
+    {
+        DivergeWithMessages(message, message + "\nAgain");
+        GitCli.Run(_repository.Path, null, "rebase", "main").ExitCode.ShouldBe(1);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        Resolve("first\n");
+        (await OperationSteps.ContinueAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.Rebase);
+        Resolve("second\n");
+        (await OperationSteps.ContinueAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBeNull();
+
+        Message("topic~1").ShouldBe(message);
+        Message("topic").ShouldBe(message + "\nAgain");
+    }
+
+    [Fact]
+    public async Task ContinueRebaseAsync_KeepsTheSignOffOfARebaseStartedElsewhere()
+    {
+        Assert.SkipUnless(InstalledGit.Version >= new GitVersion(2, 45, 3), "Older git loses it at a conflict.");
+        DivergeWithMessages("Topic");
+        GitCli.Run(_repository.Path, null, "rebase", "--signoff", "main").ExitCode.ShouldBe(1);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        Resolve("first\n");
+
+        (await OperationSteps.ContinueAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBeNull();
+
+        Message("topic").ShouldBe("Topic\n\nSigned-off-by: Alice Example <alice@example.com>");
+    }
+
+    [Theory]
+    [InlineData("first\n", "Second Topic Main Base")]
+    [InlineData("main\n", "Second Main Base")]
+    public async Task ContinueRebaseAsync_DoesNotGiveTheMessageToTheNextCommitThatGitLetsEdit(string resolved, string subjects)
+    {
+        DivergeWithMessages("Topic");
+        _repository.WriteFile("c.txt", "c\n");
+        _repository.Commit("Second");
+        GitCli.Run(_repository.Path, null, "-c", "sequence.editor=sed -i '2s/^pick/reword/'", "rebase", "--interactive", "main").ExitCode.ShouldBe(1);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        Resolve(resolved);
+
+        (await OperationSteps.ContinueAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBeNull();
+
+        _repository.Git("log", "--format=%s", "topic").Split('\n').ShouldBe(subjects.Split(' '));
+    }
+
+    [Theory]
     [InlineData("default", false)]
     [InlineData("scissors", false)]
     [InlineData("whitespace", false)]
@@ -735,7 +788,7 @@ public sealed class OperationServiceTests : IDisposable
         var seen = await OperationSteps.SeenAsync(context, Token);
         seen.StoppedAt.ShouldNotBeNull();
 
-        await OperationService.SkipAsync(Writer, _backups.Store, context, seen, withoutBackup: false, Timeout, Token);
+        await OperationService.SkipAsync(Writer, _temp, _backups.Store, context, seen, withoutBackup: false, Timeout, Token);
 
         var next = await OperationDetails.ReadAsync(context, Token);
         (next.StoppedAt ?? next.Incoming).ShouldNotBe(seen.StoppedAt);
@@ -799,8 +852,8 @@ public sealed class OperationServiceTests : IDisposable
 
     private async Task<OperationMovedOnException> RefuseStepsAsync(RepositoryContext context, SeenOperation seen)
     {
-        await Should.ThrowAsync<OperationMovedOnException>(() => OperationService.SkipAsync(Writer, _backups.Store, context, seen, withoutBackup: false, Timeout, Token));
-        await Should.ThrowAsync<OperationMovedOnException>(() => OperationService.ContinueAsync(Writer, context, seen, Timeout, Token));
+        await Should.ThrowAsync<OperationMovedOnException>(() => OperationService.SkipAsync(Writer, _temp, _backups.Store, context, seen, withoutBackup: false, Timeout, Token));
+        await Should.ThrowAsync<OperationMovedOnException>(() => OperationService.ContinueAsync(Writer, _temp, context, seen, Timeout, Token));
         return await Should.ThrowAsync<OperationMovedOnException>(() => OperationService.AbortAsync(Writer, _backups.Store, context, seen, withoutBackup: false, Token));
     }
 

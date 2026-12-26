@@ -69,7 +69,7 @@ internal static class OperationEndpoints
 
         repo.MapPost("/history-edit", EditHistoryAsync)
             .WithName("EditHistory")
-            .WithDescription("Rewords, squashes, reorders and drops the last commits of the current branch (git rebase --interactive with Burl's steps). stoppedIn is Rebase when a step conflicts; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full, binary-as-text, always-changed and operation-stopped like merge. 409 branch-changed when another branch than the given one is checked out, 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch has commits that change unless evenIfPublished is set, 409 commits-not-downloaded when the oldest commit of a shallow clone would change.");
+            .WithDescription("Rewords, squashes, reorders and drops the last commits of the current branch (git rebase --interactive with Burl's steps). stoppedIn is Rebase when a step conflicts; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full, binary-as-text, always-changed and operation-stopped like merge. 409 branch-changed when another branch than the given one is checked out, 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch has commits that change unless evenIfPublished is set, 409 commits-not-downloaded when the oldest commit of a shallow clone would change. 422 history-not-editable like reading them, and when the history would start with a commit that changes files of the commits before it.");
 
         repo.MapPost("/cherry-pick", CherryPickAsync)
             .WithName("CherryPick")
@@ -159,20 +159,22 @@ internal static class OperationEndpoints
     /// <param name="request">The operation and the commit it was shown at.</param>
     /// <param name="registry">Open repositories.</param>
     /// <param name="writer">Runs write operations.</param>
+    /// <param name="temp">Holds the steps of a rebase when they have to change.</param>
     /// <param name="options">The hook time limit.</param>
     /// <param name="cancellationToken">Request aborted.</param>
-    private static Task<OperationOutcome> ContinueAsync(string repoId, OperationStepRequest request, RepositoryRegistry registry, RepositoryWriter writer, IOptions<GitOptions> options, CancellationToken cancellationToken) =>
-        OperationService.ContinueAsync(writer, registry.Get(repoId), new SeenOperation(request.Operation, request.StoppedAt), options.Value.HookTimeout, cancellationToken);
+    private static Task<OperationOutcome> ContinueAsync(string repoId, OperationStepRequest request, RepositoryRegistry registry, RepositoryWriter writer, SessionTempDirectory temp, IOptions<GitOptions> options, CancellationToken cancellationToken) =>
+        OperationService.ContinueAsync(writer, temp, registry.Get(repoId), new SeenOperation(request.Operation, request.StoppedAt), options.Value.HookTimeout, cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
     /// <param name="request">The operation and the commit it was shown at.</param>
     /// <param name="registry">Open repositories.</param>
     /// <param name="writer">Runs write operations.</param>
+    /// <param name="temp">Holds the steps of a rebase when they have to change.</param>
     /// <param name="backups">Keeps the copies.</param>
     /// <param name="options">The hook time limit.</param>
     /// <param name="cancellationToken">Request aborted.</param>
-    private static Task<OperationOutcome> SkipAsync(string repoId, SkipCommitRequest request, RepositoryRegistry registry, RepositoryWriter writer, DiscardBackupStore backups, IOptions<GitOptions> options, CancellationToken cancellationToken) =>
-        OperationService.SkipAsync(writer, backups, registry.Get(repoId), new SeenOperation(request.Operation, request.StoppedAt), request.WithoutBackup ?? false, options.Value.HookTimeout, cancellationToken);
+    private static Task<OperationOutcome> SkipAsync(string repoId, SkipCommitRequest request, RepositoryRegistry registry, RepositoryWriter writer, SessionTempDirectory temp, DiscardBackupStore backups, IOptions<GitOptions> options, CancellationToken cancellationToken) =>
+        OperationService.SkipAsync(writer, temp, backups, registry.Get(repoId), new SeenOperation(request.Operation, request.StoppedAt), request.WithoutBackup ?? false, options.Value.HookTimeout, cancellationToken);
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
     /// <param name="request">The operation it was shown at, and whether to do without copies.</param>

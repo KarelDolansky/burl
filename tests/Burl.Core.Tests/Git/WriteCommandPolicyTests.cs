@@ -33,6 +33,7 @@ public sealed class WriteCommandPolicyTests
     [InlineData("commit-tree -F - -p 0123456789abcdef0123456789abcdef01234567 -p 0123456789abcdef0123456789abcdef01234567 -p 0123456789abcdef0123456789abcdef01234567 0123456789abcdef0123456789abcdef01234567^{tree}")]
     [InlineData("rebase --continue")]
     [InlineData("rebase --skip")]
+    [InlineData("rebase --edit-todo")]
     [InlineData("rebase --abort")]
     [InlineData("rebase --quit")]
     [InlineData("stash push --include-untracked --message -wip")]

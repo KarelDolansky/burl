@@ -135,9 +135,9 @@ public static class WriteCommandPolicy
 
         // Merge a commit into the current branch with git's own message (no editor), rebase the current branch onto a
         // commit, both also as a pull does with what it fetched, rewrite its last commits by a list of steps (Burl's
-        // sequence.editor puts it in place), and continue, skip or abort what stopped. A merge that stopped is concluded
-        // by a commit. Quitting a rebase that git did not start puts the changes that it had put aside in the list of
-        // stashes.
+        // sequence.editor puts it in place, also when it changes the rest of them), and continue, skip or abort what
+        // stopped. A merge that stopped is concluded by a commit. Quitting a rebase that git did not start puts the changes
+        // that it had put aside in the list of stashes.
         ["merge"] =
         [
             new(["--no-edit", "--no-stat"], TakesPaths: false, Values: 1),
@@ -162,6 +162,7 @@ public static class WriteCommandPolicy
             new(["--interactive", "--no-autosquash", "--empty=drop", "--root"], TakesPaths: false),
             new(["--interactive", "--no-autosquash", "--empty=keep"], TakesPaths: false, Values: 1),
             new(["--interactive", "--no-autosquash", "--empty=keep", "--root"], TakesPaths: false),
+            new(["--edit-todo"], TakesPaths: false),
             new(["--continue"], TakesPaths: false),
             new(["--skip"], TakesPaths: false),
             new(["--abort"], TakesPaths: false),

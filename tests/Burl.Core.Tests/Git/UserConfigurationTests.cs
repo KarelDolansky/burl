@@ -35,6 +35,8 @@ public sealed class UserConfigurationTests(UserConfigurationTests.Original origi
         ("color.status", "always"),
         ("color.ui", "always"),
         ("column.ui", "always"),
+        ("commit.cleanup", "strip"),
+        ("commit.verbose", "true"),
         ("core.abbrev", "5"),
         ("core.quotePath", "true"),
         ("diff.colorMoved", "zebra"),
@@ -101,8 +103,10 @@ public sealed class UserConfigurationTests(UserConfigurationTests.Original origi
         _repository.Git("cat-file", "blob", ":dir/káva.txt").ShouldBe("one\ntwo\nthree\nfour\nFIVE\nsix\nseven\neight\nnine\nten");
     }
 
-    [Fact]
-    public async Task ACommitMessageIsStoredAsUtf8UnderAllOfThem()
+    [Theory]
+    [InlineData("Žluťoučký kůň")]
+    [InlineData("#12 Subject\n\n# Heading\n\n# ------------------------ >8 ------------------------\nBelow")]
+    public async Task ACommitMessageIsStoredWholeAsUtf8UnderAllOfThem(string message)
     {
         SetAll();
         _repository.Git("config", "user.name", GitCli.AuthorName);
@@ -110,11 +114,11 @@ public sealed class UserConfigurationTests(UserConfigurationTests.Original origi
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         var result = await CommitWriteService.CommitAsync(
-            Writer(), context, "main", seen: null, "Žluťoučký kůň", amends: null, TimeSpan.FromMinutes(1), Token);
+            Writer(), context, "main", seen: null, message, amends: null, TimeSpan.FromMinutes(1), Token);
 
-        result.ShouldBe(new CommitResult(_repository.Git("rev-parse", "HEAD"), "Žluťoučký kůň"));
+        result.ShouldBe(new CommitResult(_repository.Git("rev-parse", "HEAD"), message.Split('\n')[0]));
         var stored = _repository.Git("cat-file", "commit", "HEAD");
-        stored.ShouldEndWith("Žluťoučký kůň");
+        stored.ShouldEndWith("\n\n" + message);
         stored.ShouldNotContain("encoding ");
     }
 
