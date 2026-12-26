@@ -364,6 +364,11 @@ for them (`SchemaReferenceIds`).
   because the choice is git's. It may refuse a write that git would have done without a loss, never the other way round.
   `--abort` and `--skip` overwrite ignored files too, but they are the way out of an operation: Burl copies such a file
   with the others it copies then, and refuses only a folder in place of a file or the other way round.
+- **Staged files in place of a folder.** When the other commit has a file where the index has a folder, or a folder where it
+  has a file, git replaces what is there as long as the files are as in the index (`switch`, a fast-forward, `reset --keep`,
+  all versions so far). Whether HEAD has it too is not looked at, so a staged change or a new staged file is gone from the
+  index and the disk without a word. `FilesInTheWay` compares the paths that only the index and only the commit have, and
+  409 `files-in-the-way` names the staged ones. In all other places git refuses to replace staged changes itself.
 - **Work inside submodules.** A write never enters a submodule: every one runs with `submodule.recurse=false`. With that
   setting `switch`, `reset --keep`, `checkout --ours` and the `reset --merge` inside of `merge --abort`,
   `cherry-pick --abort` and `--skip` move a submodule to the recorded commit with a reset that drops its changed files

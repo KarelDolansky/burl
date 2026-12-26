@@ -54,12 +54,14 @@ internal static class FilesInTheWay
     /// <param name="session">The write.</param>
     /// <param name="commit">The commit.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
-    /// <exception cref="FilesInTheWayException">Files that git does not track are in the way.</exception>
+    /// <exception cref="FilesInTheWayException">Files that git does not track are in the way, or staged ones that it would drop.</exception>
     public static async Task EnsureNoneForCheckoutAsync(WriteSession session, string commit, CancellationToken cancellationToken)
     {
-        var files = await TreeChanges.NotInIndexAsync(session, commit, cancellationToken);
+        var index = await TreeChanges.FromIndexAsync(session, commit, cancellationToken);
+        var files = index.NewFiles;
         if (!await ExistsAsync(session, "HEAD", cancellationToken))
         {
+            await EnsureNoneStagedInPlaceAsync(session, index.Deleted, files, cancellationToken);
             await EnsureNoneAsync(session, files, renamed: null, cancellationToken);
             await PrepareAllAsync(session, commit, cancellationToken);
             return;
@@ -67,6 +69,7 @@ internal static class FilesInTheWay
 
         var changes = await TreeChanges.BetweenAsync(session, "HEAD", commit, cancellationToken);
         files.IntersectWith(changes.Written);
+        await EnsureNoneStagedInPlaceAsync(session, index.Deleted, files, cancellationToken);
         await EnsureNoneDisplacedAsync(session, changes.Written, cancellationToken);
         await EnsureWritableAsync(session, [changes], cancellationToken);
         await EnsureNoneAsync(session, files, renamed: null, cancellationToken);
@@ -83,16 +86,18 @@ internal static class FilesInTheWay
     /// <param name="fastForward">What git is told about a fast-forward.</param>
     /// <param name="isPull">A pull does it, which has settings of its own.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
-    /// <exception cref="FilesInTheWayException">Files that git does not track are in the way.</exception>
+    /// <exception cref="FilesInTheWayException">Files that git does not track are in the way, or staged ones that it would drop.</exception>
     /// <exception cref="MarkedFilesChangedException">git could refuse the merge and then reset files whose changes it does not see.</exception>
     /// <exception cref="LocalChangesInTheWayException">git would refuse the merge because of local changes.</exception>
     /// <exception cref="FilesHeldException">git could not replace or delete some of the files.</exception>
     /// <exception cref="IdentityMissingException">git would refuse the merge because <c>user.name</c> or <c>user.email</c> is not set.</exception>
     public static async Task EnsureNoneForMergeAsync(WriteSession session, string commit, FastForward fastForward, bool isPull, CancellationToken cancellationToken)
     {
-        var files = await TreeChanges.NotInIndexAsync(session, commit, cancellationToken);
+        var index = await TreeChanges.FromIndexAsync(session, commit, cancellationToken);
+        var files = index.NewFiles;
         if (!await ExistsAsync(session, "HEAD", cancellationToken))
         {
+            await EnsureNoneStagedInPlaceAsync(session, index.Deleted, files, cancellationToken);
             await EnsureNoneAsync(session, files, renamed: null, cancellationToken);
             await PrepareAllAsync(session, commit, cancellationToken);
             return;
@@ -121,6 +126,7 @@ internal static class FilesInTheWay
         await EnsureWritableAsync(session, steps, cancellationToken);
         if (isAhead && !settings.PreventFastForward)
         {
+            await EnsureNoneStagedInPlaceAsync(session, index.Deleted, files, cancellationToken);
             await EnsureNoneDisplacedAsync(session, steps[0].Changes.Written, cancellationToken);
             await WrittenContents.PrepareForCheckoutAsync(session, steps[0].Changes, cancellationToken);
             return;
@@ -587,7 +593,34 @@ internal static class FilesInTheWay
         ThrowIfAny(untracked);
         if (trackedOtherwise.Count > 0 && await StagedOfAsync(session, trackedOtherwise, cancellationToken) is { Count: > 0 } staged)
         {
-            throw new FilesInTheWayException(staged, areStaged: true);
+            throw new FilesInTheWayException(staged, InTheWay.StagedInOtherCase);
+        }
+    }
+
+    /// <summary>
+    /// Checks a write that goes from HEAD to another commit. When a folder becomes a file, git looks only whether the files
+    /// in it are as in the index, and when a file becomes a folder, whether git tracks it, so it drops what is only staged.
+    /// </summary>
+    /// <param name="session">The write.</param>
+    /// <param name="tracked">Files that the index has and the commit does not.</param>
+    /// <param name="written">Files that the write creates.</param>
+    /// <param name="cancellationToken">Cancels the check.</param>
+    /// <exception cref="FilesInTheWayException">There are such staged files.</exception>
+    private static async Task EnsureNoneStagedInPlaceAsync(
+        WriteSession session, IReadOnlyList<string> tracked, HashSet<WrittenFile> written, CancellationToken cancellationToken)
+    {
+        if (tracked.Count == 0 || written.Count == 0)
+        {
+            return;
+        }
+
+        var comparer = session.IgnoresCase ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var paths = written.Select(file => file.Path).ToHashSet(comparer);
+        var directories = paths.SelectMany(RepositoryPath.DirectoriesOf).ToHashSet(comparer);
+        var replaced = tracked.Where(file => directories.Contains(file) || RepositoryPath.DirectoriesOf(file).Any(paths.Contains)).ToList();
+        if (replaced.Count > 0 && await StagedOfAsync(session, replaced, cancellationToken) is { Count: > 0 } staged)
+        {
+            throw new FilesInTheWayException(staged, InTheWay.StagedInPlace);
         }
     }
 
@@ -701,14 +734,29 @@ internal static class FilesInTheWay
     }
 }
 
-/// <summary>
-/// git could overwrite or delete files that it does not track, or staged ones whose name the disk does not tell apart from
-/// that of a file that comes; nothing was done.
-/// </summary>
-public sealed class FilesInTheWayException(IReadOnlyList<string> paths, bool areStaged = false)
-    : Exception(areStaged
-        ? $"Nothing was done: git could overwrite {Name(paths)} with a file whose name differs only in upper and lower case, which this disk does not tell apart. What you staged there is in no commit. Commit it first, or rename {(paths.Count == 1 ? "the file" : "the files")}."
-        : $"Nothing was done: git could overwrite {Name(paths)}, which {(paths.Count == 1 ? "is" : "are")} in no commit. Move, rename or delete {(paths.Count == 1 ? "it" : "them")} first.")
+/// <summary>What a file is that a write would replace.</summary>
+public enum InTheWay
+{
+    /// <summary>git does not track it.</summary>
+    NotTracked,
+
+    /// <summary>It is staged, and the disk does not tell its name apart from that of a file that comes.</summary>
+    StagedInOtherCase,
+
+    /// <summary>It is staged, and a file comes in place of its folder, or a folder in place of the file.</summary>
+    StagedInPlace,
+}
+
+/// <summary>git could overwrite or delete files whose contents are in no commit; nothing was done.</summary>
+public sealed class FilesInTheWayException(IReadOnlyList<string> paths, InTheWay kind = InTheWay.NotTracked)
+    : Exception("Nothing was done: " + kind switch
+    {
+        InTheWay.StagedInOtherCase =>
+            $"git could overwrite {Name(paths)} with a file whose name differs only in upper and lower case, which this disk does not tell apart. What you staged there is in no commit. Commit it first, or rename {(paths.Count == 1 ? "the file" : "the files")}.",
+        InTheWay.StagedInPlace =>
+            $"git would drop {Name(paths)}, because a file comes in place of a folder there, or a folder in place of a file. What you staged is in no commit. Commit or stash it first.",
+        _ => $"git could overwrite {Name(paths)}, which {(paths.Count == 1 ? "is" : "are")} in no commit. Move, rename or delete {(paths.Count == 1 ? "it" : "them")} first.",
+    })
 {
     private const int NamedPaths = 5;
 

@@ -37,6 +37,16 @@ internal sealed record TreeChanges(
     /// <summary>The paths of all changed files. git leaves the files of a submodule alone.</summary>
     public IEnumerable<string> Files => Written.Where(file => !file.IsSubmodule).Select(file => file.Path).Concat(Deleted);
 
+    /// <summary>The added files, and those that replace a submodule.</summary>
+    public HashSet<WrittenFile> NewFiles
+    {
+        get
+        {
+            var added = Added.ToHashSet(StringComparer.Ordinal);
+            return [.. Written.Where(file => added.Contains(file.Path))];
+        }
+    }
+
     private const string LinkMode = "120000";
     private const string SubmoduleMode = "160000";
     private const string NoFileMode = "000000";
@@ -46,9 +56,7 @@ internal sealed record TreeChanges(
     public static async Task<HashSet<WrittenFile>> NotInIndexAsync(WriteSession session, string commit, CancellationToken cancellationToken)
     {
         var result = await session.ReadAsync(["diff", "--cached", "-R", .. Format, "--diff-filter=AT", commit, "--"], cancellationToken);
-        var changes = Parse(result.StandardOutput.Span)[0].Changes;
-        var added = changes.Added.ToHashSet(StringComparer.Ordinal);
-        return [.. changes.Written.Where(file => added.Contains(file.Path))];
+        return Parse(result.StandardOutput.Span)[0].Changes.NewFiles;
     }
 
     /// <summary>What changes from one commit to another.</summary>
