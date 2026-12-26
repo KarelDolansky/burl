@@ -400,7 +400,7 @@ export function SideBySideDiff({
                   symbol: '»',
                   label: (index: number) => `Revert change ${String(index + 1)}`,
                   title: 'Revert this change (Ctrl+Z undoes it)',
-                  disabledReason: null,
+                  disabledReason: () => null,
                   onApply: revert,
                 },
               ]
@@ -413,7 +413,7 @@ export function SideBySideDiff({
                   symbol: stagingSymbol(hunkStaging.verb),
                   label: (index: number) => `${hunkStaging.verb} change ${String(index + 1)}`,
                   title: `${hunkStaging.verb} this change`,
-                  disabledReason: hunkStaging.disabledReason,
+                  disabledReason: () => hunkStaging.disabledReason,
                   onApply: hunkStaging.onApply,
                 },
               ]),

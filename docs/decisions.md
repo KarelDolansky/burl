@@ -635,12 +635,15 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   `conflict:incoming`), so they are the versions git merged. The middle is the working-tree file with git's conflict
   markers, in the same edit buffer as any other edit: a merge started elsewhere, half resolved or edited in another
   program opens as it is, and nothing is written until it is saved. The conflicts are found in the text again after
-  every edit; a block without all of its markers is text. The gutters compare a side with the text in which every
-  conflict has that side's lines, so git's hunks are only the other side's clean changes and the user's edits; the
-  conflicts are put between them afterwards. A file that is not text or has undecodable bytes is shown as HEAD → working
-  tree, which is also there on request. A file that one side deleted is shown as the common ancestor (`:1:`,
-  `conflict:base`) → working tree, so the diff is what the other side changed, and a bar says which side did what and
-  offers to keep the file or accept the deletion.
+  every edit; a block without all of its markers is text. Lines of the versions can look like markers, such as the
+  underline of a title of seven letters or an example of a conflict in a document. Then git's own markers are those that
+  leave the lines of both versions between them, together with the lines before and after the conflict. When none or
+  more than one choice does, because the conflict was edited, its sides cannot be taken and the buttons say why. The
+  gutters compare a side with the text in which every conflict has that side's lines, so git's hunks are only the other
+  side's clean changes and the user's edits; the conflicts are put between them afterwards. A file that is not text or
+  has undecodable bytes is shown as HEAD → working tree, which is also there on request. A file that one side deleted is
+  shown as the common ancestor (`:1:`, `conflict:base`) → working tree, so the diff is what the other side changed, and
+  a bar says which side did what and offers to keep the file or accept the deletion.
 - **Editing the history** is one interactive rebase whose steps the user prepares in Burl. The request names every
   commit from the oldest edited one to HEAD, checked against `log --first-parent`: they must be the end of the branch
   as it is now, without a merge and at most 200. The commits before the first change are left out of the rebase and keep

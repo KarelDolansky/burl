@@ -14,8 +14,8 @@ function lines(changes: Record<number, string>): string {
   );
 }
 
-/** A repository stopped in a merge with two conflicts and a clean change of each side in notes.txt. */
-function stoppedMerge(directory: string): string {
+/** A repository stopped in a merge of three versions of notes.txt. */
+function stoppedMergeOf(directory: string, base: string, topic: string, main: string): string {
   const repository = join(directory, 'conflicts');
   mkdirSync(repository);
   git(repository, 'init', '--quiet', '--initial-branch', 'main');
@@ -27,21 +27,30 @@ function stoppedMerge(directory: string): string {
     git(repository, 'add', 'notes.txt');
     git(repository, 'commit', '--quiet', '-m', message);
   };
-  commit(lines({}), 'Add notes');
+  commit(base, 'Add notes');
   git(repository, 'switch', '--quiet', '--create', 'topic');
-  commit(lines({ 5: 'five of topic\n', 10: 'ten of topic\n', 50: 'fifty of topic\n' }), 'Change on topic');
+  commit(topic, 'Change on topic');
   git(repository, 'switch', '--quiet', 'main');
-  commit(lines({ 10: 'ten of main\n', 30: 'thirty of main\n', 50: 'fifty of main\n' }), 'Change on main');
+  commit(main, 'Change on main');
   const merge = spawnSync('git', ['-C', repository, 'merge', '--quiet', 'topic']);
   expect(merge.status).toBe(1);
   return repository;
 }
 
-async function openConflict(page: Page) {
+/** A repository stopped in a merge with two conflicts and a clean change of each side in notes.txt. */
+const stoppedMerge = (directory: string) =>
+  stoppedMergeOf(
+    directory,
+    lines({}),
+    lines({ 5: 'five of topic\n', 10: 'ten of topic\n', 50: 'fifty of topic\n' }),
+    lines({ 10: 'ten of main\n', 30: 'thirty of main\n', 50: 'fifty of main\n' }),
+  );
+
+async function openConflict(page: Page, count = 2) {
   const list = page.getByRole('listbox', { name: 'Changed files' });
   await list.getByRole('option', { name: /notes\.txt/ }).click();
   const view = page.getByRole('region', { name: 'Conflicts of notes.txt' });
-  await expect(view.getByText('Conflict 1 of 2')).toBeVisible();
+  await expect(view.getByText(`Conflict 1 of ${String(count)}`)).toBeVisible();
   return view;
 }
 
@@ -155,4 +164,29 @@ test('says that a side deleted the file, deletes it on request and shows what th
 
   await conflict.getByRole('button', { name: 'Mark as resolved' }).click();
   await expect.poll(() => git(repository, 'status', '--porcelain')).toBe('D  notes.txt');
+});
+
+test('takes a side whose title is underlined like a conflict marker, but not once the conflict was edited', async ({
+  openBurl,
+  workDirectory,
+}) => {
+  const repository = stoppedMergeOf(workDirectory, 'old\n', 'topic\n', 'Changes\n=======\none\n');
+  const page = await openBurl([repository]);
+  const view = await openConflict(page, 1);
+  const takeHead = view.getByRole('button', { name: 'Take HEAD' });
+  await expect(takeHead).toBeEnabled();
+
+  await view.getByTestId('merge-result').getByText('one', { exact: true }).click();
+  await page.keyboard.type('x');
+
+  await expect(takeHead).toBeDisabled();
+  await expect(takeHead).toHaveAttribute('title', /look like its markers/);
+  await expect(view.getByRole('button', { name: 'Resolve conflict 1 with HEAD' })).toBeDisabled();
+
+  await page.keyboard.press('ControlOrMeta+z');
+  await takeHead.click();
+  await view.getByRole('button', { name: 'Save and mark as resolved' }).click();
+
+  await expect.poll(() => git(repository, 'ls-files', '--unmerged')).toBe('');
+  expect(readFileSync(join(repository, 'notes.txt'), 'utf8')).toBe('Changes\n=======\none\n');
 });
