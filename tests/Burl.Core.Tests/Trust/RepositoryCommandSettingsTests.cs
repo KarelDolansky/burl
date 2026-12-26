@@ -108,6 +108,12 @@ public sealed class RepositoryCommandSettingsTests
     [InlineData("url.https://elsewhere.example/.insteadof", "https://example.com/")]
     [InlineData("include.path", "../shared.gitconfig")]
     [InlineData("rebase.instructionformat", "%s%nexec tools/run")]
+    [InlineData("hook.pre-commit.enabled", "true")]
+    [InlineData("hook.lint.event", "pre-commit")]
+    [InlineData("alias.co.command", "!tools/run")]
+    [InlineData("submodule.lib.gitdir", "../elsewhere")]
+    [InlineData("promisor.acceptfromserver", "all")]
+    [InlineData("transfer.connectivitycheck", "incremental")]
     [InlineData("future.setting", "value")]
     public void DetectForWrites_ListsWhatIsNotKnownToBeHarmless(string key, string value)
     {
@@ -143,6 +149,10 @@ public sealed class RepositoryCommandSettingsTests
     [InlineData("difftool.compare.cmd", "tools/compare")]
     [InlineData("revert.reference", "true")]
     [InlineData("stash.index", "true")]
+    [InlineData("core.lockfilepid", "true")]
+    [InlineData("commitgraph.changedpaths", "true")]
+    [InlineData("maintenance.loose-objects.batchsize", "1000")]
+    [InlineData("remote.origin.negotiationrestrict", "refs/heads/release/*")]
     public void DetectForWrites_IgnoresHarmlessSettings(string key, string value)
     {
         using var common = new TemporaryDirectory();
