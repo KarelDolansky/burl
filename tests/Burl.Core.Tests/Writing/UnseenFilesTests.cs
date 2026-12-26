@@ -128,7 +128,7 @@ public sealed class UnseenFilesTests : IDisposable
                 await HistoryEditService.EditAsync(Writer, _temp, context, edit, Timeout, Token);
                 break;
             case "switch":
-                await BranchService.SwitchAsync(Writer, context, "topic", Token);
+                await BranchService.SwitchAsync(Writer, context, "topic", leftCommit: null, Token);
                 break;
             case "reset":
                 _repository.Git("switch", "--quiet", "ahead");

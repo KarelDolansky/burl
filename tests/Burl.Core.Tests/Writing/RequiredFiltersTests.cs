@@ -174,7 +174,7 @@ public sealed class RequiredFiltersTests : IDisposable
         SetFilter(Fails);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await BranchService.SwitchAsync(Writers.CreateTrusting(), context, "main", Token);
+        await BranchService.SwitchAsync(Writers.CreateTrusting(), context, "main", leftCommit: null, Token);
 
         _repository.Git("branch", "--show-current").ShouldBe("main");
     }
@@ -307,7 +307,7 @@ public sealed class RequiredFiltersTests : IDisposable
         CommitObjects(stored: ["1.bin", "2.bin"], missing: ["3.bin"]);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await Should.ThrowAsync<FilterFailedException>(() => BranchService.SwitchAsync(Writers.CreateTrusting(), context, "objects", Token));
+        await Should.ThrowAsync<FilterFailedException>(() => BranchService.SwitchAsync(Writers.CreateTrusting(), context, "objects", leftCommit: null, Token));
 
         File.ReadAllLines(Log).ShouldBe(["3.bin"]);
     }
@@ -318,7 +318,7 @@ public sealed class RequiredFiltersTests : IDisposable
         CommitObjects(stored: ["large.bin", "1.bin", "medium.bin"], missing: []);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await Should.ThrowAsync<FilterFailedException>(() => BranchService.SwitchAsync(Writers.CreateTrusting(), context, "objects", Token));
+        await Should.ThrowAsync<FilterFailedException>(() => BranchService.SwitchAsync(Writers.CreateTrusting(), context, "objects", leftCommit: null, Token));
 
         File.ReadAllLines(Log).ShouldBe(["1.bin"]);
     }
@@ -331,7 +331,7 @@ public sealed class RequiredFiltersTests : IDisposable
         freeSpace.Below(Arg.Any<string>()).Returns(DiskSpace.Reserve + 9_000_000);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await Should.ThrowAsync<DiskFullException>(() => BranchService.SwitchAsync(Writers.CreateTrusting(freeSpace: freeSpace), context, "objects", Token));
+        await Should.ThrowAsync<DiskFullException>(() => BranchService.SwitchAsync(Writers.CreateTrusting(freeSpace: freeSpace), context, "objects", leftCommit: null, Token));
 
         File.Exists(Log).ShouldBeFalse();
     }

@@ -81,6 +81,7 @@ public sealed record OperationDetails(
     }
 
     private const long MaxStateFileBytes = 1024 * 1024;
+    private static readonly string[] RebaseStates = ["rebase-merge", "rebase-apply"];
     private const string DefaultComment = "#";
 
     /// <summary>Whether the commit a cherry-pick or revert stopped at is not made yet.</summary>
@@ -98,7 +99,7 @@ public sealed record OperationDetails(
             repository,
             operation switch
             {
-                OperationInProgress.Rebase => [["rebase-merge", "orig-head"], ["rebase-apply", "orig-head"]],
+                OperationInProgress.Rebase => [.. RebaseStates.Select(state => new[] { state, "orig-head" })],
                 OperationInProgress.CherryPick or OperationInProgress.Revert => [["sequencer", "head"]],
                 _ => [],
             },
@@ -120,7 +121,7 @@ public sealed record OperationDetails(
     private static Task<string?> NamedAutoStashAsync(RepositoryContext repository, OperationInProgress operation, CancellationToken cancellationToken) => operation switch
     {
         OperationInProgress.Merge => OperationHead.ReadAsync(repository, OperationHead.MergeAutoStash, cancellationToken),
-        OperationInProgress.Rebase => ReadFirstAsync(repository, [["rebase-merge", "autostash"], ["rebase-apply", "autostash"]], cancellationToken),
+        OperationInProgress.Rebase => ReadFirstAsync(repository, [.. RebaseStates.Select(state => new[] { state, "autostash" })], cancellationToken),
         _ => Task.FromResult<string?>(null),
     };
 
@@ -131,16 +132,17 @@ public sealed record OperationDetails(
     /// <returns><see langword="null"/> when there is none.</returns>
     internal static async Task<string?> StashOfUnstartedRebaseAsync(RepositoryContext repository, CancellationToken cancellationToken) =>
         await NamedAutoStashAsync(repository, OperationInProgress.Rebase, cancellationToken) is { } stash
-        && await ReadFirstAsync(repository, [["rebase-merge", "head-name"], ["rebase-apply", "head-name"]], cancellationToken) is null
+        && (await repository.Files.ExistingAsync([.. RebaseStates.Select(state => repository.Files.Combine(repository.GitDirectory, state, "head-name"))], cancellationToken)).Count == 0
             ? stash
             : null;
 
+    /// <returns>The commit in the first of the files that has one.</returns>
     private static async Task<string?> ReadFirstAsync(RepositoryContext repository, string[][] places, CancellationToken cancellationToken)
     {
         foreach (var place in places)
         {
             var file = await repository.Files.ReadAsync(repository.Files.Combine(repository.GitDirectory, place), MaxStateFileBytes, cancellationToken);
-            if (file.Content is { } content && FirstLineOf(Encoding.UTF8.GetString(content)) is { Length: > 0 } commit)
+            if (file.Content is { } content && FirstLineOf(Encoding.UTF8.GetString(content)) is var commit && OperationHead.IsCommitId(commit))
             {
                 return commit;
             }

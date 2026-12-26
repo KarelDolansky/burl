@@ -21,10 +21,17 @@ internal static class OperationHead
 
     private const long MaxBytes = 1024 * 1024;
 
+    /// <summary>Whether a state file has a whole id: a power failure can leave it empty, or with nothing but zeros.</summary>
+    public static bool IsCommitId(string text) => text.Length is 40 or 64 && text.All(char.IsAsciiHexDigit);
+
     /// <summary>The directory that is there only with the reftable format; a linked worktree has its own.</summary>
     public static string TablesIn(IRepositoryFiles files, string gitDirectory) => files.Combine(gitDirectory, "reftable");
 
-    /// <returns>The id of the commit, or null when there is none.</returns>
+    /// <summary>Whether a merge is in progress, also one whose file a power failure has damaged.</summary>
+    public static async Task<bool> IsMergingAsync(RepositoryContext repository, CancellationToken cancellationToken) =>
+        (await repository.Files.ExistingAsync([repository.Files.Combine(repository.GitDirectory, Merge)], cancellationToken)).Count > 0;
+
+    /// <returns>The id of the commit, or null when there is none, also when the file is damaged.</returns>
     public static async Task<string?> ReadAsync(RepositoryContext repository, string name, CancellationToken cancellationToken)
     {
         var files = repository.Files;
@@ -33,7 +40,7 @@ internal static class OperationHead
         {
             // A merge of several branches has one line for each.
             var id = Encoding.UTF8.GetString(content).Split('\n')[0].Trim();
-            return id.Length == 0 ? null : id;
+            return IsCommitId(id) ? id : null;
         }
 
         var tables = TablesIn(files, repository.GitDirectory);

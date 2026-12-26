@@ -3,10 +3,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { fetchTree, type TreeEntry, type TreeListing } from '../api/files';
 import { queryKeys } from '../api/queryKeys';
+import { StatusError } from '../app/StatusError';
 import { useRepositoryStates } from '../app/useRepositoryState';
 import { RevisionPicker, type ChosenRevision } from '../changes/RevisionPicker';
 import { useCommand } from '../keyboard/useCommand';
-import { ErrorMessage } from '../ui/ErrorMessage';
 import { PaneHeader } from '../ui/PaneHeader';
 import { SplitPane } from '../ui/SplitPane';
 import { useSelectionAhead } from '../ui/useSelectionAhead';
@@ -204,7 +204,7 @@ export function FilesView() {
       </PaneHeader>
       {top?.error != null && (
         <div className="p-pad">
-          <ErrorMessage error={top.error} />
+          <StatusError error={top.error} />
         </div>
       )}
       {top?.data !== undefined && commit === null && <p className="p-pad text-muted">No commits yet.</p>}

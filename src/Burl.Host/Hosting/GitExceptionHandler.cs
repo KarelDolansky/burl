@@ -5,6 +5,7 @@ using Burl.Core.Files;
 using Burl.Core.Git;
 using Burl.Core.Operations;
 using Burl.Core.Parsing;
+using Burl.Core.Refs;
 using Burl.Core.Remotes;
 using Burl.Core.Repositories;
 using Burl.Core.Ssh;
@@ -38,6 +39,12 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 Problem(StatusCodes.Status409Conflict, "dubious-ownership", "Repository owned by another user", dubious.Message),
                 ("repositoryPath", dubious.RepositoryPath),
                 ("safeDirectoryCommand", dubious.SafeDirectoryCommand)),
+            GitCommandFailedException failed when failed.StandardError.Contains("not a git repository", StringComparison.Ordinal) => WithExtensions(
+                Problem(StatusCodes.Status404NotFound, "not-a-repository", "Not a git repository", NotRecognized),
+                ("standardError", failed.StandardError)),
+            GitCommandFailedException failed when IsIndexDamaged(failed.StandardError) => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "index-damaged", "Repository damaged", IndexDamaged),
+                ("standardError", failed.StandardError)),
             GitCommandFailedException failed => WithExtensions(
                 Problem(StatusCodes.Status500InternalServerError, "git-command-failed", "git command failed", failed.Message),
                 ("command", failed.Command),
@@ -86,6 +93,24 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             ContentsNotDownloadedException notDownloaded => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "contents-not-downloaded", "Files not downloaded", notDownloaded.Message),
                 ("output", notDownloaded.Output)),
+            DamagedContentsException damaged => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "contents-damaged", "Repository damaged", damaged.Message),
+                ("paths", damaged.Paths)),
+            DamagedObjectsException objects => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "objects-damaged", "Repository damaged", objects.Message),
+                ("paths", objects.Paths)),
+            HeadUnreadableException unreadable => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "head-unreadable", "Last commit not readable", unreadable.Message),
+                ("branch", unreadable.Branch)),
+            RefsDamagedException refs => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "refs-damaged", "Branches lost", refs.Message),
+                ("output", string.Join('\n', refs.Lines))),
+            ConfigDamagedException config => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "config-damaged", "Settings of the repository lost", config.Message),
+                ("output", string.Join('\n', config.Commands))),
+            OperationDamagedException damaged => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "operation-damaged", "Repository damaged", damaged.Message),
+                ("paths", new[] { damaged.File })),
             FilterFailedException filterFailed => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "filter-failed", "Files not ready", filterFailed.Message),
                 ("output", filterFailed.Output)),
@@ -112,6 +137,10 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             RepositoryNotCreatedException notCreated => WithExtensions(
                 Problem(StatusCodes.Status422UnprocessableEntity, "repository-not-created", "Repository not created", RemoteConnection.HasFailed(notCreated.Output) ? RemoteConnection.Advice : notCreated.Message),
                 ("output", notCreated.Output)),
+            CommitsLeftBehindException left => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "commits-left-behind", "Commits without a branch", left.Message),
+                ("commit", left.Commit),
+                ("count", left.Count)),
             BranchNotMergedException notMerged => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "branch-not-merged", "Branch not merged", notMerged.Message),
                 ("branch", notMerged.Branch),
@@ -140,6 +169,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 Problem(StatusCodes.Status409Conflict, "conflicts-unresolved", "Conflicts not resolved", unresolved.Message),
                 ("paths", unresolved.Paths)),
             StashNotFoundException => Problem(StatusCodes.Status404NotFound, "stash-not-found", "Stash not found", exception.Message),
+            StashNotDroppedException => Problem(StatusCodes.Status409Conflict, "stash-not-dropped", "Stash not deleted", exception.Message),
             PathNotStashableException => Problem(StatusCodes.Status409Conflict, "path-not-stashable", "File not stashed", exception.Message),
             StashIncompleteException incomplete => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "stash-incomplete", "Stashed, but not everything was cleaned up", incomplete.Message),
@@ -237,6 +267,17 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
         });
         return true;
     }
+
+    private const string NotRecognized = "git does not recognize the repository any more. Its git directory is damaged, or something is deleting or moving it.";
+
+    private const string IndexDamaged =
+        "The file 'index' of the repository, which holds what is staged, is damaged, as after a power failure, so git can do nothing with the files. "
+        + "Your files and commits are as they were. To go on, run 'git read-tree HEAD' in the folder: it writes the file again and changes no others. What was staged is not staged then. "
+        + "In a sparse checkout, run 'git sparse-checkout reapply' after it, or the files that are left out look deleted.";
+
+    /// <summary>Stable in the C locale.</summary>
+    private static bool IsIndexDamaged(string standardError) =>
+        standardError.Contains("index file corrupt", StringComparison.Ordinal) || standardError.Contains(": index file smaller than expected", StringComparison.Ordinal);
 
     private static ProblemDetails Refused(string output)
     {

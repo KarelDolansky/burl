@@ -121,6 +121,21 @@ for them (`SchemaReferenceIds`).
   IDE holds it while it looks for untracked files, so a command that takes the lock waits for its end first
   (`Burl:Git:IndexLockWait`, 5 s). With 100,000 files and a `git status` twice a second this took failed stagings from
   a third to none. A command that failed is never run again: a `stash push` may already have made its stash.
+- **HEAD stays where the write has seen it.** git works on the branch that is checked out when it starts, and a write
+  waits for the index that another program holds. So a "Reset" or "Amend" asked for on `main` while `git switch` ran in
+  a terminal waited for its end and then replaced the commits of the other branch. A write now reads HEAD before it
+  looks at anything (`HeadPosition`, beside the settings) and again right before each command that works on the
+  checked-out branch or its files: 409 `branch-changed` or `head-moved`, and nothing is done. Cost: one or two git
+  processes, 0.4 ms for a staging and 1 to 2 ms for the others.
+- **Not between two steps of another command.** One git command uses the index several times, and it is free in between:
+  a switch moves HEAD a moment after it has written the index, and a merge that git gives up resets the files, and only
+  then applies the local changes again. A write of Burl that took the lock in such a moment worked on the old branch, or
+  made the other command fail there, and the user's changes were in no file any more. So a write that uses the index,
+  and a save of a file, waits until nobody else has written the index for 250 ms (`Burl:Git:IndexQuietTime`, at most
+  `IndexLockWait` in all), before it looks at anything and again before each command. It reads HEAD before that wait: a
+  commit names no branch, and must not go to the one that a terminal has switched to in the meantime. `IndexLock` knows
+  the index that Burl itself has written last by its time and length, so writes in Burl do not wait for each other, and
+  a `git status` that only holds the lock does not count.
 - **A local write runs to its end.** Once it has the repository, neither a closed tab nor an aborted request stops it:
   a git stopped halfway leaves `index.lock` and half of the files behind. Only one that does
   nothing for `Burl:Git:HookTimeout` (10 minutes) is stopped, for example a hook that waits for an answer nobody can
@@ -144,6 +159,65 @@ for them (`SchemaReferenceIds`).
   would take 15 s instead of 0.4, so from 50 files on `add` uses `core.fsyncMethod=batch`, and Burl then flushes the
   whole file system once (`syncfs`, about 0.1 s): with btrfs `batch` alone is not enough, and no ref names the objects
   yet. The copies of discarded files are flushed before the files go, and the restored files before the copies go.
+- **git's state files are flushed too.** `core.fsync` knows objects, the index and refs, but no other file: after a
+  switch `HEAD` is only in memory, like the reflogs, `MERGE_HEAD` and the whole state of a stopped rebase. After a
+  power failure an empty `HEAD` means a folder that is no repository, and an empty reflog a list without the last
+  stash. So after each command Burl flushes those of these files that changed (`StateFiles`), at the same time: 4 ms
+  more for staging, 7 ms for a commit or a switch. With a `core.fsync` of the user's own it does not.
+- **An operation with a damaged state does not go on.** git takes an empty file for an answer and reports success. A
+  rebase whose list of commits is empty leaves out those that remain, a merge without its `MERGE_HEAD` becomes a
+  commit with one parent, and with an empty `autostash` the changes put aside do not come back, not even after an
+  abort. So commit, continue, skip and abort look at the files first (`DamagedOperation`) and refuse with 409
+  `operation-damaged`, which names the file and the way out. An empty list of commits is right only at the last step,
+  so it is compared with the step numbers.
+- **A stash that git does not list is still shown.** The list is the reflog of `refs/stash`. When its end is lost, the
+  last stash is not shown, although the ref names it, and the next stash gets lost in the same place when the end is
+  full of zeros. Each entry names the one before it, so the ref and the file tell which are missing
+  (`UnlistedStashes`, `isListed`). git adds no entry for the commit that the ref has already, so to bring one back
+  Burl stores a copy, then the stash itself, and deletes the copy: at every moment one of them is named. Without any
+  reflog `git stash push` deletes the ref first, and with it the last stash, so Burl brings missing ones back before
+  it makes a new one.
+- **A damaged `HEAD` or `index` is named, with the way to repair it.** With an empty `HEAD` git says "not a git
+  repository", and inside another repository it silently works with the outer one. So before it opens a folder Burl looks
+  for the first `.git` from there up (`DamagedHeadFile`) and, when only `HEAD` is missing there, names the file and the
+  line to write; the last branch comes from the reflog. A damaged index stops every command that needs it (409
+  `index-damaged`). `git read-tree HEAD` writes it again without touching a file, unlike `git reset`, which cannot read
+  the old one. In a sparse checkout it loses which files are left out, and they would look deleted until
+  `git sparse-checkout reapply`. Burl runs neither by itself: what was staged would be gone without a question.
+- **A repository does not go on without its settings.** git writes the config without waiting for the disk too, also when
+  a push sets the upstream of a branch. With an empty one git goes on: no remotes, no local filters, so a file that they
+  should change would be stored as it is, and on Windows without `core.ignoreCase` and `core.fileMode`. git never leaves an
+  empty config itself, so Burl still reads such a repository but writes nothing (`DamagedConfigFile`, 409
+  `config-damaged`). A config of zeros stops git altogether, and opening says the same. The way out is `git init` in the
+  same folder: it makes the settings again that git needs and changes nothing else, but only when it is told the formats of
+  the objects and refs, which Burl reads from the files. Whether the
+  file system tells upper from lower case git finds out only for a new repository, so `core.ignorecase` has a command of
+  its own. The names of the remotes come from their branches.
+- **Branches that got lost all at once are not taken for deleted.** `git pack-refs`, a part of git's automatic clean-up,
+  moves the refs into one file and deletes theirs, and no version of git waits until that file is on the disk. When a
+  power failure leaves it empty, git says nothing: the branches and tags are gone, and the next clean-up deletes commits
+  that only they had. So the list of branches and every write look at the end of the file first (`DamagedRefFiles`) and
+  refuse with 409 `refs-damaged`. An empty file alone is no damage, because other programs than git leave one, but a
+  reflog without its ref is: git deletes both together. The last commits of the branches come from there, as commands to
+  run in a terminal. With the reftable format the list of the tables has the same weakness, and there the names of the
+  files tell what belongs into it.
+- **git never works with the repository around.** When git does not recognize the open repository, because `HEAD`,
+  `objects` or `refs` is missing, it takes the next one above, and staging or stashing would change that one without a word.
+  So every command of an open repository gets the folder above it as `GIT_CEILING_DIRECTORIES` (`BoundedGitRunner`), where
+  git ends its search. `--git-dir` would do the same, but it lifts the check of who owns the repository. The list
+  separates folders with `:` (`;` on Windows) and cannot name one that contains it; there only the check of `HEAD`
+  before each request remains. Hooks inherit the variable: it only hides repositories that lie above the open one from
+  folders beside it.
+- **Nothing is stored beside damaged objects.** Other programs do not wait for the disk, so after a power failure the
+  repository can have object files that are empty, full of zeros or half written. git takes such an object for stored: `add`,
+  `commit` and `stash` do not write the content again and report nothing, the status is clean, and the next switch deletes the
+  only good copy. So before a command that stores something Burl reads the newest 1,000 objects that are in no pack
+  (`LooseObjects`), and later only those in directories that changed. When some are damaged, nothing is done (409
+  `objects-damaged` with the files, to be moved out of the repository). The first write takes about 60 ms longer.
+- **No file goes whose content git cannot read back.** A switch or a reset replaces files without changes, because git has
+  them. When the object is damaged it does not, and the file is the only copy. The check that looks for missing contents
+  (`MissingContents`) therefore looks also at the ones that get replaced, reads all of them that are in no pack, and refuses
+  with 409 `contents-damaged`. `cat-file --batch-check` alone does not notice an object that is half written.
 - **A write ends with git, not with its output.** A program that a hook leaves in the background holds git's output
   open, so waiting for the end of the output kept a commit running for as long as that program did. Half a second
   after git has exited its output counts as complete; the rest is read and dropped, as a closed pipe would end the
@@ -259,8 +333,14 @@ for them (`SchemaReferenceIds`).
   memory or cannot read a file, but git 2.47 with 1 for a commit it cannot read, and newer ones for the parent of such a
   commit. `cat-file --batch-check` even says `missing` then; a check that took this for a missing `HEAD` or stash would be left out, so
   the write is refused.
+- **Commits without a branch.** git lets a switch leave commits that were made on a detached HEAD and warns only afterwards;
+  then no list shows them, and only the reflog of HEAD keeps them for a while. So a switch, a checkout of a commit and a new
+  branch with a switch first count the commits of HEAD that neither the target nor any ref has (`rev-list --count`), and
+  409 `commits-left-behind` names the last one. The UI offers to keep them on a new branch; leaving them needs that commit in
+  the request. A stash does not count as a ref here, because it goes when it is applied. When git cannot count, for example
+  because an object is unreadable, the question comes too. During a merge, rebase, cherry-pick or revert git refuses the switch itself.
 - **Ignored files in the way.** git refuses to overwrite an untracked file, but overwrites an ignored one without a
-  word (`switch`, `reset --keep`, `merge`, `rebase`, `cherry-pick`, `revert`, `stash apply`, `pull`), and deletes it
+  word (`switch`, `reset --keep`, `merge`, `rebase`, `cherry-pick`, `revert`, `stash apply`), and deletes it
   when the branch is left again. That file is often the only copy, like a `.env` that was tracked once.
   `--no-overwrite-ignore` exists only for `switch` and a fast-forward, so `FilesInTheWay` finds out before each of these
   writes which paths git will create (`diff` and `log --raw` against the index), and 409 `files-in-the-way` names those
@@ -270,8 +350,7 @@ for them (`SchemaReferenceIds`).
   rebase, a history edit or a cherry-pick of several) and counts every directory whose files changed as the new one,
   because the choice is git's. It may refuse a write that git would have done without a loss, never the other way round.
   `--abort` and `--skip` overwrite ignored files too, but they are the way out of an operation: Burl copies such a file
-  with the others it copies then, and refuses only a folder in place of a file or the other way round. A pull fetches
-  first to see the new commits, so it connects twice; commits pushed between the two are not checked.
+  with the others it copies then, and refuses only a folder in place of a file or the other way round.
 - **Work inside submodules.** A write never enters a submodule: every one runs with `submodule.recurse=false`. With that
   setting `switch`, `reset --keep`, `checkout --ours` and the `reset --merge` inside of `merge --abort`,
   `cherry-pick --abort` and `--skip` move a submodule to the recorded commit with a reset that drops its changed files
@@ -298,7 +377,7 @@ for them (`SchemaReferenceIds`).
   that ends a merge look for those first (409 `files-in-the-way`), and abort copies them. git also forgets the changes:
   `merge --abort` deletes the ref before it finds out that it cannot reset the files, a merge without a name and e-mail or
   a killed one leaves the ref behind without a merge in progress, and before git 2.47 so does a rebase that a hook
-  refuses. After a `merge`, `pull`, `rebase` or `commit` that failed, `AutoStash` puts the ref back while the merge is in
+  refuses. After a `merge`, `rebase` or `commit` that failed, `AutoStash` puts the ref back while the merge is in
   progress, and otherwise moves the changes to the list of stashes and says so (409 `changes-put-aside`). When Burl or the
   computer stops as well, or git runs on the command line, nobody does that. The ref does not keep the commit from `git
 gc`, which deletes it after two weeks, and the next merge overwrites the ref (git 2.36) or is refused with `reference
@@ -309,6 +388,14 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   `cannot store <commit>`, and a rebase still ends with success. `AutoStash` reads that message after every write, adds
   the stash to the list, and names the commit when that fails again. `pull.autoStash` (git 2.51) takes the place of both
   settings in a pull.
+- **Changes that a merge resets.** Since git 2.38 a merge that git gives up, for example at a file that it cannot write,
+  resets all tracked files and then applies the local changes again, those of files outside the merge too. When that
+  fails as well, git does not say so: on a disk that another program had filled, a change in a file that the merge does
+  not touch was gone, and only a commit without a name had it. So before a merge that is no fast-forward `MergeRollback`
+  makes such a commit itself (`git stash create`, when there are local changes), and when git has given up the merge, it
+  compares the files and the index with it. What is missing goes to the list of stashes (409 `changes-put-aside`), or
+  the message names the commit when the disk has no room for that either. Cost: about 10 ms for a merge with local
+  changes, nothing without them.
 - **Files that git cannot replace.** One file that another program has open on Windows, or that is in a protected folder,
   stops git in the middle: a fast-forward, reset, cherry-pick or rebase leaves the files written so far as if the user had
   changed them, `switch` even ends with success, and the old content of the file then looks like a change that takes back
@@ -387,9 +474,15 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   worktrees is left out: there the branches are copies.
 - **Fetch** takes a configured remote name or all remotes and otherwise follows the user's config (refspecs,
   `fetch.prune`). **Pull** follows `pull.rebase`, `pull.ff` or `branch.<name>.rebase` when one is set; without them it
-  only fast-forwards and a diverged branch is 409 `pull-not-fast-forward`, after which the user chooses `--no-rebase`
-  or `--rebase`. A merge or rebase that stops with conflicts returns `stoppedIn` and is continued like one started
-  in Burl.
+  only fast-forwards and a diverged branch is 409 `pull-not-fast-forward`, after which the user chooses a merge or a
+  rebase. A merge or rebase that stops with conflicts returns `stoppedIn` and is continued like one started in Burl.
+- **A pull does not run `git pull`.** That connects by itself, so it could bring commits that nobody has checked for files
+  in the way. Burl fetches, checks what `FETCH_HEAD` names, and then runs what `git pull` runs after its own fetch
+  (`PullPlan`): `git merge … FETCH_HEAD`, or `git rebase --onto <upstream> <fork point>`, where the fork point keeps
+  commits out that the remote has dropped. The settings mean what they mean in the newest git, also with an older one, and
+  an unknown value is refused before the fetch. Two things differ on purpose: a chosen merge or rebase wins over
+  `pull.ff=only`, and a pull that would rebase but only has to fast-forward does not need a clean working tree. A fetch
+  can take long, so the branch, an operation in progress and `FETCH_HEAD` are looked at again after it.
 - **Push** sends exactly one branch with an explicit refspec (`refs/heads/<b>:refs/heads/<b>`, `--porcelain` for
   the result): to its upstream when the upstream has the same name, otherwise only to a remote the user chooses,
   which becomes the upstream (`--set-upstream`), as git's `push.default=simple` would. A rejection is 409
@@ -402,22 +495,33 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   "Force push"; the host then does nothing and answers 409 `branch-changed`. It asks git with
   `symbolic-ref --quiet HEAD`, the only form of that command in the read allowlist, which also names a branch without
   commits.
-- **Stashes** are addressed by their commit id; right before the write Burl finds its `stash@{n}` in
-  `stash list`, so a stash added or dropped meanwhile cannot shift the target (404 `stash-not-found` when it is
-  gone). Saving is `stash push [--include-untracked] [--message <text>]`, without `--quiet`, with which git does not say
-  why it could not save; the message follows `--message`, so the policy allows it to start with `-`. git makes the
-  stash first and then cleans the working tree, and stops there at a file that it cannot remove or replace: some files
-  are still changed then, and others are deleted. Burl stashes nothing when it cannot replace one of the files (409
-  `files-held`). When git stops nevertheless (a
-  program uses an untracked directory), Burl says that the stash was made (409 `stash-incomplete`) and not that git
-  refused. Applying and popping restore the staged part (`--index`) unless the user
-  chose otherwise after 409 `stash-index-conflict`; conflicts leave unmerged files and keep a popped stash
-  (`conflicts: true`). Without paths `stash` runs without `--literal-pathspecs`, because it hands its own `:/`
-  pathspec to the commands it runs, which literal pathspecs would turn into a file name. git ends a merge, cherry-pick
-  or revert when it cleans the whole working tree, and popping the stash does not bring it back, so all changes are not
-  stashed while one waits for its commit (409 `operation-not-stashable`). git restores untracked files last and stops at
-  one that exists, with the other changes applied already; Burl looks first and applies nothing then (409
-  `stash-files-in-the-way`).
+- **Stashes** are addressed by their commit id (404 `stash-not-found` when it is gone), and `git stash apply` takes it.
+  git deletes a stash only by its place in the list, and a `git stash` in a terminal shifts the places: a drop that had
+  waited for its lock deleted the stash that the terminal had just saved, and `stash pop` can do that as well. So a pop
+  is an apply and then a drop, and a drop (`StashList`) lets a program that holds the index finish, finds the place, and
+  compares what git says it deleted and the list before and after. A wrong one goes back to the list at once with its
+  message, and Burl tries again (409 `stash-not-dropped` when that fails three times, or when a pop has applied the
+  stash and cannot delete it). Saving is `stash push [--include-untracked] [--message <text>]`, without `--quiet`, with
+  which git does not say why it could not save; the message follows `--message`, so the policy allows it to start with
+  `-`. git makes the stash first and then cleans the working tree, and stops there at a file that it cannot remove or
+  replace: some files are still changed then, and others are deleted. Burl stashes nothing when it cannot replace one of
+  the files (409 `files-held`). When git stops nevertheless (a program uses an untracked directory), Burl says that the
+  stash was made (409 `stash-incomplete`) and not that git refused. Applying and popping restore the staged part
+  (`--index`) unless the user chose otherwise after 409 `stash-index-conflict`; conflicts leave unmerged files and keep
+  a popped stash (`conflicts: true`). Without paths `stash` runs without `--literal-pathspecs`, because it hands its own
+  `:/` pathspec to the commands it runs, which literal pathspecs would turn into a file name. git ends a merge,
+  cherry-pick or revert when it cleans the whole working tree, and popping the stash does not bring it back, so all
+  changes are not stashed while one waits for its commit (409 `operation-not-stashable`). git restores untracked files
+  last and stops at one that exists, with the other changes applied already; Burl looks first and applies nothing then
+  (409 `stash-files-in-the-way`).
+- **What an editor saves during a stash.** `git stash push` reads the changed files, writes each content until it is
+  on the disk, and then sets the files back without another look at them. What an editor saves in between is in no file
+  and in no stash. Because every write waits for the disk, that time was 0.2 s with 20 files and 1.2 s with 400. So Burl
+  writes the contents first (`hash-object -w --stdin-paths`, `StashedContents`), from 50 files on without a flush of
+  each one but with one `syncfs` at the end, and git finds them there. 30 to 60 ms are left, however many files there
+  are, nearly all of them for the flushes of the commits and the ref, without which a power cut could take the stash. A
+  stash of 400 files takes 0.3 s instead of 1.4. Files with a required filter are left out, because Git LFS would run
+  twice. If a content cannot be written ahead, the stash writes it as before.
 - **Stashing some files** passes their paths like staging does, always with `--include-untracked`. git then checks the
   paths only after it created the stash, so Burl first refuses (409 `path-not-stashable`) a staged deletion, a staged
   new file missing from the working tree and a path that is gone; git would leave a stash that may not apply. git
@@ -631,7 +735,7 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   check like in every fetch.
 - **Old contents too.** A merge, rebase, cherry-pick, revert or stash also needs the contents before the changes, and a
   cherry-pick and a revert read them again for the summary they print after the commit: without a connection they end with
-  an error although the commit is made. A merge and a pull print a summary of all files too, so both run with `--no-stat`,
+  an error although the commit is made. A merge and a rebase print a summary of all files too, so both run with `--no-stat`,
   which also makes a merge of 5,000 files 40 % faster.
 - **Files outside of a sparse checkout are left out**, as git does, or a switch in a large repository would download all of
   it. `sparse-checkout check-rules` (git 2.41) tells them; with an older git everything is downloaded. A merge or rebase
@@ -1079,6 +1183,14 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   warnings of `for-each-ref` and `cat-file --batch-check`) and runs it once more without them: `--exclude` for a walk, the
   names of the readable refs for a list. The check costs nothing while all refs are fine. `/refs` names the refs left out, and
   the Branches view shows them with the reason.
+- **A last commit that git cannot read.** With an empty file of the current branch, or with none at all, git takes the
+  branch for one without commits: all files are new, unstaging removes them from the index, and with the file gone a commit
+  starts a new history. The reflog of the branch tells: git deletes it with the branch, so one that is left belongs to a
+  branch that was lost. When the commit or one of its directories is damaged, git only fails. The status then says which
+  branch it is (409 `head-unreadable`, `UnreadableHead`), and no write starts from it. The way out is a branch at an earlier
+  commit. git refuses to switch to it, because it cannot tell which files have changes, so Burl creates the branch with
+  `update-ref` and points HEAD to it with `symbolic-ref`: no file and nothing staged changes, and the work of the lost commit
+  shows up as changes.
 - **History view state is in the URL.** The filters (`ref`, `path`, `author`, `since`, `until`, `text` with `regex`
   and `case`), the selected commit and the file of it whose diff is shown (`file`) are query parameters of
   `/repo/{id}/history`, so `burl log` and a restored tab open the same list. Without a `ref` the view lists all
@@ -1127,6 +1239,8 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   Each line of commits is shown once, by its newest commit, since a branch there brings all of them back. The reflog of
   HEAD says when and by what the commit was left. A dropped stash is not found: its reflog entry goes with it, and only
   a scan of all objects (`git fsck`) would show it. The list only reads; a commit is brought back by creating a branch.
+  With `core.logAllRefUpdates=false`, and by default in a bare repository, git keeps no reflog. Nothing finds the commits
+  then, so a reset, a history edit and the list itself say that instead of promising to find them (`keepsReflog`).
 
 ## Files and blame
 

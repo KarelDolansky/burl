@@ -17,6 +17,9 @@ internal sealed class ObservedGitRunner(IGitRunner inner) : IGitRunner, IDisposa
 
     public List<GitRequest> Requests { get; } = [];
 
+    /// <summary>Called after each command of <see cref="RunAsync"/>, for what other programs do meanwhile.</summary>
+    public Action<GitRequest>? Meanwhile { get; init; }
+
     /// <summary>The most <see cref="RunAsync"/> calls that ran at the same time.</summary>
     public int MostAtOnce { get; private set; }
 
@@ -30,7 +33,9 @@ internal sealed class ObservedGitRunner(IGitRunner inner) : IGitRunner, IDisposa
 
         try
         {
-            return await inner.RunAsync(request, cancellationToken);
+            var result = await inner.RunAsync(request, cancellationToken);
+            Meanwhile?.Invoke(request);
+            return result;
         }
         finally
         {

@@ -30,6 +30,7 @@ public static class ReadOnlyCommandPolicy
     private static readonly FrozenDictionary<string, string> RestrictedSubcommands = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["hash-object"] = "--",
+        ["reflog"] = "exists",
         ["sparse-checkout"] = "check-rules",
         ["stash"] = "list",
         ["submodule"] = "status",

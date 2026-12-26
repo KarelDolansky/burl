@@ -378,8 +378,8 @@ public static class DiscardService
             objects.AddRange(batch.Zip(Encoding.ASCII.GetString(hashed.StandardOutput.Span).Split('\n', StringSplitOptions.RemoveEmptyEntries)));
         }
 
-        var missing = await MissingContents.FindAsync(session, [.. objects.Select(file => file.ObjectId)], cancellationToken);
-        return objects.Where(file => !missing.Contains(file.ObjectId)).Select(file => file.Path).ToHashSet(StringComparer.Ordinal);
+        var stored = await MissingContents.ReadSizesAsync(session, objects.Select(file => file.ObjectId), cancellationToken);
+        return objects.Where(file => stored.ContainsKey(file.ObjectId)).Select(file => file.Path).ToHashSet(StringComparer.Ordinal);
     }
 
     /// <summary>The files that are missing in the working tree, also those under a new name there.</summary>

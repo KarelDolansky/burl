@@ -17,12 +17,14 @@ export interface Problem {
   /** `writes-not-allowed`: the programs the repository defines. */
   commandSettings?: CommandSetting[];
   writeCommandSettings?: CommandSetting[];
-  /** `commit-refused`, `git-refused`, `files-not-written`, `contents-not-downloaded`, `filter-failed`, `changes-put-aside`, `checkout-hook-failed`, `operation-stopped`, `revert-not-committed`, `branch-not-merged`, remote failures: git's or a hook's explanation. */
+  /** `commit-refused`, `git-refused`, `files-not-written`, `contents-not-downloaded`, `filter-failed`, `changes-put-aside`, `checkout-hook-failed`, `operation-stopped`, `revert-not-committed`, `branch-not-merged`, remote failures: git's or a hook's explanation; `refs-damaged`, `config-damaged`: what to run or to write into the file. */
   output?: string;
-  /** `branch-not-merged`: the branch that was not deleted; `upstream-missing`, `push-rejected`, `pull-not-fast-forward`: the branch to push or pull. */
-  branch?: string;
-  /** `branch-not-merged`: the last commit of the branch; `changes-put-aside`: the stash with the changes. */
+  /** `branch-not-merged`: the branch that was not deleted; `upstream-missing`, `push-rejected`, `pull-not-fast-forward`: the branch to push or pull; `head-unreadable`: the current branch, or null when HEAD is detached. */
+  branch?: string | null;
+  /** `branch-not-merged`: the last commit of the branch; `changes-put-aside`: the stash with the changes; `commits-left-behind`: the last of them. */
   commit?: string;
+  /** `commits-left-behind`: how many commits no branch or tag has, or null when git could not tell. */
+  count?: number | null;
   /** `upstream-missing`: the upstream with another name (`remote/branch`), or null when there is none. */
   upstream?: string | null;
   /** `commit-published`: a remote branch that contains the commit, or may contain it because git cannot read the branch. */
@@ -30,7 +32,7 @@ export interface Problem {
   isUnreadable?: boolean;
   /** `push-rejected`: `fetch-first`, `non-fast-forward`, `stale-info`, `remote-rejected` or `other`. */
   reason?: string;
-  /** `discard-undo-conflict`, `discard-files-changed`: the files that changed since or during the discard; `conflicts-unresolved`, `files-in-the-way`, `marked-files-changed`, `stash-files-in-the-way`, `files-held`, `names-too-long`, `local-changes-in-the-way`: the files to deal with first. */
+  /** `discard-undo-conflict`, `discard-files-changed`: the files that changed since or during the discard; `conflicts-unresolved`, `files-in-the-way`, `marked-files-changed`, `stash-files-in-the-way`, `files-held`, `names-too-long`, `local-changes-in-the-way`: the files to deal with first; `contents-damaged`: the files whose contents git cannot read; `objects-damaged`, `operation-damaged`: files of the repository itself. */
   paths?: string[];
   /** `checkout-hook-failed` of a discard: what was discarded although the hook failed. */
   discarded?: DiscardResult;

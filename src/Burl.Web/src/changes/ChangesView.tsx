@@ -11,6 +11,7 @@ import type { Direction } from '../diff/navigation';
 import { fetchCommitMessageHelp } from '../api/changes';
 import type { ConflictSide } from '../api/operations';
 import { UnreadableRemoteBranch } from '../app/UnreadableRemoteBranch';
+import { StatusError } from '../app/StatusError';
 import { useRepositoryStatus } from '../app/useRepositoryStatus';
 import { useDirtyPaths } from '../edit/useEditBuffers';
 import { KeyboardContext } from '../keyboard/keyboardContext';
@@ -19,7 +20,6 @@ import { useOperation, waitsToContinue } from '../operations/useOperation';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { ContextMenu } from '../ui/ContextMenu';
 import { DismissibleError } from '../ui/DismissibleError';
-import { ErrorMessage } from '../ui/ErrorMessage';
 import { PaneHeader } from '../ui/PaneHeader';
 import { SplitPane } from '../ui/SplitPane';
 import { useSelectionAhead } from '../ui/useSelectionAhead';
@@ -506,7 +506,7 @@ export function ChangesView() {
           )}
           {listQuery.error !== null && (
             <div className="p-pad">
-              <ErrorMessage error={listQuery.error} />
+              <StatusError error={listQuery.error} />
             </div>
           )}
           {listQuery.data !== undefined && count === 0 && (

@@ -107,6 +107,10 @@ public sealed partial class RepositoryCreator(IGitRunner runner, IOptions<GitOpt
         {
             throw new RepositoryNotCreatedException(failed.StandardError.Trim(), failed);
         }
+        finally
+        {
+            await StateFiles.FlushAsync(Path.Combine(target, ".git"));
+        }
     }
 
     private static string FullPath(string directory)

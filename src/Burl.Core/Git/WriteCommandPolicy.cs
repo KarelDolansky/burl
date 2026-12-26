@@ -71,10 +71,10 @@ public static class WriteCommandPolicy
 
         // Network: progress on standard error and submodules never visited (their config is not part of the trust check).
         // Fetch one remote or all of them; in the background without writing FETCH_HEAD, which a pull in a terminal may
-        // be about to read, and without deleting tags, optionally only with the refspecs on standard input. Pull follows the user's pull.rebase/pull.ff when set, else only
-        // fast-forwards, or merges or rebases when the user chose to. Push one branch to an explicit destination
-        // (porcelain status on standard output), optionally setting the upstream, and optionally replacing the remote
-        // branch, but only when it is still where this repository last saw it and that commit is part of the local branch.
+        // be about to read, and without deleting tags, optionally only with the refspecs on standard input. A pull is a
+        // fetch and then a merge or rebase of what it brought. Push one branch to an explicit destination (porcelain
+        // status on standard output), optionally setting the upstream, and optionally replacing the remote branch, but
+        // only when it is still where this repository last saw it and that commit is part of the local branch.
         ["fetch"] =
         [
             new(["--progress", "--no-recurse-submodules"], TakesPaths: false, Values: 1),
@@ -85,13 +85,6 @@ public static class WriteCommandPolicy
             // The objects on standard input that a partial clone does not have.
             new(["--quiet", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head", "--filter=blob:none", "--stdin"], TakesPaths: false, Values: 1),
         ],
-        ["pull"] =
-        [
-            new(["--progress", "--no-stat", "--no-recurse-submodules"], TakesPaths: false),
-            new(["--progress", "--no-stat", "--no-recurse-submodules", "--ff-only"], TakesPaths: false),
-            new(["--progress", "--no-stat", "--no-recurse-submodules", "--no-rebase"], TakesPaths: false),
-            new(["--progress", "--no-stat", "--no-recurse-submodules", "--rebase"], TakesPaths: false),
-        ],
         ["push"] =
         [
             new(["--progress", "--porcelain", "--no-recurse-submodules"], TakesPaths: false, Values: 2),
@@ -101,8 +94,9 @@ public static class WriteCommandPolicy
         ],
 
         // Stashes: save the local changes (with untracked files when asked), or those of the given paths, under an optional
-        // message, which follows --message and so may start with '-'; apply or pop one (restoring what was staged, or not), drop one. Stashes
-        // are named stash@{n}, resolved from their commit id right before the write. Add a stash that git made to the list.
+        // message, which follows --message and so may start with '-'; apply one by its commit id (restoring what was
+        // staged, or not); delete one as stash@{n}, found by its commit id right before; make a commit with the changes
+        // that is in no list, and add such a commit to the list.
         ["stash"] =
         [
             new(["push"], TakesPaths: false),
@@ -113,31 +107,51 @@ public static class WriteCommandPolicy
             new(["push", "--include-untracked", "--message"], TakesPaths: true, Values: 1, FirstValueIsOptionArgument: true),
             new(["apply", "--quiet", "--index"], TakesPaths: false, Values: 1),
             new(["apply", "--quiet"], TakesPaths: false, Values: 1),
-            new(["pop", "--quiet", "--index"], TakesPaths: false, Values: 1),
-            new(["pop", "--quiet"], TakesPaths: false, Values: 1),
-            new(["drop", "--quiet"], TakesPaths: false, Values: 1),
-            new(["store", "--quiet", "--message", "autostash"], TakesPaths: false, Values: 1),
+            new(["create"], TakesPaths: false),
+            new(["drop"], TakesPaths: false, Values: 1),
+            new(["store", "--quiet", "--message"], TakesPaths: false, Values: 2, FirstValueIsOptionArgument: true),
         ],
+
+        // Write the contents of files, whose names come from standard input, right before they are stashed.
+        ["hash-object"] = [new(["-w", "--stdin-paths"], TakesPaths: false)],
 
         // Keep the changes that git puts aside for a merge (merge.autoStash) when it fails: bring back the ref that names
         // them, or delete it once they are in the list of stashes. No other ref is written.
         ["update-ref"] =
         [
+            // Create a branch, which must not exist (the empty old value), when git cannot read HEAD and `branch` therefore fails.
+            new([], TakesPaths: false, Values: 2, CreatesBranch: true),
             new(["MERGE_AUTOSTASH"], TakesPaths: false, Values: 1),
             new(["-d", "MERGE_AUTOSTASH"], TakesPaths: false, Values: 1),
         ],
 
+        // Make a branch the current one without a look at files, when git cannot read the commit that is checked out.
+        ["symbolic-ref"] = [new(["HEAD"], TakesPaths: false, Values: 1)],
+
         // Merge a commit into the current branch with git's own message (no editor), rebase the current branch onto a
-        // commit, rewrite its last commits by a list of steps (Burl's sequence.editor puts it in place), and continue, skip or
-        // abort what stopped. A merge that stopped is concluded by a commit. Quitting a rebase that git did not start puts
-        // the changes that it had put aside in the list of stashes.
+        // commit, both also as a pull does with what it fetched, rewrite its last commits by a list of steps (Burl's
+        // sequence.editor puts it in place), and continue, skip or abort what stopped. A merge that stopped is concluded
+        // by a commit. Quitting a rebase that git did not start puts the changes that it had put aside in the list of
+        // stashes.
         ["merge"] =
         [
             new(["--no-edit", "--no-stat"], TakesPaths: false, Values: 1),
             new(["--abort"], TakesPaths: false),
+            new(["--progress", "--no-stat", "--autostash", "FETCH_HEAD"], TakesPaths: false),
+            new(["--progress", "--no-stat", "--autostash", "--ff", "FETCH_HEAD"], TakesPaths: false),
+            new(["--progress", "--no-stat", "--autostash", "--no-ff", "FETCH_HEAD"], TakesPaths: false),
+            new(["--progress", "--no-stat", "--autostash", "--ff-only", "FETCH_HEAD"], TakesPaths: false),
+            new(["--progress", "--no-stat", "--no-autostash", "FETCH_HEAD"], TakesPaths: false),
+            new(["--progress", "--no-stat", "--no-autostash", "--ff", "FETCH_HEAD"], TakesPaths: false),
+            new(["--progress", "--no-stat", "--no-autostash", "--no-ff", "FETCH_HEAD"], TakesPaths: false),
+            new(["--progress", "--no-stat", "--no-autostash", "--ff-only", "FETCH_HEAD"], TakesPaths: false),
         ],
         ["rebase"] =
         [
+            new(["--no-stat", "--autostash", "--onto"], TakesPaths: false, Values: 2),
+            new(["--no-stat", "--no-autostash", "--onto"], TakesPaths: false, Values: 2),
+            new(["--no-stat", "--rebase-merges", "--autostash", "--onto"], TakesPaths: false, Values: 2),
+            new(["--no-stat", "--rebase-merges", "--no-autostash", "--onto"], TakesPaths: false, Values: 2),
             new([], TakesPaths: false, Values: 1),
             new(["--interactive", "--no-autosquash", "--empty=drop"], TakesPaths: false, Values: 1),
             new(["--interactive", "--no-autosquash", "--empty=drop", "--root"], TakesPaths: false),
@@ -149,8 +163,14 @@ public static class WriteCommandPolicy
             new(["--quit"], TakesPaths: false),
         ],
 
-        // A commit object with the message from standard input on top of a commit and with a tree; no ref moves.
-        ["commit-tree"] = [new(["-F", "-", "-p"], TakesPaths: false, Values: 2)],
+        // A commit object with the message from standard input on top of a commit and with a tree; no ref moves. With two
+        // or three parents it is a copy of a stash.
+        ["commit-tree"] =
+        [
+            new(["-F", "-", "-p"], TakesPaths: false, Values: 2),
+            new(["-F", "-"], TakesPaths: false, Values: 1, Parents: 2),
+            new(["-F", "-"], TakesPaths: false, Values: 1, Parents: 3),
+        ],
 
         // Apply one commit on top of HEAD, or its reverse, with a message git prepares (no editor). One that stopped with
         // conflicts is concluded by a commit or aborted; one of several commits, started elsewhere, continues with the rest.
@@ -226,7 +246,9 @@ public static class WriteCommandPolicy
     /// value as an option and it may start with <c>-</c>; it must still not be empty.
     /// </param>
     /// <param name="ValuesDifferInCase">The two values must be the same name in different letter case.</param>
-    private sealed record WriteCommandShape(string[] Options, bool TakesPaths, int Values = 0, bool FirstValueIsOptionArgument = false, bool ValuesDifferInCase = false)
+    /// <param name="Parents">Number of <c>-p &lt;commit&gt;</c> before the values; none may be empty or start with <c>-</c>.</param>
+    /// <param name="CreatesBranch">The first value is the full name of a branch, and an empty old value after the values makes git refuse one that exists.</param>
+    private sealed record WriteCommandShape(string[] Options, bool TakesPaths, int Values = 0, bool FirstValueIsOptionArgument = false, bool ValuesDifferInCase = false, int Parents = 0, bool CreatesBranch = false)
     {
         public bool Matches(GitRequest request)
         {
@@ -236,7 +258,13 @@ public static class WriteCommandPolicy
                 return false;
             }
 
-            var tail = rest.Skip(Options.Length).ToList();
+            var parents = rest.Skip(Options.Length).Take(2 * Parents).ToList();
+            if (parents.Count < 2 * Parents || parents.Chunk(2).Any(parent => parent is not ["-p", { Length: > 0 } id] || id[0] == '-'))
+            {
+                return false;
+            }
+
+            var tail = rest.Skip(Options.Length + parents.Count).ToList();
             if (tail.Count < Values || !tail.Take(Values).Select((value, index) => value.Length > 0 && (value[0] != '-' || (index == 0 && FirstValueIsOptionArgument))).All(valid => valid))
             {
                 return false;
@@ -247,7 +275,13 @@ public static class WriteCommandPolicy
                 return false;
             }
 
+            var first = tail.FirstOrDefault();
             tail = tail.Skip(Values).ToList();
+            if (CreatesBranch)
+            {
+                return first is not null && first.StartsWith("refs/heads/", StringComparison.Ordinal) && tail is [""] && request.StandardInputPaths is null;
+            }
+
             return TakesPaths
                 ? tail.SequenceEqual(PathArguments, StringComparer.Ordinal) && HasPaths(request)
                 : tail.Count == 0 && request.StandardInputPaths is null;

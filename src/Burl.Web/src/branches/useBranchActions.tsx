@@ -1,15 +1,18 @@
 import { useState, type ReactNode } from 'react';
 import { UnreadableRemoteBranch } from '../app/UnreadableRemoteBranch';
+import { useKeepsReflog } from '../app/useKeepsReflog';
 import { WriteTrustDialog } from '../changes/WriteTrustDialog';
 import { useWorkingTreeGuard } from '../edit/useWorkingTreeGuard';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { BranchNameDialog } from './BranchNameDialog';
+import { LeftCommitsDialog } from './LeftCommitsDialog';
 import { ResetDialog } from './ResetDialog';
 import { TagDialog } from './TagDialog';
-import { useBranchWrites } from './useBranchWrites';
+import { useBranchWrites, type LeftCommits } from './useBranchWrites';
 
 type BranchDialog =
   | { kind: 'create'; startPoint: string; from: string; name: string }
+  | { kind: 'keep'; left: LeftCommits }
   | { kind: 'rename'; branch: string }
   | { kind: 'delete'; branch: string }
   | { kind: 'reset'; branch: string | null; head: string; target: string; label: string }
@@ -32,6 +35,7 @@ export function useBranchActions(
   const [dialog, setDialog] = useState<BranchDialog | null>(null);
   const workingTree = useWorkingTreeGuard(repoId, onDone);
   const changeWorkingTree = workingTree.guard;
+  const keepsReflog = useKeepsReflog(repoId);
 
   const dialogClosed = () => {
     setDialog(null);
@@ -58,6 +62,21 @@ export function useBranchActions(
             } else {
               writes.create(name, startPoint, false);
             }
+          }}
+        />
+      )}
+      {dialog?.kind === 'keep' && (
+        <BranchNameDialog
+          title="Keep the commits on a branch"
+          detail={`From ${dialog.left.commit.slice(0, 7)}; then the switch goes on.`}
+          initialName=""
+          submitLabel="Create"
+          offerSwitch={false}
+          onCancel={dialogClosed}
+          onSubmit={(name) => {
+            const { left } = dialog;
+            dialogClosed();
+            writes.keep(left, name);
           }}
         />
       )}
@@ -99,6 +118,7 @@ export function useBranchActions(
         <ResetDialog
           branch={dialog.branch}
           label={dialog.label}
+          keepsReflog={keepsReflog}
           onCancel={dialogClosed}
           onConfirm={(mode) => {
             const { head, target, label } = dialog;
@@ -142,6 +162,29 @@ export function useBranchActions(
             branches or other tags reach it.
           </p>
         </ConfirmDialog>
+      )}
+      {writes.leftCommits !== null && (
+        <LeftCommitsDialog
+          left={writes.leftCommits}
+          keepsReflog={keepsReflog}
+          onCancel={() => {
+            writes.dismissLeftCommits();
+            onDone();
+          }}
+          onKeep={() => {
+            const { leftCommits } = writes;
+            writes.dismissLeftCommits();
+            if (leftCommits !== null) {
+              setDialog({ kind: 'keep', left: leftCommits });
+            }
+          }}
+          onLeave={() => {
+            if (writes.leftCommits !== null) {
+              writes.leave(writes.leftCommits);
+            }
+            onDone();
+          }}
+        />
       )}
       {writes.publishedReset !== null && (
         <ConfirmDialog

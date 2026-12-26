@@ -14,16 +14,16 @@ internal static class Writers
     public static RepositoryWriter Create() => Create(Substitute.For<IRepositoryTrustStore>());
 
     /// <summary>A writer for repositories that are all trusted.</summary>
-    public static RepositoryWriter CreateTrusting(GitOptions? options = null, IFreeSpace? freeSpace = null)
+    public static RepositoryWriter CreateTrusting(GitOptions? options = null, IFreeSpace? freeSpace = null, IGitRunner? runner = null)
     {
         var store = Substitute.For<IRepositoryTrustStore>();
         store.IsTrustedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);
-        return Create(store, options, freeSpace);
+        return Create(store, options, freeSpace, runner);
     }
 
-    public static RepositoryWriter Create(IRepositoryTrustStore store, GitOptions? options = null, IFreeSpace? freeSpace = null)
+    public static RepositoryWriter Create(IRepositoryTrustStore store, GitOptions? options = null, IFreeSpace? freeSpace = null, IGitRunner? runner = null)
     {
-        options ??= new GitOptions { IndexLockWait = TimeSpan.FromMilliseconds(50) };
-        return new RepositoryWriter(new RepositoryTrust(Runners.Create(options), store), freeSpace ?? new FreeSpace(), Options.Create(options));
+        options ??= new GitOptions { IndexLockWait = TimeSpan.FromMilliseconds(50), IndexQuietTime = TimeSpan.Zero };
+        return new RepositoryWriter(new RepositoryTrust(runner ?? Runners.Create(options), store), freeSpace ?? new FreeSpace(), Options.Create(options));
     }
 }

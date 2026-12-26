@@ -36,7 +36,7 @@ public static partial class TagService
             throw new ArgumentException($"'{commit}' is not a commit id.", nameof(commit));
         }
 
-        return writer.RunAsync(
+        return writer.RunOnRefsAsync(
             repository,
             async (session, token) =>
             {
@@ -78,7 +78,7 @@ public static partial class TagService
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(commit);
         RefName.ValidateTag(name);
-        return writer.RunAsync(
+        return writer.RunOnRefsAsync(
             repository,
             async (session, token) =>
             {

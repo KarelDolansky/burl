@@ -1,6 +1,9 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using Burl.Core.Git;
+using Burl.Core.Operations;
+using Burl.Core.Refs;
 using Burl.Core.Repositories;
 using Burl.Core.Staging;
 using Burl.Core.Writing;
@@ -16,18 +19,23 @@ public static partial class BranchService
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">A repository with a working tree.</param>
     /// <param name="branch">Name of an existing local branch (without <c>refs/heads/</c>).</param>
+    /// <param name="leftCommit">The commit of a <see cref="CommitsLeftBehindException"/> when the user agreed to leave it; null to leave none.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="ArgumentException">The branch does not exist or the name is not valid.</exception>
     /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
+    /// <exception cref="CommitsLeftBehindException">No branch or tag would have the commits that were made without a branch.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because local changes would be overwritten.</exception>
     /// <exception cref="CheckoutHookFailedException">It switched, but the repository's hook failed.</exception>
-    public static Task SwitchAsync(RepositoryWriter writer, RepositoryContext repository, string branch, CancellationToken cancellationToken)
+    public static Task SwitchAsync(RepositoryWriter writer, RepositoryContext repository, string branch, string? leftCommit, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(writer);
         StagingService.EnsureWorkingTree(repository);
         RefName.ValidateBranch(branch);
-        return RunAsync(writer, repository, async (session, token) =>
+        return writer.RunAsync(repository, async (session, token) =>
         {
-            await FilesInTheWay.EnsureNoneForCheckoutAsync(session, await EnsureBranchAsync(session, branch, token), token);
+            var commit = await EnsureBranchAsync(session, branch, token);
+            await FilesInTheWay.EnsureNoneForCheckoutAsync(session, commit, token);
+            await EnsureNoneLeftBehindAsync(session, commit, leftCommit, token);
             await SwitchToAsync(session, branch, token);
         }, cancellationToken);
     }
@@ -36,13 +44,16 @@ public static partial class BranchService
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">A repository with a working tree.</param>
     /// <param name="commit">Full or abbreviated object id of a commit.</param>
+    /// <param name="leftCommit">The commit of a <see cref="CommitsLeftBehindException"/> when the user agreed to leave it; null to leave none.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="ArgumentException">The id is not a commit id of this repository.</exception>
     /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
+    /// <exception cref="CommitsLeftBehindException">No branch or tag would have the commits that were made without a branch.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because local changes would be overwritten.</exception>
     /// <exception cref="CheckoutHookFailedException">It switched, but the repository's hook failed.</exception>
-    public static Task DetachAsync(RepositoryWriter writer, RepositoryContext repository, string commit, CancellationToken cancellationToken)
+    public static Task DetachAsync(RepositoryWriter writer, RepositoryContext repository, string commit, string? leftCommit, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(writer);
         StagingService.EnsureWorkingTree(repository);
         ArgumentNullException.ThrowIfNull(commit);
         if (!ObjectId().IsMatch(commit))
@@ -50,10 +61,11 @@ public static partial class BranchService
             throw new ArgumentException($"'{commit}' is not a commit id.", nameof(commit));
         }
 
-        return RunAsync(writer, repository, async (session, token) =>
+        return writer.RunAsync(repository, async (session, token) =>
         {
             var id = await ResolveCommitAsync(session, commit, token);
             await FilesInTheWay.EnsureNoneForCheckoutAsync(session, id, token);
+            await EnsureNoneLeftBehindAsync(session, id, leftCommit, token);
             await CheckOutAsync(session, ["switch", "--quiet", "--detach", id], id, token);
         }, cancellationToken);
     }
@@ -64,10 +76,16 @@ public static partial class BranchService
     /// <param name="name">The new branch's name.</param>
     /// <param name="startPoint">A commit id, or a full ref name (<c>refs/heads/…</c>, <c>refs/remotes/…</c>, <c>refs/tags/…</c>).</param>
     /// <param name="switchTo">Switch the working tree to the new branch.</param>
+    /// <param name="leftCommit">The commit of a <see cref="CommitsLeftBehindException"/> when the user agreed to leave it; null to leave none.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
-    /// <remarks>A branch created from <c>refs/remotes/…</c> tracks it (pull and push go there); any other start point is not tracked.</remarks>
+    /// <remarks>
+    /// A branch created from <c>refs/remotes/…</c> tracks it (pull and push go there); any other start point is not tracked.
+    /// When git cannot read the commit that is checked out, the branch tracks nothing, and a switch changes neither files nor
+    /// the index.
+    /// </remarks>
     /// <exception cref="ArgumentException">The name or the start point is not valid.</exception>
     /// <exception cref="FilesInTheWayException">Switching would overwrite files that git does not track; there is no new branch.</exception>
+    /// <exception cref="CommitsLeftBehindException">After switching no branch or tag would have the commits that were made without a branch; there is no new branch.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because the branch exists or, when switching, because local changes would be overwritten; there is no new branch then.</exception>
     /// <exception cref="CheckoutHookFailedException">It created the branch and switched to it, but the repository's hook failed.</exception>
     public static Task CreateAsync(
@@ -76,8 +94,10 @@ public static partial class BranchService
         string name,
         string startPoint,
         bool switchTo,
+        string? leftCommit,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(startPoint);
         RefName.ValidateBranch(name);
@@ -92,12 +112,21 @@ public static partial class BranchService
             throw new ArgumentException($"'{startPoint}' is not a commit id or a full ref name.", nameof(startPoint));
         }
 
-        return RunAsync(writer, repository, async (session, token) =>
+        return switchTo ? writer.RunAsync(repository, CreateAsync, cancellationToken) : writer.RunOnRefsAsync(repository, CreateAsync, cancellationToken);
+
+        async Task CreateAsync(WriteSession session, CancellationToken token)
         {
             var commit = await ResolveCommitAsync(session, startPoint, token);
-            if (switchTo)
+            if (switchTo && !await IsSwitchCheckedAsync(session, commit, leftCommit, token))
             {
-                await FilesInTheWay.EnsureNoneForCheckoutAsync(session, commit, token);
+                if (!await UnreadableHead.IsReadableAsync(session.Repository, commit, token))
+                {
+                    throw new GitRefusedException($"git cannot read all directories of the commit {commit[..12]} either.");
+                }
+
+                await RefusableAsync(session, ["update-ref", Heads + name, commit, string.Empty], token);
+                await RefusableAsync(session, ["symbolic-ref", "HEAD", Heads + name], token);
+                return;
             }
 
             if (switchTo && await HeadAsync(session, token) is null)
@@ -112,7 +141,37 @@ public static partial class BranchService
             {
                 await SwitchToNewAsync(session, name, token);
             }
-        }, cancellationToken);
+        }
+    }
+
+    /// <summary>Checks that nothing gets lost when the files of a commit are checked out.</summary>
+    /// <returns>
+    /// False when git cannot read the commit that is checked out. It could then only refuse to switch, because it does not
+    /// know which files have changes. When HEAD names the new branch instead, all files and the index stay as they are.
+    /// </returns>
+    /// <exception cref="OperationInProgressException">git cannot read the commit, and an operation goes on from it.</exception>
+    private static async Task<bool> IsSwitchCheckedAsync(WriteSession session, string commit, string? leftCommit, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (await session.ResolveAsync("HEAD^{commit}", cancellationToken) is not null || await UnreadableHead.FindAsync(session.Repository, cancellationToken) is null)
+            {
+                await FilesInTheWay.EnsureNoneForCheckoutAsync(session, commit, cancellationToken);
+                await EnsureNoneLeftBehindAsync(session, commit, leftCommit, cancellationToken);
+                return true;
+            }
+        }
+        catch (GitCommandFailedException)
+        {
+            if (await UnreadableHead.FindAsync(session.Repository, cancellationToken) is null)
+            {
+                throw;
+            }
+        }
+
+        return await StatusService.DetectOperationAsync(session.Repository, cancellationToken) is { } running
+            ? throw new OperationInProgressException(running, "branch")
+            : false;
     }
 
     /// <summary>
@@ -152,9 +211,10 @@ public static partial class BranchService
     /// <exception cref="GitRefusedException">git refused, for example because the branch is checked out.</exception>
     public static Task DeleteAsync(RepositoryWriter writer, RepositoryContext repository, string branch, string? unmergedCommit, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(repository);
         RefName.ValidateBranch(branch);
-        return RunAsync(writer, repository, async (session, token) =>
+        return writer.RunOnRefsAsync(repository, async (session, token) =>
         {
             var commit = await EnsureBranchAsync(session, branch, token);
             if (unmergedCommit is not null && commit != unmergedCommit)
@@ -184,10 +244,11 @@ public static partial class BranchService
     /// <exception cref="GitRefusedException">git refused, for example because the new name exists.</exception>
     public static Task RenameAsync(RepositoryWriter writer, RepositoryContext repository, string branch, string newName, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(repository);
         RefName.ValidateBranch(branch);
         RefName.ValidateBranch(newName);
-        return RunAsync(writer, repository, async (session, token) =>
+        return writer.RunOnRefsAsync(repository, async (session, token) =>
         {
             await EnsureBranchAsync(session, branch, token);
 
@@ -197,10 +258,40 @@ public static partial class BranchService
         }, cancellationToken);
     }
 
-    private static Task RunAsync(RepositoryWriter writer, RepositoryContext repository, Func<WriteSession, CancellationToken, Task> write, CancellationToken cancellationToken)
+    /// <summary>
+    /// git says so only after the switch. A stash made on such a commit does not keep it: it goes when the stash is applied.
+    /// While an operation waits for the user git refuses to switch at all, except during a bisect.
+    /// </summary>
+    /// <exception cref="CommitsLeftBehindException">Neither <paramref name="target"/> nor a branch or tag has the commit of a HEAD without a branch.</exception>
+    private static async Task EnsureNoneLeftBehindAsync(WriteSession session, string target, string? agreed, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(writer);
-        return writer.RunAsync(repository, write, cancellationToken);
+        if (await HeadAsync(session, cancellationToken) is not { } head
+            || head.StartsWith(Heads, StringComparison.Ordinal)
+            || head == agreed
+            || await StatusService.DetectOperationAsync(session.Repository, cancellationToken) is not (null or OperationInProgress.Bisect))
+        {
+            return;
+        }
+
+        int? count = null;
+        try
+        {
+            var result = await UnreadableRefService.SkipUnreadableAsync(
+                session.Repository,
+                ["rev-list", "--count", head, "^" + target, "--not", "--exclude=refs/stash", UnreadableRefService.EveryRef],
+                command => session.ReadAsync(command, cancellationToken),
+                cancellationToken);
+            count = int.Parse(Encoding.ASCII.GetString(result.StandardOutput.Span), CultureInfo.InvariantCulture);
+        }
+        catch (GitCommandFailedException)
+        {
+            // Nobody knows then, so the user is asked.
+        }
+
+        if (count != 0)
+        {
+            throw new CommitsLeftBehindException(head, count);
+        }
     }
 
     private static Task SwitchToAsync(WriteSession session, string branch, CancellationToken cancellationToken) =>
@@ -275,6 +366,17 @@ public static partial class BranchService
 
     [GeneratedRegex("^refs/(heads|remotes|tags)/[^-]", RegexOptions.CultureInvariant)]
     private static partial Regex FullRef();
+}
+
+/// <summary>A switch would leave commits that were made without a branch. Only the reflog of HEAD would name them.</summary>
+public sealed class CommitsLeftBehindException(string commit, int? count)
+    : Exception("The checked-out commits are on no branch or tag, so after the switch no list would show them. Create a branch for them first.")
+{
+    /// <summary>Full id of the last of them.</summary>
+    public string Commit => commit;
+
+    /// <summary>How many there are; <see langword="null"/> when git could not tell.</summary>
+    public int? Count => count;
 }
 
 /// <summary>The branch has commits that are merged neither into HEAD nor into its upstream.</summary>

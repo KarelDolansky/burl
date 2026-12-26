@@ -27,9 +27,16 @@ public sealed class GitOptions
     [Range(typeof(TimeSpan), "00:00:01", "1.00:00:00")]
     public TimeSpan HookTimeout { get; set; } = TimeSpan.FromMinutes(10);
 
-    /// <summary>Longest wait for another git process that holds the index before a local write starts and fails at its lock.</summary>
+    /// <summary>Longest wait for another git process that uses the index before a local write starts and may fail at its lock.</summary>
     [Range(typeof(TimeSpan), "00:00:00", "00:01:00")]
     public TimeSpan IndexLockWait { get; set; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// How long nobody else may have written the index before a local write starts: a command of a terminal may be between
+    /// two of its steps.
+    /// </summary>
+    [Range(typeof(TimeSpan), "00:00:00", "00:00:10")]
+    public TimeSpan IndexQuietTime { get; set; } = TimeSpan.FromMilliseconds(250);
 
     /// <summary>
     /// Refuse a write that does not fit on the disk. Turn it off for a file system that tells a wrong amount of free space.

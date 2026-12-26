@@ -38,7 +38,7 @@ working changes, diffs, history with a graph, branches, blame and file history.
   here…** squashes, drops, reorders and renames the last commits of the branch in one step.
 - **Branches:** local and remote branches and tags with their last commit, worktrees and submodules; a worktree or
   submodule opens in a new tab. Click the branch in the status strip (`Ctrl+B`) to switch to another one. Switch, create (from any branch, tag or commit in History), rename and delete
-  branches, or check out a commit without a branch. Merge a branch or commit into the current branch or rebase onto
+  branches, or check out a commit without a branch; Burl asks before a switch leaves commits that are on no branch. Merge a branch or commit into the current branch or rebase onto
   it; a banner shows the merge or rebase in progress with Continue, Skip and Abort, and conflicts are resolved in a
   three-way merge view (HEAD, the file, the incoming version) or with one side's version of the whole file. **Stashes** with their staged, unstaged and untracked changes; stash all changes or those of the
   selected files, apply, pop or drop a stash. **Lost commits** after a reset, an amended commit, a rebase or a deleted

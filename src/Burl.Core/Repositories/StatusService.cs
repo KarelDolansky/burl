@@ -1,5 +1,6 @@
 using System.Text;
 using Burl.Core.Files;
+using Burl.Core.Git;
 using Burl.Core.Models;
 using Burl.Core.Operations;
 using Burl.Core.Parsing;
@@ -10,7 +11,14 @@ namespace Burl.Core.Repositories;
 /// <summary>What a repository is on and what changed in it.</summary>
 public static class StatusService
 {
+    /// <summary>What git calls a current branch whose file names no commit.</summary>
+    private const string UnknownBranch = "(unknown)";
+
+    private const string Heads = "refs/heads/";
+
     /// <summary>Status with untracked directories collapsed (their contents load on expand).</summary>
+    /// <exception cref="HeadUnreadableException">git cannot read the commit that is checked out.</exception>
+    /// <exception cref="ConfigDamagedException">git cannot read it, because it does not know the format any more.</exception>
     public static async Task<RepositoryStatus> GetStatusAsync(RepositoryContext repository, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repository);
@@ -23,8 +31,31 @@ public static class StatusService
             repository.Request("status", "--porcelain=v2", "-z", "--branch", "--untracked-files=normal"),
             cancellationToken);
         var state = ReadStateAsync(repository, cancellationToken);
-        await Task.WhenAll(status, state);
+        try
+        {
+            await Task.WhenAll(status, state);
+        }
+        catch (GitCommandFailedException)
+        {
+            if (await UnreadableHead.FindAsync(repository, cancellationToken) is { } damaged)
+            {
+                throw damaged;
+            }
+
+            throw;
+        }
+
         var (branch, entries) = StatusParser.Parse(status.Result.StandardOutput.Span);
+        if (branch is { IsUnborn: true, Head: { } name })
+        {
+            DamagedConfigFile.EnsureNone(repository);
+            if ((name == UnknownBranch || await UnreadableHead.HadCommitsAsync(repository, Heads + name, cancellationToken))
+                && await UnreadableHead.FindAsync(repository, cancellationToken) is { } unreadable)
+            {
+                throw unreadable;
+            }
+        }
+
         return new RepositoryStatus(branch, state.Result.Operation, state.Result.LeftStash, Count(entries), entries);
     }
 

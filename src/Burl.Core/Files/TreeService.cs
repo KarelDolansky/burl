@@ -12,6 +12,7 @@ public static class TreeService
     /// <param name="directory">Repository-relative directory; the top when empty.</param>
     /// <param name="cancellationToken">Stops git.</param>
     /// <exception cref="RevisionNotFoundException">The revision does not name a commit.</exception>
+    /// <exception cref="HeadUnreadableException">HEAD is wanted, and git cannot read its commit.</exception>
     /// <exception cref="PathNotFoundException">The directory does not exist at that commit.</exception>
     /// <exception cref="InvalidRepositoryPathException">The directory is not allowed.</exception>
     public static async Task<TreeListing> ListAsync(RepositoryContext repository, string? revision, string? directory, CancellationToken cancellationToken)
@@ -21,9 +22,12 @@ public static class TreeService
         var commit = await RevisionService.ResolveCommitAsync(repository, revision ?? "HEAD", cancellationToken);
         if (commit is null)
         {
-            return revision is null && path.Length == 0
-                ? new TreeListing(null, path, [])
-                : throw new RevisionNotFoundException($"'{revision ?? "HEAD"}' does not name a commit.");
+            if (revision is not null || path.Length > 0)
+            {
+                throw new RevisionNotFoundException($"'{revision ?? "HEAD"}' does not name a commit.");
+            }
+
+            return await UnreadableHead.FindAsync(repository, cancellationToken) is { } unreadable ? throw unreadable : new TreeListing(null, path, []);
         }
 
         var arguments = path.Length == 0 ? new[] { "ls-tree", "-z", "-l", commit } : ["ls-tree", "-z", "-l", commit, "--", path + "/"];

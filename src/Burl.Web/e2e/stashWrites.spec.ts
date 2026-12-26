@@ -1,4 +1,6 @@
 import { execFileSync } from 'node:child_process';
+import { rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test } from './burl';
 
 function git(repository: string, ...args: string[]): string {
@@ -58,4 +60,30 @@ test('adds changes that an interrupted merge left aside to the stashes', async (
   await expect(
     page.getByRole('listbox', { name: 'Stashes' }).getByRole('option', { name: /autostash/ }),
   ).toBeVisible();
+});
+
+test('adds a stash that git does not list any more to its list again', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  git(fixtureRepository, 'stash', 'push', '--quiet', '--message', 'Before the power cut');
+  const id = git(fixtureRepository, 'rev-parse', 'refs/stash');
+  rmSync(join(fixtureRepository, '.git/logs/refs/stash'));
+  expect(git(fixtureRepository, 'stash', 'list')).toBe('');
+  writeFileSync(join(fixtureRepository, 'later.txt'), 'later\n');
+  const page = await openBurl([fixtureRepository]);
+  await expect(page.getByRole('listbox', { name: 'Changed files' })).toBeVisible();
+  await page.keyboard.press('Control+5');
+
+  const list = page.getByRole('listbox', { name: 'Stashes' });
+  const missing = list.getByRole('option', { name: 'not listed On main: Before the power cut' });
+  await missing.click({ button: 'right' });
+  await expect(page.getByRole('menuitem')).toHaveText(['Add to the list']);
+  await page.keyboard.press('Escape');
+  const notice = page.getByRole('region', { name: 'Stashes that git does not list' });
+  await notice.getByRole('button', { name: 'Add to the list' }).click();
+
+  await expect(notice).toBeHidden();
+  await expect(list.getByRole('option', { name: 'stash@{0} On main: Before the power cut' })).toBeVisible();
+  expect(git(fixtureRepository, 'stash', 'list', '--format=%gd %H')).toBe(`stash@{0} ${id}`);
 });

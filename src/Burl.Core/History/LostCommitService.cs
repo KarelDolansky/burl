@@ -33,6 +33,13 @@ public static class LostCommitService
 
     private const int MaxHeadMoves = 10_000;
 
+    /// <summary>The moves of HEAD that are looked at when git cannot read a reflog.</summary>
+    private const int MaxDamagedMoves = 200;
+
+    private const int MaxReflogBytes = 16 * 1024 * 1024;
+
+    private static readonly IReadOnlySet<int> NamedExitCodes = new HashSet<int> { 0, 128 };
+
     public static async Task<IReadOnlyList<LostCommit>> ListAsync(RepositoryContext repository, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repository);
@@ -58,29 +65,115 @@ public static class LostCommitService
     private static async Task<IReadOnlyList<CommitSummary>> ReadLostAsync(RepositoryContext repository, CancellationToken cancellationToken)
     {
         // The refs lead to the newest stash only; older ones are in the reflog of refs/stash.
-        var kept = (await ReadStashedAsync(repository, cancellationToken)).Concat(await ReadCheckedOutAsync(repository, cancellationToken));
-        var excluded = Encoding.ASCII.GetBytes(string.Concat(kept.Select(id => $"^{id}\n")));
-        return await UnreadableRefService.SkipUnreadableAsync(
-            repository,
-            ["--reflog", "--stdin", "--not", UnreadableRefService.EveryRef],
-            async revisions =>
+        IReadOnlyList<string> kept = [.. await ReadStashedAsync(repository, cancellationToken), .. await ReadCheckedOutAsync(repository, cancellationToken)];
+        var isHeadUnreadable = await RevisionService.ResolveCommitAsync(repository, "HEAD", cancellationToken) is null
+            && await UnreadableHead.FindAsync(repository, cancellationToken) is not null;
+        try
+        {
+            // Older git reads no reflog then, and says nothing about it.
+            return isHeadUnreadable && await ReadReadableMovesAsync(repository, cancellationToken) is { Count: > 0 } moves
+                ? await ReadAsync([], moves)
+                : await ReadAsync(["--reflog"], []);
+        }
+        catch (GitCommandFailedException) when (!isHeadUnreadable)
+        {
+            // git passes over a missing commit of a reflog, but not over a damaged one.
+            var moves = await ReadReadableMovesAsync(repository, cancellationToken);
+            if (moves.Count == 0)
             {
-                using var input = new MemoryStream(excluded);
-                var result = await repository.Runner.RunAsync(
-                    repository.Request(
-                    [
-                        "log",
-                        "-z",
-                        "--topo-order",
-                        "--max-count=" + MaxCommits.ToString(CultureInfo.InvariantCulture),
-                        "--format=" + LogParser.Format,
-                        .. revisions,
-                    ]) with
-                    { StandardInput = input },
-                    cancellationToken);
-                return LogParser.Parse(result.StandardOutput.Span);
-            },
+                throw;
+            }
+
+            return await ReadAsync([], moves);
+        }
+
+        Task<IReadOnlyList<CommitSummary>> ReadAsync(IReadOnlyList<string> source, IReadOnlyList<string> commits)
+        {
+            var revisions = Encoding.ASCII.GetBytes(string.Concat(commits.Select(id => $"{id}\n").Concat(kept.Select(id => $"^{id}\n"))));
+            return UnreadableRefService.SkipUnreadableAsync(
+                repository,
+                [.. source, "--stdin", "--not", UnreadableRefService.EveryRef],
+                async arguments =>
+                {
+                    using var input = new MemoryStream(revisions);
+                    var result = await repository.Runner.RunAsync(
+                        repository.Request(
+                        [
+                            "log",
+                            "-z",
+                            "--topo-order",
+                            "--max-count=" + MaxCommits.ToString(CultureInfo.InvariantCulture),
+                            "--format=" + LogParser.Format,
+                            .. arguments,
+                        ]) with
+                        { StandardInput = input },
+                        cancellationToken);
+                    return LogParser.Parse(result.StandardOutput.Span);
+                },
+                cancellationToken);
+        }
+    }
+
+    /// <summary>The commits that HEAD named last, without those that git cannot read or check out.</summary>
+    private static async Task<IReadOnlyList<string>> ReadReadableMovesAsync(RepositoryContext repository, CancellationToken cancellationToken)
+    {
+        var commits = (await ReadMovesAsync(repository, cancellationToken))
+            .Take(MaxDamagedMoves)
+            .Where(id => id.Any(digit => digit != '0'))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (commits.Count == 0)
+        {
+            return [];
+        }
+
+        // git stops at a damaged commit, so their directories are asked for once it is known which commits it can read.
+        var readable = await ReadableAsync(repository, commits, cancellationToken);
+        if (readable.Count == 0)
+        {
+            return [];
+        }
+
+        var described = await repository.Runner.RunAsync(repository.Request(["log", "--no-walk", "--format=%H %T", .. readable, "--"]), cancellationToken);
+        var trees = Encoding.ASCII.GetString(described.StandardOutput.Span)
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => line.Split(' '))
+            .ToDictionary(fields => fields[0], fields => fields[1], StringComparer.Ordinal);
+        var readableTrees = await ReadableAsync(repository, [.. trees.Values.Distinct(StringComparer.Ordinal)], cancellationToken);
+        return [.. readable.Where(commit => readableTrees.Contains(trees[commit]))];
+    }
+
+    /// <summary>The ids that HEAD had, last one first. Without a commit in HEAD git does not tell them, but the file of the reflog does.</summary>
+    private static async Task<IEnumerable<string>> ReadMovesAsync(RepositoryContext repository, CancellationToken cancellationToken)
+    {
+        var file = await repository.Files.ReadAsync(repository.Files.Combine(repository.GitDirectory, "logs", "HEAD"), MaxReflogBytes, cancellationToken);
+        if (file.Content is { } content)
+        {
+            return ReflogParser.ParseFile(content);
+        }
+
+        // git prints the ids up to the first number that the reflog does not have, and reads no commit for that.
+        var numbers = Enumerable.Range(0, MaxDamagedMoves).Select(number => $"HEAD@{{{number.ToString(CultureInfo.InvariantCulture)}}}");
+        var named = await repository.Runner.RunAsync(
+            repository.Request(["rev-parse", .. numbers]) with { SuccessExitCodes = NamedExitCodes },
             cancellationToken);
+        return Encoding.ASCII.GetString(named.StandardOutput.Span)
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Where(id => id.All(char.IsAsciiHexDigit));
+    }
+
+    private static async Task<IReadOnlyList<string>> ReadableAsync(RepositoryContext repository, List<string> objects, CancellationToken cancellationToken)
+    {
+        using var input = new MemoryStream(Encoding.ASCII.GetBytes(string.Concat(objects.Select(id => id + "\n"))));
+        var found = await repository.Runner.RunAsync(repository.Request("cat-file", "--batch-check") with { StandardInput = input }, cancellationToken);
+        return
+        [
+            .. Encoding.ASCII.GetString(found.StandardOutput.Span)
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .Select(line => line.Split(' '))
+                .Where(fields => fields.Length == 3)
+                .Select(fields => fields[0]),
+        ];
     }
 
     /// <summary>The stashed commits; none when <c>refs/stash</c> is damaged, because nothing leads to them then.</summary>
@@ -119,23 +212,31 @@ public static class LostCommitService
 
     private static async Task<IReadOnlyList<HeadMove>> ReadHeadMovesAsync(RepositoryContext repository, CancellationToken cancellationToken)
     {
-        if (await RevisionService.ResolveCommitAsync(repository, "HEAD", cancellationToken) is null)
+        try
         {
+            if (await RevisionService.ResolveCommitAsync(repository, "HEAD", cancellationToken) is null)
+            {
+                return [];
+            }
+
+            var result = await repository.Runner.RunAsync(
+                repository.Request(
+                    "log",
+                    "--walk-reflogs",
+                    "-z",
+                    "--date=raw",
+                    "--max-count=" + MaxHeadMoves.ToString(CultureInfo.InvariantCulture),
+                    "--format=" + ReflogParser.Format,
+                    "HEAD",
+                    "--"),
+                cancellationToken);
+            return ReflogParser.Parse(result.StandardOutput.Span);
+        }
+        catch (GitCommandFailedException)
+        {
+            // HEAD or its reflog names a damaged commit. The lost ones can be brought back without knowing how they got lost.
             return [];
         }
-
-        var result = await repository.Runner.RunAsync(
-            repository.Request(
-                "log",
-                "--walk-reflogs",
-                "-z",
-                "--date=raw",
-                "--max-count=" + MaxHeadMoves.ToString(CultureInfo.InvariantCulture),
-                "--format=" + ReflogParser.Format,
-                "HEAD",
-                "--"),
-            cancellationToken);
-        return ReflogParser.Parse(result.StandardOutput.Span);
     }
 
     private static LostCommit Describe(CommitSummary tip, Dictionary<string, CommitSummary> lost, IReadOnlyList<HeadMove> moves)

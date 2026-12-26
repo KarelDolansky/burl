@@ -130,19 +130,38 @@ public sealed partial class TestRepository : IDisposable
         return commit;
     }
 
-    /// <summary>Leaves the file of a loose object empty, as a power failure can, or deletes it.</summary>
-    public void DamageObject(string id, bool delete)
+    /// <summary>Changes the file of a loose object as a power failure can.</summary>
+    public void DamageObject(string id, ObjectDamage damage)
     {
         var file = System.IO.Path.Combine(GitDirectory, "objects", id[..2], id[2..]);
         File.SetAttributes(file, FileAttributes.Normal);
-        if (delete)
+        switch (damage)
         {
-            File.Delete(file);
+            case ObjectDamage.Empty:
+                File.WriteAllBytes(file, []);
+                break;
+            case ObjectDamage.Zeros:
+                File.WriteAllBytes(file, new byte[new FileInfo(file).Length]);
+                break;
+            case ObjectDamage.Half:
+                File.WriteAllBytes(file, HalfOf(file));
+                break;
+            case ObjectDamage.HalfZeros:
+                var half = HalfOf(file);
+                File.WriteAllBytes(file, [.. half, .. new byte[half.Length]]);
+                break;
+            case ObjectDamage.Deleted:
+                File.Delete(file);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(damage), damage, null);
         }
-        else
-        {
-            File.WriteAllBytes(file, []);
-        }
+    }
+
+    private static byte[] HalfOf(string file)
+    {
+        var content = File.ReadAllBytes(file);
+        return content[..(content.Length / 2)];
     }
 
     /// <summary>Whether git keeps each new ref in a file of its own; git 3 and a variable make it create reftable repositories.</summary>

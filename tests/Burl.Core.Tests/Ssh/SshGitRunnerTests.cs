@@ -285,6 +285,7 @@ public sealed class SshGitRunnerTests : IDisposable
         command.ShouldContain("if cd -- '/srv/repo' 2>/dev/null; then exec git '--no-optional-locks'");
         command.ShouldContain("'status' '--ignore-submodules=dirty' '--porcelain=v2'; else echo ");
         command.ShouldNotContain("core.longpaths");
+        SshGitRunner.RemoteCommand(new GitRequest("/srv/repo", "status") { SearchEnd = "/srv" }).ShouldContain(" GIT_CEILING_DIRECTORIES='/srv'; ");
     }
 
     private SshConnections Connections(bool share = false, int ready = 0, TimeProvider? timeProvider = null) =>

@@ -43,6 +43,12 @@ public sealed record RepositoryContext(
     /// <summary>Whether filters other than Git LFS were configured when the repository was opened.</summary>
     public bool HasFilters { get; init; }
 
+    /// <summary>
+    /// Whether git noted where HEAD and the branches were when the repository was opened. Without that nothing finds
+    /// commits that leave their branch.
+    /// </summary>
+    public bool KeepsReflog { get; init; } = true;
+
     public bool IsBare => WorkingTree is null;
 
     /// <summary>The repository is on another machine; Burl only reads it.</summary>

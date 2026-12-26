@@ -1,7 +1,11 @@
 using Burl.Core.Committing;
 using Burl.Core.Files;
 using Burl.Core.Git;
+using Burl.Core.Operations;
+using Burl.Core.Refs;
 using Burl.Core.Remotes;
+using Burl.Core.Repositories;
+using Burl.Core.Stashes;
 using Burl.Core.Writing;
 using Burl.Host.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -28,11 +32,20 @@ public sealed class GitExceptionHandlerTests
         { new FilesHeldException(["a.txt"]), StatusCodes.Status409Conflict, "files-held" },
         { new NamesTooLongException(["a.txt"]), StatusCodes.Status409Conflict, "names-too-long" },
         { new ContentsNotDownloadedException(2, "error", inner: null), StatusCodes.Status409Conflict, "contents-not-downloaded" },
+        { new DamagedContentsException(["a.txt"]), StatusCodes.Status409Conflict, "contents-damaged" },
+        { new DamagedObjectsException("/repository/.git", ["objects/12/34"]), StatusCodes.Status409Conflict, "objects-damaged" },
+        { new HeadUnreadableException("main"), StatusCodes.Status409Conflict, "head-unreadable" },
+        { new GitCommandFailedException("git status", 128, "fatal: .git/index: index file smaller than expected"), StatusCodes.Status409Conflict, "index-damaged" },
+        { new GitCommandFailedException("git status", 128, "fatal: not a git repository (or any of the parent directories): .git"), StatusCodes.Status404NotFound, "not-a-repository" },
+        { new RefsDamagedException("packed-refs", "which holds branches and tags, is empty", "Run:", ["git fetch --all --tags"]), StatusCodes.Status409Conflict, "refs-damaged" },
+        { new ConfigDamagedException("config", "/repository", ["git init"]), StatusCodes.Status409Conflict, "config-damaged" },
+        { new OperationDamagedException(OperationInProgress.Merge, "MERGE_HEAD", "git would not make a merge.", "Abort it."), StatusCodes.Status409Conflict, "operation-damaged" },
         { new FilterFailedException("error", new InvalidOperationException()), StatusCodes.Status409Conflict, "filter-failed" },
         { new GitStoppedException("git switch ended."), StatusCodes.Status422UnprocessableEntity, "git-stopped" },
         { new DiskFullException(neededBytes: 2, freeBytes: 1), StatusCodes.Status409Conflict, "disk-full" },
         { new CloneNotCheckedOutException("/clone", "error", new GitCommandFailedException("git clone", 128, "error")), StatusCodes.Status422UnprocessableEntity, "clone-not-checked-out" },
         { new ChangesPutAsideException("1234567", StashPlace.List, new GitTimeoutException("git merge did not finish.")), StatusCodes.Status409Conflict, "changes-put-aside" },
+        { new StashNotDroppedException(new RepositoryLockedException("The list is locked.")), StatusCodes.Status409Conflict, "stash-not-dropped" },
         { new FetchOverwritesBranchesException("origin", "+refs/heads/*:refs/heads/*"), StatusCodes.Status409Conflict, "fetch-overwrites-branches" },
         { new FilesInTheWayException(["a.txt"]), StatusCodes.Status409Conflict, "files-in-the-way" },
         { new LocalChangesInTheWayException(["a.txt"], areStaged: false), StatusCodes.Status409Conflict, "local-changes-in-the-way" },

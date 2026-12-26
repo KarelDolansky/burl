@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace Burl.Core.Files;
 
 /// <summary>
@@ -29,6 +31,19 @@ internal static class SharedFileReader
         {
             return null;
         }
+    }
+
+    /// <summary>Reads a small text file; null when it is missing.</summary>
+    public static string? TryReadText(string path)
+    {
+        using var stream = TryOpen(path);
+        if (stream is null)
+        {
+            return null;
+        }
+
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        return reader.ReadToEnd();
     }
 
     /// <summary>Reads the rest of <paramref name="stream"/>; null when it holds more than <paramref name="limit"/> bytes.</summary>

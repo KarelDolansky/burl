@@ -67,7 +67,7 @@ public sealed class RepositoryStamp
             paths.Add(Path.Combine(workingTree, ".git"));
         }
 
-        var files = new DriveLook<List<FileState>>(workingTree ?? gitDirectory, () => [.. paths.Select(FileState.Of)], time);
+        var files = new DriveLook<List<FileState>>(workingTree ?? gitDirectory, () => Look(paths, gitDirectory), time);
         return new RepositoryStamp(files, limit, await files.RunAsync(limit, cancellationToken), null, Local);
     }
 
@@ -113,6 +113,10 @@ public sealed class RepositoryStamp
             return false;
         }
     }
+
+    /// <returns>Empty when HEAD is damaged: git finds no repository then, whatever the other files say.</returns>
+    private static List<FileState> Look(IReadOnlyList<string> paths, string gitDirectory) =>
+        DamagedHeadFile.IsIn(gitDirectory) ? [] : [.. paths.Select(FileState.Of)];
 
     private static List<ConfigEntry> Local(IReadOnlyList<ConfigEntry> config) => [.. config.Where(entry => entry.IsRepositoryLocal)];
 

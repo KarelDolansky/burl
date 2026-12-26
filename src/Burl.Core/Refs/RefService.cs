@@ -10,9 +10,11 @@ public static class RefService
     private static readonly string[] Namespaces = ["refs/heads", "refs/remotes", "refs/tags"];
 
     /// <summary>All refs that point at a commit, and those that cannot be read.</summary>
+    /// <exception cref="RefsDamagedException">git lost some of them without a word.</exception>
     public static async Task<RefList> ListAsync(RepositoryContext repository, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repository);
+        DamagedRefFiles.EnsureNone(repository);
         try
         {
             var (refs, ignored) = await ReadAsync(repository, Namespaces, cancellationToken);

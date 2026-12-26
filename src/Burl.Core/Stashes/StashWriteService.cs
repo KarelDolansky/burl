@@ -79,13 +79,15 @@ public static class StashWriteService
             {
                 await EnsureStashableAsync(session, repository.WorkingTree!, paths, token);
             }
-            else if (await OperationDetails.ReadAsync(repository, token) is { Operation: { } running, Incoming: not null })
+            else if (await OperationDetails.ReadAsync(repository, token) is { Operation: { } running } details
+                && (details.Incoming is not null || running == OperationInProgress.Merge))
             {
                 throw new OperationNotStashableException(running);
             }
 
             await FilesInTheWay.EnsureNoneForNewStashAsync(session, paths, includeUntracked, token);
-            await EnsureNotHeldAsync(session, repository.WorkingTree!, paths, includeUntracked, token);
+            var files = await EnsureNotHeldAsync(session, repository.WorkingTree!, paths, includeUntracked, token);
+            await UnlistedStashes.AddAllToListAsync(session, token);
             var before = await StashTipAsync(session, token);
 
             // With --quiet git keeps to itself why it could not stash.
@@ -100,6 +102,7 @@ public static class StashWriteService
                 command.AddRange(["--message", text]);
             }
 
+            await StashedContents.WriteAheadAsync(session, repository.WorkingTree!, files, token);
             try
             {
                 await (paths is null ? session.RunAsync(command, token) : session.RunOnPathsAsync(command, paths, token));
@@ -138,6 +141,7 @@ public static class StashWriteService
     /// <exception cref="StashFilesInTheWayException">Untracked files of the stash exist in the working tree already.</exception>
     /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
     /// <exception cref="StashIndexConflictException">The staged part cannot be restored; applying without it may work.</exception>
+    /// <exception cref="StashNotDroppedException">The stash is applied, but it could not be deleted.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because local changes would be overwritten.</exception>
     public static Task<StashApplyResult> ApplyAsync(
         RepositoryWriter writer,
@@ -151,17 +155,17 @@ public static class StashWriteService
         StagingService.EnsureWorkingTree(repository);
         return writer.RunAsync(repository, async (session, token) =>
         {
-            var name = await ResolveAsync(session, commit, token);
+            await EnsureInListAsync(session, commit, token);
             await EnsureUntrackedFilesFitAsync(session, repository.WorkingTree!, commit, token);
             await FilesInTheWay.EnsureNoneForStashAsync(session, commit, token);
             var wasUnmerged = await HasUnmergedFilesAsync(session, token);
-            List<string> command = ["stash", pop ? "pop" : "apply", "--quiet"];
+            List<string> command = ["stash", "apply", "--quiet"];
             if (restoreIndex)
             {
                 command.Add("--index");
             }
 
-            command.Add(name);
+            command.Add(commit);
             GitResult result;
             try
             {
@@ -174,6 +178,11 @@ public static class StashWriteService
 
             if (result.ExitCode == 0)
             {
+                if (pop && session.NotWritten is null)
+                {
+                    await DropAppliedAsync(session, commit);
+                }
+
                 return new StashApplyResult(Conflicts: false);
             }
 
@@ -199,47 +208,68 @@ public static class StashWriteService
     /// <param name="commit">The stash's commit id.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="StashNotFoundException">No stash has this commit.</exception>
+    /// <exception cref="StashNotDroppedException">Other programs kept changing the list of stashes.</exception>
     public static Task DropAsync(RepositoryWriter writer, RepositoryContext repository, string commit, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(writer);
-        return writer.RunAsync(repository, async (session, token) =>
-        {
-            var name = await ResolveAsync(session, commit, token);
-            await session.RunAsync(["stash", "drop", "--quiet", name], token);
-        }, cancellationToken);
+        ArgumentException.ThrowIfNullOrEmpty(commit);
+        return writer.RunAsync(repository, (session, _) => StashList.DropAsync(session, commit), cancellationToken);
     }
 
     /// <summary>
-    /// Adds the changes that git put aside for a merge and did not bring back (<see cref="RepositoryStatus.LeftStash"/>) to
-    /// the list of stashes. No file changes.
+    /// Adds changes that no list shows to the list of stashes: those that git put aside for a merge and did not bring back
+    /// (<see cref="RepositoryStatus.LeftStash"/>), or a stash that is missing in the list. No file changes.
     /// </summary>
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">The repository.</param>
     /// <param name="commit">The commit with the changes.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
-    /// <exception cref="StashNotFoundException">git has other changes put aside now, or none, or a merge in progress brings them back.</exception>
-    public static Task KeepLeftAsync(RepositoryWriter writer, RepositoryContext repository, string commit, CancellationToken cancellationToken)
+    /// <exception cref="StashNotFoundException">git has other changes put aside now, or none, a merge in progress brings them back, or the stash is in the list.</exception>
+    /// <exception cref="GitRefusedException">git did not add a stash that is missing in the list.</exception>
+    public static Task KeepAsync(RepositoryWriter writer, RepositoryContext repository, string commit, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentException.ThrowIfNullOrEmpty(commit);
         return writer.RunAsync(repository, async (session, token) =>
         {
-            if (await AutoStash.LeftBehindAsync(session, token) is not { } left || left != commit)
+            if (await AutoStash.LeftBehindAsync(session, token) == commit)
+            {
+                await AutoStash.KeepLeftBehindAsync(session, commit);
+            }
+            else if ((await StashService.ListAsync(repository, token)).Any(stash => !stash.IsListed && stash.Commit.Id == commit))
+            {
+                await UnlistedStashes.AddToListAsync(session, commit);
+            }
+            else
             {
                 throw new StashNotFoundException(commit);
             }
-
-            await AutoStash.KeepLeftBehindAsync(session, left);
         }, cancellationToken);
     }
 
-    private static async Task<string> ResolveAsync(WriteSession session, string commit, CancellationToken cancellationToken)
+    private static async Task EnsureInListAsync(WriteSession session, string commit, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(commit);
-        var result = await session.ReadAsync(["stash", "list", "-z", "--format=%H"], cancellationToken);
-        var ids = Encoding.ASCII.GetString(result.StandardOutput.Span).Split('\0', StringSplitOptions.RemoveEmptyEntries);
-        var index = Array.IndexOf(ids, commit);
-        return index < 0 ? throw new StashNotFoundException(commit) : $"stash@{{{index}}}";
+        if (!(await StashList.ReadAsync(session, cancellationToken)).Contains(commit))
+        {
+            throw new StashNotFoundException(commit);
+        }
+    }
+
+    private static async Task DropAppliedAsync(WriteSession session, string commit)
+    {
+        try
+        {
+            await StashList.DropAsync(session, commit);
+        }
+        catch (StashNotFoundException)
+        {
+            // Another program has deleted it meanwhile.
+        }
+        catch (Exception exception) when (exception is GitCommandFailedException or RepositoryLockedException or GitTimeoutException or StashNotDroppedException)
+        {
+            throw new StashNotDroppedException(exception);
+        }
     }
 
     private static Task<string?> StashTipAsync(WriteSession session, CancellationToken cancellationToken) =>
@@ -277,7 +307,8 @@ public static class StashWriteService
     /// git makes the stash first. With a file that it then cannot take out of the working tree it stops: the stash is there,
     /// and some files are still changed, others deleted.
     /// </summary>
-    private static async Task EnsureNotHeldAsync(
+    /// <returns>The files that the stash takes: changed, deleted and untracked ones.</returns>
+    private static async Task<IReadOnlyList<string>> EnsureNotHeldAsync(
         WriteSession session,
         string workingTree,
         IReadOnlyList<string>? paths,
@@ -286,7 +317,7 @@ public static class StashWriteService
     {
         if (await session.ResolveAsync("HEAD", cancellationToken) is null)
         {
-            return;
+            return [];
         }
 
         var changed = TreeChanges.FromWorkingTreeAsync(session, "HEAD", cancellationToken);
@@ -304,6 +335,7 @@ public static class StashWriteService
             session,
             changes with { Contents = [.. changes.Contents.Where(content => isStashed(content.Path))] },
             cancellationToken);
+        return files;
     }
 
     /// <summary>Whether a file is one of the paths or below one of them.</summary>

@@ -21,8 +21,8 @@ public sealed record StashApplyRequest(string Commit, bool? Pop, bool? RestoreIn
 /// <param name="Commit">The stash's commit id.</param>
 public sealed record StashDropRequest(string Commit);
 
-/// <summary>Changes that git put aside and did not bring back.</summary>
-/// <param name="Commit">The <c>leftStash</c> of <c>GET /status</c>.</param>
+/// <summary>Changes that no list of git shows.</summary>
+/// <param name="Commit">The <c>leftStash</c> of <c>GET /status</c>, or a stash of <c>GET /stashes</c> that is not listed.</param>
 public sealed record StashKeepRequest(string Commit);
 
 /// <summary>Write operations on stashes.</summary>
@@ -34,19 +34,19 @@ internal static class StashWriteEndpoints
 
         repo.MapPost(string.Empty, PushAsync)
             .WithName("PushStash")
-            .WithDescription("Saves the local changes, or those of the given paths, as a stash and cleans the working tree. created is false when there was nothing to stash; 409 path-not-stashable when a path has a staged deletion or no longer exists; 409 operation-not-stashable when all changes are to be stashed while a merge, cherry-pick or revert waits for its commit; 409 files-in-the-way when the stash would not have files that are in place of a tracked one; 409 marked-files-changed like merge, 409 files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching.");
+            .WithDescription("Saves the local changes, or those of the given paths, as a stash and cleans the working tree. created is false when there was nothing to stash; 409 path-not-stashable when a path has a staged deletion or no longer exists; 409 operation-not-stashable when all changes are to be stashed while a merge, cherry-pick or revert waits for its commit; 409 files-in-the-way when the stash would not have files that are in place of a tracked one; 409 marked-files-changed like merge, 409 files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching.");
 
         repo.MapPost("/apply", ApplyAsync)
             .WithName("ApplyStash")
-            .WithDescription("Applies a stash, and drops it when pop is set and it applied cleanly. conflicts is true when files are left to resolve; 409 stash-index-conflict when the staged part cannot be restored; 409 stash-files-in-the-way when its untracked files exist already; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, filter-failed and disk-full like switching; 404 stash-not-found.");
+            .WithDescription("Applies a stash, and drops it when pop is set and it applied cleanly. conflicts is true when files are left to resolve; 409 stash-index-conflict when the staged part cannot be restored; 409 stash-files-in-the-way when its untracked files exist already; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching; 409 stash-not-dropped when it applied and is still in the list; 404 stash-not-found.");
 
         repo.MapPost("/drop", DropAsync)
             .WithName("DropStash")
-            .WithDescription("Deletes a stash. 404 stash-not-found when it no longer exists.");
+            .WithDescription("Deletes a stash. 404 stash-not-found when it no longer exists; 409 stash-not-dropped when other programs kept changing the list.");
 
         repo.MapPost("/keep", KeepAsync)
-            .WithName("KeepLeftStash")
-            .WithDescription("Adds the changes that git put aside for a merge and did not bring back (leftStash of the status) to the list of stashes. No file changes. 404 stash-not-found when git has none or others put aside now, or a merge in progress brings them back.");
+            .WithName("KeepStash")
+            .WithDescription("Adds the changes that git put aside for a merge and did not bring back (leftStash of the status), or a stash that is missing in the list of git (isListed false), to the list of stashes. No file changes. 404 stash-not-found when git has none or others put aside now, a merge in progress brings them back, or the stash is in the list; 422 git-refused when git does not add it.");
 
         return app;
     }
@@ -87,7 +87,7 @@ internal static class StashWriteEndpoints
     /// <param name="cancellationToken">Request aborted.</param>
     private static async Task<NoContent> KeepAsync(string repoId, StashKeepRequest request, RepositoryRegistry registry, RepositoryWriter writer, CancellationToken cancellationToken)
     {
-        await StashWriteService.KeepLeftAsync(writer, registry.Get(repoId), request.Commit, cancellationToken);
+        await StashWriteService.KeepAsync(writer, registry.Get(repoId), request.Commit, cancellationToken);
         return TypedResults.NoContent();
     }
 }

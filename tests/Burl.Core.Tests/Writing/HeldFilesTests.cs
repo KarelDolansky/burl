@@ -85,9 +85,9 @@ public sealed class HeldFilesTests : IDisposable
 
     private Task DoAsync(string operation, RepositoryContext context) => operation switch
     {
-        "switch" => BranchService.SwitchAsync(Writer, context, "topic", Token),
-        "check out" => BranchService.DetachAsync(Writer, context, Commit("topic"), Token),
-        "new branch" => BranchService.CreateAsync(Writer, context, "fresh", "refs/heads/topic", switchTo: true, Token),
+        "switch" => BranchService.SwitchAsync(Writer, context, "topic", leftCommit: null, Token),
+        "check out" => BranchService.DetachAsync(Writer, context, Commit("topic"), leftCommit: null, Token),
+        "new branch" => BranchService.CreateAsync(Writer, context, "fresh", "refs/heads/topic", switchTo: true, leftCommit: null, Token),
         "reset" => ResetService.ResetAsync(Writer, context, Commit("main"), Commit("main~1"), ResetMode.Drop, evenIfPublished: false, Token),
         "merge" or "fast-forward" => OperationService.MergeAsync(Writer, context, "main", "refs/heads/topic", Timeout, Token),
         "rebase" => OperationService.RebaseAsync(Writer, context, "main", "refs/heads/topic", Timeout, Token),
@@ -371,7 +371,7 @@ public sealed class HeldFilesTests : IDisposable
         using (HeldFile.HoldOnceGitWrites(_repository, "a.txt", "changed/f.txt"))
         {
             failure = await Should.ThrowAsync<FilesNotWrittenException>(() => operation == "switch"
-                ? BranchService.SwitchAsync(Writers.CreateTrusting(), context, "topic", Token)
+                ? BranchService.SwitchAsync(Writers.CreateTrusting(), context, "topic", leftCommit: null, Token)
                 : OperationService.MergeAsync(Writers.CreateTrusting(), context, "main", "refs/heads/topic", Timeout, Token));
         }
 

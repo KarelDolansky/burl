@@ -46,7 +46,8 @@ public static class StashParser
                 fields[i + LogParser.FieldCount],
                 fields[i + LogParser.FieldCount + 1],
                 commit,
-                commit.Parents.Count == 3 ? commit.Parents[2] : null));
+                commit.Parents.Count == 3 ? commit.Parents[2] : null,
+                IsListed: true));
         }
 
         return stashes;

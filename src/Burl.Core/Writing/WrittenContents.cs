@@ -11,10 +11,11 @@ internal static class WrittenContents
 {
     /// <summary>Prepares the contents of a commit that the working tree gets as they are, without a merge.</summary>
     /// <exception cref="ContentsNotDownloadedException">Some of them cannot be downloaded.</exception>
+    /// <exception cref="DamagedContentsException">Some of them, or of those that they replace, cannot be read.</exception>
     /// <exception cref="FilterFailedException">A filter failed.</exception>
     /// <exception cref="DiskFullException">They do not fit on the disk.</exception>
     public static async Task PrepareForCheckoutAsync(WriteSession session, TreeChanges changes, CancellationToken cancellationToken) =>
-        await PrepareWrittenAsync(session, await WithoutSparseAsync(session, [changes], merged: null, cancellationToken), cancellationToken);
+        await PrepareWrittenAsync(session, await WithoutSparseAsync(session, [changes], merged: null, cancellationToken), needsOld: false, cancellationToken);
 
     /// <summary>
     /// Prepares the contents of changes that are merged with others. git needs the old ones for that too, and for the
@@ -26,6 +27,7 @@ internal static class WrittenContents
     /// <param name="readOthers">Reads what the other side changed since the common commit; null when that does not matter, or there is no single one.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
     /// <exception cref="ContentsNotDownloadedException">Some of them cannot be downloaded.</exception>
+    /// <exception cref="DamagedContentsException">Some of them, or of those that they replace, cannot be read.</exception>
     /// <exception cref="FilterFailedException">A filter failed.</exception>
     /// <exception cref="DiskFullException">They do not fit on the disk.</exception>
     public static async Task PrepareForMergeAsync(
@@ -46,22 +48,26 @@ internal static class WrittenContents
             }
         }
 
-        await MissingContents.DownloadAsync(session, changes.SelectMany(change => change.OldContents), cancellationToken);
-        await PrepareWrittenAsync(session, changes, cancellationToken);
+        await PrepareWrittenAsync(session, changes, needsOld: true, cancellationToken);
     }
 
     /// <summary>Prepares the contents that changed files get when they go back to a commit, or to the index.</summary>
     /// <exception cref="ContentsNotDownloadedException">Some of them cannot be downloaded.</exception>
+    /// <exception cref="DamagedContentsException">Some of them, or of those that they replace, cannot be read.</exception>
     /// <exception cref="FilterFailedException">A filter failed.</exception>
     /// <exception cref="DiskFullException">They do not fit on the disk.</exception>
     public static Task PrepareForChangedAsync(WriteSession session, TreeChanges changes, CancellationToken cancellationToken) =>
-        PrepareWrittenAsync(session, [changes], cancellationToken);
+        PrepareWrittenAsync(session, [changes with { OldContents = [] }], needsOld: false, cancellationToken);
 
-    private static async Task PrepareWrittenAsync(WriteSession session, IReadOnlyList<TreeChanges> changes, CancellationToken cancellationToken)
+    private static async Task PrepareWrittenAsync(WriteSession session, IReadOnlyList<TreeChanges> changes, bool needsOld, CancellationToken cancellationToken)
     {
-        await MissingContents.DownloadAsync(session, changes.SelectMany(change => change.Contents), cancellationToken);
+        var written = changes.SelectMany(change => change.Contents).ToList();
+        var old = changes.SelectMany(change => change.OldContents).ToList();
+        var sizes = needsOld
+            ? await MissingContents.EnsureHereAsync(session, [.. written, .. old], [], cancellationToken)
+            : await MissingContents.EnsureHereAsync(session, written, old, cancellationToken);
         var runs = await session.RequiredFilters.PlanAsync(session, changes, cancellationToken);
-        await session.Space.AddAsync(session, changes, runs.Sizes, cancellationToken);
+        session.Space.Add(changes, sizes, runs.Sizes);
         session.Space.EnsureEnough(runs.Downloads);
         await RequiredFilters.EnsureWorkAsync(session, runs, cancellationToken);
     }

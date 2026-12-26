@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using Burl.Core.Repositories;
 using Burl.Core.Storage;
 
@@ -22,18 +21,11 @@ internal sealed class DiskSpace(RepositoryContext repository, IFreeSpace? freeSp
     private long _objects;
 
     /// <summary>Adds the contents that changes write. A file that several commits change is there only once.</summary>
-    /// <param name="session">The write.</param>
     /// <param name="changes">The changes.</param>
+    /// <param name="sizes">The sizes of the contents, by object id.</param>
     /// <param name="filtered">The sizes of contents that a filter makes larger, by object id.</param>
-    /// <param name="cancellationToken">Cancels the reading of the sizes.</param>
-    public async Task AddAsync(WriteSession session, IReadOnlyList<TreeChanges> changes, IReadOnlyDictionary<string, long> filtered, CancellationToken cancellationToken)
+    public void Add(IReadOnlyList<TreeChanges> changes, IReadOnlyDictionary<string, long> sizes, IReadOnlyDictionary<string, long> filtered)
     {
-        if (freeSpace is null)
-        {
-            return;
-        }
-
-        var sizes = await SizesAsync(session, changes.SelectMany(change => change.Contents).Select(content => content.ObjectId), cancellationToken);
         var files = new Dictionary<string, long>(StringComparer.Ordinal);
         foreach (var content in changes.SelectMany(change => change.Contents))
         {
@@ -88,30 +80,6 @@ internal sealed class DiskSpace(RepositoryContext repository, IFreeSpace? freeSp
 
     /// <summary>Every line gets one more byte with <c>core.autocrlf</c> or <c>eol=crlf</c>.</summary>
     private static long WithLineEndings(long size) => size + (size / 16);
-
-    private static async Task<Dictionary<string, long>> SizesAsync(WriteSession session, IEnumerable<string> objectIds, CancellationToken cancellationToken)
-    {
-        var sizes = new Dictionary<string, long>(StringComparer.Ordinal);
-        var distinct = objectIds.Distinct(StringComparer.Ordinal).ToList();
-        if (distinct.Count == 0)
-        {
-            return sizes;
-        }
-
-        using var input = new MemoryStream(Encoding.ASCII.GetBytes(string.Concat(distinct.Select(id => id + '\n'))));
-        var result = await session.ReadAsync(["cat-file", "--batch-check"], input, cancellationToken);
-
-        // <id> SP <type> SP <size>, or <id> SP missing.
-        foreach (var line in Encoding.ASCII.GetString(result.StandardOutput.Span).Split('\n'))
-        {
-            if (line.Split(' ') is [var id, _, var size])
-            {
-                sizes[id] = long.Parse(size, NumberStyles.None, CultureInfo.InvariantCulture);
-            }
-        }
-
-        return sizes;
-    }
 }
 
 /// <summary>A write needs more space than the disk has; nothing was done.</summary>

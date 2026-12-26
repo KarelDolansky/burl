@@ -39,6 +39,15 @@ public static class RepositoryConfig
                 && IsTrue(setting.Value)));
     }
 
+    /// <summary>Whether git notes where HEAD and the branches were (<c>core.logAllRefUpdates</c>); a bare repository does it only when asked to.</summary>
+    public static bool KeepsReflog(IReadOnlyList<ConfigEntry> config, bool isBare)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        return config.LastOrDefault(entry => entry.Key == "core.logallrefupdates") is { } setting
+            ? IsTrue(setting.Value) || string.Equals(setting.Value, "always", StringComparison.OrdinalIgnoreCase)
+            : !isBare;
+    }
+
     /// <summary>The remotes that a partial clone downloads missing objects from, in the order git asks them.</summary>
     public static IReadOnlyList<string> PromisorRemotes(IReadOnlyList<ConfigEntry> config)
     {
@@ -104,10 +113,14 @@ public static class RepositoryConfig
         entries.LastOrDefault(entry => entry.Key == key) is { } setting && IsTrue(setting.Value);
 
     /// <summary>git's boolean syntax: a key without a value, <c>true</c>, <c>yes</c>, <c>on</c> or a non-zero number.</summary>
-    public static bool IsTrue(string? value) =>
-        value is null
-        || value.Equals("true", StringComparison.OrdinalIgnoreCase)
-        || value.Equals("yes", StringComparison.OrdinalIgnoreCase)
-        || value.Equals("on", StringComparison.OrdinalIgnoreCase)
-        || (long.TryParse(value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var number) && number != 0);
+    public static bool IsTrue(string? value) => Boolean(value) == true;
+
+    /// <summary>A boolean in git's syntax; an empty value, <c>false</c>, <c>no</c>, <c>off</c> and zero are false.</summary>
+    /// <returns><see langword="null"/> when it is none.</returns>
+    public static bool? Boolean(string? value) => value?.ToLowerInvariant() switch
+    {
+        null or "true" or "yes" or "on" => true,
+        "" or "false" or "no" or "off" => false,
+        _ => long.TryParse(value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var number) ? number != 0 : null,
+    };
 }

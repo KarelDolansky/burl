@@ -41,6 +41,16 @@ public sealed class SharedFileReaderTests : IDisposable
     {
         SharedFileReader.TryOpen(Path.Combine(_directory, "missing")).ShouldBeNull();
         SharedFileReader.TryOpen(Path.Combine(_directory, "missing", "file")).ShouldBeNull();
+        SharedFileReader.TryReadText(Path.Combine(_directory, "missing")).ShouldBeNull();
+    }
+
+    [Fact]
+    public void TryReadText_ReadsAFileThatAnotherProgramHasOpen()
+    {
+        var path = Create("HEAD", "ref: refs/heads/main\n");
+        using var open = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+
+        SharedFileReader.TryReadText(path).ShouldBe("ref: refs/heads/main\n");
     }
 
     [Fact]

@@ -36,6 +36,7 @@ function setup(
           remote: null,
           isBare: false,
           isPartialClone: false,
+          keepsReflog: true,
           trust: { trusted: false, reason: null },
         },
       ]),

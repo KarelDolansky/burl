@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { fetchLostCommits, type LostCommit } from '../api/branches';
 import { queryKeys } from '../api/queryKeys';
+import { useKeepsReflog } from '../app/useKeepsReflog';
 import { absoluteTime, relativeTime } from '../history/relativeTime';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { Modal } from '../ui/Modal';
@@ -90,6 +91,7 @@ export function LostCommitsDialog({
     staleTime: 0,
   });
   const now = useNow();
+  const keepsReflog = useKeepsReflog(repoId);
 
   useEffect(() => {
     closeButton.current?.focus();
@@ -109,7 +111,11 @@ export function LostCommitsDialog({
       ) : lost.data === undefined ? (
         <p className="py-4 text-center text-muted">Loading…</p>
       ) : lost.data.length === 0 ? (
-        <p className="py-4 text-center text-muted">There are no lost commits.</p>
+        <p className="py-4 text-center text-muted">
+          {keepsReflog
+            ? 'There are no lost commits.'
+            : 'This repository keeps no reflog, so git does not know which commits were lost.'}
+        </p>
       ) : (
         <ul className="max-h-[50vh] overflow-y-auto rounded-ui border border-border bg-bg px-1">
           {lost.data.map((entry) => (

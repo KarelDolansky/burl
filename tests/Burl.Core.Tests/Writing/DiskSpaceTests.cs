@@ -111,7 +111,7 @@ public sealed class DiskSpaceTests : IDisposable
         SetFree(0);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await BranchService.SwitchAsync(Writers.CreateTrusting(new GitOptions { CheckFreeSpace = false }, _freeSpace), context, "topic", Token);
+        await BranchService.SwitchAsync(Writers.CreateTrusting(new GitOptions { CheckFreeSpace = false }, _freeSpace), context, "topic", leftCommit: null, Token);
 
         Read("a.txt").ShouldStartWith("topic\n");
     }

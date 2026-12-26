@@ -42,6 +42,18 @@ internal sealed class RequiredFilters
         return new RequiredFilters(names);
     }
 
+    /// <summary>The files on which the filters do not run.</summary>
+    public async Task<IReadOnlyList<string>> WithoutFilteredAsync(WriteSession session, IReadOnlyList<string> files, CancellationToken cancellationToken)
+    {
+        if (!Any || files.Count == 0)
+        {
+            return files;
+        }
+
+        var filtered = await FilteredAsync(session, commit: null, [.. files.Select(file => new WrittenContent(file, string.Empty, IsLink: false))], cancellationToken);
+        return [.. files.Except(filtered.Select(file => file.Content.Path), StringComparer.Ordinal)];
+    }
+
     /// <summary>Finds the contents of changes on which the filters have to run.</summary>
     public async Task<FilterRuns> PlanAsync(WriteSession session, IEnumerable<TreeChanges> changes, CancellationToken cancellationToken)
     {

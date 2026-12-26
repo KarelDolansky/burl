@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -841,6 +842,235 @@ public sealed class RemoteServiceTests : IDisposable
         _local.Git("rev-parse", "HEAD").ShouldBe(pushed);
     }
 
+    [Theory]
+    [InlineData(PullMode.Default)]
+    [InlineData(PullMode.Merge)]
+    [InlineData(PullMode.Rebase)]
+    public async Task PullAsync_ConnectsOnce_AndTakesOnlyTheCommitsItHasChecked(PullMode mode)
+    {
+        _local.WriteFile(".git/info/exclude", ".env\n").WriteFile(".env", "mine\n");
+        if (mode != PullMode.Default)
+        {
+            _local.WriteFile("local.txt", "local\n").Commit("Local");
+        }
+
+        var pushed = PushFromOther("b.txt", "b\n");
+        var progress = new CallingProgress(() => PushFromOther(".env", "other\n"));
+        using var runner = new ObservedGitRunner(Runners.Create());
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+
+        await RemoteService.PullAsync(Writers.CreateTrusting(runner: runner), context, branch: null, mode, progress, Timeout, Token);
+
+        _local.Git("merge-base", "HEAD", pushed).ShouldBe(pushed);
+        _local.TryGit("cat-file", "-e", _other.Git("rev-parse", "HEAD")).ExitCode.ShouldNotBe(0);
+        File.ReadAllText(_local.FullPath(".env")).ShouldBe("mine\n");
+        File.ReadAllText(_local.FullPath("b.txt")).ShouldBe("b\n");
+        runner.Requests.Count(request => request.Subcommand is "fetch" or "pull" or "ls-remote").ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData("fetch", PullMode.Default)]
+    [InlineData("fetch", PullMode.Rebase)]
+    [InlineData("merge-base", PullMode.Default)]
+    [InlineData("merge-base", PullMode.Rebase)]
+    public async Task PullAsync_WhenAnotherProgramSwitchesTheBranchMeanwhile_LeavesTheOtherBranchAlone(string during, PullMode mode)
+    {
+        _local.Git("branch", "topic");
+        PushFromOther("b.txt", "b\n");
+        using var runner = new ObservedGitRunner(Runners.Create())
+        {
+            Meanwhile = request =>
+            {
+                if (request.Subcommand == during)
+                {
+                    _local.Git("switch", "--quiet", "topic");
+                }
+            },
+        };
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+
+        var changed = await Should.ThrowAsync<BranchChangedException>(() =>
+            RemoteService.PullAsync(Writers.CreateTrusting(runner: runner), context, branch: null, mode, progress: null, Timeout, Token));
+
+        changed.Message.ShouldBe("Nothing was done: it was meant for the branch 'main', but 'topic' is checked out now.");
+        _local.Git("rev-parse", "topic").ShouldBe(_first);
+        _local.Git("rev-parse", "main").ShouldBe(_first);
+        _local.Git("status", "--porcelain").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task PullAsync_WhenAnotherProgramFetchesMeanwhile_TakesNothingThatItHasNotChecked()
+    {
+        PushFromOther("b.txt", "b\n");
+        var fetches = 0;
+        using var runner = new ObservedGitRunner(Runners.Create())
+        {
+            Meanwhile = request =>
+            {
+                if (request.Subcommand == "merge-base" && fetches++ == 0)
+                {
+                    PushFromOther("c.txt", "c\n");
+                    _local.Git("fetch", "--quiet");
+                }
+            },
+        };
+        var writer = Writers.CreateTrusting(runner: runner);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+
+        var refused = await Should.ThrowAsync<GitRefusedException>(() =>
+            RemoteService.PullAsync(writer, context, branch: null, PullMode.Default, progress: null, Timeout, Token));
+
+        refused.Output.ShouldBe("Nothing was merged: another program fetched into this repository meanwhile. Pull again.");
+        _local.Git("rev-parse", "HEAD").ShouldBe(_first);
+
+        await RemoteService.PullAsync(writer, context, branch: null, PullMode.Default, progress: null, Timeout, Token);
+
+        _local.Git("rev-parse", "HEAD").ShouldBe(_other.Git("rev-parse", "HEAD"));
+    }
+
+    [Fact]
+    public async Task PullAsync_WhenAnotherProgramStartsAMergeMeanwhile_LeavesTheMergeAlone()
+    {
+        _local.Git("switch", "--quiet", "--create", "topic");
+        var topic = _local.WriteFile("topic.txt", "topic\n").Commit("Topic");
+        _local.Git("switch", "--quiet", "main");
+        PushFromOther("b.txt", "b\n");
+        using var runner = new ObservedGitRunner(Runners.Create())
+        {
+            Meanwhile = request =>
+            {
+                if (request.Subcommand == "fetch")
+                {
+                    _local.Git("merge", "--quiet", "--no-ff", "--no-commit", "topic");
+                }
+            },
+        };
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+
+        (await Should.ThrowAsync<OperationInProgressException>(() =>
+            RemoteService.PullAsync(Writers.CreateTrusting(runner: runner), context, branch: null, PullMode.Merge, progress: null, Timeout, Token)))
+            .Running.ShouldBe(OperationInProgress.Merge);
+
+        _local.Git("rev-parse", "MERGE_HEAD").ShouldBe(topic);
+        _local.Git("status", "--porcelain").ShouldBe("A  topic.txt");
+    }
+
+    [Fact]
+    public async Task PullAsync_ThatRebases_DoesNotBringBackCommitsThatTheRemoteHasDropped()
+    {
+        PushFromOther("dropped.txt", "dropped\n");
+        _local.Git("pull", "--quiet", "--ff-only");
+        _local.WriteFile("local.txt", "local\n").Commit("Local");
+        _other.Git("reset", "--quiet", "--hard", _first);
+        _other.WriteFile("b.txt", "b\n");
+        var pushed = _other.Commit("Instead");
+        _other.Git("push", "--quiet", "--force", "origin", "main");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+
+        await RemoteService.PullAsync(Writer, context, branch: null, PullMode.Rebase, progress: null, Timeout, Token);
+
+        _local.Git("rev-parse", "HEAD~1").ShouldBe(pushed);
+        _local.Git("log", "-1", "--format=%s").ShouldBe("Local");
+        File.Exists(_local.FullPath("dropped.txt")).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("pull.rebase", "merges", 1, "Local")]
+    [InlineData("pull.rebase", "true", 0, "Local|Topic")]
+    [InlineData("pull.rebase", "interactive", 0, "Local|Topic")]
+    [InlineData("pull.rebase", "false", 2, "Merge branch 'main' of <upstream>")]
+    [InlineData("branch.main.rebase", "merges", 1, "Local")]
+    [InlineData("pull.ff", "true", 2, "Merge branch 'main' of <upstream>")]
+    public async Task PullAsync_CombinesTheCommitsAsTheSettingsSay(string setting, string value, int merges, string subjects)
+    {
+        _local.Git("switch", "--quiet", "--create", "topic");
+        _local.WriteFile("topic.txt", "topic\n").Commit("Topic");
+        _local.Git("switch", "--quiet", "main");
+        _local.WriteFile("local.txt", "local\n").Commit("Local");
+        _local.Git("merge", "--quiet", "--no-edit", "topic");
+        if (setting.StartsWith("branch.", StringComparison.Ordinal))
+        {
+            _local.Git("config", "pull.rebase", "false");
+        }
+
+        _local.Git("config", setting, value);
+        var pushed = PushFromOther("b.txt", "b\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+
+        (await RemoteService.PullAsync(Writer, context, branch: null, PullMode.Default, progress: null, Timeout, Token)).StoppedIn.ShouldBeNull();
+
+        _local.Git("merge-base", "HEAD", pushed).ShouldBe(pushed);
+        _local.Git("rev-list", "--merges", "--count", "HEAD").ShouldBe(merges.ToString(CultureInfo.InvariantCulture));
+        var tip = _local.Git("log", "--format=%s", "-1").Replace(_upstream, "<upstream>", StringComparison.Ordinal);
+        (merges == 1 ? "Merge branch 'topic'" : subjects).ShouldContain(tip);
+        _local.Git("reflog", "-1", "--format=%gs").ShouldStartWith("pull");
+    }
+
+    [Fact]
+    public async Task PullAsync_WithoutFastForwards_MakesAMergeCommit()
+    {
+        var pushed = PushFromOther("b.txt", "b\n");
+        _local.Git("config", "pull.ff", "false");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+
+        await RemoteService.PullAsync(Writer, context, branch: null, PullMode.Default, progress: null, Timeout, Token);
+
+        _local.Git("rev-parse", "HEAD^1").ShouldBe(_first);
+        _local.Git("rev-parse", "HEAD^2").ShouldBe(pushed);
+    }
+
+    [Theory]
+    [InlineData("pull.rebase", "sometimes")]
+    [InlineData("branch.main.rebase", "preserve")]
+    [InlineData("pull.ff", "never")]
+    public async Task PullAsync_WithASettingThatGitDoesNotKnow_IsRefusedBeforeTheFetch(string setting, string value)
+    {
+        PushFromOther("b.txt", "b\n");
+        _local.Git("config", setting, value);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+
+        var refused = await Should.ThrowAsync<GitRefusedException>(() =>
+            RemoteService.PullAsync(Writer, context, branch: null, PullMode.Default, progress: null, Timeout, Token));
+
+        refused.Output.ShouldBe($"Nothing was done: the setting '{setting}' has the value '{value}', which is not supported.");
+        _local.Git("rev-parse", "HEAD").ShouldBe(_first);
+        _local.Git("rev-parse", "origin/main").ShouldBe(_first);
+    }
+
+    [Fact]
+    public async Task PullAsync_WhenTheRemoteBranchIsGone_SaysSo()
+    {
+        _other.Git("push", "--quiet", "origin", "main:kept");
+        GitCli.Expect(_upstream, null, "symbolic-ref", "HEAD", "refs/heads/kept");
+        _other.Git("push", "--quiet", "origin", "--delete", "main");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+
+        var refused = await Should.ThrowAsync<GitRefusedException>(() =>
+            RemoteService.PullAsync(Writer, context, branch: null, PullMode.Default, progress: null, Timeout, Token));
+
+        refused.Output.ShouldBe("The remote does not have the upstream branch any more. Nothing was merged.");
+        _local.Git("rev-parse", "HEAD").ShouldBe(_first);
+    }
+
+    [Theory]
+    [InlineData("only")]
+    [InlineData("true")]
+    public async Task PullAsync_ThatFastForwards_LeavesStagedChangesOfOtherFilesAlone(string setting)
+    {
+        var pushed = PushFromOther("b.txt", "b\n");
+        _local.Git("config", "pull.ff", setting);
+        _local.Git("config", "merge.ff", "false");
+        _local.WriteFile("a.txt", "mine\n");
+        _local.Git("add", "a.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+
+        await RemoteService.PullAsync(Writer, context, branch: null, PullMode.Default, progress: null, Timeout, Token);
+
+        _local.Git("rev-parse", "HEAD").ShouldBe(pushed);
+        _local.Git("status", "--porcelain").ShouldBe("M  a.txt");
+        File.ReadAllText(_local.FullPath("a.txt")).ShouldBe("mine\n");
+    }
+
     /// <summary>Cancels at the first line of the fetch.</summary>
     private sealed class CancellingProgress(CancellationTokenSource cancel) : IPullProgress
     {
@@ -849,5 +1079,15 @@ public sealed class RemoteServiceTests : IDisposable
         public void Report(string value) => cancel.Cancel();
 
         public void StartWriting() => IsWriting = true;
+    }
+
+    /// <summary>Calls something right before the pull changes files.</summary>
+    private sealed class CallingProgress(Action writing) : IPullProgress
+    {
+        public void Report(string value)
+        {
+        }
+
+        public void StartWriting() => writing();
     }
 }

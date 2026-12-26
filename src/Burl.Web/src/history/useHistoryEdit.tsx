@@ -4,6 +4,7 @@ import { editHistory, fetchEditableHistory, type EditableHistory } from '../api/
 import { ApiError } from '../api/problem';
 import { publishedOn, type PublishedOn } from '../app/publishedOn';
 import { UnreadableRemoteBranch } from '../app/UnreadableRemoteBranch';
+import { useKeepsReflog } from '../app/useKeepsReflog';
 import { useWriteRunner } from '../app/useWriteRunner';
 import { WriteTrustDialog } from '../changes/WriteTrustDialog';
 import { useWorkingTreeGuard } from '../edit/useWorkingTreeGuard';
@@ -25,6 +26,7 @@ interface Edit {
 export function useHistoryEdit(repoId: string, onDone: () => void) {
   const runner = useWriteRunner<'history-edit'>(repoId, 'history-edit');
   const workingTree = useWorkingTreeGuard(repoId);
+  const keepsReflog = useKeepsReflog(repoId);
   const [edit, setEdit] = useState<Edit | null>(null);
   const [published, setPublished] = useState<PublishedOn | null>(null);
   const load = useMutation({
@@ -110,6 +112,7 @@ export function useHistoryEdit(repoId: string, onDone: () => void) {
         branch={edit.branch}
         history={edit.history}
         rows={edit.rows}
+        keepsReflog={keepsReflog}
         pending={runner.pending}
         error={runner.failure?.error ?? null}
         onChange={(rows) => {

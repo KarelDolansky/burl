@@ -54,19 +54,29 @@ export async function fetchComparison(
   );
 }
 
-/** Switches the working tree to a local branch; 422 `git-refused` when local changes would be overwritten. */
-export async function switchBranch(repoId: string, branch: string): Promise<void> {
+/**
+ * Switches the working tree to a local branch; 422 `git-refused` when local changes would be overwritten. 409
+ * `commits-left-behind` when no branch or tag has the checked-out commits, unless `leftCommit` is the last of them, which
+ * the user agreed to leave. The same holds for the other two ways to check something out.
+ */
+export async function switchBranch(repoId: string, branch: string, leftCommit: string | null): Promise<void> {
   ensureOk(
     'POST /api/repos/{repoId}/branches/switch',
-    await api.POST('/api/repos/{repoId}/branches/switch', { params: { path: { repoId } }, body: { branch } }),
+    await api.POST('/api/repos/{repoId}/branches/switch', {
+      params: { path: { repoId } },
+      body: { branch, leftCommit },
+    }),
   );
 }
 
 /** Checks out a commit without a branch. */
-export async function detachHead(repoId: string, commit: string): Promise<void> {
+export async function detachHead(repoId: string, commit: string, leftCommit: string | null): Promise<void> {
   ensureOk(
     'POST /api/repos/{repoId}/detach',
-    await api.POST('/api/repos/{repoId}/detach', { params: { path: { repoId } }, body: { commit } }),
+    await api.POST('/api/repos/{repoId}/detach', {
+      params: { path: { repoId } },
+      body: { commit, leftCommit },
+    }),
   );
 }
 
@@ -76,12 +86,13 @@ export async function createBranch(
   name: string,
   startPoint: string,
   switchTo: boolean,
+  leftCommit: string | null,
 ): Promise<void> {
   ensureOk(
     'POST /api/repos/{repoId}/branches',
     await api.POST('/api/repos/{repoId}/branches', {
       params: { path: { repoId } },
-      body: { name, startPoint, switchTo },
+      body: { name, startPoint, switchTo, leftCommit },
     }),
   );
 }

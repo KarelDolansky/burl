@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Burl.Core.Git;
 using Burl.Core.Operations;
 using Burl.Core.Repositories;
+using Burl.Core.Stashes;
 
 namespace Burl.Core.Writing;
 
@@ -16,14 +17,14 @@ namespace Burl.Core.Writing;
 internal sealed partial class AutoStash
 {
     private const string Ref = OperationHead.MergeAutoStash;
-    private static readonly FrozenSet<string> Commands = FrozenSet.Create(StringComparer.Ordinal, "merge", "pull", "commit", "rebase");
+    private static readonly FrozenSet<string> Commands = FrozenSet.Create(StringComparer.Ordinal, "merge", "commit", "rebase");
 
     /// <summary>
     /// A merge overwrites the ref of an earlier one (newer git refuses to start), and the others apply its changes in the
     /// middle of their commits. A commit is not one of them: it ends a merge, also one with <c>--squash</c>, and then brings
     /// the changes back.
     /// </summary>
-    private static readonly FrozenSet<string> StartedOnlyWithoutLeftovers = FrozenSet.Create(StringComparer.Ordinal, "merge", "pull", "rebase", "cherry-pick", "revert");
+    private static readonly FrozenSet<string> StartedOnlyWithoutLeftovers = FrozenSet.Create(StringComparer.Ordinal, "merge", "rebase", "cherry-pick", "revert");
 
     private static readonly IReadOnlySet<int> VerifyExitCodes = new HashSet<int> { 0, 1, 128 };
     private static readonly GitVersion FirstWithPullSetting = new(2, 51, 0);
@@ -72,7 +73,7 @@ internal sealed partial class AutoStash
 
     private static async Task<string?> NamedLeftBehindAsync(RepositoryContext repository, CancellationToken cancellationToken) =>
         await OperationHead.ReadAsync(repository, Ref, cancellationToken) is { } stash
-        && await OperationHead.ReadAsync(repository, OperationHead.Merge, cancellationToken) is null
+        && !await OperationHead.IsMergingAsync(repository, cancellationToken)
             ? stash
             : null;
 
@@ -127,7 +128,7 @@ internal sealed partial class AutoStash
     public async Task<ChangesPutAside?> KeepAsync()
     {
         var left = await ReadAsync(_session, Ref, CancellationToken.None);
-        var isMerging = await ReadAsync(_session, OperationHead.Merge, CancellationToken.None) is not null;
+        var isMerging = await OperationHead.IsMergingAsync(_session.Repository, CancellationToken.None);
 
         // A commit deletes the ref only after it applied the changes, and leaves it alone when it is not made.
         var isCommit = _headOfCommit is not null;
@@ -164,12 +165,15 @@ internal sealed partial class AutoStash
     /// <returns><see langword="null"/> when there are none.</returns>
     public static async Task<ChangesPutAside?> KeepNamedAsync(WriteSession session, string standardError)
     {
-        if (NotStored().Match(standardError) is not { Success: true } message)
-        {
-            return null;
-        }
+        return NotStored().Match(standardError) is { Success: true } message
+            ? await AddToListAsync(session, message.Groups["commit"].Value)
+            : null;
+    }
 
-        var stash = message.Groups["commit"].Value;
+    /// <summary>Adds changes that no file has any more to the list of stashes.</summary>
+    /// <returns>Where they are now.</returns>
+    public static async Task<ChangesPutAside> AddToListAsync(WriteSession session, string stash)
+    {
         try
         {
             await StoreAsync(session, stash, isInRef: false);
@@ -199,7 +203,7 @@ internal sealed partial class AutoStash
 
     private static async Task StoreAsync(WriteSession session, string stash, bool isInRef)
     {
-        await session.RunAsync(["stash", "store", "--quiet", "--message", "autostash", stash], CancellationToken.None);
+        await StashList.StoreAsync(session, stash, "autostash");
         if (isInRef)
         {
             await session.RunAsync(["update-ref", "-d", Ref, stash], CancellationToken.None);

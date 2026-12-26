@@ -5,10 +5,10 @@ import { fetchStashes } from '../api/branches';
 import { fetchLog, fetchTracking } from '../api/history';
 import { queryKeys } from '../api/queryKeys';
 import { useRefs } from '../app/useRefs';
+import { StatusError } from '../app/StatusError';
 import { useRepositoryStatus } from '../app/useRepositoryStatus';
 import { absoluteTime, relativeTime } from '../history/relativeTime';
 import { TrackingBadge } from '../history/TrackingBadge';
-import { ErrorMessage } from '../ui/ErrorMessage';
 import { useNow } from '../ui/useNow';
 import { changesText, recentBranches, upstreamText } from './overviewData';
 import { visibleText } from '../ui/visibleText';
@@ -71,7 +71,8 @@ function Age({ date, now }: { date: string; now: Date }) {
 /**
  * What the repository looks like now, shown where a view has nothing selected: the branch against its upstream, the
  * changes of the working tree and the last commits unless the view lists them itself, the branches with the newest
- * commits and the newest stashes. Every row opens its view.
+ * commits and the newest stashes. Every row opens its view. The view that shows the last commits here is the one with the
+ * changes, which says itself why it has none.
  */
 export function RepositoryOverview({
   repoId,
@@ -108,7 +109,8 @@ export function RepositoryOverview({
     enabled: tracked.length > 0,
   });
   const now = useNow();
-  const error = status.error ?? log.error ?? refs.error ?? stashes.error ?? tracking.error;
+  const error =
+    (showCommits ? null : status.error) ?? log.error ?? refs.error ?? stashes.error ?? tracking.error;
 
   const branch = status.data?.branch;
   const upstream = branch === undefined ? null : upstreamText(branch);
@@ -130,7 +132,7 @@ export function RepositoryOverview({
             {upstream !== null && <p className="text-muted">{upstream}</p>}
           </div>
         )}
-        {error !== null && <ErrorMessage error={error} />}
+        {error !== null && <StatusError error={error} />}
         {showChanges && status.data !== undefined && (
           <Section title="Working tree">
             <Rows>

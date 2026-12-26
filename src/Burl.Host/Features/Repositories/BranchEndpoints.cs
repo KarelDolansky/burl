@@ -15,7 +15,7 @@ internal static class BranchEndpoints
         repo.MapGet("/stashes", (string repoId, RepositoryRegistry registry, CancellationToken cancellationToken) =>
                 StashService.ListAsync(registry.Get(repoId), cancellationToken))
             .WithName("GetStashes")
-            .WithDescription("Stashes, newest first, with the commit of each and of its untracked part; their changes come from `/commit/{revision}`.");
+            .WithDescription("Stashes, newest first, with the commit of each and of its untracked part; their changes come from `/commit/{revision}`. First come those that git does not list any more after a power failure (isListed false); `/stashes/keep` adds them again.");
 
         repo.MapGet("/worktrees", (string repoId, RepositoryRegistry registry, CancellationToken cancellationToken) =>
                 WorktreeService.ListAsync(registry.Get(repoId), cancellationToken))
