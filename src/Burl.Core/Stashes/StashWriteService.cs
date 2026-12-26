@@ -404,7 +404,11 @@ public static class StashWriteService
         LongNames.EnsureNone(workingTree, files);
         await BinaryAsText.EnsureNoneAsync(session, files, cancellationToken);
         session.Space.AddStashed(files, andBack: false);
-        var reset = changes with { Contents = [.. changes.Contents.Where(content => isStashed(content.Path))] };
+        var reset = changes with
+        {
+            Contents = [.. changes.Contents.Where(content => isStashed(content.Path))],
+            Commit = GitAttributes.SourceWithout(files, changes.Commit),
+        };
         await WrittenContents.PrepareForChangedAsync(
             session,
             reset,

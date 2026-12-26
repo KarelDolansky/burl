@@ -26,6 +26,9 @@ public sealed class AlwaysChangedTests : IDisposable
         ["binary"] = "\0one\r\ntwo\n",
         ["ident"] = "$Id: 1234567$\n",
         ["latin"] = "\u00e9\n",
+        ["identcrlf"] = "$Id: 1234567$\r\n",
+        ["latincrlf"] = "\u00e9\r\ntwo\n",
+        ["utf16"] = "\u00ff\u00feo\0\r\0\n\0",
     };
 
     private static readonly string[] Attributes =
@@ -34,6 +37,8 @@ public sealed class AlwaysChangedTests : IDisposable
         "binary", "crlf", "-crlf", "crlf=input", "text=other", "!text", "text filter=none", "text working-tree-encoding=ISO-8859-1",
         "text working-tree-encoding=UTF-16", "-text working-tree-encoding=UTF-16", "-text working-tree-encoding=UTF-16LE-BOM", "-working-tree-encoding",
         "ident", "-ident", "text ident", "filter=up", "filter=up text", "filter=down", "filter=down text=auto", "filter=none -text",
+        "text=auto working-tree-encoding=UTF-16", "text=auto eol=lf working-tree-encoding=UTF-16LE-BOM", "text=auto working-tree-encoding=ISO-8859-1",
+        "text=auto filter=up", "text=auto ident",
     ];
 
     private readonly TestRepository _repository = TestRepository.Create();
@@ -127,6 +132,30 @@ public sealed class AlwaysChangedTests : IDisposable
         (await PopAsync()).Conflicts.ShouldBeFalse();
 
         Read("new.txt").ReplaceLineEndings("\n").ShouldBe(Changed.ReplaceLineEndings("\n"));
+    }
+
+    /// <summary>git compares the file with the attributes of the working tree again after the stash.</summary>
+    [Theory]
+    [InlineData("changed", false)]
+    [InlineData("untracked", false)]
+    [InlineData("untracked", true)]
+    [InlineData("ignored", true)]
+    public async Task AttributesThatStay_Count(string kind, bool stashesAll)
+    {
+        _repository.Git("rm", "--quiet", "--cached", ".gitattributes");
+        _repository.WriteFile(".gitignore", kind == "ignored" ? ".gitattributes\n" : "*.log\n").Git("add", ".gitignore");
+        _repository.Git("commit", "--quiet", "--message", "No attributes");
+        if (kind == "changed")
+        {
+            CommitAttributes("*.md -text\n");
+        }
+
+        _repository.WriteFile(".gitattributes", "*.cs text\n").WriteFile("a.cs", Changed);
+
+        (await Should.ThrowAsync<AlwaysChangedException>(() => stashesAll ? StashAsync() : StashAsync("a.cs"))).Paths.ShouldContain("a.cs");
+
+        _repository.Git("stash", "list").ShouldBeEmpty();
+        Read("a.cs").ShouldBe(Changed);
     }
 
     [Theory]

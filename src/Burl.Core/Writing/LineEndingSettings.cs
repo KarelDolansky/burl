@@ -7,13 +7,14 @@ namespace Burl.Core.Writing;
 
 /// <summary>What the settings say about line endings.</summary>
 /// <param name="WritesCarriageReturns">git ends the lines of a text with CR LF in the working tree when no attribute says how.</param>
+/// <param name="ConvertsOthers">git also converts the texts among the files that no attribute calls text or binary.</param>
 /// <param name="IsSilent">The user has turned off git's warnings of files that do not come back as they were.</param>
 /// <param name="Filters">The names of the filters that change a file before git looks at its line endings.</param>
-internal sealed partial record LineEndingSettings(bool WritesCarriageReturns, bool IsSilent, IReadOnlySet<string> Filters)
+internal sealed partial record LineEndingSettings(bool WritesCarriageReturns, bool ConvertsOthers, bool IsSilent, IReadOnlySet<string> Filters)
 {
     private static readonly KeyValuePair<string, string> Warn = new("core.safecrlf", "warn");
 
-    public static LineEndingSettings Default { get; } = new(WritesCarriageReturns: false, IsSilent: false, new HashSet<string>());
+    public static LineEndingSettings Default { get; } = new(WritesCarriageReturns: false, ConvertsOthers: false, IsSilent: false, new HashSet<string>());
 
     /// <param name="config">All settings, as git lists them.</param>
     /// <param name="isWindows">The system ends lines with CR LF.</param>
@@ -26,8 +27,10 @@ internal sealed partial record LineEndingSettings(bool WritesCarriageReturns, bo
             .Select(key => key.Subsection!)
             .ToHashSet(StringComparer.Ordinal);
         var safety = Last(config, "core.safecrlf");
+        var conversion = Last(config, "core.autocrlf");
         return new LineEndingSettings(
-            WritesCrLf(Last(config, "core.autocrlf"), Last(config, "core.eol")?.Value, isWindows),
+            WritesCrLf(conversion, Last(config, "core.eol")?.Value, isWindows),
+            ConvertsOthers: conversion is not null && (IsInput(conversion) || RepositoryConfig.IsTrue(conversion.Value)),
             IsSilent: safety is not null && RepositoryConfig.Boolean(safety.Value) == false,
             filters);
     }
@@ -53,9 +56,10 @@ internal sealed partial record LineEndingSettings(bool WritesCarriageReturns, bo
     /// <param name="attributes">What <c>git check-attr</c> says of it.</param>
     public bool StoresNoCarriageReturns(IReadOnlyDictionary<string, string> attributes) => WritesCarriageReturnsTo(attributes) is not null;
 
-    /// <summary>Whether git looks at the content of a file to find out if it is a text.</summary>
+    /// <summary>Whether git looks at the content of a file to find out if it is a text. It leaves CR LF there that the repository has.</summary>
     /// <param name="attributes">What <c>git check-attr</c> says of it.</param>
-    public static bool IsAuto(IReadOnlyDictionary<string, string> attributes) => TextOf(attributes) == "auto";
+    public bool IsAuto(IReadOnlyDictionary<string, string> attributes) =>
+        TextOf(attributes) == "auto" || (ConvertsOthers && TextOf(attributes) != "unset" && !StoresNoCarriageReturns(attributes));
 
     /// <summary>Whether the lines of a text end with CR LF in the working tree; null when the attributes do not call the file text.</summary>
     private bool? WritesCarriageReturnsTo(IReadOnlyDictionary<string, string> attributes)
@@ -83,7 +87,7 @@ internal sealed partial record LineEndingSettings(bool WritesCarriageReturns, bo
 
     private static bool WritesCrLf(ConfigEntry? conversion, string? ending, bool isWindows)
     {
-        if (conversion is not null && string.Equals(conversion.Value, "input", StringComparison.OrdinalIgnoreCase))
+        if (conversion is not null && IsInput(conversion))
         {
             return false;
         }
@@ -95,6 +99,8 @@ internal sealed partial record LineEndingSettings(bool WritesCarriageReturns, bo
             _ => isWindows,
         };
     }
+
+    private static bool IsInput(ConfigEntry conversion) => string.Equals(conversion.Value, "input", StringComparison.OrdinalIgnoreCase);
 
     private static ConfigEntry? Last(IReadOnlyList<ConfigEntry> config, string key) => config.LastOrDefault(entry => entry.Key == key);
 }

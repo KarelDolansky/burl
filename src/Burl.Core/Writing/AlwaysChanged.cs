@@ -90,13 +90,19 @@ internal static class AlwaysChanged
             }
 
             var hasCrLf = bytes.Span.IndexOf("\r\n"u8) >= 0;
-            if (hasCrLf && (isText || LineEndingSettings.IsAuto(attributes)))
+            if (hasCrLf && isText)
             {
-                return isText;
+                return true;
             }
 
-            return (isFiltered || isEncoded || (hasIdent && bytes.Span.IndexOf("$Id:"u8) >= 0))
-                && await StoreAgainAsync(session, content, commit, cancellationToken) != content.ObjectId;
+            if (!isFiltered && !isEncoded && !(hasIdent && bytes.Span.IndexOf("$Id:"u8) >= 0))
+            {
+                return false;
+            }
+
+            var id = await StoreAgainAsync(session, content, commit, cancellationToken);
+            return id != content.ObjectId
+                && !(hasCrLf && session.LineEndings.IsAuto(attributes) && id == FileObjectId.Of(WithLineFeeds(bytes.Span), content.ObjectId.Length));
         }
         catch (GitObjectTooLargeException)
         {
@@ -105,8 +111,8 @@ internal static class AlwaysChanged
     }
 
     /// <summary>
-    /// Lets git convert a content as for the working tree and then back. It keeps the CR LF of a file that has them in the
-    /// index already, which <c>hash-object</c> does not look at.
+    /// Lets git convert a content as for the working tree and then back. When git looks at the content to find texts, it keeps
+    /// the CR LF of a file that has them in the index already, which <c>hash-object</c> does not look at.
     /// </summary>
     /// <returns>The id that the content would get; its own when git cannot convert it, which the write then says itself.</returns>
     private static async Task<string> StoreAgainAsync(WriteSession session, WrittenContent content, string? commit, CancellationToken cancellationToken)
@@ -118,7 +124,7 @@ internal static class AlwaysChanged
 
         try
         {
-            IReadOnlyList<KeyValuePair<string, string>> settings = [.. GitAttributes.SettingsOf(commit), new("core.autocrlf", "false")];
+            IReadOnlyList<KeyValuePair<string, string>> settings = GitAttributes.SettingsOf(commit);
             using var request = new MemoryStream(Encoding.UTF8.GetBytes($"{content.ObjectId} {content.Path}\n"));
             var written = await session.ConvertAsync(
                 ["cat-file", "--batch", "--filters"], WriteInput.None with { StandardInput = request, ConfigOverrides = settings }, cancellationToken);
@@ -135,6 +141,21 @@ internal static class AlwaysChanged
         {
             return content.ObjectId;
         }
+    }
+
+    private static byte[] WithLineFeeds(ReadOnlySpan<byte> content)
+    {
+        var result = new byte[content.Length];
+        var length = 0;
+        for (var i = 0; i < content.Length; i++)
+        {
+            if (content[i] != '\r' || i + 1 == content.Length || content[i + 1] != '\n')
+            {
+                result[length++] = content[i];
+            }
+        }
+
+        return result[..length];
     }
 }
 

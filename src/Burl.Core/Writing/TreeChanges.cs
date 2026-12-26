@@ -27,7 +27,7 @@ internal sealed record TreeChanges(
     /// <summary>The contents before, of the changed, conflicted and deleted files.</summary>
     public IReadOnlyList<WrittenContent> OldContents { get; init; } = [];
 
-    /// <summary>The commit that has the contents; null when that is the index.</summary>
+    /// <summary>The commit that has the contents, and whose attributes count for them; null for those of the working tree.</summary>
     public string? Commit { get; init; }
 
     /// <summary>What a write puts into the files that takes the changes back.</summary>
