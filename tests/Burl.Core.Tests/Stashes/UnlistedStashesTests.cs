@@ -126,6 +126,21 @@ public sealed class UnlistedStashesTests : IDisposable
         (await ListAsync(context)).ShouldBe(stashes.Select(stash => (stash.Id, true)), ignoreOrder: true);
     }
 
+    [Fact]
+    public async Task TwoMissingStashes_AreAddedInTheirOrder()
+    {
+        Apply(Damage.AllZeros);
+        var next = Stash("b.txt", "next");
+        File.AppendAllText(_log, new string('\0', 100));
+        _repository.WriteFile("b.txt", "last\n");
+        await using var context = await OpenAsync();
+        (await ListAsync(context)).ShouldBe([(next, false), (_newer, false)]);
+
+        (await StashWriteService.PushAsync(_writer, context, "last", includeUntracked: false, Token)).ShouldBeTrue();
+
+        (await ListAsync(context)).ShouldBe([(_repository.Git("rev-parse", "refs/stash"), true), (next, true), (_newer, true)]);
+    }
+
     [Theory]
     [MemberData(nameof(AllDamage))]
     public async Task AMissingStash_IsAddedBeforeTheNextOne(Damage damage)

@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.RegularExpressions;
 using Burl.Core.Files;
 
@@ -79,14 +78,7 @@ internal static partial class DamagedHeadFile
     {
         try
         {
-            using var stream = SharedFileReader.TryOpen(file);
-            if (stream is null)
-            {
-                return string.Empty;
-            }
-
-            using var reader = new StreamReader(stream, Encoding.UTF8);
-            return reader.ReadToEnd();
+            return SharedFileReader.TryReadText(file) ?? string.Empty;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

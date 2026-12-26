@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using Burl.Core.Files;
 using Burl.Core.Repositories;
 using Burl.Core.Storage;
 
@@ -107,7 +108,7 @@ internal sealed class StateFiles
     {
         try
         {
-            return File.ReadAllText(Path.Combine(_gitDirectory, "HEAD"));
+            return SharedFileReader.TryReadText(Path.Combine(_gitDirectory, "HEAD"));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

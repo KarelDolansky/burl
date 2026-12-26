@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Burl.Core.Committing;
 using Burl.Core.Git;
+using Burl.Core.Refs;
 using Burl.Core.Repositories;
 using Burl.Core.Storage;
 using Burl.Core.Trust;
@@ -250,6 +251,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
             throw new WritesNotAllowedException(assessment);
         }
 
+        DamagedRefFiles.EnsureNone(repository);
         session.Durability = Durability.Of(config, repository.Capabilities, OperatingSystem.IsWindows());
         session.RequiredFilters = RequiredFilters.Of(config);
         session.IsSparse = RepositoryConfig.IsSet(config, "core.sparsecheckout");

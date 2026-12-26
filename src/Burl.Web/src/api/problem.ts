@@ -17,7 +17,7 @@ export interface Problem {
   /** `writes-not-allowed`: the programs the repository defines. */
   commandSettings?: CommandSetting[];
   writeCommandSettings?: CommandSetting[];
-  /** `commit-refused`, `git-refused`, `files-not-written`, `contents-not-downloaded`, `filter-failed`, `changes-put-aside`, `checkout-hook-failed`, `operation-stopped`, `revert-not-committed`, `branch-not-merged`, remote failures: git's or a hook's explanation. */
+  /** `commit-refused`, `git-refused`, `files-not-written`, `contents-not-downloaded`, `filter-failed`, `changes-put-aside`, `checkout-hook-failed`, `operation-stopped`, `revert-not-committed`, `branch-not-merged`, remote failures: git's or a hook's explanation; `refs-damaged`: what to run or to write into the file. */
   output?: string;
   /** `branch-not-merged`: the branch that was not deleted; `upstream-missing`, `push-rejected`, `pull-not-fast-forward`: the branch to push or pull; `head-unreadable`: the current branch, or null when HEAD is detached. */
   branch?: string | null;

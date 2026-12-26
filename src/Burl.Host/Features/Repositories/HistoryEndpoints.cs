@@ -15,7 +15,7 @@ internal static class HistoryEndpoints
         repo.MapGet("/refs", (string repoId, RepositoryRegistry registry, CancellationToken cancellationToken) =>
                 RefService.ListAsync(registry.Get(repoId), cancellationToken))
             .WithName("GetRefs")
-            .WithDescription("Local branches (with the name of their upstream), remote-tracking branches and tags that point at commits, each sorted by name, and the refs git cannot read.");
+            .WithDescription("Local branches (with the name of their upstream), remote-tracking branches and tags that point at commits, each sorted by name, and the refs git cannot read. 409 refs-damaged, as from every write, when a power failure has damaged the file with many refs and git takes them for deleted; output has the commands or the lines that bring them back.");
 
         repo.MapPost("/refs/tracking", (string repoId, UpstreamTrackingRequest request, RepositoryRegistry registry, CancellationToken cancellationToken) =>
                 UpstreamTrackingService.GetAsync(registry.Get(repoId), request.Refs, cancellationToken))

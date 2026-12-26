@@ -686,7 +686,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description Local branches (with the name of their upstream), remote-tracking branches and tags that point at commits, each sorted by name, and the refs git cannot read. */
+    /** @description Local branches (with the name of their upstream), remote-tracking branches and tags that point at commits, each sorted by name, and the refs git cannot read. 409 refs-damaged, as from every write, when a power failure has damaged the file with many refs and git takes them for deleted; output has the commands or the lines that bring them back. */
     get: operations['GetRefs'];
     put?: never;
     post?: never;

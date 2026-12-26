@@ -184,6 +184,14 @@ for them (`SchemaReferenceIds`).
   `index-damaged`). `git read-tree HEAD` writes it again without touching a file, unlike `git reset`, which cannot read
   the old one. In a sparse checkout it loses which files are left out, and they would look deleted until
   `git sparse-checkout reapply`. Burl runs neither by itself: what was staged would be gone without a question.
+- **Branches that got lost all at once are not taken for deleted.** `git pack-refs`, a part of git's automatic clean-up,
+  moves the refs into one file and deletes theirs, and no version of git waits until that file is on the disk. When a
+  power failure leaves it empty, git says nothing: the branches and tags are gone, and the next clean-up deletes commits
+  that only they had. So the list of branches and every write look at the end of the file first (`DamagedRefFiles`) and
+  refuse with 409 `refs-damaged`. An empty file alone is no damage, because other programs than git leave one, but a
+  reflog without its ref is: git deletes both together. The last commits of the branches come from there, as commands to
+  run in a terminal. With the reftable format the list of the tables has the same weakness, and there the names of the
+  files tell what belongs into it.
 - **git never works with the repository around.** When git does not recognize the open repository, because `HEAD`,
   `objects` or `refs` is missing, it takes the next one above, and staging or stashing would change that one without a word.
   So every command of an open repository gets the folder above it as `GIT_CEILING_DIRECTORIES` (`BoundedGitRunner`), where

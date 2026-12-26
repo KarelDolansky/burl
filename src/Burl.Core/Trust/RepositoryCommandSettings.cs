@@ -1,3 +1,4 @@
+using Burl.Core.Files;
 using Burl.Core.Parsing;
 
 namespace Burl.Core.Trust;
@@ -88,16 +89,7 @@ public static class RepositoryCommandSettings
     {
         const string Name = "rebase-merge/git-rebase-todo";
         var file = Path.Combine(gitDirectory, "rebase-merge", "git-rebase-todo");
-        string[] lines;
-        try
-        {
-            lines = File.ReadAllLines(file);
-        }
-        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
-        {
-            return [];
-        }
-
+        var lines = SharedFileReader.TryReadText(file)?.Split(["\r\n", "\r", "\n"], StringSplitOptions.None) ?? [];
         return lines.Where(line => !HarmlessSettings.IsHarmlessTodoLine(line)).Select(line => new CommandSetting(Name, line.Trim(), file));
     }
 

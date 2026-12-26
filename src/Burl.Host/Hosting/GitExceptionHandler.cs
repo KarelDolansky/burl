@@ -5,6 +5,7 @@ using Burl.Core.Files;
 using Burl.Core.Git;
 using Burl.Core.Operations;
 using Burl.Core.Parsing;
+using Burl.Core.Refs;
 using Burl.Core.Remotes;
 using Burl.Core.Repositories;
 using Burl.Core.Ssh;
@@ -101,6 +102,9 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             HeadUnreadableException unreadable => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "head-unreadable", "Last commit not readable", unreadable.Message),
                 ("branch", unreadable.Branch)),
+            RefsDamagedException refs => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "refs-damaged", "Branches lost", refs.Message),
+                ("output", string.Join('\n', refs.Lines))),
             OperationDamagedException damaged => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "operation-damaged", "Repository damaged", damaged.Message),
                 ("paths", new[] { damaged.File })),
