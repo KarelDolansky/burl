@@ -517,7 +517,7 @@ internal static class FilesInTheWay
             .Split('\0', StringSplitOptions.RemoveEmptyEntries);
 
     /// <summary>The tracked files with another content or mode than in the index.</summary>
-    private static async Task<IReadOnlyList<string>> FilesWithChangesAsync(WriteSession session, CancellationToken cancellationToken)
+    internal static async Task<IReadOnlyList<string>> FilesWithChangesAsync(WriteSession session, CancellationToken cancellationToken)
     {
         var result = await session.ReadAsync(["diff", "--numstat", "-z", "--no-renames", "--"], cancellationToken);
         var fields = Encoding.UTF8.GetString(result.StandardOutput.Span).Split('\0', StringSplitOptions.RemoveEmptyEntries);

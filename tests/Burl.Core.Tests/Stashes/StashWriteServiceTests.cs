@@ -229,10 +229,12 @@ public sealed class StashWriteServiceTests : IDisposable
     }
 
     [Theory]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public async Task PushAsync_RefusesARepositoryInsideOfThisOne(bool onlyPaths, bool hasCommit)
+    [InlineData("lib/", true)]
+    [InlineData("lib/", false)]
+    [InlineData("lib/tool", true)]
+    [InlineData("lib/tool/", false)]
+    [InlineData(null, true)]
+    public async Task PushAsync_RefusesARepositoryInsideOfThisOne(string? path, bool hasCommit)
     {
         _repository.Git("init", "--quiet", "lib/tool");
         _repository.WriteFile("lib/tool/work.txt", "work\n");
@@ -242,13 +244,20 @@ public sealed class StashWriteServiceTests : IDisposable
         }
 
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        Task<bool> PushPathAsync(string path) => StashWriteService.PushPathsAsync(Writer, context, null, [path], evenIfFiltered: false, Token);
 
-        var refused = await Should.ThrowAsync<PathNotStashableException>(() => onlyPaths
-            ? StashWriteService.PushPathsAsync(Writer, context, null, ["lib/"], evenIfFiltered: false, Token)
+        var refused = await Should.ThrowAsync<PathNotStashableException>(() => path is not null
+            ? PushPathAsync(path)
             : StashWriteService.PushAsync(Writer, context, null, includeUntracked: true, evenIfFiltered: false, Token));
 
         refused.Message.ShouldStartWith("Cannot stash lib/tool:");
         _repository.Git("stash", "list").ShouldBeEmpty();
+
+        // The other changes in the folder are stashed without it.
+        _repository.WriteFile("lib/new.txt", "new\n").WriteFile("a.txt", "changed\n");
+        (await PushPathAsync("lib")).ShouldBeTrue();
+        _repository.Git("status", "--porcelain", "--untracked-files=all").ShouldBe(" M a.txt\n?? lib/tool/");
+        _repository.Git("show", "stash@{0}^3:lib/new.txt").ShouldBe("new");
 
         // The other changes are stashed without it.
         _repository.WriteFile("a.txt", "changed\n");

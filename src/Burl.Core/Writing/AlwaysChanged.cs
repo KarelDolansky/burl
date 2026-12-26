@@ -97,7 +97,7 @@ internal static class AlwaysChanged
         var isText = session.LineEndings.StoresNoCarriageReturns(attributes);
         var isFiltered = session.LineEndings.HasFilter(attributes);
         var isLfs = isFiltered && attributes["filter"] == GitLfs;
-        var isEncoded = attributes["working-tree-encoding"] is not ("unspecified" or "unset" or "set");
+        var isEncoded = LineEndingSettings.IsEncoded(attributes);
         var hasIdent = attributes["ident"] == "set";
         if (!isText && !isFiltered && !isEncoded && !hasIdent)
         {

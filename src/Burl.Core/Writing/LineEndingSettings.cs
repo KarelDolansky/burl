@@ -45,6 +45,16 @@ internal sealed partial record LineEndingSettings(
     /// <param name="attributes">What <c>git check-attr</c> says of the file.</param>
     public bool HasFilter(IReadOnlyDictionary<string, string> attributes) => Filters.Contains(attributes["filter"]) || Smudges.Contains(attributes["filter"]);
 
+    /// <summary>Whether git keeps the file in another encoding than the working tree.</summary>
+    /// <param name="attributes">What <c>git check-attr</c> says of the file.</param>
+    public static bool IsEncoded(IReadOnlyDictionary<string, string> attributes) => attributes["working-tree-encoding"] is not ("unspecified" or "unset" or "set");
+
+    /// <summary>What else than the line endings git changes when it stores or writes the file.</summary>
+    /// <param name="attributes">What <c>git check-attr</c> says of it.</param>
+    /// <returns>The filter and the encoding; null for none.</returns>
+    public (string? Filter, string? Encoding) ConversionOf(IReadOnlyDictionary<string, string> attributes) =>
+        (HasFilter(attributes) ? attributes["filter"] : null, IsEncoded(attributes) ? attributes["working-tree-encoding"] : null);
+
     /// <summary>Whether git has something else than the bytes of the file before it looks at the line endings.</summary>
     /// <param name="attributes">What <c>git check-attr</c> says of the file.</param>
     public bool IsChangedBefore(IReadOnlyDictionary<string, string> attributes) =>

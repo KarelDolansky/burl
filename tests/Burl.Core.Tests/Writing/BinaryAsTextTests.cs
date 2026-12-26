@@ -108,19 +108,15 @@ public sealed class BinaryAsTextTests : IDisposable
         Read(file).ShouldBe(Image);
 
         _repository.WriteFile(".gitattributes", attributes + "\n*.png -text\n");
-        (await StashAsync()).ShouldBeTrue();
+        if (file != "logo.png" && !new GitCapabilities(InstalledGit.Version).StashWritesUntrackedLast)
+        {
+            await Should.ThrowAsync<PathNotStashableException>(StashAsync);
+            _repository.Git("commit", "--quiet", "--all", "--message", "Images");
+        }
 
+        (await StashAsync()).ShouldBeTrue();
         File.Exists(_repository.FullPath("new logo.png")).ShouldBeFalse();
-        try
-        {
-            await PopAsync();
-        }
-        catch (BinaryAsTextException old) when (InstalledGit.Version < new GitVersion(2, 36, 0))
-        {
-            old.Paths.ShouldBe(["new logo.png"]);
-            _repository.Git("rev-parse", "stash^3:new logo.png").ShouldBe(IdOf(Image));
-            return;
-        }
+        await PopAsync();
 
         Read(file).ShouldBe(Image);
         _repository.Git("stash", "list").ShouldBeEmpty();

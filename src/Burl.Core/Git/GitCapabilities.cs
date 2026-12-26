@@ -24,6 +24,9 @@ public sealed record GitCapabilities(GitVersion Version)
     /// <summary><c>sparse-checkout check-rules</c>: which files a sparse checkout has in the working tree (2.41).</summary>
     public bool SparseCheckoutRules => Version >= new GitVersion(2, 41, 0);
 
+    /// <summary><c>stash apply</c> writes the untracked files last, by the <c>.gitattributes</c> of the stash; older git may write them first, by those from before (2.34).</summary>
+    public bool StashWritesUntrackedLast => Version >= new GitVersion(2, 34, 0);
+
     /// <summary><c>stash apply --index</c> merges the staged changes; older git takes everything out of the index first, and then refuses if there was anything (2.98).</summary>
     public bool StashMergesIndex => Version >= new GitVersion(2, 98, 0);
 

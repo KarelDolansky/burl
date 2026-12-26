@@ -104,7 +104,7 @@ public static class StashWriteService
             }
 
             await FilesInTheWay.EnsureNoneForNewStashAsync(session, paths, includeUntracked, token);
-            var files = await EnsureNotHeldAsync(session, repository.WorkingTree!, paths, includeUntracked, evenIfFiltered, token);
+            var (files, leavesOut) = await EnsureNotHeldAsync(session, repository.WorkingTree!, paths, includeUntracked, evenIfFiltered, token);
             await UnlistedStashes.AddAllToListAsync(session, token);
             var before = await StashTipAsync(session, token);
 
@@ -123,7 +123,7 @@ public static class StashWriteService
             await StashedContents.WriteAheadAsync(session, repository.WorkingTree!, files, areAll: paths is null, token);
             try
             {
-                await (paths is null ? session.RunAsync(command, token) : session.RunOnPathsAsync(command, paths, token));
+                await (paths is null ? session.RunAsync(command, token) : session.RunOnPathsAsync(command, leavesOut ? files : paths, token));
             }
             catch (GitCommandFailedException failed)
             {
@@ -253,6 +253,15 @@ public static class StashWriteService
             }
 
             await EnsureNoneAlwaysChangedAsync(session, changed, token);
+            if (restoreIndex
+                && !session.Repository.Capabilities.StashMergesIndex
+                && result.StandardError.Contains("would be overwritten by merge", StringComparison.Ordinal)
+                && !(await FilesInTheWay.FilesWithChangesAsync(session, token)).Intersect(changed.Files, StringComparer.Ordinal).Any())
+            {
+                // Older git restores the staged part first, and then takes files for changed when that has a new .gitattributes.
+                throw new StashIndexConflictException(result.StandardError.Trim(), failure);
+            }
+
             throw new GitRefusedException(OutputOf(result), failure);
         }, cancellationToken);
     }
@@ -404,8 +413,11 @@ public static class StashWriteService
     /// git makes the stash first. With a file that it then cannot take out of the working tree it stops: the stash is there,
     /// and some files are still changed, others deleted. With a file that it converts as text the stash has other bytes.
     /// </summary>
-    /// <returns>The files that the stash takes: changed, deleted and untracked ones.</returns>
-    private static async Task<IReadOnlyList<string>> EnsureNotHeldAsync(
+    /// <returns>
+    /// The files that the stash takes: changed, deleted and untracked ones; and whether there are repositories among them,
+    /// which git does not put into a stash, or stops at when they have no commit.
+    /// </returns>
+    private static async Task<(IReadOnlyList<string> Files, bool LeavesOut)> EnsureNotHeldAsync(
         WriteSession session,
         string workingTree,
         IReadOnlyList<string>? paths,
@@ -415,7 +427,7 @@ public static class StashWriteService
     {
         if (await session.ResolveAsync("HEAD", cancellationToken) is null)
         {
-            return [];
+            return ([], LeavesOut: false);
         }
 
         var changed = TreeChanges.FromWorkingTreeAsync(session, "HEAD", cancellationToken);
@@ -425,23 +437,27 @@ public static class StashWriteService
         await Task.WhenAll(changed, untracked);
         var changes = changed.Result;
         var isStashed = paths is null ? _ => true : Selection(paths);
-        var files = changes.Written.Select(file => file.Path).Concat(changes.Deleted).Union(untracked.Result, StringComparer.Ordinal).Where(isStashed).ToList();
-        if (files.Find(IsRepository) is { } repository && (paths is not null || files.TrueForAll(IsRepository)))
+        var tracked = changes.Written.Select(file => file.Path).Concat(changes.Deleted).Where(isStashed).ToList();
+        var newFiles = untracked.Result.Where(file => isStashed(file) && !IsRepository(file)).ToList();
+        var files = tracked.Union(newFiles, StringComparer.Ordinal).ToList();
+        var repositories = untracked.Result.Where(file => isStashed(file) && IsRepository(file)).Select(file => file.TrimEnd('/')).ToList();
+        if (repositories.Find(repository => files.Count == 0 || paths?.Any(path => path.TrimEnd('/') == repository) == true) is { } selected)
         {
-            throw new PathNotStashableException(repository.TrimEnd('/'), "it is a repository of its own, whose files git does not put into a stash.");
+            throw new PathNotStashableException(selected, "it is a repository of its own, whose files git does not put into a stash.");
         }
 
         await RenamedInCase.EnsureNoneAsync(
-            session, changes with { Deleted = [.. changes.Deleted.Where(isStashed)] }, untracked.Result.Where(isStashed), cancellationToken);
+            session, changes with { Deleted = [.. changes.Deleted.Where(isStashed)] }, newFiles, cancellationToken);
         await HeldFiles.EnsureNoneAsync(workingTree, files, cancellationToken);
         LongNames.EnsureNone(workingTree, files);
         await BinaryAsText.EnsureNoneAsync(session, files, commit: null, cancellationToken);
-        if (untracked.Result.Any(file => isStashed(file) && GitAttributes.IsFile(file)))
+        if (newFiles.Exists(GitAttributes.IsFile))
         {
             // git brings untracked files back last, so the others come back without those attributes.
             await BinaryAsText.EnsureNoneAsync(session, files, changes.Commit, cancellationToken);
         }
 
+        await EnsureConvertedBackAsync(session, workingTree, tracked, newFiles, cancellationToken);
         session.Space.AddStashed(files, andBack: false);
         var reset = changes with
         {
@@ -471,7 +487,37 @@ public static class StashWriteService
             await FilteredAway.EnsureNoneAsync(session, files, reset.Contents, byUser: true, cancellationToken);
         }
 
-        return files;
+        return (files, LeavesOut: repositories.Count > 0);
+    }
+
+    /// <summary>
+    /// git stores all files by the <c>.gitattributes</c> of the working tree, but brings the tracked ones back before it has
+    /// the untracked ones, and older git may do it the other way round. A <c>.gitattributes</c> that comes later than a file
+    /// does not count for it, so the file would come back as the filter has stored it, or in another encoding.
+    /// </summary>
+    /// <param name="session">The write.</param>
+    /// <param name="workingTree">The top level.</param>
+    /// <param name="tracked">The changed files that the stash takes.</param>
+    /// <param name="untracked">The untracked ones.</param>
+    /// <param name="cancellationToken">Cancels the check.</param>
+    /// <exception cref="PathNotStashableException">There is such a file.</exception>
+    private static async Task EnsureConvertedBackAsync(
+        WriteSession session, string workingTree, List<string> tracked, List<string> untracked, CancellationToken cancellationToken)
+    {
+        var added = untracked.FindAll(GitAttributes.IsFile);
+        var stored = tracked.FindAll(file => added.Exists(attributes => GitAttributes.Counts(attributes, file)) && FileType.Of(Path.Combine(workingTree, file)) == FileKind.Regular);
+        if (await GitAttributes.FindOtherwiseConvertedInIndexAsync(session, stored, cancellationToken) is [var file, ..])
+        {
+            throw new PathNotStashableException(
+                file, "git would bring it back before .gitattributes, so without the filter or encoding with which it stores it. Stage .gitattributes first.");
+        }
+
+        var changed = session.Repository.Capabilities.StashWritesUntrackedLast ? [] : tracked.FindAll(GitAttributes.IsFile);
+        if (untracked.Find(path => changed.Exists(attributes => GitAttributes.Counts(attributes, path))) is { } early)
+        {
+            throw new PathNotStashableException(
+                early, $"git {session.Repository.Capabilities.Version} would bring it back as .gitattributes said before you changed it. Commit .gitattributes first, or stash it on its own.");
+        }
     }
 
     /// <summary>git lists untracked files one by one, but a repository inside this one as a directory.</summary>

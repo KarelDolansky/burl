@@ -24,13 +24,29 @@ internal static class GitAttributes
     /// <param name="session">The write.</param>
     /// <param name="files">Relative to the top level.</param>
     /// <param name="cancellationToken">Cancels it.</param>
-    public static async Task<IReadOnlyList<string>> FindOtherwiseInIndexAsync(WriteSession session, IReadOnlyList<string> files, CancellationToken cancellationToken)
+    public static Task<IReadOnlyList<string>> FindOtherwiseInIndexAsync(WriteSession session, IEnumerable<string> files, CancellationToken cancellationToken) =>
+        CompareWithIndexAsync(session, files, (inFolder, inIndex) => inFolder.All(attribute => inIndex[attribute.Key] == attribute.Value), cancellationToken);
+
+    /// <summary>Finds the files to which the <c>.gitattributes</c> of the index give another filter or encoding than those of the working tree.</summary>
+    /// <param name="session">The write.</param>
+    /// <param name="files">Relative to the top level.</param>
+    /// <param name="cancellationToken">Cancels it.</param>
+    public static Task<IReadOnlyList<string>> FindOtherwiseConvertedInIndexAsync(WriteSession session, IEnumerable<string> files, CancellationToken cancellationToken) =>
+        CompareWithIndexAsync(
+            session, files, (inFolder, inIndex) => session.LineEndings.ConversionOf(inFolder) == session.LineEndings.ConversionOf(inIndex), cancellationToken);
+
+    private static async Task<IReadOnlyList<string>> CompareWithIndexAsync(
+        WriteSession session,
+        IEnumerable<string> files,
+        Func<IReadOnlyDictionary<string, string>, IReadOnlyDictionary<string, string>, bool> areSame,
+        CancellationToken cancellationToken)
     {
-        var inFolder = ReadAsync(session, files, commit: null, cancellationToken);
-        var inIndex = ReadAsync(session, files, ["--cached"], commit: null, cancellationToken);
+        var compared = files.ToList();
+        var inFolder = ReadAsync(session, compared, commit: null, cancellationToken);
+        var inIndex = ReadAsync(session, compared, ["--cached"], commit: null, cancellationToken);
         await Task.WhenAll(inFolder, inIndex);
         return [.. inFolder.Result
-            .Where(file => inIndex.Result.TryGetValue(file.Key, out var other) && file.Value.Any(attribute => other[attribute.Key] != attribute.Value))
+            .Where(file => inIndex.Result.TryGetValue(file.Key, out var other) && !areSame(file.Value, other))
             .Select(file => file.Key)
             .Order(StringComparer.Ordinal)];
     }
@@ -64,6 +80,9 @@ internal static class GitAttributes
 
     /// <summary>Whether a path is a <c>.gitattributes</c>.</summary>
     public static bool IsFile(string path) => path == FileName || path.EndsWith('/' + FileName, StringComparison.Ordinal);
+
+    /// <summary>Whether a <c>.gitattributes</c> counts for a file: it is in the folder of the file, or above.</summary>
+    public static bool Counts(string attributes, string file) => file.StartsWith(attributes[..^FileName.Length], StringComparison.Ordinal);
 
     /// <summary>
     /// Makes git use the attributes of a commit, which git older than 2.43 ignores and takes those of the working tree. Both
