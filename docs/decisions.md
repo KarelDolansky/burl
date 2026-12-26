@@ -455,6 +455,14 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   changes are not stashed while one waits for its commit (409 `operation-not-stashable`). git restores untracked files
   last and stops at one that exists, with the other changes applied already; Burl looks first and applies nothing then
   (409 `stash-files-in-the-way`).
+- **What an editor saves during a stash.** `git stash push` reads the changed files, writes each content until it is
+  on the disk, and then sets the files back without another look at them. What an editor saves in between is in no file
+  and in no stash. Because every write waits for the disk, that time was 0.2 s with 20 files and 1.2 s with 400. So Burl
+  writes the contents first (`hash-object -w --stdin-paths`, `StashedContents`), from 50 files on without a flush of
+  each one but with one `syncfs` at the end, and git finds them there. 30 to 60 ms are left, however many files there
+  are, nearly all of them for the flushes of the commits and the ref, without which a power cut could take the stash. A
+  stash of 400 files takes 0.3 s instead of 1.4. Files with a required filter are left out, because Git LFS would run
+  twice. If a content cannot be written ahead, the stash writes it as before.
 - **Stashing some files** passes their paths like staging does, always with `--include-untracked`. git then checks the
   paths only after it created the stash, so Burl first refuses (409 `path-not-stashable`) a staged deletion, a staged
   new file missing from the working tree and a path that is gone; git would leave a stash that may not apply. git

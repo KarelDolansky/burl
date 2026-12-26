@@ -19,6 +19,9 @@ internal sealed record Durability(
 {
     private static readonly KeyValuePair<string, string> Everything = new("core.fsync", "all");
 
+    /// <summary>For <c>hash-object</c>, which knows no other way to write its objects than one by one.</summary>
+    private static readonly KeyValuePair<string, string> Nothing = new("core.fsync", "none");
+
     /// <summary>
     /// On NTFS as safe as a flush of each file. On Linux it only starts the writing, which not every file system ends
     /// with the flush of another file, so the file system is flushed after it.
@@ -46,7 +49,14 @@ internal sealed record Durability(
             : new Durability([Everything], [Everything, Together], FlushesAfterMany: true);
     }
 
-    /// <summary>Ends a write with <see cref="SettingsForMany"/>.</summary>
+    /// <param name="command">git's subcommand.</param>
+    /// <param name="writesMany">It writes many objects and no ref to them.</param>
+    public IReadOnlyList<KeyValuePair<string, string>> SettingsOf(string command, bool writesMany) =>
+        !writesMany ? Settings
+        : command == "hash-object" && FlushesAfterMany && SettingsForMany.Count > 0 ? [Nothing]
+        : SettingsForMany;
+
+    /// <summary>Ends a write of many objects.</summary>
     /// <param name="commonDirectory">The repository's directory with the objects.</param>
     /// <exception cref="IOException">The disk reported an error.</exception>
     public void FlushMany(string commonDirectory)

@@ -85,7 +85,7 @@ public static class StashWriteService
             }
 
             await FilesInTheWay.EnsureNoneForNewStashAsync(session, paths, includeUntracked, token);
-            await EnsureNotHeldAsync(session, repository.WorkingTree!, paths, includeUntracked, token);
+            var files = await EnsureNotHeldAsync(session, repository.WorkingTree!, paths, includeUntracked, token);
             var before = await StashTipAsync(session, token);
 
             // With --quiet git keeps to itself why it could not stash.
@@ -100,6 +100,7 @@ public static class StashWriteService
                 command.AddRange(["--message", text]);
             }
 
+            await StashedContents.WriteAheadAsync(session, repository.WorkingTree!, files, token);
             try
             {
                 await (paths is null ? session.RunAsync(command, token) : session.RunOnPathsAsync(command, paths, token));
@@ -297,7 +298,8 @@ public static class StashWriteService
     /// git makes the stash first. With a file that it then cannot take out of the working tree it stops: the stash is there,
     /// and some files are still changed, others deleted.
     /// </summary>
-    private static async Task EnsureNotHeldAsync(
+    /// <returns>The files that the stash takes: changed, deleted and untracked ones.</returns>
+    private static async Task<IReadOnlyList<string>> EnsureNotHeldAsync(
         WriteSession session,
         string workingTree,
         IReadOnlyList<string>? paths,
@@ -306,7 +308,7 @@ public static class StashWriteService
     {
         if (await session.ResolveAsync("HEAD", cancellationToken) is null)
         {
-            return;
+            return [];
         }
 
         var changed = TreeChanges.FromWorkingTreeAsync(session, "HEAD", cancellationToken);
@@ -324,6 +326,7 @@ public static class StashWriteService
             session,
             changes with { Contents = [.. changes.Contents.Where(content => isStashed(content.Path))] },
             cancellationToken);
+        return files;
     }
 
     /// <summary>Whether a file is one of the paths or below one of them.</summary>

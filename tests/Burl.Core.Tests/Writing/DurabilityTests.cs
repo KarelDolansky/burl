@@ -22,16 +22,18 @@ public sealed class DurabilityTests : IDisposable
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Theory]
-    [InlineData("2.36.0", false, "core.fsync=all", "core.fsync=all core.fsyncMethod=batch", true)]
-    [InlineData("2.36.0", true, "core.fsync=all", "core.fsync=all", false)]
-    [InlineData("2.35.8", false, "core.fsyncObjectFiles=true", "", true)]
-    [InlineData("2.35.8", true, "core.fsyncObjectFiles=true", "core.fsyncObjectFiles=true", false)]
-    public void Of_FlushesWhatTheVersionOfGitCan(string version, bool isWindows, string settings, string settingsForMany, bool flushes)
+    [InlineData("2.36.0", false, "core.fsync=all", "core.fsync=all core.fsyncMethod=batch", "core.fsync=none", true)]
+    [InlineData("2.36.0", true, "core.fsync=all", "core.fsync=all", "core.fsync=all", false)]
+    [InlineData("2.35.8", false, "core.fsyncObjectFiles=true", "", "", true)]
+    [InlineData("2.35.8", true, "core.fsyncObjectFiles=true", "core.fsyncObjectFiles=true", "core.fsyncObjectFiles=true", false)]
+    public void Of_FlushesWhatTheVersionOfGitCan(string version, bool isWindows, string settings, string settingsForMany, string settingsForContents, bool flushes)
     {
         var durability = Durability.Of([], Capabilities(version), isWindows);
 
-        Text(durability.Settings).ShouldBe(settings);
-        Text(durability.SettingsForMany).ShouldBe(settingsForMany);
+        Text(durability.SettingsOf("add", writesMany: false)).ShouldBe(settings);
+        Text(durability.SettingsOf("add", writesMany: true)).ShouldBe(settingsForMany);
+        Text(durability.SettingsOf("hash-object", writesMany: false)).ShouldBe(settings);
+        Text(durability.SettingsOf("hash-object", writesMany: true)).ShouldBe(settingsForContents);
         durability.FlushesAfterMany.ShouldBe(flushes);
     }
 
@@ -47,6 +49,7 @@ public sealed class DurabilityTests : IDisposable
         var durability = Durability.Of([new ConfigEntry("global", "file:config", key, value)], Capabilities("2.50.0"), isWindows: false);
 
         ReferenceEquals(durability, Durability.AsConfigured).ShouldBe(isChoice);
+        Durability.AsConfigured.SettingsOf("hash-object", writesMany: true).ShouldBeEmpty();
     }
 
     [Theory]

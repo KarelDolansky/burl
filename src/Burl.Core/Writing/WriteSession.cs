@@ -99,7 +99,7 @@ public sealed class WriteSession
         IReadOnlyList<KeyValuePair<string, string>> overrides =
         [
             .. _repository.IsBare ? [GitCommandLine.AnyBareRepository] : Array.Empty<KeyValuePair<string, string>>(),
-            .. input.WritesManyObjects ? Durability.SettingsForMany : Durability.Settings,
+            .. Durability.SettingsOf(arguments[0], input.WritesManyObjects),
             .. input.ConfigOverrides ?? [],
         ];
         var request = new GitRequest(_repository.CommandDirectory, arguments)

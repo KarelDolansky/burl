@@ -112,6 +112,9 @@ public static class WriteCommandPolicy
             new(["store", "--quiet", "--message"], TakesPaths: false, Values: 2, FirstValueIsOptionArgument: true),
         ],
 
+        // Write the contents of files, whose names come from standard input, right before they are stashed.
+        ["hash-object"] = [new(["-w", "--stdin-paths"], TakesPaths: false)],
+
         // Keep the changes that git puts aside for a merge (merge.autoStash) when it fails: bring back the ref that names
         // them, or delete it once they are in the list of stashes. No other ref is written.
         ["update-ref"] =
