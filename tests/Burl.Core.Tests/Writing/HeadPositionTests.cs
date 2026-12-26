@@ -308,7 +308,7 @@ public sealed class HeadPositionTests : IDisposable
         "switch" => BranchService.SwitchAsync(writer, context, "other", leftCommit: null, Token),
         "detach" => BranchService.DetachAsync(writer, context, _other, leftCommit: null, Token),
         "create" => BranchService.CreateAsync(writer, context, "created", _other, switchTo: true, leftCommit: null, Token),
-        "stash" => StashWriteService.PushAsync(writer, context, message: null, includeUntracked: false, Token),
+        "stash" => StashWriteService.PushAsync(writer, context, message: null, includeUntracked: false, evenIfFiltered: false, Token),
         _ => throw new ArgumentOutOfRangeException(nameof(write), write, null),
     };
 }

@@ -10,8 +10,16 @@ import { ChoiceDialog } from '../ui/ChoiceDialog';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { StashDialog } from './StashDialog';
 
+/** What to stash; `paths` null for all changes. */
+interface StashedChanges {
+  message: string;
+  includeUntracked: boolean;
+  paths: readonly string[] | null;
+}
+
 type StashQuestion =
   | { kind: 'push'; paths: readonly string[] | null; otherStaged: boolean }
+  | { kind: 'filtered'; changes: StashedChanges; files: readonly string[] }
   | { kind: 'drop'; stash: StashEntry }
   | { kind: 'index-conflict'; stash: StashEntry; pop: boolean; output: string };
 
@@ -31,6 +39,26 @@ export function useStashActions(repoId: string, name: string, onDone: () => void
   const closed = () => {
     setQuestion(null);
     onDone();
+  };
+
+  const push = (changes: StashedChanges, evenIfFiltered: boolean) => {
+    workingTree.guard('Stash the changes', () => {
+      perform('stash', async () => {
+        setNotice(null);
+        const { message, includeUntracked, paths } = changes;
+        try {
+          if (!(await pushStash(repoId, message, includeUntracked, paths, evenIfFiltered))) {
+            setNotice('There are no local changes to stash.');
+          }
+        } catch (error) {
+          if (error instanceof ApiError && error.kind === 'filtered-away') {
+            setQuestion({ kind: 'filtered', changes, files: error.problem?.paths ?? [] });
+            return;
+          }
+          throw error;
+        }
+      });
+    });
   };
 
   const apply = (stash: StashEntry, pop: boolean, restoreIndex: boolean) => {
@@ -67,16 +95,34 @@ export function useStashActions(repoId: string, name: string, onDone: () => void
           onSubmit={(message, includeUntracked) => {
             const { paths } = question;
             closed();
-            workingTree.guard('Stash the changes', () => {
-              perform('stash', async () => {
-                setNotice(null);
-                if (!(await pushStash(repoId, message, includeUntracked, paths))) {
-                  setNotice('There are no local changes to stash.');
-                }
-              });
-            });
+            push({ message, includeUntracked, paths }, false);
           }}
         />
+      )}
+      {question?.kind === 'filtered' && (
+        <ConfirmDialog
+          title="Some files would not come back whole"
+          confirmLabel="Stash anyway"
+          destructive
+          onCancel={closed}
+          onConfirm={() => {
+            const { changes } = question;
+            closed();
+            push(changes, true);
+          }}
+        >
+          <p>
+            A filter in the configuration of git changes these files when git stores them, for example to
+            leave out the results of a notebook or a password. The stash would bring them back without that.
+          </p>
+          <ul className="max-h-40 overflow-y-auto font-mono text-small">
+            {question.files.map((file) => (
+              <li key={file} className="truncate" title={file}>
+                {file}
+              </li>
+            ))}
+          </ul>
+        </ConfirmDialog>
       )}
       {question?.kind === 'drop' && (
         <ConfirmDialog

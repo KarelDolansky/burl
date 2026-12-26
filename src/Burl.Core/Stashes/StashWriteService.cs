@@ -27,6 +27,7 @@ public static class StashWriteService
     /// <param name="repository">A repository with a working tree.</param>
     /// <param name="message">The stash message; null or blank for git's own (<c>WIP on &lt;branch&gt;: …</c>).</param>
     /// <param name="includeUntracked">Also stash untracked files (ignored files stay).</param>
+    /// <param name="evenIfFiltered">Stash also files that come back without what a filter leaves out.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <returns>False when there was nothing to stash.</returns>
     /// <exception cref="OperationNotStashableException">A merge, cherry-pick or revert waits for its commit.</exception>
@@ -35,6 +36,7 @@ public static class StashWriteService
     /// <exception cref="FilesHeldException">git could not remove or replace a changed file; nothing was stashed.</exception>
     /// <exception cref="BinaryAsTextException">git would damage a binary file, because <c>.gitattributes</c> calls it text; nothing was stashed.</exception>
     /// <exception cref="AlwaysChangedException">git could not bring the stash back, because it always takes one of the files for changed; nothing was stashed.</exception>
+    /// <exception cref="FilteredAwayException">A filter leaves out a part of a file, and <paramref name="evenIfFiltered"/> is false; nothing was stashed.</exception>
     /// <exception cref="StashIncompleteException">The stash was made, but the working tree was not cleaned.</exception>
     /// <exception cref="GitRefusedException">git refused, for example before the first commit.</exception>
     public static Task<bool> PushAsync(
@@ -42,8 +44,9 @@ public static class StashWriteService
         RepositoryContext repository,
         string? message,
         bool includeUntracked,
+        bool evenIfFiltered,
         CancellationToken cancellationToken) =>
-        PushAsync(writer, repository, message, includeUntracked, paths: null, cancellationToken);
+        PushAsync(writer, repository, message, includeUntracked, paths: null, evenIfFiltered, cancellationToken);
 
     /// <summary>
     /// Saves the staged, unstaged and untracked changes of the paths and cleans only those. git copies what is staged
@@ -53,6 +56,7 @@ public static class StashWriteService
     /// <param name="repository">A repository with a working tree.</param>
     /// <param name="message">The stash message; null or blank for git's own.</param>
     /// <param name="paths">Repository-relative files or directories (a trailing <c>/</c> names a directory).</param>
+    /// <param name="evenIfFiltered">Stash also files that come back without what a filter leaves out.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <returns>False when there was nothing to stash.</returns>
     /// <exception cref="InvalidRepositoryPathException">A path is not allowed.</exception>
@@ -61,6 +65,7 @@ public static class StashWriteService
     /// <exception cref="FilesHeldException">git could not remove or replace one of the files; nothing was stashed.</exception>
     /// <exception cref="BinaryAsTextException">git would damage a binary file, because <c>.gitattributes</c> calls it text; nothing was stashed.</exception>
     /// <exception cref="AlwaysChangedException">git could not bring the stash back, because it always takes one of the files for changed; nothing was stashed.</exception>
+    /// <exception cref="FilteredAwayException">A filter leaves out a part of a file, and <paramref name="evenIfFiltered"/> is false; nothing was stashed.</exception>
     /// <exception cref="StashIncompleteException">The stash was made, but the working tree was not cleaned.</exception>
     /// <exception cref="GitRefusedException">git refused.</exception>
     public static Task<bool> PushPathsAsync(
@@ -68,8 +73,9 @@ public static class StashWriteService
         RepositoryContext repository,
         string? message,
         IReadOnlyList<string> paths,
+        bool evenIfFiltered,
         CancellationToken cancellationToken) =>
-        PushAsync(writer, repository, message, includeUntracked: true, StagingService.ValidatePaths(paths), cancellationToken);
+        PushAsync(writer, repository, message, includeUntracked: true, StagingService.ValidatePaths(paths), evenIfFiltered, cancellationToken);
 
     private static Task<bool> PushAsync(
         RepositoryWriter writer,
@@ -77,6 +83,7 @@ public static class StashWriteService
         string? message,
         bool includeUntracked,
         IReadOnlyList<string>? paths,
+        bool evenIfFiltered,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(writer);
@@ -95,7 +102,7 @@ public static class StashWriteService
             }
 
             await FilesInTheWay.EnsureNoneForNewStashAsync(session, paths, includeUntracked, token);
-            var files = await EnsureNotHeldAsync(session, repository.WorkingTree!, paths, includeUntracked, token);
+            var files = await EnsureNotHeldAsync(session, repository.WorkingTree!, paths, includeUntracked, evenIfFiltered, token);
             await UnlistedStashes.AddAllToListAsync(session, token);
             var before = await StashTipAsync(session, token);
 
@@ -358,6 +365,7 @@ public static class StashWriteService
         string workingTree,
         IReadOnlyList<string>? paths,
         bool includeUntracked,
+        bool evenIfFiltered,
         CancellationToken cancellationToken)
     {
         if (await session.ResolveAsync("HEAD", cancellationToken) is null)
@@ -388,6 +396,11 @@ public static class StashWriteService
             reset,
             cancellationToken);
         await AlwaysChanged.EnsureNoneAsync(session, reset, byUser: true, cancellationToken);
+        if (!evenIfFiltered)
+        {
+            await FilteredAway.EnsureNoneAsync(session, files, reset.Contents, byUser: true, cancellationToken);
+        }
+
         return files;
     }
 

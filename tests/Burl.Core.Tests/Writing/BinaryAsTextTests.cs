@@ -155,7 +155,7 @@ public sealed class BinaryAsTextTests : IDisposable
         _repository.WriteFile("logo.png", Image).WriteFile("a.txt", "mine\r\n");
         await using var repository = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        (await StashWriteService.PushPathsAsync(Writers.Create(), repository, null, ["a.txt"], Token)).ShouldBeTrue();
+        (await StashWriteService.PushPathsAsync(Writers.Create(), repository, null, ["a.txt"], evenIfFiltered: false, Token)).ShouldBeTrue();
 
         Read("logo.png").ShouldBe(Image);
     }
@@ -168,7 +168,7 @@ public sealed class BinaryAsTextTests : IDisposable
         _repository.WriteFile("logo.png", Image);
         await using var repository = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        (await StashWriteService.PushAsync(Writers.CreateTrusting(), repository, null, includeUntracked: true, Token)).ShouldBeTrue();
+        (await StashWriteService.PushAsync(Writers.CreateTrusting(), repository, null, includeUntracked: true, evenIfFiltered: true, Token)).ShouldBeTrue();
     }
 
     [Theory]
@@ -258,6 +258,6 @@ public sealed class BinaryAsTextTests : IDisposable
     private async Task<bool> StashAsync()
     {
         await using var repository = await Infrastructure.Repositories.OpenAsync(_repository.Path);
-        return await StashWriteService.PushAsync(Writers.Create(), repository, null, includeUntracked: true, Token);
+        return await StashWriteService.PushAsync(Writers.Create(), repository, null, includeUntracked: true, evenIfFiltered: false, Token);
     }
 }

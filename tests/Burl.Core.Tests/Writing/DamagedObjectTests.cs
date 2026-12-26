@@ -216,7 +216,7 @@ public sealed class DamagedObjectTests : IDisposable
     {
         "stage" => StagingService.StageAsync(_writer, context, ["work.txt"], Token),
         "commit" => CommitService.CommitAsync(_writer, context, "main", seen: null, "Work", amends: null, Timeout, Token),
-        "stash" => StashWriteService.PushAsync(_writer, context, message: null, includeUntracked: true, Token),
+        "stash" => StashWriteService.PushAsync(_writer, context, message: null, includeUntracked: true, evenIfFiltered: false, Token),
         _ => throw new ArgumentOutOfRangeException(nameof(operation), operation, null),
     };
 }

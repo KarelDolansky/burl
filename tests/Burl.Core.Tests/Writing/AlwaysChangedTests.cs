@@ -84,7 +84,7 @@ public sealed class AlwaysChangedTests : IDisposable
         _repository.Git("config", "filter.down.clean", "tr A-Z a-z");
         foreach (var file in files)
         {
-            _repository.WriteFile(file, Encoding.Unicode.Preamble.ToArray().Concat(Encoding.Unicode.GetBytes("mine")).ToArray());
+            _repository.WriteFile(file, Encoding.Unicode.Preamble.ToArray().Concat(Encoding.Unicode.GetBytes("1234")).ToArray());
         }
 
         var changed = ChangedAfterAReset();
@@ -227,8 +227,8 @@ public sealed class AlwaysChangedTests : IDisposable
     {
         await using var repository = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         return files.Length == 0
-            ? await StashWriteService.PushAsync(Writers.CreateTrusting(), repository, null, includeUntracked: false, Token)
-            : await StashWriteService.PushPathsAsync(Writers.CreateTrusting(), repository, null, files, Token);
+            ? await StashWriteService.PushAsync(Writers.CreateTrusting(), repository, null, includeUntracked: false, evenIfFiltered: false, Token)
+            : await StashWriteService.PushPathsAsync(Writers.CreateTrusting(), repository, null, files, evenIfFiltered: false, Token);
     }
 
     private async Task<StashApplyResult> PopAsync()

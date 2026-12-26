@@ -70,7 +70,7 @@ internal static class WriteOperations
                 await DiscardService.DiscardAsync(writer, backups.Store, context, ["a.txt"], withoutBackup: false, token);
                 break;
             case "stash":
-                await StashWriteService.PushAsync(writer, context, message: null, includeUntracked: false, token);
+                await StashWriteService.PushAsync(writer, context, message: null, includeUntracked: false, evenIfFiltered: false, token);
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(operation), operation, null);

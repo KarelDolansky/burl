@@ -65,7 +65,7 @@ public sealed class IndexLockTests : IDisposable
         WrittenByAnotherProgram(DateTime.UtcNow);
         var writer = CreateWriter();
 
-        var stash = StashWriteService.PushAsync(writer, context, "both", includeUntracked: true, Token);
+        var stash = StashWriteService.PushAsync(writer, context, "both", includeUntracked: true, evenIfFiltered: false, Token);
         await Task.Delay(QuietTime * 0.25, Token);
         _repository.WriteFile("new.txt", "new\n");
         await stash;

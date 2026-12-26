@@ -8,7 +8,8 @@ namespace Burl.Host.Features.Repositories;
 /// <param name="Message">The stash message; omit or leave blank for git's own.</param>
 /// <param name="IncludeUntracked">Also stash untracked files. Ignored with <paramref name="Paths"/>, whose untracked files are always stashed.</param>
 /// <param name="Paths">Stash only the changes of these files or directories; omit for all changes.</param>
-public sealed record StashPushRequest(string? Message, bool? IncludeUntracked, IReadOnlyList<string>? Paths = null);
+/// <param name="EvenIfFiltered">Stash also files that come back without what a filter leaves out (<c>filtered-away</c>).</param>
+public sealed record StashPushRequest(string? Message, bool? IncludeUntracked, IReadOnlyList<string>? Paths = null, bool? EvenIfFiltered = null);
 
 /// <param name="Created">False when there was nothing to stash.</param>
 public sealed record StashPushResponse(bool Created);
@@ -34,7 +35,7 @@ internal static class StashWriteEndpoints
 
         repo.MapPost(string.Empty, PushAsync)
             .WithName("PushStash")
-            .WithDescription("Saves the local changes, or those of the given paths, as a stash and cleans the working tree. created is false when there was nothing to stash; 409 path-not-stashable when a path has a staged deletion, no longer exists or is a repository of its own; 409 operation-not-stashable when all changes are to be stashed while a merge, cherry-pick or revert waits for its commit; 409 files-in-the-way when the stash would not have files that are in place of a tracked one; 409 marked-files-changed like merge, 409 binary-as-text with the paths when git would bring binary files back with other bytes, because .gitattributes calls them text, 409 always-changed with the paths when git could not bring the stash back, because it takes these files for changed right after it has written them, 409 files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching.");
+            .WithDescription("Saves the local changes, or those of the given paths, as a stash and cleans the working tree. created is false when there was nothing to stash; 409 path-not-stashable when a path has a staged deletion, no longer exists or is a repository of its own; 409 operation-not-stashable when all changes are to be stashed while a merge, cherry-pick or revert waits for its commit; 409 files-in-the-way when the stash would not have files that are in place of a tracked one; 409 marked-files-changed like merge, 409 binary-as-text with the paths when git would bring binary files back with other bytes, because .gitattributes calls them text, 409 always-changed with the paths when git could not bring the stash back, because it takes these files for changed right after it has written them, 409 filtered-away with the paths when a filter leaves out or changes a part of these files, which the stash would not bring back, unless evenIfFiltered, 409 files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching.");
 
         repo.MapPost("/apply", ApplyAsync)
             .WithName("ApplyStash")
@@ -58,8 +59,8 @@ internal static class StashWriteEndpoints
     /// <param name="cancellationToken">Request aborted.</param>
     private static async Task<StashPushResponse> PushAsync(string repoId, StashPushRequest request, RepositoryRegistry registry, RepositoryWriter writer, CancellationToken cancellationToken) =>
         new(request.Paths is { } paths
-            ? await StashWriteService.PushPathsAsync(writer, registry.Get(repoId), request.Message, paths, cancellationToken)
-            : await StashWriteService.PushAsync(writer, registry.Get(repoId), request.Message, request.IncludeUntracked ?? false, cancellationToken));
+            ? await StashWriteService.PushPathsAsync(writer, registry.Get(repoId), request.Message, paths, request.EvenIfFiltered ?? false, cancellationToken)
+            : await StashWriteService.PushAsync(writer, registry.Get(repoId), request.Message, request.IncludeUntracked ?? false, request.EvenIfFiltered ?? false, cancellationToken));
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
     /// <param name="request">The stash and how to apply it.</param>

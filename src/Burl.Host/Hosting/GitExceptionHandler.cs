@@ -97,6 +97,9 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             AlwaysChangedException always => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "always-changed", always.IsStashKept ? "Stash not applied" : "Changes would not come back", always.Message),
                 ("paths", always.Paths)),
+            FilteredAwayException filtered => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "filtered-away", "Files would not come back whole", filtered.Message),
+                ("paths", filtered.Paths)),
             StagedOtherwiseException otherwise => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "staged-otherwise", otherwise.Colliding.Count > 0 ? "Not everything staged" : "Staged, but not as in the folder", otherwise.Message),
                 ("paths", otherwise.Converted.Concat(otherwise.Links).Concat(otherwise.Colliding))),

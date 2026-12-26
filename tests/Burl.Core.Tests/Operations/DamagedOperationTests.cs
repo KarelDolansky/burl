@@ -180,7 +180,7 @@ public sealed class DamagedOperationTests : IDisposable
 
         (await OperationDetails.ReadAsync(context, Token)).Incoming.ShouldBeNull();
         await EnsureRefusedAsync(() => CommitAsync(context), OperationHead.Merge);
-        await Should.ThrowAsync<OperationNotStashableException>(() => StashWriteService.PushAsync(_writer, context, message: null, includeUntracked: false, Token));
+        await Should.ThrowAsync<OperationNotStashableException>(() => StashWriteService.PushAsync(_writer, context, message: null, includeUntracked: false, evenIfFiltered: false, Token));
 
         await AbortAsync(context);
 

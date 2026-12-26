@@ -108,7 +108,7 @@ public sealed class TreesAheadTests : IDisposable
     }
 
     private Task<(IReadOnlyList<string> Commands, IReadOnlyList<string> Objects)> StashAsync() =>
-        ObserveAsync("stash create", failing: null, (writer, context) => StashWriteService.PushAsync(writer, context, "mine", includeUntracked: true, Token));
+        ObserveAsync("stash create", failing: null, (writer, context) => StashWriteService.PushAsync(writer, context, "mine", includeUntracked: true, evenIfFiltered: false, Token));
 
     /// <returns>The commands of the write, and the objects that were there after <paramref name="ahead"/>.</returns>
     private async Task<(IReadOnlyList<string> Commands, IReadOnlyList<string> Objects)> ObserveAsync(string ahead, string? failing, Func<RepositoryWriter, Core.Repositories.RepositoryContext, Task> write)

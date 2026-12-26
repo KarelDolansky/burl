@@ -478,6 +478,7 @@ internal static class FilesInTheWay
         session.Space.AddStashed(changed, andBack: true);
         await WrittenContents.PrepareForChangedAsync(session, changes, cancellationToken);
         await AlwaysChanged.EnsureNoneAsync(session, changes, byUser: false, cancellationToken);
+        await FilteredAway.EnsureNoneAsync(session, changed, changes.Contents, byUser: false, cancellationToken);
     }
 
     private static async Task<IReadOnlyList<string>> TrackedFilesAsync(WriteSession session, CancellationToken cancellationToken) =>
