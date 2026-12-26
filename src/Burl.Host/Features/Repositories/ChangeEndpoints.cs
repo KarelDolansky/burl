@@ -18,7 +18,7 @@ internal static class ChangeEndpoints
 
         repo.MapPost("/stage", StageAsync)
             .WithName("StagePaths")
-            .WithDescription("Stages files or directories as they are in the working tree (git add --all), deletions included. 409 when the repository is not trusted to be changed or another git process holds its index. 409 objects-damaged with the paths when object files of the repository are empty or half written, as after a power failure: git would take their contents for stored, so nothing is done, like in every write that stores something. 409 binary-as-text with the paths when everything is staged, but binary files not with the bytes they have, because .gitattributes calls them text and git converted their line endings.");
+            .WithDescription("Stages files or directories as they are in the working tree (git add --all), deletions included. 409 when the repository is not trusted to be changed or another git process holds its index. 409 objects-damaged with the paths when object files of the repository are empty or half written, as after a power failure: git would take their contents for stored, so nothing is done, like in every write that stores something. 409 staged-otherwise with the paths when everything is staged, but some of it not as it is in the folder: binary files that .gitattributes calls text have other bytes, and of a repository inside this one there is only the id of its commit.");
 
         repo.MapPost("/unstage", UnstageAsync)
             .WithName("UnstagePaths")

@@ -23,7 +23,7 @@ public static class StagingService
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="InvalidRepositoryPathException">A path is not allowed.</exception>
     /// <exception cref="UnsupportedRepositoryException">The repository is bare.</exception>
-    /// <exception cref="BinaryAsTextException">git stored other bytes of a binary file, because <c>.gitattributes</c> calls it text; all paths are staged.</exception>
+    /// <exception cref="StagedOtherwiseException">All paths are staged, but some not as they are in the working tree.</exception>
     public static Task StageAsync(RepositoryWriter writer, RepositoryContext repository, IReadOnlyList<string> paths, CancellationToken cancellationToken) =>
         RunAsync(
             writer,
@@ -33,10 +33,7 @@ public static class StagingService
             {
                 var added = await StageExistingAsync(session, validated, token);
                 await StageSubmodulesAsync(session, validated, token);
-                if (await BinaryAsText.FindAsync(session, BinaryAsText.Reported(added), token) is { Count: > 0 } damaged)
-                {
-                    throw BinaryAsTextException.Staged(damaged);
-                }
+                await StagedOtherwise.EnsureNoneAsync(session, added, token);
             },
             cancellationToken);
 

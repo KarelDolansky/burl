@@ -530,10 +530,10 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   its standard error and ends with success. A stash and a pop damaged an image for good that way: 5443 bytes became
   5391, and nobody said a word. So Burl looks for such files before it stashes, and before a merge, rebase or pull that
   may put changes aside (`BinaryAsText`), and does nothing when there is one (409 `binary-as-text`). Staging leaves the
-  file in the folder as it is, so it is not refused, but when it is done the same error names the files that the index
-  has with other bytes. An applied stash is compared with the files afterwards, because the attributes may be others than
+  file in the folder as it is, so it is not refused, but when it is done an error names the files that the index has with
+  other bytes (409 `staged-otherwise`). An applied stash is compared with the files afterwards, because the attributes may be others than
   when it was made: on another branch, or with git 2.30, which writes the new files of a stash by the attributes from
-  before it. A binary file that git changed then keeps the stash in the list, also after a pop (the same error). The
+  before it. A binary file that git changed then keeps the stash in the list, also after a pop (409 `binary-as-text` again). The
   messages say which line to add: `*.png -text`. A file is binary when git's own rule for
   `text=auto` says so, except that a carriage return alone does not count, because that is a text with damaged line
   endings. The changed files are read first, and `check-attr` runs only when one of them is binary. Staging starts from
@@ -541,6 +541,12 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   command. With `core.safecrlf=true` git refuses itself. Texts with mixed line endings are not reported: to convert them
   is what the attribute is for. Left out are files that a filter changes first, such as Git LFS, and texts in UTF-16 or
   UTF-32 with a `working-tree-encoding`.
+- **Repositories inside a repository.** `git add` of a folder that is a repository of its own stores only the id of its
+  commit, prints a warning and ends with success; whoever clones the outer repository gets an empty folder. Burl says so
+  when the staging is done (409 `staged-otherwise`), unless `.gitmodules` has the folder, and explains both ways out: move
+  its `.git` away, or make it a submodule. git puts nothing of such a folder into a stash. Before, a stash of only that
+  folder was empty and reported as made; now it is refused (409 `path-not-stashable`). A stash of all changes takes the
+  others and leaves the folder in the list of changes. Discarding never deletes one.
 - **Stashing some files** passes their paths like staging does, always with `--include-untracked`. git then checks the
   paths only after it created the stash, so Burl first refuses (409 `path-not-stashable`) a staged deletion, a staged
   new file missing from the working tree and a path that is gone; git would leave a stash that may not apply. git

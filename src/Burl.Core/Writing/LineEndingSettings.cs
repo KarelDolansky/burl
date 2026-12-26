@@ -9,15 +9,15 @@ namespace Burl.Core.Writing;
 /// <param name="WritesCarriageReturns">git ends the lines of a text with CR LF in the working tree when no attribute says how.</param>
 /// <param name="IsSilent">The user has turned off git's warnings of files that do not come back as they were.</param>
 /// <param name="Filters">The names of the filters that change a file before git looks at its line endings.</param>
-internal sealed partial record LineEndings(bool WritesCarriageReturns, bool IsSilent, IReadOnlySet<string> Filters)
+internal sealed partial record LineEndingSettings(bool WritesCarriageReturns, bool IsSilent, IReadOnlySet<string> Filters)
 {
     private static readonly KeyValuePair<string, string> Warn = new("core.safecrlf", "warn");
 
-    public static LineEndings Default { get; } = new(WritesCarriageReturns: false, IsSilent: false, new HashSet<string>());
+    public static LineEndingSettings Default { get; } = new(WritesCarriageReturns: false, IsSilent: false, new HashSet<string>());
 
     /// <param name="config">All settings, as git lists them.</param>
     /// <param name="isWindows">The system ends lines with CR LF.</param>
-    public static LineEndings Of(IReadOnlyList<ConfigEntry> config, bool isWindows)
+    public static LineEndingSettings Of(IReadOnlyList<ConfigEntry> config, bool isWindows)
     {
         var filters = config
             .Where(entry => !string.IsNullOrEmpty(entry.Value))
@@ -26,7 +26,7 @@ internal sealed partial record LineEndings(bool WritesCarriageReturns, bool IsSi
             .Select(key => key.Subsection!)
             .ToHashSet(StringComparer.Ordinal);
         var safety = Last(config, "core.safecrlf");
-        return new LineEndings(
+        return new LineEndingSettings(
             WritesCrLf(Last(config, "core.autocrlf"), Last(config, "core.eol")?.Value, isWindows),
             IsSilent: safety is not null && RepositoryConfig.Boolean(safety.Value) == false,
             filters);

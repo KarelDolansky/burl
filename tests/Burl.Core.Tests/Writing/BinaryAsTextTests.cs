@@ -90,7 +90,7 @@ public sealed class BinaryAsTextTests : IDisposable
         damaged.ShouldNotBeEmpty();
         var failure = await Should.ThrowAsync<BinaryAsTextException>(StashAsync);
 
-        failure.Stage.ShouldBe(BinaryAsTextStage.NotDone);
+        failure.IsApplied.ShouldBeFalse();
         failure.Paths.ShouldBe(damaged, ignoreOrder: true);
         _repository.Git("stash", "list").ShouldBeEmpty();
         Read("0-image").ShouldBe(Image);
@@ -136,7 +136,7 @@ public sealed class BinaryAsTextTests : IDisposable
 
         var failure = await Should.ThrowAsync<BinaryAsTextException>(PopAsync);
 
-        failure.Stage.ShouldBe(BinaryAsTextStage.Applied);
+        failure.IsApplied.ShouldBeTrue();
         failure.Paths.ShouldBe(["logo.png", "new logo.png"]);
         Read("logo.png").ShouldNotBe(Image);
         _repository.Git("rev-parse", "stash@{0}:logo.png", "stash@{0}^3:new logo.png").Split('\n', StringSplitOptions.TrimEntries).ShouldBe([IdOf(Image), IdOf(Image)]);
@@ -211,10 +211,10 @@ public sealed class BinaryAsTextTests : IDisposable
         await using var repository = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         string[] files = ["a.txt", "it's new.png", "logo.png"];
 
-        var failure = await Should.ThrowAsync<BinaryAsTextException>(() => StagingService.StageAsync(Writers.Create(), repository, files, Token));
+        var failure = await Should.ThrowAsync<StagedOtherwiseException>(() => StagingService.StageAsync(Writers.Create(), repository, files, Token));
 
-        failure.Stage.ShouldBe(BinaryAsTextStage.Staged);
-        failure.Paths.ShouldBe(["it's new.png", "logo.png"]);
+        failure.Converted.ShouldBe(["it's new.png", "logo.png"]);
+        failure.Links.ShouldBeEmpty();
         _repository.Git("diff", "--cached", "--name-only", "-z").Split('\0', StringSplitOptions.RemoveEmptyEntries).ShouldBe(files);
         Read("logo.png").ShouldBe(Image);
 

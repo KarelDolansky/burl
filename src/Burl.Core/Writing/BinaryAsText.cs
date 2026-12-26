@@ -190,54 +190,38 @@ internal static partial class BinaryAsText
 /// <summary>git damages binary files that <c>.gitattributes</c> calls text, when it stores them or writes them again.</summary>
 public sealed class BinaryAsTextException : Exception
 {
-    private BinaryAsTextException(BinaryAsTextStage stage, IReadOnlyList<string> paths, string message)
+    private BinaryAsTextException(string message, IReadOnlyList<string> paths, bool isApplied)
         : base(message)
     {
-        Stage = stage;
         Paths = paths;
+        IsApplied = isApplied;
     }
-
-    public BinaryAsTextStage Stage { get; }
 
     public IReadOnlyList<string> Paths { get; }
 
-    internal static BinaryAsTextException NotDone(IReadOnlyList<string> paths) => new(
-        BinaryAsTextStage.NotDone,
-        paths,
-        $"Nothing was done: git would damage {FilesInTheWayException.Name(paths)} when it puts your changes aside. {Cause(paths)} Add {Line(paths)} at the end of .gitattributes, then try again.");
+    /// <summary>A stash is applied and still in the list; otherwise nothing was done.</summary>
+    public bool IsApplied { get; }
 
-    internal static BinaryAsTextException Staged(IReadOnlyList<string> paths) => new(
-        BinaryAsTextStage.Staged,
+    internal static BinaryAsTextException NotDone(IReadOnlyList<string> paths) => new(
+        $"Nothing was done: git would damage {FilesInTheWayException.Name(paths)} when it puts your changes aside. {Cause(paths)} Add {Line(paths)} at the end of .gitattributes, then try again.",
         paths,
-        $"The files are staged, but not with the bytes that {FilesInTheWayException.Name(paths)} {(paths.Count == 1 ? "has" : "have")} in the folder. {Cause(paths)} Do not commit that: add {Line(paths)} at the end of .gitattributes, then unstage {(paths.Count == 1 ? "the file and stage it" : "these files and stage them")} again.");
+        isApplied: false);
 
     internal static BinaryAsTextException Applied(IReadOnlyList<string> paths) => new(
-        BinaryAsTextStage.Applied,
+        $"The stash is applied, but git damaged {FilesInTheWayException.Name(paths)}, so the stash is kept. {Cause(paths)} Commit a .gitattributes that ends with {Line(paths)}, discard the other changes and apply the stash again.",
         paths,
-        $"The stash is applied, but git damaged {FilesInTheWayException.Name(paths)}, so the stash is kept. {Cause(paths)} Commit a .gitattributes that ends with {Line(paths)}, discard the other changes and apply the stash again.");
+        isApplied: true);
 
-    private static string Cause(IReadOnlyList<string> paths) => paths.Count == 1
+    internal static string Cause(IReadOnlyList<string> paths) => paths.Count == 1
         ? "It is a binary file, but .gitattributes calls it text, so git converts line endings in it."
         : "They are binary files, but .gitattributes calls them text, so git converts line endings in them.";
 
-    private static string Line(IReadOnlyList<string> paths) => $"a line such as '{PatternOf(paths[0])} -text'";
+    /// <summary>What <c>.gitattributes</c> needs.</summary>
+    internal static string Line(IReadOnlyList<string> paths) => $"a line such as '{PatternOf(paths[0])} -text'";
 
     private static string PatternOf(string path)
     {
         var pattern = Path.GetExtension(path) is { Length: > 1 } extension ? "*" + extension : Path.GetFileName(path);
         return pattern.Contains(' ', StringComparison.Ordinal) ? $"\"{pattern}\"" : pattern;
     }
-}
-
-/// <summary>When Burl found that git damages a binary file.</summary>
-public enum BinaryAsTextStage
-{
-    /// <summary>Before git started.</summary>
-    NotDone,
-
-    /// <summary>The files are staged; those of the working tree are as before.</summary>
-    Staged,
-
-    /// <summary>A stash is applied and still in the list.</summary>
-    Applied,
 }

@@ -314,11 +314,43 @@ public sealed class StagingServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task StageAsync_SaysThatARepositoryIsStagedWithoutItsFiles()
+    {
+        CreateRepositoryInside("lib/tool");
+        CreateRepositoryInside("lib/it's known");
+        _repository.WriteFile(".gitmodules", "[submodule \"known\"]\n\tpath = lib/it's known\n\turl = ../known.git\n");
+        _repository.WriteFile(".gitattributes", "* text\n").WriteFile("lib/logo.png", [0, 0x0D, 0x0A, 0x0A]);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var failure = await Should.ThrowAsync<StagedOtherwiseException>(
+            () => StagingService.StageAsync(Writer, context, [".gitattributes", ".gitmodules", "lib/"], Token));
+
+        failure.Links.ShouldBe(["lib/tool"]);
+        failure.Converted.ShouldBe(["lib/logo.png"]);
+        failure.Message.ShouldContain("'*.png -text'");
+        failure.Message.ShouldContain("'git submodule add <address> lib/tool'");
+        Status().ShouldBe(["A  .gitattributes", "A  .gitmodules", "A  \"lib/it's known\"", "A  lib/logo.png", "A  lib/tool"]);
+
+        _repository.WriteFile("lib/tool/more.txt", "more\n");
+        _repository.Git("-C", "lib/tool", "add", "--all");
+        _repository.Git("-C", "lib/tool", "commit", "--quiet", "--message", "More");
+        await StagingService.StageAsync(Writer, context, ["lib/tool"], Token);
+    }
+
+    [Fact]
     public async Task StageAsync_NeedsAPath()
     {
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         await Should.ThrowAsync<ArgumentException>(() => StagingService.StageAsync(Writer, context, [], Token));
+    }
+
+    private void CreateRepositoryInside(string path)
+    {
+        _repository.Git("init", "--quiet", path);
+        _repository.Git("-C", path, "config", "user.name", "Alice Example");
+        _repository.Git("-C", path, "config", "user.email", "alice@example.com");
+        _repository.Git("-C", path, "commit", "--quiet", "--allow-empty", "--message", "Inside");
     }
 
     private void WriteHook(string name)

@@ -858,7 +858,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Stages files or directories as they are in the working tree (git add --all), deletions included. 409 when the repository is not trusted to be changed or another git process holds its index. 409 objects-damaged with the paths when object files of the repository are empty or half written, as after a power failure: git would take their contents for stored, so nothing is done, like in every write that stores something. 409 binary-as-text with the paths when everything is staged, but binary files not with the bytes they have, because .gitattributes calls them text and git converted their line endings. */
+    /** @description Stages files or directories as they are in the working tree (git add --all), deletions included. 409 when the repository is not trusted to be changed or another git process holds its index. 409 objects-damaged with the paths when object files of the repository are empty or half written, as after a power failure: git would take their contents for stored, so nothing is done, like in every write that stores something. 409 staged-otherwise with the paths when everything is staged, but some of it not as it is in the folder: binary files that .gitattributes calls text have other bytes, and of a repository inside this one there is only the id of its commit. */
     post: operations['StagePaths'];
     delete?: never;
     options?: never;
@@ -1285,7 +1285,7 @@ export interface paths {
     /** @description Stashes, newest first, with the commit of each and of its untracked part; their changes come from `/commit/{revision}`. First come those that git does not list any more after a power failure (isListed false); `/stashes/keep` adds them again. */
     get: operations['GetStashes'];
     put?: never;
-    /** @description Saves the local changes, or those of the given paths, as a stash and cleans the working tree. created is false when there was nothing to stash; 409 path-not-stashable when a path has a staged deletion or no longer exists; 409 operation-not-stashable when all changes are to be stashed while a merge, cherry-pick or revert waits for its commit; 409 files-in-the-way when the stash would not have files that are in place of a tracked one; 409 marked-files-changed like merge, 409 binary-as-text with the paths when git would bring binary files back with other bytes, because .gitattributes calls them text, 409 files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching. */
+    /** @description Saves the local changes, or those of the given paths, as a stash and cleans the working tree. created is false when there was nothing to stash; 409 path-not-stashable when a path has a staged deletion, no longer exists or is a repository of its own; 409 operation-not-stashable when all changes are to be stashed while a merge, cherry-pick or revert waits for its commit; 409 files-in-the-way when the stash would not have files that are in place of a tracked one; 409 marked-files-changed like merge, 409 binary-as-text with the paths when git would bring binary files back with other bytes, because .gitattributes calls them text, 409 files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching. */
     post: operations['PushStash'];
     delete?: never;
     options?: never;

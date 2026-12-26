@@ -72,7 +72,7 @@ public sealed class WriteSession
     internal RequiredFilters RequiredFilters { get; set; } = RequiredFilters.None;
 
     /// <summary>How git converts the line endings of texts.</summary>
-    internal LineEndings LineEndings { get; set; } = LineEndings.Default;
+    internal LineEndingSettings LineEndings { get; set; } = LineEndingSettings.Default;
 
     /// <summary>The working tree has only the files that the rules of <c>git sparse-checkout</c> choose.</summary>
     internal bool IsSparse { get; set; }

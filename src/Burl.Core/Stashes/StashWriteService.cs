@@ -338,6 +338,11 @@ public static class StashWriteService
         var changes = changed.Result;
         var isStashed = paths is null ? _ => true : Selection(paths);
         var files = changes.Written.Select(file => file.Path).Concat(changes.Deleted).Concat(untracked.Result).Where(isStashed).ToList();
+        if (files.Find(IsRepository) is { } repository && (paths is not null || files.TrueForAll(IsRepository)))
+        {
+            throw new PathNotStashableException(repository.TrimEnd('/'), "it is a repository of its own, whose files git does not put into a stash.");
+        }
+
         await HeldFiles.EnsureNoneAsync(workingTree, files, cancellationToken);
         LongNames.EnsureNone(workingTree, files);
         await BinaryAsText.EnsureNoneAsync(session, files, cancellationToken);
@@ -348,6 +353,9 @@ public static class StashWriteService
             cancellationToken);
         return files;
     }
+
+    /// <summary>git lists untracked files one by one, but a repository inside this one as a directory.</summary>
+    private static bool IsRepository(string untracked) => untracked.EndsWith('/');
 
     /// <summary>Whether a file is one of the paths or below one of them.</summary>
     private static Func<string, bool> Selection(IReadOnlyList<string> paths)

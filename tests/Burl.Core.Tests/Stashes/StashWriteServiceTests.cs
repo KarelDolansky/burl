@@ -228,6 +228,34 @@ public sealed class StashWriteServiceTests : IDisposable
         _repository.Git("stash", "list").ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task PushAsync_RefusesARepositoryInsideOfThisOne(bool onlyPaths, bool hasCommit)
+    {
+        _repository.Git("init", "--quiet", "lib/tool");
+        _repository.WriteFile("lib/tool/work.txt", "work\n");
+        if (hasCommit)
+        {
+            _repository.Git("-C", "lib/tool", "-c", "user.name=Alice Example", "-c", "user.email=alice@example.com", "commit", "--quiet", "--allow-empty", "--message", "Inside");
+        }
+
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var refused = await Should.ThrowAsync<PathNotStashableException>(() => onlyPaths
+            ? StashWriteService.PushPathsAsync(Writer, context, null, ["lib/"], Token)
+            : StashWriteService.PushAsync(Writer, context, null, includeUntracked: true, Token));
+
+        refused.Message.ShouldStartWith("Cannot stash lib/tool:");
+        _repository.Git("stash", "list").ShouldBeEmpty();
+
+        // The other changes are stashed without it.
+        _repository.WriteFile("a.txt", "changed\n");
+        (await StashWriteService.PushAsync(Writer, context, null, includeUntracked: true, Token)).ShouldBeTrue();
+        File.ReadAllText(_repository.FullPath("lib/tool/work.txt")).ShouldBe("work\n");
+    }
+
     [Fact]
     public async Task ApplyAsync_RestoresTheIndexWhenAskedAndPopDropsTheStash()
     {
