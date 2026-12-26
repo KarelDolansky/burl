@@ -109,6 +109,7 @@ public static partial class HistoryEditService
     /// <exception cref="BranchChangedException">Another branch is checked out now, or none.</exception>
     /// <exception cref="HeadMovedException">HEAD is another commit now.</exception>
     /// <exception cref="HistoryNotEditableException">One of the commits is a merge, or git is too old to change messages.</exception>
+    /// <exception cref="EarlierCommitsMissingException">The edit replaces the oldest commit of a shallow clone.</exception>
     /// <exception cref="CommitPublishedException">A remote branch contains commits that change and <see cref="HistoryEdit.EvenIfPublished"/> is false.</exception>
     /// <exception cref="OperationInProgressException">A merge, rebase or another operation waits for the user.</exception>
     /// <exception cref="IdentityMissingException"><c>user.name</c> or <c>user.email</c> is not set.</exception>
@@ -146,6 +147,11 @@ public static partial class HistoryEditService
                 }
 
                 var onto = unchanged > 0 ? steps[unchanged - 1].Commit : (chain[0].Parents is [var parent, ..] ? parent : null);
+                if (onto is null)
+                {
+                    await EarlierCommits.EnsureAreHereAsync(session, chain[0].Commit.Id, EarlierCommits.CutOff, token);
+                }
+
                 if (!edit.EvenIfPublished)
                 {
                     await PublishedCommits.EnsureNoneIsLostAsync(session, onto, token);

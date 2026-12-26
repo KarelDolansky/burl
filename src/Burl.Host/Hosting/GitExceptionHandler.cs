@@ -73,6 +73,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 Problem(StatusCodes.Status422UnprocessableEntity, "commit-refused", "Not committed", WithAdvice(refused.Message, refused.Output)),
                 ("output", refused.Output)),
             HeadMovedException => Problem(StatusCodes.Status409Conflict, "head-moved", "The branch has moved", exception.Message),
+            EarlierCommitsMissingException => Problem(StatusCodes.Status409Conflict, "commits-not-downloaded", "Earlier commits are not here", exception.Message),
             CommitNotUndoableException => Problem(StatusCodes.Status422UnprocessableEntity, "commit-not-undoable", "Commit cannot be undone", exception.Message),
             HistoryNotEditableException => Problem(StatusCodes.Status422UnprocessableEntity, "history-not-editable", "Commits cannot be edited", exception.Message),
             CommitPublishedException published => WithExtensions(
@@ -222,7 +223,8 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 Problem(StatusCodes.Status409Conflict, "push-rejected", "Push rejected", rejected.Message),
                 ("branch", rejected.Branch),
                 ("reason", Kebab(rejected.Reason)),
-                ("output", rejected.Output)),
+                ("output", rejected.Output),
+                ("replaced", rejected.Replaced)),
             RepositoryLockedException => Problem(StatusCodes.Status409Conflict, "repository-locked", "Repository locked by another git process", exception.Message),
             DiscardBackupNotFoundException => Problem(StatusCodes.Status404NotFound, "discard-not-found", "Nothing to undo", exception.Message),
             DiscardUndoConflictException conflict => WithExtensions(
@@ -314,6 +316,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
         PushRejection.FetchFirst => "fetch-first",
         PushRejection.NonFastForward => "non-fast-forward",
         PushRejection.StaleInfo => "stale-info",
+        PushRejection.NotIntegrated => "not-integrated",
         PushRejection.RemoteRejected => "remote-rejected",
         _ => "other",
     };

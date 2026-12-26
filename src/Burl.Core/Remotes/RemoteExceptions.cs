@@ -82,11 +82,11 @@ public enum PushRejection
     /// <summary>The remote branch has commits the local branch does not contain.</summary>
     NonFastForward,
 
-    /// <summary>
-    /// A push with lease found the remote branch somewhere else than this repository last saw it, or at a commit
-    /// fetched but never part of the local branch.
-    /// </summary>
+    /// <summary>A push with lease found the remote branch somewhere else than this repository last saw it.</summary>
     StaleInfo,
+
+    /// <summary>A push with lease found the remote branch at a commit that was fetched but never part of the local branch.</summary>
+    NotIntegrated,
 
     /// <summary>The remote itself refused (for example a protected branch or a hook).</summary>
     RemoteRejected,
@@ -95,12 +95,27 @@ public enum PushRejection
     Other,
 }
 
+/// <summary>The commits that only the remote branch has. A forced push takes them away from it.</summary>
+/// <param name="Count">How many there are.</param>
+/// <param name="Latest">The newest of them, newest first.</param>
+/// <param name="IsWholeBranch">The local branch has no commit in common with the remote one.</param>
+public sealed record ReplacedCommits(long Count, IReadOnlyList<ReplacedCommit> Latest, bool IsWholeBranch);
+
+/// <summary>A commit that only the remote branch has.</summary>
+public sealed record ReplacedCommit(string Id, string Author, string Subject);
+
 /// <summary>The remote refused the push.</summary>
-public sealed class PushRejectedException(string branch, PushRejection reason, string output)
+/// <param name="branch">The pushed branch.</param>
+/// <param name="reason">Why.</param>
+/// <param name="output">git's report.</param>
+/// <param name="replaced">What forcing the push would delete, when that is known here.</param>
+public sealed class PushRejectedException(string branch, PushRejection reason, string output, ReplacedCommits? replaced = null)
     : Exception(reason switch
     {
-        PushRejection.FetchFirst or PushRejection.NonFastForward =>
+        PushRejection.FetchFirst => "The remote branch has commits that are not here yet. Pull first.",
+        PushRejection.NonFastForward =>
             "The remote branch has commits that your branch does not have. Pull first, or force the push if you mean to replace them.",
+        PushRejection.NotIntegrated => "The remote branch has commits that your branch never had. Pull first; Burl does not replace them.",
         PushRejection.StaleInfo => "The remote branch has moved since the last fetch. Fetch and check it before forcing the push again.",
         _ => "The remote refused the push.",
     })
@@ -111,4 +126,7 @@ public sealed class PushRejectedException(string branch, PushRejection reason, s
 
     /// <summary>git's report of the refused branch and its standard error.</summary>
     public string Output => output;
+
+    /// <summary>What forcing the push would delete from the remote; null when git cannot tell.</summary>
+    public ReplacedCommits? Replaced => replaced;
 }

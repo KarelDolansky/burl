@@ -140,6 +140,20 @@ public sealed class RemoteEndpointsTests : IAsyncLifetime
             problem.GetProperty("type").GetString().ShouldEndWith("/push-rejected");
             problem.GetProperty("reason").GetString().ShouldBe("fetch-first");
             problem.GetProperty("branch").GetString().ShouldBe("main");
+            problem.GetProperty("replaced").ValueKind.ShouldBe(JsonValueKind.Null);
+        }
+
+        _repository.Git("fetch", "--quiet");
+        using (var push = await _client.PostAsJsonAsync($"/api/repos/{id}/push", new PushRequest(null, null, null, null), Ct))
+        {
+            var problem = await push.Content.ReadFromJsonAsync<JsonElement>(Ct);
+            problem.GetProperty("reason").GetString().ShouldBe("non-fast-forward");
+            var replaced = problem.GetProperty("replaced");
+            replaced.GetProperty("count").GetInt32().ShouldBe(1);
+            replaced.GetProperty("isWholeBranch").GetBoolean().ShouldBeFalse();
+            var latest = replaced.GetProperty("latest").EnumerateArray().ShouldHaveSingleItem();
+            latest.GetProperty("id").GetString().ShouldBe(_other.Git("rev-parse", "HEAD").Trim());
+            latest.GetProperty("subject").GetString().ShouldNotBeNullOrEmpty();
         }
 
         using (var pull = await _client.PostAsJsonAsync($"/api/repos/{id}/pull", new PullRequest(null, null, null), Ct))

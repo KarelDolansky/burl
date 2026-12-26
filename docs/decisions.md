@@ -496,10 +496,20 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
 - **Push** sends exactly one branch with an explicit refspec (`refs/heads/<b>:refs/heads/<b>`, `--porcelain` for
   the result): to its upstream when the upstream has the same name, otherwise only to a remote the user chooses,
   which becomes the upstream (`--set-upstream`), as git's `push.default=simple` would. A rejection is 409
-  `push-rejected` with `reason` (`fetch-first`, `non-fast-forward`, `stale-info`, `remote-rejected`, `other`). Forcing
-  is only `--force-with-lease --force-if-includes`: the remote branch must still be where the last fetch saw it,
-  and that commit must have been part of the local branch. A forced push goes to the remote the rejected one went to
-  and sets the upstream like it.
+  `push-rejected` with `reason` (`fetch-first`, `non-fast-forward`, `stale-info`, `not-integrated`, `remote-rejected`,
+  `other`). Forcing is only `--force-with-lease --force-if-includes`: the remote branch must still be where the last fetch
+  saw it, and that commit must have been part of the local branch. A forced push goes to the remote the rejected one went
+  to and sets the upstream like it. The UI offers it only after `non-fast-forward`, the one rejection that forcing can
+  get past, and lists the commits that it would delete from the remote (`replaced`). These are the ones between the
+  local branch and the tracking ref, which is exact because the lease refuses any other state of the remote. Without a
+  commit in common the list is the whole history of the remote branch, and the dialog says so.
+- **Shallow clones** (`git clone --depth`). git takes the oldest commits of such a clone for ones without a parent and
+  says nothing. An amended one then has no history, and a forced push of it deletes all earlier commits from the remote; a
+  revert of one deletes all of its files; a cherry-pick or rebase applies all of them. Burl reads the list of these
+  commits (`shallow` in the git directory) before a write that would replace one or needs its changes, and before a
+  forced push, and refuses with 409 `commits-not-downloaded`, which names `git fetch --unshallow`. That does not help a
+  branch whose oldest commit was amended in a terminal already, so the refused push names the `git reset --soft` that
+  puts the work back on top of the history instead.
 - **The branch a question named** is sent with the answer. Every write that moves the current branch works on the one that
   is checked out, which may be another one by the time the user answers "Merge … into main?", chooses "Force push" or
   presses Commit; the host then does nothing and answers 409 `branch-changed`. A commit, "Undo last commit", "Reset" and an

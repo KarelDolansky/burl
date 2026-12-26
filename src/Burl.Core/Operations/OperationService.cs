@@ -72,6 +72,7 @@ public static partial class OperationService
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="ArgumentException">The revision is not a commit of the repository.</exception>
     /// <exception cref="BranchChangedException">Another branch is checked out, or none.</exception>
+    /// <exception cref="EarlierCommitsMissingException">git needs commits that a shallow clone does not have.</exception>
     /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
     /// <exception cref="MarkedFilesChangedException">git could throw away changes of files it was told to take for unchanged.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because local changes would be overwritten.</exception>
@@ -483,6 +484,7 @@ public static partial class OperationService
                 await CommitterIdentity.EnsureKnownAsync(session, token);
             }
 
+            await EnsureEarlierCommitsAreHereAsync(session, command[0], commit, token);
             await EnsureNothingInTheWayAsync(session, command[0], commit, token);
             var hadStagedChanges = command[0] == "revert" && !await IndexIsHeadAsync(session, token);
 
@@ -496,6 +498,10 @@ public static partial class OperationService
                     _ => null,
                 };
                 return await RunStoppableAsync(session, repository, [.. command, target], new WriteInput(null, timeout, StopExitCodes, ConfigOverrides: overrides), token);
+            }
+            catch (GitRefusedException refused) when (command[0] == "merge" && EarlierCommitsMissingException.MayExplain(refused.Output))
+            {
+                throw await EarlierCommits.ExplainUnrelatedAsync(session, refused, token) ?? (Exception)refused;
             }
             catch (GitRefusedException refused) when (command[0] == "revert" && NothingToCommit.Any(text => refused.Output.Contains(text, StringComparison.Ordinal)))
             {
@@ -522,6 +528,15 @@ public static partial class OperationService
             }
         }, cancellationToken);
     }
+
+    /// <exception cref="EarlierCommitsMissingException">git does not know what one of the commits changed.</exception>
+    private static Task EnsureEarlierCommitsAreHereAsync(WriteSession session, string command, string commit, CancellationToken cancellationToken) => command switch
+    {
+        "rebase" => EarlierCommits.EnsureAreHereForRebaseAsync(session, commit, cancellationToken),
+        "cherry-pick" => EarlierCommits.EnsureAreHereAsync(session, commit, "git would apply all of its files, not only what it changed.", cancellationToken),
+        "revert" => EarlierCommits.EnsureAreHereAsync(session, commit, "git would delete all of its files, not only take back what it changed.", cancellationToken),
+        _ => Task.CompletedTask,
+    };
 
     /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
     private static async Task EnsureNothingInTheWayAsync(WriteSession session, string command, string commit, CancellationToken cancellationToken)

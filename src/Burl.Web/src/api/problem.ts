@@ -3,6 +3,15 @@ import type { components } from './schema';
 type CommandSetting = components['schemas']['CommandSetting'];
 type DiscardResult = components['schemas']['DiscardResult'];
 
+/** What a forced push would take away from the remote branch. */
+export interface ReplacedCommits {
+  count: number;
+  /** The newest of them, newest first. */
+  latest: readonly { id: string; author: string; subject: string }[];
+  /** The two branches have no commit in common. */
+  isWholeBranch: boolean;
+}
+
 /** RFC 9457 problem details as the Burl host writes them; extensions depend on the type. */
 export interface Problem {
   type?: string;
@@ -30,8 +39,10 @@ export interface Problem {
   /** `commit-published`: a remote branch that contains the commit, or may contain it because git cannot read the branch. */
   remoteBranch?: string;
   isUnreadable?: boolean;
-  /** `push-rejected`: `fetch-first`, `non-fast-forward`, `stale-info`, `remote-rejected` or `other`. */
+  /** `push-rejected`: `fetch-first`, `non-fast-forward`, `stale-info`, `not-integrated`, `remote-rejected` or `other`. */
   reason?: string;
+  /** `push-rejected` as `non-fast-forward`: the commits that forcing it would delete, or null when git cannot tell. */
+  replaced?: ReplacedCommits | null;
   /** `discard-undo-conflict`, `discard-files-changed`: the files that changed since or during the discard; `conflicts-unresolved`, `files-in-the-way`, `marked-files-changed`, `stash-files-in-the-way`, `files-held`, `names-too-long`, `local-changes-in-the-way`: the files to deal with first; `contents-damaged`: the files whose contents git cannot read; `binary-as-text`: binary files that `.gitattributes` calls text; `always-changed`: files that git takes for changed whatever they have; `names-collide`: files whose names are the same on this file system; `staged-otherwise`: such binary files and repositories inside this one; `objects-damaged`, `operation-damaged`: files of the repository itself. */
   paths?: string[];
   /** `checkout-hook-failed` of a discard: what was discarded although the hook failed. */

@@ -36,6 +36,7 @@ public static class CommitService
     /// <exception cref="ArgumentException">The message is empty.</exception>
     /// <exception cref="UnsupportedRepositoryException">The repository is bare.</exception>
     /// <exception cref="IdentityMissingException"><c>user.name</c> or <c>user.email</c> is not set.</exception>
+    /// <exception cref="EarlierCommitsMissingException">The commit to replace is the oldest one of a shallow clone.</exception>
     /// <exception cref="CommitRefusedException">git did not commit: nothing staged, a hook failed, the commit could not be signed, the amended commit has no author name.</exception>
     /// <exception cref="BranchChangedException">Another branch is checked out now, or none.</exception>
     /// <exception cref="OperationMovedOnException">An operation has started or ended since, or it is at another commit.</exception>
@@ -73,6 +74,7 @@ public static class CommitService
                 if (amends is not null)
                 {
                     await ExpectedHead.EnsureAsync(session, amends, token);
+                    await EarlierCommits.EnsureAreHereAsync(session, amends, EarlierCommits.CutOff, token);
                 }
 
                 var running = await StatusService.DetectOperationAsync(repository, token);

@@ -961,7 +961,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Commits what is staged, or replaces the last commit with it (amend). The repository's hooks run. 400 for an empty message, 409 branch-changed when another branch than the given one is checked out, 409 operation-moved-on when a merge or another operation has started or ended since, 409 head-moved when the commit to replace is not HEAD any more, 409 identity-missing when user.name or user.email is not set, 409 conflicts-unresolved with the paths in conflict, 409 files-in-the-way when the commit ends a merge whose automatic stash (merge.autoStash) would overwrite files that git does not track, 409 changes-put-aside like merge when git was stopped before it brought them back, 409 head-unreadable like the status, 409 operation-damaged with the path when a merge or cherry-pick would lose its second parent or author because of a damaged file, 422 commit-refused when git does not commit (nothing staged, a hook failed, the commit could not be signed) with git's or the hook's output. */
+    /** @description Commits what is staged, or replaces the last commit with it (amend). The repository's hooks run. 400 for an empty message, 409 branch-changed when another branch than the given one is checked out, 409 operation-moved-on when a merge or another operation has started or ended since, 409 head-moved when the commit to replace is not HEAD any more, 409 commits-not-downloaded when it is the oldest one of a shallow clone, 409 identity-missing when user.name or user.email is not set, 409 conflicts-unresolved with the paths in conflict, 409 files-in-the-way when the commit ends a merge whose automatic stash (merge.autoStash) would overwrite files that git does not track, 409 changes-put-aside like merge when git was stopped before it brought them back, 409 head-unreadable like the status, 409 operation-damaged with the path when a merge or cherry-pick would lose its second parent or author because of a damaged file, 422 commit-refused when git does not commit (nothing staged, a hook failed, the commit could not be signed) with git's or the hook's output. */
     post: operations['Commit'];
     delete?: never;
     options?: never;
@@ -995,7 +995,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Takes the last commit off the current branch (git reset --soft to its parent); its changes stay staged, and its message is returned. The branch and the commit are the ones the user saw: 409 branch-changed when another branch is checked out, 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch contains it unless evenIfPublished is set, 409 operation-in-progress, 422 commit-not-undoable for the first commit or a merge. */
+    /** @description Takes the last commit off the current branch (git reset --soft to its parent); its changes stay staged, and its message is returned. The branch and the commit are the ones the user saw: 409 branch-changed when another branch is checked out, 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch contains it unless evenIfPublished is set, 409 operation-in-progress, 409 commits-not-downloaded for the oldest commit of a shallow clone, 422 commit-not-undoable for the first commit or a merge. */
     post: operations['UndoCommit'];
     delete?: never;
     options?: never;
@@ -1199,7 +1199,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Pulls the upstream into the current branch. 409 no-current-branch, branch-changed when it is not the given one, upstream-missing, or pull-not-fast-forward (choose merge or rebase); 409 fetch-overwrites-branches like fetch; 409 operation-in-progress during a merge or cherry-pick; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full, local-changes-in-the-way, marked-files-changed, binary-as-text, always-changed, identity-missing and changes-put-aside like merge, after the fetch; conflicts return stoppedIn, another stop is 409 operation-stopped with git's output. Aborting the request stops git only until it changes files, which the progress says with canCancel. */
+    /** @description Pulls the upstream into the current branch. 409 no-current-branch, branch-changed when it is not the given one, upstream-missing, or pull-not-fast-forward (choose merge or rebase); 409 fetch-overwrites-branches like fetch; 409 operation-in-progress during a merge or cherry-pick; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full, local-changes-in-the-way, marked-files-changed, binary-as-text, always-changed, commits-not-downloaded, identity-missing and changes-put-aside like merge, after the fetch; conflicts return stoppedIn, another stop is 409 operation-stopped with git's output. Aborting the request stops git only until it changes files, which the progress says with canCancel. */
     post: operations['Pull'];
     delete?: never;
     options?: never;
@@ -1216,7 +1216,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Pushes the current branch to its upstream of the same name, or to the given remote and tracks it. 409 branch-changed when it is not the given one, upstream-missing, or push-rejected with the reason. */
+    /** @description Pushes the current branch to its upstream of the same name, or to the given remote and tracks it. 409 branch-changed when it is not the given one, upstream-missing, or push-rejected with the reason: fetch-first, non-fast-forward with the commits that forcing it would delete from the remote (replaced: count, latest, isWholeBranch), stale-info when the remote branch moved since the last fetch, not-integrated when it has fetched commits that the branch never had, remote-rejected or other. 409 commits-not-downloaded when a forced push would delete history that a shallow clone does not have, and nothing is pushed. */
     post: operations['Push'];
     delete?: never;
     options?: never;
@@ -1370,7 +1370,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Merges a commit into the current branch with git's message. stoppedIn is Merge when conflicts are left to resolve; 409 operation-in-progress, 409 branch-changed when the current branch is not the given one, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching, also when something is in place of any tracked file, 409 local-changes-in-the-way with the paths when something is staged or the merge changes files with changes, 409 marked-files-changed with the paths when git could throw away changes that git update-index --assume-unchanged hides, 409 binary-as-text and always-changed like a stash when git may have to put local changes aside, 409 identity-missing when user.name or user.email is not set, 409 changes-put-aside with the stash's commit when git put local changes aside (merge.autoStash, rebase.autoStash) and did not bring them back, also after a merge that is done, and they are in the list of stashes now, 409 operation-stopped with git's output when it stopped for another reason and is still in progress. */
+    /** @description Merges a commit into the current branch with git's message. stoppedIn is Merge when conflicts are left to resolve; 409 operation-in-progress, 409 branch-changed when the current branch is not the given one, 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching, also when something is in place of any tracked file, 409 local-changes-in-the-way with the paths when something is staged or the merge changes files with changes, 409 marked-files-changed with the paths when git could throw away changes that git update-index --assume-unchanged hides, 409 binary-as-text and always-changed like a stash when git may have to put local changes aside, 409 commits-not-downloaded when a shallow clone does not have the commits that git needs for it, 409 identity-missing when user.name or user.email is not set, 409 changes-put-aside with the stash's commit when git put local changes aside (merge.autoStash, rebase.autoStash) and did not bring them back, also after a merge that is done, and they are in the list of stashes now, 409 operation-stopped with git's output when it stopped for another reason and is still in progress. */
     post: operations['Merge'];
     delete?: never;
     options?: never;
@@ -1387,7 +1387,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Rebases the current branch onto a commit. stoppedIn is Rebase when it stopped at a conflict; 409 branch-changed, files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full, binary-as-text, always-changed, identity-missing, changes-put-aside and operation-stopped like merge. */
+    /** @description Rebases the current branch onto a commit. stoppedIn is Rebase when it stopped at a conflict; 409 branch-changed, files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full, binary-as-text, always-changed, commits-not-downloaded, identity-missing, changes-put-aside and operation-stopped like merge. */
     post: operations['Rebase'];
     delete?: never;
     options?: never;
@@ -1405,7 +1405,7 @@ export interface paths {
     /** @description The commits from HEAD back to a commit, newest first with their messages, to edit. 422 history-not-editable when a merge is among them or the commit is not among the last commits of the current branch. */
     get: operations['GetEditableHistory'];
     put?: never;
-    /** @description Rewords, squashes, reorders and drops the last commits of the current branch (git rebase --interactive with Burl's steps). stoppedIn is Rebase when a step conflicts; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full, binary-as-text, always-changed and operation-stopped like merge. 409 branch-changed when another branch than the given one is checked out, 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch has commits that change unless evenIfPublished is set. */
+    /** @description Rewords, squashes, reorders and drops the last commits of the current branch (git rebase --interactive with Burl's steps). stoppedIn is Rebase when a step conflicts; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full, binary-as-text, always-changed and operation-stopped like merge. 409 branch-changed when another branch than the given one is checked out, 409 head-moved when HEAD is another commit, 409 commit-published when a remote branch has commits that change unless evenIfPublished is set, 409 commits-not-downloaded when the oldest commit of a shallow clone would change. */
     post: operations['EditHistory'];
     delete?: never;
     options?: never;
@@ -1422,7 +1422,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Applies one commit on top of the current branch. stoppedIn is CherryPick when conflicts are left to resolve and commit; 409 branch-changed, files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full and operation-stopped like merge, 409 nothing-to-apply when the branch has the changes already, 422 git-refused for a merge commit. */
+    /** @description Applies one commit on top of the current branch. stoppedIn is CherryPick when conflicts are left to resolve and commit; 409 branch-changed, files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed, disk-full, commits-not-downloaded and operation-stopped like merge, 409 nothing-to-apply when the branch has the changes already, 422 git-refused for a merge commit. */
     post: operations['CherryPick'];
     delete?: never;
     options?: never;

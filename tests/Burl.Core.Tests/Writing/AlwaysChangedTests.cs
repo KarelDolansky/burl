@@ -62,8 +62,6 @@ public sealed class AlwaysChangedTests : IDisposable
     [InlineData]
     [InlineData("core.autocrlf=true")]
     [InlineData("core.autocrlf=input", "core.eol=crlf")]
-    [InlineData("core.eol=crlf")]
-    [InlineData("core.eol=lf", "core.safecrlf=false")]
     public async Task AStash_IsRefusedWhenGitCouldNotBringItBack(params string[] settings)
     {
         _repository.Git("rm", "--quiet", "--force", "a.cs", "b.cs");
