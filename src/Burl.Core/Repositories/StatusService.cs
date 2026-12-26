@@ -16,7 +16,7 @@ public static class StatusService
 
     private const string Heads = "refs/heads/";
 
-    /// <summary>What git prints for a HEAD that points to a ref outside of <c>refs/heads/</c>.</summary>
+    /// <summary>What git prints for a HEAD that points to a ref outside of <c>refs/heads/</c>; on Windows in upper case.</summary>
     private const string RefWithoutName = "(null)";
 
     private static readonly IReadOnlySet<int> RefExitCodes = new HashSet<int> { 0, 1, 128 };
@@ -51,7 +51,7 @@ public static class StatusService
         }
 
         var (branch, entries) = StatusParser.Parse(status.Result.StandardOutput.Span);
-        if (branch.Head == RefWithoutName)
+        if (RefWithoutName.Equals(branch.Head, StringComparison.OrdinalIgnoreCase))
         {
             branch = branch with { Head = await ReadHeadNameAsync(repository, cancellationToken) ?? RefWithoutName };
         }
