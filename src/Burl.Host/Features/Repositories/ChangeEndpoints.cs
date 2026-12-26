@@ -35,7 +35,7 @@ internal static class ChangeEndpoints
 
         repo.MapPost("/discard", DiscardAsync)
             .WithName("DiscardChanges")
-            .WithDescription("Discards unstaged changes: tracked files go back to their index version, untracked files are deleted; ignored files, staged changes and submodules stay. The files are copied first, so the discard can be undone; 413 when they are too large to copy, unless withoutBackup is set. 409 files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching a branch. 400 for a conflicted path or a nested repository.");
+            .WithDescription("Discards unstaged changes: tracked files go back to their index version, untracked files are deleted; ignored files, staged changes and submodules stay. The files are copied first, so the discard can be undone; 413 when they are too large to copy, unless withoutBackup is set. stillChanged names the files that git takes for changed all the same, because the repository does not have them in the form that .gitattributes asks for; a commit ends that. 409 files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching a branch. 400 for a conflicted path or a nested repository.");
 
         repo.MapGet("/discard", (string repoId, RepositoryRegistry registry, RepositoryWriter writer, DiscardBackupStore backups, CancellationToken cancellationToken) =>
                 DiscardService.ListAsync(writer, backups, registry.Get(repoId), cancellationToken))

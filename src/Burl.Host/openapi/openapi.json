@@ -2026,7 +2026,7 @@
         "tags": [
           "Changes"
         ],
-        "description": "Discards unstaged changes: tracked files go back to their index version, untracked files are deleted; ignored files, staged changes and submodules stay. The files are copied first, so the discard can be undone; 413 when they are too large to copy, unless withoutBackup is set. 409 files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching a branch. 400 for a conflicted path or a nested repository.",
+        "description": "Discards unstaged changes: tracked files go back to their index version, untracked files are deleted; ignored files, staged changes and submodules stay. The files are copied first, so the discard can be undone; 413 when they are too large to copy, unless withoutBackup is set. stillChanged names the files that git takes for changed all the same, because the repository does not have them in the form that .gitattributes asks for; a commit ends that. 409 files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching a branch. 400 for a conflicted path or a nested repository.",
         "operationId": "DiscardChanges",
         "parameters": [
           {
@@ -5413,7 +5413,8 @@
       "DiscardResult": {
         "required": [
           "backupId",
-          "paths"
+          "paths",
+          "stillChanged"
         ],
         "type": "object",
         "properties": {
@@ -5430,6 +5431,13 @@
               "type": "string"
             },
             "description": "The files that were set back or deleted."
+          },
+          "stillChanged": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Those that git takes for changed all the same, because the repository does not have them in the form that\n`.gitattributes` asks for; a commit ends that."
           }
         },
         "description": "The outcome of a discard."

@@ -1,5 +1,6 @@
 using System.Text;
 using Burl.Core.Operations;
+using Burl.Core.Staging;
 using Burl.Core.Stashes;
 using Burl.Core.Tests.Infrastructure;
 using Burl.Core.Writing;
@@ -182,6 +183,23 @@ public sealed class AlwaysChangedTests : IDisposable
         _repository.WriteFile("readme.md", "mine\n");
 
         (await Should.ThrowAsync<GitRefusedException>(PopAsync)).Output.ShouldContain("readme.md");
+    }
+
+    [Fact]
+    public async Task ADiscard_NamesTheFilesThatStayChanged()
+    {
+        using var backups = new TestBackups();
+        _repository.WriteFile("a.cs", Changed).WriteFile("readme.md", "mine\n").WriteFile("new.cs", Code);
+        await using var repository = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var result = await DiscardService.DiscardAsync(
+            Writers.Create(), backups.Store, repository, ["a.cs", "readme.md", "new.cs"], withoutBackup: false, Token);
+
+        result.Paths.ShouldBe(["a.cs", "readme.md", "new.cs"], ignoreOrder: true);
+        result.StillChanged.ShouldBe(["a.cs"]);
+        Read("a.cs").ReplaceLineEndings("\n").ShouldBe(Code.ReplaceLineEndings("\n"));
+        Touch("a.cs");
+        _repository.Git("status", "--porcelain").ShouldContain(" M a.cs");
     }
 
     /// <summary>Leaves the other files as the repository has them.</summary>

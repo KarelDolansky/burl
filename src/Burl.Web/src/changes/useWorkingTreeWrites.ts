@@ -26,10 +26,13 @@ import { useEditBuffers } from '../edit/useEditBuffers';
 import { oversizedOf, type Oversized } from './oversized';
 import { useCommitDraft } from './useCommitDraft';
 
-/** The last discard or conflicted files replaced with one side, offered to undo until another one or until it is dismissed. */
+/** The last discard or conflicted files replaced with one side, shown until another one or until it is dismissed. */
 export interface LastDiscard {
-  backupId: string;
+  /** Undoes it; null when nothing was copied. */
+  backupId: string | null;
   paths: string[];
+  /** The files that git takes for changed all the same. */
+  stillChanged: string[];
   cause: 'Discard' | 'TakeSide';
 }
 
@@ -111,13 +114,9 @@ export function useWorkingTreeWrites(repoId: string) {
           buffers.discard(repoId, path);
         }
         setUndoable(
-          result.backupId === null
+          result.backupId === null && result.stillChanged.length === 0
             ? null
-            : {
-                backupId: result.backupId,
-                paths: result.paths,
-                cause: side === null ? 'Discard' : 'TakeSide',
-              },
+            : { ...result, cause: side === null ? 'Discard' : 'TakeSide' },
         );
       };
       const write = async () => {
@@ -148,10 +147,10 @@ export function useWorkingTreeWrites(repoId: string) {
   );
 
   const undo = useCallback(() => {
-    if (undoable === null) {
+    const backupId = undoable?.backupId ?? null;
+    if (backupId === null) {
       return;
     }
-    const { backupId } = undoable;
     const write = async () => {
       await undoDiscard(repoId, backupId);
       setUndoable((current) => (current?.backupId === backupId ? null : current));

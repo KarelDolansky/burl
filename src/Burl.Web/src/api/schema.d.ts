@@ -927,7 +927,7 @@ export interface paths {
     /** @description The discards of the working tree that can still be undone, newest first. Their copies are kept for 7 days, or until newer ones need the space. interrupted names the step that did not run to its end, because Burl or the computer stopped or the end could not be recorded; the paths are then the files that are not as they were before the discard. */
     get: operations['GetDiscards'];
     put?: never;
-    /** @description Discards unstaged changes: tracked files go back to their index version, untracked files are deleted; ignored files, staged changes and submodules stay. The files are copied first, so the discard can be undone; 413 when they are too large to copy, unless withoutBackup is set. 409 files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching a branch. 400 for a conflicted path or a nested repository. */
+    /** @description Discards unstaged changes: tracked files go back to their index version, untracked files are deleted; ignored files, staged changes and submodules stay. The files are copied first, so the discard can be undone; 413 when they are too large to copy, unless withoutBackup is set. stillChanged names the files that git takes for changed all the same, because the repository does not have them in the form that .gitattributes asks for; a commit ends that. 409 files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching a branch. 400 for a conflicted path or a nested repository. */
     post: operations['DiscardChanges'];
     delete?: never;
     options?: never;
@@ -2356,6 +2356,11 @@ export interface components {
       backupId: null | string;
       /** @description The files that were set back or deleted. */
       paths: string[];
+      /**
+       * @description Those that git takes for changed all the same, because the repository does not have them in the form that
+       *     `.gitattributes` asks for; a commit ends that.
+       */
+      stillChanged: string[];
     };
     EditHistoryRequest: {
       /** @description The branch shown as the current one; null when none was checked out. */

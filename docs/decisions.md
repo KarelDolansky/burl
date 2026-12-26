@@ -563,6 +563,7 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   such files are committed, without conflicts in every line, because Burl sets `merge.renormalize` for it. Not found: a
   filter that changes the CR LF of a `text=auto` file, contents over 256 MB, and with git before 2.43 a change of
   `.gitattributes` in the same stash.
+  Discarding such a file succeeds but leaves it in the list of changes, so the bar that offers to undo names it and says why.
 - **The staged part of a stash.** `stash.index` makes git restore the index of every stash, and when that has conflicts it
   applies nothing. The user chooses in Burl whether to restore it, so without that choice Burl turns the setting off.
 - **Repositories inside a repository.** `git add` of a folder that is a repository of its own stores only the id of its

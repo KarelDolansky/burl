@@ -864,7 +864,8 @@ public sealed class DiscardServiceTests : IDisposable
 
         var result = await DiscardService.DiscardAsync(_writer, Backups(), context, ["a.txt"], withoutBackup: false, Token);
 
-        result.ShouldBe(new DiscardResult(null, []));
+        result.BackupId.ShouldBeNull();
+        result.Paths.ShouldBeEmpty();
         _state.GetDirectories().ShouldBeEmpty();
     }
 

@@ -388,7 +388,7 @@ public static partial class OperationService
                 backupId = await copies.CompleteAsync();
             }
 
-            var result = new DiscardResult(backupId, checkedPaths);
+            var result = new DiscardResult(backupId, checkedPaths, []);
             return hookFailure is null ? result : throw new DiscardHookFailedException(result, hookFailure);
         }, cancellationToken);
     }
