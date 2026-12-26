@@ -165,8 +165,17 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
     /// </exception>
     public async Task<string?> ResolveAsync(string revision, CancellationToken cancellationToken)
     {
-        var result = await ReadAsync(["rev-parse", "--verify", "--quiet", revision], ResolveExitCodes, cancellationToken);
-        return result.ExitCode == 0 ? Encoding.ASCII.GetString(result.StandardOutput.Span).Trim() : null;
+        var request = new GitRequest(repository.CommandDirectory, ["rev-parse", "--verify", "--quiet", revision]) { SuccessExitCodes = ResolveExitCodes };
+        var result = await runner.RunAsync(request, cancellationToken);
+        if (result.ExitCode == 0)
+        {
+            return Encoding.ASCII.GetString(result.StandardOutput.Span).Trim();
+        }
+
+        // Some versions of git end with 1 also when they cannot read an object, but only then they report an error.
+        return result.StandardError.Split('\n').Any(line => line.StartsWith("error: ", StringComparison.Ordinal))
+            ? throw new GitCommandFailedException(request.ToString(), result.ExitCode, result.StandardError)
+            : null;
     }
 
     /// <summary>Runs a read command (checked by <see cref="ReadOnlyCommandPolicy"/>) as part of the write, for example to report its result.</summary>

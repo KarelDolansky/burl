@@ -253,9 +253,10 @@ for them (`SchemaReferenceIds`).
   letter case, which git on Windows would refuse because it takes the branch itself for one with the new name.
   Names are checked with the rules of `git check-ref-format --branch` before git runs (tests compare both), and
   every name or start point is checked with `rev-parse --verify --quiet` first. `--end-of-options` is not used
-  because git 2.30 lacks it; values that start with `-` are refused by the policy instead. Only exit code 1 means that there
-  is no such object (`WriteSession.ResolveAsync`). git ends with 128 when it cannot read a file or runs out of memory, and
-  `cat-file --batch-check` even says `missing` then; a check that took this for a missing `HEAD` or stash would be left out, so
+  because git 2.30 lacks it; values that start with `-` are refused by the policy instead. Only exit code 1 without
+  an `error:` line means that there is no such object (`WriteSession.ResolveAsync`). git ends with 128 when it runs out of
+  memory or cannot read a file, but git 2.47 with 1 for a commit it cannot read, and newer ones for the parent of such a
+  commit. `cat-file --batch-check` even says `missing` then; a check that took this for a missing `HEAD` or stash would be left out, so
   the write is refused.
 - **Ignored files in the way.** git refuses to overwrite an untracked file, but overwrites an ignored one without a
   word (`switch`, `reset --keep`, `merge`, `rebase`, `cherry-pick`, `revert`, `stash apply`, `pull`), and deletes it

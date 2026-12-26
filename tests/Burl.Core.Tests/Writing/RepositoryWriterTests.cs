@@ -199,6 +199,20 @@ public sealed class RepositoryWriterTests : IDisposable
         (await ResolveAsync(context, "HEAD^{commit}")).ShouldBe(commit);
     }
 
+    [Theory]
+    [InlineData("HEAD^{commit}")]
+    [InlineData("HEAD^2")]
+    public async Task ResolveAsync_DoesNotTakeWhatADamagedCommitNamesForMissing(string revision)
+    {
+        var commit = _repository.WriteFile("a.txt", "a\n").Commit("First");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        (await ResolveAsync(context, "HEAD^2")).ShouldBeNull();
+
+        _repository.DamageObject(commit, delete: false);
+
+        await Should.ThrowAsync<GitRefusedException>(() => ResolveAsync(context, revision));
+    }
+
     private Task<string?> ResolveAsync(RepositoryContext context, string revision) =>
         _writer.RunAsync(context, (session, token) => session.ResolveAsync(revision, token), Token);
 }
