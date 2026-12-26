@@ -101,8 +101,8 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 Problem(StatusCodes.Status409Conflict, "filtered-away", "Files would not come back whole", filtered.Message),
                 ("paths", filtered.Paths)),
             StagedOtherwiseException otherwise => WithExtensions(
-                Problem(StatusCodes.Status409Conflict, "staged-otherwise", otherwise.Colliding.Count > 0 ? "Not everything staged" : "Staged, but not as in the folder", otherwise.Message),
-                ("paths", otherwise.Converted.Concat(otherwise.Links).Concat(otherwise.Colliding))),
+                Problem(StatusCodes.Status409Conflict, "staged-otherwise", otherwise.LeftOut.Paths.Count > 0 ? "Not everything staged" : "Staged, but not as in the folder", otherwise.Message),
+                ("paths", otherwise.Converted.Concat(otherwise.Links).Concat(otherwise.LeftOut.Paths))),
             ContentsNotDownloadedException notDownloaded => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "contents-not-downloaded", "Files not downloaded", notDownloaded.Message),
                 ("output", notDownloaded.Output)),

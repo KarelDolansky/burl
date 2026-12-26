@@ -9,11 +9,11 @@ internal static partial class StagedOtherwise
 {
     /// <param name="session">The write.</param>
     /// <param name="standardError">What <c>git add</c> wrote.</param>
-    /// <param name="colliding">What was left out because it has several names.</param>
+    /// <param name="leftOut">What was not given to git.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
     /// <exception cref="StagedOtherwiseException">There is something.</exception>
     public static async Task EnsureNoneAsync(
-        WriteSession session, string standardError, CollidingPaths colliding, CancellationToken cancellationToken)
+        WriteSession session, string standardError, FilesLeftOut leftOut, CancellationToken cancellationToken)
     {
         var converted = await BinaryAsText.FindAsync(session, BinaryAsText.Reported(standardError), cancellationToken);
         var links = new List<string>();
@@ -25,9 +25,9 @@ internal static partial class StagedOtherwise
             }
         }
 
-        if (converted.Count > 0 || links.Count > 0 || colliding.Paths.Count > 0)
+        if (converted.Count > 0 || links.Count > 0 || leftOut.Paths.Count > 0)
         {
-            throw new StagedOtherwiseException(converted, links, colliding);
+            throw new StagedOtherwiseException(converted, links, leftOut);
         }
     }
 
@@ -53,15 +53,16 @@ internal static partial class StagedOtherwise
 /// <summary>Some of what was to be staged is not in the index as it is in the working tree; the rest is.</summary>
 /// <param name="converted">Binary files that <c>.gitattributes</c> calls text: the index has other bytes.</param>
 /// <param name="links">Repositories inside of this one: the index has only the id of their commit.</param>
-/// <param name="colliding">Files that have several names in the index; they are not staged.</param>
-public sealed class StagedOtherwiseException(IReadOnlyList<string> converted, IReadOnlyList<string> links, CollidingPaths colliding)
-    : Exception(string.Join(' ', ((string?[])[OfConverted(converted), OfLinks(links), OfColliding(colliding)]).OfType<string>()))
+/// <param name="leftOut">Files that git would store as something else; they are not staged.</param>
+public sealed class StagedOtherwiseException(IReadOnlyList<string> converted, IReadOnlyList<string> links, FilesLeftOut leftOut)
+    : Exception(string.Join(
+        ' ', ((string?[])[OfConverted(converted), OfLinks(links), OfColliding(leftOut.Colliding), OfBrokenLinks(leftOut.BrokenLinks)]).OfType<string>()))
 {
     public IReadOnlyList<string> Converted => converted;
 
     public IReadOnlyList<string> Links => links;
 
-    public IReadOnlyList<string> Colliding => colliding.Paths;
+    public FilesLeftOut LeftOut => leftOut;
 
     private static string? OfConverted(IReadOnlyList<string> paths) => paths.Count == 0
         ? null
@@ -74,4 +75,8 @@ public sealed class StagedOtherwiseException(IReadOnlyList<string> converted, IR
     private static string? OfColliding(CollidingPaths files) => files.Paths.Count == 0
         ? null
         : $"{FilesInTheWayException.Name(files.Paths)} {(files.Paths.Count == 1 ? "is" : "are")} not staged. This disk does not tell upper and lower case apart, so {FilesInTheWayException.Name(files.Names)} are one file here, and git would store the content of one as that of the other. If the repository needs only one of them, run 'git rm --cached' with the other name and commit.";
+
+    private static string? OfBrokenLinks(IReadOnlyList<string> paths) => paths.Count == 0
+        ? null
+        : $"{FilesInTheWayException.Name(paths)} {(paths.Count == 1 ? "is" : "are")} not staged. In the repository {(paths.Count == 1 ? "it is a link" : "they are links")}, and on this computer git keeps a link as a text file with nothing but the path that it leads to. It would take the new content for that path, and the link would be broken on every other computer. To change where a link leads, leave only the path in the file, without a line end. To make an ordinary file of it, run 'git rm --cached {paths[0]}' and stage it again.";
 }

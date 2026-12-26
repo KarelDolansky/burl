@@ -50,8 +50,8 @@ public sealed record RepositoryContext(
     /// </summary>
     public bool KeepsReflog { get; init; } = true;
 
-    /// <summary>Finds tracked files that are one file on the disk.</summary>
-    internal CollidingNames CollidingNames { get; } = new();
+    /// <summary>Finds tracked files that git would store wrong.</summary>
+    internal UnstorableFiles UnstorableFiles { get; } = new();
 
     public bool IsBare => WorkingTree is null;
 

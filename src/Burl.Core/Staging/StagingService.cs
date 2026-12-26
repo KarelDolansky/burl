@@ -15,8 +15,8 @@ public static class StagingService
 
     /// <summary>
     /// Stages the paths as they are in the working tree, including deletions and both sides of a rename. A path that is
-    /// neither in the working tree nor in the index any more is left out: there is nothing of it to stage. So is one that is
-    /// the same file as another tracked one (<see cref="CollidingNames"/>).
+    /// neither in the working tree nor in the index any more is left out: there is nothing of it to stage. So is one that git
+    /// would store as something else (<see cref="UnstorableFiles"/>).
     /// </summary>
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">A repository with a working tree.</param>
@@ -32,13 +32,13 @@ public static class StagingService
             paths,
             async (session, validated, token) =>
             {
-                var names = session.Repository.CollidingNames;
-                var colliding = await names.FindAsync(session, validated, token);
-                IReadOnlyList<string> staged = [.. validated.Except(colliding.Paths, StringComparer.Ordinal)];
+                var unstorable = session.Repository.UnstorableFiles;
+                var leftOut = await unstorable.FindAsync(session, validated, token);
+                IReadOnlyList<string> staged = [.. validated.Except(leftOut.Paths, StringComparer.Ordinal)];
                 var added = await StageExistingAsync(session, staged, token);
                 await StageSubmodulesAsync(session, staged, token);
-                await names.StayCleanAsync(session, token);
-                await StagedOtherwise.EnsureNoneAsync(session, added, colliding, token);
+                await unstorable.StayKnownAsync(session, staged, token);
+                await StagedOtherwise.EnsureNoneAsync(session, added, leftOut, token);
             },
             cancellationToken);
 

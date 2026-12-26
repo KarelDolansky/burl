@@ -375,7 +375,7 @@ public sealed class StagingServiceTests : IDisposable
         var failure = await Should.ThrowAsync<StagedOtherwiseException>(
             () => StagingService.StageAsync(Writer, context, ["a.txt", "read.txt", "dir/x.txt", "new.txt"], Token));
 
-        failure.Colliding.ShouldBe(["read.txt", "dir/x.txt"]);
+        failure.LeftOut.Colliding.Paths.ShouldBe(["read.txt", "dir/x.txt"]);
         failure.Message.ShouldStartWith("'read.txt', 'dir/x.txt' are not staged.");
         failure.Message.ShouldContain("so 'Read.txt', 'read.txt' are one file here");
         Status().ShouldContain("M  a.txt");
@@ -398,10 +398,128 @@ public sealed class StagingServiceTests : IDisposable
         _repository.WriteFile("a.txt", "two\n");
 
         (await Should.ThrowAsync<StagedOtherwiseException>(() => StagingService.StageAsync(Writer, context, ["a.txt"], Token)))
-            .Colliding.ShouldBe(["a.txt"]);
+            .LeftOut.Colliding.Paths.ShouldBe(["a.txt"]);
 
         _repository.Git("show", ":a.txt").ShouldBe("one");
         _repository.Git("show", ":A.txt").ShouldBe("upper");
+    }
+
+    [Theory]
+    [InlineData("# Rules\n")]
+    [InlineData("a.txt\n")]
+    [InlineData("a.txt\r\n")]
+    [InlineData("a\0b")]
+    [InlineData("")]
+    public async Task StageAsync_LeavesOutALinkWhoseTextIsNoPath(string content)
+    {
+        CommitLinkAsFile("dir/link", "../a.txt");
+        CommitLinkAsFile("other", "b.txt");
+        var stored = Index("dir/link", "other");
+        _repository.WriteFile("dir/link", content).WriteFile("a.txt", "changed\n").WriteFile("new.txt", "new\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var failure = await Should.ThrowAsync<StagedOtherwiseException>(
+            () => StagingService.StageAsync(Writer, context, ["a.txt", "dir/link", "other", "new.txt"], Token));
+
+        failure.LeftOut.BrokenLinks.ShouldBe(["dir/link"]);
+        failure.LeftOut.Colliding.ShouldBe(CollidingPaths.None);
+        failure.Message.ShouldStartWith("'dir/link' is not staged. In the repository it is a link");
+        failure.Message.ShouldContain("'git rm --cached dir/link'");
+        Index("dir/link", "other").ShouldBe(stored);
+        Status().ShouldContain("M  a.txt");
+        Status().ShouldContain("A  new.txt");
+        (await Should.ThrowAsync<StagedOtherwiseException>(() => StagingService.StageAsync(Writer, context, ["dir"], Token)))
+            .LeftOut.BrokenLinks.ShouldBe(["dir"]);
+        Index("dir/link", "other").ShouldBe(stored);
+    }
+
+    [Fact]
+    public async Task StageAsync_LeavesOutALinkWithATextLongerThanAPath()
+    {
+        CommitLinkAsFile("link", "a.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        _repository.WriteFile("link", new string('a', 4096));
+        (await Should.ThrowAsync<StagedOtherwiseException>(() => StagingService.StageAsync(Writer, context, ["link"], Token)))
+            .LeftOut.BrokenLinks.ShouldBe(["link"]);
+        _repository.WriteFile("link", new string('a', 4095));
+
+        await StagingService.StageAsync(Writer, context, ["link"], Token);
+
+        _repository.Git("ls-files", "--stage", "link").ShouldStartWith("120000 ");
+        _repository.Git("cat-file", "-s", ":link").ShouldBe("4095");
+    }
+
+    [Fact]
+    public async Task StageAsync_MakesAnOrdinaryFileOfALinkThatTheIndexHasNoMore()
+    {
+        CommitLinkAsFile("link", "a.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        File.Delete(_repository.FullPath("link"));
+        await StagingService.StageAsync(Writer, context, ["link"], Token);
+        _repository.WriteFile("link", "# Rules\n");
+
+        await StagingService.StageAsync(Writer, context, ["link"], Token);
+
+        _repository.Git("ls-files", "--stage", "link").ShouldStartWith("100644 ");
+        _repository.Git("show", ":link").ShouldBe("# Rules");
+    }
+
+    [Fact]
+    public async Task StageAsync_FindsLinksThatItStagedItself()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Creating a link on Windows needs a privilege.");
+        _repository.Git("config", "core.symlinks", "false");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        _repository.WriteFile("new.txt", "new\n");
+        await StagingService.StageAsync(Writer, context, ["new.txt"], Token);
+        File.CreateSymbolicLink(_repository.FullPath("link"), "a.txt");
+        await StagingService.StageAsync(Writer, context, ["link"], Token);
+        File.Delete(_repository.FullPath("link"));
+        _repository.WriteFile("link", "# Rules\n");
+
+        (await Should.ThrowAsync<StagedOtherwiseException>(() => StagingService.StageAsync(Writer, context, ["link"], Token)))
+            .LeftOut.BrokenLinks.ShouldBe(["link"]);
+
+        _repository.Git("show", ":link").ShouldBe("a.txt");
+    }
+
+    [Fact]
+    public async Task StageAsync_TakesALinkThatWasBrokenBefore()
+    {
+        CommitLinkAsFile("link", "a.txt\n");
+        _repository.WriteFile("new.txt", "new\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await StagingService.StageAsync(Writer, context, ["link", "new.txt"], Token);
+
+        Status().ShouldBe(["A  new.txt"]);
+    }
+
+    [Theory]
+    [InlineData("120000", "100644", true)]
+    [InlineData("100644", "120000", false)]
+    public async Task StageAsync_TakesAConflictForWhatOurVersionIs(string ours, string theirs, bool isLink)
+    {
+        _repository.Git("config", "core.symlinks", "false");
+        AddToIndex("both", "base", theirs);
+        var baseTree = _repository.Git("write-tree");
+        AddToIndex("both", "theirs", theirs);
+        var theirTree = _repository.Git("write-tree");
+        AddToIndex("both", "ours", ours);
+        _repository.Git("read-tree", "-i", "-m", baseTree, _repository.Git("write-tree"), theirTree);
+        _repository.Git("ls-files", "--unmerged").Split('\n').Length.ShouldBe(3);
+        _repository.WriteFile("both", "# Rules\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var staging = StagingService.StageAsync(Writer, context, ["both"], Token);
+
+        if (isLink)
+        {
+            (await Should.ThrowAsync<StagedOtherwiseException>(() => staging)).LeftOut.BrokenLinks.ShouldBe(["both"]);
+            return;
+        }
+
+        await staging;
+        _repository.Git("ls-files", "--stage", "both").ShouldStartWith("100644 ");
     }
 
     [Fact]
@@ -444,12 +562,21 @@ public sealed class StagingServiceTests : IDisposable
 
     private void SkipUnlessLetterCaseIsIgnored() => Assert.SkipUnless(IsLetterCaseIgnored(), "The file system tells upper and lower case apart.");
 
-    private void AddToIndex(string name, string content)
+    /// <summary>What a clone has in a working tree without links.</summary>
+    private void CommitLinkAsFile(string name, string target)
+    {
+        _repository.Git("config", "core.symlinks", "false");
+        AddToIndex(name, target, "120000");
+        _repository.Git("commit", "--quiet", "--message", "Link");
+        _repository.WriteFile(name, target);
+    }
+
+    private void AddToIndex(string name, string content, string mode = "100644")
     {
         _repository.WriteFile("content", content);
         var blob = _repository.Git("hash-object", "-w", "content");
         _repository.DeleteFile("content");
-        _repository.Git("-c", "core.ignoreCase=false", "update-index", "--add", "--cacheinfo", $"100644,{blob},{name}");
+        _repository.Git("-c", "core.ignoreCase=false", "update-index", "--add", "--cacheinfo", $"{mode},{blob},{name}");
     }
 
     private string Index(params string[] patterns) => _repository.Git(["ls-files", "--stage", "--", .. patterns]);

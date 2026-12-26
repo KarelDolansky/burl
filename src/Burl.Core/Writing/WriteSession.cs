@@ -74,6 +74,9 @@ public sealed class WriteSession
     /// <summary>How git converts the line endings of texts.</summary>
     internal LineEndingSettings LineEndings { get; set; } = LineEndingSettings.Default;
 
+    /// <summary>The working tree has links as text files with the path that they lead to.</summary>
+    internal bool HasLinksAsFiles { get; set; }
+
     /// <summary>The working tree has only the files that the rules of <c>git sparse-checkout</c> choose.</summary>
     internal bool IsSparse { get; set; }
 

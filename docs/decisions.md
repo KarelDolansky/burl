@@ -603,6 +603,12 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   differ only in letter case and are one file, leaves those out, stages the rest and says so (409 `staged-otherwise`); lines
   of such a file are not staged at all. Staging that the file is deleted works. The checksum at the end of the index says
   whether the names have to be read again.
+- **Links that are text files here.** Git for Windows mostly works with `core.symlinks=false`: a link of the repository is a
+  text file with the path that it leads to, and `git add` stores whatever the file has as that path. A text typed into
+  `CLAUDE.md`, a link to `AGENTS.md`, or just a line end that an editor adds, becomes a link that leads nowhere on other
+  computers; with more than 4,095 bytes a clone on Linux fails. So Burl leaves out such a file when its new content is
+  empty, too long or has a line end, and says how to keep the link or to make an ordinary file of it (409
+  `staged-otherwise`). A content that can be a path is staged, also when nothing is there: a link may lead anywhere.
 - **Stashing some files** passes their paths like staging does, always with `--include-untracked`. git then checks the
   paths only after it created the stash, so Burl first refuses (409 `path-not-stashable`) a staged deletion, a staged
   new file missing from the working tree and a path that is gone; git would leave a stash that may not apply. git
