@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Burl.Core.Git;
+using Burl.Testing;
 
 namespace Burl.Core.Tests.Git;
 
@@ -49,6 +50,50 @@ public sealed class ProcessTreeTests
         // The output ends with the last process that holds it. A process id says less: it stays until somebody reaps the process.
         (await process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken))
             .ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// The shell of Git for Windows starts a program through a process that ends at once, so nothing leads from git to the
+    /// inner shell here.
+    /// </summary>
+    [Fact]
+    public async Task AWrite_KnowsAndStopsAlsoTheProgramsOfAShell()
+    {
+        using var directory = TestRepository.Create();
+        var alive = directory.FullPath("alive");
+        directory.WriteFile("inner.sh", "exec 3> held\nwhile :; do echo x >> alive; sleep 0.1; done\n");
+        var info = new ProcessStartInfo("git") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = directory.Path };
+        info.ArgumentList.Add("-c");
+        info.ArgumentList.Add("alias.run=!sh inner.sh; echo ended >> alive");
+        info.ArgumentList.Add("run");
+        using var process = Process.Start(info) ?? throw new InvalidOperationException("git did not start.");
+        await using var write = new WriteProcesses(process);
+        (await write.HaveWorkedAsync()).ShouldBeFalse();
+        await WaitForChangeAsync(alive);
+        for (var look = 0; look < 5; look++)
+        {
+            await WaitForChangeAsync(alive);
+            (await write.HaveWorkedAsync()).ShouldBeTrue($"look {look}");
+        }
+
+        await write.StopAsync(TimeSpan.FromSeconds(5));
+
+        process.HasExited.ShouldBeTrue();
+        Should.NotThrow(() => new FileStream(directory.FullPath("held"), FileMode.Open, FileAccess.ReadWrite, FileShare.None).Dispose());
+        var last = await File.ReadAllTextAsync(alive, TestContext.Current.CancellationToken);
+        await Task.Delay(500, TestContext.Current.CancellationToken);
+        (await File.ReadAllTextAsync(alive, TestContext.Current.CancellationToken)).ShouldBe(last);
+    }
+
+    private static async Task WaitForChangeAsync(string file)
+    {
+        static long LengthOf(string file) => new FileInfo(file) is { Exists: true } found ? found.Length : 0;
+        var before = LengthOf(file);
+        for (var waited = Stopwatch.StartNew(); LengthOf(file) == before;)
+        {
+            waited.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(30));
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+        }
     }
 
     [Fact]

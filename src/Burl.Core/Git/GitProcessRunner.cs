@@ -89,12 +89,13 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
 
         var started = Stopwatch.GetTimestamp();
         using var process = Start(request);
+        await using var write = request.Writes ? new WriteProcesses(process) : null;
 
         // Process.Dispose leaves the streams that were used open until the next garbage collection.
         using var stdin = process.StandardInput.BaseStream;
 
         // The end of git closes its pipes, which ends every pending read and write.
-        var ending = new Lazy<Task>(() => request.Writes ? ProcessTree.StopAsync(process, WriteStopGrace) : ProcessTree.KillAsync(process));
+        var ending = new Lazy<Task>(() => write?.StopAsync(WriteStopGrace) ?? ProcessTree.KillAsync(process));
         using var endOnStop = stop.Token.UnsafeRegister(static state => _ = ((Lazy<Task>)state!).Value, ending);
 
         // Only writes run hooks, which can leave a program behind that keeps the pipes open.
@@ -121,7 +122,7 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
         }
 
         using var ended = new CancellationTokenSource();
-        var watching = request.Writes ? ExtendWhileWorkingAsync(process, timeoutSource, timeout, ended.Token) : Task.CompletedTask;
+        var watching = write is null ? Task.CompletedTask : ExtendWhileWorkingAsync(write, timeoutSource, timeout, ended.Token);
         var stderr = request.StandardErrorProgress is { } progress
             ? ReadProgressAsync(errors, progress, onOutput: () => timeoutSource.CancelAfter(timeout), stop.Token)
             : errors.ReadToEndAsync(stop.Token);
@@ -181,15 +182,14 @@ public abstract partial class GitProcessRunner(GitOptions options, ILogger logge
     /// Starts the time limit anew while git or a program it runs works. A write that is stopped leaves the files that it
     /// has written so far, and one that takes that long would never come to its end.
     /// </summary>
-    private static async Task ExtendWhileWorkingAsync(Process process, CancellationTokenSource limit, TimeSpan timeout, CancellationToken ended)
+    private static async Task ExtendWhileWorkingAsync(WriteProcesses write, CancellationTokenSource limit, TimeSpan timeout, CancellationToken ended)
     {
-        var activity = new ProcessActivity(process);
         using var timer = new PeriodicTimer(TimeSpan.FromTicks(Math.Min(timeout.Ticks / LooksPerLimit, LongestTimeBetweenLooks.Ticks)));
         try
         {
             while (await timer.WaitForNextTickAsync(ended))
             {
-                if (activity.HasWorked())
+                if (await write.HaveWorkedAsync())
                 {
                     limit.CancelAfter(timeout);
                 }
