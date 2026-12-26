@@ -20,6 +20,9 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
     /// <summary>Whose turn it is to change files (<see cref="WorkingTreeHold"/>), by the git directory of the working tree.</summary>
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _workingTrees = new(StringComparer.Ordinal);
 
+    /// <summary>The indexes of the same working trees.</summary>
+    private readonly ConcurrentDictionary<string, IndexLock> _indexes = new(StringComparer.Ordinal);
+
     /// <summary>
     /// Runs a local write. It is cancellable only until it starts: git stopped in the middle would leave its lock file
     /// and half of its changes behind, so <paramref name="write"/> gets a token that is never cancelled.
@@ -34,11 +37,16 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
         RepositoryContext repository,
         Func<WriteSession, CancellationToken, Task<T>> write,
         CancellationToken cancellationToken) =>
-        RunCoreAsync(repository, write, changesFiles: true, cancellationToken, CancellationToken.None);
+        RunCoreAsync(repository, write, WriteStart.WithIndex, cancellationToken, CancellationToken.None);
 
     /// <inheritdoc cref="RunAsync{T}"/>
     public Task RunAsync(RepositoryContext repository, Func<WriteSession, CancellationToken, Task> write, CancellationToken cancellationToken) =>
         RunAsync(repository, WithoutResult(write), cancellationToken);
+
+    /// <summary>Runs a local write that changes only refs, so it does not wait for another program that uses the index.</summary>
+    /// <inheritdoc cref="RunAsync{T}"/>
+    public Task RunOnRefsAsync(RepositoryContext repository, Func<WriteSession, CancellationToken, Task> write, CancellationToken cancellationToken) =>
+        RunCoreAsync(repository, WithoutResult(write), WriteStart.OnRefs, cancellationToken, CancellationToken.None);
 
     /// <summary>
     /// Runs a write that waits for another machine (a fetch, pull or push) and stays cancellable all the time. Files are
@@ -55,7 +63,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
         await gate.EnterNetworkAsync(cancellationToken);
         try
         {
-            return await RunCoreAsync(repository, write, changesFiles: false, cancellationToken, cancellationToken);
+            return await RunCoreAsync(repository, write, WriteStart.OnNetwork, cancellationToken, cancellationToken);
         }
         finally
         {
@@ -91,7 +99,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
 
         try
         {
-            var session = new WriteSession(repository, trust.BaseRunner, options.Value.CheckFreeSpace ? freeSpace : null, options.Value.IndexLockWait);
+            var session = SessionOf(repository, files: null);
             await PrepareAsync(session, run.Token);
             await write(session, run.Token);
             return true;
@@ -123,7 +131,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
 
         using var files = HoldOf(repository);
         await files.TakeAsync(cancellationToken);
-        await IndexLock.EnsureFreeAsync(repository.GitDirectory, options.Value.IndexLockWait, cancellationToken);
+        await IndexOf(repository).EnsureFreeAsync(cancellationToken);
         return await change(cancellationToken);
     }
 
@@ -147,7 +155,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
     private async Task<T> RunCoreAsync<T>(
         RepositoryContext repository,
         Func<WriteSession, CancellationToken, Task<T>> write,
-        bool changesFiles,
+        WriteStart start,
         CancellationToken untilStarted,
         CancellationToken whileRunning)
     {
@@ -158,16 +166,16 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
         var writes = GateOf(repository).Writes;
         await writes.WaitAsync(untilStarted);
         using var files = HoldOf(repository);
-        var session = new WriteSession(repository, trust.BaseRunner, options.Value.CheckFreeSpace ? freeSpace : null, options.Value.IndexLockWait) { WorkingTree = files };
+        var session = SessionOf(repository, files);
         T result;
         try
         {
-            if (changesFiles)
+            if (start != WriteStart.OnNetwork)
             {
                 await files.TakeAsync(untilStarted);
             }
 
-            await Task.WhenAll(PrepareAsync(session, untilStarted), changesFiles ? session.NoteHeadAsync(untilStarted) : Task.CompletedTask);
+            await Task.WhenAll(PrepareAsync(session, untilStarted), start == WriteStart.WithIndex ? session.BeginAsync(untilStarted) : Task.CompletedTask);
             result = await write(session, whileRunning);
         }
         catch (Exception exception) when (session.PutAside is not null)
@@ -213,6 +221,12 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
 
     private RepositoryGate GateOf(RepositoryContext repository) => _gates.GetOrAdd(repository.CommonDirectory, _ => new RepositoryGate());
 
+    private WriteSession SessionOf(RepositoryContext repository, WorkingTreeHold? files) =>
+        new(repository, trust.BaseRunner, options.Value.CheckFreeSpace ? freeSpace : null, IndexOf(repository)) { WorkingTree = files };
+
+    private IndexLock IndexOf(RepositoryContext repository) =>
+        _indexes.GetOrAdd(repository.GitDirectory, directory => new IndexLock(directory, options.Value));
+
     private WorkingTreeHold HoldOf(RepositoryContext repository) =>
         new(_workingTrees.GetOrAdd(repository.GitDirectory, _ => new SemaphoreSlim(1, 1)));
 
@@ -230,6 +244,19 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
         session.Durability = Durability.Of(config, repository.Capabilities, OperatingSystem.IsWindows());
         session.RequiredFilters = RequiredFilters.Of(config);
         session.IsSparse = RepositoryConfig.IsSet(config, "core.sparsecheckout");
+    }
+
+    /// <summary>What a write waits for before it looks at the repository.</summary>
+    private enum WriteStart
+    {
+        /// <summary>Its turn to change files, and other programs that use the index.</summary>
+        WithIndex,
+
+        /// <summary>Its turn to change files.</summary>
+        OnRefs,
+
+        /// <summary>Nothing: it takes its turn when it has the data.</summary>
+        OnNetwork,
     }
 
     private static Func<WriteSession, CancellationToken, Task<bool>> WithoutResult(Func<WriteSession, CancellationToken, Task> write)

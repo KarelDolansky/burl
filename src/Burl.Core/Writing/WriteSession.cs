@@ -1,6 +1,7 @@
 using System.Collections.Frozen;
-using System.Diagnostics;
 using System.Text;
+using Burl.Core.Branches;
+using Burl.Core.Committing;
 using Burl.Core.Git;
 using Burl.Core.Parsing;
 using Burl.Core.Repositories;
@@ -10,10 +11,10 @@ namespace Burl.Core.Writing;
 
 /// <summary>
 /// One write operation in progress: runs write commands in the repository with the runner that applies no read
-/// overrides, waits a moment for another process that holds the index, and reports git's lock files as
+/// overrides, waits a moment for another process that uses the index, and reports git's lock files as
 /// <see cref="RepositoryLockedException"/>.
 /// </summary>
-public sealed class WriteSession(RepositoryContext repository, IGitRunner runner, IFreeSpace? freeSpace, TimeSpan indexLockWait)
+public sealed class WriteSession
 {
     private static readonly IReadOnlySet<int> ResolveExitCodes = new HashSet<int> { 0, 1 };
 
@@ -36,13 +37,22 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
     /// <summary>The list of stashes depends neither on the index nor on HEAD, and the place of a stash in it changes with time.</summary>
     private static bool ChangesOnlyStashList(IReadOnlyList<string> arguments) => arguments is ["stash", "drop" or "store", ..];
 
+    private readonly RepositoryContext _repository;
+    private readonly IGitRunner _runner;
+    private readonly IndexLock _index;
+
     /// <summary>What HEAD named before the write looked at anything; null when it does not matter.</summary>
     private HeadPosition? _head;
 
-    /// <summary>When another process had released the index that a command waited for.</summary>
-    private long? _indexReleasedAt;
+    internal WriteSession(RepositoryContext repository, IGitRunner runner, IFreeSpace? freeSpace, IndexLock index)
+    {
+        _repository = repository;
+        _runner = runner;
+        _index = index;
+        Space = new DiskSpace(repository, freeSpace);
+    }
 
-    public RepositoryContext Repository => repository;
+    public RepositoryContext Repository => _repository;
 
     /// <summary>The turn to change files; null for a write that changes none.</summary>
     internal WorkingTreeHold? WorkingTree { get; init; }
@@ -51,7 +61,7 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
     internal Durability Durability { get; set; } = Durability.AsConfigured;
 
     /// <summary>What the write puts on the disk.</summary>
-    internal DiskSpace Space { get; } = new(repository, freeSpace);
+    internal DiskSpace Space { get; }
 
     /// <summary>The filters that must work before a command changes files.</summary>
     internal RequiredFilters RequiredFilters { get; set; } = RequiredFilters.None;
@@ -88,11 +98,11 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
         ArgumentNullException.ThrowIfNull(input);
         IReadOnlyList<KeyValuePair<string, string>> overrides =
         [
-            .. repository.IsBare ? [GitCommandLine.AnyBareRepository] : Array.Empty<KeyValuePair<string, string>>(),
+            .. _repository.IsBare ? [GitCommandLine.AnyBareRepository] : Array.Empty<KeyValuePair<string, string>>(),
             .. input.WritesManyObjects ? Durability.SettingsForMany : Durability.Settings,
             .. input.ConfigOverrides ?? [],
         ];
-        var request = new GitRequest(repository.CommandDirectory, arguments)
+        var request = new GitRequest(_repository.CommandDirectory, arguments)
         {
             Writes = true,
             StandardInput = input.StandardInput,
@@ -114,7 +124,7 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
         var dependsOnHead = movesHead || changesFiles;
         if (!ChangesOnlyStashList(arguments))
         {
-            await WaitForIndexAsync(request.Subcommand, dependsOnHead, cancellationToken);
+            await _index.WaitAsync(request.Subcommand, cancellationToken);
         }
 
         var autoStash = await AutoStash.BeforeAsync(this, arguments, cancellationToken);
@@ -130,8 +140,8 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
         try
         {
             result = input.IgnoresOutput
-                ? await runner.RunStreamingAsync(request, (output, token) => output.CopyToAsync(Stream.Null, token), cancellationToken)
-                : await runner.RunAsync(request, cancellationToken);
+                ? await _runner.RunStreamingAsync(request, (output, token) => output.CopyToAsync(Stream.Null, token), cancellationToken)
+                : await _runner.RunAsync(request, cancellationToken);
             errors = result.StandardError;
         }
         catch (GitCommandFailedException failed)
@@ -153,6 +163,11 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
         }
         finally
         {
+            if (!ChangesOnlyStashList(arguments) && !RepositoryLockedException.IsLockFailure(errors))
+            {
+                _index.NoteOwn(request.Subcommand);
+            }
+
             var aside = await AutoStash.KeepNamedAsync(this, errors);
             if (aside is null && autoStash is not null && result?.ExitCode != 0)
             {
@@ -168,7 +183,7 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
 
             if (input.WritesManyObjects)
             {
-                Durability.FlushMany(repository.CommonDirectory);
+                Durability.FlushMany(_repository.CommonDirectory);
             }
         }
 
@@ -189,38 +204,32 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
     internal async Task HoldWorkingTreeAsync(CancellationToken cancellationToken)
     {
         await TakeWorkingTreeAsync(cancellationToken);
-        await NoteHeadAsync(cancellationToken);
+        await BeginAsync(cancellationToken);
     }
 
-    /// <summary>Lets the next command that depends on HEAD run only while HEAD names what it names now.</summary>
-    internal async Task NoteHeadAsync(CancellationToken cancellationToken) => _head = await HeadPosition.ReadAsync(this, cancellationToken);
+    /// <summary>
+    /// Lets the next command that depends on HEAD run only while HEAD names what it names now, and waits until no other
+    /// program uses the index: what the write looks at must not be half done.
+    /// </summary>
+    /// <exception cref="BranchChangedException">The other program has checked out another branch.</exception>
+    /// <exception cref="HeadMovedException">The other program has moved the branch.</exception>
+    internal async Task BeginAsync(CancellationToken cancellationToken)
+    {
+        var head = HeadPosition.ReadAsync(this, cancellationToken);
+        var hasWaited = await _index.WaitAsync(cancellationToken);
+        var seen = await head;
+        if (hasWaited)
+        {
+            seen.EnsureIsStill(await HeadPosition.ReadAsync(this, cancellationToken));
+        }
 
-    /// <summary>Waits as a command that depends on HEAD does: a program that changes files may add a stash when it has released the index.</summary>
-    internal Task WaitForOthersAsync(CancellationToken cancellationToken) => WaitForIndexAsync("stash", dependsOnHead: true, cancellationToken);
+        _head = seen;
+    }
+
+    /// <summary>Waits as a command does that takes the lock of the index.</summary>
+    internal Task WaitForOthersAsync(CancellationToken cancellationToken) => _index.WaitAsync(cancellationToken);
 
     private Task TakeWorkingTreeAsync(CancellationToken cancellationToken) => WorkingTree?.TakeAsync(cancellationToken) ?? Task.CompletedTask;
-
-    /// <summary>Waits for a process that holds the index, and before a command that depends on HEAD also until that process has moved it.</summary>
-    private async Task WaitForIndexAsync(string command, bool dependsOnHead, CancellationToken cancellationToken)
-    {
-        var started = Stopwatch.GetTimestamp();
-        do
-        {
-            if (await IndexLock.WaitAsync(repository.GitDirectory, command, indexLockWait, cancellationToken))
-            {
-                _indexReleasedAt = Stopwatch.GetTimestamp();
-            }
-
-            var rest = dependsOnHead && _indexReleasedAt is { } released ? IndexLock.TimeToMoveHead - Stopwatch.GetElapsedTime(released) : TimeSpan.Zero;
-            if (rest <= TimeSpan.Zero)
-            {
-                return;
-            }
-
-            await Task.Delay(rest, cancellationToken);
-        }
-        while (Stopwatch.GetElapsedTime(started) < indexLockWait);
-    }
 
     private void NoteNotWritten(GitRequest request, string standardError)
     {
@@ -238,8 +247,8 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
     /// </exception>
     public async Task<string?> ResolveAsync(string revision, CancellationToken cancellationToken)
     {
-        var request = new GitRequest(repository.CommandDirectory, ["rev-parse", "--verify", "--quiet", revision]) { SuccessExitCodes = ResolveExitCodes };
-        var result = await runner.RunAsync(request, cancellationToken);
+        var request = new GitRequest(_repository.CommandDirectory, ["rev-parse", "--verify", "--quiet", revision]) { SuccessExitCodes = ResolveExitCodes };
+        var result = await _runner.RunAsync(request, cancellationToken);
         if (result.ExitCode == 0)
         {
             return Encoding.ASCII.GetString(result.StandardOutput.Span).Trim();
@@ -257,11 +266,11 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
 
     /// <summary>Runs a read command that reports some answers with exit codes (for example <c>rev-parse --verify --quiet</c>).</summary>
     public Task<GitResult> ReadAsync(IReadOnlyList<string> arguments, IReadOnlySet<int> successExitCodes, CancellationToken cancellationToken) =>
-        runner.RunAsync(new GitRequest(repository.CommandDirectory, arguments) { SuccessExitCodes = successExitCodes }, cancellationToken);
+        _runner.RunAsync(new GitRequest(_repository.CommandDirectory, arguments) { SuccessExitCodes = successExitCodes }, cancellationToken);
 
     /// <summary>Runs a read command with data on standard input.</summary>
     public Task<GitResult> ReadAsync(IReadOnlyList<string> arguments, Stream standardInput, CancellationToken cancellationToken) =>
-        runner.RunAsync(new GitRequest(repository.CommandDirectory, arguments) { StandardInput = standardInput }, cancellationToken);
+        _runner.RunAsync(new GitRequest(_repository.CommandDirectory, arguments) { StandardInput = standardInput }, cancellationToken);
 
     /// <summary>Runs a read command with data on standard input and <c>-c</c> settings of Burl's own.</summary>
     public Task<GitResult> ReadAsync(
@@ -269,7 +278,7 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
         Stream standardInput,
         IReadOnlyList<KeyValuePair<string, string>> configOverrides,
         CancellationToken cancellationToken) =>
-        runner.RunAsync(new GitRequest(repository.CommandDirectory, arguments) { StandardInput = standardInput, ConfigOverrides = configOverrides }, cancellationToken);
+        _runner.RunAsync(new GitRequest(_repository.CommandDirectory, arguments) { StandardInput = standardInput, ConfigOverrides = configOverrides }, cancellationToken);
 
     /// <summary>Reads all settings that hold in the repository.</summary>
     internal async Task<IReadOnlyList<ConfigEntry>> ReadConfigAsync(CancellationToken cancellationToken) =>
@@ -280,7 +289,7 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
         IReadOnlyList<string> arguments,
         IReadOnlyList<KeyValuePair<string, string>> configOverrides,
         CancellationToken cancellationToken) =>
-        runner.RunAsync(new GitRequest(repository.CommandDirectory, arguments) { ConfigOverrides = configOverrides }, cancellationToken);
+        _runner.RunAsync(new GitRequest(_repository.CommandDirectory, arguments) { ConfigOverrides = configOverrides }, cancellationToken);
 }
 
 /// <summary>Extra input of a write command.</summary>

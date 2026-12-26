@@ -96,9 +96,17 @@ public sealed class HeadPositionTests : IDisposable
     public async Task AWriteThatWaitsForASwitchInATerminal_IsRefused(string write, string lastLook)
     {
         var options = new GitOptions { IndexLockWait = TimeSpan.FromMinutes(1) };
-        var indexLock = Path.Combine(_repository.GitDirectory, "index.lock");
+        var index = Path.Combine(_repository.GitDirectory, "index");
+        var indexLock = index + ".lock";
         Task? switching = null;
-        using var runner = RunnerWithMeanwhile(request => request.Subcommand == lastLook, () => switching = SwitchAsync(), options);
+        using var runner = RunnerWithMeanwhile(
+            request => request.Subcommand == lastLook,
+            () =>
+            {
+                File.WriteAllBytes(indexLock, File.ReadAllBytes(index));
+                switching = SwitchAsync();
+            },
+            options);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         await Should.ThrowAsync<BranchChangedException>(() => WriteAsync(write, Writers.CreateTrusting(options, runner: runner), context));
@@ -108,10 +116,66 @@ public sealed class HeadPositionTests : IDisposable
 
         async Task SwitchAsync()
         {
-            await File.WriteAllTextAsync(indexLock, "", Token);
             await Task.Delay(300, Token);
-            File.Delete(indexLock);
+            File.Move(indexLock, index, overwrite: true);
             await Task.Delay(10, Token);
+            _repository.Git("symbolic-ref", "HEAD", "refs/heads/topic");
+        }
+    }
+
+    /// <summary>A commit names no branch, so it must not go to the one that is checked out when the wait ends.</summary>
+    [Theory]
+    [InlineData("merge")]
+    [InlineData("undo")]
+    [InlineData("commit")]
+    [InlineData("amend")]
+    [InlineData("detach")]
+    [InlineData("stash")]
+    public async Task AWriteAskedForDuringASwitchInATerminal_IsRefused(string write)
+    {
+        _repository.WriteFile("new.txt", "new\n").Git("add", "new.txt");
+        var options = new GitOptions { IndexLockWait = TimeSpan.FromMinutes(1) };
+        var index = Path.Combine(_repository.GitDirectory, "index");
+        var indexLock = index + ".lock";
+        await File.WriteAllBytesAsync(indexLock, await File.ReadAllBytesAsync(index, Token), Token);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var writing = WriteAsync(write, Writers.CreateTrusting(options), context);
+        await Task.Delay(300, Token);
+        File.Move(indexLock, index, overwrite: true);
+        await Task.Delay(10, Token);
+        _repository.Git("symbolic-ref", "HEAD", "refs/heads/topic");
+
+        await Should.ThrowAsync<BranchChangedException>(() => writing);
+        _repository.Git("rev-parse", "main", "topic").Split('\n').ShouldBe([_second, _second]);
+        _repository.Git("stash", "list").ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("undo", "log")]
+    [InlineData("reset", "diff")]
+    public async Task AWriteBetweenTheStepsOfASwitchInATerminal_IsRefused(string write, string lastLook)
+    {
+        var options = new GitOptions { IndexLockWait = TimeSpan.FromMinutes(1), IndexQuietTime = TimeSpan.FromSeconds(1) };
+        Task? switching = null;
+        using var runner = RunnerWithMeanwhile(
+            request => request.Subcommand == lastLook,
+            () =>
+            {
+                File.SetLastWriteTimeUtc(Path.Combine(_repository.GitDirectory, "index"), DateTime.UtcNow);
+                switching = SwitchAsync();
+            },
+            options);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await Should.ThrowAsync<BranchChangedException>(() => WriteAsync(write, Writers.CreateTrusting(options, runner: runner), context));
+
+        await switching.ShouldNotBeNull();
+        _repository.Git("rev-parse", "main", "topic").Split('\n').ShouldBe([_second, _second]);
+
+        async Task SwitchAsync()
+        {
+            await Task.Delay(200, Token);
             _repository.Git("symbolic-ref", "HEAD", "refs/heads/topic");
         }
     }

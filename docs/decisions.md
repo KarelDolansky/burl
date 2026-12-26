@@ -122,12 +122,20 @@ for them (`SchemaReferenceIds`).
   (`Burl:Git:IndexLockWait`, 5 s). With 100,000 files and a `git status` twice a second this took failed stagings from
   a third to none. A command that failed is never run again: a `stash push` may already have made its stash.
 - **HEAD stays where the write has seen it.** git works on the branch that is checked out when it starts, and a write
-  waits for the index that another program holds. So a "Reset" or "Amend" asked for on `main` while `git switch` ran in a
-  terminal waited for its end and then replaced the commits of the other branch. A write now reads HEAD before it looks at
-  anything (`HeadPosition`, beside the settings) and again right before each command that works on the checked-out branch
-  or its files: 409 `branch-changed` or `head-moved`, and nothing is done. git releases the index a moment before it moves
-  HEAD, so such a command waits 250 ms more after another program held the index. Cost: one or two git processes, 0.4 ms
-  for a staging and 1 to 2 ms for the others.
+  waits for the index that another program holds. So a "Reset" or "Amend" asked for on `main` while `git switch` ran in
+  a terminal waited for its end and then replaced the commits of the other branch. A write now reads HEAD before it
+  looks at anything (`HeadPosition`, beside the settings) and again right before each command that works on the
+  checked-out branch or its files: 409 `branch-changed` or `head-moved`, and nothing is done. Cost: one or two git
+  processes, 0.4 ms for a staging and 1 to 2 ms for the others.
+- **Not between two steps of another command.** One git command uses the index several times, and it is free in between:
+  a switch moves HEAD a moment after it has written the index, and a merge that git gives up resets the files, and only
+  then applies the local changes again. A write of Burl that took the lock in such a moment worked on the old branch, or
+  made the other command fail there, and the user's changes were in no file any more. So a write that uses the index,
+  and a save of a file, waits until nobody else has written the index for 250 ms (`Burl:Git:IndexQuietTime`, at most
+  `IndexLockWait` in all), before it looks at anything and again before each command. It reads HEAD before that wait: a
+  commit names no branch, and must not go to the one that a terminal has switched to in the meantime. `IndexLock` knows
+  the index that Burl itself has written last by its time and length, so writes in Burl do not wait for each other, and
+  a `git status` that only holds the lock does not count.
 - **A local write runs to its end.** Once it has the repository, neither a closed tab nor an aborted request stops it:
   a git stopped halfway leaves `index.lock` and half of the files behind. Only one that does
   nothing for `Burl:Git:HookTimeout` (10 minutes) is stopped, for example a hook that waits for an answer nobody can

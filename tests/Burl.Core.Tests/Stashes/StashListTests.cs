@@ -130,6 +130,7 @@ public sealed class StashListTests : IDisposable
     [Fact]
     public async Task AStashThatWasNotAppliedToAllFiles_IsKept()
     {
+        Assert.SkipWhen(InstalledGit.Version < new GitVersion(2, 38, 0), "Older git does not say that it could not delete a file.");
         _repository.WriteFile("dir/file.txt", "file\n").WriteFile("dir/other.txt", "other\n").Commit("Second");
         _repository.Git("rm", "--quiet", "dir/file.txt");
         var stash = Stash("a.txt", "deletion");

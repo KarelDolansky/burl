@@ -23,7 +23,7 @@ internal static class Writers
 
     public static RepositoryWriter Create(IRepositoryTrustStore store, GitOptions? options = null, IFreeSpace? freeSpace = null, IGitRunner? runner = null)
     {
-        options ??= new GitOptions { IndexLockWait = TimeSpan.FromMilliseconds(50) };
+        options ??= new GitOptions { IndexLockWait = TimeSpan.FromMilliseconds(50), IndexQuietTime = TimeSpan.Zero };
         return new RepositoryWriter(new RepositoryTrust(runner ?? Runners.Create(options), store), freeSpace ?? new FreeSpace(), Options.Create(options));
     }
 }

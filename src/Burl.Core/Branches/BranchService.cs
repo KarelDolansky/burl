@@ -27,9 +27,10 @@ public static partial class BranchService
     /// <exception cref="CheckoutHookFailedException">It switched, but the repository's hook failed.</exception>
     public static Task SwitchAsync(RepositoryWriter writer, RepositoryContext repository, string branch, string? leftCommit, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(writer);
         StagingService.EnsureWorkingTree(repository);
         RefName.ValidateBranch(branch);
-        return RunAsync(writer, repository, async (session, token) =>
+        return writer.RunAsync(repository, async (session, token) =>
         {
             var commit = await EnsureBranchAsync(session, branch, token);
             await FilesInTheWay.EnsureNoneForCheckoutAsync(session, commit, token);
@@ -51,6 +52,7 @@ public static partial class BranchService
     /// <exception cref="CheckoutHookFailedException">It switched, but the repository's hook failed.</exception>
     public static Task DetachAsync(RepositoryWriter writer, RepositoryContext repository, string commit, string? leftCommit, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(writer);
         StagingService.EnsureWorkingTree(repository);
         ArgumentNullException.ThrowIfNull(commit);
         if (!ObjectId().IsMatch(commit))
@@ -58,7 +60,7 @@ public static partial class BranchService
             throw new ArgumentException($"'{commit}' is not a commit id.", nameof(commit));
         }
 
-        return RunAsync(writer, repository, async (session, token) =>
+        return writer.RunAsync(repository, async (session, token) =>
         {
             var id = await ResolveCommitAsync(session, commit, token);
             await FilesInTheWay.EnsureNoneForCheckoutAsync(session, id, token);
@@ -90,6 +92,7 @@ public static partial class BranchService
         string? leftCommit,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(startPoint);
         RefName.ValidateBranch(name);
@@ -104,7 +107,9 @@ public static partial class BranchService
             throw new ArgumentException($"'{startPoint}' is not a commit id or a full ref name.", nameof(startPoint));
         }
 
-        return RunAsync(writer, repository, async (session, token) =>
+        return switchTo ? writer.RunAsync(repository, CreateAsync, cancellationToken) : writer.RunOnRefsAsync(repository, CreateAsync, cancellationToken);
+
+        async Task CreateAsync(WriteSession session, CancellationToken token)
         {
             var commit = await ResolveCommitAsync(session, startPoint, token);
             if (switchTo)
@@ -125,7 +130,7 @@ public static partial class BranchService
             {
                 await SwitchToNewAsync(session, name, token);
             }
-        }, cancellationToken);
+        }
     }
 
     /// <summary>
@@ -165,9 +170,10 @@ public static partial class BranchService
     /// <exception cref="GitRefusedException">git refused, for example because the branch is checked out.</exception>
     public static Task DeleteAsync(RepositoryWriter writer, RepositoryContext repository, string branch, string? unmergedCommit, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(repository);
         RefName.ValidateBranch(branch);
-        return RunAsync(writer, repository, async (session, token) =>
+        return writer.RunOnRefsAsync(repository, async (session, token) =>
         {
             var commit = await EnsureBranchAsync(session, branch, token);
             if (unmergedCommit is not null && commit != unmergedCommit)
@@ -197,10 +203,11 @@ public static partial class BranchService
     /// <exception cref="GitRefusedException">git refused, for example because the new name exists.</exception>
     public static Task RenameAsync(RepositoryWriter writer, RepositoryContext repository, string branch, string newName, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(repository);
         RefName.ValidateBranch(branch);
         RefName.ValidateBranch(newName);
-        return RunAsync(writer, repository, async (session, token) =>
+        return writer.RunOnRefsAsync(repository, async (session, token) =>
         {
             await EnsureBranchAsync(session, branch, token);
 
@@ -208,12 +215,6 @@ public static partial class BranchService
             var changesCase = string.Equals(branch, newName, StringComparison.OrdinalIgnoreCase) && !await IsListedAsync(session, newName, token);
             await RefusableAsync(session, changesCase ? ["branch", "--move", "--force", branch, newName] : ["branch", "--move", branch, newName], token);
         }, cancellationToken);
-    }
-
-    private static Task RunAsync(RepositoryWriter writer, RepositoryContext repository, Func<WriteSession, CancellationToken, Task> write, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(writer);
-        return writer.RunAsync(repository, write, cancellationToken);
     }
 
     /// <summary>
