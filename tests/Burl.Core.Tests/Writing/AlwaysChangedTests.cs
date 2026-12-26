@@ -28,6 +28,7 @@ public sealed class AlwaysChangedTests : IDisposable
         ["ident"] = "$Id: 1234567$\n",
         ["latin"] = "\u00e9\n",
         ["identcrlf"] = "$Id: 1234567$\r\n",
+        ["idcrlf"] = "$Id$\r\n",
         ["latincrlf"] = "\u00e9\r\ntwo\n",
         ["utf16"] = "\u00ff\u00feo\0\r\0\n\0",
     };

@@ -308,6 +308,23 @@ public sealed class RenamedInCaseTests : IDisposable
         };
     }
 
+    [Theory]
+    [InlineData("Folder/a.txt", "folder")]
+    [InlineData("Folder", "folder/a.txt")]
+    public async Task WhatIsOnlyStaged_IsNotDroppedForAFolderOrAFileInOtherCase(string staged, string name)
+    {
+        SkipUnlessLetterCaseIsIgnored();
+        CreateTopic(name);
+        _repository.WriteFile(staged, "mine\n").Git("add", staged);
+        _repository.DeleteFile(staged);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var failure = await Should.ThrowAsync<FilesInTheWayException>(() => BranchService.SwitchAsync(Writer, context, "topic", leftCommit: null, Token));
+
+        failure.Paths.ShouldBe([staged]);
+        _repository.Git("show", ":" + staged).ShouldBe("mine");
+    }
+
     [Fact]
     public async Task ACommittedFile_DoesNotStopAMergeThatBringsItInOtherCase()
     {
