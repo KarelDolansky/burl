@@ -31,6 +31,7 @@ public sealed class RepositoryOpener(
     /// <exception cref="DubiousOwnershipException">git refuses the repository because another user owns it.</exception>
     /// <exception cref="GitUnavailableException">git is missing or older than the minimum version.</exception>
     /// <exception cref="UnsupportedRepositoryException">A partial clone and a git that cannot read it without downloading.</exception>
+    /// <exception cref="ConfigDamagedException">git cannot read the config, because a power failure has damaged it.</exception>
     public async Task<RepositoryContext> OpenAsync(string path, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
@@ -52,9 +53,10 @@ public sealed class RepositoryOpener(
                 throw new NotARepositoryException($"The drive of '{path}' is not connected.");
         }
 
-        if (DamagedHeadFile.Find(directory) is { } damaged)
+        if (GitFolder.Find(directory) is { } folder)
         {
-            throw damaged;
+            DamagedHeadFile.EnsureNone(folder);
+            DamagedConfigFile.EnsureReadable(folder, capabilities.Version);
         }
 
         var located = await LocateAsync(runner, directory, cancellationToken);

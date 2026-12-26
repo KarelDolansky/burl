@@ -184,6 +184,15 @@ for them (`SchemaReferenceIds`).
   `index-damaged`). `git read-tree HEAD` writes it again without touching a file, unlike `git reset`, which cannot read
   the old one. In a sparse checkout it loses which files are left out, and they would look deleted until
   `git sparse-checkout reapply`. Burl runs neither by itself: what was staged would be gone without a question.
+- **A repository does not go on without its settings.** git writes the config without waiting for the disk too, also when
+  a push sets the upstream of a branch. With an empty one git goes on: no remotes, no local filters, so a file that they
+  should change would be stored as it is, and on Windows without `core.ignoreCase` and `core.fileMode`. git never leaves an
+  empty config itself, so Burl still reads such a repository but writes nothing (`DamagedConfigFile`, 409
+  `config-damaged`). A config of zeros stops git altogether, and opening says the same. The way out is `git init` in the
+  same folder: it makes the settings again that git needs and changes nothing else, but only when it is told the formats of
+  the objects and refs, which Burl reads from the files. Whether the
+  file system tells upper from lower case git finds out only for a new repository, so `core.ignorecase` has a command of
+  its own. The names of the remotes come from their branches.
 - **Branches that got lost all at once are not taken for deleted.** `git pack-refs`, a part of git's automatic clean-up,
   moves the refs into one file and deletes theirs, and no version of git waits until that file is on the disk. When a
   power failure leaves it empty, git says nothing: the branches and tags are gone, and the next clean-up deletes commits

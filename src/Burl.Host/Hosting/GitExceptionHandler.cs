@@ -105,6 +105,9 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             RefsDamagedException refs => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "refs-damaged", "Branches lost", refs.Message),
                 ("output", string.Join('\n', refs.Lines))),
+            ConfigDamagedException config => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "config-damaged", "Settings of the repository lost", config.Message),
+                ("output", string.Join('\n', config.Commands))),
             OperationDamagedException damaged => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "operation-damaged", "Repository damaged", damaged.Message),
                 ("paths", new[] { damaged.File })),

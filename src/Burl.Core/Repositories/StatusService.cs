@@ -18,6 +18,7 @@ public static class StatusService
 
     /// <summary>Status with untracked directories collapsed (their contents load on expand).</summary>
     /// <exception cref="HeadUnreadableException">git cannot read the commit that is checked out.</exception>
+    /// <exception cref="ConfigDamagedException">git cannot read it, because it does not know the format any more.</exception>
     public static async Task<RepositoryStatus> GetStatusAsync(RepositoryContext repository, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repository);
@@ -45,11 +46,14 @@ public static class StatusService
         }
 
         var (branch, entries) = StatusParser.Parse(status.Result.StandardOutput.Span);
-        if (branch is { IsUnborn: true, Head: { } name }
-            && (name == UnknownBranch || await UnreadableHead.HadCommitsAsync(repository, Heads + name, cancellationToken))
-            && await UnreadableHead.FindAsync(repository, cancellationToken) is { } unreadable)
+        if (branch is { IsUnborn: true, Head: { } name })
         {
-            throw unreadable;
+            DamagedConfigFile.EnsureNone(repository);
+            if ((name == UnknownBranch || await UnreadableHead.HadCommitsAsync(repository, Heads + name, cancellationToken))
+                && await UnreadableHead.FindAsync(repository, cancellationToken) is { } unreadable)
+            {
+                throw unreadable;
+            }
         }
 
         return new RepositoryStatus(branch, state.Result.Operation, state.Result.LeftStash, Count(entries), entries);

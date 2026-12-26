@@ -102,7 +102,7 @@ internal static partial class DamagedRefFiles
             return;
         }
 
-        var branches = lost.Where(name => name.StartsWith(Heads, StringComparison.Ordinal)).ToLookup(name => PlainName().IsMatch(name));
+        var branches = lost.Where(name => name.StartsWith(Heads, StringComparison.Ordinal)).ToLookup(name => ShellWord.IsPlain(name[Heads.Length..]));
         string[] commands =
         [
             .. branches[true]
@@ -180,13 +180,6 @@ internal static partial class DamagedRefFiles
     }
 
     private static string Describe(FileEnd end) => end == FileEnd.Empty ? "empty" : "damaged";
-
-    /// <summary>
-    /// A name that no shell reads as anything else. The repository may come from somebody else, and the user is asked to run
-    /// a command with the name.
-    /// </summary>
-    [GeneratedRegex("^refs/heads/[\\p{L}\\p{Nd}_][\\p{L}\\p{Nd}_./+=-]*$(?<!\n)", RegexOptions.CultureInvariant)]
-    private static partial Regex PlainName();
 
     [GeneratedRegex("^0x(?<first>[0-9a-f]{12})-0x(?<last>[0-9a-f]{12})-[0-9a-f]+\\.ref$", RegexOptions.CultureInvariant)]
     private static partial Regex TableName();

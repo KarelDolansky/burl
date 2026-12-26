@@ -345,7 +345,7 @@ internal sealed class LaunchRequestResolver(RepositoryOpener opener)
         {
             return await opener.OpenAsync(directory, cancellationToken);
         }
-        catch (Exception e) when (e is NotARepositoryException or DubiousOwnershipException or UnsupportedRepositoryException or GitUnavailableException)
+        catch (Exception e) when (e is NotARepositoryException or DubiousOwnershipException or UnsupportedRepositoryException or ConfigDamagedException or GitUnavailableException)
         {
             throw new LaunchValidationException(e.Message);
         }

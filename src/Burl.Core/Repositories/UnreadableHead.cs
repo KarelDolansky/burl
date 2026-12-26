@@ -23,9 +23,11 @@ internal static class UnreadableHead
 
     /// <summary>Takes a few commands, so it is for a repository in which something else was wrong already.</summary>
     /// <returns><see langword="null"/> when git can read the commit and its directories, or when there is none yet.</returns>
+    /// <exception cref="ConfigDamagedException">git does not know the format of the repository any more.</exception>
     /// <exception cref="RefsDamagedException">The branch got lost with all the others.</exception>
     public static async Task<HeadUnreadableException?> FindAsync(RepositoryContext repository, CancellationToken cancellationToken)
     {
+        DamagedConfigFile.EnsureNone(repository);
         DamagedRefFiles.EnsureNone(repository);
         var branch = await ReadAsync(repository, ["symbolic-ref", "--quiet", "HEAD"], cancellationToken) ?? await ReadFileAsync(repository, cancellationToken);
         var isReadable = await ReadAsync(repository, ["rev-parse", "--verify", "--quiet", "HEAD"], cancellationToken) is { Length: > 0 } commit

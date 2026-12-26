@@ -244,6 +244,8 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
     private async Task PrepareAsync(WriteSession session, CancellationToken cancellationToken)
     {
         var repository = session.Repository;
+        DamagedConfigFile.EnsureNone(repository);
+        DamagedRefFiles.EnsureNone(repository);
         var config = await RepositoryConfig.ReadAsync(RunnerOf(repository), repository.CommandDirectory, cancellationToken);
         var assessment = await trust.AssessAsync(repository.CommandDirectory, repository.GitDirectory, repository.CommonDirectory, config, cancellationToken);
         if (!assessment.AllowsWrites)
@@ -251,7 +253,6 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
             throw new WritesNotAllowedException(assessment);
         }
 
-        DamagedRefFiles.EnsureNone(repository);
         session.Durability = Durability.Of(config, repository.Capabilities, OperatingSystem.IsWindows());
         session.RequiredFilters = RequiredFilters.Of(config);
         session.IsSparse = RepositoryConfig.IsSet(config, "core.sparsecheckout");
