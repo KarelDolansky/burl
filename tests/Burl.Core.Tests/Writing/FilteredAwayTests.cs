@@ -74,6 +74,19 @@ public sealed class FilteredAwayTests : IDisposable
     }
 
     [Fact]
+    public async Task AFileThatWasOnlyTakenOutOfTheIndex_IsComparedOnce()
+    {
+        _repository.Git("rm", "--quiet", "--cached", "a.nb", "c.swap");
+
+        (await Should.ThrowAsync<FilteredAwayException>(() => StashAsync(evenIfFiltered: false))).Paths.ShouldBe(["a.nb"]);
+        _repository.Git("add", "a.nb");
+        (await StashAsync(evenIfFiltered: false)).ShouldBeTrue();
+
+        _repository.Git("status", "--porcelain").ShouldBeEmpty();
+        _repository.Git("show", "stash@{0}^3:c.swap").ShouldBe("ba");
+    }
+
+    [Fact]
     public async Task ALongFile_IsComparedToItsEnd()
     {
         var code = string.Concat(Enumerable.Range(1, 40_000).Select(line => $"code {line}\n"));

@@ -38,7 +38,7 @@ internal static class GitAttributes
     private static async Task<IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>> ReadAsync(
         WriteSession session, IEnumerable<string> files, IReadOnlyList<string> options, string? commit, CancellationToken cancellationToken)
     {
-        using var input = new MemoryStream(Encoding.UTF8.GetBytes(string.Concat(files.Select(file => file + '\0'))));
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(string.Concat(files.Distinct(StringComparer.Ordinal).Select(file => file + '\0'))));
         if (input.Length == 0)
         {
             return new Dictionary<string, IReadOnlyDictionary<string, string>>();

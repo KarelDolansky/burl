@@ -425,7 +425,7 @@ public static class StashWriteService
         await Task.WhenAll(changed, untracked);
         var changes = changed.Result;
         var isStashed = paths is null ? _ => true : Selection(paths);
-        var files = changes.Written.Select(file => file.Path).Concat(changes.Deleted).Concat(untracked.Result).Where(isStashed).ToList();
+        var files = changes.Written.Select(file => file.Path).Concat(changes.Deleted).Union(untracked.Result, StringComparer.Ordinal).Where(isStashed).ToList();
         if (files.Find(IsRepository) is { } repository && (paths is not null || files.TrueForAll(IsRepository)))
         {
             throw new PathNotStashableException(repository.TrimEnd('/'), "it is a repository of its own, whose files git does not put into a stash.");
