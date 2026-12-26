@@ -399,7 +399,7 @@ public sealed class AutomaticStashTests : IDisposable
     {
         UseRefs(refs);
         var deleted = LeaveBehind();
-        _repository.DamageObject(deleted, delete: true);
+        _repository.DamageObject(deleted, ObjectDamage.Deleted);
         _repository.WriteFile("a.txt", Mine).Git("add", "a.txt");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         (await StatusService.GetStatusAsync(context, Token)).LeftStash.ShouldBeNull();
@@ -471,7 +471,7 @@ public sealed class AutomaticStashTests : IDisposable
         UseRefs(refs);
         Stop(operation, "settings.txt");
         var deleted = StashOf(operation);
-        _repository.DamageObject(deleted, delete: true);
+        _repository.DamageObject(deleted, ObjectDamage.Deleted);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         var failure = await Should.ThrowAsync<ChangesPutAsideException>(() => EndAsync(step, context));

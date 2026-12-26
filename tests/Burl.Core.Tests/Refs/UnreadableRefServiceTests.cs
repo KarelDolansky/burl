@@ -21,9 +21,6 @@ public sealed class UnreadableRefServiceTests : IDisposable
 
     public static TheoryData<Damage> AllDamage => [.. Enum.GetValues<Damage>()];
 
-    /// <summary>git reads no reflog that names an object whose file is damaged; it only passes over missing ones.</summary>
-    public static TheoryData<Damage> DamageOutsideReflogs => [.. Enum.GetValues<Damage>().Where(damage => damage != Damage.EmptyCommitFile)];
-
     private readonly TestRepository _repository = TestRepository.Create();
     private readonly string _first;
     private readonly string _second;
@@ -78,7 +75,7 @@ public sealed class UnreadableRefServiceTests : IDisposable
                     _repository.Git("update-ref", name, commit);
                 }
 
-                _repository.DamageObject(commit, delete: damage != Damage.EmptyCommitFile);
+                _repository.DamageObject(commit, damage == Damage.EmptyCommitFile ? ObjectDamage.Empty : ObjectDamage.Deleted);
                 return new UnreadableRef(name, UnreadableRefReason.MissingObject);
         }
     }
@@ -121,7 +118,7 @@ public sealed class UnreadableRefServiceTests : IDisposable
     }
 
     [Theory]
-    [MemberData(nameof(DamageOutsideReflogs))]
+    [MemberData(nameof(AllDamage))]
     public async Task LostCommitsAreFoundNextToADamagedRef(Damage damage)
     {
         _repository.Git("reset", "--quiet", "--hard", _first);
@@ -131,11 +128,28 @@ public sealed class UnreadableRefServiceTests : IDisposable
         (await LostCommitService.ListAsync(context, Token)).ShouldHaveSingleItem().Commit.Id.ShouldBe(_second);
     }
 
-    [Fact]
-    public async Task LostCommitsAreFoundWithoutTheLastCommitOfTheBranch()
+    [Theory]
+    [InlineData(ObjectDamage.Empty)]
+    [InlineData(ObjectDamage.Zeros)]
+    [InlineData(ObjectDamage.Deleted)]
+    public async Task LostCommitsAreFoundWithoutTheLastCommitOfTheBranch(ObjectDamage damage)
     {
         var last = _repository.Commit("Three");
-        _repository.DamageObject(last, delete: true);
+        _repository.DamageObject(last, damage);
+        await using var context = await OpenAsync();
+
+        (await LostCommitService.ListAsync(context, Token)).ShouldHaveSingleItem().Commit.Id.ShouldBe(_second);
+    }
+
+    [Fact]
+    public async Task LostCommitsThatCannotBeCheckedOut_AreLeftOutNextToADamagedOne()
+    {
+        _repository.WriteFile("a.txt", "three\n");
+        _repository.Commit("Three");
+        _repository.DamageObject(_repository.Git("rev-parse", "HEAD^{tree}"), ObjectDamage.Empty);
+        var last = _repository.Git("commit-tree", "-p", "HEAD", "-m", "Four", _first + "^{tree}");
+        _repository.Git("update-ref", "HEAD", last);
+        _repository.DamageObject(last, ObjectDamage.Empty);
         await using var context = await OpenAsync();
 
         (await LostCommitService.ListAsync(context, Token)).ShouldHaveSingleItem().Commit.Id.ShouldBe(_second);
@@ -146,7 +160,7 @@ public sealed class UnreadableRefServiceTests : IDisposable
     {
         _repository.WriteFile("a.txt", "stashed\n");
         _repository.Git("stash", "push", "--quiet");
-        _repository.DamageObject(_repository.Git("rev-parse", "refs/stash"), delete: true);
+        _repository.DamageObject(_repository.Git("rev-parse", "refs/stash"), ObjectDamage.Deleted);
         _repository.Git("reset", "--quiet", "--hard", _first);
         await using var context = await OpenAsync();
 
@@ -158,7 +172,7 @@ public sealed class UnreadableRefServiceTests : IDisposable
     {
         var other = _repository.Git("commit-tree", "-m", "Lost with its file", "HEAD^{tree}");
         _repository.Git("update-ref", "refs/remotes/origin/broken", other);
-        _repository.DamageObject(other, delete: true);
+        _repository.DamageObject(other, ObjectDamage.Deleted);
         await using var context = await OpenAsync();
 
         var published = await Should.ThrowAsync<CommitPublishedException>(() =>
@@ -175,7 +189,7 @@ public sealed class UnreadableRefServiceTests : IDisposable
     {
         var other = _repository.Git("commit-tree", "-m", "Lost with its file", "HEAD^{tree}");
         _repository.Git("update-ref", "refs/heads/broken", other);
-        _repository.DamageObject(other, delete: true);
+        _repository.DamageObject(other, ObjectDamage.Deleted);
         await using var context = await OpenAsync();
 
         await UndoCommitService.UndoAsync(Infrastructure.Writers.Create(), context, _second, evenIfPublished: false, Token);
@@ -189,7 +203,7 @@ public sealed class UnreadableRefServiceTests : IDisposable
         var other = _repository.Git("commit-tree", "-m", "Lost with its file", "HEAD^{tree}");
         _repository.Git("update-ref", "refs/remotes/origin/broken", other);
         _repository.Git("update-ref", "refs/remotes/origin/main", _second);
-        _repository.DamageObject(other, delete: true);
+        _repository.DamageObject(other, ObjectDamage.Deleted);
         await using var context = await OpenAsync();
 
         var published = await Should.ThrowAsync<CommitPublishedException>(() =>

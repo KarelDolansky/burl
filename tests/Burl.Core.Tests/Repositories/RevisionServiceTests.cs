@@ -1,3 +1,4 @@
+using Burl.Core.Git;
 using Burl.Core.Repositories;
 using Burl.Testing;
 
@@ -80,6 +81,25 @@ public sealed class RevisionServiceTests : IAsyncLifetime
     [InlineData("HEAD\nHEAD")]
     [InlineData("missing")]
     public async Task WhatIsNoRevisionNamesNothing(string revision) => (await ResolveAsync(revision)).ShouldBeNull();
+
+    [Fact]
+    public async Task ADamagedCommitIsNone()
+    {
+        var commit = _repository.WriteFile("a.txt", "one\n").Commit("First");
+        _repository.DamageObject(commit, ObjectDamage.Empty);
+
+        (await ResolveAsync("HEAD")).ShouldBeNull();
+        (await ResolveAsync(commit)).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task GitThatFailsIsNoAnswer()
+    {
+        _repository.WriteFile("a.txt", "one\n").Commit("First");
+        File.Move(Path.Combine(_repository.GitDirectory, "HEAD"), Path.Combine(_repository.GitDirectory, "gone"));
+
+        await Should.ThrowAsync<GitCommandFailedException>(() => ResolveAsync("HEAD"));
+    }
 
     private Task<string?> ResolveAsync(string revision) => RevisionService.ResolveCommitAsync(_opened, revision, Token);
 }

@@ -23,6 +23,9 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
     /// <summary>The indexes of the same working trees.</summary>
     private readonly ConcurrentDictionary<string, IndexLock> _indexes = new(StringComparer.Ordinal);
 
+    /// <summary>What is known of the objects, by the directory that the worktrees share.</summary>
+    private readonly ConcurrentDictionary<string, LooseObjects> _objects = new(StringComparer.Ordinal);
+
     /// <summary>
     /// Runs a local write. It is cancellable only until it starts: git stopped in the middle would leave its lock file
     /// and half of its changes behind, so <paramref name="write"/> gets a token that is never cancelled.
@@ -222,10 +225,13 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
     private RepositoryGate GateOf(RepositoryContext repository) => _gates.GetOrAdd(repository.CommonDirectory, _ => new RepositoryGate());
 
     private WriteSession SessionOf(RepositoryContext repository, WorkingTreeHold? files) =>
-        new(repository, trust.BaseRunner, options.Value.CheckFreeSpace ? freeSpace : null, IndexOf(repository)) { WorkingTree = files };
+        new(repository, trust.BaseRunner, options.Value.CheckFreeSpace ? freeSpace : null, IndexOf(repository), ObjectsOf(repository)) { WorkingTree = files };
 
     private IndexLock IndexOf(RepositoryContext repository) =>
         _indexes.GetOrAdd(repository.GitDirectory, directory => new IndexLock(directory, options.Value));
+
+    private LooseObjects ObjectsOf(RepositoryContext repository) =>
+        _objects.GetOrAdd(repository.CommonDirectory, directory => new LooseObjects(directory));
 
     private WorkingTreeHold HoldOf(RepositoryContext repository) =>
         new(_workingTrees.GetOrAdd(repository.GitDirectory, _ => new SemaphoreSlim(1, 1)));

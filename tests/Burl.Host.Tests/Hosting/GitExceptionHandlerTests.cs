@@ -2,6 +2,7 @@ using Burl.Core.Committing;
 using Burl.Core.Files;
 using Burl.Core.Git;
 using Burl.Core.Remotes;
+using Burl.Core.Repositories;
 using Burl.Core.Stashes;
 using Burl.Core.Writing;
 using Burl.Host.Hosting;
@@ -29,6 +30,9 @@ public sealed class GitExceptionHandlerTests
         { new FilesHeldException(["a.txt"]), StatusCodes.Status409Conflict, "files-held" },
         { new NamesTooLongException(["a.txt"]), StatusCodes.Status409Conflict, "names-too-long" },
         { new ContentsNotDownloadedException(2, "error", inner: null), StatusCodes.Status409Conflict, "contents-not-downloaded" },
+        { new DamagedContentsException(["a.txt"]), StatusCodes.Status409Conflict, "contents-damaged" },
+        { new DamagedObjectsException("/repository/.git", ["objects/12/34"]), StatusCodes.Status409Conflict, "objects-damaged" },
+        { new HeadUnreadableException("main"), StatusCodes.Status409Conflict, "head-unreadable" },
         { new FilterFailedException("error", new InvalidOperationException()), StatusCodes.Status409Conflict, "filter-failed" },
         { new GitStoppedException("git switch ended."), StatusCodes.Status422UnprocessableEntity, "git-stopped" },
         { new DiskFullException(neededBytes: 2, freeBytes: 1), StatusCodes.Status409Conflict, "disk-full" },

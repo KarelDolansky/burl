@@ -159,6 +159,16 @@ for them (`SchemaReferenceIds`).
   would take 15 s instead of 0.4, so from 50 files on `add` uses `core.fsyncMethod=batch`, and Burl then flushes the
   whole file system once (`syncfs`, about 0.1 s): with btrfs `batch` alone is not enough, and no ref names the objects
   yet. The copies of discarded files are flushed before the files go, and the restored files before the copies go.
+- **Nothing is stored beside damaged objects.** Other programs do not wait for the disk, so after a power failure the
+  repository can have object files that are empty, full of zeros or half written. git takes such an object for stored: `add`,
+  `commit` and `stash` do not write the content again and report nothing, the status is clean, and the next switch deletes the
+  only good copy. So before a command that stores something Burl reads the newest 1,000 objects that are in no pack
+  (`LooseObjects`), and later only those in directories that changed. When some are damaged, nothing is done (409
+  `objects-damaged` with the files, to be moved out of the repository). The first write takes about 60 ms longer.
+- **No file goes whose content git cannot read back.** A switch or a reset replaces files without changes, because git has
+  them. When the object is damaged it does not, and the file is the only copy. The check that looks for missing contents
+  (`MissingContents`) therefore looks also at the ones that get replaced, reads all of them that are in no pack, and refuses
+  with 409 `contents-damaged`. `cat-file --batch-check` alone does not notice an object that is half written.
 - **A write ends with git, not with its output.** A program that a hook leaves in the background holds git's output
   open, so waiting for the end of the output kept a commit running for as long as that program did. Half a second
   after git has exited its output counts as complete; the rest is read and dropped, as a closed pipe would end the
@@ -1124,6 +1134,14 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   warnings of `for-each-ref` and `cat-file --batch-check`) and runs it once more without them: `--exclude` for a walk, the
   names of the readable refs for a list. The check costs nothing while all refs are fine. `/refs` names the refs left out, and
   the Branches view shows them with the reason.
+- **A last commit that git cannot read.** With an empty file of the current branch, or with none at all, git takes the
+  branch for one without commits: all files are new, unstaging removes them from the index, and with the file gone a commit
+  starts a new history. The reflog of the branch tells: git deletes it with the branch, so one that is left belongs to a
+  branch that was lost. When the commit or one of its directories is damaged, git only fails. The status then says which
+  branch it is (409 `head-unreadable`, `UnreadableHead`), and no write starts from it. The way out is a branch at an earlier
+  commit. git refuses to switch to it, because it cannot tell which files have changes, so Burl creates the branch with
+  `update-ref` and points HEAD to it with `symbolic-ref`: no file and nothing staged changes, and the work of the lost commit
+  shows up as changes.
 - **History view state is in the URL.** The filters (`ref`, `path`, `author`, `since`, `until`, `text` with `regex`
   and `case`), the selected commit and the file of it whose diff is shown (`file`) are query parameters of
   `/repo/{id}/history`, so `burl log` and a restored tab open the same list. Without a `ref` the view lists all

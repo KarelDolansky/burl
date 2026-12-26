@@ -413,14 +413,14 @@ internal static class FilesInTheWay
     }
 
     /// <summary>
-    /// Prepares the contents of all files that differ between the index and a commit. It is the last of the checks, as every
-    /// preparation, because it may download.
+    /// Prepares the contents of all files that differ between the index and a commit, when there is no HEAD: git replaces no
+    /// file then that is in the index. It is the last of the checks, as every preparation, because it may download.
     /// </summary>
     /// <exception cref="ContentsNotDownloadedException">git has not all contents and could not download them.</exception>
     /// <exception cref="FilterFailedException">A filter that git needs for them failed.</exception>
     /// <exception cref="DiskFullException">They do not fit on the disk.</exception>
     private static async Task PrepareAllAsync(WriteSession session, string commit, CancellationToken cancellationToken) =>
-        await WrittenContents.PrepareForCheckoutAsync(session, await TreeChanges.FromIndexAsync(session, commit, cancellationToken), cancellationToken);
+        await WrittenContents.PrepareForCheckoutAsync(session, await TreeChanges.FromIndexAsync(session, commit, cancellationToken) with { OldContents = [] }, cancellationToken);
 
     /// <summary>Checks that git can replace, delete and create the files of changes.</summary>
     /// <exception cref="FilesHeldException">git could not replace or delete some of them.</exception>

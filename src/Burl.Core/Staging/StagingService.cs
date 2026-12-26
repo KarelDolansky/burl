@@ -37,6 +37,7 @@ public static class StagingService
 
     /// <summary>Puts the index entries of the paths back to HEAD (removes them before the first commit); HEAD stays.</summary>
     /// <inheritdoc cref="StageAsync"/>
+    /// <exception cref="HeadUnreadableException">git cannot read HEAD, and would remove the entries as before the first commit.</exception>
     public static Task UnstageAsync(RepositoryWriter writer, RepositoryContext repository, IReadOnlyList<string> paths, CancellationToken cancellationToken) =>
         RunAsync(writer, repository, paths, UnstageAsync, cancellationToken);
 

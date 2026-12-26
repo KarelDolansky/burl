@@ -86,6 +86,15 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             ContentsNotDownloadedException notDownloaded => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "contents-not-downloaded", "Files not downloaded", notDownloaded.Message),
                 ("output", notDownloaded.Output)),
+            DamagedContentsException damaged => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "contents-damaged", "Repository damaged", damaged.Message),
+                ("paths", damaged.Paths)),
+            DamagedObjectsException objects => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "objects-damaged", "Repository damaged", objects.Message),
+                ("paths", objects.Paths)),
+            HeadUnreadableException unreadable => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "head-unreadable", "Last commit not readable", unreadable.Message),
+                ("branch", unreadable.Branch)),
             FilterFailedException filterFailed => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "filter-failed", "Files not ready", filterFailed.Message),
                 ("output", filterFailed.Output)),

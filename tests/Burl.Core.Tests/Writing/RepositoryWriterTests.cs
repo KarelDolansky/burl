@@ -208,7 +208,7 @@ public sealed class RepositoryWriterTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         (await ResolveAsync(context, "HEAD^2")).ShouldBeNull();
 
-        _repository.DamageObject(commit, delete: false);
+        _repository.DamageObject(commit, ObjectDamage.Empty);
 
         await Should.ThrowAsync<GitRefusedException>(() => ResolveAsync(context, revision));
     }

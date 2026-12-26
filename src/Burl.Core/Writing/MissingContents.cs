@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Burl.Core.Git;
 using Burl.Core.Repositories;
@@ -5,51 +6,83 @@ using Burl.Core.Repositories;
 namespace Burl.Core.Writing;
 
 /// <summary>
-/// Downloads the files of commits that a partial clone does not have, before a write needs them. git would do it itself,
-/// but only after it has deleted files, so without a connection it stops part way.
+/// Makes sure that the repository has the contents that a write needs, and those that it replaces. git finds out what is
+/// missing only after it has deleted files, and does not look at all whether it has the content of a file that it deletes:
+/// after a power failure the object can be damaged, and the file the only copy. A partial clone downloads what is missing.
 /// </summary>
 internal static class MissingContents
 {
-    private const string MissingSuffix = " missing";
-
     /// <summary>The fetch that git itself starts for missing objects: the remote is told nothing about what is here.</summary>
     private static readonly KeyValuePair<string, string> NoNegotiation = new("fetch.negotiationAlgorithm", "noop");
 
-    /// <summary>Downloads the contents that are not here.</summary>
-    /// <exception cref="ContentsNotDownloadedException">Some of them cannot be downloaded.</exception>
-    public static async Task DownloadAsync(WriteSession session, IEnumerable<WrittenContent> contents, CancellationToken cancellationToken)
+    /// <param name="session">The write.</param>
+    /// <param name="needed">What git reads.</param>
+    /// <param name="replaced">What the files have that git replaces or deletes.</param>
+    /// <param name="cancellationToken">Cancels the check and the download.</param>
+    /// <returns>The sizes of the contents by object id.</returns>
+    /// <exception cref="DamagedContentsException">Some of them cannot be read.</exception>
+    /// <exception cref="ContentsNotDownloadedException">Some of the needed ones cannot be downloaded.</exception>
+    public static async Task<IReadOnlyDictionary<string, long>> EnsureHereAsync(
+        WriteSession session,
+        IReadOnlyList<WrittenContent> needed,
+        IReadOnlyList<WrittenContent> replaced,
+        CancellationToken cancellationToken)
     {
-        if (!session.Repository.IsPartialClone)
+        var sizes = await ReadSizesAsync(session, needed.Concat(replaced).Select(content => content.ObjectId), cancellationToken);
+        var damaged = needed.Concat(replaced).Where(content => !sizes.ContainsKey(content.ObjectId) && !IsPromised(content)).ToList();
+        if (damaged.Count > 0)
         {
-            return;
+            throw new DamagedContentsException([.. damaged.Select(content => content.Path).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)]);
         }
 
-        var missing = await FindAsync(session, [.. contents.Select(content => content.ObjectId).Distinct(StringComparer.Ordinal)], cancellationToken);
-        if (missing.Count > 0)
+        var promised = needed.Select(content => content.ObjectId).Where(id => !sizes.ContainsKey(id)).Distinct(StringComparer.Ordinal).ToList();
+        if (promised.Count > 0)
         {
-            await FetchAsync(session, missing, cancellationToken);
+            await FetchAsync(session, promised, cancellationToken);
+            foreach (var (id, size) in await ReadSizesAsync(session, promised, cancellationToken))
+            {
+                sizes[id] = size;
+            }
         }
+
+        return sizes;
+
+        bool IsPromised(WrittenContent content) => session.Repository.IsPartialClone && !session.Objects.Contains(content.ObjectId);
     }
 
-    /// <summary>The objects that are not in the repository, by <c>cat-file --batch-check</c>.</summary>
-    public static async Task<IReadOnlyList<string>> FindAsync(WriteSession session, IReadOnlyList<string> objectIds, CancellationToken cancellationToken)
+    /// <summary>The sizes of the objects by their ids, without those that git cannot read.</summary>
+    public static async Task<Dictionary<string, long>> ReadSizesAsync(WriteSession session, IEnumerable<string> objectIds, CancellationToken cancellationToken)
     {
-        if (objectIds.Count == 0)
+        var sizes = new Dictionary<string, long>(StringComparer.Ordinal);
+        var distinct = objectIds.Distinct(StringComparer.Ordinal).ToList();
+        if (distinct.Count == 0)
         {
-            return [];
+            return sizes;
         }
 
-        var result = await session.ReadAsync(["cat-file", "--batch-check"], Lines(objectIds), cancellationToken);
-        return
-        [
-            .. Encoding.ASCII.GetString(result.StandardOutput.Span).Split('\n')
-                .Where(line => line.EndsWith(MissingSuffix, StringComparison.Ordinal))
-                .Select(line => line[..^MissingSuffix.Length]),
-        ];
+        using var input = Lines(distinct);
+        var result = await session.ReadAsync(["cat-file", "--batch-check"], input, cancellationToken);
+
+        // <id> SP <type> SP <size>, or <id> SP missing.
+        foreach (var line in Encoding.ASCII.GetString(result.StandardOutput.Span).Split('\n'))
+        {
+            if (line.Split(' ') is [var id, _, var size])
+            {
+                sizes[id] = long.Parse(size, NumberStyles.None, CultureInfo.InvariantCulture);
+            }
+        }
+
+        // git reads only the start of each, so it does not notice an object that is half written.
+        foreach (var id in await session.Objects.FindDamagedAsync(sizes.Keys, cancellationToken))
+        {
+            sizes.Remove(id);
+        }
+
+        return sizes;
     }
 
     /// <summary>Asks the remotes that promised the objects one after another, like git.</summary>
-    private static async Task FetchAsync(WriteSession session, IReadOnlyList<string> objectIds, CancellationToken cancellationToken)
+    private static async Task FetchAsync(WriteSession session, List<string> objectIds, CancellationToken cancellationToken)
     {
         GitCommandFailedException? failure = null;
         foreach (var remote in RepositoryConfig.PromisorRemotes(await session.ReadConfigAsync(cancellationToken)))
@@ -81,4 +114,11 @@ public sealed class ContentsNotDownloadedException(int count, string output, Exc
 {
     /// <summary>git's explanation (its standard error).</summary>
     public string Output => output;
+}
+
+/// <summary>git cannot read contents that a write needs or replaces, because the repository is damaged; nothing was done.</summary>
+public sealed class DamagedContentsException(IReadOnlyList<string> paths)
+    : Exception($"Nothing was done: the repository is damaged, as after a power failure. git cannot read its copy of {FilesInTheWayException.Name(paths)}, so what the working tree has may be the only good one. Save a copy of it elsewhere. Then move the objects that \"git fsck\" calls empty or corrupt out of the repository, and run \"git hash-object -w\" on {(paths.Count == 1 ? "the file" : "the files")} to store {(paths.Count == 1 ? "it" : "them")} again.")
+{
+    public IReadOnlyList<string> Paths => paths;
 }

@@ -18,6 +18,8 @@ internal sealed record HeadPosition(string Commit, string Name)
     private static readonly string[] Command = ["rev-parse", "HEAD", "--symbolic-full-name", "HEAD"];
     private static readonly IReadOnlySet<int> ExitCodes = new HashSet<int> { 0, 128 };
 
+    public bool HasCommit => Commit.Length > 0;
+
     private string? Branch => Name.StartsWith(Heads, StringComparison.Ordinal) ? Name[Heads.Length..] : null;
 
     public static async Task<HeadPosition> ReadAsync(WriteSession session, CancellationToken cancellationToken)

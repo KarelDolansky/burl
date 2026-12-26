@@ -24,7 +24,7 @@ public sealed class WriteSession
 
     /// <summary>The commands that move HEAD or the branch it is on.</summary>
     private static readonly FrozenSet<string> HeadCommands = FrozenSet.Create(
-        StringComparer.Ordinal, "checkout", "cherry-pick", "commit", "merge", "rebase", "reset", "revert", "switch");
+        StringComparer.Ordinal, "checkout", "cherry-pick", "commit", "merge", "rebase", "reset", "revert", "switch", "symbolic-ref");
 
     /// <summary>What to do after a command that was stopped while it changed files.</summary>
     internal const string HalfDone = "Some files may have their new content already and look like changes of yours: discard the changes you did not make, then try again.";
@@ -44,11 +44,12 @@ public sealed class WriteSession
     /// <summary>What HEAD named before the write looked at anything; null when it does not matter.</summary>
     private HeadPosition? _head;
 
-    internal WriteSession(RepositoryContext repository, IGitRunner runner, IFreeSpace? freeSpace, IndexLock index)
+    internal WriteSession(RepositoryContext repository, IGitRunner runner, IFreeSpace? freeSpace, IndexLock index, LooseObjects objects)
     {
         _repository = repository;
         _runner = runner;
         _index = index;
+        Objects = objects;
         Space = new DiskSpace(repository, freeSpace);
     }
 
@@ -62,6 +63,9 @@ public sealed class WriteSession
 
     /// <summary>What the write puts on the disk.</summary>
     internal DiskSpace Space { get; }
+
+    /// <summary>The objects that are in no pack.</summary>
+    internal LooseObjects Objects { get; }
 
     /// <summary>The filters that must work before a command changes files.</summary>
     internal RequiredFilters RequiredFilters { get; set; } = RequiredFilters.None;
@@ -93,6 +97,8 @@ public sealed class WriteSession
 
     /// <summary>Runs a write command with data on standard input or its own time limit.</summary>
     /// <exception cref="RepositoryLockedException">Another git process holds a lock of the repository.</exception>
+    /// <exception cref="DamagedObjectsException">The repository has damaged objects that git takes for stored.</exception>
+    /// <exception cref="HeadUnreadableException">git would take the current branch for one without commits.</exception>
     public async Task<GitResult> RunAsync(IReadOnlyList<string> arguments, WriteInput input, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(input);
@@ -127,11 +133,17 @@ public sealed class WriteSession
             await _index.WaitAsync(request.Subcommand, cancellationToken);
         }
 
+        await Objects.EnsureNoneDamagedAsync(arguments, cancellationToken);
         var autoStash = await AutoStash.BeforeAsync(this, arguments, cancellationToken);
         var rollback = MergeMayLoseChanges && request.Subcommand == "merge" ? await MergeRollback.PrepareAsync(this, cancellationToken) : null;
         if (dependsOnHead && _head is { } seen)
         {
             seen.EnsureIsStill(await HeadPosition.ReadAsync(this, cancellationToken));
+            if (!seen.HasCommit && request.Subcommand != "symbolic-ref" && await UnreadableHead.FindAsync(_repository, cancellationToken) is { } unreadable)
+            {
+                throw unreadable;
+            }
+
             _head = movesHead ? null : seen;
         }
 

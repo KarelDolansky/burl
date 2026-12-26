@@ -708,6 +708,24 @@ public sealed class DiscardServiceTests : IDisposable
         (await DiscardService.ListAsync(_writer, backups, context, Token)).ShouldHaveSingleItem();
     }
 
+    [Theory]
+    [InlineData(ObjectDamage.Empty)]
+    [InlineData(ObjectDamage.HalfZeros)]
+    public async Task UndoAsync_ReplacesNoFileWhoseContentIsDamagedInGit(ObjectDamage damage)
+    {
+        var backups = await InterruptAsync();
+        var written = string.Join('\n', Enumerable.Range(0, 5000));
+        _repository.WriteFile("a.txt", written);
+        _repository.DamageObject(_repository.Git("hash-object", "-w", "a.txt"), damage);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var id = (await DiscardService.ListAsync(_writer, backups, context, Token)).ShouldHaveSingleItem().BackupId;
+
+        var conflict = await Should.ThrowAsync<DiscardUndoConflictException>(() => DiscardService.UndoAsync(_writer, backups, context, id, Token));
+
+        conflict.Paths.ShouldBe(["a.txt"]);
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe(written);
+    }
+
     [Fact]
     public async Task ListAsync_LeavesOutADiscardThatChangedNothingOrStillRuns()
     {

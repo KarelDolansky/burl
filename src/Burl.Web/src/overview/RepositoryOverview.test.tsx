@@ -1,8 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CommitSummary } from '../api/history';
+import { commands } from '../keyboard/commands';
+import { KeyboardContext, type KeyboardContextValue } from '../keyboard/keyboardContext';
+import { Keymap, noOverrides } from '../keyboard/keymap';
 import { json, mockApi, problem } from '../test/mockApi';
 import { testTip } from '../test/refs';
 import { RepositoryOverview } from './RepositoryOverview';
@@ -53,15 +56,33 @@ function api(commitId: string | null) {
   };
 }
 
-function renderOverview(props: { showChanges?: boolean; showCommits?: boolean }) {
+function renderOverview(
+  props: { showChanges?: boolean; showCommits?: boolean },
+  run: KeyboardContextValue['run'] = () => false,
+) {
+  const keyboard: KeyboardContextValue = {
+    keymap: new Keymap(commands, noOverrides),
+    register: () => () => undefined,
+    isAvailable: () => true,
+    run,
+    enterModal: () => () => undefined,
+  };
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter>
-        <RepositoryOverview repoId={repoId} hint="Select a file." {...props} />
-      </MemoryRouter>
+      <KeyboardContext value={keyboard}>
+        <MemoryRouter>
+          <RepositoryOverview repoId={repoId} hint="Select a file." {...props} />
+        </MemoryRouter>
+      </KeyboardContext>
     </QueryClientProvider>,
   );
 }
+
+const unreadable = {
+  ...api(id),
+  [`GET ${path}/status`]: () =>
+    problem(409, 'head-unreadable', 'git cannot read the last commit.', { branch: 'main' }),
+};
 
 describe('RepositoryOverview', () => {
   afterEach(() => {
@@ -118,5 +139,26 @@ describe('RepositoryOverview', () => {
 
     expect(await screen.findByText(/git ended with 128/)).toBeDefined();
     expect(await screen.findByRole('region', { name: 'Last commits' })).toBeDefined();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('leads to earlier commits when git cannot read the last one', async () => {
+    const run = vi.fn(() => true);
+    mockApi(unreadable);
+    renderOverview({ showChanges: true }, run);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Lost commits…' }));
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+
+    expect(screen.getByRole('alert').textContent).toContain('git cannot read the last commit.');
+    expect(run.mock.calls).toEqual([['branch.recover'], ['view.history']]);
+  });
+
+  it('leaves the failed status to the view with the changes', async () => {
+    mockApi(unreadable);
+    renderOverview({ showCommits: true });
+
+    expect(await screen.findByRole('region', { name: 'Stashes' })).toBeDefined();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

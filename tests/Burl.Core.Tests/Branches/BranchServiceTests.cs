@@ -137,7 +137,7 @@ public sealed class BranchServiceTests : IDisposable
         var damaged = _repository.WriteFile("b.txt", "b\n").Commit("Damaged");
         _repository.Git("switch", "--quiet", "main");
         var commit = CommitDetached(1);
-        _repository.DamageObject(damaged, delete: true);
+        _repository.DamageObject(damaged, ObjectDamage.Deleted);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         var question = await Should.ThrowAsync<CommitsLeftBehindException>(() => LeaveAsync("switch", context, leftCommit: null));

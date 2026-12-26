@@ -8,7 +8,7 @@ namespace Burl.Core.Parsing;
 /// <param name="Message">What moved it (<c>commit: …</c>, <c>reset: moving to …</c>).</param>
 public sealed record HeadMove(string Commit, DateTimeOffset At, string Message);
 
-/// <summary>Parses <c>git log --walk-reflogs -z --date=raw --format=<see cref="Format"/></c>.</summary>
+/// <summary>Parses <c>git log --walk-reflogs -z --date=raw --format=<see cref="Format"/></c>, and the file of a reflog.</summary>
 public static class ReflogParser
 {
     /// <summary>Commit id, selector (with <c>--date=raw</c> the time: <c>HEAD@{1700000000 +0100}</c>) and message.</summary>
@@ -50,4 +50,18 @@ public static class ReflogParser
 
         return moves;
     }
+
+    /// <summary>
+    /// The commits in the file of a reflog, last move first. Each line is <c>&lt;old id&gt; &lt;new id&gt; &lt;who and when&gt; TAB
+    /// &lt;message&gt;</c>; after a power failure the last ones can be cut off or hold nothing, so other lines are left out.
+    /// </summary>
+    public static IEnumerable<string> ParseFile(ReadOnlySpan<byte> content) =>
+        Encoding.UTF8.GetString(content)
+            .Split('\n')
+            .Select(line => line.Split(' ', 3))
+            .Where(fields => fields.Length == 3 && fields.Take(2).All(IsObjectId))
+            .Select(fields => fields[1])
+            .Reverse();
+
+    private static bool IsObjectId(string text) => text.Length is 40 or 64 && text.All(char.IsAsciiHexDigit);
 }

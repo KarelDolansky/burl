@@ -13,7 +13,7 @@ internal static class FileEndpoints
 
         repo.MapGet("/tree", GetTreeAsync)
             .WithName("GetTree")
-            .WithDescription("The entries of one directory at a commit, directories first, then by name; not recursive.");
+            .WithDescription("The entries of one directory at a commit, directories first, then by name; not recursive. Without a revision they are those of HEAD, and 409 head-unreadable like the status.");
 
         repo.MapGet("/blame", GetBlameAsync)
             .WithName("GetBlame")

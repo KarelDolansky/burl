@@ -1,4 +1,5 @@
 using System.Text;
+using Burl.Core.Git;
 
 namespace Burl.Core.Repositories;
 
@@ -15,13 +16,31 @@ public static class RevisionService
             return null;
         }
 
-        if (IsReadFromObjects(revision))
+        if (!IsReadFromObjects(revision))
+        {
+            return await RevParseAsync(repository, revision + "^{commit}", cancellationToken);
+        }
+
+        try
         {
             return (await repository.Objects.GetInfoAsync(revision + "^{commit}", cancellationToken))?.ObjectId;
         }
+        catch (GitCommandFailedException)
+        {
+            // cat-file ends at a damaged object. It is no commit then, but any other failure is not an answer.
+            if (await RevParseAsync(repository, revision, cancellationToken) is null)
+            {
+                throw;
+            }
 
+            return null;
+        }
+    }
+
+    private static async Task<string?> RevParseAsync(RepositoryContext repository, string revision, CancellationToken cancellationToken)
+    {
         var result = await repository.Runner.RunAsync(
-            repository.Request("rev-parse", "--verify", "--quiet", revision + "^{commit}") with { SuccessExitCodes = new HashSet<int> { 0, 1, 128 } },
+            repository.Request("rev-parse", "--verify", "--quiet", revision) with { SuccessExitCodes = new HashSet<int> { 0, 1, 128 } },
             cancellationToken);
         var output = Encoding.UTF8.GetString(result.StandardOutput.Span).Trim();
         return result.ExitCode == 0 && output.Length > 0 ? output : null;

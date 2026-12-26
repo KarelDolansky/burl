@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using Burl.Core.Git;
+using Burl.Core.Operations;
 using Burl.Core.Refs;
 using Burl.Core.Repositories;
 using Burl.Core.Staging;
@@ -77,7 +78,11 @@ public static partial class BranchService
     /// <param name="switchTo">Switch the working tree to the new branch.</param>
     /// <param name="leftCommit">The commit of a <see cref="CommitsLeftBehindException"/> when the user agreed to leave it; null to leave none.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
-    /// <remarks>A branch created from <c>refs/remotes/…</c> tracks it (pull and push go there); any other start point is not tracked.</remarks>
+    /// <remarks>
+    /// A branch created from <c>refs/remotes/…</c> tracks it (pull and push go there); any other start point is not tracked.
+    /// When git cannot read the commit that is checked out, the branch tracks nothing, and a switch changes neither files nor
+    /// the index.
+    /// </remarks>
     /// <exception cref="ArgumentException">The name or the start point is not valid.</exception>
     /// <exception cref="FilesInTheWayException">Switching would overwrite files that git does not track; there is no new branch.</exception>
     /// <exception cref="CommitsLeftBehindException">After switching no branch or tag would have the commits that were made without a branch; there is no new branch.</exception>
@@ -112,10 +117,16 @@ public static partial class BranchService
         async Task CreateAsync(WriteSession session, CancellationToken token)
         {
             var commit = await ResolveCommitAsync(session, startPoint, token);
-            if (switchTo)
+            if (switchTo && !await IsSwitchCheckedAsync(session, commit, leftCommit, token))
             {
-                await FilesInTheWay.EnsureNoneForCheckoutAsync(session, commit, token);
-                await EnsureNoneLeftBehindAsync(session, commit, leftCommit, token);
+                if (!await UnreadableHead.IsReadableAsync(session.Repository, commit, token))
+                {
+                    throw new GitRefusedException($"git cannot read all directories of the commit {commit[..12]} either.");
+                }
+
+                await RefusableAsync(session, ["update-ref", Heads + name, commit, string.Empty], token);
+                await RefusableAsync(session, ["symbolic-ref", "HEAD", Heads + name], token);
+                return;
             }
 
             if (switchTo && await HeadAsync(session, token) is null)
@@ -131,6 +142,36 @@ public static partial class BranchService
                 await SwitchToNewAsync(session, name, token);
             }
         }
+    }
+
+    /// <summary>Checks that nothing gets lost when the files of a commit are checked out.</summary>
+    /// <returns>
+    /// False when git cannot read the commit that is checked out. It could then only refuse to switch, because it does not
+    /// know which files have changes. When HEAD names the new branch instead, all files and the index stay as they are.
+    /// </returns>
+    /// <exception cref="OperationInProgressException">git cannot read the commit, and an operation goes on from it.</exception>
+    private static async Task<bool> IsSwitchCheckedAsync(WriteSession session, string commit, string? leftCommit, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (await session.ResolveAsync("HEAD^{commit}", cancellationToken) is not null || await UnreadableHead.FindAsync(session.Repository, cancellationToken) is null)
+            {
+                await FilesInTheWay.EnsureNoneForCheckoutAsync(session, commit, cancellationToken);
+                await EnsureNoneLeftBehindAsync(session, commit, leftCommit, cancellationToken);
+                return true;
+            }
+        }
+        catch (GitCommandFailedException)
+        {
+            if (await UnreadableHead.FindAsync(session.Repository, cancellationToken) is null)
+            {
+                throw;
+            }
+        }
+
+        return await StatusService.DetectOperationAsync(session.Repository, cancellationToken) is { } running
+            ? throw new OperationInProgressException(running, "branch")
+            : false;
     }
 
     /// <summary>

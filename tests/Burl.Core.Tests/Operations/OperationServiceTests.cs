@@ -863,7 +863,7 @@ public sealed class OperationServiceTests : IDisposable
         (await StatusService.DetectOperationAsync(context, Token)).ShouldBeNull();
         repository.TryGit("cherry-pick", "topic").ExitCode.ShouldBe(1);
 
-        repository.DamageObject(topic, delete: true);
+        repository.DamageObject(topic, ObjectDamage.Deleted);
 
         (await StatusService.DetectOperationAsync(context, Token)).ShouldBe(OperationInProgress.CherryPick);
         (await OperationDetails.ReadAsync(context, Token)).Incoming.ShouldBe(topic);

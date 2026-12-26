@@ -119,9 +119,14 @@ public static class WriteCommandPolicy
         // them, or delete it once they are in the list of stashes. No other ref is written.
         ["update-ref"] =
         [
+            // Create a branch, which must not exist (the empty old value), when git cannot read HEAD and `branch` therefore fails.
+            new([], TakesPaths: false, Values: 2, CreatesBranch: true),
             new(["MERGE_AUTOSTASH"], TakesPaths: false, Values: 1),
             new(["-d", "MERGE_AUTOSTASH"], TakesPaths: false, Values: 1),
         ],
+
+        // Make a branch the current one without a look at files, when git cannot read the commit that is checked out.
+        ["symbolic-ref"] = [new(["HEAD"], TakesPaths: false, Values: 1)],
 
         // Merge a commit into the current branch with git's own message (no editor), rebase the current branch onto a
         // commit, both also as a pull does with what it fetched, rewrite its last commits by a list of steps (Burl's
@@ -235,7 +240,8 @@ public static class WriteCommandPolicy
     /// value as an option and it may start with <c>-</c>; it must still not be empty.
     /// </param>
     /// <param name="ValuesDifferInCase">The two values must be the same name in different letter case.</param>
-    private sealed record WriteCommandShape(string[] Options, bool TakesPaths, int Values = 0, bool FirstValueIsOptionArgument = false, bool ValuesDifferInCase = false)
+    /// <param name="CreatesBranch">The first value is the full name of a branch, and an empty old value after the values makes git refuse one that exists.</param>
+    private sealed record WriteCommandShape(string[] Options, bool TakesPaths, int Values = 0, bool FirstValueIsOptionArgument = false, bool ValuesDifferInCase = false, bool CreatesBranch = false)
     {
         public bool Matches(GitRequest request)
         {
@@ -256,7 +262,13 @@ public static class WriteCommandPolicy
                 return false;
             }
 
+            var first = tail.FirstOrDefault();
             tail = tail.Skip(Values).ToList();
+            if (CreatesBranch)
+            {
+                return first is not null && first.StartsWith("refs/heads/", StringComparison.Ordinal) && tail is [""] && request.StandardInputPaths is null;
+            }
+
             return TakesPaths
                 ? tail.SequenceEqual(PathArguments, StringComparer.Ordinal) && HasPaths(request)
                 : tail.Count == 0 && request.StandardInputPaths is null;

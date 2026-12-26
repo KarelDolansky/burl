@@ -93,7 +93,7 @@ export function useRemoteOperations(repoId: string) {
           }
           const problem = error instanceof ApiError ? error.problem : undefined;
           const branch = problem?.branch;
-          if (error instanceof ApiError && branch !== undefined) {
+          if (error instanceof ApiError && typeof branch === 'string') {
             switch (error.kind) {
               case 'pull-not-fast-forward':
                 setQuestion({ kind: 'diverged', branch });
