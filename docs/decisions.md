@@ -121,6 +121,13 @@ for them (`SchemaReferenceIds`).
   IDE holds it while it looks for untracked files, so a command that takes the lock waits for its end first
   (`Burl:Git:IndexLockWait`, 5 s). With 100,000 files and a `git status` twice a second this took failed stagings from
   a third to none. A command that failed is never run again: a `stash push` may already have made its stash.
+- **HEAD stays where the write has seen it.** git works on the branch that is checked out when it starts, and a write
+  waits for the index that another program holds. So a "Reset" or "Amend" asked for on `main` while `git switch` ran in a
+  terminal waited for its end and then replaced the commits of the other branch. A write now reads HEAD before it looks at
+  anything (`HeadPosition`, beside the settings) and again right before each command that works on the checked-out branch
+  or its files: 409 `branch-changed` or `head-moved`, and nothing is done. git releases the index a moment before it moves
+  HEAD, so such a command waits 250 ms more after another program held the index. Cost: one or two git processes, 0.4 ms
+  for a staging and 1 to 2 ms for the others.
 - **A local write runs to its end.** Once it has the repository, neither a closed tab nor an aborted request stops it:
   a git stopped halfway leaves `index.lock` and half of the files behind. Only one that does
   nothing for `Burl:Git:HookTimeout` (10 minutes) is stopped, for example a hook that waits for an answer nobody can
@@ -400,7 +407,7 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   commits out that the remote has dropped. The settings mean what they mean in the newest git, also with an older one, and
   an unknown value is refused before the fetch. Two things differ on purpose: a chosen merge or rebase wins over
   `pull.ff=only`, and a pull that would rebase but only has to fast-forward does not need a clean working tree. A fetch
-  can take long, so the branch, an operation in progress and `FETCH_HEAD` are looked at again right before the merge.
+  can take long, so the branch, an operation in progress and `FETCH_HEAD` are looked at again after it.
 - **Push** sends exactly one branch with an explicit refspec (`refs/heads/<b>:refs/heads/<b>`, `--porcelain` for
   the result): to its upstream when the upstream has the same name, otherwise only to a remote the user chooses,
   which becomes the upstream (`--set-upstream`), as git's `push.default=simple` would. A rejection is 409

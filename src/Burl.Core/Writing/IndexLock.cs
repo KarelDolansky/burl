@@ -10,6 +10,9 @@ namespace Burl.Core.Writing;
 /// </summary>
 internal static class IndexLock
 {
+    /// <summary>A switch, reset or fast-forward moves HEAD right after it has released the lock.</summary>
+    public static readonly TimeSpan TimeToMoveHead = TimeSpan.FromMilliseconds(250);
+
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(20);
 
     private static readonly FrozenSet<string> Commands = FrozenSet.ToFrozenSet(
@@ -24,13 +27,9 @@ internal static class IndexLock
     /// <param name="command">git's subcommand.</param>
     /// <param name="limit">Time after which git may start anyway and report the lock.</param>
     /// <param name="cancellationToken">Cancels the wait.</param>
-    public static async Task WaitAsync(string gitDirectory, string command, TimeSpan limit, CancellationToken cancellationToken)
-    {
-        if (Commands.Contains(command))
-        {
-            await WaitAsync(FileOf(gitDirectory), limit, cancellationToken);
-        }
-    }
+    /// <returns>Whether another process held the index.</returns>
+    public static async Task<bool> WaitAsync(string gitDirectory, string command, TimeSpan limit, CancellationToken cancellationToken) =>
+        Commands.Contains(command) && await WaitAsync(FileOf(gitDirectory), limit, cancellationToken);
 
     /// <summary>Waits as <see cref="WaitAsync(string, string, TimeSpan, CancellationToken)"/> does, for a change of files that git does not make.</summary>
     /// <exception cref="RepositoryLockedException">The index is still held.</exception>
@@ -47,12 +46,16 @@ internal static class IndexLock
 
     private static string FileOf(string gitDirectory) => Path.Combine(gitDirectory, "index.lock");
 
-    private static async Task WaitAsync(string file, TimeSpan limit, CancellationToken cancellationToken)
+    private static async Task<bool> WaitAsync(string file, TimeSpan limit, CancellationToken cancellationToken)
     {
         var started = Stopwatch.GetTimestamp();
+        var isHeld = false;
         while (File.Exists(file) && Stopwatch.GetElapsedTime(started) < limit)
         {
+            isHeld = true;
             await Task.Delay(PollInterval, cancellationToken);
         }
+
+        return isHeld;
     }
 }

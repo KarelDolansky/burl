@@ -246,7 +246,6 @@ public static class RemoteService
             var fetched = await FetchedToMergeAsync(repository, token);
             await EnsureNothingInTheWayAsync(session, plan, fetched, token);
             var command = await CommandAsync(session, plan, fetched, forkPoint, token);
-            await ExpectedBranch.EnsureAsync(session, head.Branch, token);
             if (!fetched.SequenceEqual(await FetchedToMergeAsync(repository, token), StringComparer.Ordinal))
             {
                 throw new GitRefusedException("Nothing was merged: another program fetched into this repository meanwhile. Pull again.");

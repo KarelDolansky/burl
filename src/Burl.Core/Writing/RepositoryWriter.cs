@@ -167,7 +167,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
                 await files.TakeAsync(untilStarted);
             }
 
-            await PrepareAsync(session, untilStarted);
+            await Task.WhenAll(PrepareAsync(session, untilStarted), changesFiles ? session.NoteHeadAsync(untilStarted) : Task.CompletedTask);
             result = await write(session, whileRunning);
         }
         catch (Exception exception) when (session.PutAside is not null)

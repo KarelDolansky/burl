@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Diagnostics;
 using System.Text;
 using Burl.Core.Git;
 using Burl.Core.Parsing;
@@ -20,11 +21,21 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
     private static readonly FrozenSet<string> FileCommands = FrozenSet.Create(
         StringComparer.Ordinal, "checkout", "cherry-pick", "merge", "rebase", "reset", "restore", "revert", "stash", "switch");
 
+    /// <summary>The commands that move HEAD or the branch it is on.</summary>
+    private static readonly FrozenSet<string> HeadCommands = FrozenSet.Create(
+        StringComparer.Ordinal, "checkout", "cherry-pick", "commit", "merge", "rebase", "reset", "revert", "switch");
+
     /// <summary>What to do after a command that was stopped while it changed files.</summary>
     internal const string HalfDone = "Some files may have their new content already and look like changes of yours: discard the changes you did not make, then try again.";
 
     /// <param name="command">A git command line, as a <see cref="GitCommandFailedException"/> names it.</param>
     internal static bool ChangesFiles(string command) => command.Split(' ') is ["git", var subcommand, ..] && FileCommands.Contains(subcommand);
+
+    /// <summary>What HEAD named before the write looked at anything; null when it does not matter.</summary>
+    private HeadPosition? _head;
+
+    /// <summary>When another process had released the index that a command waited for.</summary>
+    private long? _indexReleasedAt;
 
     public RepositoryContext Repository => repository;
 
@@ -87,11 +98,19 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
         };
         if (FileCommands.Contains(request.Subcommand))
         {
-            await HoldWorkingTreeAsync(cancellationToken);
+            await TakeWorkingTreeAsync(cancellationToken);
         }
 
-        await IndexLock.WaitAsync(repository.GitDirectory, request.Subcommand, indexLockWait, cancellationToken);
+        var movesHead = HeadCommands.Contains(request.Subcommand);
+        var dependsOnHead = movesHead || FileCommands.Contains(request.Subcommand);
+        await WaitForIndexAsync(request.Subcommand, dependsOnHead, cancellationToken);
         var autoStash = await AutoStash.BeforeAsync(this, arguments, cancellationToken);
+        if (dependsOnHead && _head is { } seen)
+        {
+            seen.EnsureIsStill(await HeadPosition.ReadAsync(this, cancellationToken));
+            _head = movesHead ? null : seen;
+        }
+
         GitResult? result = null;
         var errors = string.Empty;
         try
@@ -148,7 +167,38 @@ public sealed class WriteSession(RepositoryContext repository, IGitRunner runner
     /// Waits for a save that runs and lets no other start until the write ends. A network write calls it before it looks
     /// at the files it is going to change; other writes have it from their start.
     /// </summary>
-    internal Task HoldWorkingTreeAsync(CancellationToken cancellationToken) => WorkingTree?.TakeAsync(cancellationToken) ?? Task.CompletedTask;
+    internal async Task HoldWorkingTreeAsync(CancellationToken cancellationToken)
+    {
+        await TakeWorkingTreeAsync(cancellationToken);
+        await NoteHeadAsync(cancellationToken);
+    }
+
+    /// <summary>Lets the next command that depends on HEAD run only while HEAD names what it names now.</summary>
+    internal async Task NoteHeadAsync(CancellationToken cancellationToken) => _head = await HeadPosition.ReadAsync(this, cancellationToken);
+
+    private Task TakeWorkingTreeAsync(CancellationToken cancellationToken) => WorkingTree?.TakeAsync(cancellationToken) ?? Task.CompletedTask;
+
+    /// <summary>Waits for a process that holds the index, and before a command that depends on HEAD also until that process has moved it.</summary>
+    private async Task WaitForIndexAsync(string command, bool dependsOnHead, CancellationToken cancellationToken)
+    {
+        var started = Stopwatch.GetTimestamp();
+        do
+        {
+            if (await IndexLock.WaitAsync(repository.GitDirectory, command, indexLockWait, cancellationToken))
+            {
+                _indexReleasedAt = Stopwatch.GetTimestamp();
+            }
+
+            var rest = dependsOnHead && _indexReleasedAt is { } released ? IndexLock.TimeToMoveHead - Stopwatch.GetElapsedTime(released) : TimeSpan.Zero;
+            if (rest <= TimeSpan.Zero)
+            {
+                return;
+            }
+
+            await Task.Delay(rest, cancellationToken);
+        }
+        while (Stopwatch.GetElapsedTime(started) < indexLockWait);
+    }
 
     private void NoteNotWritten(GitRequest request, string standardError)
     {
