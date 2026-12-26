@@ -5,7 +5,11 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './burl';
 
 function git(repository: string, ...args: string[]): string {
-  return execFileSync('git', ['-C', repository, ...args], { encoding: 'utf8' }).trim();
+  return execFileSync(
+    'git',
+    ['-C', repository, '-c', 'user.name=Alice Example', '-c', 'user.email=alice@example.com', ...args],
+    { encoding: 'utf8' },
+  ).trim();
 }
 
 async function openBranches(page: Page) {

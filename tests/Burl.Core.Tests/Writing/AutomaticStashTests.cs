@@ -187,6 +187,9 @@ public sealed class AutomaticStashTests : IDisposable
         if (format == "reftable" && _repository.HasRefFiles)
         {
             Assert.SkipUnless(InstalledGit.Version >= new GitVersion(2, 46, 0), "Older git cannot change the format.");
+
+            // git before 2.49 does not convert them.
+            TestDirectory.Delete(Path.Combine(_repository.GitDirectory, "logs"));
             _repository.Git("refs", "migrate", "--ref-format=reftable");
         }
     }
