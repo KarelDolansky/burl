@@ -134,6 +134,28 @@ public sealed class AlwaysChangedTests : IDisposable
         Read("new.txt").ReplaceLineEndings("\n").ShouldBe(Changed.ReplaceLineEndings("\n"));
     }
 
+    /// <summary>git writes the file with the attributes that it takes away then, and expands <c>$Id$</c> for good.</summary>
+    [Theory]
+    [InlineData("*.md ident\n")]
+    [InlineData("*.md eol=crlf\n")]
+    public async Task AStashOfSomeFiles_DoesNotTakeAttributesThatChangeTheOthers(string attributes)
+    {
+        Assert.SkipWhen(InstalledGit.Version < new Core.Git.GitVersion(2, 43, 0), "Older git reads only the attributes of the working tree.");
+        _repository.WriteFile("id.md", "one\n$Id$\n").Commit("Id");
+        _repository.WriteFile(".gitattributes", attributes).WriteFile("id.md", "mine\n$Id$\n");
+
+        var failure = await Should.ThrowAsync<PathNotStashableException>(() => StashAsync(".gitattributes", "id.md"));
+
+        failure.Message.ShouldStartWith("Cannot stash id.md: ");
+        _repository.Git("stash", "list").ShouldBeEmpty();
+        Read("id.md").ShouldBe("mine\n$Id$\n");
+
+        (await StashAsync()).ShouldBeTrue();
+        _repository.Git("status", "--porcelain").ShouldBeEmpty();
+        (await PopAsync()).Conflicts.ShouldBeFalse();
+        Read("id.md").ShouldStartWith("mine");
+    }
+
     /// <summary>git compares the file with the attributes of the working tree again after the stash.</summary>
     [Theory]
     [InlineData("changed", false)]

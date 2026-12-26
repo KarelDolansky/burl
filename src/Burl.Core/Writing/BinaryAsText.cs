@@ -19,11 +19,12 @@ internal static partial class BinaryAsText
     /// <summary>Checks the changed files that git is going to store and then to set back.</summary>
     /// <param name="session">The write.</param>
     /// <param name="files">Changed, deleted and untracked files.</param>
+    /// <param name="commit">The commit whose attributes count; null for those of the working tree.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
     /// <exception cref="BinaryAsTextException">git would damage some of them.</exception>
-    public static async Task EnsureNoneAsync(WriteSession session, IEnumerable<string> files, CancellationToken cancellationToken)
+    public static async Task EnsureNoneAsync(WriteSession session, IEnumerable<string> files, string? commit, CancellationToken cancellationToken)
     {
-        if (await FindAsync(session, files, cancellationToken) is { Count: > 0 } damaged)
+        if (await FindAsync(session, files, commit, cancellationToken) is { Count: > 0 } damaged)
         {
             throw BinaryAsTextException.NotDone(damaged);
         }
@@ -32,8 +33,9 @@ internal static partial class BinaryAsText
     /// <summary>Finds the files that do not come back from the repository with the bytes they have in the working tree.</summary>
     /// <param name="session">The write.</param>
     /// <param name="files">Files of the working tree; missing ones and links are left out.</param>
+    /// <param name="commit">The commit whose attributes count; null for those of the working tree.</param>
     /// <param name="cancellationToken">Cancels it.</param>
-    public static async Task<IReadOnlyList<string>> FindAsync(WriteSession session, IEnumerable<string> files, CancellationToken cancellationToken)
+    public static async Task<IReadOnlyList<string>> FindAsync(WriteSession session, IEnumerable<string> files, string? commit, CancellationToken cancellationToken)
     {
         var binaries = new ConcurrentDictionary<string, LineFeeds>(StringComparer.Ordinal);
         await Parallel.ForEachAsync(files, Limit(cancellationToken), async (file, token) =>
@@ -43,7 +45,7 @@ internal static partial class BinaryAsText
                 binaries[file] = found;
             }
         });
-        return await SelectAsync(session, [.. binaries.Keys], (file, attributes) => session.LineEndings.Change(binaries[file], attributes), cancellationToken);
+        return await SelectAsync(session, [.. binaries.Keys], (file, attributes) => session.LineEndings.Change(binaries[file], attributes), commit, cancellationToken);
     }
 
     /// <summary>
@@ -64,7 +66,7 @@ internal static partial class BinaryAsText
                 changed.Add(content.Path);
             }
         });
-        return await SelectAsync(session, [.. changed], (_, attributes) => !session.LineEndings.IsChangedBefore(attributes), cancellationToken);
+        return await SelectAsync(session, [.. changed], (_, attributes) => !session.LineEndings.IsChangedBefore(attributes), commit: null, cancellationToken);
     }
 
     private static ParallelOptions Limit(CancellationToken cancellationToken) => new() { MaxDegreeOfParallelism = AtOnce, CancellationToken = cancellationToken };
@@ -73,9 +75,9 @@ internal static partial class BinaryAsText
 
     /// <summary>Selects files by their attributes.</summary>
     private static async Task<IReadOnlyList<string>> SelectAsync(
-        WriteSession session, string[] files, Func<string, IReadOnlyDictionary<string, string>, bool> isSelected, CancellationToken cancellationToken)
+        WriteSession session, string[] files, Func<string, IReadOnlyDictionary<string, string>, bool> isSelected, string? commit, CancellationToken cancellationToken)
     {
-        var attributes = await GitAttributes.ReadAsync(session, files, commit: null, cancellationToken);
+        var attributes = await GitAttributes.ReadAsync(session, files, commit, cancellationToken);
         return [.. attributes.Where(file => isSelected(file.Key, file.Value)).Select(file => file.Key).Order(StringComparer.Ordinal)];
     }
 

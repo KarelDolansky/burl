@@ -52,6 +52,45 @@ internal static class AlwaysChanged
         return [.. found.Order(StringComparer.Ordinal)];
     }
 
+    /// <summary>
+    /// Finds files that a stash of some files leaves changed because it takes a <c>.gitattributes</c> with them: git writes
+    /// them with those attributes still, and then compares them without.
+    /// </summary>
+    /// <param name="session">The write.</param>
+    /// <param name="changes">Their contents, and the commit whose attributes count afterwards.</param>
+    /// <param name="cancellationToken">Cancels it.</param>
+    public static async Task<IReadOnlyList<string>> FindWrittenWithOldAttributesAsync(WriteSession session, TreeChanges changes, CancellationToken cancellationToken)
+    {
+        var contents = changes.Contents.Where(content => !content.IsLink).ToList();
+        var before = await GitAttributes.ReadAsync(session, contents.Select(content => content.Path), commit: null, cancellationToken);
+        var after = await GitAttributes.ReadAsync(session, contents.Select(content => content.Path), changes.Commit, cancellationToken);
+        var found = new List<string>();
+        foreach (var content in contents)
+        {
+            if (before.TryGetValue(content.Path, out var old) && after.TryGetValue(content.Path, out var attributes)
+                && old.Any(attribute => attributes[attribute.Key] != attribute.Value)
+                && await ReadAsync(session, content, cancellationToken) is { } bytes
+                && await IsChangedByGitAsync(session, content, bytes, attributes, writtenWith: null, changes.Commit, cancellationToken))
+            {
+                found.Add(content.Path);
+            }
+        }
+
+        return found;
+    }
+
+    private static async Task<ReadOnlyMemory<byte>?> ReadAsync(WriteSession session, WrittenContent content, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return (await session.Repository.Objects.ReadAsync(content.ObjectId, cancellationToken))?.Content;
+        }
+        catch (GitObjectTooLargeException)
+        {
+            return null;
+        }
+    }
+
     private static async Task<bool> IsStoredOtherwiseAsync(
         WriteSession session, WrittenContent content, IReadOnlyDictionary<string, string> attributes, string? commit, CancellationToken cancellationToken)
     {
@@ -76,46 +115,54 @@ internal static class AlwaysChanged
             return true;
         }
 
-        try
-        {
-            if (await objects.ReadAsync(content.ObjectId, cancellationToken) is not { } stored)
-            {
-                return false;
-            }
-
-            var bytes = stored.Content;
-            if (isLfs)
-            {
-                return !LfsPointerParser.TryParse(bytes.Span, out _);
-            }
-
-            var hasCrLf = bytes.Span.IndexOf("\r\n"u8) >= 0;
-            if (hasCrLf && isText)
-            {
-                return true;
-            }
-
-            if (!isFiltered && !isEncoded && !(hasIdent && bytes.Span.IndexOf("$Id:"u8) >= 0))
-            {
-                return false;
-            }
-
-            var id = await StoreAgainAsync(session, content, commit, cancellationToken);
-            return id != content.ObjectId
-                && !(hasCrLf && session.LineEndings.IsAuto(attributes) && id == FileObjectId.Of(WithLineFeeds(bytes.Span), content.ObjectId.Length));
-        }
-        catch (GitObjectTooLargeException)
+        if (await ReadAsync(session, content, cancellationToken) is not { } bytes)
         {
             return false;
         }
+
+        if (isLfs)
+        {
+            return !LfsPointerParser.TryParse(bytes.Span, out _);
+        }
+
+        if (isText && HasCarriageReturns(bytes))
+        {
+            return true;
+        }
+
+        return (isFiltered || isEncoded || (hasIdent && bytes.Span.IndexOf("$Id:"u8) >= 0))
+            && await IsChangedByGitAsync(session, content, bytes, attributes, commit, commit, cancellationToken);
     }
 
-    /// <summary>
-    /// Lets git convert a content as for the working tree and then back. When git looks at the content to find texts, it keeps
-    /// the CR LF of a file that has them in the index already, which <c>hash-object</c> does not look at.
-    /// </summary>
+    /// <summary>Whether git stores a content in another form after it has written it.</summary>
+    /// <param name="session">The write.</param>
+    /// <param name="content">The file.</param>
+    /// <param name="bytes">What the repository has.</param>
+    /// <param name="attributes">Those with which git stores it.</param>
+    /// <param name="writtenWith">The commit whose attributes count when git writes it; null for those of the working tree.</param>
+    /// <param name="storedWith">The same for storing it.</param>
+    /// <param name="cancellationToken">Cancels it.</param>
+    private static async Task<bool> IsChangedByGitAsync(
+        WriteSession session,
+        WrittenContent content,
+        ReadOnlyMemory<byte> bytes,
+        IReadOnlyDictionary<string, string> attributes,
+        string? writtenWith,
+        string? storedWith,
+        CancellationToken cancellationToken)
+    {
+        // hash-object does not know that git keeps the CR LF of a file that has them in the index already, when it looks for texts itself.
+        var id = await StoreAgainAsync(session, content, writtenWith, storedWith, cancellationToken);
+        return id != content.ObjectId
+            && !(HasCarriageReturns(bytes) && session.LineEndings.IsAuto(attributes) && id == FileObjectId.Of(WithLineFeeds(bytes.Span), content.ObjectId.Length));
+    }
+
+    private static bool HasCarriageReturns(ReadOnlyMemory<byte> bytes) => bytes.Span.IndexOf("\r\n"u8) >= 0;
+
+    /// <summary>Lets git convert a content as for the working tree and then back.</summary>
     /// <returns>The id that the content would get; its own when git cannot convert it, which the write then says itself.</returns>
-    private static async Task<string> StoreAgainAsync(WriteSession session, WrittenContent content, string? commit, CancellationToken cancellationToken)
+    private static async Task<string> StoreAgainAsync(
+        WriteSession session, WrittenContent content, string? writtenWith, string? storedWith, CancellationToken cancellationToken)
     {
         if (content.Path.Contains('\n', StringComparison.Ordinal))
         {
@@ -124,17 +171,16 @@ internal static class AlwaysChanged
 
         try
         {
-            IReadOnlyList<KeyValuePair<string, string>> settings = GitAttributes.SettingsOf(commit);
             using var request = new MemoryStream(Encoding.UTF8.GetBytes($"{content.ObjectId} {content.Path}\n"));
             var written = await session.ConvertAsync(
-                ["cat-file", "--batch", "--filters"], WriteInput.None with { StandardInput = request, ConfigOverrides = settings }, cancellationToken);
+                ["cat-file", "--batch", "--filters"], WriteInput.None with { StandardInput = request, ConfigOverrides = GitAttributes.SettingsOf(writtenWith) }, cancellationToken);
 
             // <id> <type> <size> LF <content> LF
             var output = written.StandardOutput;
             var start = output.Span.IndexOf((byte)'\n') + 1;
             using var file = new MemoryStream(output[start..^1].ToArray());
             var stored = await session.ConvertAsync(
-                ["hash-object", "--stdin", "--path", content.Path], WriteInput.None with { StandardInput = file, ConfigOverrides = settings }, cancellationToken);
+                ["hash-object", "--stdin", "--path", content.Path], WriteInput.None with { StandardInput = file, ConfigOverrides = GitAttributes.SettingsOf(storedWith) }, cancellationToken);
             return Encoding.ASCII.GetString(stored.StandardOutput.Span).Trim();
         }
         catch (GitCommandFailedException)

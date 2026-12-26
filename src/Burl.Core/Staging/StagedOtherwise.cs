@@ -15,7 +15,7 @@ internal static partial class StagedOtherwise
     public static async Task EnsureNoneAsync(
         WriteSession session, string standardError, FilesLeftOut leftOut, CancellationToken cancellationToken)
     {
-        var converted = await BinaryAsText.FindAsync(session, BinaryAsText.Reported(standardError), cancellationToken);
+        var converted = await BinaryAsText.FindAsync(session, BinaryAsText.Reported(standardError), commit: null, cancellationToken);
         var links = new List<string>();
         foreach (var path in Repository().Matches(standardError).Select(warning => warning.Groups["path"].Value))
         {

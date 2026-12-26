@@ -38,7 +38,10 @@ internal static class GitAttributes
     /// <param name="commit">What they go back to.</param>
     /// <returns>The commit whose attributes count; null for those of the working tree.</returns>
     public static string? SourceWithout(IEnumerable<string> files, string? commit) =>
-        files.Any(file => file == FileName || file.EndsWith('/' + FileName, StringComparison.Ordinal)) ? commit : null;
+        files.Any(IsFile) ? commit : null;
+
+    /// <summary>Whether a path is a <c>.gitattributes</c>.</summary>
+    public static bool IsFile(string path) => path == FileName || path.EndsWith('/' + FileName, StringComparison.Ordinal);
 
     /// <summary>
     /// Makes git use the attributes of a commit, which git older than 2.43 ignores and takes those of the working tree. Both

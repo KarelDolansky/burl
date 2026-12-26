@@ -475,7 +475,7 @@ internal static class FilesInTheWay
         await HeldFiles.EnsureNoneAsync(session.Repository.WorkingTree!, changed, cancellationToken);
         LongNames.EnsureNone(session.Repository.WorkingTree!, changed.Concat(await TrackedFilesAsync(session, cancellationToken)));
         await RenamedInCase.EnsureNoneAsync(session, changes, untracked: [], cancellationToken);
-        await BinaryAsText.EnsureNoneAsync(session, changed, cancellationToken);
+        await BinaryAsText.EnsureNoneAsync(session, changed, commit: null, cancellationToken);
         session.Space.AddStashed(changed, andBack: true);
         changes = changes with { Commit = GitAttributes.SourceWithout(changed, changes.Commit) };
         await WrittenContents.PrepareForChangedAsync(session, changes, cancellationToken);

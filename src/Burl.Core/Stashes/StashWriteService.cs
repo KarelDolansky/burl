@@ -402,7 +402,13 @@ public static class StashWriteService
             session, changes with { Deleted = [.. changes.Deleted.Where(isStashed)] }, untracked.Result.Where(isStashed), cancellationToken);
         await HeldFiles.EnsureNoneAsync(workingTree, files, cancellationToken);
         LongNames.EnsureNone(workingTree, files);
-        await BinaryAsText.EnsureNoneAsync(session, files, cancellationToken);
+        await BinaryAsText.EnsureNoneAsync(session, files, commit: null, cancellationToken);
+        if (untracked.Result.Any(file => isStashed(file) && GitAttributes.IsFile(file)))
+        {
+            // git brings untracked files back last, so the others come back without those attributes.
+            await BinaryAsText.EnsureNoneAsync(session, files, changes.Commit, cancellationToken);
+        }
+
         session.Space.AddStashed(files, andBack: false);
         var reset = changes with
         {
@@ -414,6 +420,12 @@ public static class StashWriteService
             reset,
             cancellationToken);
         await AlwaysChanged.EnsureNoneAsync(session, reset, byUser: true, cancellationToken);
+        if (paths is not null && reset.Commit is not null && await AlwaysChanged.FindWrittenWithOldAttributesAsync(session, reset, cancellationToken) is [var file, ..])
+        {
+            throw new PathNotStashableException(
+                file, "git would write it as the .gitattributes says that goes into the same stash, so it would stay changed and the stash could not be applied. Stash all changes, or .gitattributes on its own.");
+        }
+
         if (!evenIfFiltered)
         {
             await FilteredAway.EnsureNoneAsync(session, files, reset.Contents, byUser: true, cancellationToken);

@@ -149,6 +149,25 @@ public sealed class BinaryAsTextTests : IDisposable
         _repository.Git("stash", "list").ShouldBeEmpty();
     }
 
+    /// <summary>git brings the untracked <c>.gitattributes</c> back only after the image.</summary>
+    [Fact]
+    public async Task AnImageThatOnlyNewAttributesProtect_IsNotStashed()
+    {
+        Assert.SkipWhen(InstalledGit.Version < new GitVersion(2, 43, 0), "Older git reads only the attributes of the working tree.");
+        _repository.WriteFile("img/logo.png", [0]).Commit("Images");
+        _repository.WriteFile("img/.gitattributes", "* -text\n").WriteFile("img/logo.png", Image);
+
+        (await Should.ThrowAsync<BinaryAsTextException>(StashAsync)).Paths.ShouldBe(["img/logo.png"]);
+
+        Read("img/logo.png").ShouldBe(Image);
+        _repository.Git("stash", "list").ShouldBeEmpty();
+        _repository.Git("add", "img/.gitattributes");
+        _repository.Git("commit", "--quiet", "--message", "Attributes");
+        (await StashAsync()).ShouldBeTrue();
+        (await PopAsync()).Conflicts.ShouldBeFalse();
+        Read("img/logo.png").ShouldBe(Image);
+    }
+
     [Fact]
     public async Task AStashOfOtherFiles_IsMade()
     {

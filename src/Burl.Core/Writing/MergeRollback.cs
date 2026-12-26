@@ -30,7 +30,7 @@ internal sealed class MergeRollback
     public static async Task<MergeRollback?> PrepareAsync(WriteSession session, CancellationToken cancellationToken)
     {
         var result = await session.RunAsync(["stash", "create"], cancellationToken);
-        await BinaryAsText.EnsureNoneAsync(session, BinaryAsText.Reported(result.StandardError), cancellationToken);
+        await BinaryAsText.EnsureNoneAsync(session, BinaryAsText.Reported(result.StandardError), commit: null, cancellationToken);
         var changes = Encoding.ASCII.GetString(result.StandardOutput.Span).Trim();
         return changes.Length == 0 ? null : new MergeRollback(session, changes);
     }

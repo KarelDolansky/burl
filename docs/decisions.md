@@ -572,7 +572,8 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   file in the folder as it is, so it is not refused, but when it is done an error names the files that the index has with
   other bytes (409 `staged-otherwise`). An applied stash is compared with the files afterwards, because the attributes may be others than
   when it was made: on another branch, or with git 2.30, which writes the new files of a stash by the attributes from
-  before it. A binary file that git changed then keeps the stash in the list, also after a pop (409 `binary-as-text` again). The
+  before it. A binary file that git changed then keeps the stash in the list, also after a pop (409 `binary-as-text` again). A
+  new `.gitattributes` that goes into the stash comes back last, so the others have to be safe without it as well. The
   messages say which line to add: `*.png -text`. A file is binary when git's own rule for
   `text=auto` says so, except that a carriage return alone does not count, because that is a text with damaged line
   endings. The changed files are read first, and `check-attr` runs only when one of them is binary. Staging starts from
@@ -591,7 +592,8 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   the CR LF of a file that has them. A stash from before, or one that git made on the command line, can be applied after
   such files are committed, without conflicts in every line, because Burl sets `merge.renormalize` for it. The attributes
   are those of the working tree, unless the stash takes a `.gitattributes` too: a new one that stays in the folder counts
-  for git as soon as the stash is made. Not found: contents over 256 MB, and with git before 2.43 a change of
+  for git as soon as the stash is made. A stash of some files with a `.gitattributes` among them is refused when that would
+  change the others (409 `path-not-stashable`): git writes them with the attributes that it takes away. Not found: contents over 256 MB, and with git before 2.43 a change of
   `.gitattributes` in the same stash.
   Discarding such a file succeeds but leaves it in the list of changes, so the bar that offers to undo names it and says why.
 - **Files that a filter stores without a part.** A `clean` filter can leave out the results of a notebook (`nbstripout`) or a
