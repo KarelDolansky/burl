@@ -149,6 +149,34 @@ public sealed class BinaryAsTextTests : IDisposable
         _repository.Git("stash", "list").ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData("*.dat -text", false)]
+    [InlineData("*.dat working-tree-encoding=ISO-8859-1", false)]
+    [InlineData("*.dat text eol=lf", false)]
+    [InlineData("*.dat text eol=crlf", true)]
+    public async Task AFileThatGitMerges_IsDamagedOnlyWhenItConvertsTheLineFeeds(string attributes, bool isDamaged)
+    {
+        const string Lines = "1\u0001\u0002\u0003\n2\u0001\u0002\u0003\n3\u0001\u0002\u0003\n4\u0001\u0002\u0003\n";
+        _repository.WriteFile("log.dat", Lines).Commit("Log");
+        _repository.WriteFile("log.dat", Lines + "mine\u0001\n");
+        _repository.Git("stash", "push", "--quiet");
+        _repository.WriteFile("log.dat", "theirs\u0001\n" + Lines).Commit("Their line");
+        _repository.WriteFile(".gitattributes", attributes + "\n").Commit("Attributes of the log");
+        var merged = "theirs\u0001\n" + Lines + "mine\u0001\n";
+
+        if (isDamaged)
+        {
+            (await Should.ThrowAsync<BinaryAsTextException>(PopAsync)).Paths.ShouldBe(["log.dat"]);
+            File.ReadAllText(_repository.FullPath("log.dat")).ShouldBe(merged.ReplaceLineEndings("\r\n"));
+            _repository.Git("stash", "list").ShouldNotBeEmpty();
+            return;
+        }
+
+        (await PopAsync()).Conflicts.ShouldBeFalse();
+        File.ReadAllText(_repository.FullPath("log.dat")).ShouldBe(merged);
+        _repository.Git("stash", "list").ShouldBeEmpty();
+    }
+
     /// <summary>git brings the untracked <c>.gitattributes</c> back only after the image.</summary>
     [Fact]
     public async Task AnImageThatOnlyNewAttributesProtect_IsNotStashed()

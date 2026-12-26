@@ -56,7 +56,7 @@ internal sealed partial record LineEndingSettings(
     public bool Change(LineFeeds found, IReadOnlyDictionary<string, string> attributes) =>
         !IsChangedBefore(attributes)
         && WritesCarriageReturnsTo(attributes) is { } writes
-        && (found == LineFeeds.WithCarriageReturn || (found == LineFeeds.Alone && writes));
+        && (found.HasFlag(LineFeeds.WithCarriageReturn) || (found.HasFlag(LineFeeds.Alone) && writes));
 
     /// <summary>Whether git stores the lines of a file without carriage returns, also when the repository has them already.</summary>
     /// <param name="attributes">What <c>git check-attr</c> says of it.</param>
@@ -111,12 +111,13 @@ internal sealed partial record LineEndingSettings(
     private static ConfigEntry? Last(IReadOnlyList<ConfigEntry> config, string key) => config.LastOrDefault(entry => entry.Key == key);
 }
 
-/// <summary>The line feeds of a file.</summary>
+/// <summary>The kinds of line feeds in a file.</summary>
+[Flags]
 internal enum LineFeeds
 {
-    None,
-    Alone,
+    None = 0,
+    Alone = 1,
 
-    /// <summary>At least one follows a carriage return.</summary>
-    WithCarriageReturn,
+    /// <summary>After a carriage return.</summary>
+    WithCarriageReturn = 2,
 }

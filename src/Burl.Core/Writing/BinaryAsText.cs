@@ -49,8 +49,8 @@ internal static partial class BinaryAsText
     }
 
     /// <summary>
-    /// Finds the files that git has written with other bytes than the repository has. The attributes do not tell: an old git
-    /// writes the new files of a stash by the attributes from before the stash.
+    /// Finds the files whose line feeds git has converted. The attributes do not tell: an old git writes the new files of a
+    /// stash by the attributes from before the stash. Other bytes do not tell either, because git may have merged the file.
     /// </summary>
     /// <param name="session">The write.</param>
     /// <param name="contents">What git was to write.</param>
@@ -60,8 +60,10 @@ internal static partial class BinaryAsText
         var changed = new ConcurrentBag<string>();
         await Parallel.ForEachAsync(contents.Where(content => !content.IsLink), Limit(cancellationToken), async (content, token) =>
         {
-            if (await LineFeedsOfBinaryAsync(session, content.Path, token) is not LineFeeds.None
-                && await FileObjectId.OfAsync(LocationOf(session, content.Path), content.ObjectId.Length, token) != content.ObjectId)
+            if (await LineFeedsOfBinaryAsync(session, content.Path, token) is not LineFeeds.None and var written
+                && await FileObjectId.OfAsync(LocationOf(session, content.Path), content.ObjectId.Length, token) != content.ObjectId
+                && await LineFeedsOfAsync(session, content.ObjectId, token) is var stored
+                && ((written == LineFeeds.WithCarriageReturn && stored.HasFlag(LineFeeds.Alone)) || (written == LineFeeds.Alone && stored.HasFlag(LineFeeds.WithCarriageReturn))))
             {
                 changed.Add(content.Path);
             }
@@ -119,6 +121,25 @@ internal static partial class BinaryAsText
         }
     }
 
+    /// <returns>Both kinds for a content that is too large to look at.</returns>
+    private static async Task<LineFeeds> LineFeedsOfAsync(WriteSession session, string blob, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var content = new ContentScan();
+            if (await session.Repository.Objects.ReadAsync(blob, cancellationToken) is { } found)
+            {
+                content.Add(found.Content.Span);
+            }
+
+            return content.LineFeeds;
+        }
+        catch (GitObjectTooLargeException)
+        {
+            return LineFeeds.Alone | LineFeeds.WithCarriageReturn;
+        }
+    }
+
     // git 2.37 changed the wording.
     [GeneratedRegex(@"^warning: (?:in the working copy of '(?<path>.+)', (?:CRLF|LF) will be replaced by (?:CRLF|LF) the next time Git touches it|(?:CRLF|LF) will be replaced by (?:CRLF|LF) in (?<path>.+)\.)\r?$", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
     private static partial Regex Warning();
@@ -137,7 +158,7 @@ internal static partial class BinaryAsText
 
         public LineFeeds LineFeeds { get; private set; }
 
-        public bool IsDecided => _hasNul && LineFeeds == LineFeeds.WithCarriageReturn;
+        public bool IsDecided => _hasNul && LineFeeds == (LineFeeds.Alone | LineFeeds.WithCarriageReturn);
 
         public bool IsBinary => _hasNul || _printable / 128 < _nonPrintable - (_last == EndOfText ? 1 : 0);
 
@@ -148,7 +169,7 @@ internal static partial class BinaryAsText
                 switch (value)
                 {
                     case (byte)'\n':
-                        LineFeeds = _last == '\r' || LineFeeds == LineFeeds.WithCarriageReturn ? LineFeeds.WithCarriageReturn : LineFeeds.Alone;
+                        LineFeeds |= _last == '\r' ? LineFeeds.WithCarriageReturn : LineFeeds.Alone;
                         break;
                     case (byte)'\r':
                         break;
