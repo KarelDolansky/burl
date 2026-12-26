@@ -250,8 +250,9 @@ public static class RemoteService
             await ExpectedBranch.EnsureAsync(session, head.Branch, token);
             var running = await RunningAsync(repository, token);
             var fetched = await FetchedToMergeAsync(repository, token);
-            await EnsureNothingInTheWayAsync(session, plan, fetched, token);
-            var command = await CommandAsync(session, plan, fetched, forkPoint, token);
+            var stashes = await AutoStash.IsSetAsync(session, plan.Rebases ? "rebase" : "merge", isPull: true, token);
+            await EnsureNothingInTheWayAsync(session, plan, fetched, stashes, token);
+            var command = await CommandAsync(session, plan, fetched, forkPoint, stashes, token);
             if (!fetched.SequenceEqual(await FetchedToMergeAsync(repository, token), StringComparer.Ordinal))
             {
                 throw new GitRefusedException("Nothing was merged: another program fetched into this repository meanwhile. Pull again.");
@@ -455,9 +456,8 @@ public static class RemoteService
             ? null
             : FirstLine(await session.ReadAsync(["merge-base", "--fork-point", head.TrackingRef, "refs/heads/" + head.Branch], ForkPointExitCodes, cancellationToken));
 
-    private static async Task<IReadOnlyList<string>> CommandAsync(WriteSession session, PullPlan plan, IReadOnlyList<string> fetched, string? forkPoint, CancellationToken cancellationToken)
+    private static async Task<IReadOnlyList<string>> CommandAsync(WriteSession session, PullPlan plan, IReadOnlyList<string> fetched, string? forkPoint, bool stashes, CancellationToken cancellationToken)
     {
-        var stashes = await AutoStash.IsSetAsync(session, plan.Rebases ? "rebase" : "merge", isPull: true, cancellationToken);
         if (!plan.Rebases)
         {
             return plan.Merge(stashes);
@@ -485,17 +485,17 @@ public static class RemoteService
         Encoding.ASCII.GetString(result.StandardOutput.Span).Split('\n') is [{ Length: > 0 } line, ..] ? line : null;
 
     /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
-    private static async Task EnsureNothingInTheWayAsync(WriteSession session, PullPlan plan, IReadOnlyList<string> fetched, CancellationToken cancellationToken)
+    private static async Task EnsureNothingInTheWayAsync(WriteSession session, PullPlan plan, IReadOnlyList<string> fetched, bool stashes, CancellationToken cancellationToken)
     {
         foreach (var commit in fetched)
         {
-            if (plan.Rebases)
+            if (plan.Rebases && !await IsAncestorAsync(session, "HEAD", commit, cancellationToken))
             {
                 await FilesInTheWay.EnsureNoneForRebaseAsync(session, commit, isPull: true, cancellationToken);
             }
             else
             {
-                await FilesInTheWay.EnsureNoneForMergeAsync(session, commit, plan.FastForward, isPull: true, cancellationToken);
+                await FilesInTheWay.EnsureNoneForMergeAsync(session, commit, plan.MergeFastForward, stashes, cancellationToken);
             }
         }
     }

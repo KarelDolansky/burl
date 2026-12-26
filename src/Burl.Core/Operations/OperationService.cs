@@ -546,7 +546,8 @@ public static partial class OperationService
         switch (command)
         {
             case "merge":
-                await FilesInTheWay.EnsureNoneForMergeAsync(session, commit, FastForward.AsConfigured, isPull: false, cancellationToken);
+                await FilesInTheWay.EnsureNoneForMergeAsync(
+                    session, commit, FastForward.AsConfigured, await AutoStash.IsSetAsync(session, "merge", isPull: false, cancellationToken), cancellationToken);
                 break;
             case "rebase":
                 await FilesInTheWay.EnsureNoneForRebaseAsync(session, commit, isPull: false, cancellationToken);

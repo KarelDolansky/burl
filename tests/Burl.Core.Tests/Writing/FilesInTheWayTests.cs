@@ -57,7 +57,7 @@ public sealed class FilesInTheWayTests : IDisposable
     }
 
     public static MatrixTheoryData<string, bool, bool> StagedInPlace { get; } = new(
-        ["switch", "detach", "create", "reset", "fast-forward", "pull", "switch without commits", "merge without commits"], [true, false], [true, false]);
+        ["switch", "detach", "create", "reset", "fast-forward", "pull", "pull with rebase", "switch without commits", "merge without commits"], [true, false], [true, false]);
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -408,20 +408,21 @@ public sealed class FilesInTheWayTests : IDisposable
     [Theory]
     [InlineData("merge", true)]
     [InlineData("fast-forward", false)]
+    [InlineData("pull", true)]
+    [InlineData("pull with rebase", true)]
     [InlineData("rebase", true)]
     [InlineData("rebase", false)]
     [InlineData("history edit", true)]
     public async Task AnAutomaticStash_DoesNotLoseAStagedVersionThatTheFileDoesNotHaveAnyMore(string operation, bool isOnDisk)
     {
         PrepareToBring(operation, "new.txt");
-        if (operation != "fast-forward")
+        if (operation is "merge" or "rebase" or "history edit")
         {
             _repository.WriteFile("f.txt", "f\n").Commit("More");
             _repository.WriteFile("g.txt", "g\n").Commit("Even more");
         }
 
-        _repository.Git("config", "merge.autoStash", "true");
-        _repository.Git("config", "rebase.autoStash", "true");
+        _repository.Git("config", operation is "merge" or "fast-forward" or "pull" ? "merge.autoStash" : "rebase.autoStash", "true");
         _repository.WriteFile("a.txt", Mine).Git("add", "a.txt");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         if (isOnDisk)
@@ -497,7 +498,7 @@ public sealed class FilesInTheWayTests : IDisposable
             _repository.Git("switch", "--quiet", "--create", "work", "main");
         }
 
-        if (operation == "pull")
+        if (operation.StartsWith("pull", StringComparison.Ordinal))
         {
             _repository.Git("remote", "add", "origin", _repository.Path);
             _repository.Git("fetch", "--quiet");
@@ -512,6 +513,7 @@ public sealed class FilesInTheWayTests : IDisposable
         "create" => BranchService.CreateAsync(Writer, context, "topic", "refs/heads/coming", switchTo: true, leftCommit: null, Token),
         "reset" => ResetService.ResetAsync(Writer, context, "work", Head(), _repository.Git("rev-parse", "coming"), ResetMode.Drop, evenIfPublished: false, Token),
         "pull" => RemoteService.PullAsync(Writers.CreateTrusting(), context, "work", PullMode.Default, progress: null, Timeout, Token),
+        "pull with rebase" => RemoteService.PullAsync(Writers.CreateTrusting(), context, "work", PullMode.Rebase, progress: null, Timeout, Token),
         _ => OperationService.MergeAsync(Writer, context, "work", "refs/heads/coming", Timeout, Token),
     };
 

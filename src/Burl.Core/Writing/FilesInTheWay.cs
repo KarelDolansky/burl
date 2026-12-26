@@ -84,14 +84,14 @@ internal static class FilesInTheWay
     /// <param name="session">The write.</param>
     /// <param name="commit">Full id of the merged commit.</param>
     /// <param name="fastForward">What git is told about a fast-forward.</param>
-    /// <param name="isPull">A pull does it, which has settings of its own.</param>
+    /// <param name="stashes">git puts local changes aside first.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
     /// <exception cref="FilesInTheWayException">Files that git does not track are in the way, or staged ones that it would drop.</exception>
     /// <exception cref="MarkedFilesChangedException">git could refuse the merge and then reset files whose changes it does not see.</exception>
     /// <exception cref="LocalChangesInTheWayException">git would refuse the merge because of local changes.</exception>
     /// <exception cref="FilesHeldException">git could not replace or delete some of the files.</exception>
     /// <exception cref="IdentityMissingException">git would refuse the merge because <c>user.name</c> or <c>user.email</c> is not set.</exception>
-    public static async Task EnsureNoneForMergeAsync(WriteSession session, string commit, FastForward fastForward, bool isPull, CancellationToken cancellationToken)
+    public static async Task EnsureNoneForMergeAsync(WriteSession session, string commit, FastForward fastForward, bool stashes, CancellationToken cancellationToken)
     {
         var index = await TreeChanges.FromIndexAsync(session, commit, cancellationToken);
         var files = index.NewFiles;
@@ -122,9 +122,9 @@ internal static class FilesInTheWay
         }
 
         await EnsureNoneAsync(session, files, new RenamedDirectories("HEAD", steps), cancellationToken);
-        var settings = await MergeSettings.ReadAsync(session, fastForward, isPull, cancellationToken);
+        var settings = await MergeSettings.ReadAsync(session, fastForward, cancellationToken);
         await EnsureWritableAsync(session, steps, cancellationToken);
-        if (isAhead && !settings.PreventFastForward)
+        if (isAhead && !settings.PreventFastForward && !stashes)
         {
             await EnsureNoneStagedInPlaceAsync(session, index, steps[0].Changes, cancellationToken);
             await EnsureNoneDisplacedAsync(session, steps[0].Changes.Written, cancellationToken);
@@ -139,9 +139,9 @@ internal static class FilesInTheWay
 
         var unseen = await UnseenFiles.ReadAsync(session, withHead: true, cancellationToken);
         ThrowIfAny([.. unseen.Displaced.Select(file => file.Obstacle)]);
-        var hasChanges = await EnsureNoLocalChangesInTheWayAsync(session, commit, unseen, steps, mayHaveChanges: settings.HasOwnOptions || settings.Stashes, cancellationToken);
-        session.MergeMayLoseChanges = hasChanges && !settings.Stashes && (session.Repository.Capabilities.MergeRollsBack || settings.HasOwnOptions);
-        if (!settings.HasOwnOptions && !settings.Stashes)
+        var hasChanges = await EnsureNoLocalChangesInTheWayAsync(session, commit, unseen, steps, mayHaveChanges: settings.HasOwnOptions || stashes, cancellationToken);
+        session.MergeMayLoseChanges = hasChanges && !stashes && (session.Repository.Capabilities.MergeRollsBack || settings.HasOwnOptions);
+        if (!settings.HasOwnOptions && !stashes)
         {
             await PrepareAsync();
             return;
@@ -153,7 +153,7 @@ internal static class FilesInTheWay
         }
 
         await EnsureResettableAsync(session, cancellationToken);
-        if (settings.Stashes)
+        if (stashes)
         {
             await EnsureNothingIsOnlyStagedAsync(session, cancellationToken);
         }
@@ -744,12 +744,11 @@ internal static class FilesInTheWay
             : [$"{path}/{entry.Name}"]);
 
     /// <summary>What the user's settings make of a merge.</summary>
-    /// <param name="PreventFastForward">git makes a merge commit or an automatic stash also where it could move the branch forward.</param>
+    /// <param name="PreventFastForward">git makes a merge commit also where it could move the branch forward.</param>
     /// <param name="HasOwnOptions">A strategy or options of the branch are set, which may refuse or change more than a usual merge.</param>
-    /// <param name="Stashes">git stashes all local changes before a merge and brings them back after it.</param>
-    private sealed record MergeSettings(bool PreventFastForward, bool HasOwnOptions, bool Stashes)
+    private sealed record MergeSettings(bool PreventFastForward, bool HasOwnOptions)
     {
-        public static async Task<MergeSettings> ReadAsync(WriteSession session, FastForward fastForward, bool isPull, CancellationToken cancellationToken)
+        public static async Task<MergeSettings> ReadAsync(WriteSession session, FastForward fastForward, CancellationToken cancellationToken)
         {
             var entries = await session.ReadConfigAsync(cancellationToken);
             var hasOwnOptions = entries.Any(entry =>
@@ -759,8 +758,7 @@ internal static class FilesInTheWay
                 FastForward.AsConfigured => entries.Any(entry => entry.Key == "merge.ff" && entry.Value != "only" && !RepositoryConfig.IsTrue(entry.Value)),
                 _ => fastForward == FastForward.Never,
             };
-            var stashes = await AutoStash.IsSetAsync(session, "merge", isPull, cancellationToken);
-            return new MergeSettings(hasOwnOptions || makesCommit || stashes, hasOwnOptions, stashes);
+            return new MergeSettings(hasOwnOptions || makesCommit, hasOwnOptions);
         }
     }
 }
