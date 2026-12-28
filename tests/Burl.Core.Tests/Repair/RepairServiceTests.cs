@@ -624,6 +624,15 @@ public sealed class RepairServiceTests : IDisposable
         check.Count.ShouldBe(check.Problems.Count);
     }
 
+    [Fact]
+    public async Task Check_TakesABranchWithoutCommitsForWhole()
+    {
+        _repository.Git("switch", "--quiet", "--orphan", "empty");
+        await using var context = await OpenAsync();
+
+        (await _repairs.Service.CheckAsync(context, Token)).ShouldBe(new RepositoryCheck(IsWhole: true, [], 0), RepositoryCheckComparer.Instance);
+    }
+
     [Theory]
     [InlineData(ObjectDamage.Empty)]
     [InlineData(ObjectDamage.Zeros)]

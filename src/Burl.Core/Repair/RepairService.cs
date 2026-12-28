@@ -22,6 +22,22 @@ public sealed class RepairService(RepositoryWriter writer, RepairStore store, IO
     /// <summary>fsck adds up a number for each kind of problem.</summary>
     private static readonly IReadOnlySet<int> CheckExitCodes = Enumerable.Range(0, 129).ToHashSet();
 
+    /// <summary>What fsck ends with when it only misses objects.</summary>
+    private const int MissingObjectsExitCode = 2;
+
+    /// <summary>
+    /// Lines of fsck that name no problem (stable in the C locale), such as the one about a branch without commits. The
+    /// empty directory is one that git knows without a file, but fsck looks for the file.
+    /// </summary>
+    private static readonly string[] HarmlessLines =
+    [
+        "notice: ",
+        "warning: ",
+        "hint: ",
+        $"missing tree {FileObjectId.Of(IndexTrees.Type, [], 40)}",
+        $"missing tree {FileObjectId.Of(IndexTrees.Type, [], 64)}",
+    ];
+
     /// <summary>Finds what is damaged. It reads all objects that are in no pack, and changes nothing.</summary>
     /// <exception cref="RemoteRepositoryReadOnlyException">The repository was opened over SSH.</exception>
     /// <exception cref="ConfigDamagedException">The config is damaged.</exception>
@@ -37,8 +53,13 @@ public sealed class RepairService(RepositoryWriter writer, RepairStore store, IO
         RemoteRepositoryReadOnlyException.ThrowIfRemote(repository);
         var request = repository.Request("fsck", "--connectivity-only", "--name-objects", "--no-dangling", "--no-progress");
         var result = await repository.Runner.RunAsync(request with { SuccessExitCodes = CheckExitCodes, Timeout = options.Value.CheckTimeout }, cancellationToken);
-        var lines = $"{result.StandardError}\n{Encoding.UTF8.GetString(result.StandardOutput.Span)}".Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        return new RepositoryCheck(result.ExitCode == 0, [.. lines.Take(MaxProblems)], lines.Length);
+        var problems = $"{result.StandardError}\n{Encoding.UTF8.GetString(result.StandardOutput.Span)}"
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(line => !HarmlessLines.Any(start => line.StartsWith(start, StringComparison.Ordinal)))
+            .ToList();
+
+        // Some versions of git name an empty directory object and end with 0.
+        return new RepositoryCheck(result.ExitCode is 0 or MissingObjectsExitCode && problems.Count == 0, [.. problems.Take(MaxProblems)], problems.Count);
     }
 
     /// <summary>

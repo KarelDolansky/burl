@@ -93,8 +93,8 @@ public sealed record RepairResult(
 
 /// <summary>What <c>git fsck</c> says about all objects that the refs, the reflogs and the index lead to.</summary>
 /// <param name="IsWhole">git can follow all of them.</param>
-/// <param name="Problems">The first lines of what it reports.</param>
-/// <param name="Count">The number of all lines.</param>
+/// <param name="Problems">The first problems that it reports.</param>
+/// <param name="Count">The number of all problems.</param>
 public sealed record RepositoryCheck(bool IsWhole, IReadOnlyList<string> Problems, int Count);
 
 /// <summary>Other files are damaged than those that the user agreed to repair. Nothing was changed.</summary>
