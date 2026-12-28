@@ -37,7 +37,7 @@ internal static class IndexTrees
                 var slash = name.IndexOf(Separator);
                 if (slash < 0)
                 {
-                    (items[i] with { Name = name.ToString() }).WriteTo(content);
+                    content.Write((items[i] with { Name = name.ToString() }).ToBytes());
                     i++;
                     continue;
                 }
@@ -49,7 +49,7 @@ internal static class IndexTrees
                     next++;
                 }
 
-                new TreeItem(TreeItem.DirectoryMode, Add(i, next, directory.Length), name[..slash].ToString()).WriteTo(content);
+                content.Write(new TreeItem(TreeItem.DirectoryMode, Add(i, next, directory.Length), name[..slash].ToString()).ToBytes());
                 i = next;
             }
 

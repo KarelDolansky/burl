@@ -312,6 +312,47 @@ public sealed class RepairServiceTests : IDisposable
         _repository.Git("status", "--porcelain=v2").ShouldBe(status);
     }
 
+    [Fact]
+    public async Task Repair_BringsTheLastCommitBackAlsoWhenFilesWereAddedSince()
+    {
+        SkipWithoutLogFiles();
+        var stored = StoredObjects();
+        _repository.WriteFile("new/one.txt", "one\n").WriteFile("new/deep/two.txt", "two\n").WriteFile("a.txt", "third\n").Commit("Third");
+        var (lost, head) = (StoredObjects().Except(stored).ToList(), IdOf("HEAD^{tree}"));
+        _repository.WriteFile("new/later.txt", "later\n").WriteFile("new/deep/later.txt", "later\n").WriteFile("dir/later.txt", "later\n");
+        await using var context = await OpenAsync();
+        var status = _repository.Git("status", "--porcelain=v2");
+        lost.ForEach(id => _repository.DamageObject(id, ObjectDamage.Deleted));
+        TestRepository.DamageFile(Index, ObjectDamage.Empty);
+
+        var result = await RepairAsync(context);
+
+        result.Lost.ShouldBeEmpty();
+        result.Left.Objects.ShouldBeEmpty();
+        IdOf("HEAD^{tree}").ShouldBe(head);
+        _repository.Git("status", "--porcelain=v2").ShouldBe(status);
+        _repository.Git("fsck", "--strict").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Repair_DoesNotMakeUpTheSignatureOfACommit()
+    {
+        SkipWithoutLogFiles();
+        var content = _repository.Git("cat-file", "commit", "HEAD").Replace("\n\n", "\ngpgsig -----BEGIN SSH SIGNATURE-----\n AAAA\n -----END SSH SIGNATURE-----\n\n", StringComparison.Ordinal);
+        var file = Path.Combine(_outside.FullName, "commit");
+        await File.WriteAllTextAsync(file, content + '\n', Token);
+        var id = _repository.Git("hash-object", "-t", "commit", "-w", "--no-filters", file);
+        _repository.Git("update-ref", "-m", "commit: Second", "HEAD", id);
+        await using var context = await OpenAsync();
+        _repository.DamageObject(id, ObjectDamage.Empty);
+
+        var result = await RepairAsync(context);
+
+        result.Restored.ShouldBeEmpty();
+        var lost = result.Lost.ShouldHaveSingleItem();
+        (lost.Id, lost.Subject, lost.Source).ShouldBe((id, "Second", ObjectSource.None));
+    }
+
     private void Commit(string kind)
     {
         switch (kind)

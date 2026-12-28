@@ -1,0 +1,67 @@
+using System.Globalization;
+using Burl.Core.Repair;
+
+namespace Burl.Core.Tests.Repair;
+
+public sealed class DirectorySearchTests
+{
+    private const int IdLength = 40;
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private static TreeItem File(string path, int content) => TreeItem.At(TreeItem.FileMode, content.ToString("x40", CultureInfo.InvariantCulture), path);
+
+    private static string RootOf(IEnumerable<TreeItem> files) => IndexTrees.Of([.. files.OrderBy(file => file.Name, StringComparer.Ordinal)], IdLength)[^1].Id;
+
+    [Fact]
+    public void Find_TellsTheFilesOfTheCommitFromThoseThatCameLater()
+    {
+        var before = new[] { File("a.txt", 1), File("dir/b.txt", 2), File("dir/gone.txt", 3) };
+        var commit = new[] { File("a.txt", 4), File("dir/b.txt", 2), File("new/deep/one.txt", 5), File("new/two.txt", 6) };
+        var now = commit.Concat([File("later.txt", 7), File("new/deep/later.txt", 8), File("new/later.txt", 9)]);
+        var root = RootOf(commit);
+
+        var found = DirectorySearch.Find(before, now, id => id == root, [], IdLength, Token);
+
+        found.Select(directory => directory.Id).ShouldContain(root);
+        found.Select(directory => directory.Id).ShouldBe(IndexTrees.Of(commit, IdLength).Select(tree => tree.Id), ignoreOrder: true);
+    }
+
+    [Fact]
+    public void Find_TakesADamagedObjectForAFileThatHasChangedSince()
+    {
+        var commit = new[] { File("a.txt", 2), File("b.txt", 1) };
+        var root = RootOf(commit);
+
+        var found = DirectorySearch.Find([File("a.txt", 1), File("b.txt", 1)], [File("a.txt", 3), File("b.txt", 1)], id => id == root, [root, commit[0].ObjectId], IdLength, Token);
+
+        found.ShouldHaveSingleItem().Id.ShouldBe(root);
+    }
+
+    [Fact]
+    public void Find_FindsACommitOfEverythingAlsoWhenAllChoicesAreTooMany()
+    {
+        var files = Enumerable.Range(0, 3000).Select(number => File($"dir{number % 40}/file{number}.txt", number)).ToList();
+        var now = files.Select((file, number) => number % 2 == 0 ? File(file.Path, number + 5000) : file).ToList();
+        var root = RootOf(now);
+
+        DirectorySearch.Find(files, now, id => id == root, [], IdLength, Token).ShouldContain(directory => directory.Id == root);
+    }
+
+    [Fact]
+    public void Find_GivesUpWhenTheCommitHadAnotherContent()
+    {
+        var root = RootOf([File("a.txt", 2), File("b.txt", 9)]);
+
+        DirectorySearch.Find([File("a.txt", 1), File("b.txt", 1)], [File("a.txt", 2), File("b.txt", 3)], id => id == root, [8.ToString("x40", CultureInfo.InvariantCulture)], IdLength, Token).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Find_StopsWhenItIsNoLongerWanted()
+    {
+        using var source = new CancellationTokenSource();
+        await source.CancelAsync();
+
+        Should.Throw<OperationCanceledException>(() => DirectorySearch.Find([], [File("a.txt", 1)], _ => false, [], IdLength, source.Token));
+    }
+}

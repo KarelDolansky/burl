@@ -1,5 +1,3 @@
-using System.Text;
-
 namespace Burl.Core.Repair;
 
 /// <summary>
@@ -9,10 +7,10 @@ namespace Burl.Core.Repair;
 /// </summary>
 internal sealed class DirectorySearch
 {
-    /// <summary>The choices of one directory that are tried: those of 12 changed files.</summary>
-    private const int MaxChoices = 4096;
+    /// <summary>The choices of one directory that are tried: those of 14 changed files.</summary>
+    private const int MaxChoices = 16_384;
 
-    /// <summary>The entries that are written for all choices of all directories: some seconds of work.</summary>
+    /// <summary>The entries that are written for all choices of all directories: about two seconds of work.</summary>
     private const long MaxEntries = 20_000_000;
 
     /// <summary>More damaged objects than a commit of a few files leaves are not tried as the contents of files.</summary>
@@ -21,8 +19,12 @@ internal sealed class DirectorySearch
     private readonly Func<string, bool> _isWanted;
     private readonly IReadOnlyList<string> _unknown;
     private readonly int _idLength;
+    private readonly CancellationToken _cancellationToken;
     private readonly Node _root = new();
-    private readonly Dictionary<string, RebuiltObject> _made = new(StringComparer.Ordinal);
+
+    /// <summary>How each directory was made, to make it again: the contents of all of them would be too much to keep.</summary>
+    private readonly Dictionary<string, (List<TreeItem?[]> Options, int Number)> _made = new(StringComparer.Ordinal);
+
     private long _left = MaxEntries;
 
     /// <param name="before">The files of the commit before, by path.</param>
@@ -30,11 +32,19 @@ internal sealed class DirectorySearch
     /// <param name="isWanted">Whether a directory with an id is one of those that are looked for.</param>
     /// <param name="unknown">The damaged objects: one can be a version of a file that has been changed again since.</param>
     /// <param name="idLength">The number of characters of an id.</param>
-    private DirectorySearch(IEnumerable<TreeItem> before, IEnumerable<TreeItem> now, Func<string, bool> isWanted, IReadOnlyCollection<string> unknown, int idLength)
+    /// <param name="cancellationToken">Ends the search.</param>
+    private DirectorySearch(
+        IEnumerable<TreeItem> before,
+        IEnumerable<TreeItem> now,
+        Func<string, bool> isWanted,
+        IReadOnlyCollection<string> unknown,
+        int idLength,
+        CancellationToken cancellationToken)
     {
         _isWanted = isWanted;
         _unknown = unknown.Count <= MaxUnknown ? [.. unknown] : [];
         _idLength = idLength;
+        _cancellationToken = cancellationToken;
         foreach (var item in before)
         {
             _root.At(item.Name).Before = item;
@@ -47,79 +57,109 @@ internal sealed class DirectorySearch
     }
 
     /// <returns>The directories that were found, with those in them; empty when none was.</returns>
-    /// <inheritdoc cref="DirectorySearch(IEnumerable{TreeItem}, IEnumerable{TreeItem}, Func{string, bool}, IReadOnlyCollection{string}, int)" path="/param"/>
-    public static IReadOnlyCollection<RebuiltObject> Find(IEnumerable<TreeItem> before, IEnumerable<TreeItem> now, Func<string, bool> isWanted, IReadOnlyCollection<string> unknown, int idLength)
+    /// <inheritdoc cref="DirectorySearch(IEnumerable{TreeItem}, IEnumerable{TreeItem}, Func{string, bool}, IReadOnlyCollection{string}, int, CancellationToken)" path="/param"/>
+    public static IReadOnlyCollection<RebuiltObject> Find(
+        IEnumerable<TreeItem> before,
+        IEnumerable<TreeItem> now,
+        Func<string, bool> isWanted,
+        IReadOnlyCollection<string> unknown,
+        int idLength,
+        CancellationToken cancellationToken)
     {
-        var search = new DirectorySearch(before, now, isWanted, unknown, idLength);
+        var search = new DirectorySearch(before, now, isWanted, unknown, idLength, cancellationToken);
         search.Resolve(search._root, string.Empty);
-        return search._made.Keys.Any(isWanted) ? search._made.Values : [];
+        return search.WithContents(search._made.Keys.Where(isWanted));
     }
 
     /// <summary>Tries the choices of a directory, those of the directories in it first.</summary>
-    /// <returns>What it can be: what was found, all of the working tree, or what it was before.</returns>
-    private TreeItem?[] Resolve(Node node, string name)
+    /// <returns>What the entry with its name can be.</returns>
+    private Choices Resolve(Node node, string name)
     {
         var entries = node.Children
-            .Select(child => (Name: child.Key, Node: child.Value, Options: OptionsOf(child.Value, child.Key)))
-            .Where(entry => entry.Options.Length > 0)
-            .OrderBy(entry => entry.Options.First(option => option is not null)!.SortName, StringComparer.Ordinal)
+            .Select(child => (Node: child.Value, Choices: ChoicesOf(child.Value, child.Key)))
+            .Where(entry => entry.Choices.Any is not null)
+            .OrderBy(entry => entry.Choices.Any!.SortName, StringComparer.Ordinal)
             .ToList();
-        var options = entries.ConvertAll(entry => entry.Options);
-        var found = Try(options);
-        if (found.Count == 0 && _unknown.Count > 0 && entries.Exists(entry => entry.Node.IsChanged))
-        {
-            found = Try(entries.ConvertAll(entry => entry.Node.IsChanged ? [.. entry.Options, .. VersionsOf(entry.Node, entry.Name)] : entry.Options));
-        }
+        var choices = entries.ConvertAll(entry => entry.Choices);
+        var usual = Enumerable.Range(0, Node.UsualCount).Select(number => Make(choices.ConvertAll(choice => new[] { choice.Usual[number] }))).ToList();
+        var withFound = Enumerable.Range(0, Node.UsualCount).Select(number => Make(choices.ConvertAll(choice => new[] { choice.Found.FirstOrDefault() ?? choice.Usual[number] })));
+        var all = MakeAll(choices.ConvertAll(choice => choice.All))
+            ?? MakeAll(choices.ConvertAll(choice => choice.Known))
+            ?? MakeAll(choices.ConvertAll(choice => choice.Likely))
+            ?? [];
+        var versions = _unknown.Count > 0 && entries.Exists(entry => entry.Node.IsChanged)
+            ? MakeAll(entries.ConvertAll(entry => entry.Node.IsChanged ? [.. entry.Choices.Likely, .. VersionsOf(entry.Node, entry.Choices.Any!.Name)] : entry.Choices.Likely)) ?? []
+            : [];
 
-        var all = Make(options.Select(choices => choices[0]));
-        var before = Make(entries.Select(entry => entry.Node.OptionBefore(entry.Name)));
-        node.IdBefore = before?.Id;
-        foreach (var made in found.Append(all).OfType<RebuiltObject>())
-        {
-            _made.TryAdd(made.Id, made);
-        }
+        return new Choices(
+            [.. usual.Concat(withFound).Concat(all).Concat(versions).OfType<string>().Where(_isWanted).Distinct(StringComparer.Ordinal).Select(id => EntryOf(id)!)],
+            [.. usual.Select(EntryOf)],
+            [.. all.Select(EntryOf)]);
 
-        return [.. found.Append(all).Append(before).Select(made => made is null ? null : new TreeItem(TreeItem.DirectoryMode, made.Id, name)).Distinct()];
+        TreeItem? EntryOf(string? id) => id is null ? null : new TreeItem(TreeItem.DirectoryMode, id, name);
     }
 
     private IEnumerable<TreeItem> VersionsOf(Node node, string name) =>
         _unknown.Select(id => (node.Now ?? node.Before)! with { ObjectId = id, Name = name });
 
-    private TreeItem?[] OptionsOf(Node node, string name)
+    /// <summary>A file can have become a directory, and the other way round.</summary>
+    private Choices ChoicesOf(Node node, string name)
     {
-        var directory = node.Children.Count > 0 ? Resolve(node, name) : [];
-        var file = node.IsFile ? new[] { node.Now, node.Before }.Select(item => item is null ? null : item with { Name = name }).Distinct().ToArray() : [];
-        TreeItem?[] options = [.. directory.Concat(file).Distinct()];
-        return options.Any(option => option is not null) ? options : [];
-    }
-
-    /// <summary>All choices when they are not too many, and else the usual ones.</summary>
-    private List<RebuiltObject> Try(List<TreeItem?[]> options)
-    {
-        var count = options.Aggregate(1L, (product, choices) => Math.Min(product * choices.Length, MaxChoices + 1L));
-        if (count == 1)
+        var files = node.Usual().Select(item => item is null ? null : item with { Name = name });
+        if (node.Children.Count == 0)
         {
-            return Matching([options.Select(choices => choices[0])]);
+            return new Choices([], [.. files], []);
         }
 
-        if (count <= MaxChoices && count * options.Count <= _left)
+        var directory = Resolve(node, name);
+        return directory with { Usual = [.. directory.Usual.Zip(files, (first, second) => first ?? second)] };
+    }
+
+    /// <summary>Makes the directory with each choice of its entries.</summary>
+    /// <returns>The ids; <see langword="null"/> when they are too many. The directories to come always have half of the work left.</returns>
+    private List<string>? MakeAll(List<TreeItem?[]> options)
+    {
+        _cancellationToken.ThrowIfCancellationRequested();
+        var count = options.Aggregate(1L, (product, each) => Math.Min(product * each.Length, MaxChoices + 1L));
+        if (count > MaxChoices || count * options.Count > _left / 2)
         {
-            _left -= count * options.Count;
-            return Matching(Enumerable.Range(0, (int)count).Select(number => Choose(options, number)));
+            return null;
         }
 
-        // Everything was committed, or only what git knew (commit --all); files that are gone may only be left out of a sparse checkout.
-        return Matching(
-        [
-            options.Select(choices => choices[0]),
-            options.Select(choices => choices.Contains(null) ? null : choices[0]),
-            options.Select(choices => choices[0] ?? choices[^1]),
-            options.Select(choices => choices[0] is null ? choices[^1] : choices.Contains(null) ? null : choices[0]),
-        ]);
+        _left -= count * options.Count;
+        var contents = ContentsOf(options);
+        return [.. Enumerable.Range(0, (int)count).Select(number => Make(options, contents, number)).OfType<string>().Distinct(StringComparer.Ordinal)];
     }
+
+    private string? Make(List<TreeItem?[]> options) => Make(options, ContentsOf(options), 0);
+
+    /// <returns>The id; <see langword="null"/> without entries: git has no empty directories.</returns>
+    private string? Make(List<TreeItem?[]> options, List<byte[][]> contents, int number)
+    {
+        if (Build(contents, number) is not { } made)
+        {
+            return null;
+        }
+
+        _made.TryAdd(made.Id, (options, number));
+        return made.Id;
+    }
+
+    private RebuiltObject? Build(List<byte[][]> contents, int number)
+    {
+        using var content = new MemoryStream();
+        foreach (var entry in Choose(contents, number))
+        {
+            content.Write(entry);
+        }
+
+        return content.Length == 0 ? null : RebuiltObject.Of(IndexTrees.Type, content.ToArray(), _idLength, ObjectSource.WorkingTree);
+    }
+
+    private static List<byte[][]> ContentsOf(List<TreeItem?[]> options) => options.ConvertAll(choices => Array.ConvertAll(choices, item => item?.ToBytes() ?? []));
 
     /// <summary>The choice with a number: each entry takes a digit of it.</summary>
-    private static IEnumerable<TreeItem?> Choose(List<TreeItem?[]> options, int number)
+    private static IEnumerable<T> Choose<T>(List<T[]> options, int number)
     {
         foreach (var choices in options)
         {
@@ -128,37 +168,55 @@ internal sealed class DirectorySearch
         }
     }
 
-    private List<RebuiltObject> Matching(IEnumerable<IEnumerable<TreeItem?>> choices) =>
-        [.. choices.Select(Make).OfType<RebuiltObject>().Where(made => _isWanted(made.Id)).DistinctBy(made => made.Id)];
-
-    /// <returns><see langword="null"/> without entries: git has no empty directories.</returns>
-    private RebuiltObject? Make(IEnumerable<TreeItem?> items)
+    private List<RebuiltObject> WithContents(IEnumerable<string> ids)
     {
-        using var content = new MemoryStream();
-        foreach (var item in items.OfType<TreeItem>())
+        var waiting = new Queue<string>(ids);
+        var found = new Dictionary<string, RebuiltObject>(StringComparer.Ordinal);
+        while (waiting.TryDequeue(out var id))
         {
-            item.WriteTo(content);
+            if (found.ContainsKey(id) || !_made.TryGetValue(id, out var made))
+            {
+                continue;
+            }
+
+            found.Add(id, Build(ContentsOf(made.Options), made.Number)!);
+            foreach (var directory in Choose(made.Options, made.Number).OfType<TreeItem>().Where(item => item.IsDirectory))
+            {
+                waiting.Enqueue(directory.ObjectId);
+            }
         }
 
-        return content.Length == 0 ? null : RebuiltObject.Of(IndexTrees.Type, content.ToArray(), _idLength, ObjectSource.WorkingTree);
+        return [.. found.Values];
+    }
+
+    /// <summary>What an entry of a directory can be; <see langword="null"/> when it is not there.</summary>
+    /// <param name="Found">The directories among them that are looked for.</param>
+    /// <param name="Usual">What it is in each of the usual commits, in the order of <see cref="Node.Usual"/>.</param>
+    /// <param name="Others">What else a directory can be when none was found.</param>
+    private sealed record Choices(TreeItem[] Found, TreeItem?[] Usual, TreeItem?[] Others)
+    {
+        public TreeItem?[] Likely { get; } = [.. Found.Append(Usual[0]).Append(Usual[^1]).Distinct()];
+
+        public TreeItem?[] Known => [.. Found.Concat(Usual).Distinct()];
+
+        public TreeItem?[] All => [.. (Found.Length == 0 ? Usual.Concat(Others) : Found.Concat(Usual)).Distinct()];
+
+        public TreeItem? Any => Found.Concat(Usual).FirstOrDefault(item => item is not null);
     }
 
     /// <summary>A file or directory of the commit before or of the working tree.</summary>
     private sealed class Node
     {
+        public const int UsualCount = 5;
+
         public Dictionary<string, Node> Children { get; } = new(StringComparer.Ordinal);
 
         public TreeItem? Before { get; set; }
 
         public TreeItem? Now { get; set; }
 
-        /// <summary>The directory in the commit before.</summary>
-        public string? IdBefore { get; set; }
-
-        public bool IsFile => Before is not null || Now is not null;
-
         /// <summary>A file that the commit may have changed.</summary>
-        public bool IsChanged => IsFile && Before != Now;
+        public bool IsChanged => Before != Now;
 
         public Node At(string path)
         {
@@ -177,9 +235,14 @@ internal sealed class DirectorySearch
             return node;
         }
 
-        public TreeItem? OptionBefore(string name) =>
-            Before is not null ? Before with { Name = name }
-            : IdBefore is not null ? new TreeItem(TreeItem.DirectoryMode, IdBefore, name)
-            : null;
+        /// <summary>
+        /// The file in the usual commits: of everything, and of only what git knew (commit --all), each also when the files that
+        /// are gone are only left out of a sparse checkout; and before.
+        /// </summary>
+        public TreeItem?[] Usual()
+        {
+            var known = Before is null ? null : Now;
+            return [Now, known, Now ?? Before, known ?? Before, Before];
+        }
     }
 }

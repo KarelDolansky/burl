@@ -60,12 +60,8 @@ internal sealed record TreeItem(string Mode, string ObjectId, string Name)
         return items;
     }
 
-    /// <summary>Writes it as git does into a tree object.</summary>
-    public void WriteTo(Stream content)
-    {
-        content.Write(Encoding.Latin1.GetBytes($"{Mode} {Name}\0"));
-        content.Write(Convert.FromHexString(ObjectId));
-    }
+    /// <summary>What git writes of it into a tree object.</summary>
+    public byte[] ToBytes() => [.. Encoding.Latin1.GetBytes($"{Mode} {Name}\0"), .. Convert.FromHexString(ObjectId)];
 
     private static IEnumerable<(string[] Fields, string Name)> Records(ReadOnlySpan<byte> output) =>
         Encoding.Latin1.GetString(output)

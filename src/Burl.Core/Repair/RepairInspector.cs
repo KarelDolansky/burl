@@ -186,7 +186,7 @@ internal sealed class RepairInspector
         }
 
         var items = before is null ? [] : (await ReadTreeAsync(before)).Items.FindAll(item => !item.IsDirectory);
-        var found = DirectorySearch.Find(items, await _files.ReadAsync(items), id => _damaged.ContainsKey(id) || isWanted(id), _damaged.Keys, _idLength);
+        var found = DirectorySearch.Find(items, await _files.ReadAsync(items), id => _damaged.ContainsKey(id) || isWanted(id), _damaged.Keys, _idLength, _cancellationToken);
         foreach (var directory in found)
         {
             _rebuilt.TryAdd(directory.Id, directory);
