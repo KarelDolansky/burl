@@ -109,8 +109,8 @@ public sealed class ReplacedRepositoryTests : IAsyncLifetime
         await File.WriteAllTextAsync(head, content, Ct);
         using var repaired = await _client.GetAsync(new Uri($"/api/repos/{id}/status", UriKind.Relative), Ct);
 
-        status.StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        (await status.Content.ReadAsStringAsync(Ct)).ShouldContain("ref: refs/heads/");
+        status.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await status.Content.ReadAsStringAsync(Ct)).ShouldContain("head-damaged");
         repaired.StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 

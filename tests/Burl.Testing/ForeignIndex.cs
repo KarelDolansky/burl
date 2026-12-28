@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace Burl.Testing;
@@ -14,9 +15,7 @@ public static class ForeignIndex
     /// <summary>The inode the other system's git records.</summary>
     public static uint Inode => OperatingSystem.IsWindows() ? 987_654u : 0u;
 
-    /// <summary>
-    /// Rewrites the file data of every entry. The checksum at the end stays: git compares it only in <c>git fsck</c>.
-    /// </summary>
+    /// <summary>Rewrites the file data of every entry, and the checksum at the end.</summary>
     public static void Write(TestRepository repository)
     {
         var path = PathOf(repository);
@@ -31,6 +30,8 @@ public static class ForeignIndex
             Set(index, offset + 32, isWindows ? 1000u : 0u);
         }
 
+        var end = index.Length - (TestRepository.IdLength / 2);
+        CryptographicOperations.HashData(TestRepository.IdLength == 64 ? HashAlgorithmName.SHA256 : HashAlgorithmName.SHA1, index.AsSpan(0, end)).CopyTo(index, end);
         File.WriteAllBytes(path, index);
     }
 

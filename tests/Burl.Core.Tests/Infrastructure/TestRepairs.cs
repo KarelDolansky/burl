@@ -1,5 +1,6 @@
 using Burl.Core.Repair;
 using Burl.Core.Writing;
+using Burl.Testing;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -36,5 +37,5 @@ internal sealed class TestRepairs : IDisposable
     public IReadOnlyList<byte[]> Copies() =>
         [.. _directory.EnumerateFiles("*", SearchOption.AllDirectories).Where(file => file.Name != "manifest.json").Select(file => File.ReadAllBytes(file.FullName))];
 
-    public void Dispose() => _directory.Delete(recursive: true);
+    public void Dispose() => TestDirectory.Delete(_directory.FullName);
 }

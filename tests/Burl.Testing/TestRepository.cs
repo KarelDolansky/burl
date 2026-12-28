@@ -136,9 +136,10 @@ public sealed partial class TestRepository : IDisposable
     /// <summary>Changes the file of a loose object as a power failure can.</summary>
     public void DamageObject(string id, ObjectDamage damage) => DamageFile(ObjectFile(id), damage);
 
-    /// <summary>Changes a file as a power failure can.</summary>
+    /// <summary>Changes a file as a power failure can. An object stays read-only, as git leaves it.</summary>
     public static void DamageFile(string file, ObjectDamage damage)
     {
+        var attributes = File.GetAttributes(file);
         File.SetAttributes(file, FileAttributes.Normal);
         switch (damage)
         {
@@ -160,6 +161,11 @@ public sealed partial class TestRepository : IDisposable
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(damage), damage, null);
+        }
+
+        if (File.Exists(file))
+        {
+            File.SetAttributes(file, attributes);
         }
     }
 
