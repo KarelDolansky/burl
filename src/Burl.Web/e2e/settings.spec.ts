@@ -18,6 +18,17 @@ test('theme and code font size from the settings apply at once', async ({ openBu
   await expect(line).toHaveCSS('height', '24px');
 });
 
+test('the start page and the settings show the installed version', async ({ openBurl }) => {
+  const page = await openBurl([]);
+  const version = page.getByText(/^Burl \d+\.\d+\.\d+/);
+  await expect(page.getByRole('heading', { name: 'Open a repository' })).toBeVisible();
+  await expect(version).toBeVisible();
+
+  await page.keyboard.press('Control+Comma');
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+  await expect(version).toBeVisible();
+});
+
 test('the Slate dark theme tints the panels and stays after a reload', async ({
   openBurl,
   fixtureRepository,

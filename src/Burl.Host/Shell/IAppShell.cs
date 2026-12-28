@@ -10,4 +10,7 @@ internal interface IAppShell
 
     /// <summary>Closes the window without asking again; <see langword="false"/> when there is no window to close.</summary>
     bool Close();
+
+    /// <summary>A window in a Wayland session, which knows its monitor only when it goes through X11.</summary>
+    bool IsOnWayland { get; }
 }

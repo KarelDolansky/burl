@@ -34,6 +34,7 @@ public sealed class AppEndpointsTests : IAsyncLifetime
         using var pick = await _client.PostAsync("/api/app/pick-folder", null, Ct);
 
         info!.CanPickFolder.ShouldBeFalse();
+        info.IsOnWayland.ShouldBeFalse();
         pick.StatusCode.ShouldBe(HttpStatusCode.Conflict);
         var problem = await pick.Content.ReadFromJsonAsync<JsonElement>(Ct);
         problem.GetProperty("type").GetString().ShouldEndWith("/no-folder-dialog");

@@ -1,6 +1,7 @@
 using System.Drawing;
 using Burl.Host.Features.App;
 using Burl.Host.Features.AppState;
+using Burl.Host.Features.Settings;
 using Photino.NET;
 
 namespace Burl.Host.Shell;
@@ -11,6 +12,7 @@ internal sealed partial class PhotinoShell(
     IHostEnvironment environment,
     WindowCloseGuard closeGuard,
     AppStateStore appState,
+    SettingsStore settings,
     ILogger<PhotinoShell> logger)
     : IAppShell, IFolderPicker
 {
@@ -26,6 +28,8 @@ internal sealed partial class PhotinoShell(
     private volatile PhotinoWindow? _window;
 
     public bool IsAvailable => _window is not null;
+
+    public bool IsOnWayland => OperatingSystem.IsLinux() && LinuxDisplay.IsWayland;
 
     public async Task<string?> PickFolderAsync(string title)
     {
@@ -66,7 +70,7 @@ internal sealed partial class PhotinoShell(
 
         try
         {
-            if (OperatingSystem.IsLinux() && !LinuxDisplay.CanOpen())
+            if (OperatingSystem.IsLinux() && !LinuxDisplay.CanOpen(preferX11: RemembersMonitor()))
             {
                 throw new ShellUnavailableException(LinuxDisplay.Help);
             }
@@ -82,10 +86,31 @@ internal sealed partial class PhotinoShell(
         }
     }
 
+    private bool RemembersMonitor() =>
+        Read(() => settings.GetAsync(CancellationToken.None))?.Preferences.RememberMonitor ?? false;
+
+    /// <summary>What a file of the user says, or <see langword="null"/> when it cannot be read: the window opens all the same.</summary>
+    private T? Read<T>(Func<Task<T>> read)
+    {
+        try
+        {
+            return read().GetAwaiter().GetResult();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            LogFileNotRead(logger, ex);
+            return default;
+        }
+    }
+
     private void ShowWindow(Uri startUrl)
     {
-        var saved = appState.GetWindowAsync(CancellationToken.None).GetAwaiter().GetResult();
+        var saved = Read(() => appState.GetWindowAsync(CancellationToken.None));
         var tracker = new WindowPlacementTracker();
+        var hasPositions = !OperatingSystem.IsLinux() || LinuxDisplay.HasPositions();
+
+        // A window that is maximised before it is shown opens on the main monitor under X11, whatever its position.
+        var maximizesWhenShown = OperatingSystem.IsLinux() && saved is { Maximized: true };
 
         // Photino's own console log echoes every call, including the start URL with the session token.
         var window = new PhotinoWindow { LogVerbosity = environment.IsDevelopment() ? 2 : 0 }
@@ -106,10 +131,20 @@ internal sealed partial class PhotinoShell(
                 .SetUseOsDefaultLocation(false)
                 .SetSize(saved.Width, saved.Height)
                 .SetLocation(new Point(saved.Left, saved.Top))
-                .SetMaximized(saved.Maximized);
+                .SetMaximized(saved.Maximized && !maximizesWhenShown);
         }
 
-        void Track() => tracker.Update(new Rectangle(window.Location, window.Size), window.Maximized, window.Minimized);
+        // Events of the window's creation come before its monitors can be read, and those of maximising it can report the
+        // new position before the new state.
+        var isSettled = false;
+
+        void Track()
+        {
+            if (isSettled)
+            {
+                tracker.Update(new Rectangle(window.Location, window.Size), window.Maximized, window.Minimized, hasPositions ? WorkAreas(window) : []);
+            }
+        }
 
         // Stopping the application (smoke test, Ctrl+C, a server that cannot start) closes the window on its own thread.
         var stopping = default(CancellationTokenRegistration);
@@ -124,18 +159,20 @@ internal sealed partial class PhotinoShell(
                     closeGuard.Confirm();
                     window.Invoke(window.Close);
                 });
-                if (saved is null)
+                tracker.Start(FitToMonitors(window, saved ?? PlacementOf(window), hasPositions));
+                isSettled = !maximizesWhenShown;
+                if (maximizesWhenShown)
                 {
-                    Track();
-                }
-                else
-                {
-                    tracker.Start(FitToMonitors(window, saved));
+                    window.SetMaximized(true);
                 }
             })
             .RegisterSizeChangedHandler((_, _) => Track())
             .RegisterLocationChangedHandler((_, _) => Track())
-            .RegisterMaximizedHandler((_, _) => Track())
+            .RegisterMaximizedHandler((_, _) =>
+            {
+                isSettled = _window is not null;
+                Track();
+            })
             .RegisterRestoredHandler((_, _) => Track())
             .Load(startUrl);
 
@@ -153,18 +190,39 @@ internal sealed partial class PhotinoShell(
         lifetime.StopApplication();
     }
 
-    /// <summary>Moves a window restored outside the current monitors back to the default place; returns where it is.</summary>
-    private static WindowPlacement FitToMonitors(PhotinoWindow window, WindowPlacement saved)
+    /// <summary>
+    /// Shrinks a window that is larger than its monitor and moves one outside the current monitors to the middle of the
+    /// main one; returns where it is. Without positions the system chooses the monitor, so the largest one is the limit.
+    /// </summary>
+    private static WindowPlacement FitToMonitors(PhotinoWindow window, WindowPlacement placement, bool hasPositions)
     {
-        var fitted = saved.FitTo([.. window.Monitors.Select(monitor => monitor.WorkArea)])
-            ?? WindowPlacement.Centered(window.MainMonitor.WorkArea) with { Maximized = saved.Maximized };
-        if (fitted != saved)
+        var workAreas = WorkAreas(window);
+        if (workAreas.Length == 0)
         {
-            window.SetMaximized(fitted.Maximized).SetSize(fitted.Width, fitted.Height).SetLocation(new Point(fitted.Left, fitted.Top));
+            return placement;
+        }
+
+        var fitted = hasPositions
+            ? placement.FitTo(workAreas)
+                ?? WindowPlacement.Centered(window.MainMonitor.WorkArea, placement.Width, placement.Height) with { Maximized = placement.Maximized }
+            : placement.ShrinkTo(workAreas.MaxBy(area => (long)area.Width * area.Height));
+        if (fitted != placement)
+        {
+            window
+                .SetMaximized(false)
+                .SetLocation(new Point(fitted.Left, fitted.Top))
+                .SetSize(fitted.Width, fitted.Height)
+                .SetMaximized(fitted.Maximized);
         }
 
         return fitted;
     }
+
+    private static WindowPlacement PlacementOf(PhotinoWindow window) =>
+        new(window.Left, window.Top, window.Width, window.Height, window.Maximized);
+
+    private static Rectangle[] WorkAreas(PhotinoWindow window) =>
+        [.. window.Monitors.Select(monitor => monitor.WorkArea).Where(area => area is { Width: > 0, Height: > 0 })];
 
     private void SavePlacement(WindowPlacement? placement)
     {
@@ -182,6 +240,9 @@ internal sealed partial class PhotinoShell(
             LogPlacementNotSaved(logger, ex);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A file for the start of the window cannot be read, so its defaults are used.")]
+    private static partial void LogFileNotRead(ILogger logger, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The window placement cannot be saved.")]
     private static partial void LogPlacementNotSaved(ILogger logger, Exception exception);

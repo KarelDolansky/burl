@@ -85,6 +85,8 @@ public sealed class InstanceServerTests : IDisposable
         {
         }
 
+        public bool IsOnWayland => false;
+
         public bool Close() => false;
     }
 

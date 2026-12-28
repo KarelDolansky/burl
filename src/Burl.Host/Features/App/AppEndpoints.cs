@@ -14,8 +14,8 @@ internal static class AppEndpoints
     {
         var group = app.MapGroup("/api/app").WithTags("App");
 
-        group.MapGet("/info", (AppInfo info, IFolderPicker folderPicker) =>
-                TypedResults.Ok(new AppInfoResponse(info.Version, folderPicker.IsAvailable)))
+        group.MapGet("/info", (AppInfo info, IFolderPicker folderPicker, IAppShell shell) =>
+                TypedResults.Ok(new AppInfoResponse(info.Version, folderPicker.IsAvailable, shell.IsOnWayland)))
             .WithName("GetAppInfo");
 
         group.MapPost("/ready", (FrontendReadySignal signal) =>
@@ -137,7 +137,8 @@ internal static class AppEndpoints
 /// <summary>Basic information about the running application.</summary>
 /// <param name="Version">Semantic version of the build.</param>
 /// <param name="CanPickFolder">A native folder dialog is available (window mode).</param>
-public sealed record AppInfoResponse(string Version, bool CanPickFolder);
+/// <param name="IsOnWayland">The window is in a Wayland session, where only the preference RememberMonitor brings it back to its monitor.</param>
+public sealed record AppInfoResponse(string Version, bool CanPickFolder, bool IsOnWayland);
 
 /// <param name="Url">An https page on github.com.</param>
 public sealed record OpenWebPageRequest(string Url);

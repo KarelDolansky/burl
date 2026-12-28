@@ -24,4 +24,5 @@ export const defaultPreferences: Preferences = {
   annotateCommit: false,
   fetchInBackground: false,
   checkForUpdates: true,
+  rememberMonitor: false,
 };

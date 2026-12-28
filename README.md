@@ -65,7 +65,8 @@ working changes, diffs, history with a graph, branches, blame and file history.
   in Settings (`Ctrl+,`).
 - **Settings:** theme (light, dark in Graphite or Slate, or the system's), high contrast, accent colour, density and font
   size of the UI, code font and size, diff viewer defaults,
-  annotate columns, the external editor with a test, recent repositories, update checks.
+  annotate columns, the external editor with a test, recent repositories, update checks. The window comes back to its
+  monitor, size and position; on Wayland turn on **Remember the monitor** for that.
 - **Untrusted repositories** open restricted until you trust them.
 
 <table>
@@ -138,10 +139,10 @@ git config --global difftool.burl.cmd 'burl difftool "$LOCAL" "$REMOTE" "$MERGED
 
 ### Updates
 
-Burl checks this repository's releases at startup and every 6 hours. When a newer version exists, a bar offers
-**Restart to update**; Burl downloads it only after that click and starts the new version. Turn the automatic
-check off with `"CheckForUpdates": false` under `"Preferences"` in the settings file (`%APPDATA%\Burl\settings.json`,
-`~/.config/burl/settings.json`).
+The installed version is shown in Settings and on the start page. Burl checks this repository's releases at
+startup and every 6 hours. When a newer version exists, a bar offers **Restart to update**; Burl downloads it
+only after that click and starts the new version. Turn the automatic check off with `"CheckForUpdates": false`
+under `"Preferences"` in the settings file (`%APPDATA%\Burl\settings.json`, `~/.config/burl/settings.json`).
 
 ## Goals
 

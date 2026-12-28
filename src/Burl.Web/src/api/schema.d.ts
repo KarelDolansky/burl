@@ -1882,6 +1882,8 @@ export interface components {
       version: string;
       /** @description A native folder dialog is available (window mode). */
       canPickFolder: boolean;
+      /** @description The window is in a Wayland session, where only the preference RememberMonitor brings it back to its monitor. */
+      isOnWayland: boolean;
     };
     /** @description An author of commits, identified by e-mail, or by name when the commits have none. */
     Author: {
@@ -3045,6 +3047,8 @@ export interface components {
       fetchInBackground?: boolean;
       /** @description Look for a newer release at startup and every few hours (installed builds only). */
       checkForUpdates?: boolean;
+      /** @description In a Wayland session, open the window through X11 from the next start, which lets Burl put it back on its monitor. */
+      rememberMonitor?: boolean;
     };
     /** @description The tabs of the last session, with whether their folders still exist. */
     PreviousTabsResponse: {

@@ -8,36 +8,46 @@ namespace Burl.Host.Features.AppState;
 /// </summary>
 internal sealed class WindowPlacementTracker
 {
-    private Rectangle? _normalBounds;
-    private bool _maximized;
+    private WindowPlacement? _last;
+    private (Rectangle Bounds, IReadOnlyList<Rectangle> WorkAreas)? _maximized;
 
-    public WindowPlacement? Placement => _normalBounds is { } bounds
-        ? new WindowPlacement(bounds.Left, bounds.Top, bounds.Width, bounds.Height, _maximized)
-        : null;
+    /// <summary>The normal bounds as they were, except that they go along with a maximised window to its monitor.</summary>
+    public WindowPlacement? Placement => _maximized is { } maximized
+        ? _last?.FollowMaximized(maximized.Bounds, maximized.WorkAreas)
+        : _last;
 
     /// <summary>Starts from the placement the window was opened with, which is known before the window reports it.</summary>
     public void Start(WindowPlacement placement)
     {
         ArgumentNullException.ThrowIfNull(placement);
 
-        _normalBounds = new Rectangle(placement.Left, placement.Top, placement.Width, placement.Height);
-        _maximized = placement.Maximized;
+        _last = placement;
+        _maximized = null;
     }
 
     /// <param name="bounds">The window's current bounds.</param>
     /// <param name="maximized">Whether the window is maximised now.</param>
     /// <param name="minimized">Whether the window is minimised now.</param>
-    public void Update(Rectangle bounds, bool maximized, bool minimized)
+    /// <param name="workAreas">The work areas of the current monitors; none when the window does not know its position.</param>
+    public void Update(Rectangle bounds, bool maximized, bool minimized, IReadOnlyList<Rectangle> workAreas)
     {
         if (minimized)
         {
             return;
         }
 
-        _maximized = maximized;
-        if (!maximized && bounds.Width > 0 && bounds.Height > 0)
+        var hasBounds = bounds is { Width: > 0, Height: > 0 };
+        if (maximized)
         {
-            _normalBounds = bounds;
+            _last = _last is null ? null : _last with { Maximized = true };
+            _maximized = hasBounds ? (bounds, workAreas) : _maximized;
+        }
+        else
+        {
+            _last = hasBounds
+                ? new WindowPlacement(bounds.Left, bounds.Top, bounds.Width, bounds.Height, Maximized: false)
+                : _last is null ? null : _last with { Maximized = false };
+            _maximized = null;
         }
     }
 }

@@ -18,6 +18,7 @@ import { useRestoreTabs } from '../tabs/useRestoreTabs';
 import { useIsRestoringTabs, useStartupSettled } from '../tabs/useTabSession';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { CloseIcon, FolderIcon } from '../ui/icons';
+import { AppVersion } from './AppVersion';
 import { CloneDialog } from './CloneDialog';
 import { NewRepositoryDialog } from './NewRepositoryDialog';
 import { startRequestOf, startState } from './startRequest';
@@ -305,7 +306,10 @@ export function StartPage() {
   return (
     <main className="flex flex-1 justify-center overflow-y-auto bg-bg">
       <div className="flex w-full max-w-xl flex-col gap-4 px-6 py-12">
-        <h1 className="text-lg font-semibold">Open a repository</h1>
+        <div className="flex items-baseline gap-2">
+          <h1 className="flex-1 text-lg font-semibold">Open a repository</h1>
+          <AppVersion />
+        </div>
         <p className="text-muted">
           Choose a folder inside a Git repository. A repository on a server opens read-only over SSH: type{' '}
           <code className="font-mono">host:/path</code> or <code className="font-mono">ssh://host/path</code>.

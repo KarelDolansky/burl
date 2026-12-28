@@ -41,6 +41,7 @@ public sealed class RepositoryCreationEndpointsTests : IAsyncLifetime
 
         using var clone = await _client.PostAsJsonAsync("/api/repos/clone", new CloneRequest(_source.Path, _root, "copy", "clone-1"), Ct);
 
+        clone.StatusCode.ShouldBe(HttpStatusCode.OK, await clone.Content.ReadAsStringAsync(Ct));
         var created = await clone.Content.ReadFromJsonAsync<CreatedRepository>(Ct);
         created.ShouldBe(new CreatedRepository(Path.Combine(_root, "copy")));
         (await reader.ReadToEndAsync(Ct)).ShouldContain("event: progress");

@@ -135,7 +135,7 @@ public sealed class RemoteEndpointsTests : IAsyncLifetime
 
         using (var push = await _client.PostAsJsonAsync($"/api/repos/{id}/push", new PushRequest(null, null, null, null), Ct))
         {
-            push.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            push.StatusCode.ShouldBe(HttpStatusCode.Conflict, await push.Content.ReadAsStringAsync(Ct));
             var problem = await push.Content.ReadFromJsonAsync<JsonElement>(Ct);
             problem.GetProperty("type").GetString().ShouldEndWith("/push-rejected");
             problem.GetProperty("reason").GetString().ShouldBe("fetch-first");
@@ -146,7 +146,9 @@ public sealed class RemoteEndpointsTests : IAsyncLifetime
         _repository.Git("fetch", "--quiet");
         using (var push = await _client.PostAsJsonAsync($"/api/repos/{id}/push", new PushRequest(null, null, null, null), Ct))
         {
+            push.StatusCode.ShouldBe(HttpStatusCode.Conflict, await push.Content.ReadAsStringAsync(Ct));
             var problem = await push.Content.ReadFromJsonAsync<JsonElement>(Ct);
+            problem.GetProperty("type").GetString().ShouldEndWith("/push-rejected");
             problem.GetProperty("reason").GetString().ShouldBe("non-fast-forward");
             var replaced = problem.GetProperty("replaced");
             replaced.GetProperty("count").GetInt32().ShouldBe(1);
@@ -158,7 +160,7 @@ public sealed class RemoteEndpointsTests : IAsyncLifetime
 
         using (var pull = await _client.PostAsJsonAsync($"/api/repos/{id}/pull", new PullRequest(null, null, null), Ct))
         {
-            pull.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            pull.StatusCode.ShouldBe(HttpStatusCode.Conflict, await pull.Content.ReadAsStringAsync(Ct));
             var problem = await pull.Content.ReadFromJsonAsync<JsonElement>(Ct);
             problem.GetProperty("type").GetString().ShouldEndWith("/pull-not-fast-forward");
             problem.GetProperty("branch").GetString().ShouldBe("main");
@@ -167,7 +169,7 @@ public sealed class RemoteEndpointsTests : IAsyncLifetime
         _repository.Git("switch", "--quiet", "--create", "topic");
         using (var upstream = await _client.PostAsJsonAsync($"/api/repos/{id}/push", new PushRequest(null, null, null, null), Ct))
         {
-            upstream.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            upstream.StatusCode.ShouldBe(HttpStatusCode.Conflict, await upstream.Content.ReadAsStringAsync(Ct));
             var problem = await upstream.Content.ReadFromJsonAsync<JsonElement>(Ct);
             problem.GetProperty("type").GetString().ShouldEndWith("/upstream-missing");
             problem.GetProperty("branch").GetString().ShouldBe("topic");
@@ -175,7 +177,7 @@ public sealed class RemoteEndpointsTests : IAsyncLifetime
 
         using (var moved = await _client.PostAsJsonAsync($"/api/repos/{id}/push", new PushRequest("main", null, true, null), Ct))
         {
-            moved.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            moved.StatusCode.ShouldBe(HttpStatusCode.Conflict, await moved.Content.ReadAsStringAsync(Ct));
             var problem = await moved.Content.ReadFromJsonAsync<JsonElement>(Ct);
             problem.GetProperty("type").GetString().ShouldEndWith("/branch-changed");
         }

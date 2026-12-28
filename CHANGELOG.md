@@ -2,6 +2,20 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [1.13.0] - 2026-12-28
+
+### Features
+
+- **settings:** Show the installed version in Settings and on the start page
+- **window:** Bring the window back to its monitor on Wayland too: Settings → Window → Remember the monitor
+
+### Bug fixes
+
+- **window:** Open a maximised window on the monitor it was moved to, not on the one where it was maximised
+- **window:** Keep the size of the window when its monitor is gone, and on Wayland with monitors of different sizes
+- **window:** Fit the first window to a small screen
+- **window:** Open the window although the settings or the saved state cannot be read
+
 ## [1.12.0] - 2026-12-28
 
 ### Features
