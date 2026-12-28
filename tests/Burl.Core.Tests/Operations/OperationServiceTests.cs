@@ -481,11 +481,12 @@ public sealed class OperationServiceTests : IDisposable
     [Theory]
     [InlineData("#12 Fix it")]
     [InlineData("#12 Fix it\n\nBody\n# Heading\nEnd")]
+    [InlineData("#12 Fix it\n\nBody\n# Heading\nEnd", "edit")]
     [InlineData("Paste\n\n# ------------------------ >8 ------------------------\nBelow\n# Heading")]
-    public async Task ContinueRebaseAsync_KeepsTheWholeMessageAlsoInARebaseStartedElsewhere(string message)
+    public async Task ContinueRebaseAsync_KeepsTheWholeMessageAlsoInARebaseStartedElsewhere(string message, string command = "pick")
     {
         DivergeWithMessages(message, message + "\nAgain");
-        GitCli.Run(_repository.Path, null, "rebase", "main").ExitCode.ShouldBe(1);
+        GitCli.Run(_repository.Path, null, "-c", $"sequence.editor=sed -i 's/^pick/{command}/'", "rebase", "--interactive", "main").ExitCode.ShouldBe(1);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         Resolve("first\n");
@@ -495,6 +496,25 @@ public sealed class OperationServiceTests : IDisposable
 
         Message("topic~1").ShouldBe(message);
         Message("topic").ShouldBe(message + "\nAgain");
+    }
+
+    /// <summary>What git writes for the user below a message must not get into the message.</summary>
+    [Theory]
+    [InlineData("Paste\n\n# ------------------------ >8 ------------------------\nBelow")]
+    [InlineData("#12 Fix it\n\n# Heading\nEnd")]
+    public async Task ContinueRebaseAsync_KeepsTheMessageOfALaterRewordAsItIs(string message)
+    {
+        const string Reworded = "Later\n\n#13 explains it\nEnd";
+        DivergeWithMessages(message);
+        _repository.WriteFile("c.txt", "c\n").Commit(Reworded);
+        GitCli.Run(_repository.Path, null, "-c", "sequence.editor=sed -i '2s/^pick/reword/'", "rebase", "--interactive", "main").ExitCode.ShouldBe(1);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        Resolve("first\n");
+
+        (await OperationSteps.ContinueAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBeNull();
+
+        Message("topic~1").ShouldBe(message);
+        Message("topic").ShouldBe(Reworded);
     }
 
     [Fact]
@@ -627,6 +647,31 @@ public sealed class OperationServiceTests : IDisposable
         var finished = await (skip ? OperationSteps.SkipAsync(Writer, _backups.Store, context, withoutBackup: false, Timeout, Token) : OperationSteps.ContinueAsync(Writer, context, Timeout, Token));
 
         finished.StoppedIn.ShouldBeNull();
+        Message("topic").ShouldBe("Second\n\nThird");
+    }
+
+    /// <summary>The rebase was started with git in another language, which not every git here has.</summary>
+    [Fact]
+    public async Task SkipRebaseAsync_LeavesTheCommentsOfATranslatedGitOutOfACombinedMessage()
+    {
+        const string Translated = "Das ist 'eine' Kombination aus ";
+        _repository.WriteFile("a.txt", "main\n").Commit("Main");
+        _repository.Git("switch", "--quiet", "--create", "topic", _base);
+        _repository.WriteFile("c.txt", "c\n").Commit("Second");
+        _repository.WriteFile("d.txt", "d\n").Commit("Third");
+        _repository.WriteFile("a.txt", "topic\n").Commit("Fourth");
+        GitCli.Run(_repository.Path, null, "-c", "sequence.editor=sed -i '2,3s/^pick/squash/'", "rebase", "--interactive", "main").ExitCode.ShouldBe(1);
+        _repository.WriteFile("message", Message("HEAD").Replace("This is a combination of ", Translated, StringComparison.Ordinal));
+        var translated = _repository.Git("commit-tree", "-p", "HEAD^", "-F", "message", "HEAD^{tree}");
+        _repository.Git("update-ref", "--no-deref", "HEAD", translated);
+        _repository.DeleteFile("message");
+        File.WriteAllText(_repository.FullPath(".git/rebase-merge/amend"), translated + "\n");
+        var next = _repository.FullPath(".git/rebase-merge/message-squash");
+        File.WriteAllText(next, File.ReadAllText(next).Replace("This is a combination of ", Translated, StringComparison.Ordinal));
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await OperationSteps.SkipAsync(Writer, _backups.Store, context, withoutBackup: false, Timeout, Token)).StoppedIn.ShouldBeNull();
+
         Message("topic").ShouldBe("Second\n\nThird");
     }
 

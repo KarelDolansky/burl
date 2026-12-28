@@ -66,14 +66,39 @@ internal static class RebaseSteps
         }
 
         var (own, comments, stripped) = (Quote(file), Quote(file + ".comments"), Quote(file + ".stripped"));
+        var combined = await CombinedHeadingAsync(session, cancellationToken) is { } heading ? $"|{QuoteText(heading)}" : "";
+
+        // Without the scissors git's help would stay in the messages that are edited later, so git leaves it out.
+        IReadOnlyList<KeyValuePair<string, string>> cleanup = message is not null && OperationDetails.HasScissors(Encoding.UTF8.GetString(message))
+            ? [new("commit.cleanup", "whitespace"), new("commit.status", "false")]
+            : [KeepCommentLines];
         return
         [
             new("core.editor",
                 $"strip() {{ git stripspace --strip-comments <\"$1\" >{stripped} && cat {stripped} >\"$1\"; }}; " +
                 $"edit() {{ if test -f {own}; then cat {own} >\"$1\" && rm {own}; elif test -f {comments}; then rm {comments} && strip \"$1\"; " +
-                "else read -r first <\"$1\"; case $first in *' This is a combination of '[0-9]*' commits.'*) strip \"$1\";; esac; fi; }; edit"),
-            message is not null && OperationDetails.HasScissors(Encoding.UTF8.GetString(message)) ? new("commit.cleanup", "whitespace") : KeepCommentLines,
+                $"else read -r first <\"$1\"; case $first in *' This is a combination of '[0-9]*' commits.'*{combined}) strip \"$1\";; esac; fi; }}; edit"),
+            .. cleanup,
         ];
+    }
+
+    /// <summary>
+    /// The first line of HEAD's message when git wrote it for squashed commits that more are to be added to. The git that
+    /// started the rebase may write another language than the one that Burl runs, and may have counted the next commit already.
+    /// </summary>
+    private static async Task<string?> CombinedHeadingAsync(WriteSession session, CancellationToken cancellationToken)
+    {
+        if (await ReadFileAsync(session, "message-squash", cancellationToken) is not { } next)
+        {
+            return null;
+        }
+
+        var heading = FirstLineOf(await MessageOfAsync(session, "HEAD", cancellationToken));
+        return heading.Any(char.IsAsciiDigit) && WithoutDigits(heading) == WithoutDigits(FirstLineOf(next)) ? heading : null;
+
+        static string FirstLineOf(byte[] message) => Encoding.UTF8.GetString(message).Split('\n')[0].Trim();
+
+        static string WithoutDigits(string line) => string.Concat(line.Where(character => !char.IsAsciiDigit(character)));
     }
 
     /// <returns><see langword="null"/> when git has to put the message together.</returns>
@@ -254,7 +279,9 @@ internal static class RebaseSteps
     }
 
     /// <summary>A file for a command that git runs in its shell.</summary>
-    private static string Quote(string file) => $"'{file.Replace('\\', '/').Replace("'", @"'\''", StringComparison.Ordinal)}'";
+    private static string Quote(string file) => QuoteText(file.Replace('\\', '/'));
+
+    private static string QuoteText(string text) => $"'{text.Replace("'", @"'\''", StringComparison.Ordinal)}'";
 
     private static async Task<bool> HasChangesAsync(WriteSession session, string commit, CancellationToken cancellationToken) =>
         await session.ResolveAsync(commit + "^{tree}", cancellationToken) != await session.ResolveAsync(commit + "^^{tree}", cancellationToken);
