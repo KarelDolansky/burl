@@ -157,6 +157,9 @@ public sealed record Preferences
 
     /// <summary>Look for a newer release at startup and every few hours (installed builds only).</summary>
     public bool CheckForUpdates { get; init; } = true;
+
+    /// <summary>In a Wayland session, open the window through X11 from the next start, which lets Burl put it back on its monitor.</summary>
+    public bool RememberMonitor { get; init; }
 }
 
 /// <summary>The settings file. Properties missing from an older file keep their defaults.</summary>

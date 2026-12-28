@@ -4189,7 +4189,8 @@
       "AppInfoResponse": {
         "required": [
           "version",
-          "canPickFolder"
+          "canPickFolder",
+          "isOnWayland"
         ],
         "type": "object",
         "properties": {
@@ -4200,6 +4201,10 @@
           "canPickFolder": {
             "type": "boolean",
             "description": "A native folder dialog is available (window mode)."
+          },
+          "isOnWayland": {
+            "type": "boolean",
+            "description": "The window is in a Wayland session, where only the preference RememberMonitor brings it back to its monitor."
           }
         },
         "description": "Basic information about the running application."
@@ -7215,6 +7220,10 @@
           "checkForUpdates": {
             "type": "boolean",
             "description": "Look for a newer release at startup and every few hours (installed builds only)."
+          },
+          "rememberMonitor": {
+            "type": "boolean",
+            "description": "In a Wayland session, open the window through X11 from the next start, which lets Burl put it back on its monitor."
           }
         },
         "description": "Choices the user makes in the UI. Properties missing from an older settings file keep their defaults."

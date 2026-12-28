@@ -35,7 +35,7 @@ const settings = {
 function baseHandlers(overrides: Record<string, Handler> = {}): Record<string, Handler> {
   let open: RepositoryInfo[] = [];
   return {
-    'GET /api/app/info': () => json({ version: '1.2.3', canPickFolder: false }),
+    'GET /api/app/info': () => json({ version: '1.2.3', canPickFolder: false, isOnWayland: false }),
     'POST /api/app/ready': () => new Response(null, { status: 204 }),
     'PUT /api/app/unsaved-changes': () => new Response(null, { status: 204 }),
     'GET /api/app/damaged-files': () => json([]),

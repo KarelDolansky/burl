@@ -9,6 +9,8 @@ internal sealed class BrowserShell(IHostApplicationLifetime lifetime, LaunchOpti
 {
     public bool IsAvailable => false;
 
+    public bool IsOnWayland => false;
+
     public Task<string?> PickFolderAsync(string title) =>
         throw new InvalidOperationException("The browser mode has no folder dialog.");
 

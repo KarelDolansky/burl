@@ -1,13 +1,16 @@
 import { useNavigate } from 'react-router';
+import { AppVersion } from '../shell/AppVersion';
 import { CloseIcon } from '../ui/icons';
 import { EditorSettingsForm } from './EditorSettingsForm';
 import { GitHubSettings } from './GitHubSettings';
 import { PreferenceSettings } from './PreferenceSettings';
 import { RecentSettings } from './RecentSettings';
 import { ShortcutSettings } from './ShortcutSettings';
+import { WindowSettings } from './WindowSettings';
 
 /**
- * Settings of the application (`/settings`). Window size and position need no setting: Burl restores them at start.
+ * Settings of the application (`/settings`). Burl restores the window's size and position at start without a setting,
+ * except on Wayland.
  * Favourite branches are marked in the branch tree of the History view.
  */
 export function SettingsPage() {
@@ -17,6 +20,7 @@ export function SettingsPage() {
       <div className="flex w-full max-w-3xl flex-col gap-8 px-6 py-8">
         <div className="flex items-center gap-2">
           <h1 className="flex-1 text-lg font-semibold">Settings</h1>
+          <AppVersion />
           <button
             type="button"
             aria-label="Close the settings"
@@ -30,6 +34,7 @@ export function SettingsPage() {
           </button>
         </div>
         <PreferenceSettings />
+        <WindowSettings />
         <EditorSettingsForm />
         <RecentSettings />
         <GitHubSettings />

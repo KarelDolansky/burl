@@ -1004,18 +1004,24 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
 - **Settings page.** Every preference is on `/settings` (`Ctrl+,`) and applies at once: theme, code font and size,
   the diff viewer's defaults (the toolbar changes the same preferences), the change list layout, annotate columns,
   update checks; then the external editor, the recent repositories and the keyboard shortcuts. Window size and
-  position are restored without a setting; favourite branches are marked in the branch tree.
+  position are restored without a setting (except on Wayland, see below); favourite branches are marked in the
+  branch tree.
 - **Code font.** `CodeFont` is a CSS font family put before the built-in monospace fonts (empty: only those),
   `CodeFontSize` 8–32 px. Every code editor follows them at once; the line height is 1.52 × the size, and code that
   lines up with editor lines (the annotate gutter) reads it from the editor.
 - **Editor test.** `POST /api/editor/test` writes a sample file to the state directory and opens it at line 3 with
   the saved editor settings, so the test shows what opening a file from a diff will do.
 - **App state** is not a setting: `app-state.json` in the state directory (`%LOCALAPPDATA%\Burl`,
-  `$XDG_STATE_HOME/burl`) keeps what the next start restores, so deleting it loses no preference. The window's normal bounds and maximised state are saved when it closes; while it is
-  maximised or minimised the last normal bounds are kept. At start the saved window must have its top edge
-  (120 × 32 px) on a monitor's work area, else it opens centred on the primary monitor; a window larger than its
-  monitor is shrunk into it. Wayland does not let applications read or set a window position, so there only the
-  size and the maximised state come back.
+  `$XDG_STATE_HOME/burl`) keeps what the next start restores, so deleting it loses no preference. The window's
+  normal bounds and maximised state are saved when it closes; while it is maximised or minimised the last normal
+  bounds are kept, moved to the monitor of the maximised window when the system took it to another one. At start the
+  saved window must have its top edge (120 × 32 px) on a monitor's work area, else it opens in its size, centred on
+  the primary monitor; a window larger than its monitor is shrunk into it. Wayland does not let applications read or
+  set a window position, so there only the size and the maximised state come back, and the compositor chooses the
+  monitor. The preference `RememberMonitor`, which Settings show only there, opens the window through X11 instead
+  (`gdk_set_allowed_backends`, so a `GDK_BACKEND` of the user comes first). It is off by default, because the
+  compositor scales X11 windows on a monitor with a fractional scale, which blurs text. The Wayland protocol for
+  restoring windows (`xdg-session-management`) needs a newer toolkit than the GTK 3 of the web view.
 - **Tabs of the last session.** The UI saves the open tabs (order, each tab's view as its route below
   `/repo/{id}/` with the query, and the active tab) 300 ms after a change, by repository path. A start whose launch
   opened no repository (no path, and the current directory is not one) restores them; a start with a repository

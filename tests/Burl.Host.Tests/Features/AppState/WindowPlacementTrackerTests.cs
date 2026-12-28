@@ -7,6 +7,8 @@ public sealed class WindowPlacementTrackerTests
 {
     private static readonly Rectangle Normal = new(100, 80, 1400, 900);
     private static readonly Rectangle Screen = new(0, 0, 1920, 1040);
+    private static readonly Rectangle SecondScreen = new(1920, 0, 2560, 1400);
+    private static readonly Rectangle[] Monitors = [Screen, SecondScreen];
 
     [Fact]
     public void Knows_nothing_before_the_first_update()
@@ -18,8 +20,8 @@ public sealed class WindowPlacementTrackerTests
     public void Follows_moves_and_resizes()
     {
         var tracker = new WindowPlacementTracker();
-        tracker.Update(Normal, maximized: false, minimized: false);
-        tracker.Update(Normal with { X = 300, Width = 1200 }, maximized: false, minimized: false);
+        tracker.Update(Normal, maximized: false, minimized: false, Monitors);
+        tracker.Update(Normal with { X = 300, Width = 1200 }, maximized: false, minimized: false, Monitors);
 
         tracker.Placement.ShouldBe(new WindowPlacement(300, 80, 1200, 900, Maximized: false));
     }
@@ -28,8 +30,8 @@ public sealed class WindowPlacementTrackerTests
     public void Keeps_the_normal_bounds_while_maximised()
     {
         var tracker = new WindowPlacementTracker();
-        tracker.Update(Normal, maximized: false, minimized: false);
-        tracker.Update(Screen, maximized: true, minimized: false);
+        tracker.Update(Normal, maximized: false, minimized: false, Monitors);
+        tracker.Update(Screen, maximized: true, minimized: false, Monitors);
 
         tracker.Placement.ShouldBe(new WindowPlacement(100, 80, 1400, 900, Maximized: true));
     }
@@ -38,11 +40,11 @@ public sealed class WindowPlacementTrackerTests
     public void Ignores_a_minimised_window()
     {
         var tracker = new WindowPlacementTracker();
-        tracker.Update(Normal, maximized: true, minimized: false);
-        tracker.Update(new Rectangle(-32000, -32000, 160, 28), maximized: false, minimized: true);
+        tracker.Update(Normal, maximized: true, minimized: false, Monitors);
+        tracker.Update(new Rectangle(-32000, -32000, 160, 28), maximized: false, minimized: true, Monitors);
 
         tracker.Placement.ShouldBeNull();
-        tracker.Update(Normal, maximized: false, minimized: false);
+        tracker.Update(Normal, maximized: false, minimized: false, Monitors);
         tracker.Placement.ShouldBe(new WindowPlacement(100, 80, 1400, 900, Maximized: false));
     }
 
@@ -52,8 +54,22 @@ public sealed class WindowPlacementTrackerTests
         var tracker = new WindowPlacementTracker();
         var restored = new WindowPlacement(100, 80, 1400, 900, Maximized: true);
         tracker.Start(restored);
-        tracker.Update(Screen, maximized: true, minimized: false);
+        tracker.Update(Screen, maximized: true, minimized: false, Monitors);
 
         tracker.Placement.ShouldBe(restored);
+    }
+
+    [Fact]
+    public void Follows_a_maximised_window_to_another_monitor_and_back()
+    {
+        var tracker = new WindowPlacementTracker();
+        tracker.Update(Normal, maximized: false, minimized: false, Monitors);
+        tracker.Update(Screen, maximized: true, minimized: false, Monitors);
+        tracker.Update(SecondScreen, maximized: true, minimized: false, Monitors);
+
+        tracker.Placement.ShouldBe(new WindowPlacement(2020, 80, 1400, 900, Maximized: true));
+
+        tracker.Update(Screen, maximized: true, minimized: false, Monitors);
+        tracker.Placement.ShouldBe(new WindowPlacement(100, 80, 1400, 900, Maximized: true));
     }
 }
