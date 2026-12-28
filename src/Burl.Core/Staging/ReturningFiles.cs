@@ -54,6 +54,8 @@ internal sealed class ReturningFiles : IDisposable
             }
 
             File.Copy(_backups.CopyOf(_backup, file), temporary);
+            // The copy has the time of the discarded file. With an equal size and time git would not see a change.
+            ReadOnlyFile.Change(temporary, () => File.SetLastWriteTimeUtc(temporary, DateTime.UtcNow));
             if (file.UnixMode is { } mode && !OperatingSystem.IsWindows())
             {
                 File.SetUnixFileMode(temporary, (UnixFileMode)mode);

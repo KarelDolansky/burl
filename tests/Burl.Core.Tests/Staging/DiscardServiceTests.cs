@@ -205,6 +205,29 @@ public sealed class DiscardServiceTests : IDisposable
         await Should.ThrowAsync<DiscardBackupNotFoundException>(() => DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token));
     }
 
+    /// <summary>
+    /// git on Windows compares only the size and the whole seconds of the time, like <c>core.checkStat=minimal</c>. A file
+    /// that is changed and discarded in the same second came back with the time that git had just noted for its own version.
+    /// </summary>
+    [Fact]
+    public async Task UndoAsync_GivesAFileATimeThatShowsGitTheChange()
+    {
+        var saved = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+        _repository.Git("config", "core.checkStat", "minimal");
+        _repository.WriteFile("a.txt", "m\n");
+        File.SetLastWriteTimeUtc(_repository.FullPath("a.txt"), saved);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var backups = Backups();
+        var result = await DiscardService.DiscardAsync(_writer, backups, context, ["a.txt"], withoutBackup: false, Token);
+        File.SetLastWriteTimeUtc(_repository.FullPath("a.txt"), saved);
+        Status().ShouldBeEmpty();
+
+        await DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token);
+
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("m\n");
+        Status().ShouldBe([" M a.txt"]);
+    }
+
     [Fact]
     public async Task UndoAsync_KeepsThePermissionsOfAnUntrackedScript()
     {

@@ -93,25 +93,11 @@ internal static partial class DiskFlush
         }
 
         // Windows flushes a file only for those who may write it.
-        var attributes = File.GetAttributes(file);
-        var isReadOnly = attributes.HasFlag(FileAttributes.ReadOnly);
-        if (isReadOnly)
-        {
-            File.SetAttributes(file, attributes & ~FileAttributes.ReadOnly);
-        }
-
-        try
+        ReadOnlyFile.Change(file, () =>
         {
             using var writable = File.OpenHandle(file, access: FileAccess.Write, share: FileShare.ReadWrite | FileShare.Delete);
             RandomAccess.FlushToDisk(writable);
-        }
-        finally
-        {
-            if (isReadOnly)
-            {
-                File.SetAttributes(file, attributes);
-            }
-        }
+        });
     }
 
     [LibraryImport("libc", EntryPoint = "open", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
