@@ -16,7 +16,6 @@ namespace Burl.Core.Tests.Writing;
 public sealed class FilesInTheWayTests : IDisposable
 {
     private const string Mine = "mine\n";
-    private const string MineId = "351be5bf6e17c59ea560546d69654115ecb2fd8d";
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(1);
     private readonly TestRepository _repository = TestRepository.Create();
     private readonly SessionTempDirectory _temp = new();
@@ -335,6 +334,8 @@ public sealed class FilesInTheWayTests : IDisposable
         string[] commits = ["", "thing=1", "thing=2", "thing/a=1", "thing/a=2", "thing/b=1"];
         string[] stagedFiles = ["thing", "thing/a", "thing/b"];
         var ids = commits.ToDictionary(files => files, CommitOf);
+        var mineId = _repository.WriteFile("mine.tmp", Mine).Git("hash-object", "mine.tmp");
+        _repository.DeleteFile("mine.tmp");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         var refusals = 0;
         foreach (var (staged, target) in stagedFiles.SelectMany(staged => commits.Select(target => (staged, target))))
@@ -388,7 +389,7 @@ public sealed class FilesInTheWayTests : IDisposable
             _repository.Git("switch", "--quiet", "--detach", commit);
         }
 
-        bool IsStaged(string file) => _repository.Git("ls-files", "--stage", file).Contains(MineId, StringComparison.Ordinal);
+        bool IsStaged(string file) => _repository.Git("ls-files", "--stage", file).Contains(mineId, StringComparison.Ordinal);
     }
 
     [Theory]
