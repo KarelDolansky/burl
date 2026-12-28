@@ -299,7 +299,7 @@ internal sealed class IndexFile(string gitDirectory)
 public sealed class IndexDamagedException(Exception? inner = null)
     : Exception(
         "The file 'index' of the repository, which holds what is staged, is damaged, as after a power failure, so git does not know what has changed. "
-        + "Your files and commits are as they were. To go on, repair the repository, or run 'git read-tree HEAD' in the folder: it writes the file again and changes no others. What was staged is not staged then. "
+        + "Your files and commits are as they were. To go on, choose Repair, or run 'git read-tree HEAD' in the folder: it writes the file again and changes no others. What was staged is not staged then. "
         + "In a sparse checkout, run 'git sparse-checkout reapply' after it, or the files that are left out look deleted.",
         inner)
 {

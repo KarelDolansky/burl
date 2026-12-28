@@ -118,7 +118,7 @@ public sealed class ContentsNotDownloadedException(int count, string output, Exc
 
 /// <summary>git cannot read contents that a write needs or replaces, because the repository is damaged; nothing was done.</summary>
 public sealed class DamagedContentsException(IReadOnlyList<string> paths)
-    : Exception($"Nothing was done: the repository is damaged, as after a power failure. git cannot read its copy of {FilesInTheWayException.Name(paths)}, so what the working tree has may be the only good one. Save a copy of it elsewhere. Then move the objects that \"git fsck\" calls empty or corrupt out of the repository, and run \"git hash-object -w\" on {(paths.Count == 1 ? "the file" : "the files")} to store {(paths.Count == 1 ? "it" : "them")} again.")
+    : Exception($"Nothing was done: the repository is damaged, as after a power failure. git cannot read its copy of {FilesInTheWayException.Name(paths)}, so what the working tree has may be the only good one. Save a copy of it elsewhere, then choose Repair. In a terminal, move the objects that \"git fsck\" calls empty or corrupt out of the repository, and run \"git hash-object -w\" on {(paths.Count == 1 ? "the file" : "the files")} to store {(paths.Count == 1 ? "it" : "them")} again.")
 {
     public IReadOnlyList<string> Paths => paths;
 }

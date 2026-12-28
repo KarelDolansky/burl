@@ -21,7 +21,7 @@ public enum ObjectSource
     /// <summary>Nothing on this computer that Burl knows of.</summary>
     None,
 
-    /// <summary>The file of the working tree.</summary>
+    /// <summary>The file of the working tree; for a directory all its files, with the commit before.</summary>
     WorkingTree,
 
     /// <summary>The names and ids in the index.</summary>

@@ -13,14 +13,22 @@ namespace Burl.Core.Repair;
 /// <param name="lastMessage">COMMIT_EDITMSG, each byte as one character; empty without one.</param>
 /// <param name="trees">The root directories that the commits may have.</param>
 /// <param name="readCommitAsync">Reads another commit, each byte as one character; <see langword="null"/> when git cannot.</param>
+/// <param name="findTreeAsync">
+/// Looks in the working tree for the root directory of a commit, given that of the one before it and what tells whether it
+/// is the right one; <see langword="null"/> when it is not there.
+/// </param>
 internal sealed partial class RecordedCommits(
     IReadOnlyList<ReflogEntry> moves,
     string lastMessage,
     IReadOnlyList<string> trees,
-    Func<string, Task<string?>> readCommitAsync)
+    Func<string, Task<string?>> readCommitAsync,
+    Func<string?, Func<string, bool>, Task<string?>> findTreeAsync)
 {
     private const string Author = "author ";
     private const string Parent = "parent ";
+
+    /// <summary>What was looked for; <see langword="null"/> when it was not found, or while it is looked for.</summary>
+    private readonly Dictionary<string, RebuiltObject?> _found = new(StringComparer.Ordinal);
 
     /// <summary>The commits that were made, the last ones of each reflog first.</summary>
     public IEnumerable<string> Ids => moves.Where(move => Commit().IsMatch(move.Message)).Select(move => move.New);
@@ -34,6 +42,18 @@ internal sealed partial class RecordedCommits(
     /// <summary>The commit with an id; <see langword="null"/> when it cannot be made again.</summary>
     public async Task<RebuiltObject?> FindAsync(string id)
     {
+        if (!_found.TryGetValue(id, out var commit))
+        {
+            _found.Add(id, null);
+            commit = await MakeAsync(id);
+            _found[id] = commit;
+        }
+
+        return commit;
+    }
+
+    private async Task<RebuiltObject?> MakeAsync(string id)
+    {
         foreach (var move in moves.Where(move => move.New == id).Distinct())
         {
             if (Commit().Match(move.Message) is not { Success: true } match
@@ -42,20 +62,26 @@ internal sealed partial class RecordedCommits(
                 continue;
             }
 
-            foreach (var message in MessagesOf(match.Groups["subject"].Value))
+            // A commit without changes, and one whose message was amended, has the directory of the one before.
+            var before = (await ReadAsync(move.Old))?.Split('\n')[0]["tree ".Length..];
+            var messages = MessagesOf(match.Groups["subject"].Value).ToList();
+            var made = trees.Append(before).OfType<string>().Select(tree => WithTree(tree, headers, messages)).FirstOrDefault(commit => commit is not null);
+            if (made is null && await findTreeAsync(before, tree => WithTree(tree, headers, messages) is not null) is { } found)
             {
-                foreach (var tree in trees)
-                {
-                    var commit = RebuiltObject.Of("commit", Encoding.Latin1.GetBytes($"tree {tree}\n{headers}\n{message}"), id.Length);
-                    if (commit.Id == id)
-                    {
-                        return commit;
-                    }
-                }
+                made = WithTree(found, headers, messages);
+            }
+
+            if (made is not null)
+            {
+                return made;
             }
         }
 
         return null;
+
+        RebuiltObject? WithTree(string tree, string headers, List<string> messages) => messages
+            .Select(message => RebuiltObject.Of("commit", Encoding.Latin1.GetBytes($"tree {tree}\n{headers}\n{message}"), id.Length, ObjectSource.Reflog))
+            .FirstOrDefault(commit => commit.Id == id);
     }
 
     /// <summary>What comes between the directory and the message. An amended commit keeps the author and the parents.</summary>
@@ -69,7 +95,7 @@ internal sealed partial class RecordedCommits(
             case "initial":
                 return $"{Author}{move.Who}\n{committer}";
             default:
-                var amended = await readCommitAsync(move.Old);
+                var amended = await ReadAsync(move.Old);
                 return amended is null
                     ? null
                     : string.Concat(amended.Split('\n').TakeWhile(line => line.Length > 0).Where(IsKept).Select(line => line + '\n')) + committer;
@@ -77,6 +103,10 @@ internal sealed partial class RecordedCommits(
 
         static bool IsKept(string line) => line.StartsWith(Parent, StringComparison.Ordinal) || line.StartsWith(Author, StringComparison.Ordinal);
     }
+
+    /// <summary>A commit that git can read, or that can be made again itself.</summary>
+    private async Task<string?> ReadAsync(string id) =>
+        await readCommitAsync(id) ?? (await FindAsync(id) is { } made ? Encoding.Latin1.GetString(made.Content.Span) : null);
 
     private IEnumerable<string> MessagesOf(string subject)
     {

@@ -1,4 +1,3 @@
-using System.Text;
 using Burl.Core.Writing;
 
 namespace Burl.Core.Repair;
@@ -7,9 +6,10 @@ namespace Burl.Core.Repair;
 /// <param name="Id">The id.</param>
 /// <param name="Type"><c>blob</c>, <c>tree</c> or <c>commit</c>.</param>
 /// <param name="Content">What git stores after the type and the size.</param>
-internal sealed record RebuiltObject(string Id, string Type, ReadOnlyMemory<byte> Content)
+/// <param name="Source">What it is made from.</param>
+internal sealed record RebuiltObject(string Id, string Type, ReadOnlyMemory<byte> Content, ObjectSource Source)
 {
-    public static RebuiltObject Of(string type, byte[] content, int idLength) => new(FileObjectId.Of(type, content, idLength), type, content);
+    public static RebuiltObject Of(string type, byte[] content, int idLength, ObjectSource source) => new(FileObjectId.Of(type, content, idLength), type, content, source);
 }
 
 /// <summary>Makes the directories again that git makes for a commit from the index.</summary>
@@ -37,7 +37,7 @@ internal static class IndexTrees
                 var slash = name.IndexOf(Separator);
                 if (slash < 0)
                 {
-                    Write(content, items[i].Mode, name, items[i].ObjectId);
+                    (items[i] with { Name = name.ToString() }).WriteTo(content);
                     i++;
                     continue;
                 }
@@ -49,19 +49,13 @@ internal static class IndexTrees
                     next++;
                 }
 
-                Write(content, TreeItem.DirectoryMode, name[..slash], Add(i, next, directory.Length));
+                new TreeItem(TreeItem.DirectoryMode, Add(i, next, directory.Length), name[..slash].ToString()).WriteTo(content);
                 i = next;
             }
 
-            var tree = RebuiltObject.Of(Type, content.ToArray(), idLength);
+            var tree = RebuiltObject.Of(Type, content.ToArray(), idLength, ObjectSource.Index);
             trees.Add(tree);
             return tree.Id;
         }
-    }
-
-    private static void Write(MemoryStream content, string mode, ReadOnlySpan<char> name, string objectId)
-    {
-        content.Write(Encoding.Latin1.GetBytes($"{mode} {name}\0"));
-        content.Write(Convert.FromHexString(objectId));
     }
 }

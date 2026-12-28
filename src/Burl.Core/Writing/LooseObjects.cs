@@ -3,6 +3,7 @@ using System.Buffers.Text;
 using System.Collections.Frozen;
 using System.IO.Compression;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Burl.Core.Writing;
 
@@ -243,9 +244,19 @@ internal sealed record DamagedObject(string Id, string Location, long Length);
 internal sealed record LooseObjectScan(IReadOnlyList<DamagedObject> Damaged, IReadOnlyList<string> LastDirectories);
 
 /// <summary>Object files of the repository are damaged, and git would take their contents for stored; nothing was done.</summary>
-public sealed class DamagedObjectsException(string commonDirectory, IReadOnlyList<string> paths)
-    : Exception($"Nothing was done: {(paths.Count == 1 ? "an object of this repository is damaged" : $"{paths.Count} objects of this repository are damaged")}, as after a power failure. git takes {(paths.Count == 1 ? "it" : "them")} for stored and would not store the same content again, so your work could get lost. Move {FilesInTheWayException.Name(paths)} out of '{commonDirectory}'. If something is staged, unstage it and stage it again.")
+public sealed partial class DamagedObjectsException(string commonDirectory, IReadOnlyList<string> paths)
+    : Exception($"Nothing was done: {(paths.Count == 1 ? "an object of this repository is damaged" : $"{paths.Count} objects of this repository are damaged")}, as after a power failure. git takes {(paths.Count == 1 ? "it" : "them")} for stored and would not store the same content again, so your work could get lost. Choose Repair, or move {FilesInTheWayException.Name(paths)} out of '{commonDirectory}'. If something is staged, unstage it and stage it again.")
 {
+    /// <summary>What git says when it reads one (stable in the C locale).</summary>
+    public static bool IsReported(string standardError)
+    {
+        ArgumentNullException.ThrowIfNull(standardError);
+        return DamagedObjectLine().IsMatch(standardError);
+    }
+
     /// <summary>The files, relative to the directory that the worktrees share.</summary>
     public IReadOnlyList<string> Paths => paths;
+
+    [GeneratedRegex(@"^(error: object file .+ is empty|error: unable to unpack [0-9a-f]{40,} header|fatal: loose object [0-9a-f]{40,} \(stored in .+\) is corrupt)\r?$", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex DamagedObjectLine();
 }

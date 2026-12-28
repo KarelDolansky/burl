@@ -242,6 +242,137 @@ public sealed class RepairServiceTests : IDisposable
         repository.Git("status", "--porcelain").ShouldBe("?? a.txt");
     }
 
+    [Theory]
+    [InlineData("everything")]
+    [InlineData("a part")]
+    [InlineData("a renamed file")]
+    [InlineData("a deleted directory")]
+    [InlineData("two commits")]
+    [InlineData("an amended commit")]
+    [InlineData("an amended message")]
+    [InlineData("a program")]
+    [InlineData("a link")]
+    [InlineData("the first commit")]
+    public async Task Repair_BringsBackWhatTheLastCommitHasWritten(string commit)
+    {
+        SkipWithoutLogFiles();
+        var stored = StoredObjects();
+        Commit(commit);
+        var lost = StoredObjects().Except(stored).ToList();
+        lost.Count.ShouldBeGreaterThan(1);
+        await using var context = await OpenAsync();
+        var (state, files) = (State(), Files());
+        lost.ForEach(id => _repository.DamageObject(id, ObjectDamage.Empty));
+        TestRepository.DamageFile(Index, ObjectDamage.Zeros);
+
+        var result = await RepairAsync(context);
+
+        result.Lost.ShouldBeEmpty();
+        result.IsIndexRepaired.ShouldBeTrue();
+        State().ShouldBe(state);
+        Files().ShouldBe(files);
+    }
+
+    [Theory]
+    [InlineData]
+    [InlineData("--amend")]
+    public async Task Repair_BringsACommitWithoutChangesBack(params string[] options)
+    {
+        SkipWithoutLogFiles();
+        _repository.Git(["commit", "--quiet", "--allow-empty", "--message", "Third\n\nBody", .. options]);
+        await using var context = await OpenAsync();
+        var state = State();
+        _repository.DamageObject(IdOf("HEAD"), ObjectDamage.Empty);
+        TestRepository.DamageFile(Index, ObjectDamage.Empty);
+
+        (await RepairAsync(context)).Restored.ShouldHaveSingleItem().Subject.ShouldBe("Third");
+
+        State().ShouldBe(state);
+    }
+
+    [Fact]
+    public async Task Repair_BringsTheLastCommitBackAlsoWhenAFileHasChangedSince()
+    {
+        SkipWithoutLogFiles();
+        var stored = StoredObjects();
+        _repository.WriteFile("dir/sub/c.txt", "third\n").WriteFile("a.txt", "third too\n").Commit("Third");
+        var (lost, head, changed) = (StoredObjects().Except(stored).ToList(), IdOf("HEAD^{tree}"), IdOf("HEAD:a.txt"));
+        _repository.WriteFile("a.txt", "changed since\n");
+        await using var context = await OpenAsync();
+        var status = _repository.Git("status", "--porcelain=v2");
+        lost.ForEach(id => _repository.DamageObject(id, ObjectDamage.Zeros));
+        TestRepository.DamageFile(Index, ObjectDamage.Empty);
+
+        var result = await RepairAsync(context);
+
+        var left = result.Lost.ShouldHaveSingleItem();
+        (left.Id, left.Path).ShouldBe((changed, "a.txt"));
+        result.IsIndexRepaired.ShouldBeTrue();
+        IdOf("HEAD^{tree}").ShouldBe(head);
+        _repository.Git("status", "--porcelain=v2").ShouldBe(status);
+    }
+
+    private void Commit(string kind)
+    {
+        switch (kind)
+        {
+            case "everything":
+                _repository.WriteFile("a.txt", "third\n").WriteFile("new/deep/d.txt", "d\n").DeleteFile("dir/b.txt").Commit("Third");
+                break;
+            case "a part":
+                _repository.WriteFile(".gitignore", "ignored/\n").Commit("Ignore");
+                _repository.WriteFile("a.txt", "not staged\n").WriteFile("dir/sub/c.txt", "third\n").WriteFile("dir/new.txt", "new\n").WriteFile("untracked.txt", "u\n").WriteFile("ignored/i.txt", "i\n");
+                _repository.Git("add", "dir");
+                _repository.Git("commit", "--quiet", "--message", "Third");
+                break;
+            case "a renamed file":
+                _repository.Git("mv", "dir/sub/c.txt", "moved.txt");
+                _repository.Git("commit", "--quiet", "--message", "Third");
+                break;
+            case "a deleted directory":
+                _repository.DeleteFile("dir/b.txt").DeleteFile("dir/sub/c.txt").Commit("Third");
+                break;
+            case "two commits":
+                _repository.WriteFile("dir/sub/c.txt", "third\n").Commit("Third");
+                _repository.WriteFile("dir/b.txt", "fourth\n").WriteFile("dir/d.txt", "d\n").Commit("Fourth");
+                break;
+            case "an amended commit":
+                _repository.WriteFile("dir/b.txt", "third\n");
+                _repository.Git("commit", "--quiet", "--all", "--amend", "--message", "Amended");
+                break;
+            case "an amended message":
+                _repository.WriteFile("dir/b.txt", "third\n").Commit("Third");
+                _repository.Git("commit", "--quiet", "--amend", "--message", "Amended");
+                break;
+            case "a program":
+                if (OperatingSystem.IsWindows())
+                {
+                    Assert.Skip("Windows does not tell which files are programs.");
+                }
+                else
+                {
+                    File.SetUnixFileMode(_repository.FullPath("dir/b.txt"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                }
+
+                _repository.WriteFile("a.txt", "third\n").Commit("Third");
+                break;
+            case "a link":
+                Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows needs a permission for links.");
+                File.CreateSymbolicLink(_repository.FullPath("dir/link"), "b.txt");
+                _repository.Commit("Third");
+                break;
+            case "the first commit":
+                _repository.Git("switch", "--quiet", "--orphan", "empty");
+                _repository.WriteFile("one.txt", "1\n").WriteFile("two/two.txt", "2\n").Commit("Other");
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(kind), kind, null);
+        }
+    }
+
+    private HashSet<string> StoredObjects() =>
+        [.. _repository.Git("cat-file", "--batch-all-objects", "--batch-check=%(objectname)").Split('\n').Where(id => File.Exists(_repository.ObjectFile(id)))];
+
     [Fact]
     public async Task Repair_LeavesTheIndexOfAMergeWithItsConflicts()
     {
@@ -277,6 +408,7 @@ public sealed class RepairServiceTests : IDisposable
         await using var context = await OpenAsync();
         TestRepository.DamageFile(Index, ObjectDamage.Empty);
         _repository.DamageObject(IdOf("HEAD:dir"), ObjectDamage.Empty);
+        _repository.DeleteFile("dir/b.txt").WriteFile("dir/sub/c.txt", "changed since\n");
         var files = Files();
 
         var result = await RepairAsync(context);

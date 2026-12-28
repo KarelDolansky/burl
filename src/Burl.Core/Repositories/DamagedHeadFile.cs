@@ -39,7 +39,8 @@ internal static partial class DamagedHeadFile
         };
         throw new HeadDamagedException(
             $"The repository in '{folder.Path}' is there, but its file '{Path.Combine(folder.GitDirectory, Name)}' is empty or missing, as after a power failure, so git does not recognize it. "
-            + $"Your files, commits and branches are as they were. Repair it here, or write one line to that file: '{line}'{meaning}.",
+            + $"Your files, commits and branches are as they were. Choose Repair, or write one line to that file: '{line}'{meaning}.",
+            folder.Path,
             choices);
     }
 
@@ -79,8 +80,8 @@ internal static partial class DamagedHeadFile
         var last = LastCheckout().Matches(log).LastOrDefault()?.Groups["name"].Value;
         var isDetached = IsRebasing(folder.GitDirectory) || (last is not null && !branches.Contains(last, StringComparer.Ordinal));
         return isDetached && commit is not null
-            ? new HeadChoices(null, commit, branches)
-            : new HeadChoices(last ?? BranchWithLastMove(folder, branches, log) ?? (branches.Count == 1 ? branches[0] : null), null, branches);
+            ? new HeadChoices(null, commit, branches, IsInTables: false)
+            : new HeadChoices(last ?? BranchWithLastMove(folder, branches, log) ?? (branches.Count == 1 ? branches[0] : null), null, branches, IsInTables: false);
     }
 
     /// <summary>git notes what moves HEAD also in the reflog of the branch that it is on, with the same words.</summary>
@@ -144,12 +145,15 @@ internal static partial class DamagedHeadFile
 /// <param name="Commit">The commit that was checked out without a branch, as in the middle of a rebase.</param>
 /// <param name="Branches">The branches that no other working tree has checked out.</param>
 /// <param name="IsInTables">git keeps the branch elsewhere, and there is nothing to choose.</param>
-public sealed record HeadChoices(string? Branch, string? Commit, IReadOnlyList<string> Branches, bool IsInTables = false);
+public sealed record HeadChoices(string? Branch, string? Commit, IReadOnlyList<string> Branches, bool IsInTables);
 
 /// <summary>git does not recognize a repository, because its file HEAD is damaged.</summary>
 /// <param name="message">What happened, with a way out in a terminal.</param>
+/// <param name="repositoryPath">The folder of the repository.</param>
 /// <param name="choices">What the file can have said.</param>
-public sealed class HeadDamagedException(string message, HeadChoices choices) : NotARepositoryException(message)
+public sealed class HeadDamagedException(string message, string repositoryPath, HeadChoices choices) : NotARepositoryException(message)
 {
+    public string RepositoryPath => repositoryPath;
+
     public HeadChoices Choices => choices;
 }

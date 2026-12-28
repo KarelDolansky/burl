@@ -101,8 +101,10 @@ public sealed class RepairEndpointsTests : IAsyncLifetime
             opened.StatusCode.ShouldBe(HttpStatusCode.Conflict);
             var problem = await opened.Content.ReadFromJsonAsync<JsonElement>(Ct);
             problem.GetProperty("type").GetString().ShouldEndWith("head-damaged");
-            problem.GetProperty("branch").GetString().ShouldBe("main");
-            problem.GetProperty("branches").EnumerateArray().Select(branch => branch.GetString()).ShouldBe(["main", "other"]);
+            problem.GetProperty("repositoryPath").GetString().ShouldBe(_repository.Path);
+            var choices = problem.GetProperty("choices");
+            choices.GetProperty("branch").GetString().ShouldBe("main");
+            choices.GetProperty("branches").EnumerateArray().Select(branch => branch.GetString()).ShouldBe(["main", "other"]);
         }
 
         using (var refused = await _client.PostAsJsonAsync("/api/repos/repair-head", new RepairHeadRequest(_repository.Path, "unknown", null), Ct))
@@ -117,8 +119,27 @@ public sealed class RepairEndpointsTests : IAsyncLifetime
         using var undone = await _client.PostAsJsonAsync($"/api/repos/{id}/repair/undo", new UndoRepairRequest(repair!.Id), Ct);
         undone.StatusCode.ShouldBe(HttpStatusCode.NoContent, await undone.Content.ReadAsStringAsync(Ct));
         new FileInfo(Head).Length.ShouldBe(0);
-        using var status = await _client.GetAsync($"/api/repos/{id}/status", Ct);
-        (await ProblemTypeAsync(status, HttpStatusCode.Conflict)).ShouldBe("head-damaged");
+        foreach (var read in new[] { "status", "repair" })
+        {
+            using var response = await _client.GetAsync($"/api/repos/{id}/{read}", Ct);
+            (await ProblemTypeAsync(response, HttpStatusCode.Conflict)).ShouldBe("head-damaged");
+        }
+    }
+
+    [Theory]
+    [InlineData(ObjectDamage.Empty)]
+    [InlineData(ObjectDamage.Zeros)]
+    [InlineData(ObjectDamage.Half)]
+    public async Task A_read_of_a_damaged_commit_says_that_the_repository_is_damaged(ObjectDamage damage)
+    {
+        _repository.WriteFile("a.txt", "b\n").Commit("Second");
+        var id = await OpenAsync();
+        _repository.DamageObject(_repository.Git("rev-parse", "HEAD~1"), damage);
+
+        using var response = await _client.GetAsync($"/api/repos/{id}/log", Ct);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+        (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("isDamaged").GetBoolean().ShouldBeTrue();
     }
 
     private static async Task<string> ProblemTypeAsync(HttpResponseMessage response, HttpStatusCode expected)

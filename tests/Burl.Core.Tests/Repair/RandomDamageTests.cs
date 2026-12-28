@@ -46,6 +46,9 @@ public sealed class RandomDamageTests
 #pragma warning disable CA5394 // The numbers only have to be the same for the same seed.
         private readonly Random _random = new(seed);
 
+        /// <summary>The objects with files of their own before each step.</summary>
+        private readonly List<HashSet<string>> _stored = [];
+
         public async Task ExecuteAsync()
         {
             using var repository = TestRepository.Create();
@@ -89,6 +92,7 @@ public sealed class RandomDamageTests
             var steps = Next(8);
             for (var i = 0; i < steps; i++)
             {
+                _stored.Add(StoredObjects(repository));
                 Step(repository, i);
             }
 
@@ -157,10 +161,13 @@ public sealed class RandomDamageTests
 
         private (Dictionary<string, byte[]> Objects, bool Index, bool Head, List<byte[]> Files) Damage(TestRepository repository, Snapshot before)
         {
-            var share = Next(3) switch { 0 => 5, 1 => 25, _ => 100 };
+            // A power failure takes what was written last, or something of it.
+            var isLast = _stored.Count > 0 && Next(2) == 0;
+            var stored = isLast ? _stored[^(1 + Next(Math.Min(3, _stored.Count)))] : [];
+            var share = isLast ? 100 : Next(3) switch { 0 => 5, 1 => 25, _ => 100 };
             var objects = new Dictionary<string, byte[]>(StringComparer.Ordinal);
             var files = new List<byte[]>();
-            foreach (var id in before.Objects.Keys.Where(id => File.Exists(repository.ObjectFile(id)) && Next(100) < share).ToList())
+            foreach (var id in before.Objects.Keys.Where(id => File.Exists(repository.ObjectFile(id)) && !stored.Contains(id) && Next(100) < share).ToList())
             {
                 var damage = (ObjectDamage)Next(5);
                 TestRepository.DamageFile(repository.ObjectFile(id), damage);
@@ -173,7 +180,7 @@ public sealed class RandomDamageTests
             }
 
             var index = Path.Combine(repository.GitDirectory, "index");
-            var isIndexDamaged = Next(3) == 0;
+            var isIndexDamaged = isLast || Next(3) == 0;
             if (isIndexDamaged)
             {
                 TestRepository.DamageFile(index, (ObjectDamage)Next(4));
@@ -187,6 +194,11 @@ public sealed class RandomDamageTests
 
             return (objects, isIndexDamaged, isHeadDamaged, files);
         }
+
+        private static HashSet<string> StoredObjects(TestRepository repository) =>
+            Directory.EnumerateFiles(Path.Combine(repository.GitDirectory, "objects"), "*", SearchOption.AllDirectories)
+                .Select(file => Path.GetFileName(Path.GetDirectoryName(file)) + Path.GetFileName(file))
+                .ToHashSet(StringComparer.Ordinal);
 
         private static async Task RepairHeadAsync(TestRepository repository, TestRepairs repairs, string branch)
         {
@@ -263,7 +275,13 @@ public sealed class RandomDamageTests
                 repository.TryGit("diff", "--cached", "--quiet", "--no-ext-diff", "HEAD").ExitCode.ShouldBe(0);
             }
 
-            result.Left.Index.ShouldBe(plan.Index is IndexCondition.Repairable ? IndexCondition.Whole : plan.Index);
+            // What was restored can lead to more.
+            result.Left.Index.ShouldBeOneOf(plan.Index switch
+            {
+                IndexCondition.Repairable => [IndexCondition.Whole],
+                IndexCondition.HeadUnreadable => [IndexCondition.HeadUnreadable, IndexCondition.Repairable],
+                _ => [plan.Index],
+            });
         }
     }
 

@@ -11,7 +11,9 @@ internal sealed record TreeItem(string Mode, string ObjectId, string Name)
     public const string DirectoryMode = "40000";
 
     private const string SubmoduleMode = "160000";
-    private const string LinkMode = "120000";
+    public const string LinkMode = "120000";
+    public const string FileMode = "100644";
+    public const string ProgramMode = "100755";
 
     public bool IsDirectory => Mode == DirectoryMode;
 
@@ -19,6 +21,14 @@ internal sealed record TreeItem(string Mode, string ObjectId, string Name)
     public bool IsSubmodule => Mode == SubmoduleMode;
 
     public bool IsLink => Mode == LinkMode;
+
+    /// <param name="mode">The mode.</param>
+    /// <param name="objectId">The id.</param>
+    /// <param name="path">The path as text.</param>
+    public static TreeItem At(string mode, string objectId, string path) => new(mode, objectId, Encoding.Latin1.GetString(Encoding.UTF8.GetBytes(path)));
+
+    /// <summary>git sorts a directory as if its name ended with a slash.</summary>
+    public string SortName => IsDirectory ? Name + '/' : Name;
 
     public string Path => Encoding.UTF8.GetString(Encoding.Latin1.GetBytes(Name));
 
@@ -48,6 +58,13 @@ internal sealed record TreeItem(string Mode, string ObjectId, string Name)
         }
 
         return items;
+    }
+
+    /// <summary>Writes it as git does into a tree object.</summary>
+    public void WriteTo(Stream content)
+    {
+        content.Write(Encoding.Latin1.GetBytes($"{Mode} {Name}\0"));
+        content.Write(Convert.FromHexString(ObjectId));
     }
 
     private static IEnumerable<(string[] Fields, string Name)> Records(ReadOnlySpan<byte> output) =>

@@ -40,6 +40,7 @@ public sealed class RepairService(RepositoryWriter writer, RepairStore store, IO
 
     /// <summary>Finds what is damaged. It reads all objects that are in no pack, and changes nothing.</summary>
     /// <exception cref="RemoteRepositoryReadOnlyException">The repository was opened over SSH.</exception>
+    /// <exception cref="HeadDamagedException">HEAD is damaged; <see cref="HeadRepair"/> writes it.</exception>
     /// <exception cref="ConfigDamagedException">The config is damaged.</exception>
     /// <exception cref="RefsDamagedException">Branches got lost with a damaged file.</exception>
     /// <exception cref="HeadUnreadableException">The current branch names no commit any more.</exception>
