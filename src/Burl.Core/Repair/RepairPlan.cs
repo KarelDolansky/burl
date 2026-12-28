@@ -30,7 +30,7 @@ public enum ObjectSource
     /// <summary>The reflog, with the last commit message.</summary>
     Reflog,
 
-    /// <summary>Another copy in the repository, which git reads once the damaged one is away.</summary>
+    /// <summary>Another copy in the repository, or in one that it uses the objects of. git reads it once the damaged one is away.</summary>
     Repository,
 }
 
@@ -41,7 +41,11 @@ public enum ObjectSource
 /// <param name="Subject">The first line of the message of a commit.</param>
 /// <param name="IsMissing">It has no file at all; otherwise the file is damaged.</param>
 /// <param name="Source">What it can be made from.</param>
-public sealed record BrokenObject(string Id, BrokenObjectKind Kind, string? Path, string? Subject, bool IsMissing, ObjectSource Source);
+/// <param name="BorrowedFrom">
+/// The directory of another repository that this one uses the objects of, when the damaged file is there. git stores no other
+/// one here then, so that repository has to be repaired.
+/// </param>
+public sealed record BrokenObject(string Id, BrokenObjectKind Kind, string? Path, string? Subject, bool IsMissing, ObjectSource Source, string? BorrowedFrom);
 
 /// <summary>Whether the index can be written again.</summary>
 public enum IndexCondition
@@ -80,7 +84,7 @@ public sealed record RepairRequest(bool Index, IReadOnlyList<string> Objects);
 /// <param name="Restored">The objects that git can read again.</param>
 /// <param name="Lost">The others. Damaged files of theirs are only in the copies now, so git reports them as missing.</param>
 /// <param name="Left">What is still damaged, or missing in the last commit or in the index.</param>
-/// <param name="Problem">What git said when it did not store something; <see langword="null"/> when it stored everything.</param>
+/// <param name="Problem">Why something could not be taken away or stored; <see langword="null"/> when everything could.</param>
 public sealed record RepairResult(
     string? Id,
     string? CopiesDirectory,
@@ -96,6 +100,10 @@ public sealed record RepairResult(
 /// <param name="Problems">The first problems that it reports.</param>
 /// <param name="Count">The number of all problems.</param>
 public sealed record RepositoryCheck(bool IsWhole, IReadOnlyList<string> Problems, int Count);
+
+/// <summary>The damaged files could not be copied to Burl's state directory, so nothing was changed.</summary>
+public sealed class DamagedFilesNotCopiedException(string directory, Exception inner)
+    : Exception($"Nothing was changed: Burl first copies the damaged files to '{directory}', and could not. {inner.Message}", inner);
 
 /// <summary>Other files are damaged than those that the user agreed to repair. Nothing was changed.</summary>
 public sealed class RepairOutdatedException()

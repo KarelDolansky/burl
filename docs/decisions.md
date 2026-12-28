@@ -239,18 +239,29 @@ for them (`SchemaReferenceIds`).
   (`RecordedCommits`). A power failure right after a commit takes the index with the objects of the commit; then
   the directories are looked for in the working tree (`DirectorySearch`). The commit has what the one before it had, except for
   some of the files that differ now, and all choices of these are tried. That covers 14 changed files in a directory; with more
-  only the usual commits are tried, such as one of everything. In random repositories that lost everything of
+  only the usual commits are tried, such as one of everything. All searches of an inspection share one amount of work
+  (`SearchBudget`), so a repository with many lost commits does not keep the user waiting. In random repositories that lost everything of
   their last commit, those that stayed unreadable were the ones where a file of the commit was changed or deleted later, or
   where the commit had amended one that cannot be restored itself.
 - **What a repair cannot restore.** Signed commits, because the signature is nowhere else. Merges, cherry-picks and rebased
   commits, because their entry in the reflog does not have all of the commit. The message of an older commit when it is more
   than a subject. File names with a line end. In a reftable repository no commits, because git does not show an entry of the
-  reflog whose commit it cannot read. The dialog names `git fetch --refetch`, which downloads objects again that were pushed.
+  reflog whose commit it cannot read. In a partial clone no directories that only the working tree has, because to compare them
+  would download others, and nothing without a file is listed, because it may never have been there. What is damaged in a pack, or in another repository that this one borrows objects from: git stores nothing
+  that it has there, so the dialog names the other repository. The dialog also names `git fetch --refetch`, which downloads
+  objects again that were pushed.
+- **What counts as damaged.** Burl reads the whole file of an object and compares the checksum. Some readers of git do not
+  notice a few bytes after the end of an object or a missing part of its checksum, and others then fail, so both
+  count as damage. An object whose name is in upper case, as after a copy through a disk that knows no case, is looked up under
+  its name in lower case as git does it.
 - **A repair does not add to the damage.** The inspection (`RepairInspector`) only reads. The repair does what the list
   showed, and refuses with 409 `repair-outdated` when something else is damaged by then. Every damaged file is copied to Burl's state
   directory and flushed to the disk before it leaves the repository, and stays there for 30 days. The files of the working
-  tree are not changed. git itself stores the objects and writes the index (`hash-object -w`, `read-tree HEAD`) through the
-  same policy and trust as other writes, and each object is read again at the end. Every step leaves a repository that the
+  tree are not changed. git itself stores the objects and writes the index (`hash-object -w`, `read-tree`) through the
+  same policy and trust as other writes, and each object is read again at the end. git writes the index to a file beside it
+  (`--index-output`), and that replaces the damaged one under `index.lock` only while it still is the damaged one: another
+  tool may have written a good index meanwhile. When a damaged file cannot be copied, nothing is done (409
+  `damaged-files-not-copied`). One that cannot be deleted stays, and the rest is repaired. Every step leaves a repository that the
   next inspection can go on from, so a second power failure does no harm. Objects that stay lost are moved away too: git then says
   that they are missing instead of taking them for stored.
 - **Undo of a repair brings back `HEAD` and the index only.** Those two can be wrong for the user: the wrong branch, or an
@@ -261,7 +272,8 @@ for them (`SchemaReferenceIds`).
   the branch, which the reflog suggests; no program runs for that. In the middle of a rebase the reflog names the commit.
 - **An index is not written again during a merge or in a sparse checkout.** Its conflicts were only in the index, and git would take
   each file for resolved. In a sparse checkout the files that are left out would look deleted. The dialog names the
-  commands for a terminal instead.
+  commands for a terminal instead. No file tells that a stash left conflicts or that files were marked `skip-worktree` or
+  `assume-unchanged`, so the dialog says that a new index does not have these.
 - **The check of everything reads what git prints.** `git fsck --connectivity-only` runs only on request, because it takes
   minutes in a large repository. git 2.47 reports an empty directory object and still ends with 0, and every version
   calls the empty tree missing that git knows without a file, so the lines count and not the exit code.

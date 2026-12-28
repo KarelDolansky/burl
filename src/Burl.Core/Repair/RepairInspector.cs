@@ -55,7 +55,9 @@ internal sealed class RepairInspector
     /// <summary><see langword="null"/> in a bare repository.</summary>
     private readonly WorkingTreeFiles? _files;
 
+    private readonly ObjectBatch _objects;
     private readonly StoredDirectories _directories;
+    private readonly BorrowedObjects _borrowed;
 
     /// <summary>What was made again, by id.</summary>
     private readonly Dictionary<string, RebuiltObject> _rebuilt = new(StringComparer.Ordinal);
@@ -64,6 +66,7 @@ internal sealed class RepairInspector
     private readonly Dictionary<string, (BrokenObjectKind Kind, List<TreeItem> Items)> _named = new(StringComparer.Ordinal);
 
     private int _searches;
+    private SearchBudget _budget = new();
 
     private RepairInspector(RepositoryContext repository, IReadOnlyList<DamagedObject> damaged, int idLength, CancellationToken cancellationToken)
     {
@@ -71,7 +74,9 @@ internal sealed class RepairInspector
         _damaged = damaged.ToDictionary(file => file.Id, StringComparer.Ordinal);
         _idLength = idLength;
         _files = repository.WorkingTree is { } workingTree ? new WorkingTreeFiles(repository, workingTree, idLength, cancellationToken) : null;
-        _directories = new StoredDirectories(repository, _damaged.ContainsKey, idLength, cancellationToken);
+        _objects = new ObjectBatch(repository, cancellationToken);
+        _directories = new StoredDirectories(_objects, _damaged.ContainsKey, idLength, cancellationToken);
+        _borrowed = new BorrowedObjects(repository.CommonDirectory);
         _cancellationToken = cancellationToken;
     }
 
@@ -82,11 +87,7 @@ internal sealed class RepairInspector
     public static async Task<RepairFindings> InspectAsync(RepositoryContext repository, CancellationToken cancellationToken)
     {
         RemoteRepositoryReadOnlyException.ThrowIfRemote(repository);
-        if (repository.WorkingTree is { } workingTree)
-        {
-            DamagedHeadFile.EnsureNone(new GitFolder(workingTree, repository.GitDirectory, repository.CommonDirectory));
-        }
-
+        DamagedHeadFile.EnsureNone(new GitFolder(repository.CommandDirectory, repository.GitDirectory, repository.CommonDirectory));
         DamagedConfigFile.EnsureNone(repository);
         DamagedRefFiles.EnsureNone(repository);
         var scan = await new LooseObjects(repository.CommonDirectory).ScanAsync(cancellationToken);
@@ -97,18 +98,20 @@ internal sealed class RepairInspector
     private async Task<RepairFindings> InspectAsync(IReadOnlyList<string> lastDirectories)
     {
         var isIndexDamaged = !_repository.IsBare && await new IndexFile(_repository.GitDirectory).IsDamagedAsync(_cancellationToken);
-        var staged = _repository.IsBare || isIndexDamaged ? [] : TreeItem.ParseIndex((await RunAsync(["ls-files", "--stage", "-z"])).StandardOutput.Span);
+        string[] list = _repository.Capabilities.ListsSparseIndex ? ["ls-files", "--stage", "--sparse", "-z"] : ["ls-files", "--stage", "-z"];
+        var staged = _repository.IsBare || isIndexDamaged ? [] : TreeItem.ParseIndex((await RunAsync(list)).StandardOutput.Span);
         var directories = IndexTrees.Of(staged, _idLength);
         foreach (var directory in directories)
         {
             _rebuilt[directory.Id] = directory;
         }
 
-        Name(staged);
+        Name([.. staged, .. (await ReadTreesAsync(staged.FindAll(item => item.IsDirectory))).Items]);
         var commits = await ReadRecordedCommitsAsync([.. staged.Count == 0 ? [] : new[] { directories[^1].Id }, .. lastDirectories, .. _damaged.Keys]);
         var head = await ReadHeadAsync();
         var needed = (await ReadBranchesAsync()).Concat(head is null ? [] : [head]).ToHashSet(StringComparer.Ordinal);
         await RebuildCommitsAsync(needed, commits);
+        _budget = new SearchBudget();
         await RebuildDirectoriesAsync(head);
         var isHeadWhole = head is null || await AddCommitAsync(head);
         foreach (var commit in _rebuilt.Values.Where(rebuilt => rebuilt.Type == CommitType && rebuilt.Id != head).ToList())
@@ -116,9 +119,16 @@ internal sealed class RepairInspector
             await AddCommitAsync(commit.Id);
         }
 
+        await NameUnknownAsync(commits);
         needed.UnionWith(_named.Keys);
         needed.UnionWith(_rebuilt.Values.Where(rebuilt => rebuilt.Type == CommitType).Select(commit => commit.Id));
         var stored = await ReadStoredAsync(_damaged.Keys.Concat(needed));
+
+        // git reads a packed object first, and its size on the disk is another one than that of the damaged file.
+        var packed = _damaged.Values.Where(damaged => stored.TryGetValue(damaged.Id, out var size) && size != damaged.Length).Select(damaged => damaged.Id).ToHashSet(StringComparer.Ordinal);
+        var whole = await _objects.FindWholeAsync([.. packed]);
+        whole.UnionWith(_damaged.Keys.Where(id => !packed.Contains(id) && _borrowed.HasWhole(id)));
+        packed.ExceptWith(whole);
         var broken = _damaged.Keys
             .Concat(needed.Where(id => !stored.ContainsKey(id) && !_repository.IsPartialClone))
             .Distinct(StringComparer.Ordinal)
@@ -128,12 +138,22 @@ internal sealed class RepairInspector
             await JudgeIndexAsync(isIndexDamaged, isHeadWhole),
             [
                 .. broken
-                    .Select(id => Describe(id, KindOf(id, needed, commits), _damaged.GetValueOrDefault(id), stored, files, commits))
+                    .Select(id => Describe(id, KindOf(id, needed, commits), whole.Contains(id), packed.Contains(id), files, commits))
                     .OrderBy(step => step.Object.Kind)
                     .ThenBy(step => step.Object.Path, StringComparer.Ordinal)
                     .ThenBy(step => step.Object.Id, StringComparer.Ordinal),
             ],
             head is not null);
+    }
+
+    /// <summary>Looks in the working tree for damaged objects that nothing names, such as files of a commit that got lost.</summary>
+    private async Task NameUnknownAsync(RecordedCommits commits)
+    {
+        var unknown = _damaged.Keys.Where(id => !_named.ContainsKey(id) && !_rebuilt.ContainsKey(id) && commits.SubjectOf(id) is null).ToHashSet(StringComparer.Ordinal);
+        if (unknown.Count > 0 && _files is not null)
+        {
+            Name((await _files.ReadAsync([])).Where(item => unknown.Contains(item.ObjectId)));
+        }
     }
 
     private BrokenObjectKind KindOf(string id, HashSet<string> needed, RecordedCommits commits) =>
@@ -166,7 +186,7 @@ internal sealed class RepairInspector
         var commits = _rebuilt.Values.Where(rebuilt => rebuilt.Type == CommitType).Select(commit => commit.Id).Prepend(head).OfType<string>();
         foreach (var id in commits.Distinct(StringComparer.Ordinal).Take(MaxSearches).Reverse().ToList())
         {
-            if (await ReadHeadersAsync(id) is { } commit && await ReadTreeAsync(commit.Tree) is { IsWhole: false } tree)
+            if (await ReadHeadersAsync(id) is { } commit && await ReadTreesAsync([RootOf(commit.Tree)]) is { IsWhole: false } tree)
             {
                 var directories = tree.Items.Where(item => item.IsDirectory).Select(item => item.ObjectId).Append(commit.Tree).ToHashSet(StringComparer.Ordinal);
                 await FindTreeAsync(commit.Parent is null ? null : (await ReadHeadersAsync(commit.Parent))?.Tree, directories.Contains);
@@ -188,8 +208,8 @@ internal sealed class RepairInspector
             return null;
         }
 
-        var items = before is null ? [] : (await ReadTreeAsync(before)).Items;
-        var found = DirectorySearch.Find(items, await _files.ReadAsync(items.FindAll(item => !item.IsDirectory)), id => _damaged.ContainsKey(id) || isWanted(id), _damaged.Keys, _idLength, _cancellationToken);
+        var items = before is null ? [] : (await ReadTreesAsync([RootOf(before)])).Items;
+        var found = DirectorySearch.Find(items, await _files.ReadAsync(items.FindAll(item => !item.IsDirectory)), id => _damaged.ContainsKey(id) || isWanted(id), _damaged.Keys, _idLength, _budget, _cancellationToken);
         foreach (var directory in found)
         {
             _rebuilt.TryAdd(directory.Id, directory);
@@ -201,18 +221,23 @@ internal sealed class RepairInspector
     private RepairStep Describe(
         string id,
         BrokenObjectKind kind,
-        DamagedObject? damaged,
-        Dictionary<string, long> stored,
+        bool isWholeElsewhere,
+        bool isPacked,
         Dictionary<string, (string Path, bool IsConverted)> files,
         RecordedCommits commits)
     {
+        var damaged = _damaged.GetValueOrDefault(id);
         var path = _named.TryGetValue(id, out var named) ? named.Items[0].Path : null;
-        var found = new BrokenObject(id, kind, path, kind == BrokenObjectKind.Commit ? commits.SubjectOf(id) : null, IsMissing: damaged is null, ObjectSource.None);
-
-        // git reads a packed object first, and its size on the disk is another one than that of the damaged file.
-        if (damaged is not null && stored.TryGetValue(id, out var size) && size != damaged.Length)
+        var found = new BrokenObject(id, kind, path, kind == BrokenObjectKind.Commit ? commits.SubjectOf(id) : null, IsMissing: damaged is null, ObjectSource.None, _borrowed.DirectoryWithDamaged(id));
+        if (isWholeElsewhere)
         {
-            return new RepairStep(found with { Source = ObjectSource.Repository }, damaged);
+            return new RepairStep(found with { Source = ObjectSource.Repository, BorrowedFrom = null }, damaged);
+        }
+
+        // git stores nothing again that it has, also when it cannot read it.
+        if (isPacked || found.BorrowedFrom is not null)
+        {
+            return new RepairStep(found, damaged);
         }
 
         if (files.TryGetValue(id, out var file))
@@ -269,7 +294,7 @@ internal sealed class RepairInspector
             return false;
         }
 
-        var (items, isWhole) = await ReadTreeAsync(commit.Tree);
+        var (items, isWhole) = await ReadTreesAsync([RootOf(commit.Tree)]);
         Name([RootOf(commit.Tree), .. items]);
         return isWhole;
     }
@@ -284,12 +309,12 @@ internal sealed class RepairInspector
 
     private static TreeItem RootOf(string tree) => new(TreeItem.DirectoryMode, tree, string.Empty);
 
-    /// <summary>All directories and files below a directory, as far as they are there or can be made again.</summary>
-    private async Task<(List<TreeItem> Items, bool IsWhole)> ReadTreeAsync(string id)
+    /// <summary>All directories and files below some directories, as far as they are there or can be made again.</summary>
+    private async Task<(List<TreeItem> Items, bool IsWhole)> ReadTreesAsync(List<TreeItem> directories)
     {
         var read = new List<TreeItem>();
         var isWhole = true;
-        for (List<TreeItem> level = [RootOf(id)]; level.Count > 0;)
+        for (var level = directories; level.Count > 0;)
         {
             await _directories.ReadAsync(level.Select(directory => directory.ObjectId));
             var below = new List<TreeItem>();

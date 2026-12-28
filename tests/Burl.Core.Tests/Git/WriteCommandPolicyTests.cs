@@ -46,8 +46,6 @@ public sealed class WriteCommandPolicyTests
     [InlineData("hash-object -w -t blob --stdin")]
     [InlineData("hash-object -w -t tree --stdin")]
     [InlineData("hash-object -w -t commit --stdin")]
-    [InlineData("read-tree HEAD")]
-    [InlineData("read-tree --empty")]
     [InlineData("hash-object --stdin --path a.txt")]
     [InlineData("hash-object --stdin --path -a.txt")]
     [InlineData("stash drop stash@{2}")]
@@ -201,6 +199,9 @@ public sealed class WriteCommandPolicyTests
     [InlineData("hash-object -w -t tag --stdin")]
     [InlineData("hash-object -w -t tree --literally --stdin")]
     [InlineData("read-tree")]
+    [InlineData("read-tree HEAD")]
+    [InlineData("read-tree --empty")]
+    [InlineData("read-tree --index-output=burl-index HEAD")]
     [InlineData("read-tree HEAD~1")]
     [InlineData("read-tree -u HEAD")]
     [InlineData("read-tree --reset -u HEAD")]
@@ -296,6 +297,23 @@ public sealed class WriteCommandPolicyTests
     [Fact]
     public void Validate_RejectsPathsForACommandWithoutThem() =>
         Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(Write("merge --abort") with { StandardInputPaths = ["a.txt"] }));
+
+    /// <summary>Never the index itself: the repair looks at it again before it replaces it.</summary>
+    [Fact]
+    public void Validate_WritesAnIndexOnlyAside()
+    {
+        var directory = Path.GetTempPath();
+        foreach (var source in new[] { "HEAD", "--empty" })
+        {
+            Should.NotThrow(() => WriteCommandPolicy.Validate(ReadTree(Path.Combine(directory, "burl-index"), source)));
+            Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(ReadTree(Path.Combine(directory, "index"), source)));
+            Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(ReadTree("burl-index", source)));
+        }
+
+        Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(ReadTree(Path.Combine(directory, "burl-index"), "main")));
+
+        static GitRequest ReadTree(string file, string source) => new(".", "read-tree", $"--index-output={file}", source) { Writes = true };
+    }
 
     [Fact]
     public void Validate_RejectsARequestNotMarkedAsAWrite() =>

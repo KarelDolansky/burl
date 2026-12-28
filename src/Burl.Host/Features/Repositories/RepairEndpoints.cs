@@ -12,7 +12,7 @@ internal static class RepairEndpoints
         app.MapPost("/api/repos/repair-head", RepairHeadAsync)
             .WithTags("Repair")
             .WithName("RepairHead")
-            .WithDescription("Writes the damaged HEAD of a repository that cannot be opened (409 head-damaged with the branches). It starts no program. 409 repair-outdated when HEAD is not damaged any more or the branch is none of them.");
+            .WithDescription("Writes the damaged HEAD of a repository that cannot be opened (409 head-damaged with the branches). It starts no program. 409 repair-outdated when HEAD is not damaged any more or the branch is none of them, 409 damaged-files-not-copied when Burl cannot keep a copy.");
 
         var repo = app.MapGroup("/api/repos/{repoId}").WithTags("Repair");
 
@@ -23,7 +23,7 @@ internal static class RepairEndpoints
         repo.MapPost("/repair", (string repoId, RepairRequest request, RepositoryRegistry registry, RepairService repairs, CancellationToken cancellationToken) =>
                 repairs.RepairAsync(registry.Get(repoId), request, cancellationToken))
             .WithName("RepairRepository")
-            .WithDescription("Repairs what the user has agreed to. Copies of the damaged files are kept for a while; files of the working tree stay as they are. 409 repair-outdated when something else is damaged, and nothing is done, 409 writes-not-allowed like every write, 409 disk-full.");
+            .WithDescription("Repairs what the user has agreed to. Copies of the damaged files are kept for a while; files of the working tree stay as they are. 409 repair-outdated when something else is damaged, and nothing is done, 409 writes-not-allowed like every write, 409 disk-full, 409 damaged-files-not-copied when Burl cannot keep the copies.");
 
         repo.MapPost("/repair/undo", UndoAsync)
             .WithName("UndoRepair")

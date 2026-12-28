@@ -126,6 +126,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 Problem(StatusCodes.Status409Conflict, "head-unreadable", "Last commit not readable", unreadable.Message),
                 ("branch", unreadable.Branch),
                 ("stored", unreadable.Stored)),
+            DamagedFilesNotCopiedException => Problem(StatusCodes.Status409Conflict, "damaged-files-not-copied", "Nothing repaired", exception.Message),
             RepairOutdatedException => Problem(StatusCodes.Status409Conflict, "repair-outdated", "Something else is damaged now", exception.Message),
             RepairNotFoundException => Problem(StatusCodes.Status404NotFound, "repair-not-found", "Nothing to undo", exception.Message),
             RepairUndoConflictException => Problem(StatusCodes.Status409Conflict, "repair-undo-conflict", "Repository used since", exception.Message),

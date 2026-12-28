@@ -135,6 +135,37 @@ public sealed class HeadRepairTests : IDisposable
         (await ReadChoicesAsync()).Branch.ShouldBe("main");
     }
 
+    [Theory]
+    [InlineData("switch", "--quiet", "--orphan", "new")]
+    [InlineData("symbolic-ref", "HEAD", "refs/heads/new")]
+    public async Task Choices_KnowABranchThatGitDidNotNoteAsCheckedOut(params string[] command)
+    {
+        Assert.SkipUnless(_repository.HasRefFiles, "There is nothing to choose.");
+        _repository.Git("switch", "--quiet", "other");
+        _repository.Git(command);
+        _repository.WriteFile("new.txt", "new\n").Commit("New");
+        TestRepository.DamageFile(Head, ObjectDamage.Empty);
+
+        (await ReadChoicesAsync()).Branch.ShouldBe("new");
+    }
+
+    [Fact]
+    public async Task Repair_WorksInABareRepository()
+    {
+        Assert.SkipUnless(_repository.HasRefFiles, "There is nothing to choose.");
+        var path = Path.Combine(_outside.FullName, "bare.git");
+        GitCli.Expect(_repository.Path, null, ["clone", "--quiet", "--bare", _repository.Path, path]);
+        var file = Path.Combine(path, "HEAD");
+        TestRepository.DamageFile(file, ObjectDamage.Zeros);
+
+        (await ReadChoicesAsync(path)).Branches.ShouldBe(["feature/one", "main", "other"]);
+        await _repairs.Head.RepairAsync(path, "other", null, Token);
+
+        (await File.ReadAllTextAsync(file, Token)).ShouldBe("ref: refs/heads/other\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(path);
+        context.IsBare.ShouldBeTrue();
+    }
+
     [Fact]
     public async Task Choices_KnowABranchThatWasRenamed()
     {

@@ -3,8 +3,10 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Burl.Core.Repair;
 using Burl.Host.Features.Repositories;
+using Burl.Host.Hosting;
 using Burl.Host.Tests.Infrastructure;
 using Burl.Testing;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Burl.Host.Tests.Features;
 
@@ -88,6 +90,20 @@ public sealed class RepairEndpointsTests : IAsyncLifetime
         using var response = await _client.PostAsJsonAsync($"/api/repos/{id}/repair", new RepairRequest(Index: false, []), Ct);
 
         (await ProblemTypeAsync(response, HttpStatusCode.Conflict)).ShouldBe("repair-outdated");
+    }
+
+    [Fact]
+    public async Task Repair_is_refused_when_the_damaged_files_cannot_be_kept()
+    {
+        var id = await OpenAsync();
+        var blob = _repository.Git("rev-parse", "HEAD:a.txt");
+        _repository.DamageObject(blob, ObjectDamage.Zeros);
+        await File.WriteAllTextAsync(_host.Services.GetRequiredService<AppPaths>().RepairDirectory, string.Empty, Ct);
+
+        using var response = await _client.PostAsJsonAsync($"/api/repos/{id}/repair", new RepairRequest(Index: false, [blob]), Ct);
+
+        (await ProblemTypeAsync(response, HttpStatusCode.Conflict)).ShouldBe("damaged-files-not-copied");
+        File.Exists(_repository.ObjectFile(blob)).ShouldBeTrue();
     }
 
     [Fact]

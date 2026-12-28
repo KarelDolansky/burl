@@ -19,6 +19,11 @@ const sources: Record<BrokenObject['source'], string | null> = {
   Repository: 'another copy in the repository',
 };
 
+/** What brings an object back, or where it is missing or damaged. */
+function originOf({ source, borrowedFrom, isMissing }: BrokenObject): string | null {
+  return sources[source] ?? (borrowedFrom !== null ? 'borrowed' : isMissing ? 'missing' : null);
+}
+
 function nameOf({ id, kind, path, subject }: BrokenObject): string {
   const short = id.slice(0, 7);
   if (kind === 'Commit') {
@@ -46,9 +51,7 @@ export function BrokenObjectList({ title, objects }: { title: string; objects: r
           <li key={object.id} title={object.id} className="flex items-baseline gap-2">
             <span className="w-14 shrink-0 text-muted">{kinds[object.kind]}</span>
             <span className="min-w-0 flex-1 truncate">{visibleText(nameOf(object))}</span>
-            <span className="shrink-0 text-muted">
-              {sources[object.source] ?? (object.isMissing ? 'missing' : null)}
-            </span>
+            <span className="shrink-0 text-muted">{originOf(object)}</span>
           </li>
         ))}
         {objects.length > maxShown && <li className="text-muted">and {objects.length - maxShown} more</li>}

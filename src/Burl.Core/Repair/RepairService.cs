@@ -1,4 +1,5 @@
 using System.Text;
+using Burl.Core.Content;
 using Burl.Core.Git;
 using Burl.Core.Refs;
 using Burl.Core.Repositories;
@@ -152,33 +153,38 @@ public sealed class RepairService(RepositoryWriter writer, RepairStore store, IO
         var copies = replaced.Count > 0 ? await store.CreateAsync(repository.GitDirectory, replaced, untilChanged) : null;
         untilChanged.ThrowIfCancellationRequested();
 
+        var git = new ObjectWriter(session);
         foreach (var file in damaged.Where(file => session.Objects.HasDamagedFile(file.Id)))
         {
-            await FileReplacement.RunAsync(() => Delete(file.Location), cancellationToken);
+            try
+            {
+                await FileReplacement.RunAsync(() => Delete(file.Location), cancellationToken);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                git.Problem ??= exception.Message;
+            }
         }
 
-        var git = new ObjectWriter(session);
+        session.StoresBesideDamaged = true;
         await git.StoreAsync(findings.Steps, cancellationToken);
-        var isIndexRepaired = findings.Index == IndexCondition.Repairable && await RepairIndexAsync(session, findings.HasCommit, git, cancellationToken);
+        var isIndexRepaired = findings.Index == IndexCondition.Repairable && await RepairIndexAsync(session, findings.HasCommit, copies!, git, cancellationToken);
         if (copies is not null)
         {
             await store.CompleteAsync(copies, cancellationToken);
         }
 
         var left = await RepairInspector.InspectAsync(repository, cancellationToken);
-        var stored = await MissingContents.ReadSizesAsync(session, findings.Steps.Select(step => step.Object.Id), cancellationToken);
-        foreach (var step in left.Steps)
-        {
-            stored.Remove(step.Object.Id);
-        }
+        var stored = await new ObjectBatch(repository, cancellationToken).FindWholeAsync([.. findings.Steps.Select(step => step.Object.Id)]);
+        stored.ExceptWith(left.Steps.Select(step => step.Object.Id));
 
         return new RepairResult(
             copies?.Id,
             copies is null ? null : store.DirectoryOf(copies),
             copies is null ? null : store.KeptUntil(copies),
             isIndexRepaired,
-            [.. findings.Steps.Select(step => step.Object).Where(found => stored.ContainsKey(found.Id))],
-            [.. findings.Steps.Select(step => step.Object).Where(found => !stored.ContainsKey(found.Id))],
+            [.. findings.Steps.Select(step => step.Object).Where(found => stored.Contains(found.Id))],
+            [.. findings.Steps.Select(step => step.Object).Where(found => !stored.Contains(found.Id))],
             left.Plan,
             git.Problem);
     }
@@ -197,23 +203,56 @@ public sealed class RepairService(RepositoryWriter writer, RepairStore store, IO
         File.Delete(location);
     }
 
-    /// <summary>Writes the index from the last commit, without changing files, and notes the times of those that did not change.</summary>
-    private static async Task<bool> RepairIndexAsync(WriteSession session, bool hasCommit, ObjectWriter git, CancellationToken cancellationToken)
+    /// <summary>
+    /// Writes the index from the last commit, without changing files, and notes the times of those that did not change. An index
+    /// that another program has written meanwhile stays.
+    /// </summary>
+    private async Task<bool> RepairIndexAsync(WriteSession session, bool hasCommit, RepairCopies copies, ObjectWriter git, CancellationToken cancellationToken)
     {
-        if (!await git.TryAsync(["read-tree", hasCommit ? "HEAD" : "--empty"], WriteInput.None, cancellationToken))
+        var index = LocationOf(session.Repository, DamagedFileKind.Index);
+        var aside = Path.Combine(session.Repository.GitDirectory, WriteCommandPolicy.IndexAsideName);
+        var damaged = ContentHash.Of(await store.ReadCopyAsync(copies, copies.Files.Single(file => file.Kind == DamagedFileKind.Index), cancellationToken));
+        try
+        {
+            if (!await session.Repository.Index.IsDamagedAsync(cancellationToken)
+                || !await git.TryAsync(["read-tree", WriteCommandPolicy.IndexOutput + aside, hasCommit ? "HEAD" : "--empty"], WriteInput.None, cancellationToken))
+            {
+                return false;
+            }
+
+            await LockedFile.ReplaceAsync(index, await File.ReadAllBytesAsync(aside, cancellationToken), EnsureIsStillDamaged, cancellationToken);
+        }
+        catch (RepairOutdatedException)
         {
             return false;
+        }
+        catch (Exception exception) when (exception is RepositoryLockedException or IOException or UnauthorizedAccessException)
+        {
+            git.Problem ??= exception.Message;
+            return false;
+        }
+        finally
+        {
+            File.Delete(aside);
         }
 
         await git.TryAsync(["update-index", "-q", "--refresh"], WriteInput.None with { SuccessExitCodes = RefreshExitCodes }, cancellationToken);
         return !await session.Repository.Index.IsDamagedAsync(cancellationToken);
+
+        void EnsureIsStillDamaged()
+        {
+            if (RepairStore.HashOf(index) != damaged)
+            {
+                throw new RepairOutdatedException();
+            }
+        }
     }
 
     /// <summary>Stores objects. One that git refuses does not stop the others: what is not stored is found afterwards.</summary>
     private sealed class ObjectWriter(WriteSession session)
     {
-        /// <summary>What git said the first time that it failed.</summary>
-        public string? Problem { get; private set; }
+        /// <summary>What went wrong first.</summary>
+        public string? Problem { get; set; }
 
         public async Task StoreAsync(IReadOnlyList<RepairStep> steps, CancellationToken cancellationToken)
         {

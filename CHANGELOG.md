@@ -12,6 +12,7 @@ All notable changes to Burl are listed here. The format follows [Conventional Co
 ### Bug fixes
 
 - **git:** Notice an index that is cut off although git still reads it
+- **git:** Notice an object with a few bytes too many or too few, and read objects whose names are in upper case
 
 ## [1.13.0] - 2026-12-28
 

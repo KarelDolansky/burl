@@ -67,6 +67,12 @@ public sealed class WriteSession
     /// <summary>The objects that are in no pack.</summary>
     internal LooseObjects Objects { get; }
 
+    /// <summary>
+    /// Damaged objects do not stop the write. Only a repair sets it: it reads everything again that it has stored, so it knows
+    /// what git took for stored.
+    /// </summary>
+    internal bool StoresBesideDamaged { get; set; }
+
     /// <summary>The filters that must work before a command changes files.</summary>
     internal RequiredFilters RequiredFilters { get; set; } = RequiredFilters.None;
 
@@ -132,7 +138,11 @@ public sealed class WriteSession
             await _repository.Index.EnsureWholeAsync(cancellationToken);
         }
 
-        await Objects.EnsureNoneDamagedAsync(arguments, cancellationToken);
+        if (!StoresBesideDamaged)
+        {
+            await Objects.EnsureNoneDamagedAsync(arguments, cancellationToken);
+        }
+
         var autoStash = await AutoStash.BeforeAsync(this, arguments, cancellationToken);
         var rollback = MergeMayLoseChanges && request.Subcommand == "merge" ? await MergeRollback.PrepareAsync(this, cancellationToken) : null;
         if (dependsOnHead && Head is { } seen)

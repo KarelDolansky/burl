@@ -6,6 +6,7 @@ import {
   inspectDamage,
   repairRepository,
   undoRepair,
+  type BrokenObject,
   type IndexCondition,
   type RepairPlan,
   type RepairResult,
@@ -25,10 +26,24 @@ const primaryClass = `${buttonClass} border-accent bg-accent text-accent-text ho
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 
+/** What else only the index knew. */
+const indexLoss = (
+  <>
+    If a stash that you applied left conflicts, they are not listed any more: look for{' '}
+    <code className="font-mono">{'<<<<<<<'}</code> in your files. Files that git was told to ignore changes in
+    (<code className="font-mono">skip-worktree</code>, <code className="font-mono">assume-unchanged</code>)
+    show their changes again.
+  </>
+);
+
 /** What happens to a damaged index, or why nothing does. */
 const indexTexts: Record<Exclude<IndexCondition, 'Whole'>, ReactNode> = {
-  Repairable:
-    'Burl writes it again from the last commit. What was staged is not staged then; your files stay as they are.',
+  Repairable: (
+    <>
+      Burl writes it again from the last commit. What was staged is not staged then; your files stay as they
+      are. {indexLoss}
+    </>
+  ),
   HeadUnreadable:
     'Burl cannot write it again, because git cannot read the last commit or some of its folders.',
   OperationInProgress: (
@@ -58,13 +73,27 @@ function hasWork({ index, objects }: RepairPlan): boolean {
   return index === 'Repairable' || objects.some((object) => object.source !== 'None' || !object.isMissing);
 }
 
-function LostAdvice() {
+/** Where else to look for objects that nothing here can bring back. */
+function LostAdvice({ objects }: { objects: readonly BrokenObject[] }) {
+  const lenders = [
+    ...new Set(objects.flatMap(({ borrowedFrom }) => (borrowedFrom === null ? [] : [borrowedFrom]))),
+  ];
   return (
-    <p className="text-small text-muted">
-      Nothing on this computer that Burl knows of has their content. If they were pushed,{' '}
-      <code className="font-mono">git fetch --refetch</code> in a terminal downloads them again; another clone
-      or a backup may have them too.
-    </p>
+    <>
+      {objects.some((object) => object.borrowedFrom === null) && (
+        <p className="text-small text-muted">
+          Nothing on this computer that Burl knows of has their content. If they were pushed,{' '}
+          <code className="font-mono">git fetch --refetch</code> in a terminal downloads them again; another
+          clone or a backup may have them too.
+        </p>
+      )}
+      {lenders.map((directory) => (
+        <p key={directory} className="text-small wrap-anywhere text-muted">
+          The borrowed ones are damaged in <code className="font-mono select-text">{directory}</code>, which
+          this repository uses too. Open the repository that it belongs to and repair that one.
+        </p>
+      ))}
+    </>
   );
 }
 
@@ -78,7 +107,7 @@ function Plan({ plan }: { plan: RepairPlan }) {
       <BrokenObjectList title="Cannot be restored" objects={lost} />
       {lost.length > 0 && (
         <>
-          <LostAdvice />
+          <LostAdvice objects={lost} />
           {lost.some((object) => !object.isMissing) && (
             <p className="text-small text-muted">
               Burl moves what is left of them out of the repository. Git reports them as missing then, instead
@@ -99,7 +128,9 @@ function Result({ result }: { result: RepairResult }) {
   const others = result.left.objects.filter((object) => !lost.has(object.id));
   return (
     <>
-      {result.isIndexRepaired && <p>The index is written again. What was staged is not staged now.</p>}
+      {result.isIndexRepaired && (
+        <p>The index is written again. What was staged is not staged now. {indexLoss}</p>
+      )}
       {result.problem === null && hasWork(result.left) ? (
         <p>What was restored leads to more that can be repaired.</p>
       ) : (
@@ -107,11 +138,11 @@ function Result({ result }: { result: RepairResult }) {
       )}
       <BrokenObjectList title="Restored" objects={result.restored} />
       <BrokenObjectList title="Not restored" objects={result.lost} />
-      {result.lost.length > 0 && <LostAdvice />}
+      {result.lost.length > 0 && <LostAdvice objects={result.lost} />}
       <BrokenObjectList title="Found meanwhile" objects={others} />
       {result.problem !== null && (
         <>
-          <p>git could not store everything:</p>
+          <p>Not everything could be done:</p>
           <pre className="max-h-[14vh] overflow-auto rounded-ui border border-border bg-bg p-2 font-mono text-small whitespace-pre-wrap">
             {result.problem}
           </pre>

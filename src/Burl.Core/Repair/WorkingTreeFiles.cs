@@ -23,6 +23,7 @@ internal sealed class WorkingTreeFiles(RepositoryContext repository, string work
     private const long MaxBytes = 1L << 30;
 
     private readonly Dictionary<string, string> _ids = new(StringComparer.Ordinal);
+    private readonly List<TreeItem> _repositories = [];
     private Dictionary<string, FileInfo>? _files;
     private bool _hasModes;
 
@@ -69,7 +70,9 @@ internal sealed class WorkingTreeFiles(RepositoryContext repository, string work
             }
         }
 
-        items.AddRange(before.Where(item => item.IsSubmodule));
+        var repositories = _repositories.Select(repository => repository.Name).ToHashSet(StringComparer.Ordinal);
+        items.AddRange(_repositories);
+        items.AddRange(before.Where(item => item.IsSubmodule && !repositories.Contains(item.Name)));
         return items;
     }
 
@@ -159,7 +162,7 @@ internal sealed class WorkingTreeFiles(RepositoryContext repository, string work
         }
     }
 
-    /// <summary>Goes through the directories level by level, and not into ignored ones and other repositories.</summary>
+    /// <summary>Goes through the directories level by level, and not into ignored ones and other repositories, of which git stores the commit.</summary>
     private async Task<List<(string Path, FileInfo Info)>> ListAsync()
     {
         var files = new List<(string Path, FileInfo Info)>();
@@ -175,7 +178,12 @@ internal sealed class WorkingTreeFiles(RepositoryContext repository, string work
             files.AddRange(found
                 .Where(entry => entry.Info.LinkTarget is not null || (entry.Info is FileInfo && FileType.Of(entry.Info.FullName) == FileKind.Regular))
                 .Select(entry => (entry.Path, new FileInfo(entry.Info.FullName))));
-            level = [.. found.Where(entry => entry.Info is DirectoryInfo { LinkTarget: null } && !Path.Exists(Path.Combine(entry.Info.FullName, GitName))).Select(entry => entry.Path + '/')];
+            var directories = found.Where(entry => entry.Info is DirectoryInfo { LinkTarget: null }).ToLookup(entry => Path.Exists(Path.Combine(entry.Info.FullName, GitName)));
+            _repositories.AddRange(directories[true]
+                .Select(entry => (entry.Path, Commit: GitFolder.Find(entry.Info.FullName)?.ReadCommit(idLength)))
+                .Where(entry => entry.Commit is not null)
+                .Select(entry => TreeItem.At(TreeItem.SubmoduleMode, entry.Commit!, entry.Path)));
+            level = [.. directories[false].Select(entry => entry.Path + '/')];
         }
 
         return files;

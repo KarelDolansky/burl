@@ -168,7 +168,7 @@
         "tags": [
           "Repair"
         ],
-        "description": "Writes the damaged HEAD of a repository that cannot be opened (409 head-damaged with the branches). It starts no program. 409 repair-outdated when HEAD is not damaged any more or the branch is none of them.",
+        "description": "Writes the damaged HEAD of a repository that cannot be opened (409 head-damaged with the branches). It starts no program. 409 repair-outdated when HEAD is not damaged any more or the branch is none of them, 409 damaged-files-not-copied when Burl cannot keep a copy.",
         "operationId": "RepairHead",
         "requestBody": {
           "content": {
@@ -2576,7 +2576,7 @@
         "tags": [
           "Repair"
         ],
-        "description": "Repairs what the user has agreed to. Copies of the damaged files are kept for a while; files of the working tree stay as they are. 409 repair-outdated when something else is damaged, and nothing is done, 409 writes-not-allowed like every write, 409 disk-full.",
+        "description": "Repairs what the user has agreed to. Copies of the damaged files are kept for a while; files of the working tree stay as they are. 409 repair-outdated when something else is damaged, and nothing is done, 409 writes-not-allowed like every write, 409 disk-full, 409 damaged-files-not-copied when Burl cannot keep the copies.",
         "operationId": "RepairRepository",
         "parameters": [
           {
@@ -4633,7 +4633,8 @@
           "path",
           "subject",
           "isMissing",
-          "source"
+          "source",
+          "borrowedFrom"
         ],
         "type": "object",
         "properties": {
@@ -4666,6 +4667,13 @@
           "source": {
             "description": "What it can be made from.",
             "$ref": "#/components/schemas/ObjectSource"
+          },
+          "borrowedFrom": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The directory of another repository that this one uses the objects of, when the damaged file is there. git stores no other\none here then, so that repository has to be repaired."
           }
         },
         "description": "An object that git cannot read."
@@ -8129,7 +8137,7 @@
               "null",
               "string"
             ],
-            "description": "What git said when it did not store something; `null` when it stored everything."
+            "description": "Why something could not be taken away or stored; `null` when everything could."
           }
         },
         "description": "What a repair did."

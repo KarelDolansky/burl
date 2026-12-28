@@ -21,7 +21,7 @@ public sealed class DirectorySearchTests
         var now = commit.Concat([File("later.txt", 7), File("new/deep/later.txt", 8), File("new/later.txt", 9)]);
         var root = RootOf(commit);
 
-        var found = DirectorySearch.Find(before, now, id => id == root, [], IdLength, Token);
+        var found = DirectorySearch.Find(before, now, id => id == root, [], IdLength, new SearchBudget(), Token);
 
         found.Select(directory => directory.Id).ShouldContain(root);
         found.Select(directory => directory.Id).ShouldBe(IndexTrees.Of(commit, IdLength).Select(tree => tree.Id), ignoreOrder: true);
@@ -33,7 +33,7 @@ public sealed class DirectorySearchTests
         var commit = new[] { File("a.txt", 2), File("b.txt", 1) };
         var root = RootOf(commit);
 
-        var found = DirectorySearch.Find([File("a.txt", 1), File("b.txt", 1)], [File("a.txt", 3), File("b.txt", 1)], id => id == root, [root, commit[0].ObjectId], IdLength, Token);
+        var found = DirectorySearch.Find([File("a.txt", 1), File("b.txt", 1)], [File("a.txt", 3), File("b.txt", 1)], id => id == root, [root, commit[0].ObjectId], IdLength, new SearchBudget(), Token);
 
         found.ShouldHaveSingleItem().Id.ShouldBe(root);
     }
@@ -45,7 +45,7 @@ public sealed class DirectorySearchTests
         var now = files.Select((file, number) => number % 2 == 0 ? File(file.Path, number + 5000) : file).ToList();
         var root = RootOf(now);
 
-        DirectorySearch.Find(files, now, id => id == root, [], IdLength, Token).ShouldContain(directory => directory.Id == root);
+        DirectorySearch.Find(files, now, id => id == root, [], IdLength, new SearchBudget(), Token).ShouldContain(directory => directory.Id == root);
     }
 
     [Fact]
@@ -53,7 +53,7 @@ public sealed class DirectorySearchTests
     {
         var root = RootOf([File("a.txt", 2), File("b.txt", 9)]);
 
-        DirectorySearch.Find([File("a.txt", 1), File("b.txt", 1)], [File("a.txt", 2), File("b.txt", 3)], id => id == root, [8.ToString("x40", CultureInfo.InvariantCulture)], IdLength, Token).ShouldBeEmpty();
+        DirectorySearch.Find([File("a.txt", 1), File("b.txt", 1)], [File("a.txt", 2), File("b.txt", 3)], id => id == root, [8.ToString("x40", CultureInfo.InvariantCulture)], IdLength, new SearchBudget(), Token).ShouldBeEmpty();
     }
 
     /// <summary>What git cannot read is not in the commit before, so only the id of the directory above tells that it is there.</summary>
@@ -64,9 +64,38 @@ public sealed class DirectorySearchTests
         var commit = new[] { File("a.txt", 2), kept };
         var root = RebuiltObject.Of(IndexTrees.Type, [.. commit.SelectMany(item => item.ToBytes())], IdLength, ObjectSource.WorkingTree).Id;
 
-        var found = DirectorySearch.Find([File("a.txt", 1), kept, File("dir/b.txt", 3)], [File("a.txt", 2), File("dir/b.txt", 3)], id => id == root, [], IdLength, Token);
+        var found = DirectorySearch.Find([File("a.txt", 1), kept, File("dir/b.txt", 3)], [File("a.txt", 2), File("dir/b.txt", 3)], id => id == root, [], IdLength, new SearchBudget(), Token);
 
         found.ShouldHaveSingleItem().Id.ShouldBe(root);
+    }
+
+    /// <summary>A directory that git cannot read, and that the commit has deleted.</summary>
+    [Fact]
+    public void Find_SeesThatADirectoryThatCannotBeReadHasGone()
+    {
+        var gone = TreeItem.At(TreeItem.DirectoryMode, 7.ToString("x40", CultureInfo.InvariantCulture), "dir/gone");
+        var above = TreeItem.At(TreeItem.DirectoryMode, 8.ToString("x40", CultureInfo.InvariantCulture), "dir");
+        var commit = new[] { File("a.txt", 1), File("dir/b.txt", 2) };
+        var root = RootOf(commit);
+
+        var found = DirectorySearch.Find([File("a.txt", 1), above, File("dir/b.txt", 2), gone], commit, id => id == root, [], IdLength, new SearchBudget(), Token);
+
+        found.Select(directory => directory.Id).ShouldBe(IndexTrees.Of(commit, IdLength).Select(tree => tree.Id), ignoreOrder: true);
+    }
+
+    [Fact]
+    public void Find_SharesTheWorkWithTheSearchesAfterIt()
+    {
+        var before = Enumerable.Range(0, 200).Select(number => File($"{number:000}.txt", number)).ToList();
+        var now = before.Select((file, number) => number % 20 == 0 ? File(file.Path, number + 5000) : file).ToList();
+        var commit = before.Select((file, number) => number % 40 == 0 ? File(file.Path, number + 5000) : file).ToList();
+        var root = RootOf(commit);
+        var budget = new SearchBudget(1_000_000);
+
+        DirectorySearch.Find(before, now, id => id == root, [], IdLength, budget, Token).ShouldHaveSingleItem().Id.ShouldBe(root);
+        DirectorySearch.Find(before, now, id => id == root, [], IdLength, budget, Token).ShouldBeEmpty();
+
+        budget.TryTake(1).ShouldBeTrue();
     }
 
     [Fact]
@@ -75,6 +104,6 @@ public sealed class DirectorySearchTests
         using var source = new CancellationTokenSource();
         await source.CancelAsync();
 
-        Should.Throw<OperationCanceledException>(() => DirectorySearch.Find([], [File("a.txt", 1)], _ => false, [], IdLength, source.Token));
+        Should.Throw<OperationCanceledException>(() => DirectorySearch.Find([], [File("a.txt", 1)], _ => false, [], IdLength, new SearchBudget(), source.Token));
     }
 }

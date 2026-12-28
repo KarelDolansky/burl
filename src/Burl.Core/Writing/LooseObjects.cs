@@ -72,19 +72,24 @@ internal sealed class LooseObjects(string commonDirectory)
     /// <summary>Whether an object has a file of its own that is not what its id says.</summary>
     public bool HasDamagedFile(string objectId) => Read(LocationOf(objectId), objectId) is { IsWhole: false };
 
+    /// <summary>Whether the file of an object is what its id says; <see langword="null"/> when there is none that can be read.</summary>
+    /// <param name="directory">A directory with objects, also of another repository.</param>
+    /// <param name="objectId">The id.</param>
+    public static bool? IsWholeIn(string directory, string objectId) => Read(Path.Combine(directory, objectId[..2], objectId[2..]), objectId)?.IsWhole;
+
     private LooseObjectScan Scan(CancellationToken cancellationToken)
     {
         var read = new DirectoryInfo(Path.Combine(commonDirectory, DirectoryName)).EnumerateDirectories("*", Everything)
             .Where(directory => IsObjectName(directory.Name, 2))
             .AsParallel()
             .WithCancellation(cancellationToken)
-            .SelectMany(directory => FilesIn(directory))
-            .Select(file => (File: file, Id: file.Directory + Path.GetFileName(file.Location)))
-            .Select(entry => (entry.File, entry.Id, Content: Read(entry.File.Location, entry.Id)))
+            .SelectMany(FilesIn)
+            .Distinct()
+            .Select(file => (File: file, Content: Read(file.Location, file.Id)))
             .ToList();
         return new LooseObjectScan(
-            [.. read.Where(entry => entry.Content is { IsWhole: false }).Select(entry => new DamagedObject(entry.Id, entry.File.Location, entry.File.Length)).OrderBy(damaged => damaged.Id, StringComparer.Ordinal)],
-            [.. read.Where(entry => entry.Content is { IsWhole: true, Type: "tree" }).OrderByDescending(entry => entry.File.WrittenAt).Take(MaxRead).Select(entry => entry.Id)]);
+            [.. read.Where(entry => entry.Content is { IsWhole: false }).Select(entry => new DamagedObject(entry.File.Id, entry.File.Location, entry.File.Length)).OrderBy(damaged => damaged.Id, StringComparer.Ordinal)],
+            [.. read.Where(entry => entry.Content is { IsWhole: true, Type: "tree" }).OrderByDescending(entry => entry.File.WrittenAt).Take(MaxRead).Select(entry => entry.File.Id)]);
     }
 
     private string LocationOf(string objectId) => Path.Combine(commonDirectory, DirectoryName, objectId[..2], objectId[2..]);
@@ -97,17 +102,17 @@ internal sealed class LooseObjects(string commonDirectory)
             .Select(directory => (Directory: directory, ChangedAt: directory.LastWriteTimeUtc))
             .Where(directory => !_checked.TryGetValue(directory.Directory.Name, out var before) || before != directory.ChangedAt)
             .ToList();
-        var files = changed.AsParallel().WithCancellation(cancellationToken).SelectMany(directory => FilesIn(directory.Directory)).ToList();
+        var files = changed.AsParallel().WithCancellation(cancellationToken).SelectMany(directory => FilesIn(directory.Directory)).Distinct().ToList();
         var damaged = files.Where(file => file.Length == 0)
             .Concat(LastOf(files).AsParallel().WithCancellation(cancellationToken).Where(file => IsDamaged(file.Location)))
             .ToList();
-        var directories = damaged.Select(file => file.Directory).ToHashSet(StringComparer.Ordinal);
+        var directories = damaged.Select(file => file.Id[..2]).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var (directory, changedAt) in changed.Where(entry => !directories.Contains(entry.Directory.Name)))
         {
             _checked[directory.Name] = changedAt;
         }
 
-        return [.. damaged.Select(file => $"{DirectoryName}/{file.Directory}/{Path.GetFileName(file.Location)}").Order(StringComparer.Ordinal)];
+        return [.. damaged.Select(file => $"{DirectoryName}/{file.Id[..2]}/{file.Id[2..]}").Order(StringComparer.Ordinal)];
     }
 
     private static List<ObjectFile> LastOf(List<ObjectFile> files)
@@ -130,17 +135,23 @@ internal sealed class LooseObjects(string commonDirectory)
 
     private static bool IsObjectName(string name, params ReadOnlySpan<int> lengths) => lengths.Contains(name.Length) && name.All(char.IsAsciiHexDigit);
 
-    /// <summary>The objects of a directory. git may delete them meanwhile, and the directory with the last one.</summary>
-    private static List<ObjectFile> FilesIn(DirectoryInfo directory)
+    /// <summary>
+    /// The objects of a directory. git may delete them meanwhile, and the directory with the last one. It looks for names in
+    /// lower case, so one in upper case is an object only on a disk that does not tell the case of letters apart.
+    /// </summary>
+    private List<ObjectFile> FilesIn(DirectoryInfo directory)
     {
         var files = new List<ObjectFile>();
         try
         {
             foreach (var file in directory.EnumerateFiles("*", Everything).Where(file => IsObjectName(file.Name, 38, 62)))
             {
-                if (file.Exists)
+                var name = directory.Name + file.Name;
+                var id = name.ToLowerInvariant();
+                var read = id == name ? file : new FileInfo(LocationOf(id));
+                if (read.Exists)
                 {
-                    files.Add(new ObjectFile(directory.Name, file.FullName, file.Length, file.LastWriteTimeUtc));
+                    files.Add(new ObjectFile(id, read.FullName, read.Length, read.LastWriteTimeUtc));
                 }
             }
         }
@@ -191,7 +202,8 @@ internal sealed class LooseObjects(string commonDirectory)
         }
 
         file.Position = 0;
-        using var data = new ZLibStream(file, CompressionMode.Decompress);
+        using var compressed = new CompressedFile(file);
+        using var data = new ZLibStream(compressed, CompressionMode.Decompress, leaveOpen: true);
         using var hash = objectId is null ? null : FileObjectId.CreateHash(objectId.Length);
         var buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
         try
@@ -214,7 +226,7 @@ internal sealed class LooseObjects(string commonDirectory)
                 length += read;
             }
 
-            return new ObjectContent(length == size && (hash is null || Convert.ToHexStringLower(hash.GetHashAndReset()) == objectId), type);
+            return new ObjectContent(length == size && compressed.EndsWithItsData && (hash is null || Convert.ToHexStringLower(hash.GetHashAndReset()) == objectId), type);
         }
         finally
         {
@@ -229,7 +241,55 @@ internal sealed class LooseObjects(string commonDirectory)
         public static ObjectContent Damaged { get; } = new(IsWhole: false, Type: null);
     }
 
-    private sealed record ObjectFile(string Directory, string Location, long Length, DateTime WrittenAt);
+    private sealed record ObjectFile(string Id, string Location, long Length, DateTime WrittenAt);
+
+    /// <summary>
+    /// Knows whether the file ends where the compressed data does. git reads no object with something after its end or with a
+    /// part of the checksum missing, and <see cref="ZLibStream"/> reports neither. It reads more than it needs, so the last byte
+    /// is given only when it is asked for alone.
+    /// </summary>
+    private sealed class CompressedFile(FileStream file) : Stream
+    {
+        private readonly long _last = file.Length - 1;
+        private bool _wantedMore;
+
+        /// <summary>Call it when all data was read.</summary>
+        public bool EndsWithItsData => !_wantedMore && file.Position == file.Length;
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override int Read(Span<byte> buffer)
+        {
+            var beforeLast = _last - file.Position;
+            var read = file.Read(beforeLast > 0 && beforeLast < buffer.Length ? buffer[..(int)beforeLast] : buffer);
+            _wantedMore |= read == 0 && buffer.Length > 0;
+            return read;
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
 }
 
 /// <summary>An object whose file is not what its name says.</summary>

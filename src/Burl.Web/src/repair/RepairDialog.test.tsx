@@ -18,6 +18,7 @@ const commit: BrokenObject = {
   subject: 'Add a retry limit',
   isMissing: false,
   source: 'Reflog',
+  borrowedFrom: null,
 };
 const root: BrokenObject = {
   id: 'd2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2',
@@ -26,6 +27,7 @@ const root: BrokenObject = {
   subject: null,
   isMissing: false,
   source: 'WorkingTree',
+  borrowedFrom: null,
 };
 const lostFile: BrokenObject = {
   id: 'f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3',
@@ -34,6 +36,7 @@ const lostFile: BrokenObject = {
   subject: null,
   isMissing: false,
   source: 'None',
+  borrowedFrom: null,
 };
 const whole: RepairPlan = { index: 'Whole', objects: [] };
 
@@ -183,6 +186,32 @@ describe('RepairDialog', () => {
 
     expect((await button('Repair')).disabled).toBe(true);
     expect(screen.getByRole('dialog').textContent).toContain('its conflicts were only in the index');
+  });
+
+  it('names the repository that a damaged object is borrowed from', async () => {
+    const borrowed = { ...lostFile, isMissing: true, borrowedFrom: '/work/shared/.git/objects' };
+    show({ [`GET ${repair}`]: () => json({ index: 'Whole', objects: [borrowed] }) });
+
+    expect((await list('Cannot be restored')).textContent).toBe('Filesrc/app.tsborrowed');
+    expect((await button('Repair')).disabled).toBe(true);
+    const { textContent } = screen.getByRole('dialog');
+    expect(textContent).toContain('damaged in /work/shared/.git/objects, which this repository uses too');
+    expect(textContent).not.toContain('git fetch --refetch');
+  });
+
+  it('says what only the damaged index knew', async () => {
+    show({
+      [`GET ${repair}`]: () => json({ index: 'Repairable', objects: [] }),
+      [`POST ${repair}`]: () => json(resultOf({ isIndexRepaired: true, problem: 'The file is in use.' })),
+    });
+
+    expect((await screen.findByText(/^The index, which holds/)).textContent).toContain('look for <<<<<<<');
+    fireEvent.click(await button('Repair'));
+
+    expect((await screen.findByText(/^The index is written again/)).textContent).toContain('skip-worktree');
+    expect(screen.getByRole('dialog').textContent).toContain(
+      'Not everything could be done:The file is in use.',
+    );
   });
 
   it('checks a whole repository on request', async () => {

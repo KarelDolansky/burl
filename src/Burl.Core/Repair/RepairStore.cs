@@ -52,9 +52,22 @@ public sealed partial class RepairStore(IOptions<RepairOptions> options, TimePro
     private readonly CopyDirectories _directories = new(options.Value.Directory, options.Value.Retention, time, (name, exception) => LogRemoveFailed(logger, name, exception));
 
     /// <summary>Copies the files and waits until the copies are on the disk.</summary>
+    /// <exception cref="DamagedFilesNotCopiedException">The disk is full, or one of the files cannot be read.</exception>
     public async Task<RepairCopies> CreateAsync(string gitDirectory, IReadOnlyList<(DamagedFileKind Kind, string Location)> files, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(files);
+        try
+        {
+            return await CopyAsync(gitDirectory, files, cancellationToken);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            throw new DamagedFilesNotCopiedException(options.Value.Directory, exception);
+        }
+    }
+
+    private async Task<RepairCopies> CopyAsync(string gitDirectory, IReadOnlyList<(DamagedFileKind Kind, string Location)> files, CancellationToken cancellationToken)
+    {
         var (directory, now) = _directories.Create();
         try
         {

@@ -44,7 +44,7 @@ public sealed class StoredDirectoriesTests : IDisposable
 
         foreach (var isKnown in new[] { true, false })
         {
-            var directories = new StoredDirectories(context, id => isKnown && damaged.Contains(id), damaged[0].Length, Token);
+            var directories = new StoredDirectories(new ObjectBatch(context, Token), id => isKnown && damaged.Contains(id), damaged[0].Length, Token);
             await directories.ReadAsync([IdOf("a"), IdOf("b"), IdOf("c"), IdOf("d"), IdOf("b")]);
 
             NamesIn(directories, IdOf("a")).ShouldBeNull();
@@ -62,7 +62,7 @@ public sealed class StoredDirectoriesTests : IDisposable
         var file = _repository.ObjectFile(id);
         File.SetAttributes(file, FileAttributes.Normal);
         File.WriteAllBytes(file, File.ReadAllBytes(_repository.ObjectFile(other)));
-        var directories = new StoredDirectories(context, damaged => damaged == id, id.Length, Token);
+        var directories = new StoredDirectories(new ObjectBatch(context, Token), damaged => damaged == id, id.Length, Token);
 
         await directories.ReadAsync([id, other]);
 
@@ -77,10 +77,29 @@ public sealed class StoredDirectoriesTests : IDisposable
         var inside = IdOf("a");
         _repository.WriteFile("tree", [.. Encoding.ASCII.GetBytes("040000 old\0"), .. Convert.FromHexString(inside)]);
         var id = _repository.Git("hash-object", "-t", "tree", "-w", "--literally", "tree");
-        var directories = new StoredDirectories(context, _ => false, id.Length, Token);
+        var directories = new StoredDirectories(new ObjectBatch(context, Token), _ => false, id.Length, Token);
 
         await directories.ReadAsync([id]);
 
         directories[id].ShouldHaveSingleItem().ShouldBe(new TreeItem(TreeItem.DirectoryMode, inside, "old"));
+    }
+
+    /// <summary>git cannot read them either.</summary>
+    [Theory]
+    [InlineData("xyz a\0")]
+    [InlineData("100644 \0")]
+    [InlineData(" a\0")]
+    [InlineData("100644 a")]
+    public async Task ReadAsync_TakesNoContentForADirectoryThatIsNone(string start)
+    {
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        _repository.WriteFile("tree", [.. Encoding.ASCII.GetBytes(start), .. Convert.FromHexString(IdOf("a"))]);
+        var id = _repository.Git("hash-object", "-t", "tree", "-w", "--literally", "tree");
+        var directories = new StoredDirectories(new ObjectBatch(context, Token), _ => false, id.Length, Token);
+
+        await directories.ReadAsync([id, IdOf("b")]);
+
+        directories[id].ShouldBeNull();
+        NamesIn(directories, IdOf("b")).ShouldBe(["b.txt"]);
     }
 }

@@ -77,14 +77,17 @@ internal static partial class DamagedHeadFile
         var branches = BranchesIn(folder.CommonDirectory).Where(branch => !elsewhere.Contains(branch)).ToList();
         var log = GitFolder.Read(folder.GitDirectory, "logs", Name) ?? string.Empty;
         var commit = ReflogParser.ParseFile(Encoding.UTF8.GetBytes(log)).FirstOrDefault();
-        var last = LastCheckout().Matches(log).LastOrDefault()?.Groups["name"].Value;
+        var last = BranchWithLastMove(folder, branches, log) ?? LastCheckout().Matches(log).LastOrDefault()?.Groups["name"].Value;
         var isDetached = IsRebasing(folder.GitDirectory) || (last is not null && !branches.Contains(last, StringComparer.Ordinal));
         return isDetached && commit is not null
             ? new HeadChoices(null, commit, branches, IsInTables: false)
-            : new HeadChoices(last ?? BranchWithLastMove(folder, branches, log) ?? (branches.Count == 1 ? branches[0] : null), null, branches, IsInTables: false);
+            : new HeadChoices(last ?? (branches.Count == 1 ? branches[0] : null), null, branches, IsInTables: false);
     }
 
-    /// <summary>git notes what moves HEAD also in the reflog of the branch that it is on, with the same words.</summary>
+    /// <summary>
+    /// git notes what moves HEAD also in the reflog of the branch that it is on, with the same words. That tells more than the last
+    /// checkout, which git does not note for a branch without commits.
+    /// </summary>
     /// <returns><see langword="null"/> when there is none, or more than one.</returns>
     private static string? BranchWithLastMove(GitFolder folder, List<string> branches, string log)
     {

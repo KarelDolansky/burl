@@ -40,7 +40,11 @@ internal static class FileObjectId
         return Convert.ToHexStringLower(hash.GetHashAndReset());
     }
 
-    private static IncrementalHash Create(string type, int length, long size)
+    /// <summary>The hash of an object up to its content.</summary>
+    /// <param name="type"><c>blob</c>, <c>tree</c> or <c>commit</c>.</param>
+    /// <param name="length">The number of characters of an id of the repository.</param>
+    /// <param name="size">The size of the content.</param>
+    public static IncrementalHash Create(string type, int length, long size)
     {
         var hash = CreateHash(length);
         hash.AppendData(Encoding.ASCII.GetBytes($"{type} {size}\0"));

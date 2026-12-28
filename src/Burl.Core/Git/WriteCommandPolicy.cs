@@ -14,6 +14,12 @@ public static class WriteCommandPolicy
     /// <summary>The arguments of a command that takes its paths from <see cref="GitRequest.StandardInputPaths"/>.</summary>
     public static IReadOnlyList<string> PathArguments { get; } = ["--pathspec-from-file=-", "--pathspec-file-nul"];
 
+    /// <summary>The file in the git directory that an index is written to before it replaces the damaged one.</summary>
+    public const string IndexAsideName = "burl-index";
+
+    /// <summary>The option that names it.</summary>
+    public const string IndexOutput = "--index-output=";
+
     private static readonly FrozenDictionary<string, WriteCommandShape[]> Shapes = new Dictionary<string, WriteCommandShape[]>(StringComparer.Ordinal)
     {
         // Stage paths as they are in the working tree, deletions included.
@@ -30,9 +36,9 @@ public static class WriteCommandPolicy
             new(["--quiet", "--keep"], TakesPaths: false, Values: 1),
         ],
 
-        // Write a damaged index again: with the files of the last commit, or empty before the first one. Unlike reset, it does not read
-        // the old one, and it changes no files.
-        ["read-tree"] = [new(["HEAD"], TakesPaths: false), new(["--empty"], TakesPaths: false)],
+        // Write an index with the files of the last commit, or an empty one before the first commit, beside the damaged one, which
+        // the repair then replaces under its lock. No files are changed.
+        ["read-tree"] = [new(["HEAD"], TakesPaths: false, WritesIndexAside: true), new(["--empty"], TakesPaths: false, WritesIndexAside: true)],
 
         // Take paths marked with add --intent-to-add out of the index. reset would bring back a staged deletion of them.
         ["rm"] = [new(["--quiet", "--cached"], TakesPaths: true)],
@@ -275,12 +281,25 @@ public static class WriteCommandPolicy
     /// The options are followed by <c>--force-with-lease=&lt;branch&gt;:&lt;commit&gt;</c> with a full commit id, for the branch
     /// that the last value pushes under its own name. git replaces the remote branch only while it is at that commit.
     /// </param>
+    /// <param name="WritesIndexAside">
+    /// The options come after <c>--index-output=&lt;file&gt;</c> with a full path to a file of the name <see cref="IndexAsideName"/>.
+    /// </param>
     /// <param name="CreatesBranch">The first value is the full name of a branch, and an empty old value after the values makes git refuse one that exists.</param>
-    private sealed record WriteCommandShape(string[] Options, bool TakesPaths, int Values = 0, bool FirstValueIsOptionArgument = false, bool ValuesDifferInCase = false, int Parents = 0, bool CreatesBranch = false, bool HasLease = false)
+    private sealed record WriteCommandShape(string[] Options, bool TakesPaths, int Values = 0, bool FirstValueIsOptionArgument = false, bool ValuesDifferInCase = false, int Parents = 0, bool CreatesBranch = false, bool HasLease = false, bool WritesIndexAside = false)
     {
         public bool Matches(GitRequest request)
         {
             var rest = request.Arguments.Skip(1).ToList();
+            if (WritesIndexAside)
+            {
+                if (rest.Count == 0 || !IsIndexAside(rest[0]))
+                {
+                    return false;
+                }
+
+                rest.RemoveAt(0);
+            }
+
             if (rest.Count < Options.Length || !rest.Take(Options.Length).SequenceEqual(Options, StringComparer.Ordinal))
             {
                 return false;
@@ -324,6 +343,11 @@ public static class WriteCommandPolicy
                 ? tail.SequenceEqual(PathArguments, StringComparer.Ordinal) && HasPaths(request)
                 : tail.Count == 0 && request.StandardInputPaths is null;
         }
+
+        private static bool IsIndexAside(string option) =>
+            option.StartsWith(IndexOutput, StringComparison.Ordinal)
+            && Path.IsPathFullyQualified(option[IndexOutput.Length..])
+            && Path.GetFileName(option) == IndexAsideName;
 
         private static bool IsLease(string option, string refspec)
         {

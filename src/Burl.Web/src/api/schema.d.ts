@@ -115,7 +115,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Writes the damaged HEAD of a repository that cannot be opened (409 head-damaged with the branches). It starts no program. 409 repair-outdated when HEAD is not damaged any more or the branch is none of them. */
+    /** @description Writes the damaged HEAD of a repository that cannot be opened (409 head-damaged with the branches). It starts no program. 409 repair-outdated when HEAD is not damaged any more or the branch is none of them, 409 damaged-files-not-copied when Burl cannot keep a copy. */
     post: operations['RepairHead'];
     delete?: never;
     options?: never;
@@ -1166,7 +1166,7 @@ export interface paths {
     /** @description Damaged and missing objects and the state of the index, with what can bring them back. It reads all objects that are in no pack, and changes nothing. 409 head-damaged when it needs POST /api/repos/repair-head first, 409 head-unreadable when the branch names no commit any more, refs-damaged and config-damaged as elsewhere. */
     get: operations['InspectDamage'];
     put?: never;
-    /** @description Repairs what the user has agreed to. Copies of the damaged files are kept for a while; files of the working tree stay as they are. 409 repair-outdated when something else is damaged, and nothing is done, 409 writes-not-allowed like every write, 409 disk-full. */
+    /** @description Repairs what the user has agreed to. Copies of the damaged files are kept for a while; files of the working tree stay as they are. 409 repair-outdated when something else is damaged, and nothing is done, 409 writes-not-allowed like every write, 409 disk-full, 409 damaged-files-not-copied when Burl cannot keep the copies. */
     post: operations['RepairRepository'];
     delete?: never;
     options?: never;
@@ -2072,6 +2072,11 @@ export interface components {
       isMissing: boolean;
       /** @description What it can be made from. */
       source: components['schemas']['ObjectSource'];
+      /**
+       * @description The directory of another repository that this one uses the objects of, when the damaged file is there. git stores no other
+       *     one here then, so that repository has to be repaired.
+       */
+      borrowedFrom: null | string;
     };
     /**
      * @description What git keeps in a broken object.
@@ -3368,7 +3373,7 @@ export interface components {
       lost: components['schemas']['BrokenObject'][];
       /** @description What is still damaged, or missing in the last commit or in the index. */
       left: components['schemas']['RepairPlan'];
-      /** @description What git said when it did not store something; `null` when it stored everything. */
+      /** @description Why something could not be taken away or stored; `null` when everything could. */
       problem: null | string;
     };
     /** @description What `git fsck` says about all objects that the refs, the reflogs and the index lead to. */

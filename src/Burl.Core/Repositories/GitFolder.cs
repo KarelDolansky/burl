@@ -9,8 +9,9 @@ namespace Burl.Core.Repositories;
 internal sealed record GitFolder(string Path, string GitDirectory, string CommonDirectory)
 {
     private const string LinkToDirectory = "gitdir: ";
+    private const string LinkToRef = "ref: ";
 
-    /// <summary>The first one from a folder up; <see langword="null"/> when there is none, also for a bare repository.</summary>
+    /// <summary>The first one from a folder up; <see langword="null"/> when there is none.</summary>
     public static GitFolder? Find(string directory)
     {
         for (var folder = directory; folder is not null; folder = System.IO.Path.GetDirectoryName(folder))
@@ -22,9 +23,32 @@ internal sealed record GitFolder(string Path, string GitDirectory, string Common
                     ? new GitFolder(folder, gitDirectory, System.IO.Path.GetFullPath(WithoutEnd(common), gitDirectory))
                     : null;
             }
+
+            if (new GitFolder(folder, folder, folder) is { HasObjectsAndRefs: true } bare && File.Exists(System.IO.Path.Combine(folder, "config")))
+            {
+                return bare;
+            }
         }
 
         return null;
+    }
+
+    /// <summary>The commit that HEAD names, by the files alone; <see langword="null"/> without one.</summary>
+    /// <param name="idLength">The number of characters of an id.</param>
+    public string? ReadCommit(int idLength)
+    {
+        var head = WithoutEnd(Read(GitDirectory, "HEAD") ?? string.Empty);
+        if (!head.StartsWith(LinkToRef, StringComparison.Ordinal))
+        {
+            return IsId(head) ? head : null;
+        }
+
+        var name = head[LinkToRef.Length..];
+        return new[] { WithoutEnd(Read(CommonDirectory, name) ?? string.Empty) }
+            .Concat((Read(CommonDirectory, "packed-refs") ?? string.Empty).Split('\n').Select(line => line.TrimEnd('\r').Split(' ', 2)).Where(fields => fields.Length == 2 && fields[1] == name).Select(fields => fields[0]))
+            .FirstOrDefault(IsId);
+
+        bool IsId(string text) => text.Length == idLength && text.All(char.IsAsciiHexDigitLower);
     }
 
     /// <summary>Whether it has what git needs besides HEAD and the config.</summary>
