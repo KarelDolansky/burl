@@ -186,25 +186,29 @@ internal sealed class SshReadyConnections(Func<SshDestination, string, Process> 
             // The command that needs a connection connects itself and reports why it cannot.
         }
 
-        Waiting? waiting = null;
+        var isKept = false;
         lock (_lock)
         {
+            var acceptedBefore = server.Accepts;
             server.Starting--;
             server.Accepts = ready;
             server.FailedAt = ready ? null : timeProvider.GetTimestamp();
             if (ready && _servers.GetValueOrDefault(destination) == server)
             {
-                waiting = new Waiting(process!);
+                isKept = true;
+                var waiting = new Waiting(process!);
                 server.Ready.AddLast(waiting);
                 Track(ExpireAsync(server, waiting));
+
+                // Later ones are missing only because nobody used them.
+                if (!acceptedBefore)
+                {
+                    Refill(destination);
+                }
             }
         }
 
-        if (waiting is not null)
-        {
-            Refill(destination);
-        }
-        else if (process is not null)
+        if (!isKept && process is not null)
         {
             await EndAsync(process);
         }
