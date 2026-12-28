@@ -625,8 +625,8 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   attributes of the folder and, with `--cached`, for those of the index, which are the ones that count then. When the
   filter or the encoding of a file differs, nothing is stashed (409 `path-not-stashable`), and staging `.gitattributes` is
   enough to go on. Git before 2.34 may do it the other way round, so there an untracked file is refused beside a changed
-  `.gitattributes` until that is committed. Line endings alone are no reason: git makes the same of them in a stash with
-  staged attributes.
+  `.gitattributes` until that is committed. Line endings alone are no reason: a text can come back with LF where the new
+  attributes ask for CR LF, which is no change to git, and the next checkout of the file writes them as asked.
 - **The staged part of a stash.** `stash.index` makes git restore the index of every stash, and when that has conflicts it
   applies nothing. The user chooses in Burl whether to restore it, so without that choice Burl turns the setting off.
   Git before 2.98 takes everything out of the index before it restores the staged part, and then refuses the stash, because
