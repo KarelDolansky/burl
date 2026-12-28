@@ -63,6 +63,8 @@ test('a file with bytes that are not valid in its encoding is read-only until an
   await page.keyboard.press('Home');
   await page.keyboard.type('x');
   await page.keyboard.press('Control+s');
-  await expect.poll(() => readFileSync(file).length).toBe(content.length + 1);
+  await expect(() => {
+    expect(readFileSync(file)).toHaveLength(content.length + 1);
+  }).toPass();
   expect(readFileSync(file).subarray(-windows1250Text.length).equals(windows1250Text)).toBe(true);
 });

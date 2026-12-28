@@ -103,9 +103,11 @@ test('takes a clean change back, undoes a resolution and shows the file against 
   await expect(view.getByText('Conflict 1 of 2')).toBeVisible();
 
   await page.keyboard.press('ControlOrMeta+s');
-  await expect
-    .poll(() => readFileSync(join(repository, 'notes.txt'), 'utf8'))
-    .toMatch(/^line 5\n[^]*<<<<<<< HEAD\nten of main\n=======\nten of topic\n>>>>>>> topic\n/m);
+  await expect(() => {
+    expect(readFileSync(join(repository, 'notes.txt'), 'utf8')).toMatch(
+      /^line 5\n[^]*<<<<<<< HEAD\nten of main\n=======\nten of topic\n>>>>>>> topic\n/m,
+    );
+  }).toPass();
 
   await view.getByRole('button', { name: 'Diff with HEAD' }).click();
   await expect(page.getByTestId('diff-new')).toContainText('<<<<<<< HEAD');
@@ -132,7 +134,9 @@ test('typing goes on while the file is being saved', async ({ openBurl, workDire
   await page.keyboard.type('two ');
   await page.keyboard.press('ControlOrMeta+s');
 
-  await expect.poll(() => readFileSync(join(repository, 'notes.txt'), 'utf8')).toMatch(/^one two line 1\n/);
+  await expect(() => {
+    expect(readFileSync(join(repository, 'notes.txt'), 'utf8')).toMatch(/^one two line 1\n/);
+  }).toPass();
   await expect(page.getByLabel('Unsaved changes')).toHaveCount(0);
 });
 

@@ -56,12 +56,17 @@ test('merges a branch, resolves the conflict with the incoming version and commi
   await list.getByRole('option', { name: /notes\.txt/ }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Use the incoming version…' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Replace' }).click();
-  await expect
-    .poll(() => readFileSync(join(repository, 'notes.txt'), 'utf8').replaceAll('\r\n', '\n'))
-    .toBe('feature line\n');
+  await expect(() => {
+    expect(readFileSync(join(repository, 'notes.txt'), 'utf8').replaceAll('\r\n', '\n')).toBe(
+      'feature line\n',
+    );
+  }).toPass();
   const replaced = page.getByRole('status').filter({ hasText: 'Replaced 1 file with one side.' });
   await replaced.getByRole('button', { name: 'Undo' }).click();
-  await expect.poll(() => readFileSync(join(repository, 'notes.txt'), 'utf8')).toContain('<<<<<<<');
+  // The file is missing for a moment, which ends a poll.
+  await expect(() => {
+    expect(readFileSync(join(repository, 'notes.txt'), 'utf8')).toContain('<<<<<<<');
+  }).toPass();
   await expect(replaced).toBeHidden();
   await list.getByRole('option', { name: /notes\.txt/ }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Use the incoming version…' }).click();
@@ -164,9 +169,9 @@ test('aborts a merge after confirming, and brings back what was resolved', async
     .getByRole('listitem', { name: 'notes.txt' });
   await expect(row).toContainText('replaced when an operation was aborted');
   await row.getByRole('button', { name: 'Restore' }).click();
-  await expect
-    .poll(() => readFileSync(join(repository, 'notes.txt'), 'utf8'))
-    .toBe('main and feature line\n');
+  await expect(() => {
+    expect(readFileSync(join(repository, 'notes.txt'), 'utf8')).toBe('main and feature line\n');
+  }).toPass();
 });
 
 test('goes on with a cherry-pick of several commits that stopped in a terminal', async ({
