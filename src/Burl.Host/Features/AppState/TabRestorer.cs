@@ -21,7 +21,8 @@ public sealed record RestoredTab(string RepoId, string? View, string? GroupId);
 /// Its server or its drive could not be reached: the tab stays among the previous tabs, for another try now or at the
 /// next start.
 /// </param>
-public sealed record SkippedTab(string Path, string Reason, bool CanRetry);
+/// <param name="DamagedHead">What its damaged HEAD can have named, for a repair before it is opened; null when that is not the reason.</param>
+public sealed record SkippedTab(string Path, string Reason, bool CanRetry, HeadChoices? DamagedHead);
 
 /// <summary>The result of restoring the last session's tabs.</summary>
 /// <param name="Tabs">The opened tabs, in the saved order.</param>
@@ -76,9 +77,9 @@ internal sealed class TabRestorer(
         var unreached = new Dictionary<SshDestination, string>();
         string? activeRepoId = null;
 
-        void Skip(SavedTab tab, string reason, bool canRetry)
+        void Skip(SavedTab tab, string reason, bool canRetry, HeadChoices? damagedHead = null)
         {
-            skipped.Add(new SkippedTab(tab.Path, reason, canRetry));
+            skipped.Add(new SkippedTab(tab.Path, reason, canRetry, damagedHead));
             if (canRetry)
             {
                 unavailable.Add(tab);
@@ -132,7 +133,7 @@ internal sealed class TabRestorer(
                 }
                 catch (Exception ex) when (ex is GitException or InvalidRepositoryPathException or IOException or UnauthorizedAccessException)
                 {
-                    Skip(tab, ex.Message, canRetry: false);
+                    Skip(tab, ex.Message, canRetry: false, (ex as HeadDamagedException)?.Choices);
                 }
 
                 waiting.Dequeue();

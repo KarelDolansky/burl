@@ -18,7 +18,7 @@ internal static class RepairEndpoints
 
         repo.MapGet("/repair", (string repoId, RepositoryRegistry registry, CancellationToken cancellationToken) => RepairService.InspectAsync(registry.Get(repoId), cancellationToken))
             .WithName("InspectDamage")
-            .WithDescription("Damaged and missing objects and the state of the index, with what can bring them back. It reads all objects that are in no pack, and changes nothing. 409 head-unreadable when the branch names no commit any more, refs-damaged and config-damaged as elsewhere.");
+            .WithDescription("Damaged and missing objects and the state of the index, with what can bring them back. It reads all objects that are in no pack, and changes nothing. 409 head-damaged when it needs POST /api/repos/repair-head first, 409 head-unreadable when the branch names no commit any more, refs-damaged and config-damaged as elsewhere.");
 
         repo.MapPost("/repair", (string repoId, RepairRequest request, RepositoryRegistry registry, RepairService repairs, CancellationToken cancellationToken) =>
                 repairs.RepairAsync(registry.Get(repoId), request, cancellationToken))

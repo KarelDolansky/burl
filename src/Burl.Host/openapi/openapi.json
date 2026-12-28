@@ -2547,7 +2547,7 @@
         "tags": [
           "Repair"
         ],
-        "description": "Damaged and missing objects and the state of the index, with what can bring them back. It reads all objects that are in no pack, and changes nothing. 409 head-unreadable when the branch names no commit any more, refs-damaged and config-damaged as elsewhere.",
+        "description": "Damaged and missing objects and the state of the index, with what can bring them back. It reads all objects that are in no pack, and changes nothing. 409 head-damaged when it needs POST /api/repos/repair-head first, 409 head-unreadable when the branch names no commit any more, refs-damaged and config-damaged as elsewhere.",
         "operationId": "InspectDamage",
         "parameters": [
           {
@@ -6525,6 +6525,43 @@
         },
         "description": "The graph of one history row: the commit's lane and the lines that cross the row."
       },
+      "HeadChoices": {
+        "required": [
+          "branch",
+          "commit",
+          "branches",
+          "isInTables"
+        ],
+        "type": "object",
+        "properties": {
+          "branch": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The branch that was checked out last, by the reflog; `null` when a commit was, or nothing tells."
+          },
+          "commit": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The commit that was checked out without a branch, as in the middle of a rebase."
+          },
+          "branches": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The branches that no other working tree has checked out."
+          },
+          "isInTables": {
+            "type": "boolean",
+            "description": "git keeps the branch elsewhere, and there is nothing to choose."
+          }
+        },
+        "description": "What a damaged HEAD can have named."
+      },
       "HeadRepaired": {
         "required": [
           "id"
@@ -8114,11 +8151,11 @@
             "items": {
               "type": "string"
             },
-            "description": "The first lines of what it reports."
+            "description": "The first problems that it reports."
           },
           "count": {
             "type": "integer",
-            "description": "The number of all lines.",
+            "description": "The number of all problems.",
             "format": "int32"
           }
         },
@@ -8536,7 +8573,8 @@
         "required": [
           "path",
           "reason",
-          "canRetry"
+          "canRetry",
+          "damagedHead"
         ],
         "type": "object",
         "properties": {
@@ -8551,6 +8589,17 @@
           "canRetry": {
             "type": "boolean",
             "description": "Its server or its drive could not be reached: the tab stays among the previous tabs, for another try now or at the\nnext start."
+          },
+          "damagedHead": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "What its damaged HEAD can have named, for a repair before it is opened; null when that is not the reason.",
+                "$ref": "#/components/schemas/HeadChoices"
+              }
+            ]
           }
         },
         "description": "A tab of the last session that could not be opened again."

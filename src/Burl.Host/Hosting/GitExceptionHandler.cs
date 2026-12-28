@@ -36,10 +36,8 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             PathNotFoundException => Problem(StatusCodes.Status404NotFound, "path-not-found", "Path not found", exception.Message),
             HeadDamagedException damaged => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "head-damaged", "Repository damaged", damaged.Message),
-                ("branch", damaged.Choices.Branch),
-                ("commit", damaged.Choices.Commit),
-                ("branches", damaged.Choices.Branches),
-                ("isInTables", damaged.Choices.IsInTables)),
+                ("repositoryPath", damaged.RepositoryPath),
+                ("choices", damaged.Choices)),
             NotARepositoryException => Problem(StatusCodes.Status404NotFound, "not-a-repository", "Not a git repository", exception.Message),
             UnsupportedRepositoryException => Problem(StatusCodes.Status422UnprocessableEntity, "unsupported-repository", "Repository not supported", exception.Message),
             DubiousOwnershipException dubious => WithExtensions(
@@ -57,7 +55,8 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 Problem(StatusCodes.Status500InternalServerError, "git-command-failed", "git command failed", failed.Message),
                 ("command", failed.Command),
                 ("exitCode", failed.ExitCode),
-                ("standardError", failed.StandardError)),
+                ("standardError", failed.StandardError),
+                ("isDamaged", DamagedObjectsException.IsReported(failed.StandardError))),
             FileChangedOnDiskException changed => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "file-changed-on-disk", "File changed on disk", changed.Message),
                 ("currentHash", changed.CurrentHash)),
