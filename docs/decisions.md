@@ -385,7 +385,8 @@ for them (`SchemaReferenceIds`).
   so does every real merge that git (2.38 and later) refuses, for example because of local changes: it then brings back
   only what a stash has. Lost without a word is what stands in place of a tracked file (a folder, a whole repository, or a
   file or link in place of its folder) and what `git update-index --assume-unchanged` hides. `UnseenFiles` finds both with
-  `diff --raw` and `ls-files -v`: 409 `files-in-the-way` for the first, 409 `marked-files-changed` for the second. A merge
+  `diff --raw` and `ls-files -v`: 409 `files-in-the-way` for the first, 409 `marked-files-changed` for the second. A stash
+  is also refused when something stands in place of a new staged file: it has both, and cannot be applied. A merge
   that git would refuse is not started at all: 409 `local-changes-in-the-way` when anything is staged or the merge writes a
   changed file (`TouchedAsync`, which counts any file that may be the target of a rename). `reset --hard` leaves changes
   that `--skip-worktree` hides, but a conflict overwrites them, so a merge, rebase, cherry-pick or revert that touches

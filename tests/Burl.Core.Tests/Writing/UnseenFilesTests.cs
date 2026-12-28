@@ -283,6 +283,37 @@ public sealed class UnseenFilesTests : IDisposable
     }
 
     [Theory]
+    [InlineData("new", "new/mine.txt")]
+    [InlineData("new/a.txt", "new")]
+    public async Task Stash_IsRefusedForUntrackedFilesInPlaceOfANewStagedFile_AndLeavesThemAloneOtherwise(string staged, string mine)
+    {
+        _repository.WriteFile(staged, "staged\n").Git("add", staged);
+        _repository.DeleteFile(staged);
+        if (Directory.Exists(_repository.FullPath(mine)))
+        {
+            Directory.Delete(_repository.FullPath(mine));
+        }
+
+        _repository.WriteFile(mine, Mine).WriteFile("main.txt", "changed\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var before = State();
+
+        foreach (var includeUntracked in (bool[])[true, false])
+        {
+            (await Should.ThrowAsync<FilesInTheWayException>(() => StashWriteService.PushAsync(Writer, context, message: null, includeUntracked, evenIfFiltered: false, Token)))
+                .Paths.ShouldBe(["new"]);
+        }
+
+        var refused = await Should.ThrowAsync<Exception>(() => StashWriteService.PushPathsAsync(Writer, context, message: null, [mine, "main.txt"], evenIfFiltered: false, Token));
+        refused.ShouldBeOfType(staged == "new" ? typeof(FilesInTheWayException) : typeof(PathNotStashableException));
+
+        State().ShouldBe(before);
+        (await StashWriteService.PushPathsAsync(Writer, context, message: null, ["main.txt"], evenIfFiltered: false, Token)).ShouldBeTrue();
+        Read(mine).ShouldBe(Mine);
+        _repository.Git("show", ":" + staged).ShouldBe("staged");
+    }
+
+    [Theory]
     [InlineData("stash")]
     [InlineData("stash with untracked files")]
     [InlineData("merge with a stash")]

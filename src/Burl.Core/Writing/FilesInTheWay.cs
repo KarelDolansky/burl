@@ -209,7 +209,11 @@ internal static class FilesInTheWay
             displaced.RemoveAll(file => !file.IsMarked && stashed.Contains(file.Obstacle));
         }
 
-        ThrowIfAny([.. displaced.Select(file => file.Obstacle)]);
+        // The stash has a new file as it is staged, together with the untracked files in its place, and cannot be applied.
+        var staged = (await UnseenFiles.ReadAsync(session, withHead: false, cancellationToken)).Displaced
+            .Where(file => paths is null || paths.Any(path => IsConcerned(file, path)))
+            .ExceptBy(unseen.Displaced.Select(file => file.File), file => file.File, StringComparer.Ordinal);
+        ThrowIfAny([.. displaced.Concat(staged).Select(file => file.Obstacle)]);
         if (paths is null && unseen.Marked.Count > 0)
         {
             throw new MarkedFilesChangedException(unseen.Marked);
