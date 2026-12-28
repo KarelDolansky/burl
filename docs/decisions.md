@@ -195,7 +195,8 @@ for them (`SchemaReferenceIds`).
   line to write; the last branch comes from the reflog. A damaged index stops every command that needs it (409
   `index-damaged`). `git read-tree HEAD` writes it again without touching a file, unlike `git reset`, which cannot read
   the old one. In a sparse checkout it loses which files are left out, and they would look deleted until
-  `git sparse-checkout reapply`. Burl runs neither by itself: what was staged would be gone without a question.
+  `git sparse-checkout reapply`. Burl does neither by itself: what was staged would be gone without a question. Both are
+  steps of the repair, which the user starts.
 - **A repository does not go on without its settings.** git writes the config without waiting for the disk too, also when
   a push sets the upstream of a branch. With an empty one git goes on: no remotes, no local filters, so a file that they
   should change would be stored as it is, and on Windows without `core.ignoreCase` and `core.fileMode`. git never leaves an
@@ -225,11 +226,45 @@ for them (`SchemaReferenceIds`).
   `commit` and `stash` do not write the content again and report nothing, the status is clean, and the next switch deletes the
   only good copy. So before a command that stores something Burl reads the newest 1,000 objects that are in no pack
   (`LooseObjects`), and later only those in directories that changed. When some are damaged, nothing is done (409
-  `objects-damaged` with the files, to be moved out of the repository). The first write takes about 60 ms longer.
+  `objects-damaged` with the files, which a repair restores or moves out of the repository). The first write takes about 60 ms
+  longer.
 - **No file goes whose content git cannot read back.** A switch or a reset replaces files without changes, because git has
   them. When the object is damaged it does not, and the file is the only copy. The check that looks for missing contents
   (`MissingContents`) therefore looks also at the ones that get replaced, reads all of them that are in no pack, and refuses
   with 409 `contents-damaged`. `cat-file --batch-check` alone does not notice an object that is half written.
+- **A repair restores only what is proved to be the same.** The id of an object is the checksum of its content, so Burl may
+  look anywhere for the content and still cannot restore a wrong one: what does not have the checksum is listed as lost, and
+  nothing is guessed. A file comes from the working tree (as git would store it, or as it is), a directory from the index. The
+  reflog has the author, the time and the parent of a commit, and `COMMIT_EDITMSG` its whole message
+  (`RecordedCommits`). A power failure right after a commit takes the index with the objects of the commit; then
+  the directories are looked for in the working tree (`DirectorySearch`). The commit has what the one before it had, except for
+  some of the files that differ now, and all choices of these are tried. That covers 14 changed files in a directory; with more
+  only the usual commits are tried, such as one of everything. In random repositories that lost everything of
+  their last commit, those that stayed unreadable were the ones where a file of the commit was changed or deleted later, or
+  where the commit had amended one that cannot be restored itself.
+- **What a repair cannot restore.** Signed commits, because the signature is nowhere else. Merges, cherry-picks and rebased
+  commits, because their entry in the reflog does not have all of the commit. The message of an older commit when it is more
+  than a subject. File names with a line end. In a reftable repository no commits, because git does not show an entry of the
+  reflog whose commit it cannot read. The dialog names `git fetch --refetch`, which downloads objects again that were pushed.
+- **A repair does not add to the damage.** The inspection (`RepairInspector`) only reads. The repair does what the list
+  showed, and refuses with 409 `repair-outdated` when something else is damaged by then. Every damaged file is copied to Burl's state
+  directory and flushed to the disk before it leaves the repository, and stays there for 30 days. The files of the working
+  tree are not changed. git itself stores the objects and writes the index (`hash-object -w`, `read-tree HEAD`) through the
+  same policy and trust as other writes, and each object is read again at the end. Every step leaves a repository that the
+  next inspection can go on from, so a second power failure does no harm. Objects that stay lost are moved away too: git then says
+  that they are missing instead of taking them for stored.
+- **Undo of a repair brings back `HEAD` and the index only.** Those two can be wrong for the user: the wrong branch, or an
+  index whose staged changes another tool may still read. A restored object is the same byte for byte, and to put
+  the damaged one back could take the only good copy.
+- **Burl writes `HEAD` itself.** Without it git does not see a repository, so no command of git can write it. Burl does it as
+  git does, through `HEAD.lock` and a rename, and lists only branches that no other worktree has checked out. The user confirms
+  the branch, which the reflog suggests; no program runs for that. In the middle of a rebase the reflog names the commit.
+- **An index is not written again during a merge or in a sparse checkout.** Its conflicts were only in the index, and git would take
+  each file for resolved. In a sparse checkout the files that are left out would look deleted. The dialog names the
+  commands for a terminal instead.
+- **The check of everything reads what git prints.** `git fsck --connectivity-only` runs only on request, because it takes
+  minutes in a large repository. git 2.47 reports an empty directory object and still ends with 0, and every version
+  calls the empty tree missing that git knows without a file, so the lines count and not the exit code.
 - **A write ends with git, not with its output.** A program that a hook leaves in the background holds git's output
   open, so waiting for the end of the output kept a commit running for as long as that program did. Half a second
   after git has exited its output counts as complete; the rest is read and dropped, as a closed pipe would end the
