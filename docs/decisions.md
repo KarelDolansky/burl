@@ -1017,11 +1017,12 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   bounds are kept, moved to the monitor of the maximised window when the system took it to another one. At start the
   saved window must have its top edge (120 × 32 px) on a monitor's work area, else it opens in its size, centred on
   the primary monitor; a window larger than its monitor is shrunk into it. Wayland does not let applications read or
-  set a window position, so there only the size and the maximised state come back, and the compositor chooses the
-  monitor. The preference `RememberMonitor`, which Settings show only there, opens the window through X11 instead
-  (`gdk_set_allowed_backends`, so a `GDK_BACKEND` of the user comes first). It is off by default, because the
-  compositor scales X11 windows on a monitor with a fractional scale, which blurs text. The Wayland protocol for
-  restoring windows (`xdg-session-management`) needs a newer toolkit than the GTK 3 of the web view.
+  set a window position, so there only the size (at most that of the largest monitor) and the maximised state come
+  back, and the compositor chooses the monitor. The preference `RememberMonitor`, which Settings show only there,
+  opens the window through X11 instead (`gdk_set_allowed_backends`, so a `GDK_BACKEND` of the user comes first). It
+  is off by default, because the compositor scales X11 windows on a monitor with a fractional scale, which blurs
+  text. The Wayland protocol for restoring windows (`xdg-session-management`) needs a newer toolkit than the GTK 3
+  of the web view.
 - **Tabs of the last session.** The UI saves the open tabs (order, each tab's view as its route below
   `/repo/{id}/` with the query, and the active tab) 300 ms after a change, by repository path. A start whose launch
   opened no repository (no path, and the current directory is not one) restores them; a start with a repository
@@ -1546,8 +1547,9 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   and the `sysctl` commands; the UI shows them and refreshes the repository whenever the window regains focus. The
   repository is opened again, and so watched again, once the limit no longer stands in the way: every
   `Burl:Watcher:PollInterval` the watcher tries whether it gets an inotify instance, or reads whether the limit of
-  watches was raised. It does not try the watches out, because an attempt would take all that are left from the other
-  programs.
+  watches was raised. It does not try the watches out, because an attempt would take all that are left from the
+  other programs. A watcher whose directory was deleted keeps its inotify instance until Burl ends: .NET's
+  `FileSystemWatcher` does not give it back when the directory is gone before the watcher is disposed.
 
 ## Command line
 
