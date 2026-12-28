@@ -68,8 +68,8 @@ internal static class RebaseSteps
         var (own, comments, stripped) = (Quote(file), Quote(file + ".comments"), Quote(file + ".stripped"));
         var combined = await CombinedHeadingAsync(session, cancellationToken) is { } heading ? $"|{QuoteText(heading)}" : "";
 
-        // Without the scissors git's help would stay in the messages that are edited later, so git leaves it out.
-        IReadOnlyList<KeyValuePair<string, string>> cleanup = message is not null && OperationDetails.HasScissors(Encoding.UTF8.GetString(message))
+        // git would cut a message at its own scissors. Without them git's help would stay in the messages, so git leaves it out.
+        IReadOnlyList<KeyValuePair<string, string>> cleanup = (message is not null && HasScissors(message)) || await HasScissorsLaterAsync(session, cancellationToken)
             ? [new("commit.cleanup", "whitespace"), new("commit.status", "false")]
             : [KeepCommentLines];
         return
@@ -80,6 +80,22 @@ internal static class RebaseSteps
                 $"else read -r first <\"$1\"; case $first in *' This is a combination of '[0-9]*' commits.'*{combined}) strip \"$1\";; esac; fi; }}; edit"),
             .. cleanup,
         ];
+    }
+
+    private static bool HasScissors(byte[] message) => OperationDetails.HasScissors(Encoding.UTF8.GetString(message));
+
+    /// <summary>Whether git would cut the message of a commit that it lets edit later.</summary>
+    private static async Task<bool> HasScissorsLaterAsync(WriteSession session, CancellationToken cancellationToken)
+    {
+        foreach (var step in (await ReadAsync(session, Rest, cancellationToken)).Where(step => step.EditsMessage))
+        {
+            if (HasScissors(await MessageOfAsync(session, step.Commit!, cancellationToken)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -154,7 +170,10 @@ internal static class RebaseSteps
 
         var rest = (await ReadAsync(session, Rest, cancellationToken)).ToList();
         var before = TextOf(rest);
-        if (last.IsPick && await KeepSquashesOffTheCommitBeforeAsync(session, rest, stoppedAt, cancellationToken))
+
+        // At an "edit" without a conflict the commit is made already.
+        var isMissing = last.IsPick || (last.Command == "edit" && await ReadFileAsync(session, "amend", cancellationToken) is null);
+        if (isMissing && await KeepSquashesOffTheCommitBeforeAsync(session, rest, stoppedAt, cancellationToken))
         {
             await EditAsync(session, scratch, TextOf(rest), cancellationToken);
             return new Change(before, await ReadFileAsync(session, Rest, cancellationToken));
@@ -316,6 +335,9 @@ internal static class RebaseSteps
         public bool IsPick => Command is "pick" or "reword";
 
         public bool IsSquash => Command is "fixup" or "squash";
+
+        /// <summary>Whether git opens the editor with the message of the commit.</summary>
+        public bool EditsMessage => Command == "reword" || (Command == "merge" && Option == "-c");
 
         /// <summary>Whether what follows belongs to another commit than what comes before.</summary>
         public bool MakesCommit => Command is not ("" or "drop" or "exec" or "break" or "label" or "noop" or "update-ref");

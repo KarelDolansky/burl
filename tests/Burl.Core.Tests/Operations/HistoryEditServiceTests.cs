@@ -311,6 +311,27 @@ public sealed class HistoryEditServiceTests : IDisposable
         _repository.Git("show", "--format=", "--name-only", "HEAD").Split('\n').ShouldBe(["4.txt", "7.txt"]);
     }
 
+    [Theory]
+    [InlineData("pick", true, true)]
+    [InlineData("edit", true, true)]
+    [InlineData("edit", true, false)]
+    [InlineData("edit", false, true)]
+    public async Task ACommitForAnotherOneOfARebaseStartedElsewhere_StaysOnlyWhenNothingIsLeftOfThat(string command, bool conflicts, bool skips)
+    {
+        var five = CommitFile("4.txt", "Five", "five\n");
+        var six = CommitFile(conflicts ? "4.txt" : "6.txt", "Six", "six\n");
+        var seven = CommitFile("7.txt", "Seven");
+        var steps = Path.Combine(_repository.GitDirectory, "steps");
+        await File.WriteAllTextAsync(steps, $"drop {five}\n{command} {six}\nfixup {seven}\n", Token);
+        _repository.TryGit("-c", $"sequence.editor=cp '{steps.Replace('\\', '/')}'", "rebase", "--interactive", _four);
+
+        (await LeaveNothingOfItAsync(skips)).StoppedIn.ShouldBeNull();
+
+        Subjects().ShouldBe([conflicts ? "Seven" : "Six", "Four", "Three", "Two", "One"]);
+        _repository.Git("rev-parse", "HEAD~1").ShouldBe(_four);
+        _repository.Git("show", "--format=", "--name-only", "HEAD").Split('\n').ShouldBe(conflicts ? ["7.txt"] : ["6.txt", "7.txt"]);
+    }
+
     [Fact]
     public async Task SkipAsync_KeepsEveryByteOfTheCommandsInTheSteps()
     {

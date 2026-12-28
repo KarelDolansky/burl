@@ -500,13 +500,13 @@ public sealed class OperationServiceTests : IDisposable
 
     /// <summary>What git writes for the user below a message must not get into the message.</summary>
     [Theory]
-    [InlineData("Paste\n\n# ------------------------ >8 ------------------------\nBelow")]
-    [InlineData("#12 Fix it\n\n# Heading\nEnd")]
-    public async Task ContinueRebaseAsync_KeepsTheMessageOfALaterRewordAsItIs(string message)
+    [InlineData("Paste\n\n# ------------------------ >8 ------------------------\nBelow", "Later\n\n#13 explains it\nEnd")]
+    [InlineData("#12 Fix it\n\n# Heading\nEnd", "Later\n\n#13 explains it\nEnd")]
+    [InlineData("#12 Fix it\n\n# Heading\nEnd", "Later\n\n#13 pastes it\n# ------------------------ >8 ------------------------\nEnd")]
+    public async Task ContinueRebaseAsync_KeepsTheMessageOfALaterRewordAsItIs(string message, string reworded)
     {
-        const string Reworded = "Later\n\n#13 explains it\nEnd";
         DivergeWithMessages(message);
-        _repository.WriteFile("c.txt", "c\n").Commit(Reworded);
+        _repository.WriteFile("c.txt", "c\n").Commit(reworded);
         GitCli.Run(_repository.Path, null, "-c", "sequence.editor=sed -i '2s/^pick/reword/'", "rebase", "--interactive", "main").ExitCode.ShouldBe(1);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         Resolve("first\n");
@@ -514,7 +514,7 @@ public sealed class OperationServiceTests : IDisposable
         (await OperationSteps.ContinueAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBeNull();
 
         Message("topic~1").ShouldBe(message);
-        Message("topic").ShouldBe(Reworded);
+        Message("topic").ShouldBe(reworded);
     }
 
     [Fact]
