@@ -228,6 +228,27 @@ public sealed class DiscardServiceTests : IDisposable
         Status().ShouldBe([" M a.txt"]);
     }
 
+    /// <summary>
+    /// The clock says what the replaced file has: it was set back, or a file server has its own. The index was written
+    /// later, so git does not compare the contents.
+    /// </summary>
+    [Fact]
+    public async Task UndoAsync_NeverGivesAFileTheTimeOfTheOneItReplaces()
+    {
+        _repository.Git("config", "core.checkStat", "minimal");
+        _repository.WriteFile("a.txt", "m\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var backups = Backups();
+        var result = await DiscardService.DiscardAsync(_writer, backups, context, ["a.txt"], withoutBackup: false, Token);
+        File.SetLastWriteTimeUtc(_repository.FullPath("a.txt"), _time.GetUtcNow().UtcDateTime);
+        Status().ShouldBeEmpty();
+        File.SetLastWriteTimeUtc(_repository.FullPath(".git/index"), _time.GetUtcNow().UtcDateTime.AddMinutes(1));
+
+        await DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token);
+
+        Status().ShouldBe([" M a.txt"]);
+    }
+
     [Fact]
     public async Task UndoAsync_KeepsThePermissionsOfAnUntrackedScript()
     {

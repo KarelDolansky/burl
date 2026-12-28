@@ -13,6 +13,9 @@ namespace Burl.Core.Staging;
 /// </summary>
 internal sealed class ReturningFiles : IDisposable
 {
+    /// <summary>FAT keeps only every second second.</summary>
+    private static readonly TimeSpan CoarsestFileTime = TimeSpan.FromSeconds(2);
+
     private readonly DiscardBackupStore _backups;
     private readonly DiscardBackup _backup;
     private readonly string _workingTree;
@@ -54,8 +57,9 @@ internal sealed class ReturningFiles : IDisposable
             }
 
             File.Copy(_backups.CopyOf(_backup, file), temporary);
-            // The copy has the time of the discarded file. With an equal size and time git would not see a change.
-            ReadOnlyFile.Change(temporary, () => File.SetLastWriteTimeUtc(temporary, DateTime.UtcNow));
+            // The copy has the time of the discarded file.
+            var time = TimeInPlaceOf(RepositoryPath.ResolveInWorkingTree(_workingTree, file.Path));
+            ReadOnlyFile.Change(temporary, () => File.SetLastWriteTimeUtc(temporary, time));
             if (file.UnixMode is { } mode && !OperatingSystem.IsWindows())
             {
                 File.SetUnixFileMode(temporary, (UnixFileMode)mode);
@@ -125,6 +129,18 @@ internal sealed class ReturningFiles : IDisposable
 
     private static DirectoryInfo DirectoryOf(DiscardBackup backup, string workingTree) =>
         new(RepositoryPath.ResolveInWorkingTree(workingTree, $".burl-undo-{backup.Id}"));
+
+    /// <summary>
+    /// The time for a file that replaces the one at <paramref name="location"/>. git on Windows takes a file for unchanged
+    /// when its size and the second of its time are what the index has noted, so the time has to be another one, also when
+    /// the clock was set back or a file server has its own.
+    /// </summary>
+    private DateTime TimeInPlaceOf(string location)
+    {
+        var now = _backups.Now;
+        var replaced = File.GetLastWriteTimeUtc(location);
+        return (now - replaced).Duration() < CoarsestFileTime ? replaced + CoarsestFileTime : now;
+    }
 
     /// <summary>Deletes directories without files. A file that another program created in there meanwhile stops it.</summary>
     private static void DeleteEmpty(DirectoryInfo directory)
