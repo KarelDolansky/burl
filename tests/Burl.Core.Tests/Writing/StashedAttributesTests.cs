@@ -34,7 +34,9 @@ public sealed class StashedAttributesTests : IDisposable
     [MemberData(nameof(Cases))]
     public async Task AStash_IsRefusedWhenTheFileWouldComeBackConverted(string line, AttributesFile state, string file)
     {
-        var content = line.Contains("UTF-16", StringComparison.Ordinal) ? [.. Encoding.Unicode.Preamble, .. Encoding.Unicode.GetBytes("aab\n")] : "aab\n"u8.ToArray();
+        // The iconv of git decides which byte comes first.
+        var wide = OperatingSystem.IsLinux() ? Encoding.Unicode : Encoding.BigEndianUnicode;
+        var content = line.Contains("UTF-16", StringComparison.Ordinal) ? [.. wide.Preamble, .. wide.GetBytes("aab\n")] : "aab\n"u8.ToArray();
         _repository.WriteFile("lib/tracked.txt", "x\n").WriteFile("readme.md", "readme\n");
         if (state is AttributesFile.Changed or AttributesFile.ChangedAndStaged)
         {

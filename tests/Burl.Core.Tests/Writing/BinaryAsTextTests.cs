@@ -180,7 +180,7 @@ public sealed class BinaryAsTextTests : IDisposable
         _repository.WriteFile(".gitattributes", "*.dat -text\n").WriteFile("log.dat", Lines).Commit("Log");
         _repository.WriteFile("log.dat", Lines + "mine\u0001\r\n");
         _repository.Git("stash", "push", "--quiet");
-        _repository.WriteFile(".gitattributes", "*.dat text\n").WriteFile("log.dat", "theirs\u0001\r\n" + Lines).Commit("The log is text");
+        _repository.WriteFile(".gitattributes", "*.dat text eol=lf\n").WriteFile("log.dat", "theirs\u0001\r\n" + Lines).Commit("The log is text");
 
         (await Should.ThrowAsync<BinaryAsTextException>(PopAsync)).Paths.ShouldBe(["log.dat"]);
         File.ReadAllText(_repository.FullPath("log.dat")).ShouldNotContain("\r");
