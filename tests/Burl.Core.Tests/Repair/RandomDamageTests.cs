@@ -224,7 +224,7 @@ public sealed class RandomDamageTests
             RepairPlan plan,
             RepairResult result)
         {
-            var after = Snapshot.Of(repository);
+            var after = Snapshot.Of(repository, before.Objects.Keys);
             after.Files.ShouldBe(before.Files);
             after.Refs.ShouldBe(before.Refs);
             foreach (var (id, content) in good)
@@ -244,6 +244,7 @@ public sealed class RandomDamageTests
 
             var copies = repairs.Copies();
             damaged.Files.ShouldAllBe(file => copies.Any(copy => copy.SequenceEqual(file)));
+
             result.Problem.ShouldBeNull();
             result.Restored.ShouldAllBe(found => after.Objects.ContainsKey(found.Id));
             result.Lost.ShouldAllBe(found => found.Source == ObjectSource.None && !after.Objects.ContainsKey(found.Id));
@@ -287,7 +288,9 @@ public sealed class RandomDamageTests
     /// <param name="Index">The index.</param>
     private sealed record Snapshot(Dictionary<string, string> Objects, string Files, string Refs, string Index)
     {
-        public static Snapshot Of(TestRepository repository)
+        /// <param name="repository">The repository.</param>
+        /// <param name="known">Ids that git may know without a file: it does not list the empty directory then.</param>
+        public static Snapshot Of(TestRepository repository, params IEnumerable<string> known)
         {
             var ids = repository.TryGit("cat-file", "--batch-all-objects", "--batch-check=%(objectname)").StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.Split(' ')[0]);
             var files = Directory.EnumerateFiles(repository.Path, "*", SearchOption.AllDirectories)
@@ -296,7 +299,7 @@ public sealed class RandomDamageTests
                 .Select(file => $"{file} {new FileInfo(file).LastWriteTimeUtc.Ticks} {Convert.ToHexString(File.ReadAllBytes(file))}");
             var index = Path.Combine(repository.GitDirectory, "index");
             return new Snapshot(
-                ReadObjects(repository, ids),
+                ReadObjects(repository, ids.Union(known)),
                 string.Join('\n', files),
                 $"{File.ReadAllText(Path.Combine(repository.GitDirectory, "HEAD"))}{repository.TryGit("for-each-ref", "--format=%(refname) %(objectname)").StandardOutput}",
                 File.Exists(index) ? Convert.ToHexString(File.ReadAllBytes(index)) : string.Empty);
