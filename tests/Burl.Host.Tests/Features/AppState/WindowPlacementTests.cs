@@ -121,4 +121,20 @@ public sealed class WindowPlacementTests
 
         normal.FollowMaximized(Primary, []).ShouldBe(normal);
     }
+
+    [Fact]
+    public void A_window_shrinks_to_a_monitor_without_moving()
+    {
+        new WindowPlacement(26, 23, 2500, 900, Maximized: true).ShrinkTo(Primary)
+            .ShouldBe(new WindowPlacement(26, 23, 1920, 900, Maximized: true));
+    }
+
+    [Fact]
+    public void A_window_over_two_monitors_belongs_to_the_one_with_more_of_its_title_bar()
+    {
+        var saved = new WindowPlacement(1700, 100, 2300, 1200, Maximized: false);
+
+        saved.FitTo([Primary, RightOfPrimary]).ShouldBe(saved with { Left = 1920 });
+        saved.FitTo([RightOfPrimary, Primary]).ShouldBe(saved with { Left = 1920 });
+    }
 }

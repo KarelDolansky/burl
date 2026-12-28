@@ -33,11 +33,21 @@ internal static partial class LinuxDisplay
         return GtkInitCheck(IntPtr.Zero, IntPtr.Zero);
     }
 
+    /// <summary>Whether a window can read and set its position, which Wayland does not allow; GTK must have started.</summary>
+    public static bool HasPositions() =>
+        Marshal.PtrToStringUTF8(GTypeNameFromInstance(GdkDisplayGetDefault())) != "GdkWaylandDisplay";
+
     [LibraryImport("libX11.so.6")]
     private static partial int XInitThreads();
 
     [LibraryImport("libgdk-3.so.0", EntryPoint = "gdk_set_allowed_backends", StringMarshalling = StringMarshalling.Utf8)]
     private static partial void GdkSetAllowedBackends(string backends);
+
+    [LibraryImport("libgdk-3.so.0", EntryPoint = "gdk_display_get_default")]
+    private static partial IntPtr GdkDisplayGetDefault();
+
+    [LibraryImport("libgobject-2.0.so.0", EntryPoint = "g_type_name_from_instance")]
+    private static partial IntPtr GTypeNameFromInstance(IntPtr instance);
 
     [LibraryImport("libgtk-3.so.0", EntryPoint = "gtk_init_check")]
     [return: MarshalAs(UnmanagedType.Bool)]

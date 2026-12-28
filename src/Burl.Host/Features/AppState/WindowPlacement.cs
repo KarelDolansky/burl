@@ -31,7 +31,8 @@ public sealed record WindowPlacement(int Left, int Top, int Width, int Height, b
 
     /// <summary>
     /// The placement to restore on the current monitors (their work areas), or <see langword="null"/> when the saved
-    /// window could not be reached: its top edge is on no monitor, for example after a monitor was disconnected.
+    /// window could not be reached: its top edge is on no monitor, for example after a monitor was disconnected. A window
+    /// over several monitors belongs to the one that shows most of its top edge.
     /// A window larger than its monitor's work area is shrunk and moved into it.
     /// </summary>
     public WindowPlacement? FitTo(IReadOnlyList<Rectangle> workAreas)
@@ -40,13 +41,14 @@ public sealed record WindowPlacement(int Left, int Top, int Width, int Height, b
 
         var titleStrip = new Rectangle(Left, Top, Math.Max(Width, 0), VisibleTitleHeight);
         Rectangle? monitor = null;
+        var enough = Math.Max(Math.Min(VisibleTitleWidth, Width), 1);
         foreach (var area in workAreas)
         {
             var visible = Rectangle.Intersect(area, titleStrip);
-            if (visible.Width >= Math.Min(VisibleTitleWidth, Width) && visible.Height >= VisibleTitleHeight)
+            if (visible.Width >= enough && visible.Height >= VisibleTitleHeight)
             {
+                enough = visible.Width + 1;
                 monitor = area;
-                break;
             }
         }
 
@@ -96,12 +98,20 @@ public sealed record WindowPlacement(int Left, int Top, int Width, int Height, b
         return monitor;
     }
 
+    /// <summary>The placement in a size that fits a monitor's work area.</summary>
+    public WindowPlacement ShrinkTo(Rectangle workArea) => this with
+    {
+        Width = Math.Clamp(Width, Math.Min(MinWidth, workArea.Width), workArea.Width),
+        Height = Math.Clamp(Height, Math.Min(MinHeight, workArea.Height), workArea.Height),
+    };
+
     private WindowPlacement Into(Rectangle workArea)
     {
-        var width = Math.Clamp(Width, Math.Min(MinWidth, workArea.Width), workArea.Width);
-        var height = Math.Clamp(Height, Math.Min(MinHeight, workArea.Height), workArea.Height);
-        var left = Math.Clamp(Left, workArea.Left, workArea.Right - width);
-        var top = Math.Clamp(Top, workArea.Top, workArea.Bottom - height);
-        return this with { Left = left, Top = top, Width = width, Height = height };
+        var sized = ShrinkTo(workArea);
+        return sized with
+        {
+            Left = Math.Clamp(Left, workArea.Left, workArea.Right - sized.Width),
+            Top = Math.Clamp(Top, workArea.Top, workArea.Bottom - sized.Height),
+        };
     }
 }

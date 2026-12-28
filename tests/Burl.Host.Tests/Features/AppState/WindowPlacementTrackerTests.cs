@@ -72,4 +72,29 @@ public sealed class WindowPlacementTrackerTests
         tracker.Update(Screen, maximized: true, minimized: false, Monitors);
         tracker.Placement.ShouldBe(new WindowPlacement(100, 80, 1400, 900, Maximized: true));
     }
+
+    [Fact]
+    public void A_maximised_window_that_visits_a_smaller_monitor_keeps_its_normal_size()
+    {
+        var large = new Rectangle(2000, 100, 2300, 1200);
+        var tracker = new WindowPlacementTracker();
+        tracker.Update(large, maximized: false, minimized: false, Monitors);
+        tracker.Update(SecondScreen, maximized: true, minimized: false, Monitors);
+        tracker.Update(Screen, maximized: true, minimized: false, Monitors);
+
+        tracker.Placement.ShouldBe(new WindowPlacement(0, 0, 1920, 1040, Maximized: true));
+
+        tracker.Update(SecondScreen, maximized: true, minimized: false, Monitors);
+        tracker.Placement.ShouldBe(new WindowPlacement(2000, 100, 2300, 1200, Maximized: true));
+    }
+
+    [Fact]
+    public void A_maximised_window_without_a_known_position_keeps_its_normal_bounds()
+    {
+        var tracker = new WindowPlacementTracker();
+        tracker.Update(Normal, maximized: false, minimized: false, []);
+        tracker.Update(SecondScreen, maximized: true, minimized: false, []);
+
+        tracker.Placement.ShouldBe(new WindowPlacement(100, 80, 1400, 900, Maximized: true));
+    }
 }
