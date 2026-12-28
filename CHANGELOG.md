@@ -2,6 +2,57 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [1.12.0] - 2026-12-28
+
+### Features
+
+- **branches:** Ask before a switch leaves commits that are on no branch and offer to keep them on a new one
+- **push:** Show the commits that a forced push would delete from the remote
+- **stashes:** Show stashes that git no longer lists and add them to the list again
+- **stashes:** Ask before a stash loses what a filter leaves out, such as the results of a notebook
+- **changes:** Say why a discarded file stays in the list of changes
+- **trust:** Know the harmless settings of git 2.98
+
+### Bug fixes
+
+- **git:** Refuse a write that would overwrite or delete ignored, hidden, staged or nested work, and name the paths
+- **git:** Find files that another program holds, names that are too long and a full disk before anything is changed
+- **git:** Change only the branch, commit and operation that the user saw, also when a terminal moves them meanwhile
+- **git:** Wait until no other program writes the index before a write or a save
+- **git:** Write commits, refs and copies to the disk before a write ends
+- **git:** Do not write in repositories that a power failure has damaged, and say how to repair them
+- **git:** Offer changes back that an interrupted merge, rebase, discard or abort put aside
+- **git:** Refuse branch and tag names that differ only in letter case where file names ignore it
+- **git:** Download missing contents of partial clones and Git LFS before the write that needs them
+- **stashes:** Refuse files that git could not bring back: binary files taken for text, encodings, attributes in the same stash and names that differ only in letter case
+- **stashes:** Keep a stash in the list when its staged part or line feeds of a binary file did not come back
+- **stashes:** Keep what is staged when git before 2.98 cannot restore the staged part of a stash
+- **branches:** Keep staged files where the other commit has a folder in their place, or a file in place of their folder
+- **staging:** Say when git stages something else than the folder has
+- **staging:** Leave out files that are one file on this disk, links that would lead nowhere and new names that differ only in letter case
+- **staging:** Keep files executable when they are staged on Windows
+- **clone:** Name files that are the same on this file system
+- **operations:** Keep messages and squashed commits of a rebase with the commits they belong to
+- **operations:** Finish a stopped rebase of merges with older git
+- **operations:** Keep copies of what skip, abort and taking one side of a conflict replace
+- **remotes:** Never move or delete local branches and tags with a fetch
+- **remotes:** Keep the history of a shallow clone when its first commit is amended and pushed by force
+- **remotes:** Force a push right after a clone also with git before 2.98
+- **editing:** Never bring the version of another branch back when a save meets a switch
+- **editing:** Tell lines that look like conflict markers from git's own
+- **changes:** Discard a link together with what it leads to
+- **changes:** Show a file as changed that the undo of a discard has just brought back on Windows
+- **blame:** Show the annotation when a list of ignored commits cannot be read
+- **ssh:** Do not replace waiting connections that nobody used
+- Leave the user on their page when a slow action ends
+
+### Performance
+
+- **remotes:** Pull with one connection
+- **git:** Write the trees of large commits and stashes at once
+- **git:** Create, rename and delete branches and tags without waiting for programs that use the index
+- **diff:** Show and edit files with very many changes without waiting
+
 ## [1.11.0] - 2026-12-25
 
 ### Features
