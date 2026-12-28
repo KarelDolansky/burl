@@ -526,9 +526,11 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   which becomes the upstream (`--set-upstream`), as git's `push.default=simple` would. A rejection is 409
   `push-rejected` with `reason` (`fetch-first`, `non-fast-forward`, `stale-info`, `not-integrated`, `remote-rejected`,
   `other`). Forcing is only `--force-with-lease --force-if-includes`: the remote branch must still be where the last fetch
-  saw it, and that commit must have been part of the local branch. A forced push goes to the remote the rejected one went
-  to and sets the upstream like it. The UI offers it only after `non-fast-forward`, the one rejection that forcing can
-  get past, and lists the commits that it would delete from the remote (`replaced`). These are the ones between the
+  saw it, and that commit must have been part of the local branch. git before 2.98 cannot tell the latter while the tracking
+  ref has no reflog, as right after a clone, and may refuse; Burl then looks for the commit in the local branch and its
+  reflog itself, and forces with `--force-with-lease=refs/heads/<b>:<commit>`. A forced push goes to the remote the rejected
+  one went to and sets the upstream like it. The UI offers it only after `non-fast-forward`, the one rejection that forcing
+  can get past, and lists the commits that it would delete from the remote (`replaced`). These are the ones between the
   local branch and the tracking ref, which is exact because the lease refuses any other state of the remote. Without a
   commit in common the list is the whole history of the remote branch, and the dialog says so.
 - **Shallow clones** (`git clone --depth`). git takes the oldest commits of such a clone for ones without a parent and

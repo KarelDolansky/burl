@@ -478,8 +478,10 @@ public sealed class RemoteServiceTests : IDisposable
         GitCli.Expect(_upstream, null, "rev-parse", "refs/heads/main").ShouldBe(_first);
     }
 
-    [Fact]
-    public async Task PushAsync_IsRejectedWhenTheRemoteHasNewCommitsAndForcesOnlyWithAValidLease()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PushAsync_IsRejectedWhenTheRemoteHasNewCommitsAndForcesOnlyWithAValidLease(bool hasReflog)
     {
         var pushed = PushFromOther("b.txt", "b\n");
         _local.WriteFile("c.txt", "c\n");
@@ -493,12 +495,12 @@ public sealed class RemoteServiceTests : IDisposable
         rejected.Replaced.ShouldBeNull();
 
         var stale = await Should.ThrowAsync<PushRejectedException>(() =>
-            RemoteService.PushAsync(Writer, context, branch: null, remote: null, forceWithLease: true, progress: null, Timeout, Token));
+            ForceAsync());
         stale.Reason.ShouldBe(PushRejection.StaleInfo);
 
         await RemoteService.FetchAsync(Writer, context, "origin", progress: null, Timeout, Token);
         var notIntegrated = await Should.ThrowAsync<PushRejectedException>(() =>
-            RemoteService.PushAsync(Writer, context, branch: null, remote: null, forceWithLease: true, progress: null, Timeout, Token));
+            ForceAsync());
         notIntegrated.Reason.ShouldBe(PushRejection.NotIntegrated);
 
         var nonFastForward = await Should.ThrowAsync<PushRejectedException>(() =>
@@ -511,10 +513,20 @@ public sealed class RemoteServiceTests : IDisposable
         _local.Git("merge", "--quiet", "--strategy=ours", "--no-edit", "origin/main");
         _local.Git("reset", "--quiet", "--hard", local);
 
-        await RemoteService.PushAsync(Writer, context, branch: null, remote: null, forceWithLease: true, progress: null, Timeout, Token);
+        await ForceAsync();
 
         GitCli.Expect(_upstream, null, "rev-parse", "refs/heads/main").ShouldBe(local);
         GitCli.Expect(_upstream, null, "cat-file", "-t", pushed).ShouldBe("commit");
+
+        Task<PushResult> ForceAsync()
+        {
+            if (!hasReflog)
+            {
+                _local.Git("reflog", "expire", "--expire=now", "--expire-unreachable=now", "refs/remotes/origin/main");
+            }
+
+            return RemoteService.PushAsync(Writer, context, branch: null, remote: null, forceWithLease: true, progress: null, Timeout, Token);
+        }
     }
 
     [Fact]

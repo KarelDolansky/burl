@@ -349,8 +349,9 @@ public static class RemoteService
 
             if (forceWithLease)
             {
-                command.AddRange(["--force-with-lease", "--force-if-includes"]);
-                if (await TrackingRefAsync(session, remote, source, token) is { } tracking)
+                var tracking = await TrackingRefAsync(session, remote, source, token);
+                command.AddRange(await LeaseAsync(session, source, tracking, token));
+                if (tracking is not null)
                 {
                     await EarlierCommits.EnsureAreHereForPushAsync(session, source, tracking, token);
                 }
@@ -384,6 +385,53 @@ public static class RemoteService
         && await session.ResolveAsync(tracking, cancellationToken) is not null
             ? tracking
             : null;
+
+    /// <summary>
+    /// The options of a forced push: the remote branch must still be where this repository saw it last, and the local branch
+    /// must have had that commit. Burl looks for it itself where git cannot, and then names the commit that it has found.
+    /// </summary>
+    private static async Task<IReadOnlyList<string>> LeaseAsync(WriteSession session, string branch, string? tracking, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<string> byGit = ["--force-with-lease", "--force-if-includes"];
+        if (tracking is null || session.Repository.Capabilities.ForceIfIncludesWithoutReflog)
+        {
+            return byGit;
+        }
+
+        try
+        {
+            return await session.ResolveAsync(tracking, cancellationToken) is { } seen
+                && (await ReflogAsync(session, tracking, cancellationToken)).Length == 0
+                && await HasHadAsync(session, branch, seen, cancellationToken)
+                    ? [$"--force-with-lease={branch}:{seen}"]
+                    : byGit;
+        }
+        catch (GitCommandFailedException)
+        {
+            return byGit;
+        }
+    }
+
+    /// <summary>Whether a commit is, or was by the reflog, a part of a branch.</summary>
+    private static async Task<bool> HasHadAsync(WriteSession session, string branch, string commit, CancellationToken cancellationToken)
+    {
+        var tips = await ReflogAsync(session, branch, cancellationToken);
+        if (tips.Contains(commit))
+        {
+            return true;
+        }
+
+        using var input = new MemoryStream(Encoding.ASCII.GetBytes(string.Concat(tips.Append(branch).Distinct().Select(tip => $"^{tip}\n").Prepend(commit + "\n"))));
+        var missing = await session.ReadAsync(["rev-list", "--max-count=1", "--stdin"], input, cancellationToken);
+        return missing.StandardOutput.IsEmpty;
+    }
+
+    /// <summary>The commits where a ref has been, newest first.</summary>
+    private static async Task<string[]> ReflogAsync(WriteSession session, string name, CancellationToken cancellationToken)
+    {
+        var moves = await session.ReadAsync(["log", "-z", "--walk-reflogs", "--format=tformat:%H", name, "--"], cancellationToken);
+        return Encoding.ASCII.GetString(moves.StandardOutput.Span).Split('\0', StringSplitOptions.RemoveEmptyEntries);
+    }
 
     /// <summary>What a forced push would delete. It is only forced while the remote branch is where the tracking ref says.</summary>
     /// <returns><see langword="null"/> when git cannot tell; the refusal of the push is what the user has to see.</returns>

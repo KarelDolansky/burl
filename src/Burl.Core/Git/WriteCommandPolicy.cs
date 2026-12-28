@@ -95,6 +95,8 @@ public static class WriteCommandPolicy
             new(["--progress", "--porcelain", "--no-recurse-submodules", "--set-upstream"], TakesPaths: false, Values: 2),
             new(["--progress", "--porcelain", "--no-recurse-submodules", "--force-with-lease", "--force-if-includes"], TakesPaths: false, Values: 2),
             new(["--progress", "--porcelain", "--no-recurse-submodules", "--set-upstream", "--force-with-lease", "--force-if-includes"], TakesPaths: false, Values: 2),
+            new(["--progress", "--porcelain", "--no-recurse-submodules"], TakesPaths: false, Values: 2, HasLease: true),
+            new(["--progress", "--porcelain", "--no-recurse-submodules", "--set-upstream"], TakesPaths: false, Values: 2, HasLease: true),
         ],
 
         // Stashes: save the local changes (with untracked files when asked), or those of the given paths, under an optional
@@ -260,8 +262,12 @@ public static class WriteCommandPolicy
     /// </param>
     /// <param name="ValuesDifferInCase">The two values must be the same name in different letter case.</param>
     /// <param name="Parents">Number of <c>-p &lt;commit&gt;</c> before the values; none may be empty or start with <c>-</c>.</param>
+    /// <param name="HasLease">
+    /// The options are followed by <c>--force-with-lease=&lt;branch&gt;:&lt;commit&gt;</c> with a full commit id, for the branch
+    /// that the last value pushes under its own name. git replaces the remote branch only while it is at that commit.
+    /// </param>
     /// <param name="CreatesBranch">The first value is the full name of a branch, and an empty old value after the values makes git refuse one that exists.</param>
-    private sealed record WriteCommandShape(string[] Options, bool TakesPaths, int Values = 0, bool FirstValueIsOptionArgument = false, bool ValuesDifferInCase = false, int Parents = 0, bool CreatesBranch = false)
+    private sealed record WriteCommandShape(string[] Options, bool TakesPaths, int Values = 0, bool FirstValueIsOptionArgument = false, bool ValuesDifferInCase = false, int Parents = 0, bool CreatesBranch = false, bool HasLease = false)
     {
         public bool Matches(GitRequest request)
         {
@@ -269,6 +275,16 @@ public static class WriteCommandPolicy
             if (rest.Count < Options.Length || !rest.Take(Options.Length).SequenceEqual(Options, StringComparer.Ordinal))
             {
                 return false;
+            }
+
+            if (HasLease)
+            {
+                if (rest.Count == Options.Length || !IsLease(rest[Options.Length], rest[^1]))
+                {
+                    return false;
+                }
+
+                rest.RemoveAt(Options.Length);
             }
 
             var parents = rest.Skip(Options.Length).Take(2 * Parents).ToList();
@@ -298,6 +314,18 @@ public static class WriteCommandPolicy
             return TakesPaths
                 ? tail.SequenceEqual(PathArguments, StringComparer.Ordinal) && HasPaths(request)
                 : tail.Count == 0 && request.StandardInputPaths is null;
+        }
+
+        private static bool IsLease(string option, string refspec)
+        {
+            const string Lease = "--force-with-lease=";
+            var branch = refspec[..(refspec.Length / 2)];
+            return branch.StartsWith("refs/heads/", StringComparison.Ordinal)
+                && refspec == $"{branch}:{branch}"
+                && option.StartsWith($"{Lease}{branch}:", StringComparison.Ordinal)
+                && option[(Lease.Length + branch.Length + 1)..] is { Length: 40 or 64 } commit
+                && commit.All(char.IsAsciiHexDigitLower)
+                && commit.Any(digit => digit != '0');
         }
 
         private static bool HasPaths(GitRequest request) =>
