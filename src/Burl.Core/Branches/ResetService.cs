@@ -32,20 +32,23 @@ public static partial class ResetService
     /// <summary>Moves the current branch (or a detached HEAD) to <paramref name="target"/>. Its old commits stay in the reflog for a while.</summary>
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">A repository with a working tree.</param>
+    /// <param name="branch">The branch the user saw as the current one; null when none was checked out.</param>
     /// <param name="head">Full id of the commit the user saw as HEAD; it must still be.</param>
     /// <param name="target">Object id of the commit to move to.</param>
     /// <param name="mode">What happens to the changes of the commits that leave the branch.</param>
     /// <param name="evenIfPublished">Move it although a remote branch contains commits that leave it.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="ArgumentException">The target is not a commit of the repository.</exception>
+    /// <exception cref="BranchChangedException">Another branch is checked out now, or none.</exception>
     /// <exception cref="HeadMovedException">HEAD is another commit now.</exception>
     /// <exception cref="CommitPublishedException">A remote branch contains commits that leave the branch and <paramref name="evenIfPublished"/> is false.</exception>
     /// <exception cref="OperationInProgressException">A merge, rebase or another operation waits for the user.</exception>
-    /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
+    /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track, or drop what is only staged.</exception>
     /// <exception cref="GitRefusedException">git refused because local changes would be lost.</exception>
     public static Task ResetAsync(
         RepositoryWriter writer,
         RepositoryContext repository,
+        string? branch,
         string head,
         string target,
         ResetMode mode,
@@ -76,12 +79,18 @@ public static partial class ResetService
                     throw new OperationInProgressException(running, "reset");
                 }
 
+                await ExpectedBranch.EnsureAsync(session, branch, token);
                 await ExpectedHead.EnsureAsync(session, head, token);
                 var commit = await session.ResolveAsync(target + "^{commit}", token)
                     ?? throw new ArgumentException($"'{target}' is not a commit of this repository.", nameof(target));
                 if (!evenIfPublished)
                 {
                     await PublishedCommits.EnsureNoneIsLostAsync(session, commit, token);
+                }
+
+                if (mode != ResetMode.KeepStaged)
+                {
+                    await FilesInTheWay.EnsureNothingIsOnlyStagedAsync(session, token);
                 }
 
                 if (mode == ResetMode.Drop)

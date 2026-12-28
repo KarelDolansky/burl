@@ -9,6 +9,12 @@ internal readonly record struct FileStamp(FileKind Kind, long Length, DateTime W
     {
         var kind = FileType.Of(location);
         var info = new FileInfo(location);
-        return new FileStamp(kind, kind is FileKind.Missing or FileKind.Directory || !info.Exists ? 0 : info.Length, info.LastWriteTimeUtc);
+        var length = kind switch
+        {
+            FileKind.Missing or FileKind.Directory => 0,
+            FileKind.SymbolicLink => info.LinkTarget?.Length ?? 0,
+            _ => info.Exists ? info.Length : 0,
+        };
+        return new FileStamp(kind, length, info.LastWriteTimeUtc);
     }
 }

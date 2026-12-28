@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
-import { ApiError } from '../api/problem';
+import { ApiError, type ReplacedCommits } from '../api/problem';
 import { queryKeys } from '../api/queryKeys';
 import {
   fetchRemote,
@@ -25,12 +25,22 @@ export interface RunningOperation {
   cancel: () => void;
 }
 
+export type RemoteOperations = ReturnType<typeof useRemoteOperations>;
+
 /** A question the user answers before the operation goes on. The answer is meant for `branch` only. */
 export type RemoteQuestion =
   | { kind: 'diverged'; branch: string }
   | { kind: 'upstream-missing'; branch: string; upstream: string | null }
   /** `remote` is where the push was asked to go; null: the branch's own remote. */
-  | { kind: 'push-rejected'; branch: string; remote: string | null; reason: string; output: string };
+  | {
+      kind: 'push-rejected';
+      branch: string;
+      remote: string | null;
+      reason: string;
+      output: string;
+      /** What forcing the push would delete; null when that is not known. */
+      replaced: ReplacedCommits | null;
+    };
 
 interface PullOptions {
   mode?: PullMode;
@@ -116,6 +126,7 @@ export function useRemoteOperations(repoId: string) {
                     remote,
                     reason: problem?.reason ?? 'other',
                     output: problem?.output ?? '',
+                    replaced: problem?.replaced ?? null,
                   });
                   return;
                 }

@@ -11,7 +11,8 @@ internal static class GitCommandLine
     /// <summary>
     /// Placed before every subcommand. <c>diff.autoRefreshIndex=false</c>: porcelain <c>git diff</c> rewrites the index
     /// after finding stat-only changes and ignores <c>--no-optional-locks</c> while doing so. Without it the content of a diff is
-    /// the same, but <c>--name-status</c> also lists the files with stat-only changes.
+    /// the same, but <c>--name-status</c> also lists the files with stat-only changes. <c>commit.verbose=false</c>: with it
+    /// <c>git commit</c> cuts every message at a line that looks like its scissors line, whatever the cleanup is.
     /// </summary>
     private static readonly IReadOnlyList<string> GlobalArguments =
     [
@@ -21,8 +22,20 @@ internal static class GitCommandLine
         "-c", "core.pager=cat",
         "-c", "log.showSignature=false",
         "-c", "diff.autoRefreshIndex=false",
+        "-c", "commit.verbose=false",
         "-c", "i18n.commitEncoding=UTF-8",
         "-c", "i18n.logOutputEncoding=UTF-8",
+    ];
+
+    /// <summary>
+    /// Added on Windows. <c>core.longpaths=true</c>: paths over 260 characters are read instead of failing.
+    /// <c>core.fileMode=false</c>: git on Windows sees no file as executable, and in a repository that git on Linux made,
+    /// whose config says <c>true</c>, staging a script would take that away from it.
+    /// </summary>
+    private static readonly IReadOnlyList<string> WindowsArguments =
+    [
+        "-c", "core.longpaths=true",
+        "-c", "core.fileMode=false",
     ];
 
     /// <summary>
@@ -158,9 +171,7 @@ internal static class GitCommandLine
         List<string> arguments = [.. GlobalArguments];
         if (windows)
         {
-            // Paths over 260 characters are read instead of failing.
-            arguments.Add("-c");
-            arguments.Add("core.longpaths=true");
+            arguments.AddRange(WindowsArguments);
         }
 
         if (request.Writes)

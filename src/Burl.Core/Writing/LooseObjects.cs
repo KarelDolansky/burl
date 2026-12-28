@@ -15,7 +15,8 @@ namespace Burl.Core.Writing;
 /// <param name="commonDirectory">The directory with the objects.</param>
 internal sealed class LooseObjects(string commonDirectory)
 {
-    private const string Objects = "objects";
+    /// <summary>The directory with the objects in the common directory.</summary>
+    public const string DirectoryName = "objects";
 
     /// <summary>The objects that are read before something is stored. Damaged ones are among the last written.</summary>
     private const int MaxRead = 1000;
@@ -28,7 +29,7 @@ internal sealed class LooseObjects(string commonDirectory)
 
     /// <summary>The commands that store contents, trees or commits.</summary>
     private static readonly FrozenSet<string> Commands = FrozenSet.Create(
-        StringComparer.Ordinal, "add", "apply", "cherry-pick", "commit", "commit-tree", "hash-object", "merge", "rebase", "revert", "stash");
+        StringComparer.Ordinal, "add", "apply", "cherry-pick", "commit", "commit-tree", "hash-object", "merge", "rebase", "revert", "stash", "write-tree");
 
     private static readonly EnumerationOptions Everything = new() { AttributesToSkip = 0 };
 
@@ -62,12 +63,12 @@ internal sealed class LooseObjects(string commonDirectory)
         }
     }
 
-    private string LocationOf(string objectId) => Path.Combine(commonDirectory, Objects, objectId[..2], objectId[2..]);
+    private string LocationOf(string objectId) => Path.Combine(commonDirectory, DirectoryName, objectId[..2], objectId[2..]);
 
     /// <summary>The paths of the damaged files, relative to the common directory.</summary>
     private List<string> FindAmongLast(CancellationToken cancellationToken)
     {
-        var changed = new DirectoryInfo(Path.Combine(commonDirectory, Objects)).EnumerateDirectories("*", Everything)
+        var changed = new DirectoryInfo(Path.Combine(commonDirectory, DirectoryName)).EnumerateDirectories("*", Everything)
             .Where(directory => IsObjectName(directory.Name, 2))
             .Select(directory => (Directory: directory, ChangedAt: directory.LastWriteTimeUtc))
             .Where(directory => !_checked.TryGetValue(directory.Directory.Name, out var before) || before != directory.ChangedAt)
@@ -82,7 +83,7 @@ internal sealed class LooseObjects(string commonDirectory)
             _checked[directory.Name] = changedAt;
         }
 
-        return [.. damaged.Select(file => $"{Objects}/{file.Directory}/{Path.GetFileName(file.Location)}").Order(StringComparer.Ordinal)];
+        return [.. damaged.Select(file => $"{DirectoryName}/{file.Directory}/{Path.GetFileName(file.Location)}").Order(StringComparer.Ordinal)];
     }
 
     private static List<ObjectFile> LastOf(List<ObjectFile> files)

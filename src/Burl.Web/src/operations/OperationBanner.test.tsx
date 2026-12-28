@@ -57,6 +57,15 @@ function renderBanner(client = new QueryClient({ defaultOptions: { queries: { re
   );
 }
 
+/** The buttons wait for the state of the operation. */
+async function clickOnceEnabled(name: string) {
+  const button = await screen.findByRole('button', { name });
+  await waitFor(() => {
+    expect(button.hasAttribute('disabled')).toBe(false);
+  });
+  fireEvent.click(button);
+}
+
 describe('OperationBanner', () => {
   afterEach(() => {
     cleanup();
@@ -143,7 +152,7 @@ describe('OperationBanner', () => {
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Skip commit' }));
 
     await waitFor(() => {
-      expect(bodies).toEqual([{ stoppedAt: rebase.stoppedAt, withoutBackup: false }]);
+      expect(bodies).toEqual([{ operation: 'Rebase', stoppedAt: rebase.stoppedAt, withoutBackup: false }]);
     });
   });
 
@@ -168,7 +177,7 @@ describe('OperationBanner', () => {
     });
     renderBanner();
 
-    fireEvent.click(await screen.findByRole('button', { name: button }));
+    await clickOnceEnabled(button);
 
     expect(screen.getByRole('alertdialog').querySelector('p')?.textContent).toMatch(text);
   });
@@ -226,11 +235,7 @@ describe('OperationBanner', () => {
     });
     renderBanner();
 
-    const button = await screen.findByRole('button', { name: 'Continue' });
-    await waitFor(() => {
-      expect(button.hasAttribute('disabled')).toBe(false);
-    });
-    fireEvent.click(button);
+    await clickOnceEnabled('Continue');
 
     expect((await screen.findByRole('alert')).textContent).toContain('notes.txt');
   });
@@ -297,6 +302,43 @@ describe('OperationBanner', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Abort cherry-pick' }));
 
     expect(screen.getByRole('alertdialog').textContent).toContain(consequence);
+  });
+
+  it('aborts only the operation that it asked about', async () => {
+    const bodies: unknown[] = [];
+    let kind: 'Merge' | 'Rebase' | null = 'Merge';
+    mockApi({
+      [`GET /api/repos/${repoId}/status`]: () => json(status(kind, 1)),
+      [`GET /api/repos/${repoId}/operation`]: () =>
+        json(kind === 'Merge' ? { ...rebase, operation: kind, incoming: ontoId, stoppedAt: null } : rebase),
+      [`POST /api/repos/${repoId}/operation/abort`]: async (request) => {
+        bodies.push(await request.json());
+        return problem(409, 'operation-moved-on', 'The merge is over.');
+      },
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderBanner(client);
+    await clickOnceEnabled('Abort merge');
+
+    kind = 'Rebase';
+    await client.invalidateQueries();
+    await screen.findByText('Stopped at c3c3c3c.');
+    const dialog = screen.getByRole('alertdialog', { name: 'Abort the merge?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Abort' }));
+
+    expect((await screen.findByRole('alert')).textContent).toContain('The merge is over.');
+    expect(bodies).toEqual([{ operation: 'Merge', stoppedAt: ontoId, withoutBackup: false }]);
+
+    await clickOnceEnabled('Abort rebase');
+    kind = null;
+    await client.invalidateQueries();
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+    kind = 'Rebase';
+    await client.invalidateQueries();
+    await screen.findByRole('button', { name: 'Abort rebase' });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
   it('asks before aborting a merge, and offers no Continue', async () => {

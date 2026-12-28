@@ -12,7 +12,11 @@ namespace Burl.Core.Staging;
 /// <summary>The outcome of a discard.</summary>
 /// <param name="BackupId">Id of the copies that undo the discard; <c>null</c> when nothing was copied.</param>
 /// <param name="Paths">The files that were set back or deleted.</param>
-public sealed record DiscardResult(string? BackupId, IReadOnlyList<string> Paths);
+/// <param name="StillChanged">
+/// Those that git takes for changed all the same, because the repository does not have them in the form that
+/// <c>.gitattributes</c> asks for; a commit ends that.
+/// </param>
+public sealed record DiscardResult(string? BackupId, IReadOnlyList<string> Paths, IReadOnlyList<string> StillChanged);
 
 /// <summary>The files were discarded or replaced, but the repository's <c>post-checkout</c> hook failed.</summary>
 public sealed class DiscardHookFailedException(DiscardResult result, CheckoutHookFailedException failure)
@@ -268,6 +272,15 @@ public static class DiscardService
             .ToList();
         var delete = entries.Where(e => e.Kind == StatusEntryKind.Untracked).Select(e => e.Path).Concat(marked).Distinct(StringComparer.Ordinal).ToList();
         var restored = restore.ToHashSet(StringComparer.Ordinal);
+        var renamed = await RenamedInCase.FindUntrackedAsync(session, delete, cancellationToken);
+        if (renamed.FirstOrDefault(file => !restored.Contains(file.Tracked)) is { } tracked)
+        {
+            throw new ArgumentException(
+                $"'{tracked.Path}' is the file that the repository has as '{tracked.Tracked}', because this disk does not tell upper and lower case apart. Deleting it would delete that one: leave it out, or rename it back.",
+                nameof(paths));
+        }
+
+        delete.RemoveAll(path => renamed.Any(file => file.Path == path));
         var deleted = delete.ToHashSet(StringComparer.Ordinal);
         foreach (var path in DeletedPaths(entries).Except(deletedMarks))
         {
@@ -282,15 +295,15 @@ public static class DiscardService
             .ToList();
         if (files.Count == 0 && deletedMarks.Count == 0)
         {
-            return new DiscardResult(BackupId: null, []);
+            return new DiscardResult(BackupId: null, [], []);
         }
 
         await HeldFiles.EnsureNoneAsync(workingTree, files.Select(file => file.Path), cancellationToken);
         LongNames.EnsureNone(workingTree, restore);
+        var contents = TreeChanges.Of(entries.Where(e => e.IndexObject is not null && restored.Contains(RestoredPathOf(e))).Select(e => (RestoredPathOf(e), e.IndexMode!, e.IndexObject!)));
         if (restore.Count > 0)
         {
-            var contents = entries.Where(e => e.IndexObject is not null && restored.Contains(RestoredPathOf(e))).Select(e => (RestoredPathOf(e), e.IndexMode!, e.IndexObject!));
-            await WrittenContents.PrepareForChangedAsync(session, TreeChanges.Of(contents), cancellationToken);
+            await WrittenContents.PrepareForChangedAsync(session, contents, cancellationToken);
         }
 
         // Copying large files takes seconds. A file written meanwhile has content that no copy holds.
@@ -361,8 +374,21 @@ public static class DiscardService
             backup = await backups.CompleteAsync(backup, files.ToDictionary(f => f.Path, f => StateAfter(f.Path, f.Location), StringComparer.Ordinal), CancellationToken.None);
         }
 
-        var result = new DiscardResult(backup?.Id, [.. files.Select(f => f.Path), .. deletedMarks]);
+        var result = new DiscardResult(backup?.Id, [.. files.Select(f => f.Path), .. deletedMarks], await FindStillChangedAsync(session, contents));
         return hookFailure is null ? result : throw new DiscardHookFailedException(result, hookFailure);
+    }
+
+    /// <summary>The files are discarded already, so a failure to look at them does not matter.</summary>
+    private static async Task<IReadOnlyList<string>> FindStillChangedAsync(WriteSession session, TreeChanges restored)
+    {
+        try
+        {
+            return await AlwaysChanged.FindAsync(session, restored, CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is GitCommandFailedException or GitTimeoutException or IOException)
+        {
+            return [];
+        }
     }
 
     /// <summary>The files whose content is an object of the repository, as git would store it, so replacing them loses nothing.</summary>

@@ -100,6 +100,19 @@ public sealed class RepositoryWriterTests : IDisposable
         _repository.Git("symbolic-ref", "--short", "HEAD").ShouldBe("topic");
     }
 
+    [Theory]
+    [InlineData("hash-object", "-w", "--stdin")]
+    [InlineData("stash", "create")]
+    public async Task ConvertAsync_RefusesACommandThatChangesTheRepository(params string[] arguments)
+    {
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await Should.ThrowAsync<ArgumentException>(() => _writer.RunAsync(
+            context, (session, token) => session.ConvertAsync(arguments, WriteInput.None, token), Token));
+        await Should.ThrowAsync<ArgumentException>(() => _writer.RunAsync(
+            context, (session, token) => session.ConvertAsync(arguments, (output, _) => Task.CompletedTask, token), Token));
+    }
+
     [Fact]
     public async Task RunNetworkAsync_StaysCancellableAndReleasesTheRepository()
     {

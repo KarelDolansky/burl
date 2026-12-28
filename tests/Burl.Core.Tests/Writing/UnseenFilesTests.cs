@@ -100,10 +100,10 @@ public sealed class UnseenFilesTests : IDisposable
         switch (operation)
         {
             case "stash":
-                await StashWriteService.PushAsync(Writer, context, message: null, includeUntracked: false, Token);
+                await StashWriteService.PushAsync(Writer, context, message: null, includeUntracked: false, evenIfFiltered: false, Token);
                 break;
             case "stash with untracked files":
-                await StashWriteService.PushAsync(Writer, context, message: null, includeUntracked: true, Token);
+                await StashWriteService.PushAsync(Writer, context, message: null, includeUntracked: true, evenIfFiltered: false, Token);
                 break;
             case "refused merge":
                 _repository.WriteFile("topic.txt", "changed\n");
@@ -124,7 +124,7 @@ public sealed class UnseenFilesTests : IDisposable
             case "history edit with a stash":
                 _repository.Git("config", "rebase.autoStash", "true");
                 var (last, before) = (_repository.Git("rev-parse", "main"), _repository.Git("rev-parse", "main~1"));
-                var edit = new HistoryEdit(last, [new(before, HistoryEditAction.Keep, "Reworded"), new(last, HistoryEditAction.Keep, null)], EvenIfPublished: false);
+                var edit = new HistoryEdit("main", last, [new(before, HistoryEditAction.Keep, "Reworded"), new(last, HistoryEditAction.Keep, null)], EvenIfPublished: false);
                 await HistoryEditService.EditAsync(Writer, _temp, context, edit, Timeout, Token);
                 break;
             case "switch":
@@ -132,7 +132,7 @@ public sealed class UnseenFilesTests : IDisposable
                 break;
             case "reset":
                 _repository.Git("switch", "--quiet", "ahead");
-                await ResetService.ResetAsync(Writer, context, _repository.Git("rev-parse", "ahead"), _repository.Git("rev-parse", "main"), ResetMode.Drop, evenIfPublished: false, Token);
+                await ResetService.ResetAsync(Writer, context, "ahead", _repository.Git("rev-parse", "ahead"), _repository.Git("rev-parse", "main"), ResetMode.Drop, evenIfPublished: false, Token);
                 break;
             case "fast-forward":
                 await OperationService.MergeAsync(Writer, context, "main", "refs/heads/ahead", Timeout, Token);
@@ -257,7 +257,7 @@ public sealed class UnseenFilesTests : IDisposable
             return;
         }
 
-        (await StashWriteService.PushAsync(Writer, context, message: null, includeUntracked: false, Token)).ShouldBeTrue();
+        (await StashWriteService.PushAsync(Writer, context, message: null, includeUntracked: false, evenIfFiltered: false, Token)).ShouldBeTrue();
         Read("file.txt").ShouldBe("base\n");
         await StashWriteService.ApplyAsync(Writer, context, _repository.Git("rev-parse", "stash@{0}"), pop: true, restoreIndex: false, Token);
 
@@ -274,12 +274,43 @@ public sealed class UnseenFilesTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         var before = State();
 
-        await Should.ThrowAsync<FilesInTheWayException>(() => StashWriteService.PushPathsAsync(Writer, context, message: null, [path, "main.txt"], Token));
+        await Should.ThrowAsync<FilesInTheWayException>(() => StashWriteService.PushPathsAsync(Writer, context, message: null, [path, "main.txt"], evenIfFiltered: false, Token));
         State().ShouldBe(before);
 
-        (await StashWriteService.PushPathsAsync(Writer, context, message: null, ["main.txt"], Token)).ShouldBeTrue();
+        (await StashWriteService.PushPathsAsync(Writer, context, message: null, ["main.txt"], evenIfFiltered: false, Token)).ShouldBeTrue();
         Read(mine).ShouldBe(Mine);
         Read("main.txt").ShouldBe("main 2\n");
+    }
+
+    [Theory]
+    [InlineData("new", "new/mine.txt")]
+    [InlineData("new/a.txt", "new")]
+    public async Task Stash_IsRefusedForUntrackedFilesInPlaceOfANewStagedFile_AndLeavesThemAloneOtherwise(string staged, string mine)
+    {
+        _repository.WriteFile(staged, "staged\n").Git("add", staged);
+        _repository.DeleteFile(staged);
+        if (Directory.Exists(_repository.FullPath(mine)))
+        {
+            Directory.Delete(_repository.FullPath(mine));
+        }
+
+        _repository.WriteFile(mine, Mine).WriteFile("main.txt", "changed\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var before = State();
+
+        foreach (var includeUntracked in (bool[])[true, false])
+        {
+            (await Should.ThrowAsync<FilesInTheWayException>(() => StashWriteService.PushAsync(Writer, context, message: null, includeUntracked, evenIfFiltered: false, Token)))
+                .Paths.ShouldBe(["new"]);
+        }
+
+        var refused = await Should.ThrowAsync<Exception>(() => StashWriteService.PushPathsAsync(Writer, context, message: null, [mine, "main.txt"], evenIfFiltered: false, Token));
+        refused.ShouldBeOfType(staged == "new" ? typeof(FilesInTheWayException) : typeof(PathNotStashableException));
+
+        State().ShouldBe(before);
+        (await StashWriteService.PushPathsAsync(Writer, context, message: null, ["main.txt"], evenIfFiltered: false, Token)).ShouldBeTrue();
+        Read(mine).ShouldBe(Mine);
+        _repository.Git("show", ":" + staged).ShouldBe("staged");
     }
 
     [Theory]
@@ -404,7 +435,7 @@ public sealed class UnseenFilesTests : IDisposable
         _repository.WriteFile("settings.txt", "base\r\n").WriteFile("main.txt", "changed\n").DeleteFile("folder/a.txt");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        (await StashWriteService.PushAsync(Writer, context, message: null, includeUntracked: false, Token)).ShouldBeTrue();
+        (await StashWriteService.PushAsync(Writer, context, message: null, includeUntracked: false, evenIfFiltered: false, Token)).ShouldBeTrue();
     }
 
     [Fact]
@@ -414,7 +445,7 @@ public sealed class UnseenFilesTests : IDisposable
         _repository.WriteFile("settings.txt", Mine).WriteFile("main.txt", "changed\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        (await StashWriteService.PushAsync(Writer, context, message: null, includeUntracked: false, Token)).ShouldBeTrue();
+        (await StashWriteService.PushAsync(Writer, context, message: null, includeUntracked: false, evenIfFiltered: false, Token)).ShouldBeTrue();
 
         Read("settings.txt").ShouldBe(Mine);
     }
@@ -428,7 +459,7 @@ public sealed class UnseenFilesTests : IDisposable
         _repository.WriteFile("main.txt", "changed\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        (await StashWriteService.PushAsync(Writer, context, message: null, includeUntracked: false, Token)).ShouldBeTrue();
+        (await StashWriteService.PushAsync(Writer, context, message: null, includeUntracked: false, evenIfFiltered: false, Token)).ShouldBeTrue();
         _repository.WriteFile("main.txt", "changed\n").DeleteFile("link");
         File.CreateSymbolicLink(_repository.FullPath("link"), "topic.txt");
 
@@ -452,7 +483,7 @@ public sealed class UnseenFilesTests : IDisposable
         _repository.WriteFile("settings.txt", Mine);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await OperationService.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token);
+        await OperationSteps.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token);
 
         if (Read("settings.txt") != Mine)
         {
@@ -473,7 +504,7 @@ public sealed class UnseenFilesTests : IDisposable
         _repository.DeleteFile(file).WriteFile(file + "/mine.txt", Mine);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        Task AbortAsync() => OperationService.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token);
+        Task AbortAsync() => OperationSteps.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token);
         if (isAborted)
         {
             await AbortAsync();

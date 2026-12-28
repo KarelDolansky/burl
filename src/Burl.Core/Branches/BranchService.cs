@@ -22,6 +22,7 @@ public static partial class BranchService
     /// <param name="leftCommit">The commit of a <see cref="CommitsLeftBehindException"/> when the user agreed to leave it; null to leave none.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="ArgumentException">The branch does not exist or the name is not valid.</exception>
+    /// <exception cref="RefFileSharedException">git takes the branch for another one, whose name differs only in letter case.</exception>
     /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
     /// <exception cref="CommitsLeftBehindException">No branch or tag would have the commits that were made without a branch.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because local changes would be overwritten.</exception>
@@ -34,6 +35,13 @@ public static partial class BranchService
         return writer.RunAsync(repository, async (session, token) =>
         {
             var commit = await EnsureBranchAsync(session, branch, token);
+            if (session.Head is { HasCommit: false } && (await UnreadableHead.FindAsync(session.Repository, token))?.Stored == branch)
+            {
+                // Its files are checked out already.
+                await RefusableAsync(session, ["symbolic-ref", "HEAD", Heads + branch], token);
+                return;
+            }
+
             await FilesInTheWay.EnsureNoneForCheckoutAsync(session, commit, token);
             await EnsureNoneLeftBehindAsync(session, commit, leftCommit, token);
             await SwitchToAsync(session, branch, token);
@@ -84,6 +92,8 @@ public static partial class BranchService
     /// the index.
     /// </remarks>
     /// <exception cref="ArgumentException">The name or the start point is not valid.</exception>
+    /// <exception cref="RefNameCollidesException">git would mix up the new branch with another one.</exception>
+    /// <exception cref="RefFileSharedException">git takes the start point for another ref, whose name differs only in letter case.</exception>
     /// <exception cref="FilesInTheWayException">Switching would overwrite files that git does not track; there is no new branch.</exception>
     /// <exception cref="CommitsLeftBehindException">After switching no branch or tag would have the commits that were made without a branch; there is no new branch.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because the branch exists or, when switching, because local changes would be overwritten; there is no new branch then.</exception>
@@ -116,6 +126,12 @@ public static partial class BranchService
 
         async Task CreateAsync(WriteSession session, CancellationToken token)
         {
+            await SharedRefFiles.EnsureNewIsApartAsync(session, Heads + name, renamed: null, token);
+            if (startPoint.StartsWith("refs/", StringComparison.Ordinal))
+            {
+                await SharedRefFiles.EnsureIsOwnAsync(session, startPoint, token);
+            }
+
             var commit = await ResolveCommitAsync(session, startPoint, token);
             if (switchTo && !await IsSwitchCheckedAsync(session, commit, leftCommit, token))
             {
@@ -206,6 +222,7 @@ public static partial class BranchService
     /// <param name="unmergedCommit">Full id of the last commit when the user agreed to delete the branch unmerged; null to delete only a merged one.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="ArgumentException">The branch does not exist or the name is not valid.</exception>
+    /// <exception cref="RefFileSharedException">git takes the branch for another one, whose name differs only in letter case.</exception>
     /// <exception cref="BranchNotMergedException">The branch has commits that are not merged and <paramref name="unmergedCommit"/> is null.</exception>
     /// <exception cref="BranchMovedException">The branch is not at <paramref name="unmergedCommit"/> any more.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because the branch is checked out.</exception>
@@ -221,6 +238,8 @@ public static partial class BranchService
             {
                 throw new BranchMovedException(branch);
             }
+
+            await SharedRefFiles.EnsureNotCheckedOutOtherwiseAsync(session, Heads + branch, token);
 
             string[] command = unmergedCommit is null ? ["branch", "--delete", branch] : ["branch", "--delete", "--force", branch];
             try
@@ -241,6 +260,8 @@ public static partial class BranchService
     /// <param name="newName">The new name; git refuses when a branch has it.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="ArgumentException">The branch does not exist or a name is not valid.</exception>
+    /// <exception cref="RefFileSharedException">git takes the branch for another one, whose name differs only in letter case.</exception>
+    /// <exception cref="RefNameCollidesException">git would mix up the new name with another branch.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because the new name exists.</exception>
     public static Task RenameAsync(RepositoryWriter writer, RepositoryContext repository, string branch, string newName, CancellationToken cancellationToken)
     {
@@ -251,9 +272,11 @@ public static partial class BranchService
         return writer.RunOnRefsAsync(repository, async (session, token) =>
         {
             await EnsureBranchAsync(session, branch, token);
+            await SharedRefFiles.EnsureNotCheckedOutOtherwiseAsync(session, Heads + branch, token);
+            await SharedRefFiles.EnsureNewIsApartAsync(session, Heads + newName, renamed: Heads + branch, token);
 
             // Where file names ignore case, git takes the branch itself for one that has the new name already.
-            var changesCase = string.Equals(branch, newName, StringComparison.OrdinalIgnoreCase) && !await IsListedAsync(session, newName, token);
+            var changesCase = string.Equals(branch, newName, StringComparison.OrdinalIgnoreCase) && !await SharedRefFiles.IsListedAsync(session, Heads + newName, token);
             await RefusableAsync(session, changesCase ? ["branch", "--move", "--force", branch, newName] : ["branch", "--move", branch, newName], token);
         }, cancellationToken);
     }
@@ -346,15 +369,11 @@ public static partial class BranchService
     }
 
     /// <returns>The id of the branch's last commit.</returns>
-    private static async Task<string> EnsureBranchAsync(WriteSession session, string branch, CancellationToken cancellationToken) =>
-        await session.ResolveAsync(Heads + branch, cancellationToken)
-            ?? throw new ArgumentException($"There is no local branch '{branch}'.", nameof(branch));
-
-    /// <summary>Whether a branch has exactly this name; <c>rev-parse</c> also finds one in other letter case where file names ignore it.</summary>
-    private static async Task<bool> IsListedAsync(WriteSession session, string branch, CancellationToken cancellationToken)
+    private static async Task<string> EnsureBranchAsync(WriteSession session, string branch, CancellationToken cancellationToken)
     {
-        var result = await session.ReadAsync(["for-each-ref", "--format=%(refname)", Heads + branch], cancellationToken);
-        return Encoding.UTF8.GetString(result.StandardOutput.Span).Split('\n').Contains(Heads + branch, StringComparer.Ordinal);
+        await SharedRefFiles.EnsureIsOwnAsync(session, Heads + branch, cancellationToken);
+        return await session.ResolveAsync(Heads + branch, cancellationToken)
+            ?? throw new ArgumentException($"There is no local branch '{branch}'.", nameof(branch));
     }
 
     private static async Task<string> ResolveCommitAsync(WriteSession session, string revision, CancellationToken cancellationToken) =>

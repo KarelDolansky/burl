@@ -3,6 +3,15 @@ import type { components } from './schema';
 type CommandSetting = components['schemas']['CommandSetting'];
 type DiscardResult = components['schemas']['DiscardResult'];
 
+/** What a forced push would take away from the remote branch. */
+export interface ReplacedCommits {
+  count: number;
+  /** The newest of them, newest first. */
+  latest: readonly { id: string; author: string; subject: string }[];
+  /** The two branches have no commit in common. */
+  isWholeBranch: boolean;
+}
+
 /** RFC 9457 problem details as the Burl host writes them; extensions depend on the type. */
 export interface Problem {
   type?: string;
@@ -21,6 +30,8 @@ export interface Problem {
   output?: string;
   /** `branch-not-merged`: the branch that was not deleted; `upstream-missing`, `push-rejected`, `pull-not-fast-forward`: the branch to push or pull; `head-unreadable`: the current branch, or null when HEAD is detached. */
   branch?: string | null;
+  /** `head-unreadable`: the name in other letter case that git has the branch under, or null when that is not the cause. */
+  stored?: string | null;
   /** `branch-not-merged`: the last commit of the branch; `changes-put-aside`: the stash with the changes; `commits-left-behind`: the last of them. */
   commit?: string;
   /** `commits-left-behind`: how many commits no branch or tag has, or null when git could not tell. */
@@ -30,9 +41,11 @@ export interface Problem {
   /** `commit-published`: a remote branch that contains the commit, or may contain it because git cannot read the branch. */
   remoteBranch?: string;
   isUnreadable?: boolean;
-  /** `push-rejected`: `fetch-first`, `non-fast-forward`, `stale-info`, `remote-rejected` or `other`. */
+  /** `push-rejected`: `fetch-first`, `non-fast-forward`, `stale-info`, `not-integrated`, `remote-rejected` or `other`. */
   reason?: string;
-  /** `discard-undo-conflict`, `discard-files-changed`: the files that changed since or during the discard; `conflicts-unresolved`, `files-in-the-way`, `marked-files-changed`, `stash-files-in-the-way`, `files-held`, `names-too-long`, `local-changes-in-the-way`: the files to deal with first; `contents-damaged`: the files whose contents git cannot read; `objects-damaged`, `operation-damaged`: files of the repository itself. */
+  /** `push-rejected` as `non-fast-forward`: the commits that forcing it would delete, or null when git cannot tell. */
+  replaced?: ReplacedCommits | null;
+  /** `discard-undo-conflict`, `discard-files-changed`: the files that changed since or during the discard; `conflicts-unresolved`, `files-in-the-way`, `marked-files-changed`, `stash-files-in-the-way`, `files-held`, `names-too-long`, `local-changes-in-the-way`: the files to deal with first; `contents-damaged`: the files whose contents git cannot read; `binary-as-text`: binary files that `.gitattributes` calls text; `always-changed`: files that git takes for changed whatever they have; `renamed-in-case`: files whose new names differ from the tracked ones only in letter case; `filtered-away`: files that a stash would bring back without what a filter leaves out; `names-collide`: files whose names are the same on this file system; `staged-otherwise`: such binary files, repositories inside this one, and files that were left out because their names are the same on this file system; `objects-damaged`, `operation-damaged`: files of the repository itself. */
   paths?: string[];
   /** `checkout-hook-failed` of a discard: what was discarded although the hook failed. */
   discarded?: DiscardResult;

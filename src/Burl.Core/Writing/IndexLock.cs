@@ -22,7 +22,7 @@ internal sealed class IndexLock(string gitDirectory, GitOptions options)
     private static readonly FrozenSet<string> Commands = FrozenSet.ToFrozenSet(
         [
             "add", "apply", "checkout", "cherry-pick", "commit", "merge", "rebase", "reset", "restore", "revert",
-            "rm", "stash", "switch", "update-index",
+            "rm", "stash", "switch", "update-index", "write-tree",
         ],
         StringComparer.Ordinal);
 

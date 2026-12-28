@@ -73,6 +73,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 Problem(StatusCodes.Status422UnprocessableEntity, "commit-refused", "Not committed", WithAdvice(refused.Message, refused.Output)),
                 ("output", refused.Output)),
             HeadMovedException => Problem(StatusCodes.Status409Conflict, "head-moved", "The branch has moved", exception.Message),
+            EarlierCommitsMissingException => Problem(StatusCodes.Status409Conflict, "commits-not-downloaded", "Earlier commits are not here", exception.Message),
             CommitNotUndoableException => Problem(StatusCodes.Status422UnprocessableEntity, "commit-not-undoable", "Commit cannot be undone", exception.Message),
             HistoryNotEditableException => Problem(StatusCodes.Status422UnprocessableEntity, "history-not-editable", "Commits cannot be edited", exception.Message),
             CommitPublishedException published => WithExtensions(
@@ -90,6 +91,21 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             NamesTooLongException tooLong => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "names-too-long", "Name too long", tooLong.Message),
                 ("paths", tooLong.Paths)),
+            BinaryAsTextException binary => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "binary-as-text", binary.IsApplied ? "Applied, but the stash is kept" : "Files would be damaged", binary.Message),
+                ("paths", binary.Paths)),
+            AlwaysChangedException always => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "always-changed", always.IsStashKept ? "Stash not applied" : "Changes would not come back", always.Message),
+                ("paths", always.Paths)),
+            RenamedInCaseException renamed => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "renamed-in-case", renamed.IsStashKept ? "Stash not applied" : "Changes would not come back", renamed.Message),
+                ("paths", renamed.Paths)),
+            FilteredAwayException filtered => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "filtered-away", "Files would not come back whole", filtered.Message),
+                ("paths", filtered.Paths)),
+            StagedOtherwiseException otherwise => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "staged-otherwise", otherwise.LeftOut.Paths.Count > 0 ? "Not everything staged" : "Staged, but not as in the folder", otherwise.Message),
+                ("paths", otherwise.Converted.Concat(otherwise.Links).Concat(otherwise.LeftOut.Paths))),
             ContentsNotDownloadedException notDownloaded => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "contents-not-downloaded", "Files not downloaded", notDownloaded.Message),
                 ("output", notDownloaded.Output)),
@@ -101,7 +117,8 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 ("paths", objects.Paths)),
             HeadUnreadableException unreadable => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "head-unreadable", "Last commit not readable", unreadable.Message),
-                ("branch", unreadable.Branch)),
+                ("branch", unreadable.Branch),
+                ("stored", unreadable.Stored)),
             RefsDamagedException refs => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "refs-damaged", "Branches lost", refs.Message),
                 ("output", string.Join('\n', refs.Lines))),
@@ -122,7 +139,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 Problem(StatusCodes.Status409Conflict, "files-not-written", notWritten.IsDone ? "Done, but not all files were written" : "Stopped part way", notWritten.Message),
                 ("output", notWritten.Output)),
             ChangesPutAsideException putAside => WithExtensions(
-                Problem(StatusCodes.Status409Conflict, "changes-put-aside", putAside.Place == StashPlace.List ? "Stopped, your changes are in a stash" : "Stopped, your changes were put aside", putAside.Message),
+                Problem(StatusCodes.Status409Conflict, "changes-put-aside", putAside.Place == StashPlace.List ? "Your changes are in a stash" : "Your changes were put aside", putAside.Message),
                 ("commit", putAside.Commit),
                 ("output", putAside.Output)),
             DiscardHookFailedException hookFailed => WithExtensions(
@@ -134,9 +151,17 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             CloneNotCheckedOutException notCheckedOut => WithExtensions(
                 Problem(StatusCodes.Status422UnprocessableEntity, "clone-not-checked-out", "Cloned, but not all files were written", notCheckedOut.Message),
                 ("output", notCheckedOut.Output)),
+            NamesCollideException collide => WithExtensions(
+                Problem(StatusCodes.Status422UnprocessableEntity, "names-collide", "Cloned, but some names are the same here", collide.Message),
+                ("paths", collide.Paths)),
             RepositoryNotCreatedException notCreated => WithExtensions(
                 Problem(StatusCodes.Status422UnprocessableEntity, "repository-not-created", "Repository not created", RemoteConnection.HasFailed(notCreated.Output) ? RemoteConnection.Advice : notCreated.Message),
                 ("output", notCreated.Output)),
+            RefNameCollidesException => Problem(StatusCodes.Status409Conflict, "name-collides", "Name not usable on this disk", exception.Message),
+            RefFileSharedException => Problem(StatusCodes.Status409Conflict, "names-shared", "Names that this disk mixes up", exception.Message),
+            RemoteNamesCollideException remote => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "remote-names-collide", "Names that this disk mixes up", remote.Message),
+                ("output", remote.Output)),
             CommitsLeftBehindException left => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "commits-left-behind", "Commits without a branch", left.Message),
                 ("commit", left.Commit),
@@ -162,7 +187,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 Problem(StatusCodes.Status409Conflict, "revert-not-committed", "Revert not committed", WithAdvice(staged.Message, staged.Output)),
                 ("output", staged.Output)),
             NoOperationInProgressException => Problem(StatusCodes.Status409Conflict, "no-operation", "No such operation in progress", exception.Message),
-            OperationMovedOnException => Problem(StatusCodes.Status409Conflict, "operation-moved-on", "Stopped at another commit", exception.Message),
+            OperationMovedOnException => Problem(StatusCodes.Status409Conflict, "operation-moved-on", "The operation in progress has changed", exception.Message),
             CommitPendingException => Problem(StatusCodes.Status409Conflict, "commit-pending", "Commit not made yet", exception.Message),
             NothingToApplyException => Problem(StatusCodes.Status409Conflict, "nothing-to-apply", "Nothing to apply", exception.Message),
             ConflictsUnresolvedException unresolved => WithExtensions(
@@ -210,7 +235,8 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 Problem(StatusCodes.Status409Conflict, "push-rejected", "Push rejected", rejected.Message),
                 ("branch", rejected.Branch),
                 ("reason", Kebab(rejected.Reason)),
-                ("output", rejected.Output)),
+                ("output", rejected.Output),
+                ("replaced", rejected.Replaced)),
             RepositoryLockedException => Problem(StatusCodes.Status409Conflict, "repository-locked", "Repository locked by another git process", exception.Message),
             DiscardBackupNotFoundException => Problem(StatusCodes.Status404NotFound, "discard-not-found", "Nothing to undo", exception.Message),
             DiscardUndoConflictException conflict => WithExtensions(
@@ -302,6 +328,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
         PushRejection.FetchFirst => "fetch-first",
         PushRejection.NonFastForward => "non-fast-forward",
         PushRejection.StaleInfo => "stale-info",
+        PushRejection.NotIntegrated => "not-integrated",
         PushRejection.RemoteRejected => "remote-rejected",
         _ => "other",
     };

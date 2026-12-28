@@ -16,8 +16,8 @@ export interface RibbonAction {
   label: (index: number) => string;
   /** The tooltip; when `disabledReason` is set, that is shown instead. */
   title: string;
-  /** Why the action cannot run now, or null. */
-  disabledReason: string | null;
+  /** Why the action cannot run on this hunk now, or null. */
+  disabledReason: (index: number) => string | null;
   onApply: (index: number) => void;
 }
 
@@ -52,6 +52,7 @@ export function RibbonGutter({
       {actions.map((action) =>
         ribbons.map((ribbon) => {
           const middle = action.side === 'old' ? ribbon.oldMiddle : ribbon.newMiddle;
+          const disabledReason = action.disabledReason(ribbon.key);
           return (
             <button
               key={`${action.side}-${String(ribbon.key)}`}
@@ -63,8 +64,8 @@ export function RibbonGutter({
                 top: Math.min(Math.max(middle - buttonSize / 2, 0), Math.max(height - buttonSize, 0)),
               }}
               aria-label={action.label(ribbon.key)}
-              title={action.disabledReason ?? action.title}
-              disabled={action.disabledReason !== null}
+              title={disabledReason ?? action.title}
+              disabled={disabledReason !== null}
               onClick={() => {
                 action.onApply(ribbon.key);
               }}

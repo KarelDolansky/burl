@@ -370,7 +370,7 @@ public sealed class RemoteServiceTests : IDisposable
         (await RemoteService.PullAsync(Writer, context, branch: null, PullMode.Rebase, progress: null, Timeout, Token)).StoppedIn.ShouldBe(OperationInProgress.Rebase);
         _local.WriteFile("a.txt", "both\n");
         _local.Git("add", "a.txt");
-        await OperationService.ContinueAsync(Writer, context, stoppedAt: null, Timeout, Token);
+        await OperationSteps.ContinueAsync(Writer, context, Timeout, Token);
 
         _local.Git("log", "-1", "--format=%s").ShouldBe("#12 Ours");
     }
@@ -478,8 +478,10 @@ public sealed class RemoteServiceTests : IDisposable
         GitCli.Expect(_upstream, null, "rev-parse", "refs/heads/main").ShouldBe(_first);
     }
 
-    [Fact]
-    public async Task PushAsync_IsRejectedWhenTheRemoteHasNewCommitsAndForcesOnlyWithAValidLease()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PushAsync_IsRejectedWhenTheRemoteHasNewCommitsAndForcesOnlyWithAValidLease(bool hasReflog)
     {
         var pushed = PushFromOther("b.txt", "b\n");
         _local.WriteFile("c.txt", "c\n");
@@ -490,27 +492,81 @@ public sealed class RemoteServiceTests : IDisposable
             RemoteService.PushAsync(Writer, context, branch: null, remote: null, forceWithLease: false, progress: null, Timeout, Token));
         rejected.Reason.ShouldBe(PushRejection.FetchFirst);
         rejected.Output.ShouldContain("refs/heads/main");
+        rejected.Replaced.ShouldBeNull();
 
         var stale = await Should.ThrowAsync<PushRejectedException>(() =>
-            RemoteService.PushAsync(Writer, context, branch: null, remote: null, forceWithLease: true, progress: null, Timeout, Token));
+            ForceAsync());
         stale.Reason.ShouldBe(PushRejection.StaleInfo);
 
         await RemoteService.FetchAsync(Writer, context, "origin", progress: null, Timeout, Token);
         var notIntegrated = await Should.ThrowAsync<PushRejectedException>(() =>
-            RemoteService.PushAsync(Writer, context, branch: null, remote: null, forceWithLease: true, progress: null, Timeout, Token));
-        notIntegrated.Reason.ShouldBe(PushRejection.StaleInfo);
+            ForceAsync());
+        notIntegrated.Reason.ShouldBe(PushRejection.NotIntegrated);
 
         var nonFastForward = await Should.ThrowAsync<PushRejectedException>(() =>
             RemoteService.PushAsync(Writer, context, branch: null, remote: null, forceWithLease: false, progress: null, Timeout, Token));
         nonFastForward.Reason.ShouldBe(PushRejection.NonFastForward);
+        var replaced = nonFastForward.Replaced.ShouldNotBeNull();
+        (replaced.Count, replaced.IsWholeBranch).ShouldBe((1, false));
+        replaced.Latest.ShouldBe([new ReplacedCommit(pushed, "Alice Example", "Other b.txt")]);
 
         _local.Git("merge", "--quiet", "--strategy=ours", "--no-edit", "origin/main");
         _local.Git("reset", "--quiet", "--hard", local);
 
-        await RemoteService.PushAsync(Writer, context, branch: null, remote: null, forceWithLease: true, progress: null, Timeout, Token);
+        await ForceAsync();
 
         GitCli.Expect(_upstream, null, "rev-parse", "refs/heads/main").ShouldBe(local);
         GitCli.Expect(_upstream, null, "cat-file", "-t", pushed).ShouldBe("commit");
+
+        Task<PushResult> ForceAsync()
+        {
+            if (!hasReflog)
+            {
+                _local.Git("reflog", "expire", "--expire=now", "--expire-unreachable=now", "refs/remotes/origin/main");
+            }
+
+            return RemoteService.PushAsync(Writer, context, branch: null, remote: null, forceWithLease: true, progress: null, Timeout, Token);
+        }
+    }
+
+    /// <summary>The remote is at a commit that the branch got together with a later one, so no entry of its reflog names it.</summary>
+    [Theory]
+    [InlineData("topic", true)]
+    [InlineData("oprava-\u010d\u00e1rky", true)]
+    [InlineData("topic", false)]
+    public async Task PushAsync_ForcesABranchOnlyWhenItsOwnReflogHasTheRemoteCommit(string branch, bool hasReflog)
+    {
+        _local.WriteFile("b.txt", "b\n");
+        _local.Commit("Pushed");
+        _local.WriteFile("c.txt", "c\n");
+        var later = _local.Commit("Later");
+        _local.Git("config", "core.logAllRefUpdates", hasReflog ? "true" : "false");
+        _local.Git("update-ref", "--create-reflog", "refs/remotes/refs/heads/" + branch, later);
+        _local.Git("branch", branch);
+        _local.Git("push", "--quiet", "origin", "main~1:refs/heads/" + branch);
+        _local.Git("branch", "--quiet", "--set-upstream-to", "origin/" + branch, branch);
+        _local.Git("switch", "--quiet", branch);
+        _local.Git("reset", "--quiet", "--hard", _first);
+        _local.WriteFile("d.txt", "d\n");
+        var own = _local.Commit("Own");
+        if (hasReflog)
+        {
+            _local.Git("reflog", "expire", "--expire=now", "--expire-unreachable=now", "refs/remotes/origin/" + branch);
+        }
+
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+        Task<PushResult> ForceAsync() => RemoteService.PushAsync(Writer, context, branch, remote: null, forceWithLease: true, progress: null, Timeout, Token);
+
+        if (hasReflog)
+        {
+            await ForceAsync();
+        }
+        else
+        {
+            (await Should.ThrowAsync<PushRejectedException>(ForceAsync)).Reason.ShouldBe(PushRejection.NotIntegrated);
+        }
+
+        (GitCli.Expect(_upstream, null, "rev-parse", "refs/heads/" + branch) == own).ShouldBe(hasReflog);
     }
 
     [Fact]
@@ -555,6 +611,55 @@ public sealed class RemoteServiceTests : IDisposable
         amended.ShouldNotBe(pushed);
         GitCli.Expect(_upstream, null, "rev-parse", "refs/heads/topic").ShouldBe(amended);
         _local.Git("rev-parse", "--abbrev-ref", "topic@{upstream}").Trim().ShouldBe("origin/topic");
+    }
+
+    [Fact]
+    public async Task PushAsync_NamesTheNewestCommitsThatForcingItWouldDelete()
+    {
+        for (var number = 1; number <= 12; number++)
+        {
+            _local.WriteFile("c.txt", $"{number}\n");
+            _local.Commit($"Change {number}");
+        }
+
+        _local.Git("push", "--quiet");
+        _local.Git("reset", "--quiet", "--hard", _first);
+        _local.WriteFile("d.txt", "d\n");
+        _local.Commit("Instead");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+
+        var rejected = await Should.ThrowAsync<PushRejectedException>(() =>
+            RemoteService.PushAsync(Writer, context, branch: null, remote: null, forceWithLease: false, progress: null, Timeout, Token));
+
+        var replaced = rejected.Replaced.ShouldNotBeNull();
+        (replaced.Count, replaced.IsWholeBranch).ShouldBe((12, false));
+        replaced.Latest.Select(commit => commit.Subject).ShouldBe(Enumerable.Range(3, 10).Reverse().Select(number => $"Change {number}"));
+    }
+
+    [Theory]
+    [InlineData("+refs/heads/*:refs/remotes/origin/*", "refs/remotes/origin/work/new")]
+    [InlineData("refs/heads/work/new:refs/remotes/here/new", "refs/remotes/here/new")]
+    [InlineData("+refs/heads/work/*:refs/remotes/work/*", "refs/remotes/work/new")]
+    [InlineData("+refs/heads/*/new:refs/remotes/new/*", "refs/remotes/new/work")]
+    [InlineData("+refs/heads/main:refs/remotes/origin/main", null)]
+    [InlineData("refs/heads/work/new", null)]
+    public async Task PushAsync_LooksForTheRemoteBranchWhereAFetchPutsIt(string refspec, string? tracking)
+    {
+        _local.Git("config", "remote.origin.fetch", refspec);
+        _local.Git("switch", "--quiet", "--create", "work/new");
+        _local.WriteFile("c.txt", "c\n");
+        var pushed = _local.Commit("Pushed");
+        _local.Git("push", "--quiet", "origin", "work/new");
+        _local.TryGit("rev-parse", "--verify", "--quiet", tracking ?? "refs/remotes/origin/work/new").StandardOutput.Trim().ShouldBe(tracking is null ? "" : pushed);
+        _local.Git("commit", "--quiet", "--amend", "--message", "Amended");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+
+        var rejected = await Should.ThrowAsync<PushRejectedException>(() =>
+            RemoteService.PushAsync(Writer, context, branch: null, "origin", forceWithLease: false, progress: null, Timeout, Token));
+
+        rejected.Reason.ShouldBe(PushRejection.NonFastForward);
+        rejected.Replaced?.Latest.ShouldHaveSingleItem().Id.ShouldBe(pushed);
+        (rejected.Replaced is null).ShouldBe(tracking is null);
     }
 
     [Fact]

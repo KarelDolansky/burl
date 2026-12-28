@@ -19,6 +19,7 @@ function renderBox(
     <RepositoryStatesProvider>
       <CommitBox
         repoId={repoId}
+        branch="main"
         head="a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
         operation={operation}
         stagedCount={0}
@@ -61,18 +62,28 @@ describe('CommitBox', () => {
   });
 
   it("starts a merge from git's message and commits it without staged changes", () => {
-    const onCommit = renderBox({ kind: 'Merge', message: "Merge branch 'feature'", waiting: false });
+    const onCommit = renderBox({
+      kind: 'Merge',
+      isRead: true,
+      message: "Merge branch 'feature'",
+      waiting: false,
+    });
 
     expect(message().value).toBe("Merge branch 'feature'");
     expect(screen.getByRole('checkbox').hasAttribute('disabled')).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Commit merge' }));
 
-    expect(onCommit).toHaveBeenCalledWith("Merge branch 'feature'", null, expect.any(Function));
+    expect(onCommit).toHaveBeenCalledWith('main', "Merge branch 'feature'", null, expect.any(Function));
   });
 
   it('starts from the template, which has to be filled in, and again after the commit', () => {
     const onCommit = vi.fn(
-      (_message: string, _amends: string | null, onCommitted: (result: CommitResult) => void) => {
+      (
+        _branch: string | null,
+        _message: string,
+        _amends: string | null,
+        onCommitted: (result: CommitResult) => void,
+      ) => {
         onCommitted({ id: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', summary: 'Fix' });
       },
     );
@@ -127,6 +138,7 @@ describe('CommitBox', () => {
           {shown && (
             <CommitBox
               repoId={repoId}
+              branch="main"
               head={head}
               operation={null}
               stagedCount={1}
@@ -158,9 +170,16 @@ describe('CommitBox', () => {
 
     it('takes the commit just made, also before the new HEAD is read', async () => {
       const { onCommit } = renderAt(
-        vi.fn((_message: string, _amends: string | null, onCommitted: (result: CommitResult) => void) => {
-          onCommitted({ id: second, summary: 'Second' });
-        }),
+        vi.fn(
+          (
+            _branch: string | null,
+            _message: string,
+            _amends: string | null,
+            onCommitted: (result: CommitResult) => void,
+          ) => {
+            onCommitted({ id: second, summary: 'Second' });
+          },
+        ),
       );
       fireEvent.change(message(), { target: { value: 'Second' } });
       fireEvent.click(screen.getByRole('button', { name: 'Commit 1' }));
@@ -169,7 +188,7 @@ describe('CommitBox', () => {
       await filledWith('Second');
       fireEvent.click(screen.getByRole('button', { name: 'Amend' }));
 
-      expect(onCommit).toHaveBeenLastCalledWith('Second', second, expect.any(Function));
+      expect(onCommit).toHaveBeenLastCalledWith('main', 'Second', second, expect.any(Function));
     });
 
     it('stays chosen when the view is left, also before the message arrived', async () => {
@@ -184,7 +203,7 @@ describe('CommitBox', () => {
       show(first);
       fireEvent.click(screen.getByRole('button', { name: 'Amend' }));
 
-      expect(onCommit).toHaveBeenCalledWith('First', first, expect.any(Function));
+      expect(onCommit).toHaveBeenCalledWith('main', 'First', first, expect.any(Function));
       fireEvent.click(checkbox());
       expect(message().value).toBe('');
     });
@@ -228,8 +247,20 @@ describe('CommitBox', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('waits until it is known which commit is merged', () => {
+    renderBox({ kind: 'Merge', isRead: false, message: null, waiting: false });
+
+    fireEvent.change(message(), { target: { value: 'Merge the feature' } });
+
+    const button = screen.getByRole<HTMLButtonElement>('button', { name: 'Commit merge' });
+    expect(button.disabled).toBe(true);
+    expect(button.title).toContain('The state of the merge is not read yet.');
+  });
+
   it('does not mix the template into a merge', () => {
-    renderBox({ kind: 'Merge', message: null, waiting: false }, vi.fn(), vi.fn(), { template: 'Why:' });
+    renderBox({ kind: 'Merge', isRead: true, message: null, waiting: false }, vi.fn(), vi.fn(), {
+      template: 'Why:',
+    });
 
     expect(message().value).toBe('');
   });
@@ -256,21 +287,26 @@ describe('CommitBox', () => {
 
   it('keeps the draft over the merge message', () => {
     sessionStorage.setItem(`burl.commit-draft.${repoId}`, 'My own words');
-    renderBox({ kind: 'Merge', message: "Merge branch 'feature'", waiting: false });
+    renderBox({ kind: 'Merge', isRead: true, message: "Merge branch 'feature'", waiting: false });
 
     expect(message().value).toBe('My own words');
   });
 
   it('does not commit while conflicts are left or during a rebase', () => {
-    renderBox({ kind: 'Merge', message: "Merge branch 'feature'", waiting: false }, vi.fn(), vi.fn(), {
-      conflicts: 2,
-    });
+    renderBox(
+      { kind: 'Merge', isRead: true, message: "Merge branch 'feature'", waiting: false },
+      vi.fn(),
+      vi.fn(),
+      {
+        conflicts: 2,
+      },
+    );
     expect(screen.getByRole('button', { name: 'Commit merge' }).getAttribute('title')).toBe(
       'Mark the conflicts as resolved first.',
     );
     cleanup();
 
-    renderBox({ kind: 'Rebase', message: null, waiting: false });
+    renderBox({ kind: 'Rebase', isRead: true, message: null, waiting: false });
     fireEvent.change(message(), { target: { value: 'Fix' } });
     expect(screen.getByRole('button', { name: 'Commit' }).getAttribute('title')).toBe(
       'A rebase is in progress: continue it instead.',
@@ -286,13 +322,13 @@ describe('CommitBox', () => {
   });
 
   it('says how to end a cherry-pick that has nothing to commit', () => {
-    renderBox({ kind: 'CherryPick', message: 'Fix', waiting: false });
+    renderBox({ kind: 'CherryPick', isRead: true, message: 'Fix', waiting: false });
     expect(screen.getByRole('button', { name: 'Commit cherry-pick' }).getAttribute('title')).toBe(
       'Nothing is staged: stage changes or abort the cherry-pick.',
     );
     cleanup();
 
-    renderBox({ kind: 'CherryPick', message: null, waiting: true });
+    renderBox({ kind: 'CherryPick', isRead: true, message: null, waiting: true });
     expect(screen.getByRole('button', { name: 'Commit cherry-pick' }).getAttribute('title')).toBe(
       'Continue the cherry-pick with the next commit.',
     );
@@ -303,15 +339,22 @@ describe('CommitBox', () => {
     const committed: CommitResult = { id: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', summary: 'First' };
     renderBox(
       null,
-      vi.fn((_message: string, _amends: string | null, onCommitted: (result: CommitResult) => void) => {
-        onCommitted(committed);
-      }),
+      vi.fn(
+        (
+          _branch: string | null,
+          _message: string,
+          _amends: string | null,
+          onCommitted: (result: CommitResult) => void,
+        ) => {
+          onCommitted(committed);
+        },
+      ),
       onUndoCommit,
     );
     const undo = screen.getByRole('button', { name: 'Undo last commit' });
 
     fireEvent.click(undo);
-    expect(onUndoCommit).toHaveBeenLastCalledWith('a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1');
+    expect(onUndoCommit).toHaveBeenLastCalledWith('main', 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1');
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'Amend last commit' }));
     fireEvent.change(message(), { target: { value: 'First' } });
@@ -319,7 +362,7 @@ describe('CommitBox', () => {
     expect(screen.getByRole('status').textContent).toContain('First');
     fireEvent.click(undo);
 
-    expect(onUndoCommit).toHaveBeenLastCalledWith(committed.id);
+    expect(onUndoCommit).toHaveBeenLastCalledWith('main', committed.id);
     expect(screen.queryByRole('status')).toBeNull();
   });
 
@@ -329,6 +372,7 @@ describe('CommitBox', () => {
       <RepositoryStatesProvider>
         <CommitBox
           repoId={repoId}
+          branch="main"
           head={head}
           operation={null}
           stagedCount={1}
@@ -336,7 +380,7 @@ describe('CommitBox', () => {
           pending={false}
           failure={null}
           onDismissFailure={() => undefined}
-          onCommit={(_message, _amends, onCommitted) => {
+          onCommit={(_branch, _message, _amends, onCommitted) => {
             onCommitted({ id: 'new', summary: 'New' });
           }}
           onUndoCommit={onUndoCommit}
@@ -351,16 +395,23 @@ describe('CommitBox', () => {
     rerender(box('old'));
     fireEvent.click(screen.getByRole('button', { name: 'Undo last commit' }));
 
-    expect(onUndoCommit).toHaveBeenCalledWith('old');
+    expect(onUndoCommit).toHaveBeenCalledWith('main', 'old');
   });
 
   it('clears the message after the commit, but not one written meanwhile', () => {
     const results: ((result: CommitResult) => void)[] = [];
     renderBox(
-      { kind: 'Merge', message: null, waiting: false },
-      vi.fn((_message: string, _amends: string | null, onCommitted: (result: CommitResult) => void) => {
-        results.push(onCommitted);
-      }),
+      { kind: 'Merge', isRead: true, message: null, waiting: false },
+      vi.fn(
+        (
+          _branch: string | null,
+          _message: string,
+          _amends: string | null,
+          onCommitted: (result: CommitResult) => void,
+        ) => {
+          results.push(onCommitted);
+        },
+      ),
     );
     const committed: CommitResult = { id: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', summary: 'First' };
 
@@ -382,7 +433,7 @@ describe('CommitBox', () => {
   });
 
   it('stays empty when the merge message is deleted', () => {
-    renderBox({ kind: 'Merge', message: "Merge branch 'feature'", waiting: false });
+    renderBox({ kind: 'Merge', isRead: true, message: "Merge branch 'feature'", waiting: false });
 
     fireEvent.change(message(), { target: { value: '' } });
 

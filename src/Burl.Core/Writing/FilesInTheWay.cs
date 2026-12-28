@@ -54,12 +54,14 @@ internal static class FilesInTheWay
     /// <param name="session">The write.</param>
     /// <param name="commit">The commit.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
-    /// <exception cref="FilesInTheWayException">Files that git does not track are in the way.</exception>
+    /// <exception cref="FilesInTheWayException">Files that git does not track are in the way, or staged ones that it would drop.</exception>
     public static async Task EnsureNoneForCheckoutAsync(WriteSession session, string commit, CancellationToken cancellationToken)
     {
-        var files = await TreeChanges.NotInIndexAsync(session, commit, cancellationToken);
+        var index = await TreeChanges.FromIndexAsync(session, commit, cancellationToken);
+        var files = index.NewFiles;
         if (!await ExistsAsync(session, "HEAD", cancellationToken))
         {
+            await EnsureNoneStagedInPlaceAsync(session, index, index, cancellationToken);
             await EnsureNoneAsync(session, files, renamed: null, cancellationToken);
             await PrepareAllAsync(session, commit, cancellationToken);
             return;
@@ -67,6 +69,7 @@ internal static class FilesInTheWay
 
         var changes = await TreeChanges.BetweenAsync(session, "HEAD", commit, cancellationToken);
         files.IntersectWith(changes.Written);
+        await EnsureNoneStagedInPlaceAsync(session, index, changes, cancellationToken);
         await EnsureNoneDisplacedAsync(session, changes.Written, cancellationToken);
         await EnsureWritableAsync(session, [changes], cancellationToken);
         await EnsureNoneAsync(session, files, renamed: null, cancellationToken);
@@ -81,18 +84,20 @@ internal static class FilesInTheWay
     /// <param name="session">The write.</param>
     /// <param name="commit">Full id of the merged commit.</param>
     /// <param name="fastForward">What git is told about a fast-forward.</param>
-    /// <param name="isPull">A pull does it, which has settings of its own.</param>
+    /// <param name="stashes">git puts local changes aside first.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
-    /// <exception cref="FilesInTheWayException">Files that git does not track are in the way.</exception>
+    /// <exception cref="FilesInTheWayException">Files that git does not track are in the way, or staged ones that it would drop.</exception>
     /// <exception cref="MarkedFilesChangedException">git could refuse the merge and then reset files whose changes it does not see.</exception>
     /// <exception cref="LocalChangesInTheWayException">git would refuse the merge because of local changes.</exception>
     /// <exception cref="FilesHeldException">git could not replace or delete some of the files.</exception>
     /// <exception cref="IdentityMissingException">git would refuse the merge because <c>user.name</c> or <c>user.email</c> is not set.</exception>
-    public static async Task EnsureNoneForMergeAsync(WriteSession session, string commit, FastForward fastForward, bool isPull, CancellationToken cancellationToken)
+    public static async Task EnsureNoneForMergeAsync(WriteSession session, string commit, FastForward fastForward, bool stashes, CancellationToken cancellationToken)
     {
-        var files = await TreeChanges.NotInIndexAsync(session, commit, cancellationToken);
+        var index = await TreeChanges.FromIndexAsync(session, commit, cancellationToken);
+        var files = index.NewFiles;
         if (!await ExistsAsync(session, "HEAD", cancellationToken))
         {
+            await EnsureNoneStagedInPlaceAsync(session, index, index, cancellationToken);
             await EnsureNoneAsync(session, files, renamed: null, cancellationToken);
             await PrepareAllAsync(session, commit, cancellationToken);
             return;
@@ -117,10 +122,11 @@ internal static class FilesInTheWay
         }
 
         await EnsureNoneAsync(session, files, new RenamedDirectories("HEAD", steps), cancellationToken);
-        var settings = await MergeSettings.ReadAsync(session, fastForward, isPull, cancellationToken);
+        var settings = await MergeSettings.ReadAsync(session, fastForward, cancellationToken);
         await EnsureWritableAsync(session, steps, cancellationToken);
-        if (isAhead && !settings.PreventFastForward)
+        if (isAhead && !settings.PreventFastForward && !stashes)
         {
+            await EnsureNoneStagedInPlaceAsync(session, index, steps[0].Changes, cancellationToken);
             await EnsureNoneDisplacedAsync(session, steps[0].Changes.Written, cancellationToken);
             await WrittenContents.PrepareForCheckoutAsync(session, steps[0].Changes, cancellationToken);
             return;
@@ -133,9 +139,9 @@ internal static class FilesInTheWay
 
         var unseen = await UnseenFiles.ReadAsync(session, withHead: true, cancellationToken);
         ThrowIfAny([.. unseen.Displaced.Select(file => file.Obstacle)]);
-        var hasChanges = await EnsureNoLocalChangesInTheWayAsync(session, commit, unseen, steps, mayHaveChanges: settings.HasOwnOptions || settings.Stashes, cancellationToken);
-        session.MergeMayLoseChanges = hasChanges && !settings.Stashes && (session.Repository.Capabilities.MergeRollsBack || settings.HasOwnOptions);
-        if (!settings.HasOwnOptions && !settings.Stashes)
+        var hasChanges = await EnsureNoLocalChangesInTheWayAsync(session, commit, unseen, steps, mayHaveChanges: settings.HasOwnOptions || stashes, cancellationToken);
+        session.MergeMayLoseChanges = hasChanges && !stashes && (session.Repository.Capabilities.MergeRollsBack || settings.HasOwnOptions);
+        if (!settings.HasOwnOptions && !stashes)
         {
             await PrepareAsync();
             return;
@@ -147,6 +153,11 @@ internal static class FilesInTheWay
         }
 
         await EnsureResettableAsync(session, cancellationToken);
+        if (stashes)
+        {
+            await EnsureNothingIsOnlyStagedAsync(session, cancellationToken);
+        }
+
         await PrepareAsync();
 
         Task PrepareAsync() => WrittenContents.PrepareForMergeAsync(
@@ -154,6 +165,23 @@ internal static class FilesInTheWay
             [.. steps.Select(step => step.Changes)],
             bases is [var common] ? async () => [await TreeChanges.BetweenAsync(session, common, "HEAD", cancellationToken)] : null,
             cancellationToken);
+    }
+
+    /// <summary>
+    /// Checks a write that takes everything out of the index and leaves the files as they are, also by an automatic stash,
+    /// which git brings back without the index. What is staged of a file that was changed or deleted since is then nowhere.
+    /// </summary>
+    /// <param name="session">The write.</param>
+    /// <param name="cancellationToken">Cancels the check.</param>
+    /// <exception cref="FilesInTheWayException">There are such files.</exception>
+    public static async Task EnsureNothingIsOnlyStagedAsync(WriteSession session, CancellationToken cancellationToken)
+    {
+        var staged = (await TreeChanges.ToIndexAsync(session, "HEAD", cancellationToken)).Contents.Select(content => content.Path).ToList();
+        if (staged.Count > 0
+            && staged.Intersect(await FilesWithChangesAsync(session, cancellationToken), StringComparer.Ordinal).ToList() is { Count: > 0 } changed)
+        {
+            throw new FilesInTheWayException([.. changed.Order(StringComparer.Ordinal)], InTheWay.OnlyStaged);
+        }
     }
 
     /// <summary>Checks a new stash: git makes it and then resets the working tree, or the paths it is for.</summary>
@@ -181,7 +209,11 @@ internal static class FilesInTheWay
             displaced.RemoveAll(file => !file.IsMarked && stashed.Contains(file.Obstacle));
         }
 
-        ThrowIfAny([.. displaced.Select(file => file.Obstacle)]);
+        // The stash has a new file as it is staged, together with the untracked files in its place, and cannot be applied.
+        var staged = (await UnseenFiles.ReadAsync(session, withHead: false, cancellationToken)).Displaced
+            .Where(file => paths is null || paths.Any(path => IsConcerned(file, path)))
+            .ExceptBy(unseen.Displaced.Select(file => file.File), file => file.File, StringComparer.Ordinal);
+        ThrowIfAny([.. displaced.Concat(staged).Select(file => file.Obstacle)]);
         if (paths is null && unseen.Marked.Count > 0)
         {
             throw new MarkedFilesChangedException(unseen.Marked);
@@ -207,8 +239,9 @@ internal static class FilesInTheWay
     /// <param name="session">The write.</param>
     /// <param name="stash">The commit of the stash.</param>
     /// <param name="cancellationToken">Cancels the check.</param>
+    /// <returns>What the stash changes; git writes merged files otherwise.</returns>
     /// <exception cref="FilesInTheWayException">Files that git does not track are in the way.</exception>
-    public static async Task EnsureNoneForStashAsync(WriteSession session, string stash, CancellationToken cancellationToken)
+    public static async Task<TreeChanges> EnsureNoneForStashAsync(WriteSession session, string stash, CancellationToken cancellationToken)
     {
         var step = await StepOfStashAsync(session, stash, cancellationToken);
         await EnsureNoneAsync(session, step.Changes.Written, new RenamedDirectories("HEAD", [step]), cancellationToken);
@@ -218,6 +251,7 @@ internal static class FilesInTheWay
         // git looks at the files that the stash deletes too, and stops half way at one that cannot be there.
         LongNames.EnsureNone(session.Repository.WorkingTree!, step.Changes.Deleted);
         await WrittenContents.PrepareForMergeAsync(session, [step.Changes], readOthers: null, cancellationToken);
+        return step.Changes;
     }
 
     /// <summary>
@@ -459,12 +493,13 @@ internal static class FilesInTheWay
         if (await AutoStash.IsSetAsync(session, "rebase", isPull, cancellationToken))
         {
             await EnsureResettableAsync(session, cancellationToken);
+            await EnsureNothingIsOnlyStagedAsync(session, cancellationToken);
         }
     }
 
     /// <summary>
     /// Checks that git can bring all files back to HEAD. When it cannot, their changes are in no stash. A tracked file that
-    /// it cannot create is missing, so git tries to write it every time.
+    /// it cannot create is missing, so git tries to write it every time. The changes also have to come back as they were.
     /// </summary>
     private static async Task EnsureResettableAsync(WriteSession session, CancellationToken cancellationToken)
     {
@@ -472,15 +507,34 @@ internal static class FilesInTheWay
         var changed = changes.Written.Select(file => file.Path).Concat(changes.Deleted).ToList();
         await HeldFiles.EnsureNoneAsync(session.Repository.WorkingTree!, changed, cancellationToken);
         LongNames.EnsureNone(session.Repository.WorkingTree!, changed.Concat(await TrackedFilesAsync(session, cancellationToken)));
+        await RenamedInCase.EnsureNoneAsync(session, changes, untracked: [], cancellationToken);
+        await BinaryAsText.EnsureNoneAsync(session, changed, commit: null, cancellationToken);
         session.Space.AddStashed(changed, andBack: true);
+        changes = changes with { Commit = GitAttributes.SourceWithout(changed, changes.Commit) };
         await WrittenContents.PrepareForChangedAsync(session, changes, cancellationToken);
+        await AlwaysChanged.EnsureNoneAsync(session, changes, byUser: false, cancellationToken);
+        await FilteredAway.EnsureNoneAsync(session, changed, changes.Contents, byUser: false, cancellationToken);
     }
 
     private static async Task<IReadOnlyList<string>> TrackedFilesAsync(WriteSession session, CancellationToken cancellationToken) =>
         Encoding.UTF8.GetString((await session.ReadAsync(["ls-files", "-z"], cancellationToken)).StandardOutput.Span)
             .Split('\0', StringSplitOptions.RemoveEmptyEntries);
 
-    /// <summary>The tracked files that differ from a commit, or from the index.</summary>
+    /// <summary>The tracked files with another content or mode than in the index.</summary>
+    internal static async Task<IReadOnlyList<string>> FilesWithChangesAsync(WriteSession session, CancellationToken cancellationToken)
+    {
+        var result = await session.ReadAsync(["diff", "--numstat", "-z", "--no-renames", "--"], cancellationToken);
+        var fields = Encoding.UTF8.GetString(result.StandardOutput.Span).Split('\0', StringSplitOptions.RemoveEmptyEntries);
+        var files = new List<string>();
+        for (var i = 0; i < fields.Length;)
+        {
+            files.Add(NumstatParser.ReadEntry(fields, ref i).Path);
+        }
+
+        return files;
+    }
+
+    /// <summary>The tracked files that differ from a commit, or from the index, also when only their time does.</summary>
     private static async Task<IReadOnlyList<string>> ChangedFilesAsync(WriteSession session, string? from, CancellationToken cancellationToken)
     {
         IReadOnlyList<string> commit = from is null ? [] : [from];
@@ -519,13 +573,9 @@ internal static class FilesInTheWay
                 throw new LocalChangesInTheWayException(staged, areStaged: true);
             }
 
-            var changed = await session.ReadAsync(["diff", "--numstat", "-z", "--no-renames", "--"], cancellationToken);
-            var fields = Encoding.UTF8.GetString(changed.StandardOutput.Span).Split('\0', StringSplitOptions.RemoveEmptyEntries);
-            hasChanges = fields.Length > 0;
-            for (var i = 0; i < fields.Length;)
-            {
-                files.Add(NumstatParser.ReadEntry(fields, ref i).Path);
-            }
+            var changed = await FilesWithChangesAsync(session, cancellationToken);
+            hasChanges = changed.Count > 0;
+            files.AddRange(changed);
         }
 
         var touched = await TouchedAsync(session, files, steps, cancellationToken);
@@ -574,11 +624,51 @@ internal static class FilesInTheWay
     private static async Task<bool> ExistsAsync(WriteSession session, string revision, CancellationToken cancellationToken) =>
         await session.ResolveAsync(revision + "^{commit}", cancellationToken) is not null;
 
-    private static async Task EnsureNoneAsync(WriteSession session, IEnumerable<WrittenFile> written, RenamedDirectories? renamed, CancellationToken cancellationToken) =>
-        ThrowIfAny(await FindAsync(session, written, renamed, cancellationToken));
+    private static async Task EnsureNoneAsync(WriteSession session, IEnumerable<WrittenFile> written, RenamedDirectories? renamed, CancellationToken cancellationToken)
+    {
+        var (untracked, trackedOtherwise) = await FindAllAsync(session, written, renamed, cancellationToken);
+        ThrowIfAny(untracked);
+        if (trackedOtherwise.Count > 0 && await StagedOfAsync(session, trackedOtherwise, cancellationToken) is { Count: > 0 } staged)
+        {
+            throw new FilesInTheWayException(staged, InTheWay.StagedInOtherCase);
+        }
+    }
+
+    /// <summary>
+    /// Checks a write that goes from HEAD to another commit. Where a file stands in place of a folder in one of HEAD, the
+    /// index and the commit, git does not compare what is staged with HEAD, and drops it.
+    /// </summary>
+    /// <param name="session">The write.</param>
+    /// <param name="index">What changes from the index to the commit.</param>
+    /// <param name="changes">What changes from HEAD to the commit; the first when there is no HEAD.</param>
+    /// <param name="cancellationToken">Cancels the check.</param>
+    /// <exception cref="FilesInTheWayException">There are such staged files.</exception>
+    private static async Task EnsureNoneStagedInPlaceAsync(WriteSession session, TreeChanges index, TreeChanges changes, CancellationToken cancellationToken)
+    {
+        var comparer = session.IgnoresCase ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var written = changes.Written.Select(file => file.Path).ToList();
+        var paths = written.Concat(changes.Deleted).ToHashSet(comparer);
+        var directories = written.SelectMany(RepositoryPath.DirectoriesOf).ToHashSet(comparer);
+        var replaced = index.Deleted
+            .Concat(index.Written.Select(file => file.Path).Except(index.Added, StringComparer.Ordinal))
+            .Where(file => directories.Contains(file) || RepositoryPath.DirectoriesOf(file).Any(paths.Contains))
+            .ToList();
+        if (replaced.Count > 0 && await StagedOfAsync(session, replaced, cancellationToken) is { Count: > 0 } staged)
+        {
+            throw new FilesInTheWayException([.. staged.Order(StringComparer.Ordinal)], InTheWay.StagedInPlace);
+        }
+    }
 
     /// <summary>What git does not track and stands at one of the paths, sorted.</summary>
-    private static async Task<IReadOnlyList<string>> FindAsync(WriteSession session, IEnumerable<WrittenFile> written, RenamedDirectories? renamed, CancellationToken cancellationToken)
+    private static async Task<IReadOnlyList<string>> FindAsync(WriteSession session, IEnumerable<WrittenFile> written, RenamedDirectories? renamed, CancellationToken cancellationToken) =>
+        (await FindAllAsync(session, written, renamed, cancellationToken)).Untracked;
+
+    /// <summary>
+    /// What stands at one of the paths, sorted: what git does not track, and files of the index whose names differ from the
+    /// path in letter case. With <c>core.ignoreCase</c> git replaces those without a look at what is staged.
+    /// </summary>
+    private static async Task<(IReadOnlyList<string> Untracked, IReadOnlyList<string> TrackedOtherwise)> FindAllAsync(
+        WriteSession session, IEnumerable<WrittenFile> written, RenamedDirectories? renamed, CancellationToken cancellationToken)
     {
         var workingTree = session.Repository.WorkingTree!;
         var existing = new HashSet<string>(StringComparer.Ordinal);
@@ -594,14 +684,13 @@ internal static class FilesInTheWay
         var candidates = renamed is null ? [] : await renamed.FindAsync(session, cancellationToken);
         if (existing.Count == 0 && candidates.Count == 0)
         {
-            return [];
+            return ([], []);
         }
 
-        var ignoreCase = await session.ReadAsync(["config", "--get", "core.ignorecase"], NoneExitCodes, cancellationToken);
-        var isCaseIgnored = ignoreCase.ExitCode == 0 && RepositoryConfig.IsTrue(Encoding.UTF8.GetString(ignoreCase.StandardOutput.Span).Trim());
         var index = await session.ReadAsync(["ls-files", "-z"], cancellationToken);
-        var tracked = Encoding.UTF8.GetString(index.StandardOutput.Span).Split('\0', StringSplitOptions.RemoveEmptyEntries)
-            .ToHashSet(isCaseIgnored ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        var names = Encoding.UTF8.GetString(index.StandardOutput.Span).Split('\0', StringSplitOptions.RemoveEmptyEntries);
+        var tracked = names.ToHashSet(session.IgnoresCase ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        var trackedOtherwise = session.IgnoresCase ? InOtherCase(names, existing) : [];
         existing.RemoveWhere(IsTracked);
         foreach (var candidate in candidates.Where(candidate => !existing.Contains(candidate.Path) && !IsTracked(candidate.Path)))
         {
@@ -611,10 +700,25 @@ internal static class FilesInTheWay
             }
         }
 
-        return [.. existing.Order(StringComparer.Ordinal)];
+        return ([.. existing.Order(StringComparer.Ordinal)], trackedOtherwise);
 
         bool IsTracked(string path) => FilesInTheWay.IsTracked(workingTree, path, tracked);
     }
+
+    /// <summary>The names that are one of the paths, or in one of them, but only when letter case is ignored.</summary>
+    private static List<string> InOtherCase(string[] names, HashSet<string> paths)
+    {
+        var others = paths.Except(names, StringComparer.Ordinal).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return others.Count == 0
+            ? []
+            : [.. names.Where(name => RepositoryPath.DirectoriesOf(name).Append(name).Any(path => others.Contains(path) && !paths.Contains(path))).Order(StringComparer.Ordinal)];
+    }
+
+    /// <summary>Those of the files that the index has in another state than HEAD.</summary>
+    private static async Task<IReadOnlyList<string>> StagedOfAsync(WriteSession session, IReadOnlyList<string> files, CancellationToken cancellationToken) =>
+        await ExistsAsync(session, "HEAD", cancellationToken)
+            ? [.. files.Intersect((await TreeChanges.ToIndexAsync(session, "HEAD", cancellationToken)).Files, StringComparer.Ordinal)]
+            : files;
 
     /// <summary>
     /// Whether what stands at a path is tracked, for a directory all its files. Those of a submodule are not, although
@@ -644,12 +748,11 @@ internal static class FilesInTheWay
             : [$"{path}/{entry.Name}"]);
 
     /// <summary>What the user's settings make of a merge.</summary>
-    /// <param name="PreventFastForward">git makes a merge commit or an automatic stash also where it could move the branch forward.</param>
+    /// <param name="PreventFastForward">git makes a merge commit also where it could move the branch forward.</param>
     /// <param name="HasOwnOptions">A strategy or options of the branch are set, which may refuse or change more than a usual merge.</param>
-    /// <param name="Stashes">git stashes all local changes before a merge and brings them back after it.</param>
-    private sealed record MergeSettings(bool PreventFastForward, bool HasOwnOptions, bool Stashes)
+    private sealed record MergeSettings(bool PreventFastForward, bool HasOwnOptions)
     {
-        public static async Task<MergeSettings> ReadAsync(WriteSession session, FastForward fastForward, bool isPull, CancellationToken cancellationToken)
+        public static async Task<MergeSettings> ReadAsync(WriteSession session, FastForward fastForward, CancellationToken cancellationToken)
         {
             var entries = await session.ReadConfigAsync(cancellationToken);
             var hasOwnOptions = entries.Any(entry =>
@@ -659,15 +762,39 @@ internal static class FilesInTheWay
                 FastForward.AsConfigured => entries.Any(entry => entry.Key == "merge.ff" && entry.Value != "only" && !RepositoryConfig.IsTrue(entry.Value)),
                 _ => fastForward == FastForward.Never,
             };
-            var stashes = await AutoStash.IsSetAsync(session, "merge", isPull, cancellationToken);
-            return new MergeSettings(hasOwnOptions || makesCommit || stashes, hasOwnOptions, stashes);
+            return new MergeSettings(hasOwnOptions || makesCommit, hasOwnOptions);
         }
     }
 }
 
-/// <summary>git could overwrite or delete files that it does not track; nothing was done.</summary>
-public sealed class FilesInTheWayException(IReadOnlyList<string> paths)
-    : Exception($"Nothing was done: git could overwrite {Name(paths)}, which {(paths.Count == 1 ? "is" : "are")} in no commit. Move, rename or delete {(paths.Count == 1 ? "it" : "them")} first.")
+/// <summary>What a file is that a write would replace.</summary>
+public enum InTheWay
+{
+    /// <summary>git does not track it.</summary>
+    NotTracked,
+
+    /// <summary>It is staged, and the disk does not tell its name apart from that of a file that comes.</summary>
+    StagedInOtherCase,
+
+    /// <summary>It is staged, and a folder is in place of a file there, or the other way round.</summary>
+    StagedInPlace,
+
+    /// <summary>It was changed or deleted after it was staged, and what is staged would go.</summary>
+    OnlyStaged,
+}
+
+/// <summary>git could overwrite or delete files whose contents are in no commit; nothing was done.</summary>
+public sealed class FilesInTheWayException(IReadOnlyList<string> paths, InTheWay kind = InTheWay.NotTracked)
+    : Exception("Nothing was done: " + kind switch
+    {
+        InTheWay.StagedInOtherCase =>
+            $"git could overwrite {Name(paths)} with a file whose name differs only in upper and lower case, which this disk does not tell apart. What you staged there is in no commit. Commit it first, or rename {(paths.Count == 1 ? "the file" : "the files")}.",
+        InTheWay.StagedInPlace =>
+            $"git would drop {Name(paths)}, because a folder is in place of a file there, or the other way round. What you staged is in no commit. Commit or stash it first.",
+        InTheWay.OnlyStaged =>
+            $"{Name(paths)} changed after {(paths.Count == 1 ? "it was" : "they were")} staged, and git would drop what is staged. It is in no commit. Commit or stash it first.",
+        _ => $"git could overwrite {Name(paths)}, which {(paths.Count == 1 ? "is" : "are")} in no commit. Move, rename or delete {(paths.Count == 1 ? "it" : "them")} first.",
+    })
 {
     private const int NamedPaths = 5;
 

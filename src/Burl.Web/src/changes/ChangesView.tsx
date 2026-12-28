@@ -16,7 +16,7 @@ import { useRepositoryStatus } from '../app/useRepositoryStatus';
 import { useDirtyPaths } from '../edit/useEditBuffers';
 import { KeyboardContext } from '../keyboard/keyboardContext';
 import { useKeymap } from '../keyboard/useCommand';
-import { useOperation, waitsToContinue } from '../operations/useOperation';
+import { stoppedAt, useOperation, waitsToContinue } from '../operations/useOperation';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { ContextMenu } from '../ui/ContextMenu';
 import { DismissibleError } from '../ui/DismissibleError';
@@ -570,12 +570,14 @@ export function ChangesView() {
             <CommitBox
               key={operation?.details?.incoming ?? undefined}
               repoId={repoId}
+              branch={status.data.branch.head ?? null}
               head={status.data.branch.commit ?? null}
               operation={
                 operation === null
                   ? null
                   : {
                       kind: operation.kind,
+                      isRead: operation.details !== undefined,
                       message: operation.details?.message ?? null,
                       waiting: waitsToContinue(operation),
                     }
@@ -587,7 +589,11 @@ export function ChangesView() {
               pending={writes.pending}
               failure={writes.failure?.kind === 'commit' ? writes.failure.error : null}
               onDismissFailure={writes.dismissFailure}
-              onCommit={writes.commit}
+              onCommit={(branch, message, amends, onCommitted) => {
+                const kind = status.data.operation;
+                const seen = kind === null ? null : { operation: kind, stoppedAt: stoppedAt(operation) };
+                writes.commit(branch, seen, message, amends, onCommitted);
+              }}
               onUndoCommit={writes.undoCommit}
             />
           )}
@@ -669,9 +675,8 @@ export function ChangesView() {
               destructive
               onCancel={writes.dismissPublishedCommit}
               onConfirm={() => {
-                const { commit } = writes.publishedCommit ?? { commit: null };
-                if (commit !== null) {
-                  writes.undoCommit(commit, true);
+                if (writes.publishedCommit !== null) {
+                  writes.undoCommit(writes.publishedCommit.branch, writes.publishedCommit.commit, true);
                 }
               }}
             >

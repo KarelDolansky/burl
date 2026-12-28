@@ -27,6 +27,37 @@ internal sealed record FetchTargets(IReadOnlyList<string> Tracking, bool WritesE
             refspecs.FirstOrDefault(refspec => (refspec.StartsWith('+') || prunes) && IsLocalBranches(targets[refspec])));
     }
 
+    /// <summary>Where a fetch puts a branch of the remote, which is where git looks for it at a push with lease too.</summary>
+    /// <param name="config">The configuration.</param>
+    /// <param name="remote">The remote.</param>
+    /// <param name="branch">The full name of the branch there.</param>
+    /// <returns>The full name of the ref; null when the configuration has no place for the branch.</returns>
+    public static string? TrackingRefOf(IReadOnlyList<ConfigEntry> config, string remote, string branch) =>
+        config.Where(entry => entry.Key == $"remote.{remote}.fetch" && entry.Value is not null)
+            .Select(entry => TrackingRefBy(entry.Value!, branch))
+            .FirstOrDefault(tracking => tracking is not null);
+
+    private static string? TrackingRefBy(string refspec, string branch)
+    {
+        if (refspec.StartsWith('^') || TargetOf(refspec) is not { } target)
+        {
+            return null;
+        }
+
+        var source = refspec[..refspec.LastIndexOf(':')].TrimStart('+');
+        if (source.IndexOf('*', StringComparison.Ordinal) is not (>= 0 and var star))
+        {
+            return source == branch ? target : null;
+        }
+
+        var (before, after) = (source[..star], source[(star + 1)..]);
+        return branch.Length >= before.Length + after.Length
+            && branch.StartsWith(before, StringComparison.Ordinal)
+            && branch.EndsWith(after, StringComparison.Ordinal)
+                ? target.Replace("*", branch[before.Length..^after.Length], StringComparison.Ordinal)
+                : null;
+    }
+
     /// <returns>The full name or pattern of what the refspec writes; null when it writes only <c>FETCH_HEAD</c>.</returns>
     private static string? TargetOf(string refspec)
     {

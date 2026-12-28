@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { CommitResult } from '../api/changes';
 import { fetchCommit } from '../api/history';
+import type { OperationKind } from '../api/operations';
 import { chordOf } from '../keyboard/chords';
 import { useCommand, useKeymap } from '../keyboard/useCommand';
-import { operationNames, type OperationKind } from '../operations/useOperation';
+import { operationNames } from '../operations/useOperation';
 import { ContextMenu } from '../ui/ContextMenu';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { ClockIcon, UndoIcon } from '../ui/icons';
@@ -13,6 +14,8 @@ import { useAmendment, useCommitDraft } from './useCommitDraft';
 /** The operation in progress, as the commit box needs it. */
 export interface CommitOperation {
   kind: OperationKind;
+  /** The commit it is at is known. */
+  isRead: boolean;
   /** The message git prepared for the commit that concludes it; null for a rebase. */
   message: string | null;
   /** Its current commit is made, and it waits to continue with the next one. */
@@ -46,6 +49,9 @@ function blocker(
   if (conflicts > 0) {
     return 'Mark the conflicts as resolved first.';
   }
+  if (operation?.isRead === false) {
+    return `The state of the ${operationNames[operation.kind]} is not read yet.`;
+  }
   if (operation?.waiting === true) {
     return `Continue the ${operationNames[operation.kind]} with the next commit.`;
   }
@@ -72,6 +78,7 @@ function blocker(
  */
 export function CommitBox({
   repoId,
+  branch,
   head,
   operation,
   conflicts,
@@ -85,6 +92,8 @@ export function CommitBox({
   onUndoCommit,
 }: {
   repoId: string;
+  /** The current branch, or null for a detached HEAD. */
+  branch: string | null;
   /** The commit HEAD points to; null before the first commit. */
   head: string | null;
   operation: CommitOperation | null;
@@ -98,8 +107,13 @@ export function CommitBox({
   pending: boolean;
   failure: Error | null;
   onDismissFailure: () => void;
-  onCommit: (message: string, amends: string | null, onCommitted: (result: CommitResult) => void) => void;
-  onUndoCommit: (commit: string) => void;
+  onCommit: (
+    branch: string | null,
+    message: string,
+    amends: string | null,
+    onCommitted: (result: CommitResult) => void,
+  ) => void;
+  onUndoCommit: (branch: string | null, commit: string) => void;
 }) {
   const keymap = useKeymap();
   const { draft, change: changeDraft, fill: fillDraft, replace: replaceDraft } = useCommitDraft(repoId);
@@ -185,7 +199,7 @@ export function CommitBox({
       return;
     }
     setCommitted(null);
-    onCommit(message, amend ? amendment.commit : null, (result) => {
+    onCommit(branch, message, amend ? amendment.commit : null, (result) => {
       setCommitted(result);
       setAhead({ commit: result.id, head });
       setAmendment(null);
@@ -210,7 +224,7 @@ export function CommitBox({
     }
     setCommitted(null);
     setAmendment(null);
-    onUndoCommit(last);
+    onUndoCommit(branch, last);
   };
 
   useCommand('changes.undoCommit', undoCommit, undoBlocker === null);

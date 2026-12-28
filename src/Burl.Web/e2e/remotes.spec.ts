@@ -60,13 +60,14 @@ test('forces only the branch that was rejected, not one checked out in a termina
   execFileSync('git', ['clone', '--quiet', upstream, other]);
   git(other, 'commit', '--quiet', '--allow-empty', '--message', 'Work elsewhere');
   git(other, 'push', '--quiet', 'origin', 'main');
+  git(fixtureRepository, 'fetch', '--quiet');
   const before = git(upstream, 'rev-parse', 'main', 'second');
 
   const page = await openBurl([fixtureRepository]);
   await page.getByRole('button', { name: 'Push 1' }).click();
   await page.getByRole('button', { name: 'Trust and continue' }).click();
   const rejected = page.getByRole('alertdialog', { name: 'Push rejected' });
-  await expect(rejected).toContainText('commits main does not have');
+  await expect(rejected.getByRole('listitem')).toContainText(['Work elsewhere']);
   git(fixtureRepository, 'switch', '--quiet', '--create', 'second');
   git(fixtureRepository, 'branch', '--quiet', '--set-upstream-to', 'origin/second');
   await expect(page.getByRole('button', { name: 'second', includeHidden: true })).toHaveCount(1);

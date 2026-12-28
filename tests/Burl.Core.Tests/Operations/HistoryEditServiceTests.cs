@@ -1,3 +1,4 @@
+using System.Text;
 using Burl.Core.Committing;
 using Burl.Core.Operations;
 using Burl.Core.Repositories;
@@ -56,7 +57,7 @@ public sealed class HistoryEditServiceTests : IDisposable
     {
         var writer = trusted ? Writers.CreateTrusting() : Writers.Create();
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
-        return await HistoryEditService.EditAsync(writer, _temp, context, new HistoryEdit(head ?? _four, steps, evenIfPublished), Timeout, Token);
+        return await HistoryEditService.EditAsync(writer, _temp, context, new HistoryEdit("main", head ?? _four, steps, evenIfPublished), Timeout, Token);
     }
 
     private string[] Subjects() => _repository.Git("log", "--format=%s").Split('\n');
@@ -173,7 +174,7 @@ public sealed class HistoryEditServiceTests : IDisposable
 
         (await Should.ThrowAsync<OperationStoppedException>(() => EditAsync([Keep(_four), Squash(revert), Keep(six)], head: six))).Operation.ShouldBe(OperationInProgress.Rebase);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
-        (await OperationService.ContinueAsync(Writer, context, stoppedAt: null, Timeout, Token)).StoppedIn.ShouldBeNull();
+        (await OperationSteps.ContinueAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBeNull();
 
         Subjects().ShouldBe(["Six", "Four", "Three", "Two", "One"]);
         _repository.Git("rev-parse", "HEAD~1^{tree}").ShouldBe(_repository.Git("rev-parse", _three + "^{tree}"));
@@ -201,12 +202,12 @@ public sealed class HistoryEditServiceTests : IDisposable
         _repository.WriteFile("4.txt", "five\n");
         _repository.Git("add", "4.txt");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
-        var outcome = await OperationService.ContinueAsync(Writer, context, stoppedAt: null, Timeout, Token);
+        var outcome = await OperationSteps.ContinueAsync(Writer, context, Timeout, Token);
         if (outcome.StoppedIn is not null)
         {
             _repository.WriteFile("4.txt", "x\n");
             _repository.Git("add", "4.txt");
-            outcome = await OperationService.ContinueAsync(Writer, context, stoppedAt: null, Timeout, Token);
+            outcome = await OperationSteps.ContinueAsync(Writer, context, Timeout, Token);
         }
 
         outcome.StoppedIn.ShouldBeNull();
@@ -230,12 +231,166 @@ public sealed class HistoryEditServiceTests : IDisposable
         {
             _repository.WriteFile("4.txt", content);
             _repository.Git("add", "4.txt");
-            outcome = await OperationService.ContinueAsync(Writer, context, stoppedAt: null, Timeout, Token);
+            outcome = await OperationSteps.ContinueAsync(Writer, context, Timeout, Token);
         }
 
         outcome.StoppedIn.ShouldBeNull();
         _repository.Git("log", "-1", "--format=%B", "HEAD~1").TrimEnd().ShouldBe("Four");
         Subjects().ShouldBe(["Five", "Four", "Three", "Two", "One"]);
+    }
+
+    /// <summary>Stops a history edit at a commit that is to get the changes of others and a new message, in conflict with the commit before.</summary>
+    private async Task<(string Conflicting, string Follower)> StopAtACommitWithFollowersAsync(bool squashes)
+    {
+        var five = CommitFile("4.txt", "Five", "five\n");
+        var six = CommitFile("4.txt", "Six", "six\n");
+        var seven = CommitFile("7.txt", "Seven");
+        (await EditAsync([Drop(five), Keep(six, "#6 new"), squashes ? Squash(seven) : Keep(seven)], head: seven)).StoppedIn.ShouldBe(OperationInProgress.Rebase);
+        return (six, seven);
+    }
+
+    private async Task<OperationOutcome> LeaveNothingOfItAsync(bool skips)
+    {
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        if (skips)
+        {
+            using var backups = new TestBackups();
+            return await OperationSteps.SkipAsync(Writer, backups.Store, context, withoutBackup: false, Timeout, Token);
+        }
+
+        _repository.WriteFile("4.txt", "x\n");
+        _repository.Git("add", "4.txt");
+        return await OperationSteps.ContinueAsync(Writer, context, Timeout, Token);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EditAsync_ACommitOfWhichNothingIsLeftDoesNotGiveItsMessageToTheOneBefore(bool skips)
+    {
+        await StopAtACommitWithFollowersAsync(squashes: false);
+
+        (await LeaveNothingOfItAsync(skips)).StoppedIn.ShouldBeNull();
+
+        Subjects().ShouldBe(["Seven", "Four", "Three", "Two", "One"]);
+        _repository.Git("rev-parse", "HEAD~1").ShouldBe(_four);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EditAsync_ACommitForAnotherOneStaysWhenNothingIsLeftOfThat(bool skips)
+    {
+        await StopAtACommitWithFollowersAsync(squashes: true);
+
+        (await LeaveNothingOfItAsync(skips)).StoppedIn.ShouldBeNull();
+
+        Subjects().ShouldBe(["#6 new", "Four", "Three", "Two", "One"]);
+        _repository.Git("rev-parse", "HEAD~1").ShouldBe(_four);
+        _repository.Git("show", "--format=", "--name-only", "HEAD").ShouldBe("7.txt");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EditAsync_ACommitForAnotherOneGoesIntoTheOneThatTheUserMadeOfIt(bool skips)
+    {
+        await StopAtACommitWithFollowersAsync(squashes: true);
+        _repository.WriteFile("4.txt", "resolved\n");
+        _repository.Git("commit", "--quiet", "--all", "--message", "Mine");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        using var backups = new TestBackups();
+
+        var outcome = skips
+            ? await OperationSteps.SkipAsync(Writer, backups.Store, context, withoutBackup: false, Timeout, Token)
+            : await OperationSteps.ContinueAsync(Writer, context, Timeout, Token);
+
+        outcome.StoppedIn.ShouldBeNull();
+        Subjects().ShouldBe(["#6 new", "Four", "Three", "Two", "One"]);
+        _repository.Git("rev-parse", "HEAD~1").ShouldBe(_four);
+        _repository.Git("show", "--format=", "--name-only", "HEAD").Split('\n').ShouldBe(["4.txt", "7.txt"]);
+    }
+
+    [Theory]
+    [InlineData("pick", true, true)]
+    [InlineData("edit", true, true)]
+    [InlineData("edit", true, false)]
+    [InlineData("edit", false, true)]
+    public async Task ACommitForAnotherOneOfARebaseStartedElsewhere_StaysOnlyWhenNothingIsLeftOfThat(string command, bool conflicts, bool skips)
+    {
+        var five = CommitFile("4.txt", "Five", "five\n");
+        var six = CommitFile(conflicts ? "4.txt" : "6.txt", "Six", "six\n");
+        var seven = CommitFile("7.txt", "Seven");
+        var steps = Path.Combine(_repository.GitDirectory, "steps");
+        await File.WriteAllTextAsync(steps, $"drop {five}\n{command} {six}\nfixup {seven}\n", Token);
+        _repository.TryGit("-c", $"sequence.editor=cp '{steps.Replace('\\', '/')}'", "rebase", "--interactive", _four);
+
+        (await LeaveNothingOfItAsync(skips)).StoppedIn.ShouldBeNull();
+
+        Subjects().ShouldBe([conflicts ? "Seven" : "Six", "Four", "Three", "Two", "One"]);
+        _repository.Git("rev-parse", "HEAD~1").ShouldBe(_four);
+        _repository.Git("show", "--format=", "--name-only", "HEAD").Split('\n').ShouldBe(conflicts ? ["7.txt"] : ["6.txt", "7.txt"]);
+    }
+
+    [Fact]
+    public async Task SkipAsync_KeepsEveryByteOfTheCommandsInTheSteps()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Commands are not bytes on Windows.");
+        var five = CommitFile("4.txt", "Five", "five\n");
+        var six = CommitFile("4.txt", "Six", "six\n");
+        var seven = CommitFile("7.txt", "Seven");
+        var steps = Path.Combine(_repository.GitDirectory, "steps");
+        await File.WriteAllBytesAsync(steps, Encoding.Latin1.GetBytes($"drop {five}\npick {six}\nfixup {seven}\nexec printf 'caf\u00e9' >.git/out\n"), Token);
+        _repository.TryGit("-c", $"sequence.editor=cp '{steps}'", "rebase", "--interactive", _four).ExitCode.ShouldNotBe(0);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        using var backups = new TestBackups();
+
+        (await OperationSteps.SkipAsync(Writers.CreateTrusting(), backups.Store, context, withoutBackup: false, Timeout, Token)).StoppedIn.ShouldBeNull();
+
+        Subjects().ShouldBe(["Seven", "Four", "Three", "Two", "One"]);
+        (await File.ReadAllBytesAsync(Path.Combine(_repository.GitDirectory, "out"), Token)).ShouldBe(Encoding.Latin1.GetBytes("caf\u00e9"));
+    }
+
+    [Fact]
+    public async Task ContinueAsync_ThatGitRefusesLeavesTheStepsForTheCommitAsTheyWere()
+    {
+        await StopAtACommitWithFollowersAsync(squashes: true);
+        _repository.WriteFile("4.txt", "x\n");
+        _repository.Git("add", "4.txt");
+        _repository.WriteFile("3.txt", "later\n");
+        var rest = File.ReadAllText(Path.Combine(_repository.GitDirectory, "rebase-merge", "git-rebase-todo"));
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await Should.ThrowAsync<OperationStoppedException>(() => OperationSteps.ContinueAsync(Writer, context, Timeout, Token));
+
+        File.ReadAllText(Path.Combine(_repository.GitDirectory, "rebase-merge", "git-rebase-todo")).ShouldBe(rest);
+        _repository.Git("add", "3.txt");
+        (await OperationSteps.ContinueAsync(Writer, context, Timeout, Token)).StoppedIn.ShouldBeNull();
+        Subjects().ShouldBe(["#6 new", "Four", "Three", "Two", "One"]);
+        _repository.Git("show", "--format=", "--name-only", "HEAD").Split('\n').ShouldBe(["3.txt", "7.txt"]);
+    }
+
+    [Fact]
+    public async Task SkipAsync_DoesNotLetAChangedMessageOfARebaseStartedElsewhereGoToTheCommitBefore()
+    {
+        var five = CommitFile("4.txt", "Five", "five\n");
+        var six = CommitFile("4.txt", "Six", "six\n");
+        var seven = CommitFile("7.txt", "amend! Six\n\nSix and seven");
+        var steps = Path.Combine(_repository.GitDirectory, "steps");
+        await File.WriteAllTextAsync(steps, $"drop {five}\np {six}\nexec true\nf -C {seven}\n", Token);
+        _repository.TryGit("-c", $"sequence.editor=cp '{steps.Replace('\\', '/')}'", "rebase", "--interactive", _four).ExitCode.ShouldNotBe(0);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        using var backups = new TestBackups();
+        var writer = Writers.CreateTrusting();
+
+        var refused = await Should.ThrowAsync<GitRefusedException>(() =>
+            OperationSteps.SkipAsync(writer, backups.Store, context, withoutBackup: false, Timeout, Token));
+
+        refused.Output.ShouldContain($"git would change the commit before {six[..7]} with {seven[..7]}");
+        Head().ShouldBe(_four);
+
+        await OperationSteps.AbortAsync(writer, backups.Store, context, withoutBackup: false, Token);
+        Head().ShouldBe(seven);
     }
 
     [Fact]
@@ -251,11 +406,73 @@ public sealed class HistoryEditServiceTests : IDisposable
         outcome.StoppedIn.ShouldBe(OperationInProgress.Rebase);
         _repository.WriteFile("4.txt", "six\n");
         _repository.Git("add", "4.txt");
-        outcome = await OperationService.ContinueAsync(Writer, context, stoppedAt: null, Timeout, Token);
+        outcome = await OperationSteps.ContinueAsync(Writer, context, Timeout, Token);
 
         outcome.StoppedIn.ShouldBeNull();
         _repository.Git("log", "-1", "--format=%B").TrimEnd().ShouldBe(Later);
         _repository.Git("log", "-1", "--format=%B", "HEAD~1").TrimEnd().ShouldBe("Four");
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(null, true)]
+    [InlineData("strip", false)]
+    [InlineData("strip", true)]
+    [InlineData("scissors", false)]
+    [InlineData("scissors", true)]
+    [InlineData("verbatim", false)]
+    [InlineData("verbatim", true)]
+    public async Task EditAsync_KeepsTheWholeMessageWhenASquashStops(string? cleanup, bool skips)
+    {
+        const string Whole = "#12 Whole\n\n# Heading\n\n# ------------------------ >8 ------------------------\nEnd";
+        var whole = CommitFile("4.txt", Whole, "whole\n");
+        var five = CommitFile("5.txt", "Five");
+        var six = CommitFile("4.txt", "Six", "six\n");
+        var seven = CommitFile("4.txt", "Seven", "seven\n");
+        _repository.Git("config", "commit.verbose", "true");
+        if (cleanup is not null)
+        {
+            _repository.Git("config", "commit.cleanup", cleanup);
+        }
+
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        using var backups = new TestBackups();
+
+        var outcome = await EditAsync([Keep(whole), Squash(five), Drop(six), Squash(seven)], head: seven);
+        outcome.StoppedIn.ShouldBe(OperationInProgress.Rebase);
+        _repository.WriteFile("4.txt", "seven\n");
+        _repository.Git("add", "4.txt");
+        outcome = skips
+            ? await OperationSteps.SkipAsync(Writer, backups.Store, context, withoutBackup: false, Timeout, Token)
+            : await OperationSteps.ContinueAsync(Writer, context, Timeout, Token);
+
+        outcome.StoppedIn.ShouldBeNull();
+        _repository.Git("log", "-1", "--format=%B").TrimEnd().ShouldBe(Whole);
+        _repository.Git("rev-parse", "HEAD~1").ShouldBe(_four);
+        _repository.Git("show", "HEAD:4.txt").ShouldBe(skips ? "whole" : "seven");
+        _repository.Git("ls-files", "5.txt").ShouldBe("5.txt");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SkipAsync_KeepsTheWholeMessageAlsoInARebaseStartedElsewhere(bool afterAnotherSquash)
+    {
+        const string Whole = "#12 Whole\n\n# Heading\nEnd";
+        var whole = CommitFile("4.txt", Whole, "whole\n");
+        var five = CommitFile("5.txt", "Five");
+        var six = CommitFile("4.txt", "Six", "six\n");
+        var seven = CommitFile("4.txt", "Seven", "seven\n");
+        var steps = Path.Combine(_repository.GitDirectory, "steps");
+        await File.WriteAllTextAsync(steps, $"pick {whole}\n{(afterAnotherSquash ? "fixup" : "drop")} {five}\ndrop {six}\nfixup {seven}\n", Token);
+        _repository.TryGit("-c", $"sequence.editor=cp '{steps.Replace('\\', '/')}'", "rebase", "--interactive", _four).ExitCode.ShouldNotBe(0);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        using var backups = new TestBackups();
+
+        (await OperationSteps.SkipAsync(Writer, backups.Store, context, withoutBackup: false, Timeout, Token)).StoppedIn.ShouldBeNull();
+
+        _repository.Git("log", "-1", "--format=%B").TrimEnd().ShouldBe(Whole);
+        (Head() == whole).ShouldBe(!afterAnotherSquash);
     }
 
     [Fact]
@@ -287,6 +504,22 @@ public sealed class HistoryEditServiceTests : IDisposable
 
         await EditAsync(steps, evenIfPublished: true, head: head);
         Subjects().ShouldBe(["Three", "Four", "Two", "First"]);
+    }
+
+    [Fact]
+    public async Task EditAsync_StartsTheHistoryOnlyWithACommitThatChangesNoFilesOfOthers()
+    {
+        var five = CommitFile("1.txt", "Five", "five\n");
+
+        var refused = await Should.ThrowAsync<HistoryNotEditableException>(() =>
+            EditAsync([Drop(_one), Keep(five), Keep(_two), Keep(_three), Keep(_four)], head: five));
+
+        refused.Message.ShouldContain($"cannot start with {five[..7]}");
+        Head().ShouldBe(five);
+
+        (await EditAsync([Keep(_two), Keep(_one), Keep(_three), Keep(_four), Keep(five)], head: five)).StoppedIn.ShouldBeNull();
+        Subjects().ShouldBe(["Five", "Four", "Three", "One", "Two"]);
+        _repository.Git("log", "-1", "--format=%P", "HEAD~4").Trim().ShouldBeEmpty();
     }
 
     [Fact]

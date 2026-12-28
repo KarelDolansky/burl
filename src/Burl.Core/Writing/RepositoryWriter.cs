@@ -253,8 +253,12 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
             throw new WritesNotAllowedException(assessment);
         }
 
-        session.Durability = Durability.Of(config, repository.Capabilities, OperatingSystem.IsWindows());
+        var objects = Path.Combine(repository.CommonDirectory, LooseObjects.DirectoryName);
+        session.Durability = Durability.Of(config, repository.Capabilities, DiskFlush.CanFlushAsAWhole(objects));
         session.RequiredFilters = RequiredFilters.Of(config);
+        session.LineEndings = LineEndingSettings.Of(config, OperatingSystem.IsWindows());
+        session.HasLinksAsFiles = !(RepositoryConfig.Find(config, "core.symlinks") ?? !OperatingSystem.IsWindows());
+        session.IgnoresCase = RepositoryConfig.IsSet(config, "core.ignorecase");
         session.IsSparse = RepositoryConfig.IsSet(config, "core.sparsecheckout");
     }
 

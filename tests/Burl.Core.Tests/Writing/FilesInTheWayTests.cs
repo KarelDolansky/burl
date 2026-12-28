@@ -1,6 +1,7 @@
 using Burl.Core.Branches;
 using Burl.Core.Git;
 using Burl.Core.Operations;
+using Burl.Core.Remotes;
 using Burl.Core.Repositories;
 using Burl.Core.Staging;
 using Burl.Core.Stashes;
@@ -54,6 +55,9 @@ public sealed class FilesInTheWayTests : IDisposable
         _repository.Dispose();
     }
 
+    public static MatrixTheoryData<string, bool, bool> StagedInPlace { get; } = new(
+        ["switch", "detach", "create", "reset", "fast-forward", "pull", "pull with rebase", "switch without commits", "merge without commits"], [true, false], [true, false]);
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     private static RepositoryWriter Writer => Writers.Create();
@@ -78,7 +82,7 @@ public sealed class FilesInTheWayTests : IDisposable
                 await BranchService.CreateAsync(Writer, context, "topic", "refs/heads/old", switchTo: true, leftCommit: null, Token);
                 break;
             case "reset":
-                await ResetService.ResetAsync(Writer, context, Head(), _base, ResetMode.Drop, evenIfPublished: false, Token);
+                await ResetService.ResetAsync(Writer, context, "main", Head(), _base, ResetMode.Drop, evenIfPublished: false, Token);
                 break;
             case "merge":
                 await OperationService.MergeAsync(Writer, context, "main", "refs/heads/changed", Timeout, Token);
@@ -94,7 +98,7 @@ public sealed class FilesInTheWayTests : IDisposable
                 break;
             case "history edit":
                 var steps = new HistoryEditStep[] { new(Head(), HistoryEditAction.Keep, null), new(_untracked, HistoryEditAction.Keep, null) };
-                await HistoryEditService.EditAsync(Writer, _temp, context, new HistoryEdit(Head(), steps, EvenIfPublished: false), Timeout, Token);
+                await HistoryEditService.EditAsync(Writer, _temp, context, new HistoryEdit("main", Head(), steps, EvenIfPublished: false), Timeout, Token);
                 break;
             case "stash":
                 await StashWriteService.ApplyAsync(Writer, context, _stash, pop: true, restoreIndex: false, Token);
@@ -287,6 +291,233 @@ public sealed class FilesInTheWayTests : IDisposable
         Read("thing").ShouldBe("file\n");
     }
 
+    /// <summary>git drops it without a word, from the index and from the disk.</summary>
+    [Theory]
+    [MemberData(nameof(StagedInPlace))]
+    public async Task AStagedFile_IsNotDroppedForAFolderInItsPlaceOrTheOtherWayRound(string operation, bool isFolder, bool isOnDisk)
+    {
+        var (staged, coming) = isFolder ? ("thing/deep/a.txt", "thing") : ("thing", "thing/deep/a.txt");
+        PrepareToBring(operation, coming);
+        _repository.WriteFile(staged, Mine).Git("add", staged);
+        if (!isOnDisk)
+        {
+            _repository.DeleteFile(staged);
+        }
+
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var before = _repository.Git("status", "--porcelain=v2");
+
+        var refused = await Should.ThrowAsync<FilesInTheWayException>(() => BringAsync(operation, context));
+
+        refused.Paths.ShouldBe([staged]);
+        refused.Message.ShouldStartWith(operation == "reset" && !isOnDisk
+            ? $"Nothing was done: '{staged}' changed after it was staged, and git would drop what is staged."
+            : $"Nothing was done: git would drop '{staged}', because a folder is in place of a file there, or the other way round. What you staged is in no commit. Commit or stash it first.");
+        _repository.Git("status", "--porcelain=v2").ShouldBe(before);
+        _repository.Git("show", ":" + staged).ShouldBe(Mine.TrimEnd());
+        File.Exists(_repository.FullPath(staged)).ShouldBe(isOnDisk);
+
+        _repository.Git("rm", "--quiet", "--force", staged);
+        _repository.WriteFile("other.txt", Mine).Git("add", "other.txt");
+        await BringAsync(operation, context);
+        Read(coming).ShouldBe("coming\n");
+        Read("other.txt").ShouldBe(Mine);
+    }
+
+    /// <summary>A path is nothing, a file or a folder in HEAD, the index and the other commit.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("thing=1")]
+    [InlineData("thing/a=1")]
+    public async Task WhatIsStaged_SurvivesASwitchWhereverAFolderIsInPlaceOfAFile(string head)
+    {
+        string[] commits = ["", "thing=1", "thing=2", "thing/a=1", "thing/a=2", "thing/b=1"];
+        string[] stagedFiles = ["thing", "thing/a", "thing/b"];
+        var ids = commits.ToDictionary(files => files, CommitOf);
+        var mineId = _repository.WriteFile("mine.tmp", Mine).Git("hash-object", "mine.tmp");
+        _repository.DeleteFile("mine.tmp");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var refusals = 0;
+        foreach (var (staged, target) in stagedFiles.SelectMany(staged => commits.Select(target => (staged, target))))
+        {
+            Stage(staged);
+            try
+            {
+                await BranchService.DetachAsync(Writer, context, ids[target], leftCommit: Head(), Token);
+            }
+            catch (FilesInTheWayException refused)
+            {
+                refusals++;
+                refused.Paths.ShouldBe([staged]);
+                IsStaged(staged).ShouldBeTrue();
+                var isDone = GitCli.Run(_repository.Path, null, "switch", "--quiet", "--detach", ids[target]).ExitCode == 0;
+                (isDone && IsStaged(staged)).ShouldBeFalse($"git keeps {staged} on the way from '{head}' to '{target}'");
+                continue;
+            }
+            catch (GitRefusedException)
+            {
+            }
+
+            IsStaged(staged).ShouldBeTrue($"{staged} on the way from '{head}' to '{target}'");
+        }
+
+        refusals.ShouldBeGreaterThan(0);
+
+        string CommitOf(string files)
+        {
+            Reset(_untracked);
+            if (files.Split('=') is [var file, var content])
+            {
+                _repository.WriteFile(file, content);
+            }
+
+            _repository.Git("add", "--all");
+            _repository.Git("commit", "--quiet", "--allow-empty", "--message", "Thing");
+            return Head();
+        }
+
+        void Stage(string file)
+        {
+            Reset(ids[head]);
+            _repository.Git("rm", "--quiet", "-r", "--ignore-unmatch", "thing");
+            _repository.WriteFile(file, Mine).Git("add", "--all");
+        }
+
+        void Reset(string commit)
+        {
+            _repository.Git("reset", "--quiet", "--hard");
+            _repository.Git("switch", "--quiet", "--detach", commit);
+        }
+
+        bool IsStaged(string file) => _repository.Git("ls-files", "--stage", file).Contains(mineId, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("thing/a.txt", "thing")]
+    [InlineData("thing", "thing/a.txt")]
+    public async Task AMergeOfAFolderInPlaceOfAStagedFileOrTheOtherWayRound_NamesTheStagedFile(string staged, string coming)
+    {
+        PrepareToBring("merge", coming);
+        _repository.WriteFile("f.txt", "f\n").Commit("More");
+        _repository.WriteFile(staged, Mine).Git("add", staged);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await Should.ThrowAsync<LocalChangesInTheWayException>(() => BringAsync("merge", context))).Paths.ShouldBe([staged]);
+    }
+
+    /// <summary>git brings back what it put aside without the index.</summary>
+    [Theory]
+    [InlineData("merge", true)]
+    [InlineData("fast-forward", false)]
+    [InlineData("pull", true)]
+    [InlineData("pull with rebase", true)]
+    [InlineData("rebase", true)]
+    [InlineData("rebase", false)]
+    [InlineData("history edit", true)]
+    public async Task AnAutomaticStash_DoesNotLoseAStagedVersionThatTheFileDoesNotHaveAnyMore(string operation, bool isOnDisk)
+    {
+        PrepareToBring(operation, "new.txt");
+        if (operation is "merge" or "rebase" or "history edit")
+        {
+            _repository.WriteFile("f.txt", "f\n").Commit("More");
+            _repository.WriteFile("g.txt", "g\n").Commit("Even more");
+        }
+
+        _repository.Git("config", operation is "merge" or "fast-forward" or "pull" ? "merge.autoStash" : "rebase.autoStash", "true");
+        _repository.WriteFile("a.txt", Mine).Git("add", "a.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        if (isOnDisk)
+        {
+            _repository.WriteFile("a.txt", "later\n");
+        }
+        else
+        {
+            _repository.DeleteFile("a.txt");
+        }
+
+        var refused = await Should.ThrowAsync<FilesInTheWayException>(WriteAsync);
+
+        refused.Paths.ShouldBe(["a.txt"]);
+        refused.Message.ShouldContain("changed after it was staged");
+        _repository.Git("show", ":a.txt").ShouldBe(Mine.TrimEnd());
+
+        _repository.WriteFile("a.txt", Mine);
+        await WriteAsync();
+        Read("a.txt").ShouldBe(Mine);
+
+        Task WriteAsync() => operation switch
+        {
+            "rebase" => OperationService.RebaseAsync(Writer, context, "work", "refs/heads/coming", Timeout, Token),
+            "history edit" => HistoryEditService.EditAsync(
+                Writer,
+                _temp,
+                context,
+                new HistoryEdit(
+                    "work",
+                    Head(),
+                    [new(_repository.Git("rev-parse", "HEAD~"), HistoryEditAction.Keep, Message: null), new(Head(), HistoryEditAction.Drop, Message: null)],
+                    EvenIfPublished: false),
+                Timeout,
+                Token),
+            _ => BringAsync(operation, context),
+        };
+    }
+
+    [Fact]
+    public async Task AStagedFolderInPlaceOfAFile_StaysWhenTheOtherCommitHasTheSameFile()
+    {
+        PrepareToBring("reset", "new.txt");
+        _repository.Git("rm", "--quiet", "a.txt");
+        _repository.WriteFile("a.txt/deep.txt", Mine).Git("add", "a.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await BringAsync("switch", context);
+
+        Read("a.txt/deep.txt").ShouldBe(Mine);
+        Read("new.txt").ShouldBe("coming\n");
+        _repository.Git("status", "--porcelain").ShouldBe("D  a.txt\nA  a.txt/deep.txt");
+    }
+
+    /// <summary>Makes the branch <c>coming</c> with a file that the current branch does not have.</summary>
+    private void PrepareToBring(string operation, string file)
+    {
+        _repository.DeleteFile(".env");
+        _repository.Git("switch", "--quiet", "--create", "coming");
+        _repository.WriteFile(file, "coming\n").Commit("Coming");
+        if (operation == "reset")
+        {
+            _repository.Git("switch", "--quiet", "--create", "work");
+            _repository.Git("rm", "--quiet", file);
+            _repository.Commit("Remove it");
+        }
+        else if (operation.EndsWith("without commits", StringComparison.Ordinal))
+        {
+            _repository.Git("switch", "--quiet", "--orphan", "work");
+        }
+        else
+        {
+            _repository.Git("switch", "--quiet", "--create", "work", "main");
+        }
+
+        if (operation.StartsWith("pull", StringComparison.Ordinal))
+        {
+            _repository.Git("remote", "add", "origin", _repository.Path);
+            _repository.Git("fetch", "--quiet");
+            _repository.Git("branch", "--quiet", "--set-upstream-to", "origin/coming");
+        }
+    }
+
+    private Task BringAsync(string operation, RepositoryContext context) => operation switch
+    {
+        "switch" or "switch without commits" => BranchService.SwitchAsync(Writer, context, "coming", leftCommit: null, Token),
+        "detach" => BranchService.DetachAsync(Writer, context, _repository.Git("rev-parse", "coming"), leftCommit: null, Token),
+        "create" => BranchService.CreateAsync(Writer, context, "topic", "refs/heads/coming", switchTo: true, leftCommit: null, Token),
+        "reset" => ResetService.ResetAsync(Writer, context, "work", Head(), _repository.Git("rev-parse", "coming"), ResetMode.Drop, evenIfPublished: false, Token),
+        "pull" => RemoteService.PullAsync(Writers.CreateTrusting(), context, "work", PullMode.Default, progress: null, Timeout, Token),
+        "pull with rebase" => RemoteService.PullAsync(Writers.CreateTrusting(), context, "work", PullMode.Rebase, progress: null, Timeout, Token),
+        _ => OperationService.MergeAsync(Writer, context, "work", "refs/heads/coming", Timeout, Token),
+    };
+
     [Fact]
     public async Task SwitchAsync_ToAFileRenamedOnlyInCase_IsNotStopped()
     {
@@ -385,7 +616,7 @@ public sealed class FilesInTheWayTests : IDisposable
         var steps = new HistoryEditStep[] { new(add, HistoryEditAction.Keep, null), new(rename, HistoryEditAction.Keep, null) };
 
         var refused = await Should.ThrowAsync<FilesInTheWayException>(() =>
-            HistoryEditService.EditAsync(Writer, _temp, context, new HistoryEdit(add, steps, EvenIfPublished: false), Timeout, Token));
+            HistoryEditService.EditAsync(Writer, _temp, context, new HistoryEdit("renames", add, steps, EvenIfPublished: false), Timeout, Token));
 
         refused.Paths.ShouldBe(["old/dev.key"]);
         Read("old/dev.key").ShouldBe(Mine);
@@ -405,7 +636,7 @@ public sealed class FilesInTheWayTests : IDisposable
         _repository.Git("commit", "--quiet", "--all", "--no-edit");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var refused = await Should.ThrowAsync<FilesInTheWayException>(() => OperationService.ContinueAsync(Writer, context, stoppedAt: null, Timeout, Token));
+        var refused = await Should.ThrowAsync<FilesInTheWayException>(() => OperationSteps.ContinueAsync(Writer, context, Timeout, Token));
 
         refused.Paths.ShouldBe(["new/dev.key"]);
         Read("new/dev.key").ShouldBe(Mine);
@@ -473,8 +704,8 @@ public sealed class FilesInTheWayTests : IDisposable
     }
 
     private Task LeaveAsync(string step, RepositoryContext context) => step == "abort"
-        ? OperationService.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token)
-        : OperationService.SkipAsync(Writer, _backups.Store, context, _repository.Git("rev-parse", "old"), withoutBackup: false, Timeout, Token);
+        ? OperationSteps.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token)
+        : OperationSteps.SkipAsync(Writer, _backups.Store, context, withoutBackup: false, Timeout, Token);
 
     [Theory]
     [InlineData("abort")]
@@ -549,7 +780,7 @@ public sealed class FilesInTheWayTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         var before = State();
 
-        var refused = await Should.ThrowAsync<FilesInTheWayException>(() => OperationService.ContinueAsync(Writer, context, stoppedAt: null, Timeout, Token));
+        var refused = await Should.ThrowAsync<FilesInTheWayException>(() => OperationSteps.ContinueAsync(Writer, context, Timeout, Token));
 
         refused.Paths.ShouldBe(["dev.key"]);
         Read("dev.key").ShouldBe(Mine);

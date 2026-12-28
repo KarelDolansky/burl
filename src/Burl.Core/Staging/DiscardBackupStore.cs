@@ -90,6 +90,9 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
     private const string ManifestName = "manifest.json";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
+    /// <summary>The time now, in UTC.</summary>
+    internal DateTime Now => time.GetUtcNow().UtcDateTime;
+
     /// <summary>The state a file is in: <c>missing</c>, <c>link:&lt;target&gt;</c> or the hash of its content.</summary>
     public static string StateOf(string location)
     {

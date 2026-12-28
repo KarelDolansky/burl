@@ -92,7 +92,8 @@ for them (`SchemaReferenceIds`).
   overridden with `-c` for the commands they affect (`GitCommandLine`), and `GIT_DIFF_OPTS` is removed. Settings that
   choose among correct results (`diff.algorithm`, `status.renames`) stay the user's. `UserConfigurationTests` reads a
   repository through every service with each such setting and expects the same result as without it. Writes keep the
-  user's settings, except `i18n.commitEncoding`: Burl passes commit messages as UTF-8.
+  user's settings, except `i18n.commitEncoding`, because Burl passes commit messages as UTF-8, and `commit.verbose`, with
+  which `git commit` cuts every message at a line that looks like its scissors line.
 - **Dates are read raw** (`<seconds> <±hhmm>`) by `CommitDate`, which never fails: git stores any date another program
   wrote, and one such commit must not hide the whole history.
 - **An abandoned read is killed at once.** `GitObjectReader` replaces a `cat-file` process whose answer nobody waits
@@ -132,8 +133,8 @@ for them (`SchemaReferenceIds`).
   then applies the local changes again. A write of Burl that took the lock in such a moment worked on the old branch, or
   made the other command fail there, and the user's changes were in no file any more. So a write that uses the index,
   and a save of a file, waits until nobody else has written the index for 250 ms (`Burl:Git:IndexQuietTime`, at most
-  `IndexLockWait` in all), before it looks at anything and again before each command. It reads HEAD before that wait: a
-  commit names no branch, and must not go to the one that a terminal has switched to in the meantime. `IndexLock` knows
+  `IndexLockWait` in all), before it looks at anything and again before each command. It reads HEAD before that wait, and
+  what a terminal has checked out in the meantime is another branch for it. `IndexLock` knows
   the index that Burl itself has written last by its time and length, so writes in Burl do not wait for each other, and
   a `git status` that only holds the lock does not count.
 - **A local write runs to its end.** Once it has the repository, neither a closed tab nor an aborted request stops it:
@@ -159,6 +160,17 @@ for them (`SchemaReferenceIds`).
   would take 15 s instead of 0.4, so from 50 files on `add` uses `core.fsyncMethod=batch`, and Burl then flushes the
   whole file system once (`syncfs`, about 0.1 s): with btrfs `batch` alone is not enough, and no ref names the objects
   yet. The copies of discarded files are flushed before the files go, and the restored files before the copies go.
+- **Trees are written ahead.** A commit and a stash need a new tree for each directory with a change and for all of its
+  parents, and git flushes them one by one: a commit over 1,000 directories took 3.1 s, one over 60 0.3 s. So from 50
+  directories on Burl runs `write-tree` first, or `stash create` for a stash of all changes, with `core.fsyncMethod=batch`
+  and one `syncfs` after it (`TreesAhead`). git finds the trees there and writes only the commit: 0.3 s and 0.1 s. For a
+  stash this also shortens the time in which a file that an editor saves is lost. When a file has a required filter or
+  more than 512 MB, a stash writes its trees itself, because `stash create` would read that file once more.
+- **A whole file system is flushed only where that is certain.** `syncfs` reports success also when it did nothing: the
+  kernel does not tell the program behind a FUSE file system, so with `ntfs-3g` staging 60 files ended without a single
+  flush of the disk, and a network share does not tell its server. So `DiskFlush` has a list of file systems that write
+  everything (btrfs, ext4, xfs and others). On any other one each file is flushed on its own, which takes longer. When
+  the files are in several directories, each of these is asked, because a disk can be mounted inside a working tree.
 - **git's state files are flushed too.** `core.fsync` knows objects, the index and refs, but no other file: after a
   switch `HEAD` is only in memory, like the reflogs, `MERGE_HEAD` and the whole state of a stopped rebase. After a
   power failure an empty `HEAD` means a folder that is no repository, and an empty reflog a list without the last
@@ -303,7 +315,9 @@ for them (`SchemaReferenceIds`).
   happens to the changes of the commits that leave it. `--hard` is not in the allowlist: `--keep` drops the same
   changes but refuses when that would lose an uncommitted one. `--keep` compares only the times and sizes in the index, so
   `update-index -q --refresh` runs before it; otherwise a file saved without a change would count as an uncommitted one.
-  HEAD and pushed commits are checked as for undo.
+  HEAD and pushed commits are checked as for undo. `--mixed` and `--keep` also make the index match the commit, so what is
+  staged of a file that was changed or deleted since would be nowhere: 409 `files-in-the-way` names such files. The same goes
+  for a merge, rebase, pull and history edit with an automatic stash, which git brings back without the index.
 - **Cherry-pick and revert** apply one commit (`cherry-pick <id>`, `revert --no-edit <id>`). One that stops at conflicts
   is concluded with a commit from the message box, like a merge (git keeps the original author of a cherry-pick), or
   aborted. One that would make an empty commit is taken back and reported as 409 `nothing-to-apply`. One of several
@@ -324,8 +338,9 @@ for them (`SchemaReferenceIds`).
   first commit it is that one command, because HEAD may name the new branch already. Deleting is
   `branch --delete`; git's "not fully merged" becomes 409 `branch-not-merged` with the branch's last commit, and only a
   second, explicit confirmation of that commit sends `--delete --force`. A branch that has moved since is kept (409
-  `branch-moved`): git deletes its reflog with it, so newer commits would be hard to find. Renaming is `branch --move`; `--force` is added only for a change of
-  letter case, which git on Windows would refuse because it takes the branch itself for one with the new name.
+  `branch-moved`): git deletes its reflog with it, so newer commits would be hard to find. Renaming is `branch --move`;
+  `--force` is added only for a change of letter case, which git on Windows would refuse because it takes the branch
+  itself for one with the new name.
   Names are checked with the rules of `git check-ref-format --branch` before git runs (tests compare both), and
   every name or start point is checked with `rev-parse --verify --quiet` first. `--end-of-options` is not used
   because git 2.30 lacks it; values that start with `-` are refused by the policy instead. Only exit code 1 without
@@ -351,6 +366,12 @@ for them (`SchemaReferenceIds`).
   because the choice is git's. It may refuse a write that git would have done without a loss, never the other way round.
   `--abort` and `--skip` overwrite ignored files too, but they are the way out of an operation: Burl copies such a file
   with the others it copies then, and refuses only a folder in place of a file or the other way round.
+- **Staged files in place of a folder.** Where a path is a file in one of HEAD, the index and the other commit, and a folder
+  in another one, git looks only whether the files are as in the index, not whether HEAD has them too (`switch`, a
+  fast-forward, `reset --keep`, all versions so far). A staged change or a new staged file is then gone from the index and
+  the disk without a word. `FilesInTheWay` looks for files of the index in or above the paths that change from HEAD to the
+  commit, and 409 `files-in-the-way` names the staged ones. In all other places git refuses to replace staged changes
+  itself; the tests go through all combinations with real git.
 - **Work inside submodules.** A write never enters a submodule: every one runs with `submodule.recurse=false`. With that
   setting `switch`, `reset --keep`, `checkout --ours` and the `reset --merge` inside of `merge --abort`,
   `cherry-pick --abort` and `--skip` move a submodule to the recorded commit with a reset that drops its changed files
@@ -364,7 +385,8 @@ for them (`SchemaReferenceIds`).
   so does every real merge that git (2.38 and later) refuses, for example because of local changes: it then brings back
   only what a stash has. Lost without a word is what stands in place of a tracked file (a folder, a whole repository, or a
   file or link in place of its folder) and what `git update-index --assume-unchanged` hides. `UnseenFiles` finds both with
-  `diff --raw` and `ls-files -v`: 409 `files-in-the-way` for the first, 409 `marked-files-changed` for the second. A merge
+  `diff --raw` and `ls-files -v`: 409 `files-in-the-way` for the first, 409 `marked-files-changed` for the second. A stash
+  is also refused when something stands in place of a new staged file: it has both, and cannot be applied. A merge
   that git would refuse is not started at all: 409 `local-changes-in-the-way` when anything is staged or the merge writes a
   changed file (`TouchedAsync`, which counts any file that may be the target of a rename). `reset --hard` leaves changes
   that `--skip-worktree` hides, but a conflict overwrites them, so a merge, rebase, cherry-pick or revert that touches
@@ -387,7 +409,9 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   three. When git can neither apply the changes nor add them to that list, for example on a full disk, it only prints
   `cannot store <commit>`, and a rebase still ends with success. `AutoStash` reads that message after every write, adds
   the stash to the list, and names the commit when that fails again. `pull.autoStash` (git 2.51) takes the place of both
-  settings in a pull.
+  settings in a pull. git also ends with success when it could not apply the changes, for example because a hook changed
+  the same file, and leaves them in the list with one line on its standard error. Burl reads that line too (409
+  `changes-put-aside`), but not when the changes are back with conflicts, which the status shows.
 - **Changes that a merge resets.** Since git 2.38 a merge that git gives up, for example at a file that it cannot write,
   resets all tracked files and then applies the local changes again, those of files outside the merge too. When that
   fails as well, git does not say so: on a disk that another program had filled, a change in a file that the merge does
@@ -435,6 +459,20 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   rebase): 409 `names-too-long`. A clone is the exception, because its files are not known before: git leaves the
   repository with an empty index then, so all files look deleted and the deletion staged, and 422
   `clone-not-checked-out` says how to get them.
+- **Branches whose names are the same here.** git keeps a branch in a file with its name until `git gc` moves all of them
+  to `packed-refs`. On a disk that does not tell upper and lower case apart (`REFS` exists) it then creates `Topic` beside a
+  packed `topic` without a word, and takes the commits of `Topic` for those of `topic`: a commit goes to the wrong branch, and
+  `branch --delete topic` checks whether `Topic` is merged and deletes both. Beside `Fix/one` it stores `fix/two` as
+  `Fix/two`, and after the next `git gc` HEAD names a branch without commits. So Burl (`SharedRefFiles`) refuses a new name
+  that differs from another one, or from its folder, only in letter case (409 `name-collides`), and for tags the same. When
+  such names are there already, from a terminal, it neither switches to, starts from, deletes nor renames a branch
+  whose file belongs to another one, nor commits on it, and says that `git pack-refs --all` separates them (409
+  `names-shared`). A current branch that git has under another spelling can be switched to by that name, which only
+  changes HEAD when git takes it for a branch without commits. When a fetch cannot store two such branches of a remote, it
+  names them (409 `remote-names-collide`). The reftable format has none of this.
+- **Files whose names are the same here.** In a repository from Linux `File.txt` and `file.txt` can be two files. A clone on
+  Windows writes one over the other and ends with success; only a warning on standard error names them. The second one
+  then looks changed, and a commit of that replaces its content by that of the first. 422 `names-collide` says so.
 - **A failed `post-checkout` hook is not a refusal.** git runs it after `switch`, `restore` and `checkout` have done
   their work and ends with its exit code. Burl looks whether HEAD moved to the target, or whether every file was
   written, and then reports 422 `checkout-hook-failed` ("Done, but a hook failed") with the hook's output; a discard
@@ -486,15 +524,30 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
 - **Push** sends exactly one branch with an explicit refspec (`refs/heads/<b>:refs/heads/<b>`, `--porcelain` for
   the result): to its upstream when the upstream has the same name, otherwise only to a remote the user chooses,
   which becomes the upstream (`--set-upstream`), as git's `push.default=simple` would. A rejection is 409
-  `push-rejected` with `reason` (`fetch-first`, `non-fast-forward`, `stale-info`, `remote-rejected`, `other`). Forcing
-  is only `--force-with-lease --force-if-includes`: the remote branch must still be where the last fetch saw it,
-  and that commit must have been part of the local branch. A forced push goes to the remote the rejected one went to
-  and sets the upstream like it.
-- **The branch a question named** is sent with the answer. Pull, push, merge, rebase, cherry-pick and revert work on the
-  branch that is checked out, which may be another one by the time the user answers "Merge … into main?" or chooses
-  "Force push"; the host then does nothing and answers 409 `branch-changed`. It asks git with
-  `symbolic-ref --quiet HEAD`, the only form of that command in the read allowlist, which also names a branch without
-  commits.
+  `push-rejected` with `reason` (`fetch-first`, `non-fast-forward`, `stale-info`, `not-integrated`, `remote-rejected`,
+  `other`). Forcing is only `--force-with-lease --force-if-includes`: the remote branch must still be where the last fetch
+  saw it, and that commit must have been part of the local branch. git before 2.98 cannot tell the latter while the tracking
+  ref has no reflog, as right after a clone, and may refuse; Burl then looks for the commit in the reflog of the local
+  branch itself, as newer git does, and forces with `--force-with-lease=refs/heads/<b>:<commit>`. A forced push goes to the
+  remote the rejected one went to and sets the upstream like it. The UI offers it only after `non-fast-forward`, the one
+  rejection that forcing can get past, and lists the commits that it would delete from the remote (`replaced`). These are
+  the ones between the local branch and the tracking ref, which is exact because the lease refuses any other state of the
+  remote. Without a commit in common the list is the whole history of the remote branch, and the dialog says so.
+- **Shallow clones** (`git clone --depth`). git takes the oldest commits of such a clone for ones without a parent and
+  says nothing. An amended one then has no history, and a forced push of it deletes all earlier commits from the remote; a
+  revert of one deletes all of its files; a cherry-pick or rebase applies all of them. Burl reads the list of these
+  commits (`shallow` in the git directory) before a write that would replace one or needs its changes, and before a
+  forced push, and refuses with 409 `commits-not-downloaded`, which names `git fetch --unshallow`. That does not help a
+  branch whose oldest commit was amended in a terminal already, so the refused push names the `git reset --soft` that
+  puts the work back on top of the history instead.
+- **The branch a question named** is sent with the answer. Every write that moves the current branch works on the one that
+  is checked out, which may be another one by the time the user answers "Merge … into main?", chooses "Force push" or
+  presses Commit; the host then does nothing and answers 409 `branch-changed`. A commit, "Undo last commit", "Reset" and an
+  edit of the history name the commit as well, but that is not enough: right after `git switch --create` two branches are at
+  the same one, and the reset asked for on `main` moved the new branch. The name costs nothing, because the write knows
+  HEAD already (`HeadPosition`). Only before the first commit it asks git with `symbolic-ref --quiet HEAD`, the only form
+  of that command in the read allowlist. git prints `(null)` for a HEAD that points outside of `refs/heads/`; the status
+  then has the full name of the ref.
 - **Stashes** are addressed by their commit id (404 `stash-not-found` when it is gone), and `git stash apply` takes it.
   git deletes a stash only by its place in the list, and a `git stash` in a terminal shifts the places: a drop that had
   waited for its lock deleted the stash that the terminal had just saved, and `stash pop` can do that as well. So a pop
@@ -507,13 +560,14 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   replace: some files are still changed then, and others are deleted. Burl stashes nothing when it cannot replace one of
   the files (409 `files-held`). When git stops nevertheless (a program uses an untracked directory), Burl says that the
   stash was made (409 `stash-incomplete`) and not that git refused. Applying and popping restore the staged part
-  (`--index`) unless the user chose otherwise after 409 `stash-index-conflict`; conflicts leave unmerged files and keep
-  a popped stash (`conflicts: true`). Without paths `stash` runs without `--literal-pathspecs`, because it hands its own
-  `:/` pathspec to the commands it runs, which literal pathspecs would turn into a file name. git ends a merge,
-  cherry-pick or revert when it cleans the whole working tree, and popping the stash does not bring it back, so all
-  changes are not stashed while one waits for its commit (409 `operation-not-stashable`). git restores untracked files
-  last and stops at one that exists, with the other changes applied already; Burl looks first and applies nothing then
-  (409 `stash-files-in-the-way`).
+  (`--index`) unless the user chose otherwise after 409 `stash-index-conflict`; conflicts leave unmerged files and
+  keep a popped stash (`conflicts: true`). A stash applied without its staged part also stays in the list when it has
+  staged another version of a file than the folder had (409 `stash-not-dropped`), because that one would be nowhere.
+  Without paths `stash` runs without `--literal-pathspecs`, because it hands its own `:/` pathspec to the commands it
+  runs, which literal pathspecs would turn into a file name. git ends a merge, cherry-pick or revert when it cleans
+  the whole working tree, and popping the stash does not bring it back, so all changes are not stashed while one waits
+  for its commit (409 `operation-not-stashable`). git restores untracked files last and stops at one that exists, with
+  the other changes applied already; Burl looks first and applies nothing then (409 `stash-files-in-the-way`).
 - **What an editor saves during a stash.** `git stash push` reads the changed files, writes each content until it is
   on the disk, and then sets the files back without another look at them. What an editor saves in between is in no file
   and in no stash. Because every write waits for the disk, that time was 0.2 s with 20 files and 1.2 s with 400. So Burl
@@ -522,6 +576,98 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   are, nearly all of them for the flushes of the commits and the ref, without which a power cut could take the stash. A
   stash of 400 files takes 0.3 s instead of 1.4. Files with a required filter are left out, because Git LFS would run
   twice. If a content cannot be written ahead, the stash writes it as before.
+- **Binary files that `.gitattributes` calls text.** With `* text` or `* eol=lf` git converts line endings in every file,
+  an image too; only `text=auto` looks at the content. It stores each CR LF as LF, or writes LF as CR LF later, warns on
+  its standard error and ends with success. A stash and a pop damaged an image for good that way: 5443 bytes became
+  5391, and nobody said a word. So Burl looks for such files before it stashes, and before a merge, rebase or pull that
+  may put changes aside (`BinaryAsText`), and does nothing when there is one (409 `binary-as-text`). Staging leaves the
+  file in the folder as it is, so it is not refused, but when it is done an error names the files that the index has with
+  other bytes (409 `staged-otherwise`). An applied stash is compared with the files afterwards, because the attributes may be others than
+  when it was made, for example on another branch. A binary file whose line feeds git converted then keeps the stash in the
+  list, also after a pop (409 `binary-as-text` again); one that git merged is not damaged. A
+  new `.gitattributes` that goes into the stash comes back last, so the others have to be safe without it as well. The
+  messages say which line to add: `*.png -text`. A file is binary when git's own rule for
+  `text=auto` says so, except that a carriage return alone does not count, because that is a text with damaged line
+  endings. The changed files are read first, and `check-attr` runs only when one of them is binary. Staging starts from
+  git's warnings and costs nothing without them; where `core.safecrlf=false` hides them, Burl turns them on for the
+  command. With `core.safecrlf=true` git refuses itself. Texts with mixed line endings are not reported: to convert them
+  is what the attribute is for. Left out are files that a filter changes first, such as Git LFS, and texts in UTF-16 or
+  UTF-32 with a `working-tree-encoding`.
+- **Files that are always changed.** The repository can have a file in another form than `.gitattributes` asks for: a text
+  with CR LF under `* text`, a file that Git LFS should have, one from before a filter or an encoding was set. git takes
+  such a file for changed as soon as it has written it, and it does not overwrite a changed file, so a stash with one of
+  them is never applied, not even in part: the changes were stuck in the list, and git only said to commit or stash the
+  changes first. `AlwaysChanged` looks for such files before a stash and before a merge, rebase, pull or history edit that
+  may put changes aside, and nothing is done when there is one (409 `always-changed`, which says to commit it first). Line
+  endings and Git LFS pointers are read from the contents; for other filters, encodings and `$Id$` git converts the
+  content once there and back (`cat-file --filters`, `hash-object --path`). `text=auto` is no problem, because git keeps
+  the CR LF of a file that has them; only when the file has a filter as well, Burl cannot tell which of the two takes them
+  away, and counts it. A stash from before, or one that git made on the command line, can be applied after
+  such files are committed, without conflicts in every line, because Burl sets `merge.renormalize` for it. The attributes
+  are those of the working tree, unless the stash takes a `.gitattributes` too: a new one that stays in the folder counts
+  for git as soon as the stash is made. A stash of some files with a `.gitattributes` among them is refused when that
+  would change the others (409 `path-not-stashable`): git writes them with the attributes that it takes away. The same
+  answer comes when a changed `.gitattributes` stays in the folder and is not staged: git stores the files by it, but
+  brings them back by the one of the index. Not found: contents over 256 MB, and with git before 2.43 a change of
+  `.gitattributes` in the same stash.
+  Discarding such a file succeeds but leaves it in the list of changes, so the bar that offers to undo names it and says why.
+- **Files that a filter stores without a part.** A `clean` filter can leave out the results of a notebook (`nbstripout`) or a
+  password. git then takes a file whose results alone changed for unchanged and leaves it alone, but a stash of a file with
+  other changes brings it back without them, and git does not say so. Before a stash Burl stores the contents of the changed
+  files that have a filter, lets git convert them back (`cat-file --filters`) and compares them with the files, line endings
+  aside (`FilteredAway`). When one differs, nothing is done (409 `filtered-away`); the user can stash anyway
+  (`evenIfFiltered`). Where git would put changes aside itself, for a merge or a rebase, Burl does not ask but says to stash
+  or commit first. Git LFS is left out, because it brings back what it stored. The contents are compared while git writes
+  them, so their size does not matter. A switch or a rebase replaces committed files without that part, as in every git:
+  the filter says that it does not count.
+- **Files that come back before their `.gitattributes`.** git stores all files of a stash by the `.gitattributes` of the
+  folder. Since 2.34 it brings the tracked files back first and the untracked ones after them, so a new `.gitattributes`
+  that is not staged came too late: a file for which it names a filter, Git LFS or a `working-tree-encoding` was left as
+  the repository stores it, encrypted, as a pointer or in UTF-8, and the stash was gone. Burl asks `check-attr` for the
+  attributes of the folder and, with `--cached`, for those of the index, which are the ones that count then. When the
+  filter or the encoding of a file differs, nothing is stashed (409 `path-not-stashable`), and staging `.gitattributes` is
+  enough to go on. Git before 2.34 may do it the other way round, so there an untracked file is refused beside a changed
+  `.gitattributes` until that is committed. Line endings alone are no reason: a text can come back with LF where the new
+  attributes ask for CR LF, which is no change to git, and the next checkout of the file writes them as asked.
+- **The staged part of a stash.** `stash.index` makes git restore the index of every stash, and when that has conflicts it
+  applies nothing. The user chooses in Burl whether to restore it, so without that choice Burl turns the setting off.
+  Git before 2.98 takes everything out of the index before it restores the staged part, and then refuses the stash, because
+  the index is not as it was. Everything was unstaged then, and a staged version that differs from the file was nowhere. So
+  with such a git Burl does not start while anything else is staged (409 `stash-index-conflict`) and offers to apply the
+  stash without staging. The same answer comes when that git refuses because the staged part has a new `.gitattributes`.
+- **Repositories inside a repository.** `git add` of a folder that is a repository of its own stores only the id of its
+  commit, prints a warning and ends with success; whoever clones the outer repository gets an empty folder. Burl says so
+  when the staging is done (409 `staged-otherwise`), unless `.gitmodules` has the folder, and explains both ways out: move
+  its `.git` away, or make it a submodule. git puts nothing of such a folder into a stash. Before, a stash of only that
+  folder was empty and reported as made; now it is refused (409 `path-not-stashable`). A stash of all changes, or of a
+  folder around it, takes the others and leaves the repository in the list of changes. git gets the names of the changed
+  files then instead of the folder, because it stops half way at a repository without commits. Discarding never deletes one.
+- **Files whose names are the same here.** A repository from Linux can have `A.txt` and `a.txt`. On a disk that does not tell
+  upper and lower case apart they are one file: git shows the content of one as a change of the other, and `git add`
+  stores it there without a word. So before staging on such a disk (`.GIT` exists) Burl looks for names in the index that
+  differ only in letter case and are one file, leaves those out, stages the rest and says so (409 `staged-otherwise`); lines
+  of such a file are not staged at all. Staging that the file is deleted works. The checksum at the end of the index says
+  whether the names have to be read again.
+- **Files renamed only in letter case.** On such a disk git finds a tracked `École.md` also when it was renamed to
+  `école.md`, and shows the new name as another, untracked file. `core.ignoreCase` should prevent that, but git compares
+  only the letters A to Z, and the setting is missing in a repository from Linux and turned off by people who want to see
+  such a rename. Then `git add` stores the one file under both names, deleting the "new" file deletes the tracked one, and
+  a stash with untracked files has it twice and cannot be applied. So Burl compares the new names with those of the index
+  (`RenamedInCase`), only when the setting or a letter outside of A to Z makes it necessary. It leaves such a file out when
+  staging (409 `staged-otherwise`, with the command that makes a rename of it), and refuses to discard it, unless the
+  tracked name is discarded too, or to stash it (409 `renamed-in-case`). A rename that is staged cannot be put aside
+  either, by a stash or by a merge or rebase that may do so itself, whatever the setting is: git writes the old name
+  again, which is the same file, and then either stops half way or keeps both names. A stash with such a rename, made in a
+  terminal, is applied only together with its staged part.
+- **Staged files in other letter case.** With `core.ignoreCase` git takes a tracked `Read.md` for the `read.md` that a
+  switch, merge or stash brings, and replaces it when it has the staged content, which is in no commit. `FilesInTheWay`
+  looks for such files among the staged ones and refuses (409 `files-in-the-way`). A committed file does not stop anything.
+- **Links that are text files here.** Git for Windows mostly works with `core.symlinks=false`: a link of the repository is a
+  text file with the path that it leads to, and `git add` stores whatever the file has as that path. A text typed into
+  `CLAUDE.md`, a link to `AGENTS.md`, or just a line end that an editor adds, becomes a link that leads nowhere on other
+  computers; with more than 4,095 bytes a clone on Linux fails. So Burl leaves out such a file when its new content is
+  empty, too long or has a line end, and says how to keep the link or to make an ordinary file of it (409
+  `staged-otherwise`). A content that can be a path is staged, also when nothing is there: a link may lead anywhere.
 - **Stashing some files** passes their paths like staging does, always with `--include-untracked`. git then checks the
   paths only after it created the stash, so Burl first refuses (409 `path-not-stashable`) a staged deletion, a staged
   new file missing from the working tree and a path that is gone; git would leave a stash that may not apply. git
@@ -546,11 +692,15 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   tracked files with a conflict or a change; when git is done, those of the files it left alone are deleted again. A file
   staged exactly as in the commit being applied is not copied: git staged it, and the commit has it. A merge of
   thousands of files would otherwise push the copies of real work out of the store. When the copies would be too large,
-  nothing is done and the user is asked to go on without undo.
-- **Continue and skip name the commit** the banner showed, and the host does nothing when the operation has stopped at
-  another one since (409 `operation-moved-on`). The buttons work again before the new state is read, so a second click
-  could leave out a commit nobody saw. The second click of a double click is ignored there and at "Undo last commit":
-  these buttons act on the next commit each time.
+  nothing is done and the user is asked to go on without undo. The copies are of the files on the disk: an older version
+  that is only staged is not among them, nor one of an automatic stash that a terminal made.
+- **Continue, skip and abort name the operation and the commit** the banner showed (`SeenOperation`), and the host does
+  nothing when it has stopped at another commit since, or when it is over and another operation is in progress (409
+  `operation-moved-on`): "Abort the merge?" must not take back a rebase that a terminal has started meanwhile. A commit
+  names them too: it would end a merge that the terminal has just started, or give an ordinary commit the message of a
+  merge that is over. After a step the buttons work again before the new state is read, so a second click could leave
+  out a commit nobody saw. The second click of a double click is ignored there and at "Undo last commit": these buttons
+  act on the next commit each time.
 - **Repository formats.** With the reftable format, the default from git 3.0 on, `CHERRY_PICK_HEAD`, `REVERT_HEAD` and
   `REBASE_HEAD` are refs in tables instead of files. A `reftable` directory in the git directory tells, and Burl then
   lists them with `for-each-ref --include-root-refs`. It takes no branch of the same name for one, and does not leave out
@@ -565,12 +715,15 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   `conflict:incoming`), so they are the versions git merged. The middle is the working-tree file with git's conflict
   markers, in the same edit buffer as any other edit: a merge started elsewhere, half resolved or edited in another
   program opens as it is, and nothing is written until it is saved. The conflicts are found in the text again after
-  every edit; a block without all of its markers is text. The gutters compare a side with the text in which every
-  conflict has that side's lines, so git's hunks are only the other side's clean changes and the user's edits; the
-  conflicts are put between them afterwards. A file that is not text or has undecodable bytes is shown as HEAD → working
-  tree, which is also there on request. A file that one side deleted is shown as the common ancestor (`:1:`,
-  `conflict:base`) → working tree, so the diff is what the other side changed, and a bar says which side did what and
-  offers to keep the file or accept the deletion.
+  every edit; a block without all of its markers is text. Lines of the versions can look like markers, such as the
+  underline of a title of seven letters or an example of a conflict in a document. Then git's own markers are those that
+  leave the lines of both versions between them, together with the lines before and after the conflict. When none or
+  more than one choice does, because the conflict was edited, its sides cannot be taken and the buttons say why. The
+  gutters compare a side with the text in which every conflict has that side's lines, so git's hunks are only the other
+  side's clean changes and the user's edits; the conflicts are put between them afterwards. A file that is not text or
+  has undecodable bytes is shown as HEAD → working tree, which is also there on request. A file that one side deleted is
+  shown as the common ancestor (`:1:`, `conflict:base`) → working tree, so the diff is what the other side changed, and
+  a bar says which side did what and offers to keep the file or accept the deletion.
 - **Editing the history** is one interactive rebase whose steps the user prepares in Burl. The request names every
   commit from the oldest edited one to HEAD, checked against `log --first-parent`: they must be the end of the branch
   as it is now, without a merge and at most 200. The commits before the first change are left out of the rebase and keep
@@ -582,14 +735,25 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   `commit --fixup=amend:`, a subject that git removes before the message, because git would remove the first line of a
   message that starts with `amend!`. When something is squashed or gets a new message, the option is `--empty=keep`: git
   does both to HEAD, and if the commit meant left the branch because its changes are there already, HEAD is the one before. A
-  conflict stops the edit like any other rebase.
-- **Lines starting with `#` stay in the messages of a rebase that stopped** (`#12 Fix …`). `rebase --continue` cleans the
-  message as if an editor had been open, which drops them, and a message without other lines stops the rebase for good.
-  Burl starts a rebase, a pull and a history edit with `commit.cleanup=scissors`, so git writes the names of the
-  conflicted files below a scissors line, and continues with the same setting only when that line is there: a rebase
-  started elsewhere would keep the names in the message, and a squash git's own comments, so those continue by git's own
-  rule (`commit.cleanup=default`, given only when the user set another value): the pending message loses its lines with
-  `#`, the commits that follow keep theirs. The scissors setting also removes repeated blank lines and spaces at the ends of lines from the
+  conflict stops the edit like any other rebase. The history cannot start with a commit that changes files of the ones
+  before it (422 `history-not-editable`): git resolves such a conflict only on top of an empty commit without a message,
+  which then stays.
+- **Steps stay with the commit they are for.** When nothing is left of the commit that a rebase stopped at, because it is
+  skipped or resolved so, git applies the `fixup` and `squash` steps after it to the commit before, even to one that the
+  rebase does not contain. Before such a step Burl changes the rest of the list (`rebase --edit-todo`): the first commit
+  with changes becomes a commit of its own and new messages for the missing one are left out. A `fixup -C` with changes,
+  which only a rebase started elsewhere can have, is refused. A commit that the user made by hand at the stop is what the
+  steps are for, and the list stays.
+- **A rebase that stopped keeps whole messages**, also lines starting with `#` (`#12 Fix …`) and text below a line that
+  looks like git's scissors line. `rebase --continue` cleans the message as if an editor had been open, and a message
+  without other lines stops the rebase for good. So `core.editor` is a shell function that puts the commit's own message in
+  place of the one git prepared; at an `edit` step, where the commit is made already, it is that of HEAD, and for a commit
+  that others are squashed into without their messages the one git keeps
+  in `rebase-merge/message-fixup`. Only a message that git has to put together (`squash`, `fixup -C`, `--signoff`) loses its
+  comments by git's own rule; one of a later `reword` step stays as it is. When the last of several squashed commits is skipped, git cleans the message without an
+  editor; Burl then adds a `fixup -C` step with the message (git 2.32). A rebase, a pull and a history edit run with
+  `commit.cleanup=scissors`, so the names of the conflicted files are below a scissors line and the messages of the commits
+  that follow keep their lines. That setting also removes repeated blank lines and spaces at the ends of lines from the
   messages of rebased commits, as `git commit` does. A stopped cherry-pick or revert offers the message without git's
   list of conflicts, with all lines of its own. A revert always gets the usual title (`revert.reference=false`), because
   git's other form is a placeholder for an editor.
@@ -620,6 +784,11 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   POST requests with a JSON body: a long list does not fit in a URL.
 - **Long paths on Windows.** `-c core.longpaths=true` is a global argument on Windows, so git reads working trees with
   paths over 260 characters; it changes how files are accessed, not what is written.
+- **Executable files on Windows.** Git on Windows sees no file as executable. A repository that git on Linux made (in
+  WSL, or copied) says `core.fileMode=true` in its config, so there each script looks changed, and staging it with other
+  changes would take the executable bit away for everyone. `-c core.fileMode=false` is a global argument on Windows: git
+  then keeps the mode the repository has. So a mode that WSL changed is not shown on Windows, also not with
+  `core.WSLCompat`. A repository opened over SSH uses git on Linux and is read with its own setting.
 - **Reserved names on Windows.** Windows takes a device for names such as `nul` and `aux.c`, and drops dots and spaces at
   the end of a name. WSL and other programs do create such files, and git lists them. `RepositoryPath` then returns the
   location with the `\\?\` prefix, which names exactly that file; without it, discarding `a.` would delete `a`.

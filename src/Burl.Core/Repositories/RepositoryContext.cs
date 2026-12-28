@@ -3,6 +3,7 @@ using Burl.Core.Files;
 using Burl.Core.Git;
 using Burl.Core.Ssh;
 using Burl.Core.Trust;
+using Burl.Core.Writing;
 
 namespace Burl.Core.Repositories;
 
@@ -48,6 +49,9 @@ public sealed record RepositoryContext(
     /// commits that leave their branch.
     /// </summary>
     public bool KeepsReflog { get; init; } = true;
+
+    /// <summary>Finds tracked files that git would store wrong.</summary>
+    internal UnstorableFiles UnstorableFiles { get; } = new();
 
     public bool IsBare => WorkingTree is null;
 

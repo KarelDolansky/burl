@@ -159,9 +159,8 @@ public sealed record OperationDetails(
         _ => OperationHead.Merge,
     };
 
-    /// <summary>Whether the message git prepared ends with git's comments below a scissors line (<c>commit.cleanup=scissors</c>).</summary>
-    internal static async Task<bool> HasScissorsAsync(RepositoryContext repository, CancellationToken cancellationToken) =>
-        await ReadPreparedMessageAsync(repository, cancellationToken) is { } message && message.Split('\n').Any(IsScissors);
+    /// <summary>Whether git would cut the message there (<c>commit.cleanup=scissors</c>).</summary>
+    internal static bool HasScissors(string message) => message.Split('\n').Any(IsScissors);
 
     private static async Task<string?> ReadPreparedMessageAsync(RepositoryContext repository, CancellationToken cancellationToken)
     {

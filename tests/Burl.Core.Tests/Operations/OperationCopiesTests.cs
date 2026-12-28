@@ -41,7 +41,7 @@ public sealed class OperationCopiesTests : IDisposable
 
     private static RepositoryWriter Writer => Writers.Create();
 
-    private Task AbortAsync(RepositoryContext context) => OperationService.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token);
+    private Task AbortAsync(RepositoryContext context) => OperationSteps.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token);
 
     private Task<IReadOnlyList<UndoableDiscard>> KeptAsync(RepositoryContext context) => DiscardService.ListAsync(Writer, _backups.Store, context, Token);
 
@@ -96,7 +96,7 @@ public sealed class OperationCopiesTests : IDisposable
         _repository.WriteFile("a.txt", "resolved\n").WriteFile("b.txt", "mine\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var outcome = await OperationService.SkipAsync(Writer, _backups.Store, context, stoppedAt: null, withoutBackup: false, Timeout, Token);
+        var outcome = await OperationSteps.SkipAsync(Writer, _backups.Store, context, withoutBackup: false, Timeout, Token);
 
         outcome.StoppedIn.ShouldBeNull();
         Read("a.txt").ShouldBe("main\n");
@@ -169,14 +169,14 @@ public sealed class OperationCopiesTests : IDisposable
         await Should.ThrowAsync<DiscardBackupTooLargeException>(() =>
             OperationService.TakeSideAsync(Writer, backups, context, ["a.txt"], ConflictSide.Incoming, withoutBackup: false, Token));
         await Should.ThrowAsync<DiscardBackupTooLargeException>(() =>
-            OperationService.SkipAsync(Writer, backups, context, stoppedAt: null, withoutBackup: false, Timeout, Token));
+            OperationSteps.SkipAsync(Writer, backups, context, withoutBackup: false, Timeout, Token));
         await Should.ThrowAsync<DiscardBackupTooLargeException>(() =>
-            OperationService.AbortAsync(Writer, backups, context, withoutBackup: false, Token));
+            OperationSteps.AbortAsync(Writer, backups, context, withoutBackup: false, Token));
 
         Read("a.txt").Length.ShouldBe(101);
         (await StatusService.DetectOperationAsync(context, Token)).ShouldBe(OperationInProgress.Rebase);
 
-        await OperationService.AbortAsync(Writer, backups, context, withoutBackup: true, Token);
+        await OperationSteps.AbortAsync(Writer, backups, context, withoutBackup: true, Token);
 
         Read("a.txt").ShouldBe("topic\n");
         _backups.IsEmpty.ShouldBeTrue();
@@ -191,7 +191,7 @@ public sealed class OperationCopiesTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         var changed = await Should.ThrowAsync<DiscardFilesChangedException>(() =>
-            OperationService.AbortAsync(Writer, backups, context, withoutBackup: false, Token));
+            OperationSteps.AbortAsync(Writer, backups, context, withoutBackup: false, Token));
 
         changed.Paths.ShouldBe(["a.txt"]);
         Read("a.txt").ShouldBe("written meanwhile\n");

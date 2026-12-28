@@ -43,6 +43,38 @@ public sealed class LineStagingServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task StageLinesAsync_RefusesAFileThatIsAnotherTrackedOneToo()
+    {
+        Assert.SkipUnless(Path.Exists(_repository.FullPath(".GIT")), "The file system tells upper and lower case apart.");
+        _repository.Git("-c", "core.ignoreCase=false", "update-index", "--add", "--cacheinfo", $"100644,{_repository.Git("rev-parse", ":a.txt")},A.txt");
+        _repository.WriteFile("a.txt", "ONE\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var hunks = await WorkingTreeHunksAsync(context);
+        var before = _repository.Git("ls-files", "--stage");
+
+        (await Should.ThrowAsync<StagedOtherwiseException>(() => LineStagingService.StageLinesAsync(Writer, context, "a.txt", Whole(hunks, 0), Token)))
+            .LeftOut.Colliding.Paths.ShouldBe(["a.txt"]);
+
+        _repository.Git("ls-files", "--stage").ShouldBe(before);
+    }
+
+    [Fact]
+    public async Task StageLinesAsync_RefusesALinkWhoseTextIsNoPath()
+    {
+        _repository.Git("config", "core.symlinks", "false");
+        _repository.Git("update-index", "--add", "--cacheinfo", $"120000,{_repository.Git("rev-parse", ":a.txt")},a.txt");
+        _repository.WriteFile("a.txt", "ONE\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var hunks = await WorkingTreeHunksAsync(context);
+        var before = _repository.Git("ls-files", "--stage");
+
+        (await Should.ThrowAsync<StagedOtherwiseException>(() => LineStagingService.StageLinesAsync(Writer, context, "a.txt", Whole(hunks, 0), Token)))
+            .LeftOut.BrokenLinks.ShouldBe(["a.txt"]);
+
+        _repository.Git("ls-files", "--stage").ShouldBe(before);
+    }
+
+    [Fact]
     public async Task StageLinesAsync_FindsTheShownChangeAmongVeryManyInALongFile()
     {
         const int Lines = 40_000;

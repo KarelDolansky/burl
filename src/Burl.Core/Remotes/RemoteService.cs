@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.ExceptionServices;
 using System.Text;
 using Burl.Core.Branches;
@@ -42,6 +43,7 @@ public static class RemoteService
     private static readonly IReadOnlySet<int> ConfigExitCodes = new HashSet<int> { 0, 1 };
     private static readonly IReadOnlySet<int> ForkPointExitCodes = new HashSet<int> { 0, 1, 128 };
     private const long MaxFetchHeadBytes = 64 * 1024 * 1024;
+    private const int ShownReplacedCommits = 10;
 
     /// <summary>Variables with an ssh program of the user's.</summary>
     private static readonly IReadOnlyList<string> SshVariables = ["GIT_SSH_COMMAND", "GIT_SSH"];
@@ -65,6 +67,7 @@ public static class RemoteService
     /// <param name="cancellationToken">Cancels the fetch.</param>
     /// <exception cref="ArgumentException">The remote is not configured.</exception>
     /// <exception cref="FetchOverwritesBranchesException">The configuration lets the fetch replace or delete local branches.</exception>
+    /// <exception cref="RemoteNamesCollideException">The remote has names that this disk does not tell apart.</exception>
     /// <exception cref="RemoteAuthenticationFailedException">The remote refused or needed credentials.</exception>
     /// <exception cref="GitRefusedException">git failed and said why (for example an unreachable host).</exception>
     public static Task FetchAsync(
@@ -87,7 +90,7 @@ public static class RemoteService
 
             var config = await session.ReadConfigAsync(token);
             EnsureKeepsBranches(repository, config, remote is null ? FetchedByAll(config) : [remote]);
-            await NetworkAsync(session, command, new WriteInput(null, timeout, Progress: progress), token);
+            await FetchAsync(session, command, new WriteInput(null, timeout, Progress: progress), isPull: false, token);
         }, cancellationToken);
     }
 
@@ -205,7 +208,10 @@ public static class RemoteService
     /// <exception cref="UpstreamMissingException">The branch has no upstream.</exception>
     /// <exception cref="PullNotFastForwardException">Only fast-forwarding was allowed and the branches have diverged.</exception>
     /// <exception cref="FetchOverwritesBranchesException">The configuration lets the fetch replace or delete local branches.</exception>
+    /// <exception cref="RefFileSharedException">git takes another branch for the current one, whose name differs only in letter case.</exception>
+    /// <exception cref="RemoteNamesCollideException">The remote has names that this disk does not tell apart.</exception>
     /// <exception cref="RemoteAuthenticationFailedException">The remote refused or needed credentials.</exception>
+    /// <exception cref="EarlierCommitsMissingException">git needs commits that a shallow clone does not have.</exception>
     /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
     /// <exception cref="MarkedFilesChangedException">git could throw away changes of files it was told to take for unchanged.</exception>
     /// <exception cref="LocalChangesInTheWayException">git would refuse the merge because of local changes.</exception>
@@ -237,15 +243,16 @@ public static class RemoteService
             var plan = PullPlan.Read(config, head.Branch, mode);
             EnsureKeepsBranches(repository, config, [head.UpstreamRemote]);
             var forkPoint = plan.Rebases ? await ForkPointAsync(session, head, token) : null;
-            await NetworkAsync(session, ["fetch", "--progress", "--no-recurse-submodules", head.UpstreamRemote], new WriteInput(null, timeout, Progress: progress), token);
+            await FetchAsync(session, ["fetch", "--progress", "--no-recurse-submodules", head.UpstreamRemote], new WriteInput(null, timeout, Progress: progress), isPull: true, token);
 
             // The fetch can take long, and other programs work in the repository meanwhile.
             await session.HoldWorkingTreeAsync(token);
             await ExpectedBranch.EnsureAsync(session, head.Branch, token);
             var running = await RunningAsync(repository, token);
             var fetched = await FetchedToMergeAsync(repository, token);
-            await EnsureNothingInTheWayAsync(session, plan, fetched, token);
-            var command = await CommandAsync(session, plan, fetched, forkPoint, token);
+            var stashes = await AutoStash.IsSetAsync(session, plan.Rebases ? "rebase" : "merge", isPull: true, token);
+            await EnsureNothingInTheWayAsync(session, plan, fetched, stashes, token);
+            var command = await CommandAsync(session, plan, fetched, forkPoint, stashes, token);
             if (!fetched.SequenceEqual(await FetchedToMergeAsync(repository, token), StringComparer.Ordinal))
             {
                 throw new GitRefusedException("Nothing was merged: another program fetched into this repository meanwhile. Pull again.");
@@ -255,7 +262,7 @@ public static class RemoteService
             token.ThrowIfCancellationRequested();
             token = CancellationToken.None;
             progress?.StartWriting();
-            var input = new WriteInput(null, timeout, OperationService.StopExitCodes, progress, OperationService.KeepCommentLines, ReflogAction: "pull");
+            var input = new WriteInput(null, timeout, OperationService.StopExitCodes, progress, [RebaseSteps.KeepCommentLines], ReflogAction: "pull");
             var result = await NetworkAsync(session, command, input, token);
 
             if (result.ExitCode == 0)
@@ -272,6 +279,11 @@ public static class RemoteService
             if (running is null && await OperationService.StoppedAtConflictAsync(session, repository, result, token) is { } operation)
             {
                 return new PullResult(operation);
+            }
+
+            if (EarlierCommitsMissingException.MayExplain(result.StandardError) && await EarlierCommits.ExplainUnrelatedAsync(session, failure, token) is { } missing)
+            {
+                throw missing;
             }
 
             throw new GitRefusedException(result.Messages(), failure);
@@ -293,7 +305,9 @@ public static class RemoteService
     /// <exception cref="ArgumentException">The remote is not configured.</exception>
     /// <exception cref="NoCurrentBranchException">HEAD is not on a branch with commits.</exception>
     /// <exception cref="BranchChangedException">Another branch than the given one is checked out.</exception>
+    /// <exception cref="RefFileSharedException">git takes another branch for the current one, whose name differs only in letter case.</exception>
     /// <exception cref="UpstreamMissingException">No remote was given and the branch has no upstream of the same name.</exception>
+    /// <exception cref="EarlierCommitsMissingException">The push would delete commits from the remote that a shallow clone does not have.</exception>
     /// <exception cref="PushRejectedException">The remote refused the branch.</exception>
     /// <exception cref="RemoteAuthenticationFailedException">The remote refused or needed credentials.</exception>
     /// <exception cref="GitRefusedException">git failed and said why.</exception>
@@ -335,7 +349,12 @@ public static class RemoteService
 
             if (forceWithLease)
             {
-                command.AddRange(["--force-with-lease", "--force-if-includes"]);
+                var tracking = await TrackingRefAsync(session, remote, source, token);
+                command.AddRange(await LeaseAsync(session, source, tracking, token));
+                if (tracking is not null)
+                {
+                    await EarlierCommits.EnsureAreHereForPushAsync(session, source, tracking, token);
+                }
             }
 
             command.AddRange([remote, refspec]);
@@ -344,7 +363,8 @@ public static class RemoteService
             var statuses = PushStatus.Parse(result.StandardOutput.Span);
             if (statuses.FirstOrDefault(status => status.Flag == '!') is { } rejected)
             {
-                throw new PushRejectedException(head.Branch, rejected.Rejection, result.Messages());
+                var replaced = rejected.Rejection == PushRejection.NonFastForward ? await FindReplacedAsync(session, remote, source, token) : null;
+                throw new PushRejectedException(head.Branch, rejected.Rejection, result.Messages(), replaced);
             }
 
             if (result.ExitCode != 0)
@@ -357,6 +377,93 @@ public static class RemoteService
 
             return new PushResult(remote, head.Branch, statuses.Count > 0 && statuses.All(status => status.Flag == '='));
         }, cancellationToken);
+    }
+
+    /// <returns>The ref that says where the remote branch was at the last fetch; null when there is none.</returns>
+    private static async Task<string?> TrackingRefAsync(WriteSession session, string remote, string branch, CancellationToken cancellationToken) =>
+        FetchTargets.TrackingRefOf(await session.ReadConfigAsync(cancellationToken), remote, branch) is { } tracking
+        && await session.ResolveAsync(tracking, cancellationToken) is not null
+            ? tracking
+            : null;
+
+    /// <summary>
+    /// The options of a forced push: the remote branch must still be where this repository saw it last, and the local branch
+    /// must have had that commit. Burl looks for it itself where git cannot, and then names the commit that it has found.
+    /// </summary>
+    private static async Task<IReadOnlyList<string>> LeaseAsync(WriteSession session, string branch, string? tracking, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<string> byGit = ["--force-with-lease", "--force-if-includes"];
+        if (tracking is null || session.Repository.Capabilities.ForceIfIncludesWithoutReflog)
+        {
+            return byGit;
+        }
+
+        try
+        {
+            return await session.ResolveAsync(tracking, cancellationToken) is { } seen
+                && (await ReflogAsync(session, tracking, cancellationToken)).Count == 0
+                && await HasHadAsync(session, branch, seen, cancellationToken)
+                    ? [$"--force-with-lease={branch}:{seen}"]
+                    : byGit;
+        }
+        catch (GitCommandFailedException)
+        {
+            return byGit;
+        }
+    }
+
+    /// <summary>
+    /// Whether a commit was a part of a branch by its reflog, which is what git looks at. The branch itself does not count:
+    /// another program may move it before the push.
+    /// </summary>
+    private static async Task<bool> HasHadAsync(WriteSession session, string branch, string commit, CancellationToken cancellationToken)
+    {
+        var tips = await ReflogAsync(session, branch, cancellationToken);
+        if (tips.Contains(commit))
+        {
+            return true;
+        }
+
+        using var input = new MemoryStream(Encoding.ASCII.GetBytes(string.Concat(tips.Select(tip => $"^{tip}\n").Prepend(commit + "\n"))));
+        var missing = await session.ReadAsync(["rev-list", "--max-count=1", "--stdin"], input, cancellationToken);
+        return missing.StandardOutput.IsEmpty;
+    }
+
+    /// <summary>The commits where a ref has been. For a ref without a reflog git shows that of another one with a similar name.</summary>
+    private static async Task<IReadOnlySet<string>> ReflogAsync(WriteSession session, string name, CancellationToken cancellationToken)
+    {
+        var moves = await session.ReadAsync(["log", "-z", "--walk-reflogs", "--format=tformat:%H %gD", name, "--"], cancellationToken);
+        return Encoding.UTF8.GetString(moves.StandardOutput.Span).Split('\0', StringSplitOptions.RemoveEmptyEntries)
+            .Select(move => move.Split(' ', 2))
+            .Where(move => move[1].StartsWith(name + "@{", StringComparison.Ordinal))
+            .Select(move => move[0])
+            .ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <summary>What a forced push would delete. It is only forced while the remote branch is where the tracking ref says.</summary>
+    /// <returns><see langword="null"/> when git cannot tell; the refusal of the push is what the user has to see.</returns>
+    private static async Task<ReplacedCommits?> FindReplacedAsync(WriteSession session, string remote, string branch, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (await TrackingRefAsync(session, remote, branch, cancellationToken) is not { } tracking)
+            {
+                return null;
+            }
+
+            string[] range = [tracking, "^" + branch, "--"];
+            var count = await session.ReadAsync(["rev-list", "--count", .. range], cancellationToken);
+            var latest = await session.ReadAsync(["log", "-z", $"--max-count={ShownReplacedCommits}", "--encoding=UTF-8", "--format=tformat:%H%x00%aN%x00%s", .. range], cancellationToken);
+            var common = await session.ReadAsync(["merge-base", branch, tracking], ConfigExitCodes, cancellationToken);
+            return new ReplacedCommits(
+                long.Parse(Encoding.ASCII.GetString(count.StandardOutput.Span), NumberStyles.AllowTrailingWhite, CultureInfo.InvariantCulture),
+                [.. Encoding.UTF8.GetString(latest.StandardOutput.Span).Split('\0').Chunk(3).Where(fields => fields.Length == 3).Select(fields => new ReplacedCommit(fields[0], fields[1], fields[2]))],
+                common.ExitCode != 0);
+        }
+        catch (GitException)
+        {
+            return null;
+        }
     }
 
     internal static IReadOnlyList<RemoteInfo> Remotes(IReadOnlyList<ConfigEntry> entries)
@@ -404,9 +511,8 @@ public static class RemoteService
             ? null
             : FirstLine(await session.ReadAsync(["merge-base", "--fork-point", head.TrackingRef, "refs/heads/" + head.Branch], ForkPointExitCodes, cancellationToken));
 
-    private static async Task<IReadOnlyList<string>> CommandAsync(WriteSession session, PullPlan plan, IReadOnlyList<string> fetched, string? forkPoint, CancellationToken cancellationToken)
+    private static async Task<IReadOnlyList<string>> CommandAsync(WriteSession session, PullPlan plan, IReadOnlyList<string> fetched, string? forkPoint, bool stashes, CancellationToken cancellationToken)
     {
-        var stashes = await AutoStash.IsSetAsync(session, plan.Rebases ? "rebase" : "merge", isPull: true, cancellationToken);
         if (!plan.Rebases)
         {
             return plan.Merge(stashes);
@@ -422,7 +528,9 @@ public static class RemoteService
             return plan.Merge(stashes);
         }
 
-        return plan.Rebase(onto, forkPoint is null || await IsAncestorAsync(session, forkPoint, onto, cancellationToken) ? onto : forkPoint, stashes);
+        var upstream = forkPoint is null || await IsAncestorAsync(session, forkPoint, onto, cancellationToken) ? onto : forkPoint;
+        await EarlierCommits.EnsureAreHereForRebaseAsync(session, upstream, cancellationToken);
+        return plan.Rebase(onto, upstream, stashes);
     }
 
     private static async Task<bool> IsAncestorAsync(WriteSession session, string commit, string descendant, CancellationToken cancellationToken) =>
@@ -432,17 +540,17 @@ public static class RemoteService
         Encoding.ASCII.GetString(result.StandardOutput.Span).Split('\n') is [{ Length: > 0 } line, ..] ? line : null;
 
     /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
-    private static async Task EnsureNothingInTheWayAsync(WriteSession session, PullPlan plan, IReadOnlyList<string> fetched, CancellationToken cancellationToken)
+    private static async Task EnsureNothingInTheWayAsync(WriteSession session, PullPlan plan, IReadOnlyList<string> fetched, bool stashes, CancellationToken cancellationToken)
     {
         foreach (var commit in fetched)
         {
-            if (plan.Rebases)
+            if (plan.Rebases && !await IsAncestorAsync(session, "HEAD", commit, cancellationToken))
             {
                 await FilesInTheWay.EnsureNoneForRebaseAsync(session, commit, isPull: true, cancellationToken);
             }
             else
             {
-                await FilesInTheWay.EnsureNoneForMergeAsync(session, commit, plan.FastForward, isPull: true, cancellationToken);
+                await FilesInTheWay.EnsureNoneForMergeAsync(session, commit, plan.MergeFastForward, stashes, cancellationToken);
             }
         }
     }
@@ -454,15 +562,21 @@ public static class RemoteService
     /// <exception cref="GitRefusedException">The branch is gone on the remote.</exception>
     private static async Task<IReadOnlyList<string>> FetchedToMergeAsync(RepositoryContext repository, CancellationToken cancellationToken)
     {
+        IReadOnlyList<string> commits = [.. (await ReadFetchHeadAsync(repository, cancellationToken)).Where(fields => fields is [_, "", ..]).Select(fields => fields[0])];
+        return commits.Count > 0 ? commits : throw new GitRefusedException("The remote does not have the upstream branch any more. Nothing was merged.");
+    }
+
+    private static async Task<IEnumerable<string[]>> ReadFetchHeadAsync(RepositoryContext repository, CancellationToken cancellationToken)
+    {
         var path = repository.Files.Combine(repository.GitDirectory, "FETCH_HEAD");
         var file = await repository.Files.ReadAsync(path, MaxFetchHeadBytes, cancellationToken);
-        var content = file.Content ?? throw new GitOutputException($"'{path}' cannot be read, so it is not known what the pull would merge.");
-        IReadOnlyList<string> commits = [.. Encoding.UTF8.GetString(content).Split('\n').Select(line => line.Split('\t')).Where(fields => fields is [_, "", ..]).Select(fields => fields[0])];
-        return commits.Count > 0 ? commits : throw new GitRefusedException("The remote does not have the upstream branch any more. Nothing was merged.");
+        var content = file.Content ?? throw new GitOutputException($"'{path}' cannot be read, so it is not known what was fetched.");
+        return Encoding.UTF8.GetString(content).Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.Split('\t'));
     }
 
     private static async Task<HeadBranch> RequireHeadAsync(WriteSession session, string? expected, CancellationToken cancellationToken)
     {
+        await EnsureHeadIsStoredAsync(session, cancellationToken);
         var head = await ReadHeadAsync(session, cancellationToken) ?? throw new NoCurrentBranchException();
         if (expected is not null)
         {
@@ -470,6 +584,16 @@ public static class RemoteService
         }
 
         return head;
+    }
+
+    /// <exception cref="RefFileSharedException">git has the current branch under another name, or takes another one for it.</exception>
+    private static async Task EnsureHeadIsStoredAsync(WriteSession session, CancellationToken cancellationToken)
+    {
+        var name = await session.ReadAsync(["symbolic-ref", "--quiet", "HEAD"], ConfigExitCodes, cancellationToken);
+        if (Encoding.UTF8.GetString(name.StandardOutput.Span).Trim() is { Length: > 0 } head)
+        {
+            await SharedRefFiles.EnsureIsOwnAsync(session, head, cancellationToken);
+        }
     }
 
     private static async Task<HeadBranch?> ReadHeadAsync(WriteSession session, CancellationToken cancellationToken)
@@ -493,6 +617,34 @@ public static class RemoteService
 
         return null;
     }
+
+    private static async Task FetchAsync(WriteSession session, IReadOnlyList<string> command, WriteInput input, bool isPull, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await NetworkAsync(session, command, input, cancellationToken);
+        }
+        catch (GitRefusedException refused) when (refused.Output.Contains("unable to update local ref", StringComparison.Ordinal))
+        {
+            var names = await FetchedNamesThatCollideAsync(session.Repository, cancellationToken);
+            if (names.Count > 0 && SharedRefFiles.IgnoresCase(session.Repository.CommonDirectory))
+            {
+                throw new RemoteNamesCollideException(names, isPull, refused);
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>The fetch notes everything the remote has, also what it could not store: <c>branch 'name' of address</c>.</summary>
+    private static async Task<IReadOnlyList<string>> FetchedNamesThatCollideAsync(RepositoryContext repository, CancellationToken cancellationToken) =>
+        [.. (await ReadFetchHeadAsync(repository, cancellationToken))
+            .Select(fields => fields[^1])
+            .Distinct(StringComparer.Ordinal)
+            .GroupBy(description => description, StringComparer.OrdinalIgnoreCase)
+            .Where(same => same.Count() > 1)
+            .SelectMany(same => same)
+            .Select(description => description.Split('\'') is [_, var name, _, ..] ? name : description)];
 
     private static async Task<GitResult> NetworkAsync(WriteSession session, IReadOnlyList<string> command, WriteInput input, CancellationToken cancellationToken)
     {

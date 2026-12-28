@@ -117,6 +117,24 @@ test('resets the branch, asking about commits that are pushed', async ({ openBur
   expect(git(repository, 'status', '--porcelain')).toBe('?? list.txt');
 });
 
+test('moves only the branch that the question named', async ({ openBurl, workDirectory }) => {
+  const repository = repositoryWithTwoBranches(workDirectory);
+  const main = git(repository, 'rev-parse', 'main');
+  const page = await openBurl([repository]);
+  await openHistory(page);
+  await act(page, /Add notes/, 'Reset main to this commit…');
+  const dialog = page.getByRole('alertdialog', { name: /Reset main to/ });
+  await expect(dialog).toBeVisible();
+
+  git(repository, 'switch', '--quiet', '--create', 'topic');
+  await dialog.getByRole('button', { name: 'Reset' }).click();
+
+  await expect(page.getByRole('alert')).toContainText(
+    "it was meant for the branch 'main', but 'topic' is checked out now",
+  );
+  expect(git(repository, 'rev-parse', 'main', 'topic').split('\n')).toEqual([main, main]);
+});
+
 test('tags a commit and deletes the tag', async ({ openBurl, workDirectory }) => {
   const repository = repositoryWithTwoBranches(workDirectory);
   const page = await openBurl([repository]);

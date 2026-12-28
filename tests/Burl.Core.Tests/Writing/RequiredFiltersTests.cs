@@ -241,7 +241,7 @@ public sealed class RequiredFiltersTests : IDisposable
         await AbortAsync();
         Read("a.txt").ShouldBe("ours\n");
 
-        Task AbortAsync() => OperationService.AbortAsync(Writers.CreateTrusting(), _backups.Store, context, withoutBackup: false, Token);
+        Task AbortAsync() => OperationSteps.AbortAsync(Writers.CreateTrusting(), _backups.Store, context, withoutBackup: false, Token);
     }
 
     /// <summary>The filter works for the check and fails later, as when the connection is lost.</summary>
@@ -275,7 +275,7 @@ public sealed class RequiredFiltersTests : IDisposable
         Assert.SkipWhen(failure is FilesNotWrittenException { IsDone: false }, "This git leaves no rebase that could be aborted.");
         failure.ShouldBeOfType<OperationStoppedException>().Output.ShouldContain("no connection");
         SetFilter("cat");
-        await OperationService.AbortAsync(Writers.CreateTrusting(), _backups.Store, context, withoutBackup: false, Token);
+        await OperationSteps.AbortAsync(Writers.CreateTrusting(), _backups.Store, context, withoutBackup: false, Token);
         State().ShouldBe(before);
         Read("a.txt").ShouldBe("base\n");
     }

@@ -1,4 +1,5 @@
 import { api } from './client';
+import type { OperationInProgress, SeenOperation } from './operations';
 import { ensureOk, unwrap } from './problem';
 import type { components } from './schema';
 
@@ -75,28 +76,41 @@ export async function fetchCommitMessageHelp(
 }
 
 /**
- * Commits what is staged, or replaces the commit `amends` with it; 422 `commit-refused` with git's output, 409
- * `head-moved` when `amends` is not HEAD any more.
+ * Commits what is staged on `branch` (null: a detached HEAD), or replaces the commit `amends` with it; 422
+ * `commit-refused` with git's output, 409 `branch-changed` when another branch is checked out, 409 `operation-moved-on`
+ * when the operation in progress is not the one that was `seen`, 409 `head-moved` when `amends` is not HEAD any more.
  */
 export async function commitChanges(
   repoId: string,
+  branch: string | null,
+  seen: SeenOperation<OperationInProgress> | null,
   message: string,
   amends: string | null,
 ): Promise<CommitResult> {
   return unwrap(
     'POST /api/repos/{repoId}/commit',
-    await api.POST('/api/repos/{repoId}/commit', { params: { path: { repoId } }, body: { message, amends } }),
+    await api.POST('/api/repos/{repoId}/commit', {
+      params: { path: { repoId } },
+      body: {
+        branch,
+        message,
+        amends,
+        operation: seen?.operation ?? null,
+        stoppedAt: seen?.stoppedAt ?? null,
+      },
+    }),
   );
 }
 
 export type UndoneCommit = components['schemas']['UndoneCommit'];
 
 /**
- * Takes the last commit off the branch and keeps its changes staged. 409 `head-moved` when `commit` is not HEAD any
- * more, 409 `commit-published` when a remote branch contains it, unless `evenIfPublished`.
+ * Takes the last commit off `branch` (null: a detached HEAD) and keeps its changes staged. 409 `branch-changed` when
+ * another branch is checked out, 409 `head-moved` when `commit` is not HEAD any more, 409 `commit-published` when a remote branch contains it, unless `evenIfPublished`.
  */
 export async function undoCommit(
   repoId: string,
+  branch: string | null,
   commit: string,
   evenIfPublished: boolean,
 ): Promise<UndoneCommit> {
@@ -104,7 +118,7 @@ export async function undoCommit(
     'POST /api/repos/{repoId}/commit/undo',
     await api.POST('/api/repos/{repoId}/commit/undo', {
       params: { path: { repoId } },
-      body: { commit, evenIfPublished },
+      body: { branch, commit, evenIfPublished },
     }),
   );
 }

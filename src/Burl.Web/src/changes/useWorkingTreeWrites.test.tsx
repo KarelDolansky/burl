@@ -9,7 +9,7 @@ import { EditBuffersProvider } from '../edit/EditBuffersProvider';
 import { json, mockApi, problem, type Handler } from '../test/mockApi';
 import { useWorkingTreeWrites } from './useWorkingTreeWrites';
 
-const discarded = { backupId: 'b1', paths: ['a.txt'] };
+const discarded = { backupId: 'b1', paths: ['a.txt'], stillChanged: [] };
 
 function setup(discard: Handler, takeSide: Handler = discard) {
   mockApi({ 'POST /api/repos/r1/discard': discard, 'POST /api/repos/r1/conflicts/take': takeSide });
@@ -98,6 +98,19 @@ describe('useWorkingTreeWrites', () => {
       { paths: ['a.txt'], side: 'Incoming', withoutBackup: true },
     ]);
     expect(result.current.undoable).toBeNull();
+  });
+
+  it('names the files that stay changed also when there is nothing to undo', async () => {
+    const { result } = setup(() => json({ ...discarded, backupId: null, stillChanged: ['a.txt'] }));
+
+    act(() => {
+      result.current.discard(['a.txt'], true);
+    });
+
+    await waitFor(() => {
+      expect(result.current.undoable?.stillChanged).toEqual(['a.txt']);
+    });
+    expect(result.current.undoable?.backupId).toBeNull();
   });
 
   it('does the same when only a hook failed, and shows its failure', async () => {

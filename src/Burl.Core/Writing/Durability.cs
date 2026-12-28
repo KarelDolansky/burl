@@ -23,15 +23,18 @@ internal sealed record Durability(
     private static readonly KeyValuePair<string, string> Nothing = new("core.fsync", "none");
 
     /// <summary>
-    /// On NTFS as safe as a flush of each file. On Linux it only starts the writing, which not every file system ends
-    /// with the flush of another file, so the file system is flushed after it.
+    /// On Linux it only starts the writing, which not every file system ends with the flush of another file, so the file
+    /// system is flushed after it.
     /// </summary>
     private static readonly KeyValuePair<string, string> Together = new("core.fsyncMethod", "batch");
 
     /// <summary>The user's own choice.</summary>
     public static Durability AsConfigured { get; } = new([], [], FlushesAfterMany: false);
 
-    public static Durability Of(IReadOnlyList<ConfigEntry> config, GitCapabilities capabilities, bool isWindows)
+    /// <param name="config">The effective configuration.</param>
+    /// <param name="capabilities">What the version of git can.</param>
+    /// <param name="flushesAsAWhole">The file system of the objects can be flushed as a whole (<see cref="DiskFlush.CanFlushAsAWhole"/>).</param>
+    public static Durability Of(IReadOnlyList<ConfigEntry> config, GitCapabilities capabilities, bool flushesAsAWhole)
     {
         if (config.Any(entry => entry.Key is "core.fsync" or "core.fsyncmethod" || (entry.Key == "core.fsyncobjectfiles" && !RepositoryConfig.IsTrue(entry.Value))))
         {
@@ -41,12 +44,10 @@ internal sealed record Durability(
         if (!capabilities.Fsync)
         {
             KeyValuePair<string, string>[] objects = [new("core.fsyncObjectFiles", "true")];
-            return new Durability(objects, isWindows ? objects : [], FlushesAfterMany: !isWindows);
+            return new Durability(objects, flushesAsAWhole ? [] : objects, flushesAsAWhole);
         }
 
-        return isWindows
-            ? new Durability([Everything], [Everything], FlushesAfterMany: false)
-            : new Durability([Everything], [Everything, Together], FlushesAfterMany: true);
+        return new Durability([Everything], flushesAsAWhole ? [Everything, Together] : [Everything], flushesAsAWhole);
     }
 
     /// <summary>The files that no setting is for are flushed after each command (<see cref="StateFiles"/>).</summary>
@@ -60,13 +61,13 @@ internal sealed record Durability(
         : SettingsForMany;
 
     /// <summary>Ends a write of many objects.</summary>
-    /// <param name="commonDirectory">The repository's directory with the objects.</param>
+    /// <param name="objectsDirectory">The repository's directory with the objects.</param>
     /// <exception cref="IOException">The disk reported an error.</exception>
-    public void FlushMany(string commonDirectory)
+    public void FlushMany(string objectsDirectory)
     {
         if (FlushesAfterMany)
         {
-            DiskFlush.FileSystemOf(Path.Combine(commonDirectory, "HEAD"));
+            DiskFlush.FileSystemOf(objectsDirectory);
         }
     }
 }

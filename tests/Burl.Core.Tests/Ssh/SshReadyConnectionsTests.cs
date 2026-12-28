@@ -107,10 +107,12 @@ public sealed class SshReadyConnectionsTests : IAsyncDisposable
         });
     }
 
-    [Fact]
-    public async Task WaitingConnections_EndAfterTheirLifetime()
+    [Theory]
+    [InlineData("")]
+    [InlineData("sleep 0.6; ")]
+    public async Task WaitingConnections_EndAfterTheirLifetime(string login)
     {
-        await using var ready = Ready(count: 2, lifetime: TimeSpan.FromMilliseconds(200), timeProvider: TimeProvider.System);
+        await using var ready = Ready(count: 2, command: wait => login + wait, lifetime: TimeSpan.FromMilliseconds(200), timeProvider: TimeProvider.System);
 
         ready.TryRun(Destination, "true").ShouldBeNull();
         await WaitUntilAsync(() => _started.Count == 2 && _started.All(started => started.HasEnded));

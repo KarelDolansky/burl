@@ -39,9 +39,12 @@ internal sealed record PullPlan(bool Rebases, bool KeepsMerges, FastForward Fast
         return new PullPlan(rebases && fastForward != FastForward.Only, keepsMerges, fastForward);
     }
 
+    /// <summary>The same for the merge that is made: one in place of a rebase only moves the branch.</summary>
+    public FastForward MergeFastForward => Rebases ? FastForward.Only : FastForward;
+
     /// <summary>The command for commits that the branch already leads to, or that the user wants to merge.</summary>
     public IReadOnlyList<string> Merge(bool stashes) =>
-        ["merge", "--progress", "--no-stat", AutoStashOption(stashes), .. OptionOf(Rebases ? FastForward.Only : FastForward), Fetched];
+        ["merge", "--progress", "--no-stat", AutoStashOption(stashes), .. OptionOf(MergeFastForward), Fetched];
 
     /// <summary>The command that puts the commits after <paramref name="upstream"/> on top of <paramref name="onto"/>.</summary>
     public IReadOnlyList<string> Rebase(string onto, string upstream, bool stashes) =>

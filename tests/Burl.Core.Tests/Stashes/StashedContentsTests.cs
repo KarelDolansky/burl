@@ -49,12 +49,12 @@ public sealed class StashedContentsTests : IDisposable
     }
 
     [Fact]
-    public async Task AFileWithARequiredFilter_IsFilteredOnlyByTheStash()
+    public async Task AFileOfGitLfs_IsFilteredOnlyByTheStash()
     {
-        _repository.WriteFile(".gitattributes", "a.txt filter=see\n").Commit("Filter");
-        _repository.Git("config", "filter.see.clean", "cat");
-        _repository.Git("config", "filter.see.smudge", "cat");
-        _repository.Git("config", "filter.see.required", "true");
+        _repository.WriteFile("a.txt", LfsFile.PointerTo("a")).WriteFile(".gitattributes", "a.txt filter=lfs\n").Commit("Filter");
+        _repository.Git("config", "filter.lfs.clean", "cat");
+        _repository.Git("config", "filter.lfs.smudge", "cat");
+        _repository.Git("config", "filter.lfs.required", "true");
         _repository.WriteFile("a.txt", "a, " + Mine).WriteFile("b.txt", "b, " + Mine);
 
         (await StashAsync(["a.txt", "b.txt"])).ShouldBe(["b.txt"]);
@@ -106,7 +106,7 @@ public sealed class StashedContentsTests : IDisposable
 
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        await Should.ThrowAsync<GitRefusedException>(() => StashWriteService.PushAsync(Writers.CreateTrusting(), context, "mine", includeUntracked: true, Token));
+        await Should.ThrowAsync<GitRefusedException>(() => StashWriteService.PushAsync(Writers.CreateTrusting(), context, "mine", includeUntracked: true, evenIfFiltered: false, Token));
 
         _repository.TryGit("cat-file", "-e", outside.Git("hash-object", "c.txt")).ExitCode.ShouldNotBe(0);
         (await File.ReadAllTextAsync(outside.FullPath("c.txt"), Token)).ShouldBe("secret\n");
@@ -118,7 +118,7 @@ public sealed class StashedContentsTests : IDisposable
         _repository.WriteFile("a.txt", "a, " + Mine);
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        (await StashWriteService.PushAsync(Writers.CreateTrusting(runner: new FailingRunner(Runners.Create())), context, "mine", includeUntracked: true, Token)).ShouldBeTrue();
+        (await StashWriteService.PushAsync(Writers.CreateTrusting(runner: new FailingRunner(Runners.Create())), context, "mine", includeUntracked: true, evenIfFiltered: false, Token)).ShouldBeTrue();
 
         _repository.Git("show", "stash@{0}:a.txt").ShouldBe("a, mine");
         _repository.Git("status", "--porcelain").ShouldBeEmpty();
@@ -145,8 +145,8 @@ public sealed class StashedContentsTests : IDisposable
         var writer = Writers.CreateTrusting(runner: runner);
 
         (paths is null
-            ? await StashWriteService.PushAsync(writer, context, "mine", includeUntracked: true, Token)
-            : await StashWriteService.PushPathsAsync(writer, context, "mine", paths, Token)).ShouldBeTrue();
+            ? await StashWriteService.PushAsync(writer, context, "mine", includeUntracked: true, evenIfFiltered: false, Token)
+            : await StashWriteService.PushPathsAsync(writer, context, "mine", paths, evenIfFiltered: false, Token)).ShouldBeTrue();
         return before;
     }
 

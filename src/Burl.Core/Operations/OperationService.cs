@@ -8,6 +8,7 @@ using Burl.Core.Models;
 using Burl.Core.Parsing;
 using Burl.Core.Repositories;
 using Burl.Core.Staging;
+using Burl.Core.Storage;
 using Burl.Core.Writing;
 
 namespace Burl.Core.Operations;
@@ -48,17 +49,8 @@ public static partial class OperationService
     /// <summary>Burl's editor for commands that would open one: <c>true</c> exits at once and keeps git's message.</summary>
     internal static readonly IReadOnlyList<KeyValuePair<string, string>> KeepMessage = [new("core.editor", "true")];
 
-    /// <summary>
-    /// A rebase that stops at a conflict writes the names of the files below a scissors line, so a continue takes only
-    /// them off the message and not its own lines that start with <c>#</c>.
-    /// </summary>
-    internal static readonly IReadOnlyList<KeyValuePair<string, string>> KeepCommentLines = [new("commit.cleanup", "scissors")];
-
-    /// <summary>
-    /// git's own rule: comments leave the messages that would open in an editor, those of the pending commit and of
-    /// combined commits. The commits a rebase applies as they are keep their lines that start with <c>#</c>.
-    /// </summary>
-    private static readonly IReadOnlyList<KeyValuePair<string, string>> DropCommentsOfEditedMessages = [new("commit.cleanup", "default")];
+    /// <summary>A <c>diff</c> by which Burl decides also has the submodules that the user does not want to see.</summary>
+    internal static readonly IReadOnlyList<KeyValuePair<string, string>> ShowSubmodules = [new("diff.ignoreSubmodules", "none")];
 
     /// <summary>With the user's <c>revert.reference</c> git writes a placeholder as the title and expects an editor to replace it.</summary>
     private static readonly IReadOnlyList<KeyValuePair<string, string>> UsualRevertTitle = [new("revert.reference", "false")];
@@ -72,6 +64,7 @@ public static partial class OperationService
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="ArgumentException">The revision is not a commit of the repository.</exception>
     /// <exception cref="BranchChangedException">Another branch is checked out, or none.</exception>
+    /// <exception cref="EarlierCommitsMissingException">git needs commits that a shallow clone does not have.</exception>
     /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
     /// <exception cref="MarkedFilesChangedException">git could throw away changes of files it was told to take for unchanged.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because local changes would be overwritten.</exception>
@@ -131,29 +124,37 @@ public static partial class OperationService
     /// revert once the one it stopped at is committed.
     /// </summary>
     /// <param name="writer">Runs the write.</param>
+    /// <param name="temp">Holds the message of a rebased commit, or the steps when they have to change.</param>
     /// <param name="repository">A repository with a working tree.</param>
-    /// <param name="stoppedAt">The commit the user saw it stopped at; null when none was named.</param>
+    /// <param name="seen">The operation the user saw.</param>
     /// <param name="timeout">Time limit, the repository's hooks included.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
     /// <exception cref="GitRefusedException">git refused, for example because conflicts are not resolved yet.</exception>
     /// <exception cref="ConflictsUnresolvedException">Conflicted files are not resolved and staged yet.</exception>
     /// <exception cref="CommitPendingException">The commit a cherry-pick or revert stopped at is not made yet.</exception>
-    /// <exception cref="OperationMovedOnException">It stopped at another commit since.</exception>
+    /// <exception cref="OperationMovedOnException">It stopped at another commit since, or it is over and another one is in progress.</exception>
     /// <exception cref="NoOperationInProgressException">Nothing that can continue is in progress.</exception>
     /// <exception cref="OperationDamagedException">git would leave out commits or changes, because a file with its state is damaged.</exception>
     /// <exception cref="OperationStoppedException">It stopped again, but not at a conflict.</exception>
-    public static Task<OperationOutcome> ContinueAsync(RepositoryWriter writer, RepositoryContext repository, string? stoppedAt, TimeSpan timeout, CancellationToken cancellationToken) =>
-        StepAsync(writer, repository, Continue, stoppedAt, keepCopies: null, timeout, cancellationToken);
+    public static Task<OperationOutcome> ContinueAsync(
+        RepositoryWriter writer,
+        SessionTempDirectory temp,
+        RepositoryContext repository,
+        SeenOperation seen,
+        TimeSpan timeout,
+        CancellationToken cancellationToken) =>
+        StepAsync(writer, temp, repository, Continue, seen, keepCopies: null, timeout, cancellationToken);
 
     /// <summary>
     /// Leaves out the commit the rebase, cherry-pick or revert stopped at and continues with the next one. Uncommitted
     /// content that git replaces is copied first and can be restored like a discard.
     /// </summary>
     /// <param name="writer">Runs the write.</param>
+    /// <param name="temp">Holds the steps of a rebase when they have to change.</param>
     /// <param name="backups">Keeps the copies.</param>
     /// <param name="repository">A repository with a working tree.</param>
-    /// <param name="stoppedAt">The commit the user saw it stopped at; null when none was named.</param>
+    /// <param name="seen">The operation the user saw.</param>
     /// <param name="withoutBackup">Skip without copies (the user agreed after <see cref="DiscardBackupTooLargeException"/>).</param>
     /// <param name="timeout">Time limit, the repository's hooks included.</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
@@ -162,9 +163,10 @@ public static partial class OperationService
     /// <inheritdoc cref="ContinueAsync"/>
     public static Task<OperationOutcome> SkipAsync(
         RepositoryWriter writer,
+        SessionTempDirectory temp,
         DiscardBackupStore backups,
         RepositoryContext repository,
-        string? stoppedAt,
+        SeenOperation seen,
         bool withoutBackup,
         TimeSpan timeout,
         CancellationToken cancellationToken)
@@ -172,9 +174,10 @@ public static partial class OperationService
         ArgumentNullException.ThrowIfNull(backups);
         return StepAsync(
             writer,
+            temp,
             repository,
             Skip,
-            stoppedAt,
+            seen,
             (session, operation, token) => KeepUncommittedAsync(session, backups, operation, "HEAD", DiscardCause.SkipCommit, withoutBackup, token),
             timeout,
             cancellationToken);
@@ -187,9 +190,11 @@ public static partial class OperationService
     /// <param name="writer">Runs the write.</param>
     /// <param name="backups">Keeps the copies.</param>
     /// <param name="repository">A repository with a working tree.</param>
+    /// <param name="seen">The operation the user saw.</param>
     /// <param name="withoutBackup">Abort without copies (the user agreed after <see cref="DiscardBackupTooLargeException"/>).</param>
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="NoOperationInProgressException">Nothing that can be aborted is in progress.</exception>
+    /// <exception cref="OperationMovedOnException">It is at another commit since, or it is over and another one is in progress.</exception>
     /// <exception cref="OperationDamagedException">git would not bring back changes that it put aside, or cannot abort, because a file with its state is damaged.</exception>
     /// <exception cref="DiscardBackupTooLargeException">The files are too large to copy; nothing was aborted.</exception>
     /// <exception cref="DiscardFilesChangedException">Another program wrote files meanwhile; nothing was aborted.</exception>
@@ -200,11 +205,13 @@ public static partial class OperationService
         RepositoryWriter writer,
         DiscardBackupStore backups,
         RepositoryContext repository,
+        SeenOperation seen,
         bool withoutBackup,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(backups);
+        ArgumentNullException.ThrowIfNull(seen);
         StagingService.EnsureWorkingTree(repository);
         return writer.RunAsync(repository, async (session, token) =>
         {
@@ -214,6 +221,7 @@ public static partial class OperationService
                 throw new NoOperationInProgressException();
             }
 
+            await seen.EnsureIsStillAsync(repository, operation, token);
             await DamagedOperation.EnsureNoneAsync(repository, operation, OperationStep.Abort, token);
             if (operation == OperationInProgress.Rebase && await AutoStash.EndUnstartedRebaseAsync(session) is { } aside)
             {
@@ -383,7 +391,7 @@ public static partial class OperationService
                 backupId = await copies.CompleteAsync();
             }
 
-            var result = new DiscardResult(backupId, checkedPaths);
+            var result = new DiscardResult(backupId, checkedPaths, []);
             return hookFailure is null ? result : throw new DiscardHookFailedException(result, hookFailure);
         }, cancellationToken);
     }
@@ -478,6 +486,7 @@ public static partial class OperationService
                 await CommitterIdentity.EnsureKnownAsync(session, token);
             }
 
+            await EnsureEarlierCommitsAreHereAsync(session, command[0], commit, token);
             await EnsureNothingInTheWayAsync(session, command[0], commit, token);
             var hadStagedChanges = command[0] == "revert" && !await IndexIsHeadAsync(session, token);
 
@@ -486,11 +495,15 @@ public static partial class OperationService
             {
                 var overrides = command[0] switch
                 {
-                    "rebase" => KeepCommentLines,
+                    "rebase" => [RebaseSteps.KeepCommentLines],
                     "revert" => UsualRevertTitle,
                     _ => null,
                 };
                 return await RunStoppableAsync(session, repository, [.. command, target], new WriteInput(null, timeout, StopExitCodes, ConfigOverrides: overrides), token);
+            }
+            catch (GitRefusedException refused) when (command[0] == "merge" && EarlierCommitsMissingException.MayExplain(refused.Output))
+            {
+                throw await EarlierCommits.ExplainUnrelatedAsync(session, refused, token) ?? (Exception)refused;
             }
             catch (GitRefusedException refused) when (command[0] == "revert" && NothingToCommit.Any(text => refused.Output.Contains(text, StringComparison.Ordinal)))
             {
@@ -518,13 +531,23 @@ public static partial class OperationService
         }, cancellationToken);
     }
 
+    /// <exception cref="EarlierCommitsMissingException">git does not know what one of the commits changed.</exception>
+    private static Task EnsureEarlierCommitsAreHereAsync(WriteSession session, string command, string commit, CancellationToken cancellationToken) => command switch
+    {
+        "rebase" => EarlierCommits.EnsureAreHereForRebaseAsync(session, commit, cancellationToken),
+        "cherry-pick" => EarlierCommits.EnsureAreHereAsync(session, commit, "git would apply all of its files, not only what it changed.", cancellationToken),
+        "revert" => EarlierCommits.EnsureAreHereAsync(session, commit, "git would delete all of its files, not only take back what it changed.", cancellationToken),
+        _ => Task.CompletedTask,
+    };
+
     /// <exception cref="FilesInTheWayException">git would overwrite files that it does not track.</exception>
     private static async Task EnsureNothingInTheWayAsync(WriteSession session, string command, string commit, CancellationToken cancellationToken)
     {
         switch (command)
         {
             case "merge":
-                await FilesInTheWay.EnsureNoneForMergeAsync(session, commit, FastForward.AsConfigured, isPull: false, cancellationToken);
+                await FilesInTheWay.EnsureNoneForMergeAsync(
+                    session, commit, FastForward.AsConfigured, await AutoStash.IsSetAsync(session, "merge", isPull: false, cancellationToken), cancellationToken);
                 break;
             case "rebase":
                 await FilesInTheWay.EnsureNoneForRebaseAsync(session, commit, isPull: false, cancellationToken);
@@ -541,14 +564,17 @@ public static partial class OperationService
 
     private static Task<OperationOutcome> StepAsync(
         RepositoryWriter writer,
+        SessionTempDirectory temp,
         RepositoryContext repository,
         string step,
-        string? stoppedAt,
+        SeenOperation seen,
         Func<WriteSession, OperationInProgress, CancellationToken, Task<KeptCopies>>? keepCopies,
         TimeSpan timeout,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(temp);
+        ArgumentNullException.ThrowIfNull(seen);
         StagingService.EnsureWorkingTree(repository);
         return writer.RunAsync(repository, async (session, token) =>
         {
@@ -558,10 +584,7 @@ public static partial class OperationService
                 throw new NoOperationInProgressException();
             }
 
-            if (stoppedAt is not null && await OperationDetails.StoppedAtAsync(repository, operation, token) != stoppedAt)
-            {
-                throw new OperationMovedOnException(operation);
-            }
+            await seen.EnsureIsStillAsync(repository, operation, token);
 
             if (step == Continue && await ConflictedPath.ReadAllAsync(session, token) is { Count: > 0 } conflicted)
             {
@@ -576,22 +599,40 @@ public static partial class OperationService
 
             await DamagedOperation.EnsureNoneAsync(repository, operation, OperationStep.Continue, token);
             await EnsureNothingInTheWayOfRestAsync(session, operation, token);
-            var overrides = operation == OperationInProgress.Rebase ? await CleanupOfRebaseAsync(session, token) : UsualRevertTitle;
-            var skipped = step == Skip ? await OperationDetails.StoppedAtAsync(repository, operation, token) : null;
+            IReadOnlyList<KeyValuePair<string, string>> overrides = [.. KeepMessage, .. UsualRevertTitle];
+            var stoppedAt = await OperationDetails.StoppedAtAsync(repository, operation, token);
+            using var scratch = temp.CreateScratch();
             var copies = keepCopies is null ? null : await keepCopies(session, operation, token);
+            RebaseSteps.Change? change = null;
             try
             {
                 session.Space.EnsureEnough();
+                if (operation == OperationInProgress.Rebase)
+                {
+                    var makesCommit = step == Continue && await HasStagedAsync(session, token);
+                    if (!makesCommit)
+                    {
+                        change = await RebaseSteps.PrepareForNothingLeftAsync(session, scratch, stoppedAt, token);
+                    }
+
+                    overrides = await RebaseSteps.KeepMessagesAsync(session, scratch, stoppedAt, makesCommit, token);
+                }
+
                 return await RunStoppableAsync(
                     session,
                     repository,
                     [OperationNames.Of(operation), step],
-                    new WriteInput(null, timeout, StopExitCodes, ConfigOverrides: [.. KeepMessage, .. overrides]),
+                    new WriteInput(null, timeout, StopExitCodes, ConfigOverrides: overrides),
                     token,
-                    skipped);
+                    skipped: step == Skip ? stoppedAt : null);
             }
             finally
             {
+                if (change is not null)
+                {
+                    await RebaseSteps.TakeBackUnusedAsync(session, scratch, change);
+                }
+
                 if (copies is not null)
                 {
                     await copies.CompleteAsync();
@@ -600,15 +641,9 @@ public static partial class OperationService
         }, cancellationToken);
     }
 
-    /// <summary>A rebase started elsewhere has no scissors line: the names of the files would stay in the message.</summary>
-    private static async Task<IReadOnlyList<KeyValuePair<string, string>>> CleanupOfRebaseAsync(WriteSession session, CancellationToken cancellationToken) =>
-        await OperationDetails.HasScissorsAsync(session.Repository, cancellationToken) ? KeepCommentLines
-        : await HasCleanupAsync(session, cancellationToken) ? DropCommentsOfEditedMessages
-        : [];
-
-    /// <summary>Whether the user set <c>commit.cleanup</c>. A rebase warns about the value <c>default</c>, so it is given only instead of another one.</summary>
-    private static async Task<bool> HasCleanupAsync(WriteSession session, CancellationToken cancellationToken) =>
-        (await session.ReadAsync(["config", "--get", "commit.cleanup"], DifferenceExitCodes, cancellationToken)).ExitCode == 0;
+    /// <summary>Whether a continue makes a commit.</summary>
+    private static async Task<bool> HasStagedAsync(WriteSession session, CancellationToken cancellationToken) =>
+        !(await session.ReadAsync(["diff", "--cached", "--name-only", "-z", "HEAD", "--"], ShowSubmodules, cancellationToken)).StandardOutput.IsEmpty;
 
     /// <summary>
     /// Runs a command that may stop for the user; an exit code of a stop without an operation in progress is a refusal, and so
@@ -745,10 +780,6 @@ public sealed class NothingToApplyException(OperationInProgress operation)
 /// <summary>The commit a cherry-pick or revert of several commits stopped at must be made before the others are applied.</summary>
 public sealed class CommitPendingException(OperationInProgress operation)
     : Exception($"Commit the {OperationNames.Of(operation)} before you continue it, or skip the commit.");
-
-/// <summary>The operation is not at the commit the user saw any more, so continuing or skipping would concern another one.</summary>
-public sealed class OperationMovedOnException(OperationInProgress operation)
-    : Exception($"Nothing was done: the {OperationNames.Of(operation)} has moved on since. Look at the commit it stopped at now first.");
 
 /// <summary>Nothing that Burl can continue or abort is in progress (for continue and skip: a merge).</summary>
 public sealed class NoOperationInProgressException()

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from './burl';
 
@@ -39,6 +39,41 @@ test('stashes the changes, pops the stash and drops another', async ({ openBurl,
 
   await expect(throwaway).toBeHidden();
   expect(git(fixtureRepository, 'stash', 'list')).toBe('');
+});
+
+test('asks before a stash that would lose what a filter leaves out', async ({
+  openBurl,
+  fixtureRepository,
+}) => {
+  const notebook = join(fixtureRepository, 'analysis.nb');
+  git(fixtureRepository, 'config', 'filter.strip.clean', 'sed /^output/d');
+  writeFileSync(join(fixtureRepository, '.git/info/attributes'), '*.nb filter=strip\n');
+  writeFileSync(notebook, 'code\noutput: 42\n');
+  const page = await openBurl([fixtureRepository]);
+  await page.getByRole('button', { name: 'Trust repository' }).click();
+  await expect(page.getByRole('listbox', { name: 'Changed files' })).toBeVisible();
+  await page.keyboard.press('Control+5');
+
+  const stash = async () => {
+    await page.getByRole('button', { name: 'Stash changes…' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Stash the changes' });
+    await dialog.getByRole('textbox', { name: 'Message (optional)' }).fill('Analysis');
+    await dialog.getByRole('button', { name: 'Stash' }).click();
+  };
+  const question = page.getByRole('alertdialog', { name: 'Some files would not come back whole' });
+  await stash();
+  await expect(question).toContainText('analysis.nb');
+  await question.getByRole('button', { name: 'Cancel' }).click();
+  await expect(question).toBeHidden();
+  expect(git(fixtureRepository, 'stash', 'list')).toBe('');
+  expect(readFileSync(notebook, 'utf8')).toBe('code\noutput: 42\n');
+
+  await stash();
+  await question.getByRole('button', { name: 'Stash anyway' }).click();
+  await expect(
+    page.getByRole('listbox', { name: 'Stashes' }).getByRole('option', { name: /Analysis/ }),
+  ).toBeVisible();
+  expect(git(fixtureRepository, 'show', 'stash@{0}^3:analysis.nb')).toBe('code');
 });
 
 test('adds changes that an interrupted merge left aside to the stashes', async ({

@@ -77,7 +77,11 @@ internal static class DamagedOperation
         if (step == OperationStep.Continue)
         {
             const string LeavesOut = "git would leave out the commits that remain.";
-            var isAtLast = IsStep(await files.ReadAsync("rebase-merge", "msgnum"), await files.ReadAsync("rebase-merge", "end"), (current, last) => current == last);
+
+            // Older git counts the comments and empty lines of the list in the total, but not in the number of the step.
+            var done = (await files.ReadAsync("rebase-merge", "done"))?.Count(character => character == '\n');
+            var isAtLast = IsStep(
+                await files.ReadAsync("rebase-merge", "msgnum"), await files.ReadAsync("rebase-merge", "end"), (current, last) => current == last || (current < last && done == last));
             await files.EnsureAsync(["rebase-merge", "git-rebase-todo"], content => isAtLast ? !content.Contains('\0', StringComparison.Ordinal) : HasText(content), LeavesOut, AbortRebase);
             await files.EnsureAsync(["rebase-apply", "next"], next => Number(next) is not null, "git would start again with the first commit.", AbortRebase);
             var next = await files.ReadAsync("rebase-apply", "next");

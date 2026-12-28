@@ -50,6 +50,8 @@ function runCheckout(repoId: string, checkout: Checkout, leftCommit: string | nu
 
 /** A move of the current branch from one commit to another. */
 export interface BranchReset {
+  /** The branch the user saw as the current one, or null for a detached HEAD. */
+  branch: string | null;
   head: string;
   target: string;
   mode: ResetMode;
@@ -178,7 +180,7 @@ export function useBranchWrites(repoId: string, name: string) {
         run(async () => {
           setPublishedReset(null);
           try {
-            await resetBranch(repoId, reset.head, reset.target, reset.mode, evenIfPublished);
+            await resetBranch(repoId, reset.branch, reset.head, reset.target, reset.mode, evenIfPublished);
           } catch (error) {
             const published = publishedOn(error);
             if (published !== null) {

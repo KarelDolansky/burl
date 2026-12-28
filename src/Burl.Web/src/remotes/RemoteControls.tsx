@@ -8,9 +8,8 @@ import { useCommand } from '../keyboard/useCommand';
 import { ChoiceDialog } from '../ui/ChoiceDialog';
 import { DismissibleError } from '../ui/DismissibleError';
 import { FetchIcon, PullIcon, PushIcon } from '../ui/icons';
-import type { RemoteOperation, useRemoteOperations } from './useRemoteOperations';
-
-type RemoteOperations = ReturnType<typeof useRemoteOperations>;
+import { PushRejectedDialog } from './PushRejectedDialog';
+import type { RemoteOperation, RemoteOperations } from './useRemoteOperations';
 
 const buttonClass =
   'flex h-5 items-center gap-1 rounded-ui border border-border px-2 hover:bg-hover disabled:text-muted disabled:hover:bg-transparent';
@@ -170,46 +169,7 @@ export function RemotePanel({
           </p>
         </ChoiceDialog>
       )}
-      {question?.kind === 'push-rejected' && (
-        <ChoiceDialog
-          title="Push rejected"
-          choices={
-            question.reason === 'stale-info'
-              ? [{ label: 'Fetch', onSelect: remote.fetch }]
-              : [
-                  {
-                    label: 'Pull',
-                    onSelect: () => {
-                      remote.pull({ branch: question.branch });
-                    },
-                  },
-                  {
-                    label: 'Force push',
-                    destructive: true,
-                    onSelect: () => {
-                      remote.push({
-                        remote: question.remote,
-                        forceWithLease: true,
-                        branch: question.branch,
-                      });
-                    },
-                  },
-                ]
-          }
-          onCancel={remote.dismissQuestion}
-        >
-          <p>
-            {question.reason === 'stale-info'
-              ? `The remote branch of ${question.branch} has moved since the last fetch. Fetch and look at it before forcing the push again.`
-              : `The remote branch has commits ${question.branch} does not have. Pull them first, or force the push to replace them; it is refused if the remote branch moved since the last fetch.`}
-          </p>
-          {question.output !== '' && (
-            <pre className="max-h-40 overflow-auto font-mono text-small whitespace-pre-wrap">
-              {question.output}
-            </pre>
-          )}
-        </ChoiceDialog>
-      )}
+      {question?.kind === 'push-rejected' && <PushRejectedDialog question={question} remote={remote} />}
       {question?.kind === 'upstream-missing' && (
         <PushToRemoteDialog
           repoId={repoId}

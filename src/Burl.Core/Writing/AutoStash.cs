@@ -170,6 +170,20 @@ internal sealed partial class AutoStash
             : null;
     }
 
+    /// <summary>
+    /// Finds the changes that git could not bring back at the end of an operation, for example because a hook changed the
+    /// same file. git adds them to the list of stashes, and the operation still ends with success.
+    /// </summary>
+    /// <param name="session">The write.</param>
+    /// <param name="standardError">What git wrote.</param>
+    /// <returns><see langword="null"/> when there are none, and when they are back with conflicts, which the status shows.</returns>
+    public static async Task<ChangesPutAside?> FindNotAppliedAsync(WriteSession session, string standardError) =>
+        NotApplied().IsMatch(standardError)
+        && await session.ResolveAsync(StashList.Ref, CancellationToken.None) is { } stash
+        && await ConflictedPath.ReadAllAsync(session, CancellationToken.None) is { Count: 0 }
+            ? new ChangesPutAside(stash, StashPlace.List)
+            : null;
+
     /// <summary>Adds changes that no file has any more to the list of stashes.</summary>
     /// <returns>Where they are now.</returns>
     public static async Task<ChangesPutAside> AddToListAsync(WriteSession session, string stash)
@@ -185,9 +199,13 @@ internal sealed partial class AutoStash
         }
     }
 
-    /// <summary>Stable in the C locale.</summary>
-    [GeneratedRegex(@"^error: cannot store (?<commit>[0-9a-f]{40,64})\r?$", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    /// <summary>Stable in the C locale. The progress of a rebase ends with a carriage return only, so the message can follow it in one line.</summary>
+    [GeneratedRegex(@"(?:^|\r)error: cannot store (?<commit>[0-9a-f]{40,64})\r?$", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
     private static partial Regex NotStored();
+
+    /// <summary>Stable in the C locale. An older git says the same of conflicts.</summary>
+    [GeneratedRegex(@"(?:^|\r)(?:error: could not apply autostash; your changes are safe in the stash|Applying autostash resulted in conflicts\.)\r?$", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex NotApplied();
 
     private static async Task<ChangesPutAside> NotStoredAsync(WriteSession session, string stash)
     {

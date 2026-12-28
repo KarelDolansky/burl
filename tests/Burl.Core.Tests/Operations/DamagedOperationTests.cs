@@ -56,14 +56,14 @@ public sealed class DamagedOperationTests : IDisposable
 
     private Task<RepositoryContext> OpenAsync() => Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-    private Task<OperationOutcome> ContinueAsync(RepositoryContext context) => OperationService.ContinueAsync(_writer, context, stoppedAt: null, Timeout, Token);
+    private Task<OperationOutcome> ContinueAsync(RepositoryContext context) => OperationSteps.ContinueAsync(_writer, context, Timeout, Token);
 
     private Task<OperationOutcome> SkipAsync(RepositoryContext context) =>
-        OperationService.SkipAsync(_writer, _backups.Store, context, stoppedAt: null, withoutBackup: false, Timeout, Token);
+        OperationSteps.SkipAsync(_writer, _backups.Store, context, withoutBackup: false, Timeout, Token);
 
-    private Task AbortAsync(RepositoryContext context) => OperationService.AbortAsync(_writer, _backups.Store, context, withoutBackup: false, Token);
+    private Task AbortAsync(RepositoryContext context) => OperationSteps.AbortAsync(_writer, _backups.Store, context, withoutBackup: false, Token);
 
-    private Task<CommitResult> CommitAsync(RepositoryContext context) => CommitService.CommitAsync(_writer, context, "Done", amends: null, Timeout, Token);
+    private Task<CommitResult> CommitAsync(RepositoryContext context) => OperationSteps.CommitAsync(_writer, context, "main", "Done", Timeout, Token);
 
     private void Damage(string file, bool isEmpty)
     {
@@ -180,7 +180,7 @@ public sealed class DamagedOperationTests : IDisposable
 
         (await OperationDetails.ReadAsync(context, Token)).Incoming.ShouldBeNull();
         await EnsureRefusedAsync(() => CommitAsync(context), OperationHead.Merge);
-        await Should.ThrowAsync<OperationNotStashableException>(() => StashWriteService.PushAsync(_writer, context, message: null, includeUntracked: false, Token));
+        await Should.ThrowAsync<OperationNotStashableException>(() => StashWriteService.PushAsync(_writer, context, message: null, includeUntracked: false, evenIfFiltered: false, Token));
 
         await AbortAsync(context);
 

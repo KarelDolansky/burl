@@ -24,6 +24,18 @@ public sealed record GitCapabilities(GitVersion Version)
     /// <summary><c>sparse-checkout check-rules</c>: which files a sparse checkout has in the working tree (2.41).</summary>
     public bool SparseCheckoutRules => Version >= new GitVersion(2, 41, 0);
 
+    /// <summary><c>stash apply</c> writes the untracked files last, by the <c>.gitattributes</c> of the stash; older git may write them first, by those from before (2.34).</summary>
+    public bool StashWritesUntrackedLast => Version >= new GitVersion(2, 34, 0);
+
+    /// <summary><c>stash apply --index</c> merges the staged changes; older git takes everything out of the index first, and then refuses if there was anything (2.98).</summary>
+    public bool StashMergesIndex => Version >= new GitVersion(2, 98, 0);
+
+    /// <summary>
+    /// <c>push --force-if-includes</c> works when the remote-tracking branch has no reflog, as right after a clone. Older git
+    /// then compares with a time that it never read, and may refuse a branch that has had the commits of the remote (2.98).
+    /// </summary>
+    public bool ForceIfIncludesWithoutReflog => Version >= new GitVersion(2, 98, 0);
+
     /// <summary><c>GIT_NO_LAZY_FETCH</c> is honoured: reading a missing object of a partial clone fails instead of fetching (2.44).</summary>
     public bool NoLazyFetch => Version >= new GitVersion(2, 44, 0);
 }

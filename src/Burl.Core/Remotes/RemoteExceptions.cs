@@ -1,4 +1,5 @@
 using Burl.Core.Git;
+using Burl.Core.Writing;
 
 namespace Burl.Core.Remotes;
 
@@ -39,6 +40,22 @@ public sealed class RemoteAuthenticationFailedException(string output, GitComman
 /// </summary>
 public sealed class FetchOverwritesBranchesException(string remote, string refspec)
     : Exception($"A fetch from '{remote}' may replace or delete your local branches, also those with commits that are nowhere else, because git is set to 'remote.{remote}.fetch = {refspec}'. Nothing was fetched. Set it to '+refs/heads/*:refs/remotes/{remote}/*' to keep your branches apart from those of '{remote}'.");
+
+/// <summary>
+/// The remote has branches or tags whose names differ only in letter case, and the disk does not tell it apart. git has the
+/// commits of all of them then, but cannot store where each of them is.
+/// </summary>
+/// <param name="names">The names.</param>
+/// <param name="isPull">Something was going to be merged.</param>
+/// <param name="refused">What git said.</param>
+public sealed class RemoteNamesCollideException(IReadOnlyList<string> names, bool isPull, GitRefusedException refused)
+    : Exception($"The remote has names that differ only in upper and lower case: {string.Join(", ", names.Select(name => $"'{name}'"))}. This disk does not tell it apart, so git cannot store where each of them is.{(isPull ? " Nothing was merged." : string.Empty)} Rename one of them on the remote.", refused)
+{
+    public IReadOnlyList<string> Names => names;
+
+    /// <summary>git's explanation (its standard error).</summary>
+    public string Output => refused.Output;
+}
 
 /// <summary>HEAD is detached or its branch has no commits yet, so there is no branch to pull into or push.</summary>
 public sealed class NoCurrentBranchException()
@@ -82,11 +99,11 @@ public enum PushRejection
     /// <summary>The remote branch has commits the local branch does not contain.</summary>
     NonFastForward,
 
-    /// <summary>
-    /// A push with lease found the remote branch somewhere else than this repository last saw it, or at a commit
-    /// fetched but never part of the local branch.
-    /// </summary>
+    /// <summary>A push with lease found the remote branch somewhere else than this repository last saw it.</summary>
     StaleInfo,
+
+    /// <summary>A push with lease found the remote branch at a commit that was fetched but never part of the local branch.</summary>
+    NotIntegrated,
 
     /// <summary>The remote itself refused (for example a protected branch or a hook).</summary>
     RemoteRejected,
@@ -95,12 +112,27 @@ public enum PushRejection
     Other,
 }
 
+/// <summary>The commits that only the remote branch has. A forced push takes them away from it.</summary>
+/// <param name="Count">How many there are.</param>
+/// <param name="Latest">The newest of them, newest first.</param>
+/// <param name="IsWholeBranch">The local branch has no commit in common with the remote one.</param>
+public sealed record ReplacedCommits(long Count, IReadOnlyList<ReplacedCommit> Latest, bool IsWholeBranch);
+
+/// <summary>A commit that only the remote branch has.</summary>
+public sealed record ReplacedCommit(string Id, string Author, string Subject);
+
 /// <summary>The remote refused the push.</summary>
-public sealed class PushRejectedException(string branch, PushRejection reason, string output)
+/// <param name="branch">The pushed branch.</param>
+/// <param name="reason">Why.</param>
+/// <param name="output">git's report.</param>
+/// <param name="replaced">What forcing the push would delete, when that is known here.</param>
+public sealed class PushRejectedException(string branch, PushRejection reason, string output, ReplacedCommits? replaced = null)
     : Exception(reason switch
     {
-        PushRejection.FetchFirst or PushRejection.NonFastForward =>
+        PushRejection.FetchFirst => "The remote branch has commits that are not here yet. Pull first.",
+        PushRejection.NonFastForward =>
             "The remote branch has commits that your branch does not have. Pull first, or force the push if you mean to replace them.",
+        PushRejection.NotIntegrated => "The remote branch has commits that your branch never had. Pull first; Burl does not replace them.",
         PushRejection.StaleInfo => "The remote branch has moved since the last fetch. Fetch and check it before forcing the push again.",
         _ => "The remote refused the push.",
     })
@@ -111,4 +143,7 @@ public sealed class PushRejectedException(string branch, PushRejection reason, s
 
     /// <summary>git's report of the refused branch and its standard error.</summary>
     public string Output => output;
+
+    /// <summary>What forcing the push would delete from the remote; null when git cannot tell.</summary>
+    public ReplacedCommits? Replaced => replaced;
 }

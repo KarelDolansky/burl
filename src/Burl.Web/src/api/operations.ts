@@ -66,16 +66,29 @@ export async function revertCommit(
   );
 }
 
+/** The operations Burl starts, concludes and aborts. */
+export type OperationKind = 'Merge' | 'Rebase' | 'CherryPick' | 'Revert';
+
+/** Any operation that git waits in, also one that Burl does not run, such as a bisect. */
+export type OperationInProgress = NonNullable<components['schemas']['OperationInProgress']>;
+
+/** The operation in progress as the user saw it when they asked for one of its steps, or for a commit during it. */
+export interface SeenOperation<T extends OperationInProgress = OperationKind> {
+  operation: T;
+  /** The merged commit, or the one it stopped at; null when none was shown. */
+  stoppedAt: string | null;
+}
+
 /**
  * Continues a rebase, or a cherry-pick or revert of several commits once the one it stopped at is committed; 409
- * `operation-moved-on` when it is not at `stoppedAt` any more (null: no commit was shown).
+ * `operation-moved-on` when it is at another commit than `seen`, or another operation is in progress.
  */
-export async function continueOperation(repoId: string, stoppedAt: string | null): Promise<OperationOutcome> {
+export async function continueOperation(repoId: string, seen: SeenOperation): Promise<OperationOutcome> {
   return unwrap(
     'POST /api/repos/{repoId}/operation/continue',
     await api.POST('/api/repos/{repoId}/operation/continue', {
       params: { path: { repoId } },
-      body: { stoppedAt },
+      body: seen,
     }),
   );
 }
@@ -86,25 +99,29 @@ export async function continueOperation(repoId: string, stoppedAt: string | null
  */
 export async function skipCommit(
   repoId: string,
-  stoppedAt: string | null,
+  seen: SeenOperation,
   withoutBackup: boolean,
 ): Promise<OperationOutcome> {
   return unwrap(
     'POST /api/repos/{repoId}/operation/skip',
     await api.POST('/api/repos/{repoId}/operation/skip', {
       params: { path: { repoId } },
-      body: { stoppedAt, withoutBackup },
+      body: { ...seen, withoutBackup },
     }),
   );
 }
 
-/** Aborts the operation in progress; files are copied like {@link skipCommit}. */
-export async function abortOperation(repoId: string, withoutBackup: boolean): Promise<void> {
+/** Aborts the operation; 409 `operation-moved-on` like {@link continueOperation}, and files are copied like {@link skipCommit}. */
+export async function abortOperation(
+  repoId: string,
+  seen: SeenOperation,
+  withoutBackup: boolean,
+): Promise<void> {
   ensureOk(
     'POST /api/repos/{repoId}/operation/abort',
     await api.POST('/api/repos/{repoId}/operation/abort', {
       params: { path: { repoId } },
-      body: { withoutBackup },
+      body: { ...seen, withoutBackup },
     }),
   );
 }
@@ -148,9 +165,13 @@ export async function fetchEditableHistory(repoId: string, from: string): Promis
   );
 }
 
-/** Rewrites the last commits of the current branch; `steps` are oldest first. 409 `commit-published` unless `evenIfPublished`. */
+/**
+ * Rewrites the last commits of `branch`, the current one as the user saw it; `steps` are oldest first. 409 `branch-changed`
+ * when another branch is checked out, 409 `commit-published` unless `evenIfPublished`.
+ */
 export async function editHistory(
   repoId: string,
+  branch: string | null,
   head: string,
   steps: HistoryEditStep[],
   evenIfPublished: boolean,
@@ -159,7 +180,7 @@ export async function editHistory(
     'POST /api/repos/{repoId}/history-edit',
     await api.POST('/api/repos/{repoId}/history-edit', {
       params: { path: { repoId } },
-      body: { head, steps, evenIfPublished },
+      body: { branch, head, steps, evenIfPublished },
     }),
   );
 }

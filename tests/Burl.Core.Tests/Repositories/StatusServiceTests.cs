@@ -66,6 +66,23 @@ public sealed class StatusServiceTests : IDisposable
         status.Operation.ShouldBe(OperationInProgress.Rebase);
     }
 
+    /// <summary>git prints <c>(null)</c> for the first one, which can also be the name of a branch.</summary>
+    [Theory]
+    [InlineData("refs/reviews/one", "refs/reviews/one")]
+    [InlineData("refs/heads/(null)", "(null)")]
+    public async Task GetStatusAsync_NamesAnyRefThatHeadPointsTo(string head, string name)
+    {
+        _repository.Git("symbolic-ref", "HEAD", head);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await StatusService.GetStatusAsync(context, TestContext.Current.CancellationToken)).Branch.Head.ShouldBe(name);
+        var commit = _repository.WriteFile("a.txt", "a\n").Commit("Initial");
+
+        var status = await StatusService.GetStatusAsync(context, TestContext.Current.CancellationToken);
+
+        (status.Branch.Head, status.Branch.Commit).ShouldBe((name, commit));
+    }
+
     [Fact]
     public async Task GetStatusAsync_BareRepositoryNamesTheBranch()
     {

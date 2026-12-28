@@ -6,16 +6,14 @@ import { navigationHint } from '../diff/navigationHint';
 import { revertHunk } from '../diff/revert';
 import { useCommand, useKeymap } from '../keyboard/useCommand';
 import { ArrowDownIcon, ArrowUpIcon, ExternalIcon } from '../ui/icons';
+import { ConflictVersions, parseConflicts, type ConflictSideName } from './conflictMarkers';
 import {
   conflictAt,
   conflictFrom,
   mergeHunks,
-  parseConflicts,
   resolveConflict,
   withSideTaken,
-  type Conflict,
   type ConflictChoice,
-  type ConflictSideName,
   type MergeHunk,
 } from './conflicts';
 import { MergePanes, type MergePanesHandle, type MergeSide } from './MergePanes';
@@ -26,6 +24,8 @@ const buttonClass =
 const iconButtonClass =
   'flex size-6 items-center justify-center rounded-ui text-muted hover:bg-hover hover:text-text';
 const hintMs = 3000;
+const uncertainReason =
+  'Lines of this conflict look like its markers, so Burl cannot tell its sides apart. Edit it in the middle.';
 
 /** One version of the conflicted file; `id` changes with the text. */
 export interface ConflictVersion {
@@ -93,19 +93,23 @@ export function ConflictView({
 }) {
   const keymap = useKeymap();
   const panes = useRef<MergePanesHandle>(null);
-  const conflicts = useMemo(() => parseConflicts(text), [text]);
+  const versions = useMemo(
+    () => new ConflictVersions({ head: head.text, incoming: incoming.text }),
+    [head.text, incoming.text],
+  );
+  const conflicts = useMemo(() => parseConflicts(text, versions), [text, versions]);
   const [initialLine] = useState(
     () => (entry === 'last' ? conflicts.at(-1) : conflicts[0])?.block.start ?? 1,
   );
   const [line, setLine] = useState(initialLine);
   const [hint, setHint] = useState<Direction | null>(null);
   const active = conflictAt(conflicts, line);
+  const activeConflict = active === null ? undefined : conflicts[active];
   const { whitespace } = preferences;
-  const versions = { head: head.text, incoming: incoming.text };
 
   const sideTexts = (side: ConflictSideName, version: ConflictVersion) => () => ({
     oldContent: version.text,
-    newContent: withSideTaken(text, conflicts, side, versions),
+    newContent: withSideTaken(text, conflicts, side, versions.texts),
   });
   const left = useMergeHunks(
     repoId,
@@ -173,9 +177,8 @@ export function ConflictView({
   );
 
   const take = (choice: ConflictChoice) => {
-    const conflict: Conflict | undefined = active === null ? undefined : conflicts[active];
-    if (conflict !== undefined) {
-      panes.current?.replace((result) => resolveConflict(result, conflict, choice, versions));
+    if (activeConflict?.certain === true) {
+      panes.current?.replace((result) => resolveConflict(result, activeConflict, choice, versions.texts));
     }
   };
 
@@ -203,6 +206,10 @@ export function ConflictView({
                 : `Resolve conflict ${String(conflict + 1)} with ${owner}`;
             },
             title: `Take these lines from ${owner} (Ctrl+Z undoes it)`,
+            disabledReason: (index) => {
+              const conflict = merged[index]?.conflict ?? null;
+              return conflict === null || conflicts[conflict]?.certain !== false ? null : uncertainReason;
+            },
             edit: (index, result, lineBreak) => {
               const hunk = merged[index];
               if (hunk === undefined) {
@@ -212,7 +219,7 @@ export function ConflictView({
                 return revertHunk(hunk.hunk, content.text, result, lineBreak);
               }
               const conflict = conflicts[hunk.conflict];
-              return conflict === undefined ? null : resolveConflict(result, conflict, name, versions);
+              return conflict === undefined ? null : resolveConflict(result, conflict, name, versions.texts);
             },
           }
         : null,
@@ -258,8 +265,8 @@ export function ConflictView({
             key={choice}
             type="button"
             className={buttonClass}
-            disabled={active === null}
-            title={title}
+            disabled={activeConflict?.certain !== true}
+            title={activeConflict?.certain === false ? uncertainReason : title}
             onClick={() => {
               take(choice);
             }}

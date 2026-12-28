@@ -27,15 +27,28 @@ internal sealed record TreeChanges(
     /// <summary>The contents before, of the changed, conflicted and deleted files.</summary>
     public IReadOnlyList<WrittenContent> OldContents { get; init; } = [];
 
-    /// <summary>The commit that has the contents; null when that is the index.</summary>
+    /// <summary>The commit that has the contents, and whose attributes count for them; null for those of the working tree.</summary>
     public string? Commit { get; init; }
 
     /// <summary>What a write puts into the files that takes the changes back.</summary>
     /// <param name="commit">The commit that they are made from.</param>
     public TreeChanges ContentsBefore(string commit) => new([], [], [], OldContents) { Commit = commit };
 
+    /// <summary>Whether anything changes, also a submodule.</summary>
+    public bool IsAny => Written.Count + Deleted.Count > 0;
+
     /// <summary>The paths of all changed files. git leaves the files of a submodule alone.</summary>
     public IEnumerable<string> Files => Written.Where(file => !file.IsSubmodule).Select(file => file.Path).Concat(Deleted);
+
+    /// <summary>The added files, and those that replace a submodule.</summary>
+    public HashSet<WrittenFile> NewFiles
+    {
+        get
+        {
+            var added = Added.ToHashSet(StringComparer.Ordinal);
+            return [.. Written.Where(file => added.Contains(file.Path))];
+        }
+    }
 
     private const string LinkMode = "120000";
     private const string SubmoduleMode = "160000";
@@ -46,9 +59,7 @@ internal sealed record TreeChanges(
     public static async Task<HashSet<WrittenFile>> NotInIndexAsync(WriteSession session, string commit, CancellationToken cancellationToken)
     {
         var result = await session.ReadAsync(["diff", "--cached", "-R", .. Format, "--diff-filter=AT", commit, "--"], cancellationToken);
-        var changes = Parse(result.StandardOutput.Span)[0].Changes;
-        var added = changes.Added.ToHashSet(StringComparer.Ordinal);
-        return [.. changes.Written.Where(file => added.Contains(file.Path))];
+        return Parse(result.StandardOutput.Span)[0].Changes.NewFiles;
     }
 
     /// <summary>What changes from one commit to another.</summary>
@@ -76,10 +87,11 @@ internal sealed record TreeChanges(
     public static TreeChanges Of(IEnumerable<(string Path, string Mode, string ObjectId)> files) =>
         new([], [], [], [.. files.Select(file => new WrittenContent(file.Path, file.ObjectId, file.Mode == LinkMode))]);
 
-    /// <summary>What changes when the tracked files of the working tree go back to a commit.</summary>
-    public static async Task<TreeChanges> FromWorkingTreeAsync(WriteSession session, string to, CancellationToken cancellationToken)
+    /// <summary>What changes when the tracked files of the working tree go back to a commit, or to the index when it is null.</summary>
+    public static async Task<TreeChanges> FromWorkingTreeAsync(WriteSession session, string? to, CancellationToken cancellationToken)
     {
-        var result = await session.ReadAsync(["diff", "-R", .. Format, to, "--"], cancellationToken);
+        IReadOnlyList<string> commit = to is null ? [] : [to];
+        var result = await session.ReadAsync(["diff", "-R", .. Format, .. commit, "--"], cancellationToken);
         return Parse(result.StandardOutput.Span)[0].Changes with { Commit = to };
     }
 

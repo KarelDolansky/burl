@@ -36,8 +36,12 @@ public static class WriteCommandPolicy
         // Record the times of files that did not change, which reset --keep takes for local changes otherwise.
         ["update-index"] = [new(["-q", "--refresh"], TakesPaths: false)],
 
-        // Run the filters of the contents on standard input. It changes nothing, but starts the programs of the config.
-        ["cat-file"] = [new(["--batch", "--filters"], TakesPaths: false)],
+        // Run the filters of contents, given on standard input or as one name and object. It changes nothing, but starts the programs of the config.
+        ["cat-file"] =
+        [
+            new(["--batch", "--filters"], TakesPaths: false),
+            new(["--filters", "--path"], TakesPaths: false, Values: 2, FirstValueIsOptionArgument: true),
+        ],
 
         // Discard unstaged changes: the working-tree files go back to the index.
         ["restore"] = [new(["--worktree"], TakesPaths: true)],
@@ -91,6 +95,8 @@ public static class WriteCommandPolicy
             new(["--progress", "--porcelain", "--no-recurse-submodules", "--set-upstream"], TakesPaths: false, Values: 2),
             new(["--progress", "--porcelain", "--no-recurse-submodules", "--force-with-lease", "--force-if-includes"], TakesPaths: false, Values: 2),
             new(["--progress", "--porcelain", "--no-recurse-submodules", "--set-upstream", "--force-with-lease", "--force-if-includes"], TakesPaths: false, Values: 2),
+            new(["--progress", "--porcelain", "--no-recurse-submodules"], TakesPaths: false, Values: 2, HasLease: true),
+            new(["--progress", "--porcelain", "--no-recurse-submodules", "--set-upstream"], TakesPaths: false, Values: 2, HasLease: true),
         ],
 
         // Stashes: save the local changes (with untracked files when asked), or those of the given paths, under an optional
@@ -113,7 +119,12 @@ public static class WriteCommandPolicy
         ],
 
         // Write the contents of files, whose names come from standard input, right before they are stashed.
-        ["hash-object"] = [new(["-w", "--stdin-paths"], TakesPaths: false)],
+        // Without -w it stores nothing: it tells what a file of that name would be stored as, which starts the filters.
+        ["hash-object"] =
+        [
+            new(["-w", "--stdin-paths"], TakesPaths: false),
+            new(["--stdin", "--path"], TakesPaths: false, Values: 1, FirstValueIsOptionArgument: true),
+        ],
 
         // Keep the changes that git puts aside for a merge (merge.autoStash) when it fails: bring back the ref that names
         // them, or delete it once they are in the list of stashes. No other ref is written.
@@ -130,9 +141,9 @@ public static class WriteCommandPolicy
 
         // Merge a commit into the current branch with git's own message (no editor), rebase the current branch onto a
         // commit, both also as a pull does with what it fetched, rewrite its last commits by a list of steps (Burl's
-        // sequence.editor puts it in place), and continue, skip or abort what stopped. A merge that stopped is concluded
-        // by a commit. Quitting a rebase that git did not start puts the changes that it had put aside in the list of
-        // stashes.
+        // sequence.editor puts it in place, also when it changes the rest of them), and continue, skip or abort what
+        // stopped. A merge that stopped is concluded by a commit. Quitting a rebase that git did not start puts the changes
+        // that it had put aside in the list of stashes.
         ["merge"] =
         [
             new(["--no-edit", "--no-stat"], TakesPaths: false, Values: 1),
@@ -157,6 +168,7 @@ public static class WriteCommandPolicy
             new(["--interactive", "--no-autosquash", "--empty=drop", "--root"], TakesPaths: false),
             new(["--interactive", "--no-autosquash", "--empty=keep"], TakesPaths: false, Values: 1),
             new(["--interactive", "--no-autosquash", "--empty=keep", "--root"], TakesPaths: false),
+            new(["--edit-todo"], TakesPaths: false),
             new(["--continue"], TakesPaths: false),
             new(["--skip"], TakesPaths: false),
             new(["--abort"], TakesPaths: false),
@@ -171,6 +183,9 @@ public static class WriteCommandPolicy
             new(["-F", "-"], TakesPaths: false, Values: 1, Parents: 2),
             new(["-F", "-"], TakesPaths: false, Values: 1, Parents: 3),
         ],
+
+        // The trees of what is staged, right before the commit that would write them itself; no ref names them yet.
+        ["write-tree"] = [new([], TakesPaths: false)],
 
         // Apply one commit on top of HEAD, or its reverse, with a message git prepares (no editor). One that stopped with
         // conflicts is concluded by a commit or aborted; one of several commits, started elsewhere, continues with the rest.
@@ -247,8 +262,12 @@ public static class WriteCommandPolicy
     /// </param>
     /// <param name="ValuesDifferInCase">The two values must be the same name in different letter case.</param>
     /// <param name="Parents">Number of <c>-p &lt;commit&gt;</c> before the values; none may be empty or start with <c>-</c>.</param>
+    /// <param name="HasLease">
+    /// The options are followed by <c>--force-with-lease=&lt;branch&gt;:&lt;commit&gt;</c> with a full commit id, for the branch
+    /// that the last value pushes under its own name. git replaces the remote branch only while it is at that commit.
+    /// </param>
     /// <param name="CreatesBranch">The first value is the full name of a branch, and an empty old value after the values makes git refuse one that exists.</param>
-    private sealed record WriteCommandShape(string[] Options, bool TakesPaths, int Values = 0, bool FirstValueIsOptionArgument = false, bool ValuesDifferInCase = false, int Parents = 0, bool CreatesBranch = false)
+    private sealed record WriteCommandShape(string[] Options, bool TakesPaths, int Values = 0, bool FirstValueIsOptionArgument = false, bool ValuesDifferInCase = false, int Parents = 0, bool CreatesBranch = false, bool HasLease = false)
     {
         public bool Matches(GitRequest request)
         {
@@ -256,6 +275,16 @@ public static class WriteCommandPolicy
             if (rest.Count < Options.Length || !rest.Take(Options.Length).SequenceEqual(Options, StringComparer.Ordinal))
             {
                 return false;
+            }
+
+            if (HasLease)
+            {
+                if (rest.Count == Options.Length || !IsLease(rest[Options.Length], rest[^1]))
+                {
+                    return false;
+                }
+
+                rest.RemoveAt(Options.Length);
             }
 
             var parents = rest.Skip(Options.Length).Take(2 * Parents).ToList();
@@ -285,6 +314,18 @@ public static class WriteCommandPolicy
             return TakesPaths
                 ? tail.SequenceEqual(PathArguments, StringComparer.Ordinal) && HasPaths(request)
                 : tail.Count == 0 && request.StandardInputPaths is null;
+        }
+
+        private static bool IsLease(string option, string refspec)
+        {
+            const string Lease = "--force-with-lease=";
+            var branch = refspec[..(refspec.Length / 2)];
+            return branch.StartsWith("refs/heads/", StringComparison.Ordinal)
+                && refspec == $"{branch}:{branch}"
+                && option.StartsWith($"{Lease}{branch}:", StringComparison.Ordinal)
+                && option[(Lease.Length + branch.Length + 1)..] is { Length: 40 or 64 } commit
+                && commit.All(char.IsAsciiHexDigitLower)
+                && commit.Any(digit => digit != '0');
         }
 
         private static bool HasPaths(GitRequest request) =>

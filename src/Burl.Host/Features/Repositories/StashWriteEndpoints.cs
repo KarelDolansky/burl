@@ -8,7 +8,8 @@ namespace Burl.Host.Features.Repositories;
 /// <param name="Message">The stash message; omit or leave blank for git's own.</param>
 /// <param name="IncludeUntracked">Also stash untracked files. Ignored with <paramref name="Paths"/>, whose untracked files are always stashed.</param>
 /// <param name="Paths">Stash only the changes of these files or directories; omit for all changes.</param>
-public sealed record StashPushRequest(string? Message, bool? IncludeUntracked, IReadOnlyList<string>? Paths = null);
+/// <param name="EvenIfFiltered">Stash also files that come back without what a filter leaves out (<c>filtered-away</c>).</param>
+public sealed record StashPushRequest(string? Message, bool? IncludeUntracked, IReadOnlyList<string>? Paths = null, bool? EvenIfFiltered = null);
 
 /// <param name="Created">False when there was nothing to stash.</param>
 public sealed record StashPushResponse(bool Created);
@@ -34,11 +35,11 @@ internal static class StashWriteEndpoints
 
         repo.MapPost(string.Empty, PushAsync)
             .WithName("PushStash")
-            .WithDescription("Saves the local changes, or those of the given paths, as a stash and cleans the working tree. created is false when there was nothing to stash; 409 path-not-stashable when a path has a staged deletion or no longer exists; 409 operation-not-stashable when all changes are to be stashed while a merge, cherry-pick or revert waits for its commit; 409 files-in-the-way when the stash would not have files that are in place of a tracked one; 409 marked-files-changed like merge, 409 files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching.");
+            .WithDescription("Saves the local changes, or those of the given paths, as a stash and cleans the working tree. created is false when there was nothing to stash; 409 path-not-stashable when a path has a staged deletion, no longer exists or is a repository of its own, or when git would leave it changed because a .gitattributes goes into the same stash, or would bring it back otherwise, because a changed one does not, or because a new one comes back later; 409 operation-not-stashable when all changes are to be stashed while a merge, cherry-pick or revert waits for its commit; 409 files-in-the-way when the stash would not have files that are in place of a tracked one; 409 marked-files-changed like merge, 409 binary-as-text with the paths when git would bring binary files back with other bytes, because .gitattributes calls them text, 409 always-changed with the paths when git could not bring the stash back, because it takes these files for changed right after it has written them, 409 renamed-in-case with the paths when it could not, because these are new names that differ from the tracked ones only in letter case, which the disk does not tell apart, 409 filtered-away with the paths when a filter leaves out or changes a part of these files, which the stash would not bring back, unless evenIfFiltered, 409 files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching.");
 
         repo.MapPost("/apply", ApplyAsync)
             .WithName("ApplyStash")
-            .WithDescription("Applies a stash, and drops it when pop is set and it applied cleanly. conflicts is true when files are left to resolve; 409 stash-index-conflict when the staged part cannot be restored; 409 stash-files-in-the-way when its untracked files exist already; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching; 409 stash-not-dropped when it applied and is still in the list; 404 stash-not-found.");
+            .WithDescription("Applies a stash, and drops it when pop is set and it applied cleanly. conflicts is true when files are left to resolve; 409 stash-index-conflict when the staged part cannot be restored, with git before 2.98 also while anything else is staged; 409 stash-files-in-the-way when its untracked files exist already; 409 files-in-the-way, files-held, names-too-long, contents-not-downloaded, contents-damaged, filter-failed and disk-full like switching; 409 binary-as-text with the paths when it applied, but git damaged binary files that .gitattributes calls text, and it is still in the list; 409 always-changed with the paths when it is not applied, because git takes these files for changed whatever they have; 409 renamed-in-case with the paths when it is not applied, because without restoreIndex git would have these files under two names that the disk does not tell apart; 409 stash-not-dropped when it applied and is still in the list; 404 stash-not-found.");
 
         repo.MapPost("/drop", DropAsync)
             .WithName("DropStash")
@@ -58,8 +59,8 @@ internal static class StashWriteEndpoints
     /// <param name="cancellationToken">Request aborted.</param>
     private static async Task<StashPushResponse> PushAsync(string repoId, StashPushRequest request, RepositoryRegistry registry, RepositoryWriter writer, CancellationToken cancellationToken) =>
         new(request.Paths is { } paths
-            ? await StashWriteService.PushPathsAsync(writer, registry.Get(repoId), request.Message, paths, cancellationToken)
-            : await StashWriteService.PushAsync(writer, registry.Get(repoId), request.Message, request.IncludeUntracked ?? false, cancellationToken));
+            ? await StashWriteService.PushPathsAsync(writer, registry.Get(repoId), request.Message, paths, request.EvenIfFiltered ?? false, cancellationToken)
+            : await StashWriteService.PushAsync(writer, registry.Get(repoId), request.Message, request.IncludeUntracked ?? false, request.EvenIfFiltered ?? false, cancellationToken));
 
     /// <param name="repoId">Id from <c>POST /api/repos/open</c>.</param>
     /// <param name="request">The stash and how to apply it.</param>

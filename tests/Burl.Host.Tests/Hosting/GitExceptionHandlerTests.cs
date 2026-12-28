@@ -1,3 +1,4 @@
+using Burl.Core.Branches;
 using Burl.Core.Committing;
 using Burl.Core.Files;
 using Burl.Core.Git;
@@ -35,6 +36,9 @@ public sealed class GitExceptionHandlerTests
         { new DamagedContentsException(["a.txt"]), StatusCodes.Status409Conflict, "contents-damaged" },
         { new DamagedObjectsException("/repository/.git", ["objects/12/34"]), StatusCodes.Status409Conflict, "objects-damaged" },
         { new HeadUnreadableException("main"), StatusCodes.Status409Conflict, "head-unreadable" },
+        { new RefNameCollidesException("Topic", "topic"), StatusCodes.Status409Conflict, "name-collides" },
+        { new RefFileSharedException("topic", "Topic", isAnother: true), StatusCodes.Status409Conflict, "names-shared" },
+        { new RemoteNamesCollideException(["Topic", "topic"], isPull: true, new GitRefusedException("error")), StatusCodes.Status409Conflict, "remote-names-collide" },
         { new GitCommandFailedException("git status", 128, "fatal: .git/index: index file smaller than expected"), StatusCodes.Status409Conflict, "index-damaged" },
         { new GitCommandFailedException("git status", 128, "fatal: not a git repository (or any of the parent directories): .git"), StatusCodes.Status404NotFound, "not-a-repository" },
         { new RefsDamagedException("packed-refs", "which holds branches and tags, is empty", "Run:", ["git fetch --all --tags"]), StatusCodes.Status409Conflict, "refs-damaged" },
@@ -50,6 +54,7 @@ public sealed class GitExceptionHandlerTests
         { new FilesInTheWayException(["a.txt"]), StatusCodes.Status409Conflict, "files-in-the-way" },
         { new LocalChangesInTheWayException(["a.txt"], areStaged: false), StatusCodes.Status409Conflict, "local-changes-in-the-way" },
         { new MarkedFilesChangedException(["a.txt"]), StatusCodes.Status409Conflict, "marked-files-changed" },
+        { new RenamedInCaseException([new RenamedInCaseFile("read.md", "Read.md")], isStashKept: true), StatusCodes.Status409Conflict, "renamed-in-case" },
     };
 
     public static TheoryData<Exception> Unknown =>
@@ -77,6 +82,7 @@ public sealed class GitExceptionHandlerTests
             new FilesInTheWayException(paths),
             new LocalChangesInTheWayException(paths, areStaged: true),
             new MarkedFilesChangedException(paths),
+            new RenamedInCaseException([.. paths.Select(path => new RenamedInCaseFile(path, path.ToUpperInvariant()))], isStashKept: false),
         ];
         foreach (var exception in thrown)
         {

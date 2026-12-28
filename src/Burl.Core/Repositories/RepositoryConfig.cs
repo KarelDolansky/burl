@@ -110,7 +110,14 @@ public static class RepositoryConfig
     /// <param name="entries">All settings, as git lists them.</param>
     /// <param name="key">The key in lower case.</param>
     public static bool IsSet(IReadOnlyList<ConfigEntry> entries, string key) =>
-        entries.LastOrDefault(entry => entry.Key == key) is { } setting && IsTrue(setting.Value);
+        Find(entries, key) == true;
+
+    /// <summary>What a boolean setting says. The last entry holds.</summary>
+    /// <param name="entries">All settings, as git lists them.</param>
+    /// <param name="key">The key in lower case.</param>
+    /// <returns><see langword="null"/> when it is not set or no boolean.</returns>
+    public static bool? Find(IReadOnlyList<ConfigEntry> entries, string key) =>
+        entries.LastOrDefault(entry => entry.Key == key) is { } setting ? Boolean(setting.Value) : null;
 
     /// <summary>git's boolean syntax: a key without a value, <c>true</c>, <c>yes</c>, <c>on</c> or a non-zero number.</summary>
     public static bool IsTrue(string? value) => Boolean(value) == true;

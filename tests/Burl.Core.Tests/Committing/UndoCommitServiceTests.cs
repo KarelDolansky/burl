@@ -34,7 +34,7 @@ public sealed class UndoCommitServiceTests : IDisposable
         var branch = _repository.Git("symbolic-ref", "HEAD");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        var undone = await UndoCommitService.UndoAsync(Writer, context, commit, evenIfPublished: false, Token);
+        var undone = await UndoCommitService.UndoAsync(Writer, context, "main", commit, evenIfPublished: false, Token);
 
         undone.ShouldBe(new UndoneCommit(commit, "Add b – naïve\n\nWith a body."));
         _repository.Git("rev-parse", "HEAD").ShouldBe(_initial);
@@ -51,7 +51,7 @@ public sealed class UndoCommitServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         await Should.ThrowAsync<HeadMovedException>(() =>
-            UndoCommitService.UndoAsync(Writer, context, _initial, evenIfPublished: false, Token));
+            UndoCommitService.UndoAsync(Writer, context, "main", _initial, evenIfPublished: false, Token));
 
         _repository.Git("rev-parse", "HEAD").ShouldBe(commit);
     }
@@ -61,7 +61,7 @@ public sealed class UndoCommitServiceTests : IDisposable
     {
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
         (await Should.ThrowAsync<CommitNotUndoableException>(() =>
-            UndoCommitService.UndoAsync(Writer, context, _initial, evenIfPublished: false, Token))).Message.ShouldContain("first commit");
+            UndoCommitService.UndoAsync(Writer, context, "main", _initial, evenIfPublished: false, Token))).Message.ShouldContain("first commit");
 
         var main = _repository.Git("symbolic-ref", "--short", "HEAD");
         _repository.Git("switch", "--quiet", "--create", "topic");
@@ -72,7 +72,7 @@ public sealed class UndoCommitServiceTests : IDisposable
         var merge = _repository.Git("rev-parse", "HEAD");
 
         (await Should.ThrowAsync<CommitNotUndoableException>(() =>
-            UndoCommitService.UndoAsync(Writer, context, merge, evenIfPublished: false, Token))).Message.ShouldContain("merge commit");
+            UndoCommitService.UndoAsync(Writer, context, "main", merge, evenIfPublished: false, Token))).Message.ShouldContain("merge commit");
         _repository.Git("rev-parse", "HEAD").ShouldBe(merge);
     }
 
@@ -85,10 +85,10 @@ public sealed class UndoCommitServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         (await Should.ThrowAsync<CommitPublishedException>(() =>
-            UndoCommitService.UndoAsync(Writer, context, commit, evenIfPublished: false, Token))).RemoteBranch.ShouldBe("origin/main");
+            UndoCommitService.UndoAsync(Writer, context, "main", commit, evenIfPublished: false, Token))).RemoteBranch.ShouldBe("origin/main");
         _repository.Git("rev-parse", "HEAD").ShouldBe(commit);
 
-        await UndoCommitService.UndoAsync(Writer, context, commit, evenIfPublished: true, Token);
+        await UndoCommitService.UndoAsync(Writer, context, "main", commit, evenIfPublished: true, Token);
         _repository.Git("rev-parse", "HEAD").ShouldBe(_initial);
     }
 
@@ -101,7 +101,7 @@ public sealed class UndoCommitServiceTests : IDisposable
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
         await Should.ThrowAsync<OperationInProgressException>(() =>
-            UndoCommitService.UndoAsync(Writer, context, commit, evenIfPublished: false, Token));
+            UndoCommitService.UndoAsync(Writer, context, "main", commit, evenIfPublished: false, Token));
 
         _repository.Git("rev-parse", "HEAD").ShouldBe(commit);
     }

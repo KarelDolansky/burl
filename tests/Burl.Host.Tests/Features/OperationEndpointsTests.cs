@@ -80,7 +80,14 @@ public sealed class OperationEndpointsTests : IAsyncLifetime
             stage.StatusCode.ShouldBe(HttpStatusCode.NoContent, await stage.Content.ReadAsStringAsync(Ct));
         }
 
-        using (var commit = await _client.PostAsJsonAsync($"/api/repos/{id}/commit", new CommitRequest(details.Message, null), Ct))
+        using (var unseen = await _client.PostAsJsonAsync($"/api/repos/{id}/commit", new CommitRequest("main", details.Message, null, null, null), Ct))
+        {
+            unseen.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            (await unseen.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("type").GetString().ShouldEndWith("/operation-moved-on");
+        }
+
+        var seen = new CommitRequest("main", details.Message, null, details.Operation, details.Incoming);
+        using (var commit = await _client.PostAsJsonAsync($"/api/repos/{id}/commit", seen, Json, Ct))
         {
             commit.StatusCode.ShouldBe(HttpStatusCode.OK, await commit.Content.ReadAsStringAsync(Ct));
         }
@@ -99,7 +106,7 @@ public sealed class OperationEndpointsTests : IAsyncLifetime
 
         (await PostAsync<OperationOutcome>($"/api/repos/{id}/rebase", new StartOperationRequest("topic", "refs/heads/main"))).StoppedIn.ShouldBe(OperationInProgress.Rebase);
 
-        using (var unresolved = await _client.PostAsJsonAsync($"/api/repos/{id}/operation/continue", new OperationStepRequest(null), Ct))
+        using (var unresolved = await _client.PostAsJsonAsync($"/api/repos/{id}/operation/continue", new OperationStepRequest(OperationInProgress.Rebase, topic), Json, Ct))
         {
             unresolved.StatusCode.ShouldBe(HttpStatusCode.Conflict);
             var problem = await unresolved.Content.ReadFromJsonAsync<JsonElement>(Ct);
@@ -107,14 +114,22 @@ public sealed class OperationEndpointsTests : IAsyncLifetime
             problem.GetProperty("paths")[0].GetString().ShouldBe("a.txt");
         }
 
-        using (var abort = await _client.PostAsJsonAsync($"/api/repos/{id}/operation/abort", new AbortOperationRequest(null), Ct))
+        using (var other = await _client.PostAsJsonAsync($"/api/repos/{id}/operation/abort", new AbortOperationRequest(OperationInProgress.Merge, topic, null), Json, Ct))
+        {
+            other.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            (await other.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("type").GetString().ShouldEndWith("/operation-moved-on");
+        }
+
+        var request = new AbortOperationRequest(OperationInProgress.Rebase, topic, null);
+        using (var abort = await _client.PostAsJsonAsync($"/api/repos/{id}/operation/abort", request, Json, Ct))
         {
             abort.StatusCode.ShouldBe(HttpStatusCode.NoContent);
         }
 
         _repository.Git("rev-parse", "HEAD").ShouldBe(topic);
-        using var none = await _client.PostAsJsonAsync($"/api/repos/{id}/operation/abort", new AbortOperationRequest(null), Ct);
+        using var none = await _client.PostAsJsonAsync($"/api/repos/{id}/operation/abort", request, Json, Ct);
         none.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await none.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("type").GetString().ShouldEndWith("/no-operation");
     }
 
     [Fact]
@@ -135,7 +150,7 @@ public sealed class OperationEndpointsTests : IAsyncLifetime
             (await other.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("type").GetString().ShouldEndWith("/history-not-editable");
         }
 
-        var edit = new EditHistoryRequest(head, [new(main, HistoryEditAction.Keep, "Both"), new(head, HistoryEditAction.Squash, null)], null);
+        var edit = new EditHistoryRequest("main", head, [new(main, HistoryEditAction.Keep, "Both"), new(head, HistoryEditAction.Squash, null)], null);
         using (var published = await _client.PostAsJsonAsync($"/api/repos/{id}/history-edit", edit, Json, Ct))
         {
             published.StatusCode.ShouldBe(HttpStatusCode.Conflict);
@@ -156,7 +171,7 @@ public sealed class OperationEndpointsTests : IAsyncLifetime
 
         (await PostAsync<OperationOutcome>($"/api/repos/{id}/cherry-pick", new StartOperationRequest("main", topic))).StoppedIn.ShouldBe(OperationInProgress.CherryPick);
         (await _client.GetFromJsonAsync<OperationDetails>($"/api/repos/{id}/operation", Json, Ct))!.Incoming.ShouldBe(topic);
-        using (var abort = await _client.PostAsJsonAsync($"/api/repos/{id}/operation/abort", new AbortOperationRequest(null), Ct))
+        using (var abort = await _client.PostAsJsonAsync($"/api/repos/{id}/operation/abort", new AbortOperationRequest(OperationInProgress.CherryPick, topic, null), Json, Ct))
         {
             abort.StatusCode.ShouldBe(HttpStatusCode.NoContent);
         }

@@ -11,7 +11,13 @@ import {
   type DiscardResult,
   type LinesSelection,
 } from '../api/changes';
-import { pathsWithConflictMarkers, takeConflictSide, type ConflictSide } from '../api/operations';
+import {
+  pathsWithConflictMarkers,
+  takeConflictSide,
+  type ConflictSide,
+  type OperationInProgress,
+  type SeenOperation,
+} from '../api/operations';
 import { ApiError } from '../api/problem';
 import { publishedOn, type PublishedOn } from '../app/publishedOn';
 import { useRepositoryState } from '../app/useRepositoryState';
@@ -20,10 +26,13 @@ import { useEditBuffers } from '../edit/useEditBuffers';
 import { oversizedOf, type Oversized } from './oversized';
 import { useCommitDraft } from './useCommitDraft';
 
-/** The last discard or conflicted files replaced with one side, offered to undo until another one or until it is dismissed. */
+/** The last discard or conflicted files replaced with one side, shown until another one or until it is dismissed. */
 export interface LastDiscard {
-  backupId: string;
+  /** Undoes it; null when nothing was copied. */
+  backupId: string | null;
   paths: string[];
+  /** The files that git takes for changed all the same. */
+  stillChanged: string[];
   cause: 'Discard' | 'TakeSide';
 }
 
@@ -35,6 +44,8 @@ export interface OversizedDiscard extends Oversized {
 
 /** A commit to undo that a remote branch contains already; the user may undo it all the same. */
 export interface PublishedCommit extends PublishedOn {
+  /** The branch it is to leave, or null for a detached HEAD. */
+  branch: string | null;
   commit: string;
 }
 
@@ -103,13 +114,9 @@ export function useWorkingTreeWrites(repoId: string) {
           buffers.discard(repoId, path);
         }
         setUndoable(
-          result.backupId === null
+          result.backupId === null && result.stillChanged.length === 0
             ? null
-            : {
-                backupId: result.backupId,
-                paths: result.paths,
-                cause: side === null ? 'Discard' : 'TakeSide',
-              },
+            : { ...result, cause: side === null ? 'Discard' : 'TakeSide' },
         );
       };
       const write = async () => {
@@ -140,10 +147,10 @@ export function useWorkingTreeWrites(repoId: string) {
   );
 
   const undo = useCallback(() => {
-    if (undoable === null) {
+    const backupId = undoable?.backupId ?? null;
+    if (backupId === null) {
       return;
     }
-    const { backupId } = undoable;
     const write = async () => {
       await undoDiscard(repoId, backupId);
       setUndoable((current) => (current?.backupId === backupId ? null : current));
@@ -183,24 +190,30 @@ export function useWorkingTreeWrites(repoId: string) {
   );
 
   const commit = useCallback(
-    (message: string, amends: string | null, onCommitted: (result: CommitResult) => void) => {
+    (
+      branch: string | null,
+      seen: SeenOperation<OperationInProgress> | null,
+      message: string,
+      amends: string | null,
+      onCommitted: (result: CommitResult) => void,
+    ) => {
       perform(async () => {
-        onCommitted(await commitChanges(repoId, message, amends));
+        onCommitted(await commitChanges(repoId, branch, seen, message, amends));
       }, 'commit');
     },
     [perform, repoId],
   );
 
   const undoCommit = useCallback(
-    (commitId: string, evenIfPublished = false) => {
+    (branch: string | null, commitId: string, evenIfPublished = false) => {
       perform(async () => {
         setPublishedCommit(null);
         try {
-          restoreMessage((await undoCommitOf(repoId, commitId, evenIfPublished)).message);
+          restoreMessage((await undoCommitOf(repoId, branch, commitId, evenIfPublished)).message);
         } catch (error) {
           const published = publishedOn(error);
           if (published !== null) {
-            setPublishedCommit({ commit: commitId, ...published });
+            setPublishedCommit({ branch, commit: commitId, ...published });
             return;
           }
           throw error;

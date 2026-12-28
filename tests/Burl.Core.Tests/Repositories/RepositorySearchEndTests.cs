@@ -51,7 +51,7 @@ public sealed class RepositorySearchEndTests : IDisposable
         var before = OuterState();
 
         await Should.ThrowAsync<Exception>(() => StagingService.StageAsync(_writer, context, ["a.txt", "new.txt"], Token));
-        await Should.ThrowAsync<Exception>(() => StashWriteService.PushAsync(_writer, context, "Mine", includeUntracked: true, Token));
+        await Should.ThrowAsync<Exception>(() => StashWriteService.PushAsync(_writer, context, "Mine", includeUntracked: true, evenIfFiltered: false, Token));
         var failure = await Should.ThrowAsync<GitCommandFailedException>(() => StatusService.GetStatusAsync(context, Token));
 
         failure.StandardError.ShouldContain("not a git repository");

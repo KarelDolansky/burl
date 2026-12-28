@@ -15,7 +15,8 @@ public static class StagingService
 
     /// <summary>
     /// Stages the paths as they are in the working tree, including deletions and both sides of a rename. A path that is
-    /// neither in the working tree nor in the index any more is left out: there is nothing of it to stage.
+    /// neither in the working tree nor in the index any more is left out: there is nothing of it to stage. So is one that git
+    /// would store as something else (<see cref="UnstorableFiles"/>).
     /// </summary>
     /// <param name="writer">Runs the write.</param>
     /// <param name="repository">A repository with a working tree.</param>
@@ -23,6 +24,7 @@ public static class StagingService
     /// <param name="cancellationToken">Cancels the write until it starts.</param>
     /// <exception cref="InvalidRepositoryPathException">A path is not allowed.</exception>
     /// <exception cref="UnsupportedRepositoryException">The repository is bare.</exception>
+    /// <exception cref="StagedOtherwiseException">Some paths are not staged as they are in the working tree, or not at all; the others are.</exception>
     public static Task StageAsync(RepositoryWriter writer, RepositoryContext repository, IReadOnlyList<string> paths, CancellationToken cancellationToken) =>
         RunAsync(
             writer,
@@ -30,8 +32,13 @@ public static class StagingService
             paths,
             async (session, validated, token) =>
             {
-                await StageExistingAsync(session, validated, token);
-                await StageSubmodulesAsync(session, validated, token);
+                var unstorable = session.Repository.UnstorableFiles;
+                var leftOut = await unstorable.FindAsync(session, validated, token);
+                IReadOnlyList<string> staged = [.. validated.Except(leftOut.Paths, StringComparer.Ordinal)];
+                var added = await StageExistingAsync(session, staged, token);
+                await StageSubmodulesAsync(session, staged, token);
+                await unstorable.StayKnownAsync(session, staged, token);
+                await StagedOtherwise.EnsureNoneAsync(session, added, leftOut, token);
             },
             cancellationToken);
 
@@ -89,15 +96,15 @@ public static class StagingService
     /// outside of a sparse checkout, because it may remove them later; the user chose the files that the status shows, and
     /// a conflict in one could not be resolved otherwise.
     /// </summary>
-    private static async Task StageExistingAsync(WriteSession session, IReadOnlyList<string> paths, CancellationToken cancellationToken)
+    /// <returns>What git wrote to its standard error.</returns>
+    private static async Task<string> StageExistingAsync(WriteSession session, IReadOnlyList<string> paths, CancellationToken cancellationToken)
     {
         var input = WriteInput.None with { WritesManyObjects = paths.Count >= DiskFlush.ManyFiles };
         if (await EveryChange.StageCommandAsync(session.Repository, paths, cancellationToken) is { } stageEverything)
         {
             try
             {
-                await session.RunOnPathsAsync(stageEverything, EveryChange.Paths, input, cancellationToken);
-                return;
+                return (await session.RunOnPathsAsync(stageEverything, EveryChange.Paths, input, cancellationToken)).StandardError;
             }
             catch (GitCommandFailedException)
             {
@@ -110,8 +117,7 @@ public static class StagingService
         {
             try
             {
-                await session.RunOnPathsAsync(command, paths, input, cancellationToken);
-                return;
+                return (await session.RunOnPathsAsync(command, paths, input, cancellationToken)).StandardError;
             }
             catch (GitCommandFailedException failed) when (command.Count == 2 && failed.StandardError.Contains(OutsideSparseCheckout, StringComparison.Ordinal))
             {
@@ -128,6 +134,8 @@ public static class StagingService
                 paths = existing;
             }
         }
+
+        return string.Empty;
     }
 
     /// <summary>

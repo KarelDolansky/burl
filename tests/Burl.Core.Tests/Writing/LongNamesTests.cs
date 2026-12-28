@@ -59,12 +59,12 @@ public sealed class LongNamesTests : IDisposable
     {
         "switch" => BranchService.SwitchAsync(Writer, context, "topic", leftCommit: null, Token),
         "check out" => BranchService.DetachAsync(Writer, context, Commit("topic"), leftCommit: null, Token),
-        "reset" => ResetService.ResetAsync(Writer, context, Commit("main"), Commit("main~1"), ResetMode.Drop, evenIfPublished: false, Token),
+        "reset" => ResetService.ResetAsync(Writer, context, "main", Commit("main"), Commit("main~1"), ResetMode.Drop, evenIfPublished: false, Token),
         "merge" or "fast-forward" => OperationService.MergeAsync(Writer, context, "main", "refs/heads/topic", Timeout, Token),
         "rebase" => OperationService.RebaseAsync(Writer, context, "main", "refs/heads/topic", Timeout, Token),
         "cherry-pick" => OperationService.CherryPickAsync(Writer, context, "main", Commit("topic"), Timeout, Token),
         "revert" => OperationService.RevertAsync(Writer, context, "main", Commit("main"), Timeout, Token),
-        "stash" => StashWriteService.PushAsync(Writer, context, message: null, includeUntracked: true, Token),
+        "stash" => StashWriteService.PushAsync(Writer, context, message: null, includeUntracked: true, evenIfFiltered: false, Token),
         "merge side" => OperationService.MergeAsync(Writer, context, "main", "refs/heads/side", Timeout, Token),
         "rebase side" => OperationService.RebaseAsync(Writer, context, "main", "refs/heads/side", Timeout, Token),
         "discard" => DiscardService.DiscardAsync(Writer, _backups.Store, context, ["a.txt", TestRepository.LongName], withoutBackup: false, Token),
@@ -157,7 +157,7 @@ public sealed class LongNamesTests : IDisposable
         _repository.WriteFile("a.txt", "mine\n");
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
 
-        (await StashWriteService.PushPathsAsync(Writer, context, message: null, ["a.txt"], Token)).ShouldBeTrue();
+        (await StashWriteService.PushPathsAsync(Writer, context, message: null, ["a.txt"], evenIfFiltered: false, Token)).ShouldBeTrue();
 
         File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("base\n");
         await StashWriteService.ApplyAsync(Writer, context, Commit("stash@{0}"), pop: true, restoreIndex: false, Token);

@@ -29,6 +29,7 @@ public sealed partial class RepositoryCreator(IGitRunner runner, IOptions<GitOpt
     /// <exception cref="DirectoryNotUsableException">The directory is not empty, or a repository is being created in it.</exception>
     /// <exception cref="RemoteAuthenticationFailedException">The remote refused or needed credentials.</exception>
     /// <exception cref="CloneNotCheckedOutException">The repository is there, but not all of its files.</exception>
+    /// <exception cref="NamesCollideException">The repository is there, but its files have names that the file system takes for the same.</exception>
     /// <exception cref="RepositoryNotCreatedException">git failed and said why.</exception>
     public async Task<string> CloneAsync(string source, string directory, IProgress<string>? progress, CancellationToken cancellationToken)
     {
@@ -49,8 +50,8 @@ public sealed partial class RepositoryCreator(IGitRunner runner, IOptions<GitOpt
 
         try
         {
-            await RunAsync(target, ["clone", "--progress", "--no-recurse-submodules", source, target], options.Value.NetworkTimeout, progress, cancellationToken);
-            return target;
+            var result = await RunAsync(target, ["clone", "--progress", "--no-recurse-submodules", source, target], options.Value.NetworkTimeout, progress, cancellationToken);
+            return NamesCollideException.PathsIn(result.StandardError) is { Count: > 0 } colliding ? throw new NamesCollideException(target, colliding) : target;
         }
         catch (Exception ex) when (ex is OperationCanceledException or GitTimeoutException)
         {
@@ -83,7 +84,7 @@ public sealed partial class RepositoryCreator(IGitRunner runner, IOptions<GitOpt
     /// <summary>Waits until no repository is being created. For the end of the application, once it takes no more requests.</summary>
     public Task CompleteAsync() => Task.WhenAll(_running.Values.Select(running => running.Task));
 
-    private async Task RunAsync(string target, IReadOnlyList<string> command, TimeSpan? timeout, IProgress<string>? progress, CancellationToken cancellationToken)
+    private async Task<GitResult> RunAsync(string target, IReadOnlyList<string> command, TimeSpan? timeout, IProgress<string>? progress, CancellationToken cancellationToken)
     {
         var request = new GitRequest(Path.GetPathRoot(target)!, command)
         {
@@ -93,7 +94,7 @@ public sealed partial class RepositoryCreator(IGitRunner runner, IOptions<GitOpt
         };
         try
         {
-            await runner.RunAsync(request, cancellationToken);
+            return await runner.RunAsync(request, cancellationToken);
         }
         catch (GitCommandFailedException failed) when (RemoteAuthenticationFailedException.IsAuthenticationFailure(failed.StandardError))
         {

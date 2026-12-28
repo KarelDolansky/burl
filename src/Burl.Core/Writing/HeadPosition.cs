@@ -11,16 +11,25 @@ namespace Burl.Core.Writing;
 /// meanwhile.
 /// </summary>
 /// <param name="Commit">Full id of the commit; empty before the first one, or when git cannot tell.</param>
-/// <param name="Name">Full name of the current branch, or <c>HEAD</c>.</param>
+/// <param name="Name">Full name of the current branch, or <c>HEAD</c>; empty like <paramref name="Commit"/>.</param>
 internal sealed record HeadPosition(string Commit, string Name)
 {
     private const string Heads = "refs/heads/";
+    private const string Detached = "HEAD";
     private static readonly string[] Command = ["rev-parse", "HEAD", "--symbolic-full-name", "HEAD"];
     private static readonly IReadOnlySet<int> ExitCodes = new HashSet<int> { 0, 128 };
 
     public bool HasCommit => Commit.Length > 0;
 
-    private string? Branch => Name.StartsWith(Heads, StringComparison.Ordinal) ? Name[Heads.Length..] : null;
+    /// <summary>The current branch as <c>git status</c> names it; null when none is checked out.</summary>
+    public string? Branch => Name == Detached ? null : ShortName(Name);
+
+    /// <param name="name">Full name of what HEAD points to; empty when it points to a commit.</param>
+    /// <returns>The name of the branch; null for an empty one.</returns>
+    public static string? ShortName(string name) =>
+        name.Length == 0 ? null
+        : name.StartsWith(Heads, StringComparison.Ordinal) ? name[Heads.Length..]
+        : name;
 
     public static async Task<HeadPosition> ReadAsync(WriteSession session, CancellationToken cancellationToken)
     {

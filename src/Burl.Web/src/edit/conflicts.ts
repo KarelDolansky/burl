@@ -1,91 +1,12 @@
 import { hunkRanges, type Hunk } from '../diff/hunks';
 import type { Direction } from '../diff/navigation';
 import { lineOffset, lineStarts, type TextReplacement } from '../diff/revert';
-
-export type ConflictSideName = 'head' | 'incoming';
+import type { Conflict, ConflictSideName, ConflictTexts, LineRange } from './conflictMarkers';
 
 /** What replaces a conflict in the file: one side's lines, or both, HEAD's first. */
 export type ConflictChoice = ConflictSideName | 'both';
 
-/** A half-open interval `[start, end)` of 1-based lines. */
-export interface LineRange {
-  start: number;
-  end: number;
-}
-
-/** One conflict that git left in a file between its markers. */
-export interface Conflict {
-  /** The whole block, markers included. */
-  block: LineRange;
-  /** The lines of each side between the markers. */
-  head: LineRange;
-  incoming: LineRange;
-  /** What git wrote after the markers: `HEAD`, and the merged branch or the applied commit. */
-  headLabel: string;
-  incomingLabel: string;
-}
-
-const lineBreak = /\r\n|\r|\n/;
 const endsWithBreak = /(?:\r\n|\r|\n)$/;
-
-const startMarker = /^<{7,}(?= |$)/;
-
-/** The label after a marker of exactly `size` characters, or null when the line is not that marker. */
-function markerLabel(line: string, character: string, size: number): string | null {
-  const marker = character.repeat(size);
-  if (line !== marker && !line.startsWith(`${marker} `)) {
-    return null;
-  }
-  return line.slice(size + 1).trim();
-}
-
-/**
- * The conflicts of a file as `git merge` writes them, also with the common ancestor between the sides
- * (`merge.conflictStyle` diff3 and zdiff3), which belongs to neither side. The markers of a block are equally long:
- * seven characters, or what the attribute `conflict-marker-size` says. Longer ones inside a block are conflicts of the
- * ancestor itself. A block without all of its markers is plain text: the user is editing it.
- */
-export function parseConflicts(text: string): Conflict[] {
-  const conflicts: Conflict[] = [];
-  let open: {
-    start: number;
-    size: number;
-    label: string;
-    ancestor: number | null;
-    separator: number | null;
-  } | null = null;
-  for (const [index, content] of text.split(lineBreak).entries()) {
-    const line = index + 1;
-    const size = startMarker.exec(content)?.[0].length;
-    if (size !== undefined && (open === null || size <= open.size)) {
-      open = { start: line, size, label: content.slice(size).trim(), ancestor: null, separator: null };
-      continue;
-    }
-    if (open === null) {
-      continue;
-    }
-    if (open.separator === null) {
-      if (open.ancestor === null && markerLabel(content, '|', open.size) !== null) {
-        open.ancestor = line;
-      } else if (content === '='.repeat(open.size)) {
-        open.separator = line;
-      }
-      continue;
-    }
-    const ended = markerLabel(content, '>', open.size);
-    if (ended !== null) {
-      conflicts.push({
-        block: { start: open.start, end: line + 1 },
-        head: { start: open.start + 1, end: open.ancestor ?? open.separator },
-        incoming: { start: open.separator + 1, end: line },
-        headLabel: open.label,
-        incomingLabel: ended,
-      });
-      open = null;
-    }
-  }
-  return conflicts;
-}
 
 /** The conflict to act on when the cursor is on `line`: the one around it, else the next one, else the last one. */
 export function conflictAt(conflicts: readonly Conflict[], line: number): number | null {
@@ -105,9 +26,6 @@ export function conflictFrom(
       : conflicts.findLastIndex(({ block }) => block.end <= line);
   return index < 0 ? null : index;
 }
-
-/** The whole text of each version of the file. */
-export type ConflictTexts = Record<ConflictSideName, string>;
 
 /**
  * The edit that puts the chosen lines in the place of a conflict of `text`. git ends every line before a marker with a

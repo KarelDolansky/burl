@@ -41,6 +41,8 @@ export interface MergeSide {
   take: {
     label: (index: number) => string;
     title: string;
+    /** Why this hunk cannot be copied, or null. */
+    disabledReason?: (index: number) => string | null;
     edit: (index: number, result: string, lineBreak: string) => TextReplacement | null;
   } | null;
 }
@@ -370,7 +372,8 @@ export function MergePanes({
                   symbol: position === 'left' ? '»' : '«',
                   label: take.label,
                   title: take.title,
-                  disabledReason: readOnly ? 'The file is being saved.' : null,
+                  disabledReason: (index) =>
+                    readOnly ? 'The file is being saved.' : (take.disabledReason?.(index) ?? null),
                   onApply: (index) => {
                     if (resultEditor !== null) {
                       applyEdit(resultEditor, (text, lineBreak) => take.edit(index, text, lineBreak));

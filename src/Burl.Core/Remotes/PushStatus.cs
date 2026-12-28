@@ -13,8 +13,8 @@ internal sealed record PushStatus(char Flag, string Refspec, string Summary)
     public PushRejection Rejection => Summary switch
     {
         _ when Summary.StartsWith("[remote rejected]", StringComparison.Ordinal) => PushRejection.RemoteRejected,
-        _ when Summary.Contains("(stale info)", StringComparison.Ordinal)
-            || Summary.Contains("(remote ref updated since checkout)", StringComparison.Ordinal) => PushRejection.StaleInfo,
+        _ when Summary.Contains("(stale info)", StringComparison.Ordinal) => PushRejection.StaleInfo,
+        _ when Summary.Contains("(remote ref updated since checkout)", StringComparison.Ordinal) => PushRejection.NotIntegrated,
         _ when Summary.Contains("(fetch first)", StringComparison.Ordinal) => PushRejection.FetchFirst,
         _ when Summary.Contains("(non-fast-forward)", StringComparison.Ordinal) => PushRejection.NonFastForward,
         _ => PushRejection.Other,

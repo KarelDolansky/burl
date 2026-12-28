@@ -16,6 +16,11 @@ public static class StatusService
 
     private const string Heads = "refs/heads/";
 
+    /// <summary>What git prints for a HEAD that points to a ref outside of <c>refs/heads/</c>; on Windows in upper case.</summary>
+    private const string RefWithoutName = "(null)";
+
+    private static readonly IReadOnlySet<int> RefExitCodes = new HashSet<int> { 0, 1, 128 };
+
     /// <summary>Status with untracked directories collapsed (their contents load on expand).</summary>
     /// <exception cref="HeadUnreadableException">git cannot read the commit that is checked out.</exception>
     /// <exception cref="ConfigDamagedException">git cannot read it, because it does not know the format any more.</exception>
@@ -46,6 +51,11 @@ public static class StatusService
         }
 
         var (branch, entries) = StatusParser.Parse(status.Result.StandardOutput.Span);
+        if (RefWithoutName.Equals(branch.Head, StringComparison.OrdinalIgnoreCase))
+        {
+            branch = branch with { Head = await ReadHeadNameAsync(repository, cancellationToken) ?? RefWithoutName };
+        }
+
         if (branch is { IsUnborn: true, Head: { } name })
         {
             DamagedConfigFile.EnsureNone(repository);
@@ -77,6 +87,14 @@ public static class StatusService
         var head = await RevParseAsync(repository, ["--symbolic-full-name", "HEAD"], cancellationToken);
         var branch = head is not null && head.StartsWith("refs/heads/", StringComparison.Ordinal) ? head["refs/heads/".Length..] : null;
         return new BranchStatus(commit, branch, null, null, null);
+    }
+
+    private static async Task<string?> ReadHeadNameAsync(RepositoryContext repository, CancellationToken cancellationToken)
+    {
+        var result = await repository.Runner.RunAsync(
+            repository.Request("symbolic-ref", "--quiet", "HEAD") with { SuccessExitCodes = RefExitCodes },
+            cancellationToken);
+        return HeadPosition.ShortName(Encoding.UTF8.GetString(result.StandardOutput.Span).Trim());
     }
 
     private static async Task<string?> RevParseAsync(RepositoryContext repository, IReadOnlyList<string> arguments, CancellationToken cancellationToken)

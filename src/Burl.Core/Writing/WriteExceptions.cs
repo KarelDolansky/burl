@@ -84,6 +84,23 @@ public sealed class CloneNotCheckedOutException(string directory, string output,
     internal static bool IsReported(string standardError) => standardError.Contains("Clone succeeded, but checkout failed", StringComparison.Ordinal);
 }
 
+/// <summary>
+/// git cloned a repository with files whose names the file system takes for the same, mostly because they differ only in
+/// letter case. Each of them overwrote the one before, git ends with success, and the others look changed.
+/// </summary>
+public sealed partial class NamesCollideException(string directory, IReadOnlyList<string> paths)
+    : Exception($"The repository is in '{directory}', but this file system takes the names {FilesInTheWayException.Name(paths)} for the same, for example because it does not tell upper and lower case apart. So the folder has only one of the files, and the others look changed. Do not commit that change, it would replace one file by the other.")
+{
+    public IReadOnlyList<string> Paths => paths;
+
+    /// <summary>The files that git names after a clone (stable in the C locale).</summary>
+    internal static IReadOnlyList<string> PathsIn(string standardError) =>
+        Report().Match(standardError) is { Success: true } report ? [.. report.Groups["path"].Captures.Select(capture => capture.Value)] : [];
+
+    [GeneratedRegex(@"^warning: the following paths have collided [^:]+:\r?\n\r?\n(?:  '(?<path>.+)'\r?\n)+", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex Report();
+}
+
 /// <summary>git refused a write and said why (for example local changes that a switch would overwrite).</summary>
 public sealed class GitRefusedException(string output, GitCommandFailedException? inner = null)
     : Exception("git refused the change.", inner)
@@ -199,10 +216,10 @@ public sealed partial class FilesNotWrittenException : Exception
     [GeneratedRegex(@"(?:^|\r)(?:error|warning): unable to (?:unlink (?:old )?'|create file |create symlink |write file )(?!\.git/|/|[A-Za-z]:)", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
     private static partial Regex Report();
 
-    [GeneratedRegex(@"^(?:fatal: .+: smudge filter .+ failed|error: '.+' was not filtered properly)\r?$", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?:^|\r)(?:fatal: .+: smudge filter .+ failed|error: '.+' was not filtered properly)\r?$", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
     private static partial Regex FilterReport();
 
-    [GeneratedRegex("^fatal: ", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?:^|\r)fatal: ", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
     private static partial Regex StopAtFilter();
 }
 

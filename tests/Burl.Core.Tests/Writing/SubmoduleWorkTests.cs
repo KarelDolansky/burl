@@ -100,7 +100,7 @@ public sealed class SubmoduleWorkTests : IDisposable
                 await BranchService.CreateAsync(Writer, context, "topic", "refs/heads/file", switchTo: true, leftCommit: null, Token);
                 break;
             case "reset":
-                await ResetService.ResetAsync(Writer, context, head, file, ResetMode.Drop, evenIfPublished: false, Token);
+                await ResetService.ResetAsync(Writer, context, "main", head, file, ResetMode.Drop, evenIfPublished: false, Token);
                 break;
             case "fast-forward" or "merge":
                 await OperationService.MergeAsync(Writer, context, "main", "refs/heads/file", Timeout, Token);
@@ -116,16 +116,16 @@ public sealed class SubmoduleWorkTests : IDisposable
                 break;
             case "history edit":
                 var steps = new HistoryEditStep[] { new(head, HistoryEditAction.Keep, null), new(_repository.Git("rev-parse", "HEAD^"), HistoryEditAction.Keep, null) };
-                await HistoryEditService.EditAsync(Writer, _temp, context, new HistoryEdit(head, steps, EvenIfPublished: false), Timeout, Token);
+                await HistoryEditService.EditAsync(Writer, _temp, context, new HistoryEdit("main", head, steps, EvenIfPublished: false), Timeout, Token);
                 break;
             case "stash":
                 await StashWriteService.ApplyAsync(Writer, context, _repository.Git("rev-parse", "stash@{0}"), pop: true, restoreIndex: false, Token);
                 break;
             case "abort":
-                await OperationService.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token);
+                await OperationSteps.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token);
                 break;
             case "skip":
-                await OperationService.SkipAsync(Writer, _backups.Store, context, file, withoutBackup: false, Timeout, Token);
+                await OperationSteps.SkipAsync(Writer, _backups.Store, context, withoutBackup: false, Timeout, Token);
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(operation), operation, null);

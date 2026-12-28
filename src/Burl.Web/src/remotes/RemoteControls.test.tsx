@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { queryKeys } from '../api/queryKeys';
 import type { RepositoryStatus } from '../api/repositories';
@@ -96,8 +96,16 @@ describe('RemoteControls', () => {
         () =>
           problem(409, 'push-rejected', 'Rejected', {
             branch: 'main',
-            reason: 'fetch-first',
-            output: '[rejected] (fetch first)',
+            reason: 'non-fast-forward',
+            output: '[rejected] (non-fast-forward)',
+            replaced: {
+              count: 12,
+              latest: [
+                { id: 'a'.repeat(40), author: 'Bob Example', subject: 'Fix the parser' },
+                { id: 'b'.repeat(40), author: 'Alice Example', subject: 'Add the parser' },
+              ],
+              isWholeBranch: false,
+            },
           }),
         () => json({ remote: 'origin', branch: 'main', upToDate: false }),
       ]),
@@ -113,7 +121,14 @@ describe('RemoteControls', () => {
     );
 
     const dialog = await screen.findByRole('alertdialog', { name: 'Push rejected' });
-    expect(dialog.textContent).toContain('[rejected] (fetch first)');
+    expect(dialog.textContent).not.toContain('[rejected]');
+    expect(dialog.textContent).toContain('A forced push deletes 12 commits from the remote branch:');
+    const deleted = within(dialog).getAllByRole('listitem');
+    expect(deleted.map((item) => item.textContent)).toEqual([
+      'aaaaaaaFix the parserBob Example',
+      'bbbbbbbAdd the parserAlice Example',
+      'and 10 commits before',
+    ]);
     fireEvent.click(screen.getByRole('button', { name: 'Force push' }));
     (await progressStream()).emit('ready');
 
@@ -137,8 +152,9 @@ describe('RemoteControls', () => {
           head = 'topic';
           return problem(409, 'push-rejected', 'Rejected', {
             branch: 'main',
-            reason: 'fetch-first',
+            reason: 'non-fast-forward',
             output: '',
+            replaced: null,
           });
         },
         () => problem(409, 'branch-changed', "it was meant for the branch 'main'"),
@@ -158,6 +174,62 @@ describe('RemoteControls', () => {
 
     expect((await screen.findByRole('alert')).textContent).toContain("meant for the branch 'main'");
     expect(bodies[1]).toMatchObject({ branch: 'main', forceWithLease: true });
+  });
+
+  it('says when a forced push would delete the whole history of the remote branch', async () => {
+    mockApi({
+      [`GET /api/repos/${repoId}/status`]: () => json(status('main', 'origin/main', 1, 1)),
+      [`POST /api/repos/${repoId}/push`]: () =>
+        problem(409, 'push-rejected', 'Rejected', {
+          branch: 'main',
+          reason: 'non-fast-forward',
+          output: '',
+          replaced: {
+            count: 1,
+            latest: [{ id: 'a'.repeat(40), author: 'Alice Example', subject: 'First' }],
+            isWholeBranch: true,
+          },
+        }),
+    });
+    renderControls();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Push 1' }));
+    (await progressStream()).emit('ready');
+
+    const dialog = await screen.findByRole('alertdialog', { name: 'Push rejected' });
+    expect(dialog.textContent).toContain('main has no commit in common with the remote branch.');
+    expect(dialog.textContent).toContain(
+      'A forced push deletes the whole history of the remote branch, 1 commit:',
+    );
+  });
+
+  it.each([
+    ['fetch-first', ['Pull', 'Fetch', 'Cancel']],
+    ['stale-info', ['Fetch', 'Cancel']],
+    ['not-integrated', ['Pull', 'Cancel']],
+  ])('does not offer to force a push that git would refuse: %s', async (reason, buttons) => {
+    mockApi({
+      [`GET /api/repos/${repoId}/status`]: () => json(status('main', 'origin/main', 1, 0)),
+      [`POST /api/repos/${repoId}/push`]: () =>
+        problem(409, 'push-rejected', 'Rejected', {
+          branch: 'main',
+          reason,
+          output: '[rejected] (reason)',
+          replaced: null,
+        }),
+    });
+    renderControls();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Push 1' }));
+    (await progressStream()).emit('ready');
+
+    const dialog = await screen.findByRole('alertdialog', { name: 'Push rejected' });
+    expect(
+      within(dialog)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(buttons);
+    expect(dialog.textContent).toContain('[rejected] (reason)');
   });
 
   it('forces the push to the remote the rejected push went to', async () => {

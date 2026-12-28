@@ -136,7 +136,7 @@ public sealed class UnlistedStashesTests : IDisposable
         await using var context = await OpenAsync();
         (await ListAsync(context)).ShouldBe([(next, false), (_newer, false)]);
 
-        (await StashWriteService.PushAsync(_writer, context, "last", includeUntracked: false, Token)).ShouldBeTrue();
+        (await StashWriteService.PushAsync(_writer, context, "last", includeUntracked: false, evenIfFiltered: false, Token)).ShouldBeTrue();
 
         (await ListAsync(context)).ShouldBe([(_repository.Git("rev-parse", "refs/stash"), true), (next, true), (_newer, true)]);
     }
@@ -149,7 +149,7 @@ public sealed class UnlistedStashesTests : IDisposable
         _repository.WriteFile("b.txt", "next\n");
         await using var context = await OpenAsync();
 
-        (await StashWriteService.PushAsync(_writer, context, "next", includeUntracked: false, Token)).ShouldBeTrue();
+        (await StashWriteService.PushAsync(_writer, context, "next", includeUntracked: false, evenIfFiltered: false, Token)).ShouldBeTrue();
 
         var next = _repository.Git("rev-parse", "refs/stash");
         (await ListAsync(context)).ShouldBe([(next, true), (_newer, true), .. damage is Damage.LastEntryMissing or Damage.LastEntryOfZeros ? [(_older, true)] : Array.Empty<(string, bool)>()]);

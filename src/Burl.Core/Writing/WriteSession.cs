@@ -41,9 +41,6 @@ public sealed class WriteSession
     private readonly IGitRunner _runner;
     private readonly IndexLock _index;
 
-    /// <summary>What HEAD named before the write looked at anything; null when it does not matter.</summary>
-    private HeadPosition? _head;
-
     internal WriteSession(RepositoryContext repository, IGitRunner runner, IFreeSpace? freeSpace, IndexLock index, LooseObjects objects)
     {
         _repository = repository;
@@ -54,6 +51,9 @@ public sealed class WriteSession
     }
 
     public RepositoryContext Repository => _repository;
+
+    /// <summary>What HEAD named before the write looked at anything; null when it does not matter.</summary>
+    internal HeadPosition? Head { get; private set; }
 
     /// <summary>The turn to change files; null for a write that changes none.</summary>
     internal WorkingTreeHold? WorkingTree { get; init; }
@@ -69,6 +69,15 @@ public sealed class WriteSession
 
     /// <summary>The filters that must work before a command changes files.</summary>
     internal RequiredFilters RequiredFilters { get; set; } = RequiredFilters.None;
+
+    /// <summary>How git converts the line endings of texts.</summary>
+    internal LineEndingSettings LineEndings { get; set; } = LineEndingSettings.Default;
+
+    /// <summary>The working tree has links as text files with the path that they lead to.</summary>
+    internal bool HasLinksAsFiles { get; set; }
+
+    /// <summary>git takes names that differ only in the case of the letters A to Z for the same.</summary>
+    internal bool IgnoresCase { get; set; }
 
     /// <summary>The working tree has only the files that the rules of <c>git sparse-checkout</c> choose.</summary>
     internal bool IsSparse { get; set; }
@@ -99,27 +108,11 @@ public sealed class WriteSession
     /// <exception cref="RepositoryLockedException">Another git process holds a lock of the repository.</exception>
     /// <exception cref="DamagedObjectsException">The repository has damaged objects that git takes for stored.</exception>
     /// <exception cref="HeadUnreadableException">git would take the current branch for one without commits.</exception>
+    /// <exception cref="RefFileSharedException">git takes the commits of another branch for those of the current one.</exception>
     public async Task<GitResult> RunAsync(IReadOnlyList<string> arguments, WriteInput input, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(input);
-        IReadOnlyList<KeyValuePair<string, string>> overrides =
-        [
-            .. _repository.IsBare ? [GitCommandLine.AnyBareRepository] : Array.Empty<KeyValuePair<string, string>>(),
-            .. Durability.SettingsOf(arguments[0], input.WritesManyObjects),
-            .. input.ConfigOverrides ?? [],
-        ];
-        var request = new GitRequest(_repository.CommandDirectory, arguments)
-        {
-            Writes = true,
-            StandardInput = input.StandardInput,
-            StandardInputPaths = input.Paths,
-            Timeout = input.Timeout,
-            SuccessExitCodes = input.SuccessExitCodes ?? GitRequest.DefaultSuccessExitCodes,
-            StandardErrorProgress = input.Progress,
-            ConfigOverrides = overrides,
-            Unattended = input.Unattended,
-            ReflogAction = input.ReflogAction,
-        };
+        var request = RequestOf(arguments, input);
         var changesFiles = ChangesFiles(arguments);
         if (changesFiles)
         {
@@ -136,7 +129,7 @@ public sealed class WriteSession
         await Objects.EnsureNoneDamagedAsync(arguments, cancellationToken);
         var autoStash = await AutoStash.BeforeAsync(this, arguments, cancellationToken);
         var rollback = MergeMayLoseChanges && request.Subcommand == "merge" ? await MergeRollback.PrepareAsync(this, cancellationToken) : null;
-        if (dependsOnHead && _head is { } seen)
+        if (dependsOnHead && Head is { } seen)
         {
             seen.EnsureIsStill(await HeadPosition.ReadAsync(this, cancellationToken));
             if (!seen.HasCommit && request.Subcommand != "symbolic-ref" && await UnreadableHead.FindAsync(_repository, cancellationToken) is { } unreadable)
@@ -144,7 +137,8 @@ public sealed class WriteSession
                 throw unreadable;
             }
 
-            _head = movesHead ? null : seen;
+            await SharedRefFiles.EnsureHeadIsOwnAsync(this, seen.Name, cancellationToken);
+            Head = movesHead ? null : seen;
         }
 
         var state = Durability.FlushesStateFiles ? StateFiles.Before(_repository) : null;
@@ -152,9 +146,7 @@ public sealed class WriteSession
         var errors = string.Empty;
         try
         {
-            result = input.IgnoresOutput
-                ? await _runner.RunStreamingAsync(request, (output, token) => output.CopyToAsync(Stream.Null, token), cancellationToken)
-                : await _runner.RunAsync(request, cancellationToken);
+            result = await StartAsync(request, input, cancellationToken);
             errors = result.StandardError;
         }
         catch (GitCommandFailedException failed)
@@ -186,7 +178,7 @@ public sealed class WriteSession
                 _index.NoteOwn(request.Subcommand);
             }
 
-            var aside = await AutoStash.KeepNamedAsync(this, errors);
+            var aside = await AutoStash.KeepNamedAsync(this, errors) ?? await AutoStash.FindNotAppliedAsync(this, errors);
             if (aside is null && autoStash is not null && result?.ExitCode != 0)
             {
                 aside = await autoStash.KeepAsync();
@@ -201,7 +193,7 @@ public sealed class WriteSession
 
             if (input.WritesManyObjects)
             {
-                Durability.FlushMany(_repository.CommonDirectory);
+                Durability.FlushMany(Path.Combine(_repository.CommonDirectory, LooseObjects.DirectoryName));
             }
         }
 
@@ -214,6 +206,26 @@ public sealed class WriteSession
                 new GitCommandFailedException(request.ToString(), result.ExitCode, result.StandardError))
             : result;
     }
+
+    /// <summary>
+    /// Runs a command that only converts contents between the working tree and the repository. It is a write command because
+    /// it starts the filters of the repository, but it changes nothing, so several of them can run at once.
+    /// </summary>
+    /// <exception cref="ArgumentException">Another command.</exception>
+    internal Task<GitResult> ConvertAsync(IReadOnlyList<string> arguments, WriteInput input, CancellationToken cancellationToken) =>
+        arguments is ["cat-file", "--batch", "--filters"] or ["hash-object", "--stdin", "--path", _]
+            ? StartAsync(RequestOf(arguments, input), input, cancellationToken)
+            : throw new ArgumentException($"git {arguments[0]} may change the repository.", nameof(arguments));
+
+    /// <summary>Like <see cref="ConvertAsync(IReadOnlyList{string}, WriteInput, CancellationToken)"/>, for contents of any size.</summary>
+    /// <param name="arguments">The command.</param>
+    /// <param name="read">Reads the converted content to its end.</param>
+    /// <param name="cancellationToken">Cancels it.</param>
+    /// <exception cref="ArgumentException">Another command.</exception>
+    internal Task<GitResult> ConvertAsync(IReadOnlyList<string> arguments, Func<Stream, CancellationToken, Task> read, CancellationToken cancellationToken) =>
+        arguments is ["cat-file", "--filters", "--path", _, _]
+            ? _runner.RunStreamingAsync(RequestOf(arguments, WriteInput.None), read, cancellationToken)
+            : throw new ArgumentException($"git {arguments[0]} may change the repository.", nameof(arguments));
 
     /// <summary>
     /// Waits for a save that runs and lets no other start until the write ends. A network write calls it before it looks
@@ -241,11 +253,38 @@ public sealed class WriteSession
             seen.EnsureIsStill(await HeadPosition.ReadAsync(this, cancellationToken));
         }
 
-        _head = seen;
+        Head = seen;
     }
 
     /// <summary>Waits as a command does that takes the lock of the index.</summary>
     internal Task WaitForOthersAsync(CancellationToken cancellationToken) => _index.WaitAsync(cancellationToken);
+
+    private GitRequest RequestOf(IReadOnlyList<string> arguments, WriteInput input)
+    {
+        IReadOnlyList<KeyValuePair<string, string>> overrides =
+        [
+            .. _repository.IsBare ? [GitCommandLine.AnyBareRepository] : Array.Empty<KeyValuePair<string, string>>(),
+            .. Durability.SettingsOf(arguments[0], input.WritesManyObjects),
+            .. LineEndings.SettingsOf(arguments),
+            .. input.ConfigOverrides ?? [],
+        ];
+        return new GitRequest(_repository.CommandDirectory, arguments)
+        {
+            Writes = true,
+            StandardInput = input.StandardInput,
+            StandardInputPaths = input.Paths,
+            Timeout = input.Timeout,
+            SuccessExitCodes = input.SuccessExitCodes ?? GitRequest.DefaultSuccessExitCodes,
+            StandardErrorProgress = input.Progress,
+            ConfigOverrides = overrides,
+            Unattended = input.Unattended,
+            ReflogAction = input.ReflogAction,
+        };
+    }
+
+    private Task<GitResult> StartAsync(GitRequest request, WriteInput input, CancellationToken cancellationToken) => input.IgnoresOutput
+        ? _runner.RunStreamingAsync(request, (output, token) => output.CopyToAsync(Stream.Null, token), cancellationToken)
+        : _runner.RunAsync(request, cancellationToken);
 
     private Task TakeWorkingTreeAsync(CancellationToken cancellationToken) => WorkingTree?.TakeAsync(cancellationToken) ?? Task.CompletedTask;
 

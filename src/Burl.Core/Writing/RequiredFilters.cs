@@ -90,17 +90,11 @@ internal sealed class RequiredFilters
     /// <summary>git filters no links, and <c>cat-file</c> takes one file per line.</summary>
     private static bool IsFiltered(WrittenContent content) => !content.IsLink && !content.Path.Contains('\n', StringComparison.Ordinal);
 
-    /// <summary>
-    /// Uses the attributes of the commit, which git older than 2.43 ignores and takes those of the working tree. Both are the
-    /// same unless the write changes <c>.gitattributes</c>.
-    /// </summary>
-    private static IReadOnlyList<KeyValuePair<string, string>> AttributesOf(string? commit) => commit is null ? [] : [new("attr.tree", commit)];
-
     private async Task<IEnumerable<FilteredFile>> FilteredAsync(
         WriteSession session, string? commit, IReadOnlyList<WrittenContent> contents, CancellationToken cancellationToken)
     {
         using var input = new MemoryStream(Encoding.UTF8.GetBytes(string.Concat(contents.Select(content => content.Path + '\0'))));
-        var result = await session.ReadAsync(["check-attr", "-z", "--stdin", "filter"], input, AttributesOf(commit), cancellationToken);
+        var result = await session.ReadAsync(["check-attr", "-z", "--stdin", "filter"], input, GitAttributes.SettingsOf(commit), cancellationToken);
 
         // <path> NUL <attribute> NUL <value> NUL, in the order of the input.
         var values = Encoding.UTF8.GetString(result.StandardOutput.Span).Split('\0').Chunk(3).Where(answer => answer.Length == 3).Select(answer => answer[2]);
@@ -166,9 +160,9 @@ internal sealed class RequiredFilters
         using var input = new MemoryStream(Encoding.UTF8.GetBytes(string.Concat(files.Select(file => $"{file.Content.ObjectId} {file.Content.Path}\n"))));
         try
         {
-            await session.RunAsync(
+            await session.ConvertAsync(
                 ["cat-file", "--batch", "--filters"],
-                WriteInput.None with { StandardInput = input, ConfigOverrides = AttributesOf(files[0].Commit), IgnoresOutput = true },
+                WriteInput.None with { StandardInput = input, ConfigOverrides = GitAttributes.SettingsOf(files[0].Commit), IgnoresOutput = true },
                 cancellationToken);
         }
         catch (GitCommandFailedException failed)

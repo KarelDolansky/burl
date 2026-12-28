@@ -205,6 +205,50 @@ public sealed class DiscardServiceTests : IDisposable
         await Should.ThrowAsync<DiscardBackupNotFoundException>(() => DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token));
     }
 
+    /// <summary>
+    /// git on Windows compares only the size and the whole seconds of the time, like <c>core.checkStat=minimal</c>. A file
+    /// that is changed and discarded in the same second came back with the time that git had just noted for its own version.
+    /// </summary>
+    [Fact]
+    public async Task UndoAsync_GivesAFileATimeThatShowsGitTheChange()
+    {
+        var saved = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+        _repository.Git("config", "core.checkStat", "minimal");
+        _repository.WriteFile("a.txt", "m\n");
+        File.SetLastWriteTimeUtc(_repository.FullPath("a.txt"), saved);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var backups = Backups();
+        var result = await DiscardService.DiscardAsync(_writer, backups, context, ["a.txt"], withoutBackup: false, Token);
+        File.SetLastWriteTimeUtc(_repository.FullPath("a.txt"), saved);
+        Status().ShouldBeEmpty();
+
+        await DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token);
+
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("m\n");
+        Status().ShouldBe([" M a.txt"]);
+    }
+
+    /// <summary>
+    /// The clock says what the replaced file has: it was set back, or a file server has its own. The index was written
+    /// later, so git does not compare the contents.
+    /// </summary>
+    [Fact]
+    public async Task UndoAsync_NeverGivesAFileTheTimeOfTheOneItReplaces()
+    {
+        _repository.Git("config", "core.checkStat", "minimal");
+        _repository.WriteFile("a.txt", "m\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var backups = Backups();
+        var result = await DiscardService.DiscardAsync(_writer, backups, context, ["a.txt"], withoutBackup: false, Token);
+        File.SetLastWriteTimeUtc(_repository.FullPath("a.txt"), _time.GetUtcNow().UtcDateTime);
+        Status().ShouldBeEmpty();
+        File.SetLastWriteTimeUtc(_repository.FullPath(".git/index"), _time.GetUtcNow().UtcDateTime.AddMinutes(1));
+
+        await DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token);
+
+        Status().ShouldBe([" M a.txt"]);
+    }
+
     [Fact]
     public async Task UndoAsync_KeepsThePermissionsOfAnUntrackedScript()
     {
@@ -434,6 +478,24 @@ public sealed class DiscardServiceTests : IDisposable
 
         new FileInfo(_repository.FullPath("dir")).LinkTarget.ShouldBe("moved");
         File.ReadAllText(_repository.FullPath("moved/c.txt")).ShouldBe("c\n");
+    }
+
+    /// <summary>The link does not change when git puts the file back in place of the folder that it leads to.</summary>
+    [Fact]
+    public async Task DiscardAsync_DeletesALinkToSomethingThatIsDiscardedToo()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows needs a privilege to create symbolic links.");
+        _repository.DeleteFile("a.txt").WriteFile("a.txt/new.txt", "new\n");
+        File.CreateSymbolicLink(_repository.FullPath("link"), "a.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var backups = Backups();
+
+        var result = await DiscardService.DiscardAsync(_writer, backups, context, ["a.txt", "a.txt/new.txt", "link"], withoutBackup: false, Token);
+
+        _repository.Git("status", "--porcelain").ShouldBeEmpty();
+        await DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token);
+        File.ReadAllText(_repository.FullPath("a.txt/new.txt")).ShouldBe("new\n");
+        new FileInfo(_repository.FullPath("link")).LinkTarget.ShouldBe("a.txt");
     }
 
     [Fact]
@@ -864,7 +926,8 @@ public sealed class DiscardServiceTests : IDisposable
 
         var result = await DiscardService.DiscardAsync(_writer, Backups(), context, ["a.txt"], withoutBackup: false, Token);
 
-        result.ShouldBe(new DiscardResult(null, []));
+        result.BackupId.ShouldBeNull();
+        result.Paths.ShouldBeEmpty();
         _state.GetDirectories().ShouldBeEmpty();
     }
 

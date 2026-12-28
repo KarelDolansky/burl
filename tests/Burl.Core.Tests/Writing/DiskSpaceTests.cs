@@ -205,7 +205,7 @@ public sealed class DiskSpaceTests : IDisposable
         await AbortAsync();
         Read("a.txt").ShouldStartWith("ours\n");
 
-        Task AbortAsync() => OperationService.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token);
+        Task AbortAsync() => OperationSteps.AbortAsync(Writer, _backups.Store, context, withoutBackup: false, Token);
     }
 
     [Theory]
