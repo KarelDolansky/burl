@@ -3,7 +3,7 @@ using Burl.Core.Git;
 namespace Burl.Core.Repositories;
 
 /// <summary>The path is not inside a git repository.</summary>
-public sealed class NotARepositoryException : GitException
+public class NotARepositoryException : GitException
 {
     public NotARepositoryException()
     {

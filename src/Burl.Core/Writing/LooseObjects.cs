@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Buffers.Text;
 using System.Collections.Frozen;
 using System.IO.Compression;
+using System.Text;
 
 namespace Burl.Core.Writing;
 
@@ -61,6 +62,28 @@ internal sealed class LooseObjects(string commonDirectory)
         {
             throw new DamagedObjectsException(commonDirectory, damaged);
         }
+    }
+
+    /// <summary>Reads the files of all objects and compares each with its id.</summary>
+    /// <returns>The damaged ones, and the last directories that were written.</returns>
+    public Task<LooseObjectScan> ScanAsync(CancellationToken cancellationToken) => Task.Run(() => Scan(cancellationToken), cancellationToken);
+
+    /// <summary>Whether an object has a file of its own that is not what its id says.</summary>
+    public bool HasDamagedFile(string objectId) => Read(LocationOf(objectId), objectId) is { IsWhole: false };
+
+    private LooseObjectScan Scan(CancellationToken cancellationToken)
+    {
+        var read = new DirectoryInfo(Path.Combine(commonDirectory, DirectoryName)).EnumerateDirectories("*", Everything)
+            .Where(directory => IsObjectName(directory.Name, 2))
+            .AsParallel()
+            .WithCancellation(cancellationToken)
+            .SelectMany(directory => FilesIn(directory))
+            .Select(file => (File: file, Id: file.Directory + Path.GetFileName(file.Location)))
+            .Select(entry => (entry.File, entry.Id, Content: Read(entry.File.Location, entry.Id)))
+            .ToList();
+        return new LooseObjectScan(
+            [.. read.Where(entry => entry.Content is { IsWhole: false }).Select(entry => new DamagedObject(entry.Id, entry.File.Location, entry.File.Length)).OrderBy(damaged => damaged.Id, StringComparer.Ordinal)],
+            [.. read.Where(entry => entry.Content is { IsWhole: true, Type: "tree" }).OrderByDescending(entry => entry.File.WrittenAt).Take(MaxRead).Select(entry => entry.Id)]);
     }
 
     private string LocationOf(string objectId) => Path.Combine(commonDirectory, DirectoryName, objectId[..2], objectId[2..]);
@@ -129,58 +152,68 @@ internal sealed class LooseObjects(string commonDirectory)
     }
 
     /// <summary>False also when the file is gone or another program does not let it be read.</summary>
-    private static bool IsDamaged(string location)
+    private static bool IsDamaged(string location) => Read(location, objectId: null) is { IsWhole: false };
+
+    /// <param name="location">The file.</param>
+    /// <param name="objectId">What the content must be, or <see langword="null"/> to compare only its length.</param>
+    /// <returns><see langword="null"/> when the file is gone or another program does not let it be read.</returns>
+    private static ObjectContent? Read(string location, string? objectId)
     {
         try
         {
             using var file = new FileStream(location, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 0, FileOptions.SequentialScan);
-            return !IsComplete(file);
+            return Read(file, objectId);
         }
         catch (InvalidDataException)
         {
-            return true;
+            return ObjectContent.Damaged;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return false;
+            return null;
         }
     }
 
     /// <summary>Whether the content is as long as the object says it is; its checksum is verified on the way.</summary>
-    private static bool IsComplete(FileStream file)
+    private static ObjectContent Read(FileStream file, string? objectId)
     {
         Span<byte> start = stackalloc byte[2];
         if (file.ReadAtLeast(start, start.Length, throwOnEndOfStream: false) < start.Length || start[0] == 0)
         {
-            return false;
+            return ObjectContent.Damaged;
         }
 
-        // Only what is zlib data can be judged here.
+        // Without the id only what is zlib data can be judged.
         if ((start[0] & 0x8F) != 8 || ((start[0] << 8) | start[1]) % 31 != 0)
         {
-            return true;
+            return new ObjectContent(IsWhole: objectId is null, Type: null);
         }
 
         file.Position = 0;
         using var data = new ZLibStream(file, CompressionMode.Decompress);
+        using var hash = objectId is null ? null : FileObjectId.CreateHash(objectId.Length);
         var buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
         try
         {
             var read = data.ReadAtLeast(buffer, MaxHeaderLength, throwOnEndOfStream: false);
             var header = buffer.AsSpan(0, read);
             var end = header.IndexOf((byte)0);
-            if (end < 0 || !Utf8Parser.TryParse(header[(header.IndexOf((byte)' ') + 1)..end], out long size, out _))
+            var space = header.IndexOf((byte)' ');
+            if (end < 0 || space < 0 || space > end || !Utf8Parser.TryParse(header[(space + 1)..end], out long size, out _))
             {
-                return false;
+                return ObjectContent.Damaged;
             }
 
+            var type = Encoding.ASCII.GetString(header[..space]);
+            hash?.AppendData(header);
             var length = (long)read - end - 1;
             while ((read = data.Read(buffer)) > 0)
             {
+                hash?.AppendData(buffer, 0, read);
                 length += read;
             }
 
-            return length == size;
+            return new ObjectContent(length == size && (hash is null || Convert.ToHexStringLower(hash.GetHashAndReset()) == objectId), type);
         }
         finally
         {
@@ -188,8 +221,26 @@ internal sealed class LooseObjects(string commonDirectory)
         }
     }
 
+    /// <param name="IsWhole">Whether it is what it says.</param>
+    /// <param name="Type">The type of the object, if that can be read.</param>
+    private sealed record ObjectContent(bool IsWhole, string? Type)
+    {
+        public static ObjectContent Damaged { get; } = new(IsWhole: false, Type: null);
+    }
+
     private sealed record ObjectFile(string Directory, string Location, long Length, DateTime WrittenAt);
 }
+
+/// <summary>An object whose file is not what its name says.</summary>
+/// <param name="Id">The id.</param>
+/// <param name="Location">The file.</param>
+/// <param name="Length">Its length.</param>
+internal sealed record DamagedObject(string Id, string Location, long Length);
+
+/// <summary>What the files of the objects say.</summary>
+/// <param name="Damaged">The damaged ones.</param>
+/// <param name="LastDirectories">The ids of the directories written last, newest first.</param>
+internal sealed record LooseObjectScan(IReadOnlyList<DamagedObject> Damaged, IReadOnlyList<string> LastDirectories);
 
 /// <summary>Object files of the repository are damaged, and git would take their contents for stored; nothing was done.</summary>
 public sealed class DamagedObjectsException(string commonDirectory, IReadOnlyList<string> paths)

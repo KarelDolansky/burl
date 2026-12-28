@@ -1,0 +1,242 @@
+using System.Text;
+using Burl.Core.Git;
+using Burl.Core.Refs;
+using Burl.Core.Repositories;
+using Burl.Core.Storage;
+using Burl.Core.Writing;
+using Microsoft.Extensions.Options;
+
+namespace Burl.Core.Repair;
+
+/// <summary>
+/// Repairs what a power failure damaged in a repository, from what is still on this computer. Files of the working tree
+/// are only read. A damaged file leaves the repository after its copy is on the disk, and an object is taken for restored
+/// only when git can read it and its content has the checksum that is its id.
+/// </summary>
+public sealed class RepairService(RepositoryWriter writer, RepairStore store, IOptions<RepairOptions> options)
+{
+    private const int MaxProblems = 200;
+
+    private static readonly IReadOnlySet<int> RefreshExitCodes = new HashSet<int> { 0, 1 };
+
+    /// <summary>fsck adds up a number for each kind of problem.</summary>
+    private static readonly IReadOnlySet<int> CheckExitCodes = Enumerable.Range(0, 129).ToHashSet();
+
+    /// <summary>Finds what is damaged. It reads all objects that are in no pack, and changes nothing.</summary>
+    /// <exception cref="RemoteRepositoryReadOnlyException">The repository was opened over SSH.</exception>
+    /// <exception cref="ConfigDamagedException">The config is damaged.</exception>
+    /// <exception cref="RefsDamagedException">Branches got lost with a damaged file.</exception>
+    /// <exception cref="HeadUnreadableException">The current branch names no commit any more.</exception>
+    public static async Task<RepairPlan> InspectAsync(RepositoryContext repository, CancellationToken cancellationToken) =>
+        (await RepairInspector.InspectAsync(repository, cancellationToken)).Plan;
+
+    /// <summary>Asks git whether everything is there that the branches, tags, stashes and reflogs need.</summary>
+    /// <exception cref="RemoteRepositoryReadOnlyException">The repository was opened over SSH.</exception>
+    public async Task<RepositoryCheck> CheckAsync(RepositoryContext repository, CancellationToken cancellationToken)
+    {
+        RemoteRepositoryReadOnlyException.ThrowIfRemote(repository);
+        var request = repository.Request("fsck", "--connectivity-only", "--name-objects", "--no-dangling", "--no-progress");
+        var result = await repository.Runner.RunAsync(request with { SuccessExitCodes = CheckExitCodes, Timeout = options.Value.CheckTimeout }, cancellationToken);
+        var lines = $"{result.StandardError}\n{Encoding.UTF8.GetString(result.StandardOutput.Span)}".Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return new RepositoryCheck(result.ExitCode == 0, [.. lines.Take(MaxProblems)], lines.Length);
+    }
+
+    /// <summary>
+    /// Repairs what the user agreed to. It can be cancelled until the first damaged file is taken away. When it is
+    /// interrupted later, the next inspection finds the rest.
+    /// </summary>
+    /// <exception cref="RepairOutdatedException">There is other damage than in the request.</exception>
+    /// <exception cref="WritesNotAllowedException">The repository defines programs and is not trusted.</exception>
+    /// <inheritdoc cref="InspectAsync"/>
+    public Task<RepairResult> RepairAsync(RepositoryContext repository, RepairRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return writer.RunRepairAsync(
+            repository,
+            async (session, token) =>
+            {
+                var findings = await RepairInspector.InspectAsync(session.Repository, cancellationToken);
+                EnsureIsAgreed(findings, request);
+                return await RepairAsync(session, findings, cancellationToken, token);
+            },
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Brings the damaged HEAD or index back. Restored objects stay: they are what they were before the damage. It starts
+    /// no program of the repository, so it needs no trust.
+    /// </summary>
+    /// <param name="repository">The repository.</param>
+    /// <param name="id">The id of the repair.</param>
+    /// <param name="cancellationToken">Cancels it before a file is written.</param>
+    /// <exception cref="RepairNotFoundException">No repair of this working tree has the id.</exception>
+    /// <exception cref="RepairUndoConflictException">The files have changed since.</exception>
+    /// <exception cref="RepositoryLockedException">Another git process holds one of them.</exception>
+    public Task UndoAsync(RepositoryContext repository, string id, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        return writer.RunOnFilesAsync(
+            repository,
+            async token =>
+            {
+                var copies = await store.ReadAsync(id, repository.GitDirectory, token);
+                var files = copies.Files.Where(file => file.Kind != DamagedFileKind.StoredObject).Select(file => (File: file, Location: LocationOf(repository, file.Kind))).ToList();
+                foreach (var (file, location) in files)
+                {
+                    EnsureIsAsRepaired(copies, file, location);
+                }
+
+                foreach (var (file, location) in files)
+                {
+                    await LockedFile.ReplaceAsync(location, await store.ReadCopyAsync(copies, file, token), () => EnsureIsAsRepaired(copies, file, location), token);
+                }
+
+                return true;
+            },
+            cancellationToken);
+    }
+
+    private void EnsureIsAsRepaired(RepairCopies copies, RepairedFile file, string location)
+    {
+        if (file.After is null || RepairStore.HashOf(location) != file.After)
+        {
+            throw new RepairUndoConflictException(store.DirectoryOf(copies));
+        }
+    }
+
+    private static string LocationOf(RepositoryContext repository, DamagedFileKind kind) =>
+        Path.Combine(repository.GitDirectory, kind == DamagedFileKind.Head ? DamagedHeadFile.Name : IndexFile.Name);
+
+    private static void EnsureIsAgreed(RepairFindings findings, RepairRequest request)
+    {
+        var agreed = request.Objects.ToHashSet(StringComparer.Ordinal);
+        if (findings.Steps.Any(step => !agreed.Contains(step.Object.Id)) || (findings.Index != IndexCondition.Whole && request.Index != (findings.Index == IndexCondition.Repairable)))
+        {
+            throw new RepairOutdatedException();
+        }
+    }
+
+    private async Task<RepairResult> RepairAsync(WriteSession session, RepairFindings findings, CancellationToken untilChanged, CancellationToken cancellationToken)
+    {
+        var repository = session.Repository;
+        var damaged = findings.Steps.Where(step => step.DamagedFile is not null).Select(step => step.DamagedFile!).ToList();
+        IReadOnlyList<(DamagedFileKind, string)> replaced =
+        [
+            .. findings.Index == IndexCondition.Repairable ? [(DamagedFileKind.Index, LocationOf(repository, DamagedFileKind.Index))] : Array.Empty<(DamagedFileKind, string)>(),
+            .. damaged.Select(file => (DamagedFileKind.StoredObject, file.Location)),
+        ];
+        session.Space.AddStashed(findings.Steps.Where(step => step.File is not null).Select(step => step.File!), andBack: false);
+        session.Space.EnsureEnough();
+        var copies = replaced.Count > 0 ? await store.CreateAsync(repository.GitDirectory, replaced, untilChanged) : null;
+        untilChanged.ThrowIfCancellationRequested();
+
+        foreach (var file in damaged.Where(file => session.Objects.HasDamagedFile(file.Id)))
+        {
+            await FileReplacement.RunAsync(() => Delete(file.Location), cancellationToken);
+        }
+
+        var git = new ObjectWriter(session);
+        await git.StoreAsync(findings.Steps, cancellationToken);
+        var isIndexRepaired = findings.Index == IndexCondition.Repairable && await RepairIndexAsync(session, findings.HasCommit, git, cancellationToken);
+        if (copies is not null)
+        {
+            await store.CompleteAsync(copies, cancellationToken);
+        }
+
+        var left = await RepairInspector.InspectAsync(repository, cancellationToken);
+        var stored = await MissingContents.ReadSizesAsync(session, findings.Steps.Select(step => step.Object.Id), cancellationToken);
+        foreach (var step in left.Steps)
+        {
+            stored.Remove(step.Object.Id);
+        }
+
+        return new RepairResult(
+            copies?.Id,
+            copies is null ? null : store.DirectoryOf(copies),
+            copies is null ? null : store.KeptUntil(copies),
+            isIndexRepaired,
+            [.. findings.Steps.Select(step => step.Object).Where(found => stored.ContainsKey(found.Id))],
+            [.. findings.Steps.Select(step => step.Object).Where(found => !stored.ContainsKey(found.Id))],
+            left.Plan,
+            git.Problem);
+    }
+
+    /// <summary>
+    /// git has the read-only attribute on its objects, which stops their owner too on Windows. Elsewhere only the
+    /// directory counts.
+    /// </summary>
+    private static void Delete(string location)
+    {
+        if (OperatingSystem.IsWindows() && File.Exists(location))
+        {
+            File.SetAttributes(location, FileAttributes.Normal);
+        }
+
+        File.Delete(location);
+    }
+
+    /// <summary>Writes the index from the last commit, without changing files, and notes the times of those that did not change.</summary>
+    private static async Task<bool> RepairIndexAsync(WriteSession session, bool hasCommit, ObjectWriter git, CancellationToken cancellationToken)
+    {
+        if (!await git.TryAsync(["read-tree", hasCommit ? "HEAD" : "--empty"], WriteInput.None, cancellationToken))
+        {
+            return false;
+        }
+
+        await git.TryAsync(["update-index", "-q", "--refresh"], WriteInput.None with { SuccessExitCodes = RefreshExitCodes }, cancellationToken);
+        return !await session.Repository.Index.IsDamagedAsync(cancellationToken);
+    }
+
+    /// <summary>Stores objects. One that git refuses does not stop the others: what is not stored is found afterwards.</summary>
+    private sealed class ObjectWriter(WriteSession session)
+    {
+        /// <summary>What git said the first time that it failed.</summary>
+        public string? Problem { get; private set; }
+
+        public async Task StoreAsync(IReadOnlyList<RepairStep> steps, CancellationToken cancellationToken)
+        {
+            foreach (var files in steps.Where(step => step.File is not null).GroupBy(step => step.IsConverted, step => step.File!))
+            {
+                string[] command = files.Key ? ["hash-object", "-w", "--stdin-paths"] : ["hash-object", "-w", "--no-filters", "--stdin-paths"];
+                await StoreAsync(command, [.. files], cancellationToken);
+            }
+
+            foreach (var rebuilt in steps.Where(step => step.File is null && step.Object.Source != ObjectSource.Repository && step.Rebuilt is not null).Select(step => step.Rebuilt!))
+            {
+                using var content = new MemoryStream(rebuilt.Content.ToArray());
+                await TryAsync(["hash-object", "-w", "-t", rebuilt.Type, "--stdin"], WriteInput.None with { StandardInput = content }, cancellationToken);
+            }
+        }
+
+        public async Task<bool> TryAsync(IReadOnlyList<string> command, WriteInput input, CancellationToken cancellationToken)
+        {
+            try
+            {
+                await session.RunAsync(command, input, cancellationToken);
+                return true;
+            }
+            catch (Exception exception) when (exception is GitCommandFailedException { Signal: null } or RepositoryLockedException)
+            {
+                Problem ??= (exception as GitCommandFailedException)?.StandardError.Trim() ?? exception.Message;
+                return false;
+            }
+        }
+
+        /// <summary>git stops at the first file that it cannot read, so the files are given to it one by one then.</summary>
+        private async Task StoreAsync(string[] command, IReadOnlyList<string> files, CancellationToken cancellationToken)
+        {
+            using var names = new MemoryStream(Encoding.UTF8.GetBytes(string.Concat(files.Select(file => Quote(file) + '\n'))));
+            if (!await TryAsync(command, WriteInput.None with { StandardInput = names, WritesManyObjects = files.Count >= DiskFlush.ManyFiles }, cancellationToken) && files.Count > 1)
+            {
+                foreach (var file in files)
+                {
+                    await StoreAsync(command, [file], cancellationToken);
+                }
+            }
+        }
+
+        /// <summary>git takes one name per line, and one that starts with a quote for a C string.</summary>
+        private static string Quote(string file) =>
+            file[0] == '"' ? $"\"{file.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal)}\"" : file;
+    }
+}

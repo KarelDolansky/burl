@@ -30,6 +30,10 @@ public static class WriteCommandPolicy
             new(["--quiet", "--keep"], TakesPaths: false, Values: 1),
         ],
 
+        // Write a damaged index again: with the files of the last commit, or empty before the first one. Unlike reset, it does not read
+        // the old one, and it changes no files.
+        ["read-tree"] = [new(["HEAD"], TakesPaths: false), new(["--empty"], TakesPaths: false)],
+
         // Take paths marked with add --intent-to-add out of the index. reset would bring back a staged deletion of them.
         ["rm"] = [new(["--quiet", "--cached"], TakesPaths: true)],
 
@@ -119,10 +123,15 @@ public static class WriteCommandPolicy
         ],
 
         // Write the contents of files, whose names come from standard input, right before they are stashed.
+        // To repair a repository: a file as it is, or an object made again, whose content comes from standard input.
         // Without -w it stores nothing: it tells what a file of that name would be stored as, which starts the filters.
         ["hash-object"] =
         [
             new(["-w", "--stdin-paths"], TakesPaths: false),
+            new(["-w", "--no-filters", "--stdin-paths"], TakesPaths: false),
+            new(["-w", "-t", "blob", "--stdin"], TakesPaths: false),
+            new(["-w", "-t", "tree", "--stdin"], TakesPaths: false),
+            new(["-w", "-t", "commit", "--stdin"], TakesPaths: false),
             new(["--stdin", "--path"], TakesPaths: false, Values: 1, FirstValueIsOptionArgument: true),
         ],
 

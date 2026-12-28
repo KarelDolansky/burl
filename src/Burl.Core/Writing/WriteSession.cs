@@ -108,6 +108,7 @@ public sealed class WriteSession
     /// <exception cref="RepositoryLockedException">Another git process holds a lock of the repository.</exception>
     /// <exception cref="DamagedObjectsException">The repository has damaged objects that git takes for stored.</exception>
     /// <exception cref="HeadUnreadableException">git would take the current branch for one without commits.</exception>
+    /// <exception cref="IndexDamagedException">The command uses the index, which is damaged.</exception>
     /// <exception cref="RefFileSharedException">git takes the commits of another branch for those of the current one.</exception>
     public async Task<GitResult> RunAsync(IReadOnlyList<string> arguments, WriteInput input, CancellationToken cancellationToken)
     {
@@ -120,10 +121,15 @@ public sealed class WriteSession
         }
 
         var movesHead = HeadCommands.Contains(request.Subcommand);
-        var dependsOnHead = movesHead || changesFiles;
+        var dependsOnHead = movesHead || changesFiles || request.Subcommand == "read-tree";
         if (!ChangesOnlyStashList(arguments))
         {
             await _index.WaitAsync(request.Subcommand, cancellationToken);
+        }
+
+        if (IndexLock.IsUsedBy(request.Subcommand) && request.Subcommand != "read-tree")
+        {
+            await _repository.Index.EnsureWholeAsync(cancellationToken);
         }
 
         await Objects.EnsureNoneDamagedAsync(arguments, cancellationToken);
@@ -247,7 +253,12 @@ public sealed class WriteSession
     internal async Task BeginAsync(CancellationToken cancellationToken)
     {
         await WaitUntilIsStillAsync(cancellationToken);
-        await _repository.Index.EnsureWholeAsync(cancellationToken);
+
+        // The way out of an unreadable HEAD needs no index, and the index cannot be repaired before it.
+        if (await _repository.Index.IsDamagedAsync(cancellationToken) && await UnreadableHead.FindAsync(_repository, cancellationToken) is null)
+        {
+            throw new IndexDamagedException();
+        }
     }
 
     /// <summary>Like <see cref="BeginAsync"/>, for a write that repairs the index.</summary>

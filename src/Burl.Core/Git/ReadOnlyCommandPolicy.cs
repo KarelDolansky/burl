@@ -41,6 +41,11 @@ public static class ReadOnlyCommandPolicy
     /// <summary>Reads which branch HEAD is on. The only form of <c>symbolic-ref</c> allowed, because others move HEAD.</summary>
     private static readonly string[] CurrentBranch = ["symbolic-ref", "--quiet", "HEAD"];
 
+    /// <summary>Follows all objects. The only form of <c>fsck</c> allowed, because another one writes the objects that it finds.</summary>
+    private static readonly string[] Check = ["fsck", "--connectivity-only", "--name-objects", "--no-dangling", "--no-progress"];
+
+    private static readonly string[][] FixedCommands = [CurrentBranch, Check];
+
     /// <summary>Options that write files or run programs, rejected in any allowed command (before <c>--</c>).</summary>
     private static readonly string[] ForbiddenOptionPrefixes = ["--output", "--ext-diff", "--textconv", "--filters", "--exec", "--ignore-submodules"];
 
@@ -104,11 +109,11 @@ public static class ReadOnlyCommandPolicy
             return;
         }
 
-        if (subcommand == CurrentBranch[0])
+        if (FixedCommands.FirstOrDefault(command => command[0] == subcommand) is { } only)
         {
-            if (!arguments.SequenceEqual(CurrentBranch, StringComparer.Ordinal))
+            if (!arguments.SequenceEqual(only, StringComparer.Ordinal))
             {
-                throw NotAllowed(request, $"only 'git {string.Join(' ', CurrentBranch)}' is allowed");
+                throw NotAllowed(request, $"only 'git {string.Join(' ', only)}' is allowed");
             }
 
             return;

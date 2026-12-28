@@ -1,0 +1,649 @@
+using Burl.Core.Git;
+using Burl.Core.Repair;
+using Burl.Core.Repositories;
+using Burl.Core.Tests.Infrastructure;
+using Burl.Core.Trust;
+using Burl.Core.Writing;
+using Burl.Testing;
+using NSubstitute;
+
+namespace Burl.Core.Tests.Repair;
+
+/// <summary>
+/// Each test damages a repository as a power failure can. What a repair brings back must be what was there, bit by bit, and the
+/// files of the working tree must stay as they are.
+/// </summary>
+public sealed class RepairServiceTests : IDisposable
+{
+    private readonly TestRepository _repository = TestRepository.Create();
+    private readonly TestRepairs _repairs = new();
+    private readonly DirectoryInfo _outside = Directory.CreateTempSubdirectory("burl-repair-");
+
+    public RepairServiceTests()
+    {
+        _repository.Git("config", "user.name", "Alice Example");
+        _repository.Git("config", "user.email", "alice@example.com");
+        _repository.Git("config", "core.logAllRefUpdates", "true");
+        _repository.WriteFile("a.txt", "first\n").WriteFile("dir/b.txt", "b\n").WriteFile("dir/sub/c.txt", "c\n").Commit("First");
+        _repository.WriteFile("a.txt", "second\n").WriteFile("dir/sub/c.txt", "changed\n").Commit("Second");
+    }
+
+    public void Dispose()
+    {
+        TestDirectory.Delete(_outside.FullName);
+        _repairs.Dispose();
+        _repository.Dispose();
+    }
+
+    public static TheoryData<string, ObjectDamage> BrokenObjects
+    {
+        get
+        {
+            var data = new TheoryData<string, ObjectDamage>();
+            foreach (var revision in new[] { "HEAD:a.txt", "HEAD:dir/sub/c.txt", "HEAD:dir", "HEAD^{tree}", "HEAD", "HEAD~1" })
+            {
+                foreach (var damage in Enum.GetValues<ObjectDamage>())
+                {
+                    data.Add(revision, damage);
+                }
+            }
+
+            return data;
+        }
+    }
+
+    public static TheoryData<ObjectDamage> IndexDamage => [ObjectDamage.Empty, ObjectDamage.Zeros, ObjectDamage.Half, ObjectDamage.HalfZeros];
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private string Index => Path.Combine(_repository.GitDirectory, "index");
+
+    private Task<RepositoryContext> OpenAsync() => Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+    /// <summary>In a reftable repository git does not show the entry of a commit that it cannot read.</summary>
+    private void SkipWithoutLogFiles() => Assert.SkipUnless(_repository.HasRefFiles, "The reflogs are not in files.");
+
+    private string IdOf(string revision) => _repository.Git("rev-parse", revision);
+
+    private string Files() =>
+        string.Join('\n', Directory.EnumerateFiles(_repository.Path, "*", SearchOption.AllDirectories)
+            .Where(file => !file.StartsWith(_repository.GitDirectory, StringComparison.Ordinal))
+            .Order(StringComparer.Ordinal)
+            .Select(file => $"{file} {new FileInfo(file).LastWriteTimeUtc.Ticks} {Convert.ToHexString(File.ReadAllBytes(file))}"));
+
+    /// <summary>What git says about the whole repository, and all contents of the last commits.</summary>
+    private string State() => string.Join(
+        '\n',
+        _repository.Git("fsck", "--full", "--no-dangling", "--no-progress"),
+        _repository.Git("log", "--all", "--format=raw", "--raw", "--no-abbrev", "--patch"),
+        _repository.Git("ls-files", "--stage"),
+        _repository.Git("status", "--porcelain=v2", "--branch"));
+
+    private static async Task<RepairResult> RepairAsync(RepairService repairs, RepositoryContext context)
+    {
+        var plan = await RepairService.InspectAsync(context, Token);
+        return await repairs.RepairAsync(context, RequestOf(plan), Token);
+    }
+
+    private Task<RepairResult> RepairAsync(RepositoryContext context) => RepairAsync(_repairs.Service, context);
+
+    private static RepairRequest RequestOf(RepairPlan plan) => new(plan.Index == IndexCondition.Repairable, [.. plan.Objects.Select(found => found.Id)]);
+
+    [Fact]
+    public async Task Inspect_FindsNothingInAWholeRepository()
+    {
+        await using var context = await OpenAsync();
+
+        var plan = await RepairService.InspectAsync(context, Token);
+
+        plan.Index.ShouldBe(IndexCondition.Whole);
+        plan.Objects.ShouldBeEmpty();
+        var result = await _repairs.Service.RepairAsync(context, new RepairRequest(Index: false, []), Token);
+        result.Id.ShouldBeNull();
+        _repairs.Count.ShouldBe(0);
+    }
+
+    [Theory]
+    [MemberData(nameof(BrokenObjects))]
+    public async Task Repair_BringsAnObjectBackAsItWas(string revision, ObjectDamage damage)
+    {
+        if (!revision.Contains(':') && !revision.Contains('^'))
+        {
+            SkipWithoutLogFiles();
+        }
+
+        var id = IdOf(revision);
+        var (state, files) = (State(), Files());
+        await using var context = await OpenAsync();
+        _repository.DamageObject(id, damage);
+
+        var plan = await RepairService.InspectAsync(context, Token);
+        var result = await RepairAsync(context);
+
+        var broken = plan.Objects.ShouldHaveSingleItem();
+        broken.Id.ShouldBe(id);
+        broken.IsMissing.ShouldBe(damage == ObjectDamage.Deleted);
+        (broken.Kind, broken.Path, broken.Subject, broken.Source).ShouldBe(revision switch
+        {
+            "HEAD" => (BrokenObjectKind.Commit, null, "Second", ObjectSource.Reflog),
+            "HEAD~1" => (BrokenObjectKind.Commit, null, "First", ObjectSource.Reflog),
+            "HEAD^{tree}" => (BrokenObjectKind.Directory, string.Empty, null, ObjectSource.Index),
+            "HEAD:dir" => (BrokenObjectKind.Directory, "dir", null, ObjectSource.Index),
+            _ => (BrokenObjectKind.File, revision["HEAD:".Length..], null, ObjectSource.WorkingTree),
+        });
+        result.Problem.ShouldBeNull();
+        result.Restored.ShouldBe([broken]);
+        result.Lost.ShouldBeEmpty();
+        result.Left.Objects.ShouldBeEmpty();
+        State().ShouldBe(state);
+        Files().ShouldBe(files);
+        _repairs.Count.ShouldBe(damage == ObjectDamage.Deleted ? 0 : 1);
+    }
+
+    [Fact]
+    public async Task Repair_BringsEverythingOfTheLastCommitBack()
+    {
+        SkipWithoutLogFiles();
+        var ids = new[] { "HEAD", "HEAD^{tree}", "HEAD:dir", "HEAD:dir/sub", "HEAD:a.txt", "HEAD:dir/sub/c.txt" }.Select(IdOf).ToList();
+        var (state, files) = (State(), Files());
+        await using var context = await OpenAsync();
+        ids.ForEach(id => _repository.DamageObject(id, ObjectDamage.Empty));
+
+        var result = await RepairAsync(context);
+
+        result.Restored.Select(found => found.Id).ShouldBe(ids, ignoreOrder: true);
+        result.Restored.Select(found => found.Kind).ShouldBe([.. Enumerable.Repeat(BrokenObjectKind.File, 2), .. Enumerable.Repeat(BrokenObjectKind.Directory, 3), BrokenObjectKind.Commit]);
+        State().ShouldBe(state);
+        Files().ShouldBe(files);
+    }
+
+    [Theory]
+    [MemberData(nameof(IndexDamage))]
+    public async Task Repair_WritesTheIndexFromTheLastCommit(ObjectDamage damage)
+    {
+        var state = State();
+        _repository.WriteFile("new.txt", "new\n");
+        _repository.Git("add", "new.txt");
+        _repository.WriteFile("a.txt", "mine\n");
+        var files = Files();
+        await using var context = await OpenAsync();
+        TestRepository.DamageFile(Index, damage);
+        var damaged = await File.ReadAllBytesAsync(Index, Token);
+
+        var plan = await RepairService.InspectAsync(context, Token);
+        var result = await RepairAsync(context);
+
+        plan.Index.ShouldBe(IndexCondition.Repairable);
+        result.IsIndexRepaired.ShouldBeTrue();
+        result.Left.Index.ShouldBe(IndexCondition.Whole);
+        Files().ShouldBe(files);
+        _repository.Git("status", "--porcelain").ShouldBe(" M a.txt\n?? new.txt");
+        _repairs.Copies().ShouldHaveSingleItem().ShouldBe(damaged);
+        _repository.DeleteFile("new.txt").WriteFile("a.txt", "second\n");
+        State().ShouldBe(state);
+    }
+
+    [Theory]
+    [MemberData(nameof(IndexDamage))]
+    public async Task Undo_BringsTheDamagedIndexBack(ObjectDamage damage)
+    {
+        await using var context = await OpenAsync();
+        TestRepository.DamageFile(Index, damage);
+        var damaged = await File.ReadAllBytesAsync(Index, Token);
+        var result = await RepairAsync(context);
+        (await File.ReadAllBytesAsync(Index, Token)).ShouldNotBe(damaged);
+
+        await _repairs.Service.UndoAsync(context, result.Id!, Token);
+
+        (await File.ReadAllBytesAsync(Index, Token)).ShouldBe(damaged);
+        File.Exists(Index + ".lock").ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Undo_LeavesAnIndexThatChangedSince()
+    {
+        await using var context = await OpenAsync();
+        TestRepository.DamageFile(Index, ObjectDamage.Empty);
+        var result = await RepairAsync(context);
+        _repository.WriteFile("new.txt", "new\n");
+        _repository.Git("add", "new.txt");
+        var staged = await File.ReadAllBytesAsync(Index, Token);
+
+        await Should.ThrowAsync<RepairUndoConflictException>(() => _repairs.Service.UndoAsync(context, result.Id!, Token));
+
+        (await File.ReadAllBytesAsync(Index, Token)).ShouldBe(staged);
+    }
+
+    [Fact]
+    public async Task Undo_DoesNotTouchAnotherRepository()
+    {
+        await using var context = await OpenAsync();
+        TestRepository.DamageFile(Index, ObjectDamage.Empty);
+        var result = await RepairAsync(context);
+        using var copy = _repository.Copy();
+        await using var other = await Infrastructure.Repositories.OpenAsync(copy.Path);
+
+        await Should.ThrowAsync<RepairNotFoundException>(() => _repairs.Service.UndoAsync(other, result.Id!, Token));
+        await Should.ThrowAsync<RepairNotFoundException>(() => _repairs.Service.UndoAsync(context, "../" + result.Id, Token));
+    }
+
+    [Fact]
+    public async Task Repair_WritesAnEmptyIndexBeforeTheFirstCommit()
+    {
+        using var repository = TestRepository.Create();
+        repository.WriteFile("a.txt", "a\n");
+        repository.Git("add", "a.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(repository.Path);
+        TestRepository.DamageFile(Path.Combine(repository.GitDirectory, "index"), ObjectDamage.Zeros);
+
+        var result = await RepairAsync(context);
+
+        result.IsIndexRepaired.ShouldBeTrue();
+        repository.Git("status", "--porcelain").ShouldBe("?? a.txt");
+    }
+
+    [Fact]
+    public async Task Repair_LeavesTheIndexOfAMergeWithItsConflicts()
+    {
+        _repository.Git("switch", "--quiet", "--create", "topic", "HEAD~1");
+        _repository.WriteFile("a.txt", "topic\n").Commit("Topic");
+        _repository.TryGit("merge", "main").ExitCode.ShouldBe(1);
+        await using var context = await OpenAsync();
+        TestRepository.DamageFile(Index, ObjectDamage.Empty);
+
+        var result = await RepairAsync(context);
+
+        result.IsIndexRepaired.ShouldBeFalse();
+        result.Left.Index.ShouldBe(IndexCondition.OperationInProgress);
+        new FileInfo(Index).Length.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Repair_LeavesTheIndexOfASparseCheckout()
+    {
+        _repository.Git("sparse-checkout", "set", "dir");
+        await using var context = await OpenAsync();
+        TestRepository.DamageFile(Index, ObjectDamage.Empty);
+
+        var result = await RepairAsync(context);
+
+        result.Left.Index.ShouldBe(IndexCondition.SparseCheckout);
+        new FileInfo(Index).Length.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Repair_LeavesTheIndexWhenTheLastCommitIsNotWhole()
+    {
+        await using var context = await OpenAsync();
+        TestRepository.DamageFile(Index, ObjectDamage.Empty);
+        _repository.DamageObject(IdOf("HEAD:dir"), ObjectDamage.Empty);
+        var files = Files();
+
+        var result = await RepairAsync(context);
+
+        result.Left.Index.ShouldBe(IndexCondition.HeadUnreadable);
+        result.Lost.ShouldHaveSingleItem().Path.ShouldBe("dir");
+        new FileInfo(Index).Length.ShouldBe(0);
+        Files().ShouldBe(files);
+    }
+
+    [Fact]
+    public async Task Repair_TakesNoContentThatIsNotTheSame()
+    {
+        var id = IdOf("HEAD:a.txt");
+        _repository.WriteFile("a.txt", "changed since\n");
+        await using var context = await OpenAsync();
+        _repository.DamageObject(id, ObjectDamage.Half);
+        var damaged = await File.ReadAllBytesAsync(_repository.ObjectFile(id), Token);
+
+        var result = await RepairAsync(context);
+
+        var lost = result.Lost.ShouldHaveSingleItem();
+        (lost.Id, lost.Path, lost.Source).ShouldBe((id, "a.txt", ObjectSource.None));
+        result.Restored.ShouldBeEmpty();
+        result.Left.Objects.ShouldHaveSingleItem().IsMissing.ShouldBeTrue();
+        File.Exists(_repository.ObjectFile(id)).ShouldBeFalse();
+        _repairs.Copies().ShouldHaveSingleItem().ShouldBe(damaged);
+        (await File.ReadAllTextAsync(_repository.FullPath("a.txt"), Token)).ShouldBe("changed since\n");
+    }
+
+    [Fact]
+    public async Task Repair_FindsTheContentInAnotherFileWithTheSame()
+    {
+        _repository.WriteFile("copy.txt", "second\n").Commit("Copy");
+        var id = IdOf("HEAD:a.txt");
+        _repository.WriteFile("a.txt", "changed since\n");
+        await using var context = await OpenAsync();
+        _repository.DamageObject(id, ObjectDamage.Empty);
+
+        var result = await RepairAsync(context);
+
+        result.Restored.ShouldHaveSingleItem().Path.ShouldBe("copy.txt");
+        _repository.Git("cat-file", "-p", id).ShouldBe("second");
+    }
+
+    [Fact]
+    public async Task Repair_TakesAnUnknownObjectAway()
+    {
+        _repository.WriteFile("other.txt", "other\n");
+        var id = _repository.Git("hash-object", "-w", "other.txt");
+        _repository.DeleteFile("other.txt");
+        var state = State();
+        await using var context = await OpenAsync();
+        _repository.DamageObject(id, ObjectDamage.Zeros);
+
+        var result = await RepairAsync(context);
+
+        result.Lost.ShouldHaveSingleItem().Kind.ShouldBe(BrokenObjectKind.Unknown);
+        result.Left.Objects.ShouldBeEmpty();
+        State().ShouldBe(state);
+    }
+
+    [Fact]
+    public async Task Repair_UncoversTheCopyInAPack()
+    {
+        var id = IdOf("HEAD:a.txt");
+        var loose = await File.ReadAllBytesAsync(_repository.ObjectFile(id), Token);
+        _repository.Git("repack", "-a", "-d", "--quiet");
+        _repository.WriteFile("a.txt", "changed since\n");
+        var state = State();
+        Directory.CreateDirectory(Path.GetDirectoryName(_repository.ObjectFile(id))!);
+        await File.WriteAllBytesAsync(_repository.ObjectFile(id), loose[..5], Token);
+        await using var context = await OpenAsync();
+
+        var result = await RepairAsync(context);
+
+        result.Restored.ShouldHaveSingleItem().Source.ShouldBe(ObjectSource.Repository);
+        File.Exists(_repository.ObjectFile(id)).ShouldBeFalse();
+        State().ShouldBe(state);
+    }
+
+    [Theory]
+    [InlineData("* text=auto eol=crlf\n", "line\r\nline\r\n")]
+    [InlineData("* -text\n", "line\r\nline\r\n")]
+    [InlineData("*.txt ident\n", "$Id$\n")]
+    public async Task Repair_ConvertsAFileAsGitDoes(string attributes, string content)
+    {
+        _repository.WriteFile(".gitattributes", attributes).WriteFile("text.txt", content).Commit("Text");
+        _repository.DeleteFile("text.txt");
+        _repository.Git("checkout", "--quiet", "--", "text.txt");
+        var id = IdOf("HEAD:text.txt");
+        var state = State();
+        await using var context = await OpenAsync();
+        _repository.DamageObject(id, ObjectDamage.Empty);
+
+        (await RepairAsync(context)).Restored.ShouldHaveSingleItem().Id.ShouldBe(id);
+
+        State().ShouldBe(state);
+    }
+
+    [Fact]
+    public async Task Repair_TakesAFileAsItIsWhenGitWouldConvertItNow()
+    {
+        _repository.WriteFile("windows.txt", "line\r\n").Commit("Text");
+        var id = IdOf("HEAD:windows.txt");
+        _repository.WriteFile(".gitattributes", "* text=auto\n");
+        await using var context = await OpenAsync();
+        _repository.DamageObject(id, ObjectDamage.Empty);
+
+        (await RepairAsync(context)).Restored.ShouldHaveSingleItem().Id.ShouldBe(id);
+
+        _repository.Git("cat-file", "-s", id).ShouldBe("6");
+    }
+
+    [Fact]
+    public async Task Repair_RunsTheFiltersOfTheRepository()
+    {
+        _repository.Git("config", "filter.upper.clean", "tr a-z A-Z");
+        _repository.Git("config", "filter.upper.smudge", "tr A-Z a-z");
+        _repository.WriteFile(".gitattributes", "*.up filter=upper\n").WriteFile("text.up", "text\n").Commit("Filtered");
+        var id = IdOf("HEAD:text.up");
+        var store = Substitute.For<IRepositoryTrustStore>();
+        store.IsTrustedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);
+        await using var context = await Infrastructure.Repositories.CreateOpener(store).OpenAsync(_repository.Path, Token);
+        _repository.DamageObject(id, ObjectDamage.Empty);
+
+        (await RepairAsync(context)).Restored.ShouldHaveSingleItem().Id.ShouldBe(id);
+
+        _repository.Git("cat-file", "-p", id).ShouldBe("TEXT");
+    }
+
+    [Theory]
+    [InlineData("náměstí ☂.txt")]
+    [InlineData("'single' and space.txt")]
+    [InlineData("-w")]
+    [InlineData("\"quoted\".txt")]
+    [InlineData("back\\slash.txt")]
+    [InlineData("\"both\\ways\"\t.txt")]
+    public async Task Repair_TakesAnyNameOfAFile(string name)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows() && name.IndexOfAny(['"', '\\']) >= 0, "Windows has no such names.");
+        _repository.WriteFile(name, "content\n").Commit("Name");
+        var ids = new[] { "HEAD^{tree}", $"HEAD:{name}" }.Select(IdOf).ToList();
+        var state = State();
+        await using var context = await OpenAsync();
+        ids.ForEach(id => _repository.DamageObject(id, ObjectDamage.Empty));
+
+        (await RepairAsync(context)).Restored.Select(found => found.Path).ShouldBe([name, string.Empty]);
+
+        State().ShouldBe(state);
+    }
+
+    [Fact]
+    public async Task Repair_BringsALinkBack()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows lets not everyone create links.");
+        File.CreateSymbolicLink(_repository.FullPath("link"), "dir/b.txt");
+        _repository.Commit("Link");
+        var id = IdOf("HEAD:link");
+        var state = State();
+        await using var context = await OpenAsync();
+        _repository.DamageObject(id, ObjectDamage.Zeros);
+
+        (await RepairAsync(context)).Restored.ShouldHaveSingleItem().Path.ShouldBe("link");
+
+        State().ShouldBe(state);
+    }
+
+    [Theory]
+    [InlineData("--allow-empty", "--message=Subject", "--message=Body\n\n\nand more\n#1 is no comment")]
+    [InlineData("--amend", "--message=Amended")]
+    [InlineData("--amend", "--cleanup=whitespace", "--message=# is no comment\n\n# here")]
+    [InlineData("--allow-empty", "--cleanup=verbatim", "--message=\n\nSpaces  \n\n\n")]
+    [InlineData("--allow-empty", "--message=Příliš žluťoučký kůň")]
+    public async Task Repair_MakesACommitAgain(params string[] options)
+    {
+        SkipWithoutLogFiles();
+        _repository.Git(["commit", "--quiet", .. options]);
+        var id = IdOf("HEAD");
+        var state = State();
+        await using var context = await OpenAsync();
+        _repository.DamageObject(id, ObjectDamage.Empty);
+
+        (await RepairAsync(context)).Restored.ShouldHaveSingleItem().Kind.ShouldBe(BrokenObjectKind.Commit);
+
+        State().ShouldBe(state);
+    }
+
+    [Fact]
+    public async Task Repair_MakesTheFirstCommitAgain()
+    {
+        SkipWithoutLogFiles();
+        using var repository = TestRepository.Create();
+        repository.Git("config", "user.name", "Alice Example");
+        repository.Git("config", "user.email", "alice@example.com");
+        repository.WriteFile("a.txt", "a\n");
+        repository.Git("add", "a.txt");
+        repository.Git("commit", "--quiet", "--message", "First");
+        var id = repository.Git("rev-parse", "HEAD");
+        await using var context = await Infrastructure.Repositories.OpenAsync(repository.Path);
+        repository.DamageObject(id, ObjectDamage.Empty);
+
+        (await RepairAsync(context)).Restored.ShouldHaveSingleItem().Id.ShouldBe(id);
+
+        repository.Git("fsck", "--full").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Repair_BringsTheCommitsOfOtherBranchesBack()
+    {
+        SkipWithoutLogFiles();
+        var before = State();
+        _repository.Git("switch", "--quiet", "--create", "topic");
+        _repository.Git("commit", "--quiet", "--allow-empty", "--message", "One");
+        _repository.Git("commit", "--quiet", "--allow-empty", "--message", "Two");
+        string[] ids = [IdOf("topic"), IdOf("topic~1")];
+        _repository.Git("switch", "--quiet", "main");
+        var state = State();
+        state.ShouldNotBe(before);
+        await using var context = await OpenAsync();
+        _repository.DamageObject(ids[0], ObjectDamage.Empty);
+        _repository.DamageObject(ids[1], ObjectDamage.Deleted);
+
+        (await RepairAsync(context)).Restored.Select(found => found.Id).ShouldBe(ids, ignoreOrder: true);
+
+        State().ShouldBe(state);
+    }
+
+    [Fact]
+    public async Task Repair_DoesNotMakeUpACommitThatNothingDescribes()
+    {
+        SkipWithoutLogFiles();
+        _repository.Git("commit", "--quiet", "--allow-empty", "--message", "One");
+        var id = IdOf("HEAD");
+        Directory.Delete(Path.Combine(_repository.GitDirectory, "logs"), recursive: true);
+        await using var context = await OpenAsync();
+        _repository.DamageObject(id, ObjectDamage.Half);
+
+        var result = await RepairAsync(context);
+
+        var lost = result.Lost.ShouldHaveSingleItem();
+        (lost.Kind, lost.Subject, lost.Source).ShouldBe((BrokenObjectKind.Commit, null, ObjectSource.None));
+        IdOf("HEAD").ShouldBe(id);
+        await Should.ThrowAsync<HeadUnreadableException>(() => StatusService.GetStatusAsync(context, Token));
+    }
+
+    [Fact]
+    public async Task Repair_ChangesNothingWhenMoreIsDamagedThanTheUserSaw()
+    {
+        await using var context = await OpenAsync();
+        _repository.DamageObject(IdOf("HEAD:a.txt"), ObjectDamage.Empty);
+        var plan = await RepairService.InspectAsync(context, Token);
+        _repository.DamageObject(IdOf("HEAD:dir"), ObjectDamage.Empty);
+
+        await Should.ThrowAsync<RepairOutdatedException>(() => _repairs.Service.RepairAsync(context, RequestOf(plan), Token));
+
+        new FileInfo(_repository.ObjectFile(plan.Objects[0].Id)).Length.ShouldBe(0);
+        _repairs.Count.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Repair_NeedsTrustWhenTheRepositoryDefinesPrograms()
+    {
+        _repository.WriteHook("pre-commit", "exit 0");
+        await using var context = await OpenAsync();
+        TestRepository.DamageFile(Index, ObjectDamage.Empty);
+        var untrusting = _repairs.Create(Writers.Create());
+
+        await Should.ThrowAsync<WritesNotAllowedException>(() => RepairAsync(untrusting, context));
+
+        new FileInfo(Index).Length.ShouldBe(0);
+        _repairs.Count.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Repair_OfAWorktreeRepairsItsOwnIndex()
+    {
+        var path = Path.Combine(_outside.FullName, "worktree");
+        _repository.Git("worktree", "add", "--quiet", "-b", "topic", path);
+        var main = await File.ReadAllBytesAsync(Index, Token);
+        await using var context = await Infrastructure.Repositories.OpenAsync(path);
+        await File.WriteAllBytesAsync(Path.Combine(context.GitDirectory, "index"), [], Token);
+        _repository.DamageObject(IdOf("HEAD:a.txt"), ObjectDamage.Empty);
+
+        var result = await RepairAsync(context);
+
+        result.IsIndexRepaired.ShouldBeTrue();
+        result.Restored.ShouldHaveSingleItem().Path.ShouldBe("a.txt");
+        (await File.ReadAllBytesAsync(Index, Token)).ShouldBe(main);
+        GitCli.Expect(path, null, ["status", "--porcelain"]).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Repair_OfABareRepositoryLeavesNoDamagedObject()
+    {
+        var path = Path.Combine(_outside.FullName, "bare.git");
+        GitCli.Expect(_repository.Path, null, ["clone", "--quiet", "--bare", "--no-hardlinks", _repository.Path, path]);
+        var id = IdOf("HEAD:a.txt");
+        var file = Path.Combine(path, "objects", id[..2], id[2..]);
+        File.SetAttributes(file, FileAttributes.Normal);
+        await File.WriteAllBytesAsync(file, [], Token);
+        await using var context = await Infrastructure.Repositories.OpenAsync(path);
+
+        var result = await RepairAsync(context);
+
+        result.Lost.ShouldHaveSingleItem().Path.ShouldBe("a.txt");
+        File.Exists(file).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    public async Task Repair_GoesOnAfterAnInterruption(int commands)
+    {
+        SkipWithoutLogFiles();
+        _repository.Git("commit", "--quiet", "--allow-empty", "--message", "Third");
+        var ids = new[] { "HEAD", "HEAD~1", "HEAD^{tree}", "HEAD:dir", "HEAD:a.txt" }.Select(IdOf).ToList();
+        var (state, files) = (State(), Files());
+        await using var context = await OpenAsync();
+        ids.ForEach(id => _repository.DamageObject(id, ObjectDamage.Empty));
+        var interrupted = _repairs.Create(Writers.CreateTrusting(runner: new InterruptedGitRunner(Runners.Create(), commands)));
+
+        await Should.ThrowAsync<PowerFailureException>(() => RepairAsync(interrupted, context));
+        await RepairAsync(context);
+
+        State().ShouldBe(state);
+        Files().ShouldBe(files);
+    }
+
+    [Fact]
+    public async Task Check_NamesWhatIsMissing()
+    {
+        await using var context = await OpenAsync();
+        (await _repairs.Service.CheckAsync(context, Token)).ShouldBe(new RepositoryCheck(IsWhole: true, [], 0), RepositoryCheckComparer.Instance);
+        var id = IdOf("HEAD~1:a.txt");
+        _repository.DamageObject(id, ObjectDamage.Deleted);
+
+        var check = await _repairs.Service.CheckAsync(context, Token);
+
+        check.IsWhole.ShouldBeFalse();
+        check.Problems.ShouldContain(line => line.Contains(id) && line.Contains("a.txt"));
+        check.Count.ShouldBe(check.Problems.Count);
+    }
+
+    [Theory]
+    [InlineData(ObjectDamage.Empty)]
+    [InlineData(ObjectDamage.Zeros)]
+    public async Task Check_SaysWhenGitCannotGoOn(ObjectDamage damage)
+    {
+        await using var context = await OpenAsync();
+        _repository.DamageObject(IdOf("HEAD~1^{tree}"), damage);
+
+        var check = await _repairs.Service.CheckAsync(context, Token);
+
+        check.IsWhole.ShouldBeFalse();
+        check.Problems.ShouldNotBeEmpty();
+    }
+
+    private sealed class RepositoryCheckComparer : IEqualityComparer<RepositoryCheck>
+    {
+        public static RepositoryCheckComparer Instance { get; } = new();
+
+        public bool Equals(RepositoryCheck? x, RepositoryCheck? y) => x!.IsWhole == y!.IsWhole && x.Problems.SequenceEqual(y.Problems, StringComparer.Ordinal) && x.Count == y.Count;
+
+        public int GetHashCode(RepositoryCheck obj) => obj.Count;
+    }
+}

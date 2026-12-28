@@ -128,6 +128,14 @@ public static partial class RepositoryPath
         return comparable.Equals(".git", StringComparison.OrdinalIgnoreCase) || GitShortName().IsMatch(comparable);
     }
 
+    /// <summary>The path as git reports it, without links on the way.</summary>
+    /// <param name="path">A full path.</param>
+    internal static string WithoutLinks(string path)
+    {
+        var root = Path.GetPathRoot(path)!;
+        return FollowLinks(root, path[root.Length..].Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) ?? path;
+    }
+
     /// <summary>
     /// The directory reached from <paramref name="start"/>, with every link on the way followed one step at a time: the
     /// target of a link can lead through another link, and <c>..</c> after a link is the parent of that link's target.

@@ -31,6 +31,7 @@ public sealed class ReadOnlyCommandPolicyTests
     [InlineData("config --list --show-origin -z")]
     [InlineData("var GIT_COMMITTER_IDENT")]
     [InlineData("symbolic-ref --quiet HEAD")]
+    [InlineData("fsck --connectivity-only --name-objects --no-dangling --no-progress")]
     [InlineData("version")]
     [InlineData("diff -- --output=file-named-like-an-option")]
     public void Validate_AllowsReadOnlyCommands(string command) =>
@@ -55,6 +56,9 @@ public sealed class ReadOnlyCommandPolicyTests
     [InlineData("reflog delete refs/heads/main@{0}")]
     [InlineData("var")]
     [InlineData("var -l")]
+    [InlineData("fsck")]
+    [InlineData("fsck --lost-found")]
+    [InlineData("fsck --connectivity-only --name-objects --no-dangling --no-progress --lost-found")]
     [InlineData("symbolic-ref HEAD")]
     [InlineData("symbolic-ref HEAD refs/heads/other")]
     [InlineData("symbolic-ref --quiet HEAD refs/heads/other")]

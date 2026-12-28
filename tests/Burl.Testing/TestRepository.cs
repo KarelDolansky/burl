@@ -130,10 +130,15 @@ public sealed partial class TestRepository : IDisposable
         return commit;
     }
 
+    /// <summary>The file of a loose object.</summary>
+    public string ObjectFile(string id) => System.IO.Path.Combine(GitDirectory, "objects", id[..2], id[2..]);
+
     /// <summary>Changes the file of a loose object as a power failure can.</summary>
-    public void DamageObject(string id, ObjectDamage damage)
+    public void DamageObject(string id, ObjectDamage damage) => DamageFile(ObjectFile(id), damage);
+
+    /// <summary>Changes a file as a power failure can.</summary>
+    public static void DamageFile(string file, ObjectDamage damage)
     {
-        var file = System.IO.Path.Combine(GitDirectory, "objects", id[..2], id[2..]);
         File.SetAttributes(file, FileAttributes.Normal);
         switch (damage)
         {
