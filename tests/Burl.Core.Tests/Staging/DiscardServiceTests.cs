@@ -436,6 +436,24 @@ public sealed class DiscardServiceTests : IDisposable
         File.ReadAllText(_repository.FullPath("moved/c.txt")).ShouldBe("c\n");
     }
 
+    /// <summary>The link does not change when git puts the file back in place of the folder that it leads to.</summary>
+    [Fact]
+    public async Task DiscardAsync_DeletesALinkToSomethingThatIsDiscardedToo()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows needs a privilege to create symbolic links.");
+        _repository.DeleteFile("a.txt").WriteFile("a.txt/new.txt", "new\n");
+        File.CreateSymbolicLink(_repository.FullPath("link"), "a.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var backups = Backups();
+
+        var result = await DiscardService.DiscardAsync(_writer, backups, context, ["a.txt", "a.txt/new.txt", "link"], withoutBackup: false, Token);
+
+        _repository.Git("status", "--porcelain").ShouldBeEmpty();
+        await DiscardService.UndoAsync(_writer, backups, context, result.BackupId!, Token);
+        File.ReadAllText(_repository.FullPath("a.txt/new.txt")).ShouldBe("new\n");
+        new FileInfo(_repository.FullPath("link")).LinkTarget.ShouldBe("a.txt");
+    }
+
     [Fact]
     public async Task UndoAsync_RefusesToReplaceFilesCreatedAfterTheDiscard()
     {
