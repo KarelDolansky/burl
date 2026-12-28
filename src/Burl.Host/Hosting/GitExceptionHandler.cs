@@ -7,6 +7,7 @@ using Burl.Core.Operations;
 using Burl.Core.Parsing;
 using Burl.Core.Refs;
 using Burl.Core.Remotes;
+using Burl.Core.Repair;
 using Burl.Core.Repositories;
 using Burl.Core.Ssh;
 using Burl.Core.Staging;
@@ -33,6 +34,12 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             RepositoryNotFoundException => Problem(StatusCodes.Status404NotFound, "repository-not-open", "Repository not open", exception.Message),
             RevisionNotFoundException => Problem(StatusCodes.Status404NotFound, "revision-not-found", "Revision not found", exception.Message),
             PathNotFoundException => Problem(StatusCodes.Status404NotFound, "path-not-found", "Path not found", exception.Message),
+            HeadDamagedException damaged => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "head-damaged", "Repository damaged", damaged.Message),
+                ("branch", damaged.Choices.Branch),
+                ("commit", damaged.Choices.Commit),
+                ("branches", damaged.Choices.Branches),
+                ("isInTables", damaged.Choices.IsInTables)),
             NotARepositoryException => Problem(StatusCodes.Status404NotFound, "not-a-repository", "Not a git repository", exception.Message),
             UnsupportedRepositoryException => Problem(StatusCodes.Status422UnprocessableEntity, "unsupported-repository", "Repository not supported", exception.Message),
             DubiousOwnershipException dubious => WithExtensions(
@@ -120,6 +127,9 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 Problem(StatusCodes.Status409Conflict, "head-unreadable", "Last commit not readable", unreadable.Message),
                 ("branch", unreadable.Branch),
                 ("stored", unreadable.Stored)),
+            RepairOutdatedException => Problem(StatusCodes.Status409Conflict, "repair-outdated", "Something else is damaged now", exception.Message),
+            RepairNotFoundException => Problem(StatusCodes.Status404NotFound, "repair-not-found", "Nothing to undo", exception.Message),
+            RepairUndoConflictException => Problem(StatusCodes.Status409Conflict, "repair-undo-conflict", "Repository used since", exception.Message),
             RefsDamagedException refs => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "refs-damaged", "Branches lost", refs.Message),
                 ("output", string.Join('\n', refs.Lines))),

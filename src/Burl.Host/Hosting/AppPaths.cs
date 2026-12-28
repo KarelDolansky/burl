@@ -33,6 +33,9 @@ internal sealed class AppPaths
     /// <summary>Copies of discarded files, kept for undo.</summary>
     public string DiscardBackupDirectory => Path.Combine(StateDirectory, "discarded");
 
+    /// <summary>The damaged files of repaired repositories, kept for a while.</summary>
+    public string RepairDirectory => Path.Combine(StateDirectory, "repairs");
+
     /// <summary>Window placement and open tabs, restored at the next start.</summary>
     public string AppStateFile => Path.Combine(StateDirectory, "app-state.json");
 

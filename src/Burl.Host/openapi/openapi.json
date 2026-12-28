@@ -163,6 +163,37 @@
         }
       }
     },
+    "/api/repos/repair-head": {
+      "post": {
+        "tags": [
+          "Repair"
+        ],
+        "description": "Writes the damaged HEAD of a repository that cannot be opened (409 head-damaged with the branches). It starts no program. 409 repair-outdated when HEAD is not damaged any more or the branch is none of them.",
+        "operationId": "RepairHead",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepairHeadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HeadRepaired"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/app/info": {
       "get": {
         "tags": [
@@ -2511,6 +2542,141 @@
         }
       }
     },
+    "/api/repos/{repoId}/repair": {
+      "get": {
+        "tags": [
+          "Repair"
+        ],
+        "description": "Damaged and missing objects and the state of the index, with what can bring them back. It reads all objects that are in no pack, and changes nothing. 409 head-unreadable when the branch names no commit any more, refs-damaged and config-damaged as elsewhere.",
+        "operationId": "InspectDamage",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepairPlan"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Repair"
+        ],
+        "description": "Repairs what the user has agreed to. Copies of the damaged files are kept for a while; files of the working tree stay as they are. 409 repair-outdated when something else is damaged, and nothing is done, 409 writes-not-allowed like every write, 409 disk-full.",
+        "operationId": "RepairRepository",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepairRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepairResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/repair/undo": {
+      "post": {
+        "tags": [
+          "Repair"
+        ],
+        "description": "Brings the damaged HEAD or index of a repair back; restored objects stay. 404 repair-not-found when its copies have expired, 409 repair-undo-conflict when the files have changed since, and nothing is done.",
+        "operationId": "UndoRepair",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UndoRepairRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/repos/{repoId}/repair/check": {
+      "post": {
+        "tags": [
+          "Repair"
+        ],
+        "description": "What git fsck says about all commits, directories and files that the repository needs. It changes nothing; in a large repository it takes minutes.",
+        "operationId": "CheckRepository",
+        "parameters": [
+          {
+            "name": "repoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryCheck"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/repos/{repoId}/remotes": {
       "get": {
         "tags": [
@@ -4460,6 +4626,59 @@
         },
         "description": "The `# branch.*` headers of `git status --porcelain=v2 --branch`."
       },
+      "BrokenObject": {
+        "required": [
+          "id",
+          "kind",
+          "path",
+          "subject",
+          "isMissing",
+          "source"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The id."
+          },
+          "kind": {
+            "description": "What it is.",
+            "$ref": "#/components/schemas/BrokenObjectKind"
+          },
+          "path": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The path of a file or directory, empty for the root."
+          },
+          "subject": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The first line of the message of a commit."
+          },
+          "isMissing": {
+            "type": "boolean",
+            "description": "It has no file at all; otherwise the file is damaged."
+          },
+          "source": {
+            "description": "What it can be made from.",
+            "$ref": "#/components/schemas/ObjectSource"
+          }
+        },
+        "description": "An object that git cannot read."
+      },
+      "BrokenObjectKind": {
+        "enum": [
+          "Unknown",
+          "File",
+          "Directory",
+          "Commit"
+        ],
+        "description": "What git keeps in a broken object."
+      },
       "BufferHunksRequest": {
         "required": [
           "from",
@@ -6306,6 +6525,18 @@
         },
         "description": "The graph of one history row: the commit's lane and the lines that cross the row."
       },
+      "HeadRepaired": {
+        "required": [
+          "id"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Names the repair in the undo request."
+          }
+        }
+      },
       "HistoryEditAction": {
         "enum": [
           "Keep",
@@ -6422,6 +6653,16 @@
           }
         },
         "description": "Who wrote or committed a commit, and when."
+      },
+      "IndexCondition": {
+        "enum": [
+          "Whole",
+          "Repairable",
+          "HeadUnreadable",
+          "OperationInProgress",
+          "SparseCheckout"
+        ],
+        "description": "Whether the index can be written again."
       },
       "InitializeRequest": {
         "required": [
@@ -6809,6 +7050,16 @@
           }
         },
         "description": "A changed file mode in git's octal notation, such as `100644` and `100755`."
+      },
+      "ObjectSource": {
+        "enum": [
+          "None",
+          "WorkingTree",
+          "Index",
+          "Reflog",
+          "Repository"
+        ],
+        "description": "What has the content of a broken object. It counts only when its checksum is the id of the object."
       },
       "OpenFolderRequest": {
         "required": [
@@ -7708,6 +7959,170 @@
             "description": "The new name."
           }
         }
+      },
+      "RepairHeadRequest": {
+        "required": [
+          "path",
+          "branch",
+          "commit"
+        ],
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "A folder of the repository."
+          },
+          "branch": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The branch that HEAD names, without `refs/heads/`."
+          },
+          "commit": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The commit of 409 head-damaged instead of a branch."
+          }
+        }
+      },
+      "RepairPlan": {
+        "required": [
+          "index",
+          "objects"
+        ],
+        "type": "object",
+        "properties": {
+          "index": {
+            "description": "The index.",
+            "$ref": "#/components/schemas/IndexCondition"
+          },
+          "objects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BrokenObject"
+            },
+            "description": "The damaged objects, and the missing ones of the last commit and of the index."
+          }
+        },
+        "description": "What is damaged in a repository and what a repair would do about it."
+      },
+      "RepairRequest": {
+        "required": [
+          "index",
+          "objects"
+        ],
+        "type": "object",
+        "properties": {
+          "index": {
+            "type": "boolean",
+            "description": "Write the index again."
+          },
+          "objects": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The ids of the objects in the plan."
+          }
+        },
+        "description": "What the user agreed to."
+      },
+      "RepairResult": {
+        "required": [
+          "id",
+          "copiesDirectory",
+          "keptUntil",
+          "isIndexRepaired",
+          "restored",
+          "lost",
+          "left",
+          "problem"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Names the copies of the damaged files; `null` when there were none."
+          },
+          "copiesDirectory": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Where they are."
+          },
+          "keptUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When Burl deletes them.",
+            "format": "date-time"
+          },
+          "isIndexRepaired": {
+            "type": "boolean",
+            "description": "The index is written again."
+          },
+          "restored": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BrokenObject"
+            },
+            "description": "The objects that git can read again."
+          },
+          "lost": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BrokenObject"
+            },
+            "description": "The others. Damaged files of theirs are only in the copies now, so git reports them as missing."
+          },
+          "left": {
+            "description": "What is still damaged, or missing in the last commit or in the index.",
+            "$ref": "#/components/schemas/RepairPlan"
+          },
+          "problem": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "What git said when it did not store something; `null` when it stored everything."
+          }
+        },
+        "description": "What a repair did."
+      },
+      "RepositoryCheck": {
+        "required": [
+          "isWhole",
+          "problems",
+          "count"
+        ],
+        "type": "object",
+        "properties": {
+          "isWhole": {
+            "type": "boolean",
+            "description": "git can follow all of them."
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The first lines of what it reports."
+          },
+          "count": {
+            "type": "integer",
+            "description": "The number of all lines.",
+            "format": "int32"
+          }
+        },
+        "description": "What `git fsck` says about all objects that the refs, the reflogs and the index lead to."
       },
       "RepositoryEventInfo": {
         "required": [
@@ -8943,6 +9358,18 @@
           }
         }
       },
+      "UndoRepairRequest": {
+        "required": [
+          "id"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The id of the repair."
+          }
+        }
+      },
       "UndoableDiscard": {
         "required": [
           "backupId",
@@ -9297,6 +9724,9 @@
     },
     {
       "name": "Content"
+    },
+    {
+      "name": "Repair"
     },
     {
       "name": "App"
