@@ -401,7 +401,7 @@ public static class RemoteService
         try
         {
             return await session.ResolveAsync(tracking, cancellationToken) is { } seen
-                && (await ReflogAsync(session, tracking, cancellationToken)).Length == 0
+                && (await ReflogAsync(session, tracking, cancellationToken)).Count == 0
                 && await HasHadAsync(session, branch, seen, cancellationToken)
                     ? [$"--force-with-lease={branch}:{seen}"]
                     : byGit;
@@ -412,7 +412,10 @@ public static class RemoteService
         }
     }
 
-    /// <summary>Whether a commit is, or was by the reflog, a part of a branch.</summary>
+    /// <summary>
+    /// Whether a commit was a part of a branch by its reflog, which is what git looks at. The branch itself does not count:
+    /// another program may move it before the push.
+    /// </summary>
     private static async Task<bool> HasHadAsync(WriteSession session, string branch, string commit, CancellationToken cancellationToken)
     {
         var tips = await ReflogAsync(session, branch, cancellationToken);
@@ -421,16 +424,20 @@ public static class RemoteService
             return true;
         }
 
-        using var input = new MemoryStream(Encoding.ASCII.GetBytes(string.Concat(tips.Append(branch).Distinct().Select(tip => $"^{tip}\n").Prepend(commit + "\n"))));
+        using var input = new MemoryStream(Encoding.ASCII.GetBytes(string.Concat(tips.Select(tip => $"^{tip}\n").Prepend(commit + "\n"))));
         var missing = await session.ReadAsync(["rev-list", "--max-count=1", "--stdin"], input, cancellationToken);
         return missing.StandardOutput.IsEmpty;
     }
 
-    /// <summary>The commits where a ref has been, newest first.</summary>
-    private static async Task<string[]> ReflogAsync(WriteSession session, string name, CancellationToken cancellationToken)
+    /// <summary>The commits where a ref has been. For a ref without a reflog git shows that of another one with a similar name.</summary>
+    private static async Task<IReadOnlySet<string>> ReflogAsync(WriteSession session, string name, CancellationToken cancellationToken)
     {
-        var moves = await session.ReadAsync(["log", "-z", "--walk-reflogs", "--format=tformat:%H", name, "--"], cancellationToken);
-        return Encoding.ASCII.GetString(moves.StandardOutput.Span).Split('\0', StringSplitOptions.RemoveEmptyEntries);
+        var moves = await session.ReadAsync(["log", "-z", "--walk-reflogs", "--format=tformat:%H %gD", name, "--"], cancellationToken);
+        return Encoding.UTF8.GetString(moves.StandardOutput.Span).Split('\0', StringSplitOptions.RemoveEmptyEntries)
+            .Select(move => move.Split(' ', 2))
+            .Where(move => move[1].StartsWith(name + "@{", StringComparison.Ordinal))
+            .Select(move => move[0])
+            .ToHashSet(StringComparer.Ordinal);
     }
 
     /// <summary>What a forced push would delete. It is only forced while the remote branch is where the tracking ref says.</summary>

@@ -529,6 +529,46 @@ public sealed class RemoteServiceTests : IDisposable
         }
     }
 
+    /// <summary>The remote is at a commit that the branch got together with a later one, so no entry of its reflog names it.</summary>
+    [Theory]
+    [InlineData("topic", true)]
+    [InlineData("oprava-\u010d\u00e1rky", true)]
+    [InlineData("topic", false)]
+    public async Task PushAsync_ForcesABranchOnlyWhenItsOwnReflogHasTheRemoteCommit(string branch, bool hasReflog)
+    {
+        _local.WriteFile("b.txt", "b\n");
+        _local.Commit("Pushed");
+        _local.WriteFile("c.txt", "c\n");
+        var later = _local.Commit("Later");
+        _local.Git("config", "core.logAllRefUpdates", hasReflog ? "true" : "false");
+        _local.Git("update-ref", "--create-reflog", "refs/remotes/refs/heads/" + branch, later);
+        _local.Git("branch", branch);
+        _local.Git("push", "--quiet", "origin", "main~1:refs/heads/" + branch);
+        _local.Git("branch", "--quiet", "--set-upstream-to", "origin/" + branch, branch);
+        _local.Git("switch", "--quiet", branch);
+        _local.Git("reset", "--quiet", "--hard", _first);
+        _local.WriteFile("d.txt", "d\n");
+        var own = _local.Commit("Own");
+        if (hasReflog)
+        {
+            _local.Git("reflog", "expire", "--expire=now", "--expire-unreachable=now", "refs/remotes/origin/" + branch);
+        }
+
+        await using var context = await Infrastructure.Repositories.OpenAsync(_local.Path);
+        Task<PushResult> ForceAsync() => RemoteService.PushAsync(Writer, context, branch, remote: null, forceWithLease: true, progress: null, Timeout, Token);
+
+        if (hasReflog)
+        {
+            await ForceAsync();
+        }
+        else
+        {
+            (await Should.ThrowAsync<PushRejectedException>(ForceAsync)).Reason.ShouldBe(PushRejection.NotIntegrated);
+        }
+
+        (GitCli.Expect(_upstream, null, "rev-parse", "refs/heads/" + branch) == own).ShouldBe(hasReflog);
+    }
+
     [Fact]
     public async Task PushAndPull_LeaveAnotherBranchAloneWhenTheBranchTheUserSawIsNotCheckedOutAnyMore()
     {
