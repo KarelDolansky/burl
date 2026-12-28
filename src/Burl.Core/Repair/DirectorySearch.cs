@@ -27,14 +27,14 @@ internal sealed class DirectorySearch
 
     private long _left = MaxEntries;
 
-    /// <param name="before">The files of the commit before, by path.</param>
+    /// <param name="before">The files and directories of the commit before, by path.</param>
     /// <param name="now">What the working tree would be stored as, by path.</param>
     /// <param name="isWanted">Whether a directory with an id is one of those that are looked for.</param>
     /// <param name="unknown">The damaged objects: one can be a version of a file that has been changed again since.</param>
     /// <param name="idLength">The number of characters of an id.</param>
     /// <param name="cancellationToken">Ends the search.</param>
     private DirectorySearch(
-        IEnumerable<TreeItem> before,
+        IReadOnlyList<TreeItem> before,
         IEnumerable<TreeItem> now,
         Func<string, bool> isWanted,
         IReadOnlyCollection<string> unknown,
@@ -45,7 +45,7 @@ internal sealed class DirectorySearch
         _unknown = unknown.Count <= MaxUnknown ? [.. unknown] : [];
         _idLength = idLength;
         _cancellationToken = cancellationToken;
-        foreach (var item in before)
+        foreach (var item in before.Where(item => !item.IsDirectory))
         {
             _root.At(item.Name).Before = item;
         }
@@ -54,12 +54,17 @@ internal sealed class DirectorySearch
         {
             _root.At(item.Name).Now = item;
         }
+
+        foreach (var item in before.Where(item => item.IsDirectory))
+        {
+            _root.Find(item.Name)?.Directory = item;
+        }
     }
 
     /// <returns>The directories that were found, with those in them; empty when none was.</returns>
-    /// <inheritdoc cref="DirectorySearch(IEnumerable{TreeItem}, IEnumerable{TreeItem}, Func{string, bool}, IReadOnlyCollection{string}, int, CancellationToken)" path="/param"/>
+    /// <inheritdoc cref="DirectorySearch(IReadOnlyList{TreeItem}, IEnumerable{TreeItem}, Func{string, bool}, IReadOnlyCollection{string}, int, CancellationToken)" path="/param"/>
     public static IReadOnlyCollection<RebuiltObject> Find(
-        IEnumerable<TreeItem> before,
+        IReadOnlyList<TreeItem> before,
         IEnumerable<TreeItem> now,
         Func<string, bool> isWanted,
         IReadOnlyCollection<string> unknown,
@@ -109,6 +114,12 @@ internal sealed class DirectorySearch
         if (node.Children.Count == 0)
         {
             return new Choices([], [.. files], []);
+        }
+
+        if (node.IsKept)
+        {
+            var kept = node.Directory! with { Name = name };
+            return new Choices(_isWanted(kept.ObjectId) ? [kept] : [], [.. Enumerable.Repeat(kept, Node.UsualCount)], []);
         }
 
         var directory = Resolve(node, name);
@@ -215,6 +226,12 @@ internal sealed class DirectorySearch
 
         public TreeItem? Now { get; set; }
 
+        /// <summary>The directory in the commit before.</summary>
+        public TreeItem? Directory { get; set; }
+
+        /// <summary>A directory in which nothing has changed.</summary>
+        public bool IsKept => Directory is not null && Children.Values.All(child => child.Children.Count == 0 ? !child.IsChanged : child.IsKept);
+
         /// <summary>A file that the commit may have changed.</summary>
         public bool IsChanged => Before != Now;
 
@@ -230,6 +247,17 @@ internal sealed class DirectorySearch
                 }
 
                 node = child;
+            }
+
+            return node;
+        }
+
+        public Node? Find(string path)
+        {
+            var node = this;
+            foreach (var name in path.Split('/'))
+            {
+                node = node?.Children.GetValueOrDefault(name);
             }
 
             return node;

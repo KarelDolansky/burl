@@ -828,4 +828,26 @@ public sealed class RepairServiceTests : IDisposable
 
         public int GetHashCode(RepositoryCheck obj) => obj.Count;
     }
+
+    [Fact]
+    public async Task Inspect_StartsNoCommandForEachDirectory()
+    {
+        for (var i = 0; i < 100; i++)
+        {
+            _repository.WriteFile($"many/{i}/file.txt", $"{i}\n");
+        }
+
+        _repository.Commit("Many");
+        _repository.WriteFile("many/1/file.txt", "changed\n").Commit("Last");
+        var tree = IdOf("HEAD^{tree}");
+        _repository.DamageObject(tree, ObjectDamage.Empty);
+        TestRepository.DamageFile(Index, ObjectDamage.Empty);
+        using var runner = new ObservedGitRunner(Runners.Create());
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path, runner);
+
+        var plan = await RepairService.InspectAsync(context, Token);
+
+        plan.Objects.ShouldHaveSingleItem().ShouldSatisfyAllConditions(found => found.Id.ShouldBe(tree), found => found.Source.ShouldBe(ObjectSource.WorkingTree));
+        runner.Requests.Count.ShouldBeLessThan(60);
+    }
 }

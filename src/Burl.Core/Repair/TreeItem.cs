@@ -36,25 +36,28 @@ internal sealed record TreeItem(string Mode, string ObjectId, string Name)
     public static List<TreeItem> ParseIndex(ReadOnlySpan<byte> output) =>
         [.. Records(output).Where(record => record.Fields is [_, _, "0"]).Select(record => new TreeItem(record.Fields[0], record.Fields[1], record.Name))];
 
-    /// <summary>Reads <c>git ls-tree -z</c>, with or without <c>-r -t</c>.</summary>
-    public static List<TreeItem> ParseTree(ReadOnlySpan<byte> output) =>
-        [.. Records(output).Where(record => record.Fields.Length == 3).Select(record => new TreeItem(record.Fields[0].TrimStart('0'), record.Fields[2], record.Name))];
-
-    /// <summary>Reads the content of a tree object: mode, space, name, zero and the bytes of the id.</summary>
+    /// <summary>Reads the content of a tree object: mode, space, name, zero and the bytes of the id. Old programs wrote a zero before the mode of a directory.</summary>
     /// <param name="content">The content.</param>
     /// <param name="idLength">The number of characters of an id.</param>
-    public static List<TreeItem> ParseContent(ReadOnlySpan<byte> content, int idLength)
+    /// <returns><see langword="null"/> when it is not that of a tree.</returns>
+    public static List<TreeItem>? ParseContent(ReadOnlySpan<byte> content, int idLength)
     {
         var items = new List<TreeItem>();
         while (content.Length > 0)
         {
             var space = content.IndexOf((byte)' ');
             var end = content.IndexOf((byte)0);
+            var next = end + 1 + (idLength / 2);
+            if (space < 0 || end < space || next > content.Length)
+            {
+                return null;
+            }
+
             items.Add(new TreeItem(
-                Encoding.ASCII.GetString(content[..space]),
-                Convert.ToHexStringLower(content.Slice(end + 1, idLength / 2)),
+                Encoding.ASCII.GetString(content[..space]).TrimStart('0'),
+                Convert.ToHexStringLower(content[(end + 1)..next]),
                 Encoding.Latin1.GetString(content[(space + 1)..end])));
-            content = content[(end + 1 + (idLength / 2))..];
+            content = content[next..];
         }
 
         return items;

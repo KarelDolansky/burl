@@ -55,6 +55,8 @@ internal sealed class RepairInspector
     /// <summary><see langword="null"/> in a bare repository.</summary>
     private readonly WorkingTreeFiles? _files;
 
+    private readonly StoredDirectories _directories;
+
     /// <summary>What was made again, by id.</summary>
     private readonly Dictionary<string, RebuiltObject> _rebuilt = new(StringComparer.Ordinal);
 
@@ -69,6 +71,7 @@ internal sealed class RepairInspector
         _damaged = damaged.ToDictionary(file => file.Id, StringComparer.Ordinal);
         _idLength = idLength;
         _files = repository.WorkingTree is { } workingTree ? new WorkingTreeFiles(repository, workingTree, idLength, cancellationToken) : null;
+        _directories = new StoredDirectories(repository, _damaged.ContainsKey, idLength, cancellationToken);
         _cancellationToken = cancellationToken;
     }
 
@@ -185,8 +188,8 @@ internal sealed class RepairInspector
             return null;
         }
 
-        var items = before is null ? [] : (await ReadTreeAsync(before)).Items.FindAll(item => !item.IsDirectory);
-        var found = DirectorySearch.Find(items, await _files.ReadAsync(items), id => _damaged.ContainsKey(id) || isWanted(id), _damaged.Keys, _idLength, _cancellationToken);
+        var items = before is null ? [] : (await ReadTreeAsync(before)).Items;
+        var found = DirectorySearch.Find(items, await _files.ReadAsync(items.FindAll(item => !item.IsDirectory)), id => _damaged.ContainsKey(id) || isWanted(id), _damaged.Keys, _idLength, _cancellationToken);
         foreach (var directory in found)
         {
             _rebuilt.TryAdd(directory.Id, directory);
@@ -282,49 +285,35 @@ internal sealed class RepairInspector
     private static TreeItem RootOf(string tree) => new(TreeItem.DirectoryMode, tree, string.Empty);
 
     /// <summary>All directories and files below a directory, as far as they are there or can be made again.</summary>
-    private Task<(List<TreeItem> Items, bool IsWhole)> ReadTreeAsync(string id) => ReadTreeAsync(RootOf(id));
-
-    private async Task<(List<TreeItem> Items, bool IsWhole)> ReadTreeAsync(TreeItem tree)
+    private async Task<(List<TreeItem> Items, bool IsWhole)> ReadTreeAsync(string id)
     {
-        var all = await RunAsync(["ls-tree", "-r", "-t", "-z", tree.ObjectId]);
-        if (all.ExitCode == 0)
-        {
-            return (Below(tree, TreeItem.ParseTree(all.StandardOutput.Span)), true);
-        }
-
-        var own = await RunAsync(["ls-tree", "-z", tree.ObjectId]);
-        List<TreeItem> items;
-        if (own.ExitCode == 0)
-        {
-            items = TreeItem.ParseTree(own.StandardOutput.Span);
-        }
-        else if (_rebuilt.TryGetValue(tree.ObjectId, out var rebuilt))
-        {
-            items = TreeItem.ParseContent(rebuilt.Content.Span, tree.ObjectId.Length);
-        }
-        else
-        {
-            return ([], false);
-        }
-
-        var isWhole = true;
         var read = new List<TreeItem>();
-        foreach (var item in Below(tree, items))
+        var isWhole = true;
+        for (List<TreeItem> level = [RootOf(id)]; level.Count > 0;)
         {
-            read.Add(item);
-            if (item.IsDirectory)
+            await _directories.ReadAsync(level.Select(directory => directory.ObjectId));
+            var below = new List<TreeItem>();
+            foreach (var directory in level)
             {
-                var (below, isBelowWhole) = await ReadTreeAsync(item);
-                read.AddRange(below);
-                isWhole &= isBelowWhole;
+                if (EntriesOf(directory.ObjectId) is { } entries)
+                {
+                    below.AddRange(directory.Name.Length == 0 ? entries : entries.Select(entry => entry with { Name = $"{directory.Name}/{entry.Name}" }));
+                }
+                else
+                {
+                    isWhole = false;
+                }
             }
+
+            read.AddRange(below);
+            level = below.FindAll(item => item.IsDirectory);
         }
 
         return (read, isWhole);
     }
 
-    private static List<TreeItem> Below(TreeItem tree, List<TreeItem> items) =>
-        tree.Name.Length == 0 ? items : [.. items.Select(item => item with { Name = $"{tree.Name}/{item.Name}" })];
+    private IReadOnlyList<TreeItem>? EntriesOf(string directory) =>
+        _directories[directory] ?? (_rebuilt.TryGetValue(directory, out var rebuilt) ? TreeItem.ParseContent(rebuilt.Content.Span, _idLength) : null);
 
     private void Name(IEnumerable<TreeItem> items)
     {

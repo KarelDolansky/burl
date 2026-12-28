@@ -56,6 +56,19 @@ public sealed class DirectorySearchTests
         DirectorySearch.Find([File("a.txt", 1), File("b.txt", 1)], [File("a.txt", 2), File("b.txt", 3)], id => id == root, [8.ToString("x40", CultureInfo.InvariantCulture)], IdLength, Token).ShouldBeEmpty();
     }
 
+    /// <summary>What git cannot read is not in the commit before, so only the id of the directory above tells that it is there.</summary>
+    [Fact]
+    public void Find_KeepsTheDirectoriesInWhichNothingHasChanged()
+    {
+        var kept = TreeItem.At(TreeItem.DirectoryMode, 7.ToString("x40", CultureInfo.InvariantCulture), "dir");
+        var commit = new[] { File("a.txt", 2), kept };
+        var root = RebuiltObject.Of(IndexTrees.Type, [.. commit.SelectMany(item => item.ToBytes())], IdLength, ObjectSource.WorkingTree).Id;
+
+        var found = DirectorySearch.Find([File("a.txt", 1), kept, File("dir/b.txt", 3)], [File("a.txt", 2), File("dir/b.txt", 3)], id => id == root, [], IdLength, Token);
+
+        found.ShouldHaveSingleItem().Id.ShouldBe(root);
+    }
+
     [Fact]
     public async Task Find_StopsWhenItIsNoLongerWanted()
     {
