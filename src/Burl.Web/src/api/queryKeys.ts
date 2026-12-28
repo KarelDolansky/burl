@@ -10,6 +10,9 @@ export const queryKeys = {
   previousTabs: ['previous-tabs'] as const,
   update: ['update'] as const,
   damagedFiles: ['damaged-files'] as const,
+  /** What an inspection found, kept apart from `['repo', repoId]`: a repair is about the list that the user saw. */
+  damage: (repoId: string) => ['damage', repoId] as const,
+  repositoryCheck: (repoId: string) => ['repository-check', repoId] as const,
   gitHubAccount: ['github-account'] as const,
   gitHubSignIn: ['github-sign-in'] as const,
   /** Data from github.com, kept apart from `['repo', repoId]` so repository changes do not refetch it. */

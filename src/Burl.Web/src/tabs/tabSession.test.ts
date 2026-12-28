@@ -44,7 +44,9 @@ describe('TabSession', () => {
 
   it('keeps the skipped tabs until they are dismissed and settles the start once', () => {
     const session = new TabSession();
-    session.setSkipped([{ path: '/gone', reason: 'The folder no longer exists.', canRetry: false }]);
+    session.setSkipped([
+      { path: '/gone', reason: 'The folder no longer exists.', canRetry: false, damagedHead: null },
+    ]);
     expect(session.skipped()).toHaveLength(1);
     session.setSkipped([]);
     expect(session.skipped()).toHaveLength(0);

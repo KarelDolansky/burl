@@ -1,8 +1,9 @@
 import { ApiError } from '../api/problem';
+import { RepairAction } from '../repair/RepairAction';
 
 /**
  * Shows a failed call. git failures show the command and its stderr; dubious ownership shows the
- * `safe.directory` command for the user to run (Burl never runs it).
+ * `safe.directory` command for the user to run (Burl never runs it). Damage of the repository offers its repair.
  */
 export function ErrorMessage({ error }: { error: Error }) {
   const problem = error instanceof ApiError ? error.problem : undefined;
@@ -43,6 +44,7 @@ export function ErrorMessage({ error }: { error: Error }) {
           </pre>
         </>
       )}
+      {error instanceof ApiError && <RepairAction error={error} />}
     </div>
   );
 }

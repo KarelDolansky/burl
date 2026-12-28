@@ -106,6 +106,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/repair-head': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Writes the damaged HEAD of a repository that cannot be opened (409 head-damaged with the branches). It starts no program. 409 repair-outdated when HEAD is not damaged any more or the branch is none of them. */
+    post: operations['RepairHead'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/app/info': {
     parameters: {
       query?: never;
@@ -1139,6 +1156,58 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/repos/{repoId}/repair': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Damaged and missing objects and the state of the index, with what can bring them back. It reads all objects that are in no pack, and changes nothing. 409 head-damaged when it needs POST /api/repos/repair-head first, 409 head-unreadable when the branch names no commit any more, refs-damaged and config-damaged as elsewhere. */
+    get: operations['InspectDamage'];
+    put?: never;
+    /** @description Repairs what the user has agreed to. Copies of the damaged files are kept for a while; files of the working tree stay as they are. 409 repair-outdated when something else is damaged, and nothing is done, 409 writes-not-allowed like every write, 409 disk-full. */
+    post: operations['RepairRepository'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/repair/undo': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Brings the damaged HEAD or index of a repair back; restored objects stay. 404 repair-not-found when its copies have expired, 409 repair-undo-conflict when the files have changed since, and nothing is done. */
+    post: operations['UndoRepair'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/repair/check': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description What git fsck says about all commits, directories and files that the repository needs. It changes nothing; in a large repository it takes minutes. */
+    post: operations['CheckRepository'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/repos/{repoId}/remotes': {
     parameters: {
       query?: never;
@@ -1989,6 +2058,26 @@ export interface components {
       isUnborn?: boolean;
       isUpstreamGone?: boolean;
     };
+    /** @description An object that git cannot read. */
+    BrokenObject: {
+      /** @description The id. */
+      id: string;
+      /** @description What it is. */
+      kind: components['schemas']['BrokenObjectKind'];
+      /** @description The path of a file or directory, empty for the root. */
+      path: null | string;
+      /** @description The first line of the message of a commit. */
+      subject: null | string;
+      /** @description It has no file at all; otherwise the file is damaged. */
+      isMissing: boolean;
+      /** @description What it can be made from. */
+      source: components['schemas']['ObjectSource'];
+    };
+    /**
+     * @description What git keeps in a broken object.
+     * @enum {unknown}
+     */
+    BrokenObjectKind: 'Unknown' | 'File' | 'Directory' | 'Commit';
     BufferHunksRequest: {
       /** @description Old side: `index` or a revision. */
       from: string;
@@ -2689,6 +2778,21 @@ export interface components {
       /** @description Line segments: those from the row above in lane order, then those to the parents. */
       lines: components['schemas']['GraphLine'][];
     };
+    /** @description What a damaged HEAD can have named. */
+    HeadChoices: {
+      /** @description The branch that was checked out last, by the reflog; `null` when a commit was, or nothing tells. */
+      branch: null | string;
+      /** @description The commit that was checked out without a branch, as in the middle of a rebase. */
+      commit: null | string;
+      /** @description The branches that no other working tree has checked out. */
+      branches: string[];
+      /** @description git keeps the branch elsewhere, and there is nothing to choose. */
+      isInTables: boolean;
+    };
+    HeadRepaired: {
+      /** @description Names the repair in the undo request. */
+      id: string;
+    };
     /**
      * @description What happens to a commit when the history is edited.
      * @enum {unknown}
@@ -2737,6 +2841,11 @@ export interface components {
        */
       date: string;
     };
+    /**
+     * @description Whether the index can be written again.
+     * @enum {unknown}
+     */
+    IndexCondition: 'Whole' | 'Repairable' | 'HeadUnreadable' | 'OperationInProgress' | 'SparseCheckout';
     InitializeRequest: {
       /** @description Absolute path of the folder to make a repository; it is created when it does not exist. */
       directory: string;
@@ -2888,6 +2997,11 @@ export interface components {
       old: string;
       new: string;
     };
+    /**
+     * @description What has the content of a broken object. It counts only when its checksum is the id of the object.
+     * @enum {unknown}
+     */
+    ObjectSource: 'None' | 'WorkingTree' | 'Index' | 'Reflog' | 'Repository';
     OpenFolderRequest: {
       /** @description Repository-relative path of a working-tree file or directory; the folder that contains it opens. */
       path: string;
@@ -3213,6 +3327,62 @@ export interface components {
       /** @description The new name. */
       newName: string;
     };
+    RepairHeadRequest: {
+      /** @description A folder of the repository. */
+      path: string;
+      /** @description The branch that HEAD names, without `refs/heads/`. */
+      branch: null | string;
+      /** @description The commit of 409 head-damaged instead of a branch. */
+      commit: null | string;
+    };
+    /** @description What is damaged in a repository and what a repair would do about it. */
+    RepairPlan: {
+      /** @description The index. */
+      index: components['schemas']['IndexCondition'];
+      /** @description The damaged objects, and the missing ones of the last commit and of the index. */
+      objects: components['schemas']['BrokenObject'][];
+    };
+    /** @description What the user agreed to. */
+    RepairRequest: {
+      /** @description Write the index again. */
+      index: boolean;
+      /** @description The ids of the objects in the plan. */
+      objects: string[];
+    };
+    /** @description What a repair did. */
+    RepairResult: {
+      /** @description Names the copies of the damaged files; `null` when there were none. */
+      id: null | string;
+      /** @description Where they are. */
+      copiesDirectory: null | string;
+      /**
+       * Format: date-time
+       * @description When Burl deletes them.
+       */
+      keptUntil: null | string;
+      /** @description The index is written again. */
+      isIndexRepaired: boolean;
+      /** @description The objects that git can read again. */
+      restored: components['schemas']['BrokenObject'][];
+      /** @description The others. Damaged files of theirs are only in the copies now, so git reports them as missing. */
+      lost: components['schemas']['BrokenObject'][];
+      /** @description What is still damaged, or missing in the last commit or in the index. */
+      left: components['schemas']['RepairPlan'];
+      /** @description What git said when it did not store something; `null` when it stored everything. */
+      problem: null | string;
+    };
+    /** @description What `git fsck` says about all objects that the refs, the reflogs and the index lead to. */
+    RepositoryCheck: {
+      /** @description git can follow all of them. */
+      isWhole: boolean;
+      /** @description The first problems that it reports. */
+      problems: string[];
+      /**
+       * Format: int32
+       * @description The number of all problems.
+       */
+      count: number;
+    };
     /** @description What every event of a repository carries. */
     RepositoryEventInfo: {
       /**
@@ -3376,6 +3546,7 @@ export interface components {
        *     next start.
        */
       canRetry: boolean;
+      damagedHead: null | components['schemas']['HeadChoices'];
     };
     SseItemOfRemoteProgress: {
       data?: components['schemas']['RemoteProgress'];
@@ -3640,6 +3811,10 @@ export interface components {
       /** @description Undo it although a remote branch contains it. */
       evenIfPublished: null | boolean;
     };
+    UndoRepairRequest: {
+      /** @description The id of the repair. */
+      id: string;
+    };
     /** @description A discard that can be undone. */
     UndoableDiscard: {
       /** @description Id of the copies that undo it. */
@@ -3892,6 +4067,30 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['EncodingChoice'][];
+        };
+      };
+    };
+  };
+  RepairHead: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RepairHeadRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HeadRepaired'];
         };
       };
     };
@@ -5462,6 +5661,100 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  InspectDamage: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RepairPlan'];
+        };
+      };
+    };
+  };
+  RepairRepository: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RepairRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RepairResult'];
+        };
+      };
+    };
+  };
+  UndoRepair: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['UndoRepairRequest'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  CheckRepository: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RepositoryCheck'];
+        };
       };
     };
   };

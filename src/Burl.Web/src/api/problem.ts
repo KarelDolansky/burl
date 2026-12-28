@@ -2,6 +2,7 @@ import type { components } from './schema';
 
 type CommandSetting = components['schemas']['CommandSetting'];
 type DiscardResult = components['schemas']['DiscardResult'];
+type HeadChoices = components['schemas']['HeadChoices'];
 
 /** What a forced push would take away from the remote branch. */
 export interface ReplacedCommits {
@@ -21,6 +22,8 @@ export interface Problem {
   command?: string;
   exitCode?: number;
   standardError?: string;
+  /** `git-command-failed`: git came upon a damaged object. */
+  isDamaged?: boolean;
   repositoryPath?: string;
   safeDirectoryCommand?: string;
   /** `writes-not-allowed`: the programs the repository defines. */
@@ -32,6 +35,8 @@ export interface Problem {
   branch?: string | null;
   /** `head-unreadable`: the name in other letter case that git has the branch under, or null when that is not the cause. */
   stored?: string | null;
+  /** `head-damaged`: what the HEAD of the repository in `repositoryPath` can have named. */
+  choices?: HeadChoices;
   /** `branch-not-merged`: the last commit of the branch; `changes-put-aside`: the stash with the changes; `commits-left-behind`: the last of them. */
   commit?: string;
   /** `commits-left-behind`: how many commits no branch or tag has, or null when git could not tell. */

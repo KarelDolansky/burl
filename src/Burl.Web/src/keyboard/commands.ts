@@ -40,6 +40,7 @@ export const commands: readonly CommandDefinition[] = [
   global('repository.open', 'Repository', 'Open a repository…', ['Ctrl+O']),
   global('repository.clone', 'Repository', 'Clone a repository…', []),
   global('repository.create', 'Repository', 'Create a repository…', []),
+  global('repository.repair', 'Repository', 'Check and repair the repository…', []),
   global('view.changes', 'Views', 'Changes', ['Ctrl+1']),
   global('view.history', 'Views', 'History', ['Ctrl+2']),
   global('view.files', 'Views', 'Files', ['Ctrl+3']),
