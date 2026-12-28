@@ -147,6 +147,7 @@ public sealed class RemoteEndpointsTests : IAsyncLifetime
         using (var push = await _client.PostAsJsonAsync($"/api/repos/{id}/push", new PushRequest(null, null, null, null), Ct))
         {
             var problem = await push.Content.ReadFromJsonAsync<JsonElement>(Ct);
+            problem.GetProperty("type").GetString().ShouldEndWith("/push-rejected", customMessage: problem.ToString());
             problem.GetProperty("reason").GetString().ShouldBe("non-fast-forward");
             var replaced = problem.GetProperty("replaced");
             replaced.GetProperty("count").GetInt32().ShouldBe(1);
