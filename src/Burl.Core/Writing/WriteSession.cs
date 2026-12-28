@@ -243,7 +243,15 @@ public sealed class WriteSession
     /// </summary>
     /// <exception cref="BranchChangedException">The other program has checked out another branch.</exception>
     /// <exception cref="HeadMovedException">The other program has moved the branch.</exception>
+    /// <exception cref="IndexDamagedException">The index is damaged, and git may not notice it.</exception>
     internal async Task BeginAsync(CancellationToken cancellationToken)
+    {
+        await WaitUntilIsStillAsync(cancellationToken);
+        await _repository.Index.EnsureWholeAsync(cancellationToken);
+    }
+
+    /// <summary>Like <see cref="BeginAsync"/>, for a write that repairs the index.</summary>
+    internal async Task WaitUntilIsStillAsync(CancellationToken cancellationToken)
     {
         var head = HeadPosition.ReadAsync(this, cancellationToken);
         var hasWaited = await _index.WaitAsync(cancellationToken);

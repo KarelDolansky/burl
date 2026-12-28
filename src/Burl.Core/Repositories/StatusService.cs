@@ -24,6 +24,7 @@ public static class StatusService
     /// <summary>Status with untracked directories collapsed (their contents load on expand).</summary>
     /// <exception cref="HeadUnreadableException">git cannot read the commit that is checked out.</exception>
     /// <exception cref="ConfigDamagedException">git cannot read it, because it does not know the format any more.</exception>
+    /// <exception cref="IndexDamagedException">The index is damaged, also when git does not notice it.</exception>
     public static async Task<RepositoryStatus> GetStatusAsync(RepositoryContext repository, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repository);
@@ -36,9 +37,10 @@ public static class StatusService
             repository.Request("status", "--porcelain=v2", "-z", "--branch", "--untracked-files=normal"),
             cancellationToken);
         var state = ReadStateAsync(repository, cancellationToken);
+        var index = repository.IsRemote ? Task.CompletedTask : repository.Index.EnsureWholeAsync(cancellationToken);
         try
         {
-            await Task.WhenAll(status, state);
+            await Task.WhenAll(status, state, index);
         }
         catch (GitCommandFailedException)
         {
