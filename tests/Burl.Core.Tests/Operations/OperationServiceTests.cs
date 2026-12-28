@@ -517,6 +517,31 @@ public sealed class OperationServiceTests : IDisposable
         Message("topic").ShouldBe(reworded);
     }
 
+    [Theory]
+    [InlineData("reword")]
+    [InlineData("reword nosuch")]
+    [InlineData("reword --output=list.txt")]
+    [InlineData("merge -c")]
+    [InlineData("squash")]
+    [InlineData("squash --output=list.txt")]
+    public async Task ContinueRebaseAsync_LeavesItToGitToExplainADamagedStep(string step)
+    {
+        DivergeWithMessages("Mine");
+        _repository.WriteFile("c.txt", "c\n").Commit("Later");
+        _repository.TryGit("rebase", "main");
+        var steps = Path.Combine(_repository.GitDirectory, "rebase-merge", "git-rebase-todo");
+        await File.WriteAllTextAsync(steps, step + "\n", Token);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        _repository.Git("checkout", "--quiet", "HEAD", "--", ".");
+        _repository.Git("add", "--all");
+
+        var failure = await Should.ThrowAsync<OperationStoppedException>(() => OperationSteps.ContinueAsync(Writer, context, Timeout, Token));
+
+        failure.Output.ShouldContain("git rebase --edit-todo");
+        (await File.ReadAllTextAsync(steps, Token)).ShouldBe(step + "\n");
+        File.Exists(_repository.FullPath("list.txt")).ShouldBeFalse();
+    }
+
     [Fact]
     public async Task ContinueRebaseAsync_KeepsTheSignOffOfARebaseStartedElsewhere()
     {

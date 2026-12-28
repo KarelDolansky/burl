@@ -87,15 +87,23 @@ internal static class RebaseSteps
     /// <summary>Whether git would cut the message of a commit that it lets edit later.</summary>
     private static async Task<bool> HasScissorsLaterAsync(WriteSession session, CancellationToken cancellationToken)
     {
-        foreach (var step in (await ReadAsync(session, Rest, cancellationToken)).Where(step => step.EditsMessage))
+        var commits = (await ReadAsync(session, Rest, cancellationToken)).Where(step => step.EditsMessage).Select(step => step.Commit).OfType<string>().ToList();
+        if (commits.Count == 0)
         {
-            if (HasScissors(await MessageOfAsync(session, step.Commit!, cancellationToken)))
-            {
-                return true;
-            }
+            return false;
         }
 
-        return false;
+        using var input = new MemoryStream(ListEncoding.GetBytes(string.Join('\n', commits)));
+        try
+        {
+            var messages = await session.ReadAsync(["log", "--no-walk=unsorted", "--encoding=UTF-8", "--format=tformat:%B", "--stdin"], input, cancellationToken);
+            return HasScissors(messages.StandardOutput.ToArray());
+        }
+        catch (GitCommandFailedException)
+        {
+            // git does not go on with a list that names something else than commits, and says what is wrong with it.
+            return false;
+        }
     }
 
     /// <summary>
@@ -212,7 +220,7 @@ internal static class RebaseSteps
     private static async Task<bool> KeepSquashesOffTheCommitBeforeAsync(WriteSession session, List<Step> rest, string missing, CancellationToken cancellationToken)
     {
         var followers = rest.TakeWhile(step => step.IsSquash || !step.MakesCommit).Where(step => step.IsSquash).ToList();
-        if (followers.Count == 0 || await HasNewCommitAsync(session, cancellationToken))
+        if (followers.Count == 0 || followers.Exists(step => step.Commit is null) || await HasNewCommitAsync(session, cancellationToken))
         {
             return false;
         }
@@ -329,7 +337,7 @@ internal static class RebaseSteps
     /// <param name="Line">The line itself.</param>
     /// <param name="Command">Its command by the full name; empty for a comment.</param>
     /// <param name="Option"><c>-C</c> or <c>-c</c>: a fixup takes the message of the commit too, and a merge has no other.</param>
-    /// <param name="Commit">Full id of the commit that a pick, reword, edit, fixup, squash or merge names.</param>
+    /// <param name="Commit">Full id of the commit that a pick, reword, edit, fixup, squash or merge names; none in a line that git refuses.</param>
     private sealed record Step(string Line, string Command, string? Option, string? Commit)
     {
         public bool IsPick => Command is "pick" or "reword";
@@ -365,7 +373,7 @@ internal static class RebaseSteps
             var commit = command is "pick" or "reword" or "edit" or "fixup" or "squash" || (command == "merge" && option is not null)
                 ? words.ElementAtOrDefault(option is null ? 1 : 2)
                 : null;
-            return new Step(line, command, option, commit);
+            return new Step(line, command, option, commit is ['-', ..] ? null : commit);
         }
     }
 }
