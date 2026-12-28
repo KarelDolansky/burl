@@ -213,9 +213,9 @@ public static class StashWriteService
             {
                 throw new StashIndexConflictException(failed.StandardError.Trim(), failed);
             }
-            catch (GitCommandFailedException) when (session.NotWritten is null)
+            catch (GitCommandFailedException failed) when (session.NotWritten is null)
             {
-                await EnsureNoneAlwaysChangedAsync(session, changed, token);
+                await ExplainRefusalAsync(failed);
                 throw;
             }
 
@@ -252,17 +252,22 @@ public static class StashWriteService
                 return new StashApplyResult(Conflicts: true);
             }
 
-            await EnsureNoneAlwaysChangedAsync(session, changed, token);
-            if (restoreIndex
-                && !session.Repository.Capabilities.StashMergesIndex
-                && result.StandardError.Contains("would be overwritten by merge", StringComparison.Ordinal)
-                && !(await FilesInTheWay.FilesWithChangesAsync(session, token)).Intersect(changed.Files, StringComparer.Ordinal).Any())
-            {
-                // Older git restores the staged part first, and then takes files for changed when that has a new .gitattributes.
-                throw new StashIndexConflictException(result.StandardError.Trim(), failure);
-            }
-
+            await ExplainRefusalAsync(failure);
             throw new GitRefusedException(OutputOf(result), failure);
+
+            // The exit code of a refusal is 1 or 128, by the version of git.
+            async Task ExplainRefusalAsync(GitCommandFailedException refusal)
+            {
+                await EnsureNoneAlwaysChangedAsync(session, changed, token);
+                if (restoreIndex
+                    && !session.Repository.Capabilities.StashMergesIndex
+                    && refusal.StandardError.Contains("would be overwritten by merge", StringComparison.Ordinal)
+                    && !(await FilesInTheWay.FilesWithChangesAsync(session, token)).Intersect(changed.Files, StringComparer.Ordinal).Any())
+                {
+                    // Older git restores the staged part first, and then takes files for changed when that has a new .gitattributes.
+                    throw new StashIndexConflictException(refusal.StandardError.Trim(), refusal);
+                }
+            }
         }, cancellationToken);
     }
 
