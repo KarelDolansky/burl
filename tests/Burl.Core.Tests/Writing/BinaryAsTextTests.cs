@@ -173,6 +173,20 @@ public sealed class BinaryAsTextTests : IDisposable
         _repository.Git("stash", "list").ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task AFileThatLosesItsCarriageReturnsInAMerge_IsDamaged()
+    {
+        const string Lines = "1\u0001\u0002\u0003\r\n2\u0001\u0002\u0003\r\n3\u0001\u0002\u0003\r\n4\u0001\u0002\u0003\r\n";
+        _repository.WriteFile(".gitattributes", "*.dat -text\n").WriteFile("log.dat", Lines).Commit("Log");
+        _repository.WriteFile("log.dat", Lines + "mine\u0001\r\n");
+        _repository.Git("stash", "push", "--quiet");
+        _repository.WriteFile(".gitattributes", "*.dat text\n").WriteFile("log.dat", "theirs\u0001\r\n" + Lines).Commit("The log is text");
+
+        (await Should.ThrowAsync<BinaryAsTextException>(PopAsync)).Paths.ShouldBe(["log.dat"]);
+        File.ReadAllText(_repository.FullPath("log.dat")).ShouldNotContain("\r");
+        _repository.Git("stash", "list").ShouldNotBeEmpty();
+    }
+
     /// <summary>git brings the untracked <c>.gitattributes</c> back only after the image.</summary>
     [Fact]
     public async Task AnImageThatOnlyNewAttributesProtect_IsNotStashed()

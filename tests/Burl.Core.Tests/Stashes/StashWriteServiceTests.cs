@@ -370,6 +370,22 @@ public sealed class StashWriteServiceTests : IDisposable
         File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("local\n");
     }
 
+    /// <summary>Older git says the same when only the staged part is in the way; applying without it does not help here.</summary>
+    [Fact]
+    public async Task ApplyAsync_WithTheIndex_ReportsAChangeThatWouldBeOverwritten()
+    {
+        _repository.WriteFile("a.txt", "staged\n").Git("add", "a.txt");
+        _repository.Git("stash", "push", "--quiet");
+        _repository.WriteFile("a.txt", "local\n");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await Should.ThrowAsync<GitRefusedException>(() => StashWriteService.ApplyAsync(Writer, context, StashId(0), pop: true, restoreIndex: true, Token)))
+            .Output.ShouldContain("a.txt");
+
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("local\n");
+        _repository.Git("stash", "list").ShouldNotBeEmpty();
+    }
+
     [Theory]
     [InlineData("new/one.txt", "new/one.txt")]
     [InlineData("new", "new")]
