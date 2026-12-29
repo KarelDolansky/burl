@@ -37,6 +37,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
     /// <exception cref="GitStoppedException">git ended in the middle of its work.</exception>
     /// <exception cref="FilesNotWrittenException">git could not replace, delete or filter files; the change is made, or it stopped part way.</exception>
     /// <exception cref="ChangesPutAsideException">git put the local changes aside and did not bring them back; they are in a stash.</exception>
+    /// <exception cref="BinaryAsTextException">git brought them back with other bytes in binary files; a stash has them as they were.</exception>
     public Task<T> RunAsync<T>(
         RepositoryContext repository,
         Func<WriteSession, CancellationToken, Task<T>> write,
@@ -195,7 +196,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
         }
         catch (Exception exception) when (session.PutAside is not null)
         {
-            throw new ChangesPutAsideException(session.PutAside.Commit, session.PutAside.Place, StoppedIn(exception) ?? exception);
+            throw session.PutAside.ToException(StoppedIn(exception) ?? exception);
         }
         catch (Exception exception) when (StoppedIn(exception) is { } stopped)
         {
@@ -216,7 +217,7 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
 
         if (session.PutAside is { } changes)
         {
-            throw new ChangesPutAsideException(changes.Commit, changes.Place, inner: null);
+            throw changes.ToException(inner: null);
         }
 
         return session.NotWritten is { } output ? throw FilesNotWrittenException.Of(output, failure: null) : result;

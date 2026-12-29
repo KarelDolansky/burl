@@ -260,7 +260,7 @@ public static partial class OperationService
 
         if (await OperationDetails.AutoStashAsync(session, operation, cancellationToken) is { } stash)
         {
-            await FilesInTheWay.EnsureNoneForStashAsync(session, stash, cancellationToken);
+            await FilesInTheWay.EnsureNoneForAutoStashAsync(session, stash, cancellationToken);
         }
     }
 
@@ -278,7 +278,7 @@ public static partial class OperationService
         var untracked = await FilesInTheWay.OfResetAsync(session, target, onlyDifferences: operation != OperationInProgress.Rebase, cancellationToken);
         if (cause == DiscardCause.Abort && await OperationDetails.AutoStashAsync(session, operation, cancellationToken) is { } stash)
         {
-            untracked = [.. untracked, .. await FilesInTheWay.OfStashAsync(session, stash, target, cancellationToken)];
+            untracked = [.. untracked, .. await FilesInTheWay.OfAutoStashAsync(session, stash, target, cancellationToken)];
         }
 
         return await KeptCopies.MakeAsync(

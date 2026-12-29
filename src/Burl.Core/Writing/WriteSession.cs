@@ -94,7 +94,7 @@ public sealed class WriteSession
     /// <summary>What git wrote when it could not replace, delete or filter files of the working tree; null when it could.</summary>
     internal string? NotWritten { get; private set; }
 
-    /// <summary>The changes that git put aside and did not bring back; null when there are none.</summary>
+    /// <summary>The changes that git put aside and did not bring back, or not as they were; null when there are none.</summary>
     internal ChangesPutAside? PutAside { get; private set; }
 
     /// <exception cref="RepositoryLockedException">Another git process holds a lock of the repository.</exception>
@@ -203,6 +203,11 @@ public sealed class WriteSession
             if (aside is null && rollback is not null)
             {
                 aside = await rollback.KeepAsync(result?.ExitCode);
+            }
+
+            if (aside is null && autoStash is not null && result is not null)
+            {
+                aside = await autoStash.FindDamagedAsync(result);
             }
 
             PutAside ??= aside;

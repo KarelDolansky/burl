@@ -1,6 +1,7 @@
 using System.Text;
 using Burl.Core.Git;
 using Burl.Core.Operations;
+using Burl.Core.Repositories;
 using Burl.Core.Staging;
 using Burl.Core.Stashes;
 using Burl.Core.Tests.Infrastructure;
@@ -14,6 +15,8 @@ public sealed class BinaryAsTextTests : IDisposable
 {
     private const string Text = "one\r\ntwo\nthree\rfour\u001a";
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(1);
+    private static readonly GitVersion FirstWithAttributesOfCommits = new(2, 43, 0);
+    private static readonly byte[] Feeds = [0, 7, 0x0A, 8, 0x0A, 9, 0];
     private static readonly byte[] Image = [0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 0x0D, 0x0A, 1, 0x0A];
 
     private static readonly Dictionary<string, byte[]> Binaries = new()
@@ -90,7 +93,7 @@ public sealed class BinaryAsTextTests : IDisposable
         damaged.ShouldNotBeEmpty();
         var failure = await Should.ThrowAsync<BinaryAsTextException>(StashAsync);
 
-        failure.IsApplied.ShouldBeFalse();
+        failure.Damage.ShouldBe(BinaryDamage.Prevented);
         failure.Paths.ShouldBe(damaged, ignoreOrder: true);
         _repository.Git("stash", "list").ShouldBeEmpty();
         Read("0-image").ShouldBe(Image);
@@ -132,7 +135,7 @@ public sealed class BinaryAsTextTests : IDisposable
 
         var failure = await Should.ThrowAsync<BinaryAsTextException>(PopAsync);
 
-        failure.IsApplied.ShouldBeTrue();
+        failure.Damage.ShouldBe(BinaryDamage.StashApplied);
         failure.Paths.ShouldBe(["logo.png", "new logo.png"]);
         Read("logo.png").ShouldNotBe(Image);
         _repository.Git("rev-parse", "stash@{0}:logo.png", "stash@{0}^3:new logo.png").Split('\n', StringSplitOptions.TrimEntries).ShouldBe([IdOf(Image), IdOf(Image)]);
@@ -273,6 +276,104 @@ public sealed class BinaryAsTextTests : IDisposable
         _repository.Git("status", "--porcelain").ShouldBe(" M logo.png");
     }
 
+    public static TheoryData<string, string> Steps { get; } = new()
+    {
+        { "rebase", "abort" },
+        { "rebase", "continue" },
+        { "rebase", "skip" },
+        { "rebase --apply", "abort" },
+        { "rebase --apply", "continue" },
+        { "merge", "abort" },
+        { "merge", "commit" },
+    };
+
+    /// <summary>The changes were put aside while git would have brought them back as they were.</summary>
+    [Theory]
+    [MemberData(nameof(Steps))]
+    public async Task AStepThatWouldDamageChangesThatGitPutAside_IsRefused(string operation, string step)
+    {
+        StopWithImageAside(operation);
+        _repository.Git("config", "core.autocrlf", "true");
+        await using var repository = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var head = _repository.Git("rev-parse", "HEAD");
+
+        var failure = await Should.ThrowAsync<BinaryAsTextException>(() => EndAsync(step, repository));
+
+        failure.Damage.ShouldBe(BinaryDamage.Prevented);
+        failure.Paths.ShouldBe(["logo.png"]);
+        failure.Message.ShouldContain("Add a line such as '*.png -text' to .git/info/attributes, then try again.");
+        (await StatusService.DetectOperationAsync(repository, Token)).ShouldNotBeNull();
+        _repository.Git("rev-parse", "HEAD").ShouldBe(head);
+        Read("logo.png").ShouldBe([0]);
+        File.ReadAllText(_repository.FullPath("a.txt")).ShouldBe("resolved\n");
+
+        _repository.WriteFile(".git/info/attributes", "*.png -text\n");
+        await EndAsync(step, repository);
+
+        Read("logo.png").ShouldBe(Feeds);
+        (await StatusService.DetectOperationAsync(repository, Token)).ShouldBeNull();
+        _repository.Git("stash", "list").ShouldBeEmpty();
+    }
+
+    [Theory]
+    [MemberData(nameof(Steps))]
+    public async Task AStepWithTheSettingsFromBefore_BringsTheChangesBack(string operation, string step)
+    {
+        StopWithImageAside(operation);
+        await using var repository = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await EndAsync(step, repository);
+
+        Read("logo.png").ShouldBe(Feeds);
+        _repository.Git("stash", "list").ShouldBeEmpty();
+    }
+
+    /// <summary>The attributes come with the commits, so the files are safe before the write and not after it.</summary>
+    [Theory]
+    [InlineData("merge")]
+    [InlineData("rebase")]
+    public async Task CommitsWithAttributesThatWouldDamageTheChanges_AreNotTaken(string operation)
+    {
+        PrepareCommitsWithAttributes(operation);
+        await using var repository = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var failure = await Should.ThrowAsync<BinaryAsTextException>(() => StartAsync(operation, repository));
+
+        failure.Paths.ShouldBe(["logo.png"]);
+        Read("logo.png").ShouldBe(Feeds);
+        if (InstalledGit.Version >= FirstWithAttributesOfCommits)
+        {
+            failure.Damage.ShouldBe(BinaryDamage.Prevented);
+            _repository.Git("log", "-1", "--format=%s").ShouldBe("Mine");
+            _repository.Git("stash", "list").ShouldBeEmpty();
+        }
+    }
+
+    /// <summary>A hook adds the attributes, which nobody can know before the write.</summary>
+    [Theory]
+    [InlineData("merge")]
+    [InlineData("rebase")]
+    public async Task ChangesThatCameBackDamaged_AreInAStashToo(string operation)
+    {
+        PrepareCommitsWithAttributes(operation);
+        _repository.Git("switch", "--quiet", "attributes");
+        _repository.Git("rm", "--quiet", ".gitattributes");
+        _repository.Git("commit", "--quiet", "--message", "No attributes");
+        _repository.Git("switch", "--quiet", "main");
+        _repository.WriteHook(operation == "merge" ? "post-merge" : "post-rewrite", "#!/bin/sh\nmkdir -p .git/info\necho '* text' > .git/info/attributes\n");
+        await using var repository = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var failure = await Should.ThrowAsync<BinaryAsTextException>(() => StartAsync(operation, repository));
+
+        failure.Damage.ShouldBe(BinaryDamage.BroughtBack);
+        failure.Paths.ShouldBe(["logo.png"]);
+        failure.Message.ShouldContain("The newest stash, 'autostash', has the changes as they were.");
+        Read("logo.png").ShouldNotBe(Feeds);
+        _repository.Git("stash", "list").ShouldEndWith("autostash");
+        _repository.Git("rev-parse", "stash@{0}:logo.png").ShouldBe(IdOf(Feeds));
+        (await StatusService.DetectOperationAsync(repository, Token)).ShouldBeNull();
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("core.safecrlf=false")]
@@ -299,6 +400,54 @@ public sealed class BinaryAsTextTests : IDisposable
         await StagingService.StageAsync(Writers.Create(), repository, files, Token);
 
         _repository.Git("rev-parse", ":logo.png", ":it's new.png").Split('\n', StringSplitOptions.TrimEntries).ShouldBe([IdOf(Image), IdOf(Image)]);
+    }
+
+    /// <summary>
+    /// Stops at a conflict, resolved now, while the changes of <c>logo.png</c> are put aside. <c>.gitattributes</c> calls the file text,
+    /// but the settings leave line feeds alone.
+    /// </summary>
+    private void StopWithImageAside(string operation)
+    {
+        _repository.Git("config", "core.autocrlf", "false");
+        _repository.Git("config", "core.eol", "lf");
+        _repository.WriteFile("a.txt", "ours\n").Commit("Ours");
+        _repository.Git("switch", "--quiet", "topic");
+        _repository.WriteFile("a.txt", "theirs\n").Commit("Theirs");
+        _repository.Git("switch", "--quiet", "main");
+        _repository.WriteFile("logo.png", Feeds);
+        var command = operation.Split(' ');
+        _repository.TryGit(["-c", $"{command[0]}.autoStash=true", .. command, "topic"]).ExitCode.ShouldBe(1);
+        Read("logo.png").ShouldBe([0]);
+        _repository.WriteFile("a.txt", "resolved\n");
+        _repository.Git("add", "a.txt");
+    }
+
+    /// <summary>The branch <c>attributes</c> calls all files text, and <c>main</c> has a commit of its own and a changed <c>logo.png</c>.</summary>
+    private void PrepareCommitsWithAttributes(string operation)
+    {
+        _repository.Git("config", "core.autocrlf", "true");
+        _repository.Git("config", operation + ".autoStash", "true");
+        _repository.Git("switch", "--quiet", "--create", "attributes", "main~1");
+        _repository.WriteFile(".gitattributes", "* text\n").Commit("Attributes");
+        _repository.Git("switch", "--quiet", "--force-create", "main", "main~1");
+        _repository.WriteFile("mine.txt", "mine\r\n").Commit("Mine");
+        _repository.WriteFile("logo.png", Feeds);
+    }
+
+    private static Task<OperationOutcome> StartAsync(string operation, RepositoryContext repository) => operation == "merge"
+        ? OperationService.MergeAsync(Writers.CreateTrusting(), repository, "main", "refs/heads/attributes", Timeout, Token)
+        : OperationService.RebaseAsync(Writers.CreateTrusting(), repository, "main", "refs/heads/attributes", Timeout, Token);
+
+    private static async Task EndAsync(string step, RepositoryContext repository)
+    {
+        using var backups = new TestBackups();
+        await (step switch
+        {
+            "abort" => OperationSteps.AbortAsync(Writers.Create(), backups.Store, repository, withoutBackup: false, Token),
+            "continue" => OperationSteps.ContinueAsync(Writers.Create(), repository, Timeout, Token),
+            "skip" => OperationSteps.SkipAsync(Writers.Create(), backups.Store, repository, withoutBackup: false, Timeout, Token),
+            _ => OperationSteps.CommitAsync(Writers.Create(), repository, "main", "Merge", Timeout, Token),
+        });
     }
 
     /// <summary>Stashes everything with git and brings it back.</summary>

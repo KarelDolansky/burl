@@ -31,12 +31,14 @@ internal sealed partial class AutoStash
     private readonly WriteSession _session;
     private readonly string? _stash;
     private readonly string? _headOfCommit;
+    private readonly string? _stashOfRebase;
 
-    private AutoStash(WriteSession session, string? stash, string? headOfCommit)
+    private AutoStash(WriteSession session, string? stash, string? headOfCommit, string? stashOfRebase)
     {
         _session = session;
         _stash = stash;
         _headOfCommit = headOfCommit;
+        _stashOfRebase = stashOfRebase;
     }
 
     /// <summary>Whether the user's settings let git put local changes aside before a merge or rebase.</summary>
@@ -100,7 +102,11 @@ internal sealed partial class AutoStash
         }
 
         var stash = await ReadAsync(session, Ref, cancellationToken);
-        return new AutoStash(session, stash, stash is not null && command[0] == "commit" ? await HeadAsync(session) : null);
+        return new AutoStash(
+            session,
+            stash,
+            stash is not null && command[0] == "commit" ? await HeadAsync(session) : null,
+            command[0] == "rebase" ? await OperationDetails.AutoStashAsync(session, OperationInProgress.Rebase, cancellationToken) : null);
     }
 
     /// <summary>Ends a rebase that git did not start after it had put the changes aside. It cannot be continued or aborted.</summary>
@@ -157,6 +163,31 @@ internal sealed partial class AutoStash
     }
 
     /// <summary>
+    /// Compares the changes that git brought back with those that it had put aside. Burl looks for binary files that git would
+    /// damage before the write, but not all attributes are known then: those of the last commit may come from a merge.
+    /// </summary>
+    /// <param name="result">What the command said.</param>
+    /// <returns><see langword="null"/> when nothing came back, or all of it as it was. Otherwise the changes are in a stash too.</returns>
+    public async Task<ChangesPutAside?> FindDamagedAsync(GitResult result)
+    {
+        if (!Applied().IsMatch(result.StandardError))
+        {
+            return null;
+        }
+
+        var named = Created().Match(Encoding.UTF8.GetString(result.StandardOutput.Span)) is { Success: true } created ? created.Groups["commit"].Value : _stashOfRebase ?? _stash;
+        if (named is null || await _session.ResolveAsync(named + "^{commit}", CancellationToken.None) is not { } stash)
+        {
+            return null;
+        }
+
+        var changes = await TreeChanges.BetweenAsync(_session, stash + "^1", stash, CancellationToken.None);
+        return await BinaryAsText.FindWrittenAsync(_session, changes.Contents, CancellationToken.None) is { Count: > 0 } damaged
+            ? await AddToListAsync(_session, stash) with { Damaged = damaged }
+            : null;
+    }
+
+    /// <summary>
     /// Adds changes to the list of stashes that git could neither bring back nor add there. git names them only in a message
     /// then, and often ends with success. A command that ends a merge that never got its commit, like a switch, adds them too.
     /// </summary>
@@ -207,6 +238,14 @@ internal sealed partial class AutoStash
     [GeneratedRegex(@"(?:^|\r)(?:error: could not apply autostash; your changes are safe in the stash|Applying autostash resulted in conflicts\.)\r?$", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
     private static partial Regex NotApplied();
 
+    /// <summary>What git says on its standard output when it puts changes aside (stable in the C locale).</summary>
+    [GeneratedRegex(@"^Created autostash: (?<commit>[0-9a-f]{4,64})\r?$", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex Created();
+
+    /// <summary>What git says on its standard error when it has brought them back (stable in the C locale).</summary>
+    [GeneratedRegex(@"(?:^|\r)Applied autostash\.\r?$", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex Applied();
+
     private static async Task<ChangesPutAside> NotStoredAsync(WriteSession session, string stash)
     {
         try
@@ -243,7 +282,15 @@ internal sealed partial class AutoStash
         Encoding.ASCII.GetString((await session.ReadAsync(["rev-parse", "--verify", "--quiet", "HEAD"], VerifyExitCodes, CancellationToken.None)).StandardOutput.Span).Trim();
 }
 
-/// <summary>Changes of the user that git put aside and did not bring back.</summary>
+/// <summary>Changes of the user that git put aside and did not bring back, or not as they were.</summary>
 /// <param name="Commit">The stash.</param>
 /// <param name="Place">Where the stash is.</param>
-internal sealed record ChangesPutAside(string Commit, StashPlace Place);
+internal sealed record ChangesPutAside(string Commit, StashPlace Place)
+{
+    /// <summary>The binary files that git brought back with other bytes; empty when it brought back nothing.</summary>
+    public IReadOnlyList<string> Damaged { get; init; } = [];
+
+    /// <param name="inner">Why git stopped; null when it did not.</param>
+    public Exception ToException(Exception? inner) =>
+        Damaged.Count > 0 ? BinaryAsTextException.BroughtBack(Damaged, Commit, Place, inner) : new ChangesPutAsideException(Commit, Place, inner);
+}
