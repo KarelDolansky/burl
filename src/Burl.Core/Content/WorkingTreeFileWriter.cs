@@ -169,30 +169,32 @@ public static class WorkingTreeFileWriter
     /// </summary>
     private static async Task ReplaceAsync(string location, byte[] bytes, Action ensureUnchanged, CancellationToken cancellationToken)
     {
-        FileStream? created = null;
-        await FileReplacement.RunAsync(
-            () =>
-            {
-                ensureUnchanged();
-                created = CreateTemporary(location);
-            },
-            cancellationToken);
-        var temporary = created!.Name;
+        var temporary = Path.Combine(Path.GetDirectoryName(location)!, $".{Guid.NewGuid():N}.burl-save");
+        var target = location;
         try
         {
-            await using (created)
+            FileStream? created = null;
+            await FileReplacement.RunAsync(
+                () =>
+                {
+                    ensureUnchanged();
+                    target = WithNameOnDisk(location);
+                    created = CreateTemporary(temporary, target);
+                },
+                cancellationToken);
+            await using (created!)
             {
-                await created.WriteAsync(bytes, cancellationToken);
+                await created!.WriteAsync(bytes, cancellationToken);
                 created.Flush(flushToDisk: true);
             }
         }
         catch
         {
-            File.Delete(temporary);
+            await DiscardAsync(temporary);
             throw;
         }
 
-        await SwapInAsync(temporary, WithNameOnDisk(location), ensureUnchanged, SwapIn, cancellationToken);
+        await SwapInAsync(temporary, target, ensureUnchanged, SwapIn, cancellationToken);
     }
 
     /// <summary>
@@ -230,7 +232,7 @@ public static class WorkingTreeFileWriter
                     {
                         swap(temporary, location, ++attempts > AttemptsWhileOpen);
                     }
-                    catch when (OperatingSystem.IsWindows() && !File.Exists(location))
+                    catch when (IsGone(location))
                     {
                         isDeletedBySwap = true;
                         throw;
@@ -238,55 +240,83 @@ public static class WorkingTreeFileWriter
                 },
                 cancellationToken);
         }
-        catch
+        catch (Exception ex)
         {
             if (!IsLost())
             {
-                File.Delete(temporary);
+                await DiscardAsync(temporary);
+                throw;
             }
 
-            throw;
+            await PutInFreePlaceAsync(temporary, location, ex);
         }
 
-        bool IsLost() => isDeletedBySwap && !File.Exists(location);
+        bool IsLost() => isDeletedBySwap && IsGone(location);
+    }
+
+    /// <summary>The name of a file that waits for its deletion is still there, but nobody can open it.</summary>
+    private static bool IsGone(string location) =>
+        OperatingSystem.IsWindows() && WindowsFile.ErrorOfOpening(location, access: 0, WindowsFile.ShareAll, WindowsFile.OpenLinkItself) != 0;
+
+    private static async Task PutInFreePlaceAsync(string temporary, string location, Exception reason)
+    {
+        try
+        {
+            await FileReplacement.RunAsync(() => File.Move(temporary, location), CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new IOException(
+                $"'{Path.GetFileName(location)}' was lost while it was replaced. Its new content is in '{Path.GetFileName(temporary)}' in the same folder.",
+                reason);
+        }
+    }
+
+    /// <summary>A program that still reads the file must not hide why the save failed.</summary>
+    private static async Task DiscardAsync(string temporary)
+    {
+        try
+        {
+            await FileReplacement.RunAsync(() => File.Delete(temporary), CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
     }
 
     /// <summary>
     /// A new file next to the target that only the user can read, on Windows one with what the system stores beside the
-    /// target's content. Nobody else can open it before it is written, so no virus scanner gets in the way.
+    /// target's content. Nobody else can open that one before it is written, so no virus scanner gets in the way.
     /// </summary>
-    private static FileStream CreateTemporary(string location)
+    /// <param name="temporary">The new file; what an attempt that failed halfway left there is deleted.</param>
+    /// <param name="target">The file it will replace.</param>
+    private static FileStream CreateTemporary(string temporary, string target)
     {
-        var temporary = Path.Combine(Path.GetDirectoryName(location)!, $".{Guid.NewGuid():N}.burl-save");
-        var options = new FileStreamOptions
-        {
-            Mode = FileMode.CreateNew,
-            Access = FileAccess.Write,
-            Share = FileShare.None,
-            Options = FileOptions.Asynchronous,
-        };
+        File.Delete(temporary);
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Options = FileOptions.Asynchronous };
         if (!OperatingSystem.IsWindows())
         {
+            // .NET imitates the sharing with a lock after the creation: an exclusive one fails when a program already reads the file.
+            options.Share = FileShare.ReadWrite | FileShare.Delete;
             options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
             return new FileStream(temporary, options);
         }
 
-        FileStream? stream = null;
+        options.Share = FileShare.None;
+        if (WindowsFile.TryCreateEncryptedLike(target, temporary))
+        {
+            options.Mode = FileMode.Open;
+        }
+
+        var stream = new FileStream(temporary, options);
         try
         {
-            if (WindowsFile.TryCreateEncryptedLike(location, temporary))
-            {
-                options.Mode = FileMode.Open;
-            }
-
-            stream = new FileStream(temporary, options);
-            WindowsFile.CopyProperties(location, stream);
+            WindowsFile.CopyProperties(target, stream);
             return stream;
         }
         catch
         {
-            stream?.Dispose();
-            File.Delete(temporary);
+            stream.Dispose();
             throw;
         }
     }

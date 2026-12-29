@@ -1304,13 +1304,15 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
 - **Atomic replace on Windows.** `ReplaceFile` moves the target away first: a program that opened the file at that moment
   found none. So Burl gives the temporary file what Windows stores beside the content (`WindowsFile`): the access
   rights, further data streams, the hidden, system and "not indexed" marks, the creation time, and the users who can
-  decrypt an encrypted file. Compression, the 8.3 name and the object id of a single file are not kept. The file stays
-  closed to others until it is written, so no virus scanner gets in between. Windows refuses the rename while the target
-  is open anywhere, so it is tried again for half a second (`FileReplacement`, also for Burl's own files). For a program
-  that keeps the file open but shares its deletion, the last attempts rename with POSIX semantics. That works there, but
-  measured on NTFS, a program that opens the file during such a rename can find none, so it is not the first choice. A
-  file system that deletes the target before it renames can fail in between; then the temporary file is the only copy,
-  takes the free place, and is never deleted. A file that another program deletes between two attempts stays deleted.
+  decrypt an encrypted file. A single file loses its compression, 8.3 name, object id and extended attributes, as with
+  `ReplaceFile`; WSL keeps Linux permissions in the last ones on a drive mounted with `metadata`. The file stays closed
+  to others until it is written, so no virus scanner gets in between. Windows refuses the rename while the target is open
+  anywhere, so it is tried again for half a second (`FileReplacement`, also for Burl's own files). For a program that
+  keeps the file open but shares its deletion, the last attempts rename with POSIX semantics. That works there, but
+  measured on NTFS, a program that opens the file during such a rename can find none, so it is not the first choice.
+- **A swap that fails halfway.** A file system that deletes the target before it renames can fail in between. Then the
+  temporary file is the only copy: it takes the free place, and when that fails, it stays and the error names it. This
+  counts only right after a failed swap, so a file that another program deletes between two attempts stays deleted.
 - **A save takes turns with git.** git looks for local changes only before it starts to write, so a file saved during a
   switch, a pull or a hook that puts changes aside would be overwritten without a word, or would bring the old
   version onto the new branch. So a save waits for Burl's writes in the same working tree

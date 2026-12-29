@@ -34,6 +34,7 @@ internal static partial class WindowsFile
     private const FileAttributes KeptAttributes = FileAttributes.Hidden | FileAttributes.System | FileAttributes.NotContentIndexed;
 
     private const uint AccessRights = 0x4;
+    private const uint PersistentRights = 0x8;
     private const ushort Inherited = 0x0400;
     private const ushort KeepInherited = 0x0100;
     private const int LongPath = 260;
@@ -92,9 +93,21 @@ internal static partial class WindowsFile
             source.CopyTo(target);
         }
 
-        File.SetAttributes(
-            file.SafeFileHandle, (File.GetAttributes(file.SafeFileHandle) & ~KeptAttributes) | (File.GetAttributes(original) & KeptAttributes));
-        File.SetCreationTimeUtc(file.SafeFileHandle, File.GetCreationTimeUtc(original));
+        var attributes = File.GetAttributes(file.SafeFileHandle);
+        var kept = (attributes & ~KeptAttributes) | (File.GetAttributes(original) & KeptAttributes);
+        if (kept != attributes)
+        {
+            File.SetAttributes(file.SafeFileHandle, kept);
+        }
+
+        try
+        {
+            File.SetCreationTimeUtc(file.SafeFileHandle, File.GetCreationTimeUtc(original));
+        }
+        catch (IOException)
+        {
+            // Not every file system stores it.
+        }
     }
 
     /// <summary>
@@ -156,11 +169,18 @@ internal static partial class WindowsFile
                 case InvalidFunction or NotSupported:
                     return null;
                 default:
-                    throw Failure(error, location);
+                    return StoresAccessRights(name) ? throw Failure(error, location) : null;
             }
         }
 
         return rights;
+    }
+
+    /// <summary>What the file system says about itself; in doubt it stores them.</summary>
+    private static bool StoresAccessRights(string name)
+    {
+        using var handle = CreateFile(name, 0, ShareAll, 0, OpenExisting, OpenLinkItself, 0);
+        return handle.IsInvalid || !GetVolumeInformation(handle, 0, 0, 0, 0, out var features, 0, 0) || (features & PersistentRights) != 0;
     }
 
     /// <summary>Windows drops the mark that the directory hands its rights on to the file, unless a second mark asks to keep it.</summary>
@@ -234,6 +254,12 @@ internal static partial class WindowsFile
     [return: MarshalAs(UnmanagedType.Bool)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static partial bool SetFileInformationByHandle(SafeFileHandle file, int kind, [In] byte[] information, int size);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "GetVolumeInformationByHandleW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static partial bool GetVolumeInformation(
+        SafeFileHandle file, nint name, int nameLength, nint serialNumber, nint longestName, out uint features, nint fileSystem, int fileSystemLength);
 
     [LibraryImport("advapi32.dll", EntryPoint = "GetFileSecurityW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     [return: MarshalAs(UnmanagedType.Bool)]

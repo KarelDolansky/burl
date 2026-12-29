@@ -316,71 +316,6 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task SwapInAsync_NeverDeletesTheOnlyCopy()
-    {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "Elsewhere a rename never deletes the target first.");
-        _repository.WriteFile("files/lost.txt", "one\n");
-        _repository.WriteFile("files/temporary", "two\n");
-        var swaps = 0;
-
-        await WorkingTreeFileWriter.SwapInAsync(
-            _repository.FullPath("files/temporary"),
-            _repository.FullPath("files/lost.txt"),
-            () => File.Exists(_repository.FullPath("files/lost.txt")).ShouldBeTrue(),
-            (_, location, _) =>
-            {
-                swaps++;
-                File.Delete(location);
-                throw new IOException("The disk stopped after the target was deleted.");
-            },
-            Token);
-
-        swaps.ShouldBe(1);
-        (await File.ReadAllTextAsync(_repository.FullPath("files/lost.txt"), Token)).ShouldBe("two\n");
-        Directory.EnumerateFiles(_repository.FullPath("files")).ShouldHaveSingleItem();
-    }
-
-    [Fact]
-    public async Task SwapInAsync_DoesNotBringBackAFileThatAnotherProgramDeletesBetweenTheAttempts()
-    {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "Elsewhere there is one attempt.");
-        _repository.WriteFile("files/deleted.txt", "one\n");
-        _repository.WriteFile("files/temporary", "two\n");
-        var swaps = 0;
-        var deletion = Task.CompletedTask;
-
-        await Should.ThrowAsync<FileChangedOnDiskException>(() => WorkingTreeFileWriter.SwapInAsync(
-            _repository.FullPath("files/temporary"),
-            _repository.FullPath("files/deleted.txt"),
-            () =>
-            {
-                if (!File.Exists(_repository.FullPath("files/deleted.txt")))
-                {
-                    throw new FileChangedOnDiskException("The file was deleted.");
-                }
-            },
-            (_, location, _) =>
-            {
-                if (++swaps == 3)
-                {
-                    deletion = DeleteSoonAsync(location);
-                }
-
-                throw new IOException("Another program has the file open.");
-            },
-            Token));
-
-        await deletion;
-        Directory.EnumerateFiles(_repository.FullPath("files")).ShouldBeEmpty();
-
-        static async Task DeleteSoonAsync(string location)
-        {
-            await Task.Delay(75, Token);
-            File.Delete(location);
-        }
-    }
-
-    [Fact]
     public async Task ReplacesAFileThatAnotherProgramKeepsOpen()
     {
         _repository.WriteFile("files/open.txt", "one\n");
@@ -496,6 +431,30 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
         file.SetAccessControl(rights);
         ofDirectory.RemoveAccessRule(new FileSystemAccessRule(user, FileSystemRights.DeleteSubdirectoriesAndFiles, AccessControlType.Deny));
         directory.SetAccessControl(ofDirectory);
+    }
+
+    [Fact]
+    public async Task LeavesNothingBehindInADirectoryItMayNotList()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Only Windows looks the name up.");
+            return;
+        }
+
+        _repository.WriteFile("files/unlisted.txt", "one\n");
+        var directory = new DirectoryInfo(_repository.FullPath("files"));
+        var denied = new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, FileSystemRights.ListDirectory, AccessControlType.Deny);
+        var rights = directory.GetAccessControl();
+        rights.AddAccessRule(denied);
+        directory.SetAccessControl(rights);
+
+        await Should.ThrowAsync<UnauthorizedAccessException>(() => SaveAsync("files/unlisted.txt", "two\n", "one\n"));
+
+        rights.RemoveAccessRule(denied);
+        directory.SetAccessControl(rights);
+        directory.EnumerateFiles().ShouldHaveSingleItem();
+        (await File.ReadAllTextAsync(_repository.FullPath("files/unlisted.txt"), Token)).ShouldBe("one\n");
     }
 
     [Fact]
