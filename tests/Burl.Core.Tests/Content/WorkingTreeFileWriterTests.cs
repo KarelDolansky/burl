@@ -341,6 +341,46 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SwapInAsync_DoesNotBringBackAFileThatAnotherProgramDeletesBetweenTheAttempts()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Elsewhere there is one attempt.");
+        _repository.WriteFile("files/deleted.txt", "one\n");
+        _repository.WriteFile("files/temporary", "two\n");
+        var swaps = 0;
+        var deletion = Task.CompletedTask;
+
+        await Should.ThrowAsync<FileChangedOnDiskException>(() => WorkingTreeFileWriter.SwapInAsync(
+            _repository.FullPath("files/temporary"),
+            _repository.FullPath("files/deleted.txt"),
+            () =>
+            {
+                if (!File.Exists(_repository.FullPath("files/deleted.txt")))
+                {
+                    throw new FileChangedOnDiskException("The file was deleted.");
+                }
+            },
+            (_, location, _) =>
+            {
+                if (++swaps == 3)
+                {
+                    deletion = DeleteSoonAsync(location);
+                }
+
+                throw new IOException("Another program has the file open.");
+            },
+            Token));
+
+        await deletion;
+        Directory.EnumerateFiles(_repository.FullPath("files")).ShouldBeEmpty();
+
+        static async Task DeleteSoonAsync(string location)
+        {
+            await Task.Delay(75, Token);
+            File.Delete(location);
+        }
+    }
+
+    [Fact]
     public async Task ReplacesAFileThatAnotherProgramKeepsOpen()
     {
         _repository.WriteFile("files/open.txt", "one\n");

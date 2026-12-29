@@ -164,13 +164,19 @@ public static class WorkingTreeFileWriter
 
     /// <summary>
     /// Writes a temporary file next to the target, then swaps it in, so readers never see a partial file and nobody else
-    /// can read a private one. <paramref name="ensureUnchanged"/> runs right before each swap: another program may have
-    /// written the file meanwhile.
+    /// can read a private one. <paramref name="ensureUnchanged"/> runs right before each step that needs the target: another
+    /// program may have written or deleted it meanwhile.
     /// </summary>
     private static async Task ReplaceAsync(string location, byte[] bytes, Action ensureUnchanged, CancellationToken cancellationToken)
     {
         FileStream? created = null;
-        await FileReplacement.RunAsync(() => created = CreateTemporary(location), cancellationToken);
+        await FileReplacement.RunAsync(
+            () =>
+            {
+                ensureUnchanged();
+                created = CreateTemporary(location);
+            },
+            cancellationToken);
         var temporary = created!.Name;
         try
         {
@@ -202,6 +208,7 @@ public static class WorkingTreeFileWriter
         string temporary, string location, Action ensureUnchanged, Action<string, string, bool> swap, CancellationToken cancellationToken)
     {
         var attempts = 0;
+        var isDeletedBySwap = false;
         try
         {
             await FileReplacement.RunAsync(
@@ -219,7 +226,15 @@ public static class WorkingTreeFileWriter
                         File.SetUnixFileMode(temporary, File.GetUnixFileMode(location));
                     }
 
-                    swap(temporary, location, ++attempts > AttemptsWhileOpen);
+                    try
+                    {
+                        swap(temporary, location, ++attempts > AttemptsWhileOpen);
+                    }
+                    catch when (OperatingSystem.IsWindows() && !File.Exists(location))
+                    {
+                        isDeletedBySwap = true;
+                        throw;
+                    }
                 },
                 cancellationToken);
         }
@@ -233,7 +248,7 @@ public static class WorkingTreeFileWriter
             throw;
         }
 
-        bool IsLost() => OperatingSystem.IsWindows() && attempts > 0 && !File.Exists(location);
+        bool IsLost() => isDeletedBySwap && !File.Exists(location);
     }
 
     /// <summary>
