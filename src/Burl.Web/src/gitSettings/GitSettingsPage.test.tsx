@@ -198,6 +198,12 @@ describe('GitSettingsPage', () => {
     expect((await within(row).findByRole('alert')).textContent).toContain('git reads another file later.');
     expect(within(row).getByLabelText<HTMLInputElement>('Name').value).toBe('Robin');
     expect(screen.queryByRole('region', { name: 'Changed' })).toBeNull();
+
+    fireEvent.click(within(row).getByRole('button', { name: 'Cancel' }));
+    expect(within(row).getByLabelText<HTMLInputElement>('Name').value).toBe('Alex');
+    await waitFor(() => {
+      expect(within(row).queryByRole('alert')).toBeNull();
+    });
   });
 
   it('undoes the last change, and says why when that is not possible', async () => {

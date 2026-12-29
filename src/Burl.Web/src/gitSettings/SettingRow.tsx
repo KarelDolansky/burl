@@ -55,6 +55,7 @@ export function SettingRow({
   disabled,
   error,
   onChange,
+  onDismissError,
 }: {
   state: EditableSettingState;
   /** The file that Burl changes; null when it only shows the settings. */
@@ -63,6 +64,7 @@ export function SettingRow({
   error: Error | null;
   /** Writes the value, or takes the setting out of the file for null; `onWritten` is called when that is done. */
   onChange: (value: string | null, onWritten: () => void) => void;
+  onDismissError: () => void;
 }) {
   const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
@@ -78,6 +80,12 @@ export function SettingRow({
   const forget = () => {
     setDraft(null);
   };
+  const cancel = () => {
+    forget();
+    if (error !== null) {
+      onDismissError();
+    }
+  };
 
   return (
     <form
@@ -92,7 +100,7 @@ export function SettingRow({
       onKeyDown={(event) => {
         if (event.key === 'Escape' && isEdited && !disabled) {
           event.preventDefault();
-          forget();
+          cancel();
         }
       }}
     >
@@ -142,7 +150,7 @@ export function SettingRow({
           >
             Save
           </button>
-          <button type="button" className={settingsButtonClass} disabled={disabled} onClick={forget}>
+          <button type="button" className={settingsButtonClass} disabled={disabled} onClick={cancel}>
             Cancel
           </button>
         </div>

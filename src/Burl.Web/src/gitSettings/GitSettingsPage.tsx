@@ -140,6 +140,7 @@ function Settings({ repository, search }: { repository: RepositoryInfo | undefin
                     onChange={(value, onWritten) => {
                       write.mutate({ changes: [{ name: state.name, value }] }, { onSuccess: onWritten });
                     }}
+                    onDismissError={write.reset}
                   />
                 )}
               />
