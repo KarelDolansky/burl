@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Net.Sockets;
+using Burl.Core.GitSettings;
 using Burl.Core.Writing;
 using Burl.Host.Cli;
 using Burl.Host.Features.App;
@@ -169,6 +170,7 @@ internal static class BurlLauncher
         await app.StopAsync();
         await app.Services.GetRequiredService<RepositoryWriter>().CompleteAsync();
         await app.Services.GetRequiredService<RepositoryCreator>().CompleteAsync();
+        await app.Services.GetRequiredService<GitSettingsService>().CompleteAsync();
         if (app.Services.GetRequiredService<UpdateService>().ApplyDownloaded() is { } failure)
         {
             LaunchErrors.Report($"cannot apply the update: {failure}");

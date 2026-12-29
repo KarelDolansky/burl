@@ -2,7 +2,7 @@ using Burl.Core.Storage;
 
 namespace Burl.Core.Writing;
 
-/// <summary>Replaces a file of a git directory as git does: under a lock file, which then takes its place.</summary>
+/// <summary>Replaces a file of git as git does: under a lock file, which then takes its place.</summary>
 internal static class LockedFile
 {
     /// <param name="file">The file; it need not exist.</param>
@@ -16,18 +16,7 @@ internal static class LockedFile
     /// <exception cref="RepositoryLockedException">Another program changes the file now, or ended while it did.</exception>
     public static async Task ReplaceAsync(string file, ReadOnlyMemory<byte> content, Action ensureUnchanged, CancellationToken cancellationToken, DateTime? writtenAt = null)
     {
-        var temporary = file + ".lock";
-        FileStream stream;
-        try
-        {
-            stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        }
-        catch (IOException) when (File.Exists(temporary))
-        {
-            throw new RepositoryLockedException(
-                $"Another git process may be changing the repository: '{temporary}' exists. Nothing was changed. Try again when that process has finished; if none runs, one has crashed, and you can delete the file.");
-        }
-
+        var (stream, temporary) = Lock(file);
         try
         {
             await using (stream)
@@ -56,5 +45,39 @@ internal static class LockedFile
         }
 
         await DiskFlush.FilesAsync([file], CancellationToken.None);
+    }
+
+    /// <summary>Deletes a file that nobody else is changing.</summary>
+    /// <param name="file">An existing file.</param>
+    /// <param name="ensureUnchanged">Looks at the file once nobody else can change it any more.</param>
+    /// <param name="cancellationToken">Cancels it before the file is deleted.</param>
+    /// <exception cref="RepositoryLockedException">Another program changes the file now, or ended while it did.</exception>
+    public static async Task DeleteAsync(string file, Action ensureUnchanged, CancellationToken cancellationToken)
+    {
+        var (stream, temporary) = Lock(file);
+        try
+        {
+            await stream.DisposeAsync();
+            ensureUnchanged();
+            await FileReplacement.RunAsync(() => File.Delete(file), cancellationToken);
+        }
+        finally
+        {
+            File.Delete(temporary);
+        }
+    }
+
+    private static (FileStream Stream, string File) Lock(string file)
+    {
+        var temporary = file + ".lock";
+        try
+        {
+            return (new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None), temporary);
+        }
+        catch (IOException) when (File.Exists(temporary))
+        {
+            throw new RepositoryLockedException(
+                $"Another git process may be changing '{file}': '{temporary}' exists. Nothing was changed. Try again when that process has finished; if none runs, one has crashed, and you can delete the file.");
+        }
     }
 }

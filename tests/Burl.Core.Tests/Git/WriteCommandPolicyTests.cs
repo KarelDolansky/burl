@@ -329,6 +329,38 @@ public sealed class WriteCommandPolicyTests
         Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(Write("write-tree") with { IndexFile = aside }));
     }
 
+    /// <summary>Never the user's file or that of a repository: Burl replaces it once it has compared the copy.</summary>
+    [Fact]
+    public void Validate_WritesASettingOnlyToACopy()
+    {
+        const string Aside = "burl-settings-0123456789abcdef0123456789abcdef";
+        var copy = Path.Combine(Path.GetTempPath(), Aside);
+
+        Should.NotThrow(() => WriteCommandPolicy.Validate(Config(copy, "user.name", "Alice Example")));
+        Should.NotThrow(() => WriteCommandPolicy.Validate(Config(copy, "--unset", "user.name")));
+        Should.NotThrow(() => ReadOnlyCommandPolicy.Validate(Config(copy, "--list", "-z") with { Writes = false }));
+
+        foreach (var file in new[] { Path.Combine(Path.GetTempPath(), ".gitconfig"), Path.Combine(Path.GetTempPath(), "burl-settings-1"), Aside, string.Empty })
+        {
+            Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(Config(file, "user.name", "Alice Example")));
+            Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(Config(file, "--unset", "user.name")));
+            Should.Throw<GitCommandNotAllowedException>(() => ReadOnlyCommandPolicy.Validate(Config(file, "--list", "-z") with { Writes = false }));
+        }
+
+        foreach (var arguments in new[]
+        {
+            "core.editor vim", "core.hooksPath hooks", "alias.st !st", "core.bare true", "--unset core.editor", "--unset-all user.name", "--add user.name x",
+            "--replace-all user.name x", "user.name", "user.name -x", "user.name x y", "--unset user.name x", "--list", "--edit", "--global user.name x",
+        })
+        {
+            Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(Config(copy, arguments.Split(' '))), arguments);
+        }
+
+        Should.Throw<GitCommandNotAllowedException>(() => ReadOnlyCommandPolicy.Validate(Config(copy, "user.name", "x") with { Writes = false }));
+
+        static GitRequest Config(string file, params string[] arguments) => new(".", ["config", $"--file={file}", .. arguments]) { Writes = true };
+    }
+
     [Fact]
     public void Validate_RejectsARequestNotMarkedAsAWrite() =>
         Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(new GitRequest(".", "add", "--all", "--", "a.txt")))

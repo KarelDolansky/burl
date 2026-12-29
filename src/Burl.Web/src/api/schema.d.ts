@@ -427,6 +427,76 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/git-settings': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description The settings of git for all repositories: those that Burl changes, and everything that git reads, without secrets. */
+    get: operations['GetGitSettings'];
+    put?: never;
+    /** @description Changes settings in the user's config file. Only settings on Burl's list, all of them or none; without a value the setting is taken out of the file. Only that is different in the file afterwards, and the earlier file is kept for a while. 400 for a value that git does not take, 409 git-setting-not-changed when something else would change too or an included file overrides it, and nothing is done. */
+    post: operations['ChangeGitSettings'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/git-settings/undo': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Brings the user's config file back as it was before a change. 409 git-settings-not-undone when it has changed since or the earlier one is not kept any more, and nothing is done. */
+    post: operations['UndoGitSettings'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/git-settings': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description The settings of git as they hold in the repository, and where each comes from. */
+    get: operations['GetRepositoryGitSettings'];
+    put?: never;
+    /** @description Changes settings in the config of the repository. Only settings on Burl's list, all of them or none; without a value the setting is taken out of the file. Only that is different in the file afterwards, and the earlier file is kept for a while. 400 for a value that git does not take, 409 git-setting-not-changed when something else would change too or an included file overrides it, and nothing is done. 409 writes-not-allowed like every write. */
+    post: operations['ChangeRepositoryGitSettings'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/repos/{repoId}/git-settings/undo': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Brings the config of the repository back as it was before a change. 409 git-settings-not-undone as for all repositories. */
+    post: operations['UndoRepositoryGitSettings'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/app-state/previous-tabs': {
     parameters: {
       query?: never;
@@ -2109,6 +2179,10 @@ export interface components {
       /** Format: int32 */
       conflicted: number;
     };
+    ChangeGitSettingsRequest: {
+      /** @description The settings with their new values. */
+      changes: components['schemas']['SettingChange'][];
+    };
     /**
      * @description How the Changes view lists paths.
      * @enum {unknown}
@@ -2490,6 +2564,43 @@ export interface components {
       head: string;
       /** @description The commits, newest first. */
       commits: components['schemas']['EditableCommit'][];
+    };
+    /**
+     * @description The settings of git that Burl changes. None of them makes git run a program that the user did not install for it.
+     * @enum {unknown}
+     */
+    EditableSettingName:
+      | 'UserName'
+      | 'UserEmail'
+      | 'CommitGpgSign'
+      | 'TagGpgSign'
+      | 'GpgFormat'
+      | 'UserSigningKey'
+      | 'PullRebase'
+      | 'PullFf'
+      | 'RebaseAutoStash'
+      | 'FetchPrune'
+      | 'PushDefault'
+      | 'PushAutoSetupRemote'
+      | 'PushFollowTags'
+      | 'InitDefaultBranch'
+      | 'MergeConflictStyle'
+      | 'RerereEnabled'
+      | 'DiffAlgorithm'
+      | 'CoreAutoCrlf'
+      | 'CoreFsync'
+      | 'CoreLongPaths';
+    /** @description A setting that Burl changes. */
+    EditableSettingState: {
+      /** @description Names it in requests. */
+      name: components['schemas']['EditableSettingName'];
+      /** @description The key as git documents it. */
+      key: string;
+      /** @description The values to choose from; empty when any text is one. */
+      choices: string[];
+      /** @description What holds. */
+      current: components['schemas']['SettingValue'];
+      otherwise: null | components['schemas']['SettingValue'];
     };
     /** @description The editor files open in. */
     EditorInfo: {
@@ -2960,6 +3071,21 @@ export interface components {
       removed: number[];
       /** @description Selected added lines, numbered on the new side. */
       added: number[];
+    };
+    /** @description Any setting that git reads. */
+    ListedSetting: {
+      /** @description The key as git lists it, without credentials. */
+      key: string;
+      /** @description The value without credentials; `null` when it is a secret as a whole. */
+      value: null | string;
+      /** @description Where it comes from. */
+      origin: components['schemas']['SettingOrigin'];
+      /** @description The file that has it. */
+      file: null | string;
+      /** @description A later one of the same name holds instead. */
+      isOverridden: boolean;
+      /** @description It makes git run a program. */
+      runsProgram: boolean;
     };
     /** @description Commits of a history page, newest first. */
     LogPage: {
@@ -3509,6 +3635,42 @@ export interface components {
       /** @description Whether the group's tabs are hidden behind its label. */
       collapsed: boolean;
     };
+    /** @description A new value of a setting. */
+    SettingChange: {
+      /** @description The setting. */
+      name: components['schemas']['EditableSettingName'];
+      /** @description The value; `null` takes the setting out of the file. */
+      value: null | string;
+    };
+    /**
+     * @description Where a setting comes from.
+     * @enum {unknown}
+     */
+    SettingOrigin: 'Default' | 'System' | 'AllRepositories' | 'Repository';
+    SettingValue: {
+      /** @description The value; that of git when it is not set, and `null` when git has none either. */
+      value: null | string;
+      /** @description Where it comes from. */
+      origin: components['schemas']['SettingOrigin'];
+      /** @description The file that has it. */
+      file: null | string;
+    };
+    /** @description What a change did. */
+    SettingsChanged: {
+      /** @description Names the change in the undo request; `null` when everything was as wanted already. */
+      id: null | string;
+      /** @description Comments behind the value, which git drops when it writes the line. */
+      lostComments: string[];
+    };
+    /** @description The settings of git, for all repositories or as they hold in one. */
+    SettingsOverview: {
+      /** @description The file that Burl changes; `null` when it changes none. */
+      file: null | string;
+      /** @description The settings that Burl changes. */
+      editable: components['schemas']['EditableSettingState'][];
+      /** @description Everything that git reads, in its order. */
+      all: components['schemas']['ListedSetting'][];
+    };
     /** @description The user's settings. */
     SettingsResponse: {
       /** @description Choices made in the UI. */
@@ -3823,6 +3985,10 @@ export interface components {
       commit: string;
       /** @description Undo it although a remote branch contains it. */
       evenIfPublished: null | boolean;
+    };
+    UndoGitSettingsRequest: {
+      /** @description The id of the change. */
+      id: string;
     };
     UndoRepairRequest: {
       /** @description The id of the repair. */
@@ -4521,6 +4687,144 @@ export interface operations {
         content: {
           'application/json': components['schemas']['SettingsResponse'];
         };
+      };
+    };
+  };
+  GetGitSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettingsOverview'];
+        };
+      };
+    };
+  };
+  ChangeGitSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ChangeGitSettingsRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettingsChanged'];
+        };
+      };
+    };
+  };
+  UndoGitSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['UndoGitSettingsRequest'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  GetRepositoryGitSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettingsOverview'];
+        };
+      };
+    };
+  };
+  ChangeRepositoryGitSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ChangeGitSettingsRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SettingsChanged'];
+        };
+      };
+    };
+  };
+  UndoRepositoryGitSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        repoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['UndoGitSettingsRequest'];
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };

@@ -194,6 +194,7 @@ internal static partial class BurlApplication
         app.MapAppEndpoints();
         app.MapUpdateEndpoints();
         app.MapSettingsEndpoints();
+        app.MapGitSettingsEndpoints();
         app.MapAppStateEndpoints();
         app.MapRepositoryEndpoints();
         app.MapEventsEndpoints();

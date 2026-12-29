@@ -40,6 +40,7 @@ public sealed class DurabilityTests : IDisposable
     [Theory]
     [InlineData("core.fsync", "none", true)]
     [InlineData("core.fsync", "committed", true)]
+    [InlineData("core.fsync", "all", false)]
     [InlineData("core.fsyncmethod", "writeout-only", true)]
     [InlineData("core.fsyncobjectfiles", "false", true)]
     [InlineData("core.fsyncobjectfiles", "true", false)]

@@ -3,6 +3,7 @@ using Burl.Core.Committing;
 using Burl.Core.Content;
 using Burl.Core.Files;
 using Burl.Core.Git;
+using Burl.Core.GitSettings;
 using Burl.Core.Operations;
 using Burl.Core.Parsing;
 using Burl.Core.Refs;
@@ -130,6 +131,8 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             RepairOutdatedException => Problem(StatusCodes.Status409Conflict, "repair-outdated", "Something else is damaged now", exception.Message),
             RepairNotFoundException => Problem(StatusCodes.Status404NotFound, "repair-not-found", "Nothing to undo", exception.Message),
             RepairUndoConflictException => Problem(StatusCodes.Status409Conflict, "repair-undo-conflict", "Repository used since", exception.Message),
+            SettingNotChangedException => Problem(StatusCodes.Status409Conflict, "git-setting-not-changed", "Setting not changed", exception.Message),
+            SettingsUndoException => Problem(StatusCodes.Status409Conflict, "git-settings-not-undone", "Change not undone", exception.Message),
             RefsDamagedException refs => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "refs-damaged", "Branches lost", refs.Message),
                 ("output", string.Join('\n', refs.Lines))),

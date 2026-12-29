@@ -53,6 +53,11 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
     public Task RunOnRefsAsync(RepositoryContext repository, Func<WriteSession, CancellationToken, Task> write, CancellationToken cancellationToken) =>
         RunCoreAsync(repository, WithoutResult(write), WriteStart.OnRefs, cancellationToken, CancellationToken.None);
 
+    /// <summary>Runs a change of the repository's config, for which neither the index nor the files matter.</summary>
+    /// <inheritdoc cref="RunAsync{T}"/>
+    internal Task<T> RunOnConfigAsync<T>(RepositoryContext repository, Func<IGitRunner, CancellationToken, Task<T>> change, CancellationToken cancellationToken) =>
+        RunCoreAsync(repository, (_, token) => change(RunnerOf(repository), token), WriteStart.OnRefs, cancellationToken, CancellationToken.None);
+
     /// <summary>Runs a local write that repairs the repository, so it starts also when the index is damaged.</summary>
     /// <inheritdoc cref="RunAsync{T}"/>
     internal Task<T> RunRepairAsync<T>(RepositoryContext repository, Func<WriteSession, CancellationToken, Task<T>> write, CancellationToken cancellationToken) =>

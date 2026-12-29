@@ -36,6 +36,9 @@ internal sealed class AppPaths
     /// <summary>The damaged files of repaired repositories, kept for a while.</summary>
     public string RepairDirectory => Path.Combine(StateDirectory, "repairs");
 
+    /// <summary>The config files of git from before the changes of settings, kept for a while.</summary>
+    public string GitSettingsDirectory => Path.Combine(StateDirectory, "git-settings");
+
     /// <summary>Window placement and open tabs, restored at the next start.</summary>
     public string AppStateFile => Path.Combine(StateDirectory, "app-state.json");
 

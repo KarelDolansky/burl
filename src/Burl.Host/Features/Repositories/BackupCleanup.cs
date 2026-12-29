@@ -1,10 +1,11 @@
+using Burl.Core.GitSettings;
 using Burl.Core.Repair;
 using Burl.Core.Staging;
 
 namespace Burl.Host.Features.Repositories;
 
-/// <summary>Removes the copies of old discards and repairs when Burl starts and once a day.</summary>
-internal sealed partial class BackupCleanup(DiscardBackupStore discards, RepairStore repairs, TimeProvider timeProvider, ILogger<BackupCleanup> logger) : BackgroundService
+/// <summary>Removes the copies of old discards, repairs and changes of settings when Burl starts and once a day.</summary>
+internal sealed partial class BackupCleanup(DiscardBackupStore discards, RepairStore repairs, SettingsBackupStore settings, TimeProvider timeProvider, ILogger<BackupCleanup> logger) : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromDays(1);
 
@@ -17,6 +18,7 @@ internal sealed partial class BackupCleanup(DiscardBackupStore discards, RepairS
             {
                 Prune("discards", discards.Prune);
                 Prune("repairs", repairs.Prune);
+                Prune("changes of settings", settings.Prune);
             }
             while (await timer.WaitForNextTickAsync(stoppingToken));
         }
