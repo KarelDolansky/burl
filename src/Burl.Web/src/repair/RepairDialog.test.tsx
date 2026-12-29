@@ -41,7 +41,7 @@ const lostFile: BrokenObject = {
   borrowedFrom: null,
   isInDamagedPack: false,
 };
-const whole: RepairPlan = { index: 'Whole', objects: [] };
+const whole: RepairPlan = { index: 'Whole', objects: [], skippedFiles: 0 };
 
 function resultOf(change: Partial<RepairResult>): RepairResult {
   return {
@@ -85,7 +85,8 @@ describe('RepairDialog', () => {
   it('shows what each object is made from, and repairs only after a confirmation', async () => {
     const bodies: unknown[] = [];
     const { calls } = show({
-      [`GET ${repair}`]: () => json({ index: 'Repairable', objects: [commit, root, lostFile] }),
+      [`GET ${repair}`]: () =>
+        json({ index: 'Repairable', objects: [commit, root, lostFile], skippedFiles: 0 }),
       [`POST ${repair}`]: async (request) => {
         bodies.push(await request.json());
         return json(
@@ -93,7 +94,7 @@ describe('RepairDialog', () => {
             isIndexRepaired: true,
             restored: [commit, root],
             lost: [lostFile],
-            left: { index: 'Whole', objects: [{ ...lostFile, isMissing: true }] },
+            left: { index: 'Whole', objects: [{ ...lostFile, isMissing: true }], skippedFiles: 0 },
           }),
         );
       },
@@ -122,7 +123,7 @@ describe('RepairDialog', () => {
   it('brings the damaged index back', async () => {
     const undone: unknown[] = [];
     show({
-      [`GET ${repair}`]: () => json({ index: 'Repairable', objects: [] }),
+      [`GET ${repair}`]: () => json({ index: 'Repairable', objects: [], skippedFiles: 0 }),
       [`POST ${repair}`]: () => json(resultOf({ isIndexRepaired: true })),
       [`POST ${repair}/undo`]: async (request) => {
         undone.push(await request.json());
@@ -144,13 +145,13 @@ describe('RepairDialog', () => {
 
   it('goes on with what the first repair led to', async () => {
     const plans: RepairPlan[] = [
-      { index: 'HeadUnreadable', objects: [commit] },
-      { index: 'Repairable', objects: [] },
+      { index: 'HeadUnreadable', objects: [commit], skippedFiles: 0 },
+      { index: 'Repairable', objects: [], skippedFiles: 0 },
     ];
     show({
       [`GET ${repair}`]: () => json(plans.shift()),
       [`POST ${repair}`]: () =>
-        json(resultOf({ restored: [commit], left: { index: 'Repairable', objects: [] } })),
+        json(resultOf({ restored: [commit], left: { index: 'Repairable', objects: [], skippedFiles: 0 } })),
     });
 
     fireEvent.click(await button('Repair'));
@@ -164,8 +165,8 @@ describe('RepairDialog', () => {
 
   it('asks to look again when something else is damaged now', async () => {
     const plans: RepairPlan[] = [
-      { index: 'Whole', objects: [commit] },
-      { index: 'Whole', objects: [commit, root] },
+      { index: 'Whole', objects: [commit], skippedFiles: 0 },
+      { index: 'Whole', objects: [commit, root], skippedFiles: 0 },
     ];
     show({
       [`GET ${repair}`]: () => json(plans.shift()),
@@ -184,7 +185,7 @@ describe('RepairDialog', () => {
   it('does not offer to repair what nothing can bring back', async () => {
     show({
       [`GET ${repair}`]: () =>
-        json({ index: 'OperationInProgress', objects: [{ ...lostFile, isMissing: true }] }),
+        json({ index: 'OperationInProgress', objects: [{ ...lostFile, isMissing: true }], skippedFiles: 0 }),
     });
 
     expect((await button('Repair')).disabled).toBe(true);
@@ -193,7 +194,7 @@ describe('RepairDialog', () => {
 
   it('names the repository that a damaged object is borrowed from', async () => {
     const borrowed = { ...lostFile, isMissing: true, borrowedFrom: '/work/shared/.git/objects' };
-    show({ [`GET ${repair}`]: () => json({ index: 'Whole', objects: [borrowed] }) });
+    show({ [`GET ${repair}`]: () => json({ index: 'Whole', objects: [borrowed], skippedFiles: 0 }) });
 
     expect((await list('Cannot be restored')).textContent).toBe('Filesrc/app.tsborrowed');
     expect((await button('Repair')).disabled).toBe(true);
@@ -204,7 +205,7 @@ describe('RepairDialog', () => {
 
   it('says why an object in a damaged pack cannot be restored', async () => {
     const packed = { ...lostFile, isInDamagedPack: true };
-    show({ [`GET ${repair}`]: () => json({ index: 'Whole', objects: [packed] }) });
+    show({ [`GET ${repair}`]: () => json({ index: 'Whole', objects: [packed], skippedFiles: 0 }) });
 
     expect((await list('Cannot be restored')).textContent).toBe('Filesrc/app.tsin a pack');
     const { textContent } = screen.getByRole('dialog');
@@ -212,9 +213,28 @@ describe('RepairDialog', () => {
     expect(textContent).not.toContain('Nothing on this computer');
   });
 
+  it('says that files were left out, which can have the content', async () => {
+    const plans: RepairPlan[] = [
+      { index: 'Whole', objects: [lostFile], skippedFiles: 1 },
+      { index: 'Whole', objects: [lostFile], skippedFiles: 25_000 },
+      { index: 'Whole', objects: [commit], skippedFiles: 3 },
+    ];
+    show({ [`GET ${repair}`]: () => json(plans.shift()) });
+    expect(await screen.findByText(/has not looked at one of your files/)).toBeTruthy();
+    cleanup();
+
+    show({ [`GET ${repair}`]: () => json(plans.shift()) });
+    expect(await screen.findByText(/has not looked at 25\D?000 of your files/)).toBeTruthy();
+    cleanup();
+
+    show({ [`GET ${repair}`]: () => json(plans.shift()) });
+    expect(await screen.findByText('Can be restored (1)')).toBeTruthy();
+    expect(screen.queryByText(/has not looked at/)).toBeNull();
+  });
+
   it('says what only the damaged index knew', async () => {
     show({
-      [`GET ${repair}`]: () => json({ index: 'Repairable', objects: [] }),
+      [`GET ${repair}`]: () => json({ index: 'Repairable', objects: [], skippedFiles: 0 }),
       [`POST ${repair}`]: () => json(resultOf({ isIndexRepaired: true, problem: 'The file is in use.' })),
     });
 
@@ -279,7 +299,7 @@ describe('RepairDialog', () => {
   it('cannot be closed while it repairs', async () => {
     let answer: (response: Response) => void = () => undefined;
     const { onClose } = show({
-      [`GET ${repair}`]: () => json({ index: 'Whole', objects: [commit] }),
+      [`GET ${repair}`]: () => json({ index: 'Whole', objects: [commit], skippedFiles: 0 }),
       [`POST ${repair}`]: () =>
         new Promise<Response>((resolve) => {
           answer = resolve;

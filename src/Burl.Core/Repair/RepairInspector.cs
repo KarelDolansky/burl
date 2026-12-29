@@ -23,9 +23,10 @@ internal sealed record RepairStep(BrokenObject Object, DamagedObject? DamagedFil
 /// <param name="Index">The index.</param>
 /// <param name="Steps">The broken objects.</param>
 /// <param name="HasCommit">False before the first commit.</param>
-internal sealed record RepairFindings(IndexCondition Index, IReadOnlyList<RepairStep> Steps, bool HasCommit)
+/// <param name="SkippedFiles">The files of the working tree that were not looked at.</param>
+internal sealed record RepairFindings(IndexCondition Index, IReadOnlyList<RepairStep> Steps, bool HasCommit, int SkippedFiles)
 {
-    public RepairPlan Plan => new(Index, [.. Steps.Select(step => step.Object)]);
+    public RepairPlan Plan => new(Index, [.. Steps.Select(step => step.Object)], SkippedFiles);
 }
 
 /// <summary>
@@ -65,6 +66,9 @@ internal sealed class RepairInspector
 
     /// <summary>The directories and files of the last commit and of the index, by id.</summary>
     private readonly Dictionary<string, (BrokenObjectKind Kind, List<TreeItem> Items)> _named = new(StringComparer.Ordinal);
+
+    /// <summary>The commits and directories that git cannot read.</summary>
+    private readonly HashSet<string> _unreadable = new(StringComparer.Ordinal);
 
     private int _searches;
     private SearchBudget _budget = new();
@@ -119,7 +123,7 @@ internal sealed class RepairInspector
         await RebuildCommitsAsync(needed, commits);
         _budget = new SearchBudget();
         await RebuildDirectoriesAsync(head);
-        var isHeadWhole = head is null || await AddCommitAsync(head);
+        var headParts = head is null ? [] : await AddCommitAsync(head);
         foreach (var commit in _rebuilt.Values.Where(rebuilt => rebuilt.Type == CommitType && rebuilt.Id != head).ToList())
         {
             await AddCommitAsync(commit.Id);
@@ -135,23 +139,24 @@ internal sealed class RepairInspector
         var whole = await _objects.FindWholeAsync([.. packed]);
         whole.UnionWith(_damaged.Keys.Where(id => !packed.Contains(id) && _borrowed.HasWhole(id)));
         packed.ExceptWith(whole);
+        packed.UnionWith(_unreadable.Where(id => needed.Contains(id) && stored.ContainsKey(id) && !_damaged.ContainsKey(id)));
         var borrowed = await _borrowed.FindDamagedAsync([.. needed.Where(id => !_damaged.ContainsKey(id))], _cancellationToken);
+        var covered = await _objects.FindWholeAsync([.. borrowed.Where(file => stored.TryGetValue(file.Id, out var size) && size != file.Length).Select(file => file.Id)]);
         var broken = _damaged.Keys
             .Concat(needed.Where(id => !stored.ContainsKey(id) && !_repository.IsPartialClone))
-            .Concat(borrowed.Except(await _objects.FindWholeAsync(borrowed)))
+            .Concat(packed)
+            .Concat(borrowed.Select(file => file.Id).Except(covered))
             .Distinct(StringComparer.Ordinal)
             .ToList();
         var files = await FindFilesAsync([.. broken.Where(id => _named.TryGetValue(id, out var named) && named.Kind == BrokenObjectKind.File)]);
-        return new RepairFindings(
-            await JudgeIndexAsync(isIndexDamaged, isHeadWhole),
-            [
-                .. broken
-                    .Select(id => Describe(id, KindOf(id, needed, commits), whole.Contains(id), packed.Contains(id), files, commits))
-                    .OrderBy(step => step.Object.Kind)
-                    .ThenBy(step => step.Object.Path, StringComparer.Ordinal)
-                    .ThenBy(step => step.Object.Id, StringComparer.Ordinal),
-            ],
-            head is not null);
+        var steps = broken
+            .Select(id => Describe(id, KindOf(id, needed, commits), whole.Contains(id), packed.Contains(id), files, commits))
+            .OrderBy(step => step.Object.Kind)
+            .ThenBy(step => step.Object.Path, StringComparer.Ordinal)
+            .ThenBy(step => step.Object.Id, StringComparer.Ordinal)
+            .ToList();
+        var lost = steps.Where(step => step.Object.Source == ObjectSource.None && _unreadable.Contains(step.Object.Id)).Select(step => step.Object.Id);
+        return new RepairFindings(await JudgeIndexAsync(isIndexDamaged, isHeadWhole: headParts?.Intersect(lost).Any() == false), steps, head is not null, _files?.Skipped ?? 0);
     }
 
     /// <summary>Notes the content of a damaged file that has all of it, so that it can be read like any other.</summary>
@@ -263,7 +268,8 @@ internal sealed class RepairInspector
     {
         var damaged = _damaged.GetValueOrDefault(id);
         var path = _named.TryGetValue(id, out var named) ? named.Items[0].Path : null;
-        var found = new BrokenObject(id, kind, path, kind == BrokenObjectKind.Commit ? commits.SubjectOf(id) : null, IsMissing: damaged is null, ObjectSource.None, _borrowed.DirectoryWithDamaged(id), isPacked);
+        var lender = _borrowed.DirectoryWithDamaged(id);
+        var found = new BrokenObject(id, kind, path, kind == BrokenObjectKind.Commit ? commits.SubjectOf(id) : null, IsMissing: damaged is null, ObjectSource.None, lender, isPacked && lender is null);
         if (damaged?.WholeType is not null || isWholeElsewhere)
         {
             var source = damaged?.WholeType is null ? ObjectSource.Repository : ObjectSource.DamagedFile;
@@ -271,7 +277,7 @@ internal sealed class RepairInspector
         }
 
         // git stores nothing again that it has, also when it cannot read it.
-        if (isPacked || found.BorrowedFrom is not null)
+        if (isPacked || lender is not null)
         {
             return new RepairStep(found, damaged);
         }
@@ -322,18 +328,18 @@ internal sealed class RepairInspector
         Text(await RunAsync(["for-each-ref", "--format=%(objectname)", "refs/heads/"])).Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
     /// <summary>Notes all directories and files of a commit.</summary>
-    /// <returns>Whether all its directories are there, or can be made again.</returns>
-    private async Task<bool> AddCommitAsync(string id)
+    /// <returns>The ids of the commit and its directories; <see langword="null"/> when not all have a content that is known.</returns>
+    private async Task<List<string>?> AddCommitAsync(string id)
     {
         if (await ReadAnyCommitAsync(id) is not { } commit)
         {
-            return false;
+            return null;
         }
 
         var root = RootOf(CommitHeaders.Parse(commit).Tree);
         var (items, isWhole) = await ReadTreesAsync([root]);
         Name([root, .. items]);
-        return isWhole;
+        return isWhole ? [id, root.ObjectId, .. items.Where(item => item.IsDirectory).Select(item => item.ObjectId)] : null;
     }
 
     /// <summary>A commit that git can read, or one that was made again.</summary>
@@ -350,6 +356,7 @@ internal sealed class RepairInspector
         for (var level = directories; level.Count > 0;)
         {
             await _directories.ReadAsync(level.Select(directory => directory.ObjectId));
+            _unreadable.UnionWith(level.Select(directory => directory.ObjectId).Where(id => _directories[id] is null));
             var below = new List<TreeItem>();
             foreach (var directory in level)
             {
@@ -390,7 +397,13 @@ internal sealed class RepairInspector
     private async Task<string?> ReadCommitAsync(string id)
     {
         var commit = await RunAsync(["cat-file", CommitType, id]);
-        return commit.ExitCode == 0 ? Encoding.Latin1.GetString(commit.StandardOutput.Span) : null;
+        if (commit.ExitCode == 0)
+        {
+            return Encoding.Latin1.GetString(commit.StandardOutput.Span);
+        }
+
+        _unreadable.Add(id);
+        return null;
     }
 
     /// <summary>The reflogs of HEAD and of the branches, with what else git keeps of the last commit.</summary>
@@ -416,7 +429,8 @@ internal sealed class RepairInspector
     {
         try
         {
-            await using var stream = SharedFileReader.TryOpen(file);
+            // To open a pipe would wait for a writer. It has no length.
+            await using var stream = new FileInfo(file) is { Exists: true, Length: > 0 } ? SharedFileReader.TryOpen(file) : null;
             using var content = new MemoryStream();
             await (stream?.CopyToAsync(content, _cancellationToken) ?? Task.CompletedTask);
             return content.ToArray();

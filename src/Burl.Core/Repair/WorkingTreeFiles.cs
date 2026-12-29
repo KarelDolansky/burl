@@ -23,12 +23,16 @@ internal sealed class WorkingTreeFiles(RepositoryContext repository, string work
     private const long MaxBytes = 4L << 30;
 
     private readonly Dictionary<string, string> _ids = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _skipped = new(StringComparer.Ordinal);
     private readonly List<TreeItem> _repositories = [];
     private Dictionary<string, FileInfo>? _files;
     private bool _hasModes;
 
     private static readonly EnumerationOptions All = new() { AttributesToSkip = 0, IgnoreInaccessible = true };
     private static readonly IReadOnlySet<int> AnyExitCode = new HashSet<int> { 0, 1, 2, 128 };
+
+    /// <summary>How many files were not looked at, because there are too many or they are too large.</summary>
+    public int Skipped => _skipped.Count;
 
     /// <summary>All files that git does not ignore, and the ignored ones of a commit, as git would store them.</summary>
     /// <param name="before">The files of the commit. One that was not looked at counts as not changed.</param>
@@ -76,19 +80,21 @@ internal sealed class WorkingTreeFiles(RepositoryContext repository, string work
         return items;
     }
 
-    /// <summary>Hashes the files that were written last.</summary>
+    /// <summary>Hashes the files that were written last. One that is too large does not stop the older ones.</summary>
     private async Task HashLastAsync(Dictionary<string, FileInfo> files)
     {
         var last = new List<string>();
-        var bytes = 0L;
-        foreach (var (path, info) in files.Where(file => file.Value.LinkTarget is null).OrderByDescending(file => file.Value.LastWriteTimeUtc).Take(MaxFiles))
+        var (count, bytes) = (0, 0L);
+        foreach (var (path, info) in files.Where(file => file.Value.LinkTarget is null).OrderByDescending(file => file.Value.LastWriteTimeUtc))
         {
-            bytes += info.Length;
-            if (bytes > MaxBytes)
+            if (count == MaxFiles || info.Length > MaxBytes - bytes)
             {
-                break;
+                _skipped.Add(path);
+                continue;
             }
 
+            count++;
+            bytes += info.Length;
             if (!_ids.ContainsKey(path))
             {
                 last.Add(path);
@@ -99,6 +105,8 @@ internal sealed class WorkingTreeFiles(RepositoryContext repository, string work
         {
             _ids[path] = id;
         }
+
+        _skipped.ExceptWith(_ids.Keys);
     }
 
     /// <summary>The ids that the files would get, by path. git stops at the first one that it cannot read, so it gets them one by one then.</summary>

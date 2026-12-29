@@ -8042,7 +8042,8 @@
       "RepairPlan": {
         "required": [
           "index",
-          "objects"
+          "objects",
+          "skippedFiles"
         ],
         "type": "object",
         "properties": {
@@ -8056,6 +8057,11 @@
               "$ref": "#/components/schemas/BrokenObject"
             },
             "description": "The damaged objects, and the missing ones of the last commit and of the index."
+          },
+          "skippedFiles": {
+            "type": "integer",
+            "description": "The files of the working tree that were not looked at, because there are too many or they are too large. They can have\nwhat is lost.",
+            "format": "int32"
           }
         },
         "description": "What is damaged in a repository and what a repair would do about it."

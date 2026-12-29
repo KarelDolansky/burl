@@ -1,5 +1,5 @@
-using System.Diagnostics;
 using Burl.Core.Repositories;
+using Burl.Core.Tests.Infrastructure;
 using Burl.Testing;
 
 namespace Burl.Core.Tests.Repositories;
@@ -32,6 +32,31 @@ public sealed class GitFolderTests : IDisposable
         context.IsBare.ShouldBeFalse();
     }
 
+    /// <summary>git goes on past a <c>.git</c> that is no repository.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("gitdir: nowhere\n")]
+    [InlineData("nothing")]
+    public void Find_TakesABareRepositoryBelowAnEmptyGitFolder(string? link)
+    {
+        foreach (var directory in new[] { "bare/objects", "bare/refs" })
+        {
+            Directory.CreateDirectory(_repository.FullPath($"outside/{directory}"));
+        }
+
+        _repository.WriteFile("outside/bare/config", string.Empty);
+        if (link is null)
+        {
+            Directory.CreateDirectory(_repository.FullPath("outside/.git"));
+        }
+        else
+        {
+            _repository.WriteFile("outside/.git", link);
+        }
+
+        GitFolder.Find(_repository.FullPath("outside/bare")).ShouldNotBeNull().GitDirectory.ShouldBe(_repository.FullPath("outside/bare"));
+    }
+
     [Theory]
     [InlineData("refs/heads/main", true)]
     [InlineData("refs/../refs/heads/main", false)]
@@ -51,12 +76,7 @@ public sealed class GitFolderTests : IDisposable
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows has neither in a folder.");
         var folder = NestedWith("ref: refs/heads/pipe\n");
-        using (var mkfifo = Process.Start("mkfifo", [_repository.FullPath("nested/.git/refs/heads/pipe")]))
-        {
-            await mkfifo.WaitForExitAsync(TestContext.Current.CancellationToken);
-            mkfifo.ExitCode.ShouldBe(0);
-        }
-
+        await Pipe.CreateAsync(_repository.FullPath("nested/.git/refs/heads/pipe"), TestContext.Current.CancellationToken);
         File.CreateSymbolicLink(_repository.FullPath("nested/.git/packed-refs"), "/dev/zero");
 
         var read = Task.Run(() => folder.ReadCommit(IdLength), TestContext.Current.CancellationToken);

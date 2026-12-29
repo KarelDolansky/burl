@@ -4,6 +4,8 @@ namespace Burl.Core.Tests.Git;
 
 public sealed class WriteCommandPolicyTests
 {
+    private const string IndexAside = "burl-index-0123456789abcdef0123456789abcdef";
+
     [Theory]
     [InlineData("commit --quiet --cleanup=whitespace --file=-")]
     [InlineData("commit --quiet --cleanup=whitespace --amend --file=-")]
@@ -201,7 +203,7 @@ public sealed class WriteCommandPolicyTests
     [InlineData("read-tree")]
     [InlineData("read-tree HEAD")]
     [InlineData("read-tree --empty")]
-    [InlineData("read-tree --index-output=burl-index HEAD")]
+    [InlineData("read-tree --index-output=burl-index-0123456789abcdef0123456789abcdef HEAD")]
     [InlineData("read-tree HEAD~1")]
     [InlineData("read-tree -u HEAD")]
     [InlineData("read-tree --reset -u HEAD")]
@@ -305,12 +307,13 @@ public sealed class WriteCommandPolicyTests
         var directory = Path.GetTempPath();
         foreach (var source in new[] { "HEAD", "--empty" })
         {
-            Should.NotThrow(() => WriteCommandPolicy.Validate(ReadTree(Path.Combine(directory, "burl-index"), source)));
+            Should.NotThrow(() => WriteCommandPolicy.Validate(ReadTree(Path.Combine(directory, IndexAside), source)));
             Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(ReadTree(Path.Combine(directory, "index"), source)));
-            Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(ReadTree("burl-index", source)));
+            Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(ReadTree(Path.Combine(directory, "burl-index-1"), source)));
+            Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(ReadTree(IndexAside, source)));
         }
 
-        Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(ReadTree(Path.Combine(directory, "burl-index"), "main")));
+        Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(ReadTree(Path.Combine(directory, IndexAside), "main")));
 
         static GitRequest ReadTree(string file, string source) => new(".", "read-tree", $"--index-output={file}", source) { Writes = true };
     }
@@ -318,11 +321,11 @@ public sealed class WriteCommandPolicyTests
     [Fact]
     public void Validate_RefreshesAnotherIndexOnlyAside()
     {
-        var aside = Path.Combine(Path.GetTempPath(), "burl-index");
+        var aside = Path.Combine(Path.GetTempPath(), IndexAside);
 
         Should.NotThrow(() => WriteCommandPolicy.Validate(Write("update-index -q --refresh") with { IndexFile = aside }));
         Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(Write("update-index -q --refresh") with { IndexFile = Path.Combine(Path.GetTempPath(), "index") }));
-        Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(Write("update-index -q --refresh") with { IndexFile = "burl-index" }));
+        Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(Write("update-index -q --refresh") with { IndexFile = IndexAside }));
         Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(Write("write-tree") with { IndexFile = aside }));
     }
 

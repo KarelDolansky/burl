@@ -75,7 +75,7 @@ public sealed partial class RepairStore(IOptions<RepairOptions> options, TimePro
             foreach (var (kind, location) in files)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var name = File.Exists(location) ? copied.Count.ToString(CultureInfo.InvariantCulture) : null;
+                var name = File.Exists(location) && FileType.Of(location) != FileKind.Other ? copied.Count.ToString(CultureInfo.InvariantCulture) : null;
                 if (name is not null)
                 {
                     File.Copy(location, Path.Combine(directory.FullName, name));

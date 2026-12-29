@@ -73,7 +73,11 @@ public enum IndexCondition
 /// <summary>What is damaged in a repository and what a repair would do about it.</summary>
 /// <param name="Index">The index.</param>
 /// <param name="Objects">The damaged objects, and the missing ones of the last commit and of the index.</param>
-public sealed record RepairPlan(IndexCondition Index, IReadOnlyList<BrokenObject> Objects);
+/// <param name="SkippedFiles">
+/// The files of the working tree that were not looked at, because there are too many or they are too large. They can have
+/// what is lost.
+/// </param>
+public sealed record RepairPlan(IndexCondition Index, IReadOnlyList<BrokenObject> Objects, int SkippedFiles);
 
 /// <summary>What the user agreed to.</summary>
 /// <param name="Index">Write the index again.</param>

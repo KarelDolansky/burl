@@ -18,6 +18,9 @@ public sealed class RepairService(RepositoryWriter writer, RepairStore store, IO
 {
     private const int MaxProblems = 200;
 
+    /// <summary>Another Burl may be using a file aside that is newer.</summary>
+    private static readonly TimeSpan LeftOverAge = TimeSpan.FromDays(1);
+
     private static readonly IReadOnlySet<int> RefreshExitCodes = new HashSet<int> { 0, 1 };
 
     /// <summary>fsck adds up a number for each kind of problem.</summary>
@@ -206,7 +209,7 @@ public sealed class RepairService(RepositoryWriter writer, RepairStore store, IO
     private async Task<bool> RepairIndexAsync(WriteSession session, bool hasCommit, RepairCopies copies, ObjectWriter git, CancellationToken cancellationToken)
     {
         var index = LocationOf(session.Repository, DamagedFileKind.Index);
-        var aside = Path.Combine(session.Repository.GitDirectory, WriteCommandPolicy.IndexAsideName);
+        var aside = Path.Combine(session.Repository.GitDirectory, $"{WriteCommandPolicy.IndexAsidePrefix}{Guid.NewGuid():N}");
         var damaged = ContentHash.Of(await store.ReadCopyAsync(copies, copies.Files.Single(file => file.Kind == DamagedFileKind.Index), cancellationToken));
         try
         {
@@ -233,6 +236,7 @@ public sealed class RepairService(RepositoryWriter writer, RepairStore store, IO
         finally
         {
             await git.TryAsync(() => FileReplacement.RunAsync(() => File.Delete(aside), CancellationToken.None));
+            DeleteLeftOver(session.Repository.GitDirectory, copies.Created - LeftOverAge);
         }
 
         return !await session.Repository.Index.IsDamagedAsync(cancellationToken);
@@ -243,6 +247,22 @@ public sealed class RepairService(RepositoryWriter writer, RepairStore store, IO
             {
                 throw new RepairOutdatedException();
             }
+        }
+    }
+
+    /// <summary>Deletes the files aside of repairs that were interrupted.</summary>
+    private static void DeleteLeftOver(string gitDirectory, DateTimeOffset before)
+    {
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(gitDirectory, WriteCommandPolicy.IndexAsidePrefix + "*").Where(file => File.GetLastWriteTimeUtc(file) < before))
+            {
+                File.Delete(file);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The next repair tries again.
         }
     }
 
@@ -289,7 +309,7 @@ public sealed class RepairService(RepositoryWriter writer, RepairStore store, IO
             }
             catch (Exception exception) when (exception is GitCommandFailedException { Signal: null } or RepositoryLockedException)
             {
-                Problem ??= (exception as GitCommandFailedException)?.StandardError.Trim() ?? exception.Message;
+                Problem ??= (exception as GitCommandFailedException)?.StandardError.Trim() is { Length: > 0 } error ? error : exception.Message;
                 return false;
             }
         }

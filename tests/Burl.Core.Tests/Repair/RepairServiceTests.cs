@@ -279,13 +279,43 @@ public sealed class RepairServiceTests : IDisposable
         await using var context = await OpenAsync();
         _repository.DamageObject(IdOf("HEAD:a.txt"), ObjectDamage.Empty);
         TestRepository.DamageFile(Index, ObjectDamage.Empty);
-        Directory.CreateDirectory(Path.Combine(_repository.GitDirectory, "burl-index"));
+        using var runner = new ObservedGitRunner(Runners.Create()) { Meanwhile = AfterCommand };
+        var plan = await RepairService.InspectAsync(context, Token);
 
-        var result = await RepairAsync(context);
+        var result = await _repairs.Create(Writers.CreateTrusting(runner: runner)).RepairAsync(context, RequestOf(plan), Token);
 
         result.Restored.ShouldHaveSingleItem();
         result.IsIndexRepaired.ShouldBeFalse();
-        result.Problem.ShouldNotBeNull();
+        result.Problem.ShouldNotBeNullOrWhiteSpace();
+
+        void AfterCommand(GitRequest request)
+        {
+            if (request.Subcommand == "read-tree")
+            {
+                var aside = IndexesAside().ShouldHaveSingleItem();
+                File.Delete(aside);
+                Directory.CreateDirectory(aside);
+            }
+        }
+    }
+
+    /// <summary>A computer that stops in the middle of a repair leaves the file aside, and maybe git's lock of it.</summary>
+    [Fact]
+    public async Task Repair_DeletesTheOldFilesAsideOfInterruptedOnes()
+    {
+        await using var context = await OpenAsync();
+        TestRepository.DamageFile(Index, ObjectDamage.Empty);
+        foreach (var (name, age) in new[] { ("burl-index-0", 2), ("burl-index-0.lock", 2), ("burl-index-1", 0) })
+        {
+            var file = Path.Combine(_repository.GitDirectory, name);
+            await File.WriteAllTextAsync(file, "left", Token);
+            File.SetLastWriteTimeUtc(file, DateTime.UtcNow - TimeSpan.FromDays(age));
+        }
+
+        var result = await RepairAsync(context);
+
+        (result.IsIndexRepaired, result.Problem).ShouldBe((true, null));
+        IndexesAside().Select(Path.GetFileName).ShouldBe(["burl-index-1"]);
     }
 
     [Fact]
@@ -941,7 +971,7 @@ public sealed class RepairServiceTests : IDisposable
         result.Problem.ShouldBeNull();
         result.Left.Index.ShouldBe(IndexCondition.Whole);
         _repository.Git("status", "--porcelain").ShouldBe("A  staged.txt");
-        File.Exists(Path.Combine(_repository.GitDirectory, "burl-index")).ShouldBeFalse();
+        IndexesAside().ShouldBeEmpty();
         File.Exists(Index + ".lock").ShouldBeFalse();
 
         void AfterCommand(GitRequest request)
@@ -1191,6 +1221,140 @@ public sealed class RepairServiceTests : IDisposable
         found.BorrowedFrom.ShouldNotBeNull();
     }
 
+    /// <summary>Some commands of git read such a file, and others fail.</summary>
+    [Fact]
+    public async Task Inspect_FindsWhatFollowsTheEndOfABorrowedFile()
+    {
+        var path = Path.Combine(_outside.FullName, "shared");
+        GitCli.Expect(_repository.Path, null, ["clone", "--quiet", "--shared", _repository.Path, path]);
+        var id = IdOf("HEAD:a.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(path);
+        _repository.DamageObject(id, ObjectDamage.Longer);
+
+        var found = (await RepairService.InspectAsync(context, Token)).Objects.ShouldHaveSingleItem();
+
+        (found.Id, found.Source, found.IsInDamagedPack).ShouldBe((id, ObjectSource.None, false));
+        found.BorrowedFrom.ShouldNotBeNull();
+    }
+
+    /// <summary>git reads the packed one of the lender.</summary>
+    [Fact]
+    public async Task Inspect_DoesNotNameADamagedBorrowedFileThatIsAlsoInAPack()
+    {
+        var path = Path.Combine(_outside.FullName, "shared");
+        GitCli.Expect(_repository.Path, null, ["clone", "--quiet", "--shared", _repository.Path, path]);
+        _repository.Git("repack", "-a", "--quiet");
+        await using var context = await Infrastructure.Repositories.OpenAsync(path);
+        _repository.DamageObject(IdOf("HEAD:a.txt"), ObjectDamage.Longer);
+
+        (await RepairService.InspectAsync(context, Token)).Objects.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Repair_DoesNotTakeABorrowedObjectForAPackedOne()
+    {
+        var path = Path.Combine(_outside.FullName, "shared");
+        GitCli.Expect(_repository.Path, null, ["clone", "--quiet", "--shared", _repository.Path, path]);
+        var id = IdOf("HEAD:a.txt");
+        var file = Path.Combine(path, ".git", "objects", id[..2], id[2..]);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        await File.WriteAllBytesAsync(file, [], Token);
+        _repository.DamageObject(id, ObjectDamage.Shorter);
+        await using var context = await Infrastructure.Repositories.OpenAsync(path);
+
+        var found = (await RepairService.InspectAsync(context, Token)).Objects.ShouldHaveSingleItem();
+
+        (found.Id, found.IsInDamagedPack).ShouldBe((id, false));
+        found.BorrowedFrom.ShouldNotBeNull();
+    }
+
+    /// <summary>The working tree has the content of the directory, but git stores nothing that the other repository has.</summary>
+    [Theory]
+    [InlineData("HEAD^{tree}")]
+    [InlineData("HEAD:dir")]
+    public async Task Inspect_OffersNoIndexWhenADirectoryOfTheLastCommitIsBorrowedAndDamaged(string directory)
+    {
+        var path = Path.Combine(_outside.FullName, "shared");
+        GitCli.Expect(_repository.Path, null, ["clone", "--quiet", "--shared", _repository.Path, path]);
+        var id = IdOf(directory);
+        await using var context = await Infrastructure.Repositories.OpenAsync(path);
+        _repository.DamageObject(id, ObjectDamage.Empty);
+        TestRepository.DamageFile(Path.Combine(path, ".git", "index"), ObjectDamage.Empty);
+
+        var plan = await RepairService.InspectAsync(context, Token);
+
+        plan.Index.ShouldBe(IndexCondition.HeadUnreadable);
+        plan.Objects.ShouldHaveSingleItem().Id.ShouldBe(id);
+    }
+
+    [Theory]
+    [InlineData("HEAD^{tree}", BrokenObjectKind.Directory)]
+    [InlineData("HEAD", BrokenObjectKind.Commit)]
+    public async Task Inspect_OffersNoIndexWhenThePackWithTheLastCommitIsDamaged(string revision, BrokenObjectKind kind)
+    {
+        var id = IdOf(revision);
+        _repository.Git("repack", "-a", "-d", "--quiet");
+        await DamagePackAsync(id);
+        await using var context = await OpenAsync();
+        TestRepository.DamageFile(Index, ObjectDamage.Empty);
+
+        var plan = await RepairService.InspectAsync(context, Token);
+
+        plan.Index.ShouldBe(IndexCondition.HeadUnreadable);
+        var found = plan.Objects.Single(found => found.Id == id);
+        (found.Kind, found.Source, found.IsInDamagedPack, found.IsMissing).ShouldBe((kind, ObjectSource.None, true, true));
+    }
+
+    /// <summary>A disk image or a video that came later must not hide the files of the last commit.</summary>
+    [Fact]
+    public async Task Repair_FindsTheFilesOfTheLastCommitBesideALargeOne()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows takes the space of the whole file.");
+        var before = Objects();
+        _repository.WriteFile("new/one.txt", "one\n").WriteFile("a.txt", "changed\n").Commit("Third");
+        var lost = Objects().Except(before).ToList();
+        await using var context = await OpenAsync();
+        foreach (var file in lost.Append(Index))
+        {
+            TestRepository.DamageFile(file, ObjectDamage.Empty);
+        }
+
+        await using (var large = File.Create(_repository.FullPath("disk.img")))
+        {
+            large.SetLength(5L << 30);
+        }
+
+        var plan = await RepairService.InspectAsync(context, Token);
+        var result = await RepairAsync(context);
+
+        plan.SkippedFiles.ShouldBe(1);
+        (plan.Index, plan.Objects.Count(found => found.Source == ObjectSource.None)).ShouldBe((IndexCondition.Repairable, 0));
+        (result.Restored.Count, result.Lost.Count, result.IsIndexRepaired).ShouldBe((lost.Count, 0, true));
+        _repository.Git("status", "--porcelain").ShouldBe("?? disk.img");
+
+        List<string> Objects() => [.. Directory.EnumerateFiles(Path.Combine(_repository.GitDirectory, "objects"), "*", SearchOption.AllDirectories)];
+    }
+
+    /// <summary>Nobody ever writes to them.</summary>
+    [Fact]
+    public async Task Inspect_WaitsForNoPipe()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows has none in a folder.");
+        await using var context = await OpenAsync();
+        var id = IdOf("HEAD:a.txt");
+        _repository.DamageObject(id, ObjectDamage.Empty);
+        foreach (var file in new[] { Path.Combine(_repository.GitDirectory, "COMMIT_EDITMSG"), Path.Combine(_repository.GitDirectory, "logs", "refs", "heads", "pipe") })
+        {
+            await Pipe.CreateAsync(file, Token);
+        }
+
+        var plan = await Task.Run(() => RepairService.InspectAsync(context, Token), Token).WaitAsync(TimeSpan.FromSeconds(30), Token);
+        var result = await Task.Run(() => RepairAsync(context), Token).WaitAsync(TimeSpan.FromSeconds(30), Token);
+
+        plan.Objects.ShouldHaveSingleItem().Id.ShouldBe(id);
+        result.Restored.ShouldHaveSingleItem().Id.ShouldBe(id);
+    }
+
     [Fact]
     public async Task Repair_UncoversTheCopyInABorrowedRepository()
     {
@@ -1228,6 +1392,8 @@ public sealed class RepairServiceTests : IDisposable
         (found.Source, found.IsInDamagedPack).ShouldBe((ObjectSource.None, true));
         result.Restored.ShouldNotContain(restored => restored.Id == id);
     }
+
+    private string[] IndexesAside() => Directory.GetFileSystemEntries(_repository.GitDirectory, "burl-index*");
 
     /// <summary>Overwrites a part of an object in the only pack.</summary>
     private async Task DamagePackAsync(string id)

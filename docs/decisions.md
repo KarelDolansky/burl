@@ -249,7 +249,8 @@ for them (`SchemaReferenceIds`).
   a subject. File names with a line end. In a reftable repository no commits, because git does not show an entry of the reflog
   whose commit it cannot read. In a partial clone no directories that only the working tree has, because to compare them would
   download others, and nothing without a file is listed, because it may never have been there. In a working tree with more than
-  100,000 files or 4 GB, contents that only the files written before those have. What is damaged in a pack, or in another
+  100,000 files or 4 GB, contents that only the largest files or those written before the others have; the dialog says how many
+  files it has not looked at. What is damaged in a pack, or in another
   repository that this one borrows objects from: git stores nothing that it has there, so the dialog says so and names the other
   repository. The dialog also names `git fetch --refetch`, which downloads objects again that were pushed.
 - **What counts as damaged.** Burl reads the whole file of an object and compares the checksum. Some readers of git do not notice
@@ -273,7 +274,7 @@ for them (`SchemaReferenceIds`).
   whose staged changes another tool may still read. A restored object is the same byte for byte, and to put the damaged one back
   could take the only good copy.
 - **A folder that looks like a bare repository** can be one of the user's files. git looks for `HEAD` in it, which may be the
-  damaged file, so Burl takes it for a bare repository only when no folder above has a `.git` (`GitFolder`).
+  damaged file, so Burl takes it for a bare repository only when no folder above has a `.git` with a repository (`GitFolder`).
 - **Burl writes `HEAD` itself.** Without it git does not see a repository, so no command of git can write it. Burl does it as git
   does, through `HEAD.lock` and a rename, and lists only branches that no other worktree has checked out. The user confirms the
   branch, which the reflog suggests; no program runs for that. In the middle of a rebase the reflog names the commit.

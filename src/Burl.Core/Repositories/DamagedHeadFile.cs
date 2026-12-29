@@ -46,10 +46,11 @@ internal static partial class DamagedHeadFile
 
     /// <summary>
     /// Whether HEAD is missing or says nothing. One that is a symbolic link (<c>core.preferSymlinkRefs</c>) leads nowhere when the
-    /// branch is packed, and git still reads it.
+    /// branch is packed, and git still reads it. A power failure makes no directory of a file.
     /// </summary>
     public static bool IsIn(string gitDirectory) =>
         new FileInfo(Path.Combine(gitDirectory, Name)).LinkTarget is null
+        && !Directory.Exists(Path.Combine(gitDirectory, Name))
         && GitFolder.Read(gitDirectory, Name) is { } head
         && GitFolder.IsBlank(head);
 

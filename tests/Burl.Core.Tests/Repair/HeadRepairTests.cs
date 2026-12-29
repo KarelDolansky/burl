@@ -301,6 +301,23 @@ public sealed class HeadRepairTests : IDisposable
         _repairs.Count.ShouldBe(0);
     }
 
+    /// <summary>A power failure makes no folder of a file, and nobody ever writes to a pipe.</summary>
+    [Fact]
+    public async Task Repair_ReplacesAPipeButNoFolder()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows has no pipes in a folder.");
+        Assert.SkipUnless(_repository.HasRefFiles, "There is nothing to choose.");
+        await Pipe.CreateAsync(Head, Token);
+
+        await Task.Run(() => _repairs.Head.RepairAsync(_repository.Path, "main", null, Token), Token).WaitAsync(TimeSpan.FromSeconds(30), Token);
+
+        _repository.Git("branch", "--show-current").ShouldBe("main");
+        File.Delete(Head);
+        Directory.CreateDirectory(Head);
+        await Should.ThrowAsync<RepairOutdatedException>(() => _repairs.Head.RepairAsync(_repository.Path, "main", null, Token));
+        (await Should.ThrowAsync<NotARepositoryException>(() => Infrastructure.Repositories.OpenAsync(_repository.Path))).ShouldNotBeOfType<HeadDamagedException>();
+    }
+
     [Fact]
     public async Task Repair_WaitsForNoOtherProgram()
     {

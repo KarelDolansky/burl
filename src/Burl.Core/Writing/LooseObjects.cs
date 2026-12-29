@@ -76,7 +76,12 @@ internal sealed class LooseObjects(string commonDirectory)
     /// <summary>Whether the file of an object is what its id says; <see langword="null"/> when there is none that can be read.</summary>
     /// <param name="directory">A directory with objects, also of another repository.</param>
     /// <param name="objectId">The id.</param>
-    public static bool? IsWholeIn(string directory, string objectId) => Read(Path.Combine(directory, objectId[..2], objectId[2..]), objectId)?.IsWhole;
+    public static bool? IsWholeIn(string directory, string objectId) => Read(LocationIn(directory, objectId), objectId)?.IsWhole;
+
+    /// <summary>The bytes of the file of an object; 0 when there is none.</summary>
+    /// <param name="directory">A directory with objects, also of another repository.</param>
+    /// <param name="objectId">The id.</param>
+    public static long LengthIn(string directory, string objectId) => new FileInfo(LocationIn(directory, objectId)) is { Exists: true } file ? file.Length : 0;
 
     /// <summary>
     /// Reads a damaged file that has the whole content all the same: only what comes after it can be wrong then, such as the
@@ -211,7 +216,9 @@ internal sealed class LooseObjects(string commonDirectory)
         }
     }
 
-    private string LocationOf(string objectId) => Path.Combine(commonDirectory, DirectoryName, objectId[..2], objectId[2..]);
+    private string LocationOf(string objectId) => LocationIn(Path.Combine(commonDirectory, DirectoryName), objectId);
+
+    private static string LocationIn(string directory, string objectId) => Path.Combine(directory, objectId[..2], objectId[2..]);
 
     /// <summary>The paths of the damaged files, relative to the common directory.</summary>
     private List<string> FindAmongLast(CancellationToken cancellationToken)

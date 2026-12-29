@@ -74,7 +74,7 @@ function hasWork({ index, objects }: RepairPlan): boolean {
 }
 
 /** Where else to look for objects that nothing here can bring back. */
-function LostAdvice({ objects }: { objects: readonly BrokenObject[] }) {
+function LostAdvice({ objects, skippedFiles }: { objects: readonly BrokenObject[]; skippedFiles: number }) {
   const lenders = [
     ...new Set(objects.flatMap(({ borrowedFrom }) => (borrowedFrom === null ? [] : [borrowedFrom]))),
   ];
@@ -85,6 +85,14 @@ function LostAdvice({ objects }: { objects: readonly BrokenObject[] }) {
           Nothing on this computer that Burl knows of has their content. If they were pushed,{' '}
           <code className="font-mono">git fetch --refetch</code> in a terminal downloads them again; another
           clone or a backup may have them too.
+        </p>
+      )}
+      {skippedFiles > 0 && (
+        <p className="text-small text-muted">
+          Burl has not looked at {skippedFiles === 1 ? 'one' : skippedFiles.toLocaleString()} of your files,
+          because it reads at most 100,000 files and 4 GB of them. If one of those has the content,{' '}
+          <code className="font-mono">git hash-object -w &lt;file&gt;</code> in a terminal stores it after the
+          repair.
         </p>
       )}
       {objects.some((object) => object.isInDamagedPack) && (
@@ -114,7 +122,7 @@ function Plan({ plan }: { plan: RepairPlan }) {
       <BrokenObjectList title="Cannot be restored" objects={lost} />
       {lost.length > 0 && (
         <>
-          <LostAdvice objects={lost} />
+          <LostAdvice objects={lost} skippedFiles={plan.skippedFiles} />
           {lost.some((object) => !object.isMissing) && (
             <p className="text-small text-muted">
               Burl moves what is left of them out of the repository. Git reports them as missing then, instead
@@ -145,7 +153,7 @@ function Result({ result }: { result: RepairResult }) {
       )}
       <BrokenObjectList title="Restored" objects={result.restored} />
       <BrokenObjectList title="Not restored" objects={result.lost} />
-      {result.lost.length > 0 && <LostAdvice objects={result.lost} />}
+      {result.lost.length > 0 && <LostAdvice objects={result.lost} skippedFiles={result.left.skippedFiles} />}
       <BrokenObjectList title="Found meanwhile" objects={others} />
       {result.problem !== null && (
         <>

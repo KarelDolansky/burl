@@ -14,8 +14,11 @@ public static class WriteCommandPolicy
     /// <summary>The arguments of a command that takes its paths from <see cref="GitRequest.StandardInputPaths"/>.</summary>
     public static IReadOnlyList<string> PathArguments { get; } = ["--pathspec-from-file=-", "--pathspec-file-nul"];
 
-    /// <summary>The file in the git directory that an index is written to before it replaces the damaged one.</summary>
-    public const string IndexAsideName = "burl-index";
+    /// <summary>
+    /// A file in the git directory that an index is written to before it replaces the damaged one: this and a number that no other
+    /// repair has, so that nothing left over from an interrupted one is in the way.
+    /// </summary>
+    public const string IndexAsidePrefix = "burl-index-";
 
     /// <summary>The option that names it.</summary>
     public const string IndexOutput = "--index-output=";
@@ -273,7 +276,11 @@ public static class WriteCommandPolicy
         }
     }
 
-    private static bool IsIndexAside(string file) => Path.IsPathFullyQualified(file) && Path.GetFileName(file) == IndexAsideName;
+    private static bool IsIndexAside(string file) =>
+        Path.IsPathFullyQualified(file)
+        && Path.GetFileName(file) is var name
+        && name.StartsWith(IndexAsidePrefix, StringComparison.Ordinal)
+        && Guid.TryParseExact(name[IndexAsidePrefix.Length..], "N", out _);
 
     /// <param name="Options">The options right after the subcommand, in this order.</param>
     /// <param name="TakesPaths">The options are followed by <see cref="PathArguments"/>, and standard input has the paths.</param>
@@ -289,7 +296,7 @@ public static class WriteCommandPolicy
     /// that the last value pushes under its own name. git replaces the remote branch only while it is at that commit.
     /// </param>
     /// <param name="WritesIndexAside">
-    /// The options come after <c>--index-output=&lt;file&gt;</c> with a full path to a file of the name <see cref="IndexAsideName"/>.
+    /// The options come after <c>--index-output=&lt;file&gt;</c> with a full path to a file whose name begins with <see cref="IndexAsidePrefix"/>.
     /// </param>
     /// <param name="CreatesBranch">The first value is the full name of a branch, and an empty old value after the values makes git refuse one that exists.</param>
     private sealed record WriteCommandShape(string[] Options, bool TakesPaths, int Values = 0, bool FirstValueIsOptionArgument = false, bool ValuesDifferInCase = false, int Parents = 0, bool CreatesBranch = false, bool HasLease = false, bool WritesIndexAside = false)

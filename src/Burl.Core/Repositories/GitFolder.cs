@@ -16,7 +16,7 @@ internal sealed record GitFolder(string Path, string GitDirectory, string Common
 
     /// <summary>
     /// The first one from a folder up; <see langword="null"/> when there is none. A folder that only looks like a bare repository
-    /// can also be one of the user's files, so it counts only when no folder above has a <c>.git</c>.
+    /// can also be one of the user's files, so it counts only when no folder above has a <c>.git</c> with a repository.
     /// </summary>
     public static GitFolder? Find(string directory)
     {
@@ -26,9 +26,10 @@ internal sealed record GitFolder(string Path, string GitDirectory, string Common
             var link = System.IO.Path.Combine(folder, ".git");
             if (System.IO.Path.Exists(link))
             {
-                return GitDirectoryOf(link) is { } gitDirectory && Read(gitDirectory, "commondir") is { } common
+                var around = GitDirectoryOf(link) is { } gitDirectory && Read(gitDirectory, "commondir") is { } common
                     ? new GitFolder(folder, gitDirectory, System.IO.Path.GetFullPath(WithoutEnd(common), gitDirectory))
                     : null;
+                return bare is null || around is { HasObjectsAndRefs: true } ? around : bare;
             }
 
             if (bare is null && new GitFolder(folder, folder, folder) is { HasObjectsAndRefs: true } found && File.Exists(System.IO.Path.Combine(folder, "config")))

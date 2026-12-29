@@ -28,10 +28,16 @@ internal sealed class BorrowedObjects
     public string? DirectoryWithDamaged(string id) =>
         _directories.FirstOrDefault(directory => LooseObjects.IsWholeIn(directory, id) is not null) is { } first && LooseObjects.IsWholeIn(first, id) == false ? first : null;
 
-    /// <summary>Those of some objects whose files are damaged there.</summary>
-    public Task<List<string>> FindDamagedAsync(IReadOnlyCollection<string> ids, CancellationToken cancellationToken) => _directories.Count == 0
-        ? Task.FromResult(new List<string>())
-        : Task.Run(() => ids.AsParallel().WithCancellation(cancellationToken).Where(id => DirectoryWithDamaged(id) is not null).ToList(), cancellationToken);
+    /// <summary>Those of some objects whose files are damaged there, with the bytes on the disk of these files.</summary>
+    public Task<List<(string Id, long Length)>> FindDamagedAsync(IReadOnlyCollection<string> ids, CancellationToken cancellationToken) => _directories.Count == 0
+        ? Task.FromResult(new List<(string Id, long Length)>())
+        : Task.Run(
+            () => ids.AsParallel().WithCancellation(cancellationToken)
+                .Select(id => (Id: id, Directory: DirectoryWithDamaged(id)))
+                .Where(found => found.Directory is not null)
+                .Select(found => (found.Id, LooseObjects.LengthIn(found.Directory!, found.Id)))
+                .ToList(),
+            cancellationToken);
 
     private void Add(string directory, int depth)
     {

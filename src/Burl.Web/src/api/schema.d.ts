@@ -3348,6 +3348,12 @@ export interface components {
       index: components['schemas']['IndexCondition'];
       /** @description The damaged objects, and the missing ones of the last commit and of the index. */
       objects: components['schemas']['BrokenObject'][];
+      /**
+       * Format: int32
+       * @description The files of the working tree that were not looked at, because there are too many or they are too large. They can have
+       *     what is lost.
+       */
+      skippedFiles: number;
     };
     /** @description What the user agreed to. */
     RepairRequest: {
