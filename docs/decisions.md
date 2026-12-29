@@ -1310,7 +1310,7 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   that keeps the file open but shares its deletion, the last attempts rename with POSIX semantics. That works there, but
   measured on NTFS, a program that opens the file during such a rename can find none, so it is not the first choice. A
   file system that deletes the target before it renames can fail in between; then the temporary file is the only copy,
-  takes the free place, and is never deleted.
+  takes the free place, and is never deleted. A file that another program deletes between two attempts stays deleted.
 - **A save takes turns with git.** git looks for local changes only before it starts to write, so a file saved during a
   switch, a pull or a hook that puts changes aside would be overwritten without a word, or would bring the old
   version onto the new branch. So a save waits for Burl's writes in the same working tree

@@ -2,6 +2,14 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [1.14.1] - 2026-12-30
+
+### Bug fixes
+
+- **files:** Keep a file in place at any moment while it is saved on Windows, so no other program finds it missing
+- **files:** Say why a file cannot be saved on Windows: another program has it open, or the user may not change it
+- **files:** Never bring back a file that another program deletes while it is saved on Windows
+
 ## [1.14.0] - 2026-12-29
 
 ### Features
