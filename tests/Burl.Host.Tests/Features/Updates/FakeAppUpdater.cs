@@ -16,13 +16,18 @@ internal sealed class FakeAppUpdater(bool isInstalled = true) : IAppUpdater
     /// <summary>The next checks get no answer.</summary>
     public bool IsUnreachable { get; set; }
 
+    /// <summary>Runs when the next checks know their answer and have not given it yet.</summary>
+    public Action? AfterCheck { get; set; }
+
     public Exception? DownloadFailure { get; set; }
 
     public Exception? ApplyFailure { get; set; }
 
+    /// <summary>The checks started; what is set after a check was counted holds for the next one.</summary>
     public int Checks { get; private set; }
 
-    public int Applied { get; private set; }
+    /// <summary>The versions of the releases the updater was started for.</summary>
+    public List<string> Applied { get; } = [];
 
     /// <summary>Holds the download until completed; replaced for each download.</summary>
     public TaskCompletionSource Download { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -31,18 +36,25 @@ internal sealed class FakeAppUpdater(bool isInstalled = true) : IAppUpdater
 
     public TaskCompletionSource DownloadStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    public async Task<string?> CheckAsync(CancellationToken cancellationToken)
+    public async Task<IAppRelease?> CheckAsync(CancellationToken cancellationToken)
     {
+        var (isUnreachable, failure, available) = (IsUnreachable, CheckFailure, Available);
         Checks++;
-        if (IsUnreachable)
+        if (isUnreachable)
         {
             await Task.Delay(Timeout.Infinite, cancellationToken);
         }
 
-        return CheckFailure is null ? Available : throw CheckFailure;
+        AfterCheck?.Invoke();
+        if (failure is not null)
+        {
+            throw failure;
+        }
+
+        return available is null ? null : new Release(this, available);
     }
 
-    public async Task DownloadAsync(Action<int> progress, CancellationToken cancellationToken)
+    private async Task DownloadAsync(Action<int> progress, CancellationToken cancellationToken)
     {
         Progress = progress;
         DownloadStarted.TrySetResult();
@@ -54,13 +66,21 @@ internal sealed class FakeAppUpdater(bool isInstalled = true) : IAppUpdater
         }
     }
 
-    public void ApplyAfterExit()
+    private sealed class Release(FakeAppUpdater updater, string version) : IAppRelease
     {
-        if (ApplyFailure is not null)
-        {
-            throw ApplyFailure;
-        }
+        public string Version => version;
 
-        Applied++;
+        public Task DownloadAsync(Action<int> progress, CancellationToken cancellationToken) =>
+            updater.DownloadAsync(progress, cancellationToken);
+
+        public void ApplyAfterExit()
+        {
+            if (updater.ApplyFailure is not null)
+            {
+                throw updater.ApplyFailure;
+            }
+
+            updater.Applied.Add(version);
+        }
     }
 }

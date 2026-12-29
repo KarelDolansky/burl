@@ -1741,8 +1741,9 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   last thing Burl does. The status is `GET /api/app/update`, and every change is announced as the `update-changed` app
   event. The user can also check at any time ("Check for updates", also when the background check is off); the same bar
   shows the answer, wherever the check was started, and offers a postponed version again. A check that failed in the
-  background is only logged. A check that the user starts and "Restart to update" wait for one that is already running,
-  so a check ends after `Burl:Updates:CheckTimeout` (30 seconds).
+  background is only logged. A check that the user starts waits for one that is already running, so a check ends after
+  `Burl:Updates:CheckTimeout` (30 seconds). "Restart to update" ends a running check and installs the version it named,
+  whatever that check would have found.
 - **Linux minimum: glibc 2.38** (Debian 13, Ubuntu 24.04, current Fedora). The window library's native part from
   NuGet is built against it, and Burl ships it unchanged rather than building its own. CI runs the AppImage's window
   smoke test in a clean `debian:13` container with only the documented runtime packages

@@ -14,23 +14,22 @@ internal sealed class VelopackUpdater(IOptions<UpdateOptions> options) : IAppUpd
     private readonly UpdateManager _manager = new(
         new GithubSource(options.Value.RepositoryUrl.AbsoluteUri, accessToken: null, prerelease: false),
         locator: VelopackLocator.CreateDefaultForPlatform());
-    private UpdateInfo? _found;
 
     public bool IsInstalled => _manager.IsInstalled;
 
     public string? CurrentVersion => _manager.CurrentVersion?.ToString();
 
-    public async Task<string?> CheckAsync(CancellationToken cancellationToken)
+    public async Task<IAppRelease?> CheckAsync(CancellationToken cancellationToken) =>
+        await _manager.CheckForUpdatesAsync().WaitAsync(cancellationToken) is { } found ? new Release(_manager, found) : null;
+
+    private sealed class Release(UpdateManager manager, UpdateInfo found) : IAppRelease
     {
-        _found = await _manager.CheckForUpdatesAsync().WaitAsync(cancellationToken);
-        return _found?.TargetFullRelease.Version.ToString();
+        public string Version { get; } = found.TargetFullRelease.Version.ToString();
+
+        public Task DownloadAsync(Action<int> progress, CancellationToken cancellationToken) =>
+            manager.DownloadUpdatesAsync(found, progress, cancellationToken);
+
+        public void ApplyAfterExit() =>
+            manager.WaitExitThenApplyUpdates(found.TargetFullRelease, silent: false, restart: true, restartArgs: []);
     }
-
-    public Task DownloadAsync(Action<int> progress, CancellationToken cancellationToken) =>
-        _manager.DownloadUpdatesAsync(Found, progress, cancellationToken);
-
-    public void ApplyAfterExit() =>
-        _manager.WaitExitThenApplyUpdates(Found.TargetFullRelease, silent: false, restart: true, restartArgs: []);
-
-    private UpdateInfo Found => _found ?? throw new InvalidOperationException("No update was found to download.");
 }

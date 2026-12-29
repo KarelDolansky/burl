@@ -3882,7 +3882,7 @@ export interface components {
        * @description Percent downloaded while downloading.
        */
       downloadProgress: null | number;
-      /** @description Why the last check or download failed. */
+      /** @description Why the last download, or the last check the user asked for, failed. */
       error: null | string;
     };
     /** @description How a local branch relates to its upstream. */
