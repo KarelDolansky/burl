@@ -1296,12 +1296,17 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
 - **Untouched bytes stay.** A file whose bytes do not come back when its text is encoded again (invalid sequences, two
   sequences for one character) is read-only in that encoding (`isLossy` of the read): a save would replace bytes the
   user did not touch. A notice asks for another encoding, and a save checks the file again (422 `lossy-encoding`).
-- **Atomic replace.** A temporary file next to the target, readable only by the user and flushed to disk, then
-  `File.Replace` (`ReplaceFile` on Windows keeps attributes and the ACL; `rename(2)` on Unix, after copying the
-  permission bits, so an executable script stays executable). Hard links to the file are not kept, as with any editor
-  that saves atomically. Read-only files answer 422 `file-read-only`. On Windows another program that has
-  the file open for a moment, such as a virus scanner, refuses the replacement, so it is tried again for half a second
-  (`FileReplacement`, also for Burl's own files).
+- **Atomic replace.** A temporary file next to the target, readable only by the user and flushed to disk, is renamed over
+  the target, so at any moment, also after a power cut, the name leads to the old or the new file. On Unix the
+  permission bits are copied first, so an executable script stays executable. On Windows the temporary file starts as a
+  copy of the target, with its access rights, attributes, creation time and further data streams (`WindowsFile`).
+  `ReplaceFile`, which would keep them by itself, moves the target away first: a program that opened the file at that
+  moment found none. Windows refuses the rename while the file is open anywhere, so it is tried again for half a second
+  (`FileReplacement`, also for Burl's own files); a virus scanner has closed it by then. For a program that keeps the
+  file open but shares its deletion, the last attempts rename with POSIX semantics. That works there, but measured on
+  NTFS, a program that opens the file during such a rename can find none, so it is not the first choice. Hard links to
+  the file are not kept, as with any editor that saves atomically. Read-only files, and on Windows files that the user
+  has no right to write or delete, answer 422 `file-read-only`.
 - **A save takes turns with git.** git looks for local changes only before it starts to write, so a file saved during a
   switch, a pull or a hook that puts changes aside would be overwritten without a word, or would bring the old
   version onto the new branch. So a save waits for Burl's writes in the same working tree
@@ -1734,10 +1739,11 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   smoke test in a clean `debian:13` container with only the documented runtime packages
   (`scripts/appimage-smoke-test.sh`).
 - **CI on Windows** (`ci.yml`) is what a pull request waits for, because processes and the system drive are slow there.
-  The .NET tests and the browser tests therefore run on two Windows runners each, and NuGet packages are kept on the
-  drive of the workspace (`.github/actions/setup`). Temporary files stay on the system drive: on the other one git was
-  sometimes denied access to a file that the tests only read. Checks whose result does not depend on the system
-  (`dotnet format`, vulnerable packages) run only on Linux.
+  The Core tests, thousands of which start git, therefore share four Windows runners (`scripts/test-part.sh` gives each a
+  part of the test classes), the browser tests two, and NuGet packages are kept on the drive of the workspace
+  (`.github/actions/setup`). Temporary files stay on the system drive: on the other one git was sometimes denied access
+  to a file that the tests only read. Checks whose result does not depend on the system (`dotnet format`, vulnerable
+  packages) run only on Linux.
 - **Releases** (`release.yml`, on a `vX.Y.Z` tag): the tagged commit must have passed the CI of `main`, which always
   runs every check, so the tests do not run a second time; it must also list the version in `CHANGELOG.md`
   (`pnpm changelog vX.Y.Z`, merged before tagging, since `main` takes changes only through pull requests). The command

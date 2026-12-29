@@ -1,3 +1,6 @@
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using Burl.Core.Content;
 using Burl.Core.Git;
@@ -263,6 +266,126 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task TheFileIsThereAtAnyMoment()
+    {
+        _repository.WriteFile("files/watched.txt", "0\n");
+        var location = _repository.FullPath("files/watched.txt");
+        using var saved = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        long looks = 0;
+        long missing = 0;
+        var watching = Task.Run(
+            () =>
+            {
+                for (; !saved.IsCancellationRequested; looks++)
+                {
+                    missing += File.Exists(location) ? 0 : 1;
+                }
+            },
+            Token);
+
+        for (var i = 0; i < 100; i++)
+        {
+            await SaveAsync("files/watched.txt", $"{(i + 1) % 10}\n", $"{i % 10}\n");
+        }
+
+        await saved.CancelAsync();
+        await watching;
+        looks.ShouldBePositive();
+        missing.ShouldBe(0, $"of {looks}");
+        Directory.EnumerateFiles(_repository.FullPath("files")).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task ReplacesAFileThatAnotherProgramKeepsOpen()
+    {
+        _repository.WriteFile("files/open.txt", "one\n");
+        using var open = new StreamReader(new FileStream(
+            _repository.FullPath("files/open.txt"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+
+        await SaveAsync("files/open.txt", "two\n", "one\n");
+
+        (await File.ReadAllTextAsync(_repository.FullPath("files/open.txt"), Token)).ShouldBe("two\n");
+        (await open.ReadToEndAsync(Token)).ShouldBe("one\n");
+        Directory.EnumerateFiles(_repository.FullPath("files")).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task KeepsTheLettersOfTheNameOnDisk()
+    {
+        _repository.WriteFile("files/Read Me.txt", "one\n");
+        Assert.SkipUnless(File.Exists(_repository.FullPath("files/read me.txt")), "The file system tells upper from lower case.");
+
+        await SaveAsync("files/read me.txt", "two\n", "one\n");
+
+        Directory.EnumerateFiles(_repository.FullPath("files")).Select(file => Path.GetFileName(file)).ShouldBe(["Read Me.txt"]);
+        (await File.ReadAllTextAsync(_repository.FullPath("files/Read Me.txt"), Token)).ShouldBe("two\n");
+    }
+
+    [Fact]
+    public async Task KeepsWhatWindowsStoresBesideTheContent()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Only Windows stores it.");
+            return;
+        }
+
+        _repository.WriteFile("private.txt", "one\n");
+        var file = new FileInfo(_repository.FullPath("private.txt"));
+        await File.WriteAllTextAsync(file.FullName + ":note", "beside", Token);
+        var created = new DateTime(2020, 2, 3, 4, 5, 6, DateTimeKind.Utc);
+        file.CreationTimeUtc = created;
+        file.Attributes |= FileAttributes.Hidden;
+        var rights = file.GetAccessControl();
+        rights.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        rights.AddAccessRule(new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, FileSystemRights.FullControl, AccessControlType.Allow));
+        file.SetAccessControl(rights);
+        var before = RightsOf(file);
+
+        await SaveAsync("private.txt", "two\n", "one\n");
+
+        file.Refresh();
+        (await File.ReadAllTextAsync(file.FullName, Token)).ShouldBe("two\n");
+        (await File.ReadAllTextAsync(file.FullName + ":note", Token)).ShouldBe("beside");
+        file.CreationTimeUtc.ShouldBe(created);
+        file.Attributes.HasFlag(FileAttributes.Hidden).ShouldBeTrue();
+        RightsOf(file).ShouldBe(before);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RefusesAFileTheUserMayNotWriteOrDelete(bool deniesWriting)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Only Windows has these rights for a file.");
+            return;
+        }
+
+        var denied = deniesWriting ? FileSystemRights.WriteData : FileSystemRights.Delete;
+        _repository.WriteFile("files/denied.txt", "one\n");
+        var user = WindowsIdentity.GetCurrent().User!;
+        var directory = new DirectoryInfo(_repository.FullPath("files"));
+        var ofDirectory = directory.GetAccessControl();
+        ofDirectory.AddAccessRule(new FileSystemAccessRule(user, FileSystemRights.DeleteSubdirectoriesAndFiles, AccessControlType.Deny));
+        directory.SetAccessControl(ofDirectory);
+        var file = new FileInfo(_repository.FullPath("files/denied.txt"));
+        var rights = file.GetAccessControl();
+        rights.AddAccessRule(new FileSystemAccessRule(user, denied, AccessControlType.Deny));
+        file.SetAccessControl(rights);
+
+        await Should.ThrowAsync<ReadOnlyFileException>(() => SaveAsync("files/denied.txt", "two\n", "one\n"));
+
+        (await File.ReadAllTextAsync(file.FullName, Token)).ShouldBe("one\n");
+        directory.EnumerateFiles().ShouldHaveSingleItem();
+        rights.RemoveAccessRule(new FileSystemAccessRule(user, denied, AccessControlType.Deny));
+        file.SetAccessControl(rights);
+        ofDirectory.RemoveAccessRule(new FileSystemAccessRule(user, FileSystemRights.DeleteSubdirectoriesAndFiles, AccessControlType.Deny));
+        directory.SetAccessControl(ofDirectory);
+    }
+
+    [Fact]
     public async Task NeverShowsAPrivateFileToOthersWhileItSaves()
     {
         if (OperatingSystem.IsWindows())
@@ -366,6 +489,10 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
         var hash = ContentHash.Of(original is null ? await File.ReadAllBytesAsync(_repository.FullPath(path), Token) : Bytes(original));
         await WorkingTreeFileWriter.SaveAsync(_writer, _temp, _context, path, new FileSaveRequest(content, "utf-8", false, hash), Token);
     }
+
+    [SupportedOSPlatform("windows")]
+    private static string RightsOf(FileInfo file) =>
+        file.GetAccessControl(AccessControlSections.Access).GetSecurityDescriptorSddlForm(AccessControlSections.Access);
 
     private static byte[] Bytes(string text) => new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(text);
 }

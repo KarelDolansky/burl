@@ -243,18 +243,6 @@ public sealed class HeldFilesTests : IDisposable
         _repository.TryGit("switch", "topic").StandardError.ShouldContain("unable to unlink old 'changed/f.txt'");
     }
 
-    [Theory]
-    [InlineData(@"C:\work\", @"\\?\C:\work\")]
-    [InlineData(@"\\server\share\", @"\\?\UNC\server\share\")]
-    [InlineData(@"\\?\C:\work\", @"\\?\C:\work\")]
-    public void LongPath_GetsTheFormThatWindowsTakes(string directory, string expected)
-    {
-        var file = new string('x', 260);
-
-        HeldFiles.Extended(directory + file).ShouldBe(expected + file);
-        HeldFiles.Extended(directory + "x").ShouldBe(directory + "x");
-    }
-
     [Fact]
     public async Task CherryPickAsync_SeesThatAHeldFileFollowsARename()
     {

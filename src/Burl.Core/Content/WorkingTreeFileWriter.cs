@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.Versioning;
 using System.Text;
 using Burl.Core.Diff;
 using Burl.Core.Repositories;
@@ -26,6 +27,9 @@ public sealed record FileSaveResult(string ContentHash, long Size);
 /// </summary>
 public static class WorkingTreeFileWriter
 {
+    /// <summary>A virus scanner or an indexer has closed the file by then (<see cref="FileReplacement"/> waits between them).</summary>
+    private const int AttemptsWhileOpen = 3;
+
     /// <param name="writer">Keeps the save apart from git's changes of files.</param>
     /// <param name="temp">Holds the texts while git compares them.</param>
     /// <param name="repository">A repository with a working tree.</param>
@@ -101,6 +105,11 @@ public static class WorkingTreeFileWriter
             throw new ReadOnlyFileException($"'{path}' is read-only.");
         }
 
+        if (OperatingSystem.IsWindows() && !MayReplace(location))
+        {
+            throw new ReadOnlyFileException($"You do not have the right to change '{path}'.");
+        }
+
         var current = File.ReadAllBytes(location);
         var currentHash = ContentHash.Of(current);
         return string.Equals(currentHash, baseHash, StringComparison.OrdinalIgnoreCase)
@@ -162,6 +171,42 @@ public static class WorkingTreeFileWriter
     {
         var directory = Path.GetDirectoryName(location)!;
         var temporary = Path.Combine(directory, $".{Guid.NewGuid():N}.burl-save");
+        try
+        {
+            await using (var stream = CreateTemporary(temporary, location))
+            {
+                stream.SetLength(0);
+                await stream.WriteAsync(bytes, cancellationToken);
+                stream.Flush(flushToDisk: true);
+            }
+
+            var attempts = 0;
+            await FileReplacement.RunAsync(
+                () =>
+                {
+                    ensureUnchanged();
+                    if (!OperatingSystem.IsWindows())
+                    {
+                        File.SetUnixFileMode(temporary, File.GetUnixFileMode(location));
+                    }
+
+                    SwapIn(temporary, WithNameOnDisk(location), isKeptOpen: ++attempts > AttemptsWhileOpen);
+                },
+                cancellationToken);
+        }
+        catch
+        {
+            File.Delete(temporary);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// A new file that only the user can read. On Windows it is a copy of the target instead, because the swap keeps the
+    /// rights, attributes and further data streams of the new file.
+    /// </summary>
+    private static FileStream CreateTemporary(string temporary, string location)
+    {
         var options = new FileStreamOptions
         {
             Mode = FileMode.CreateNew,
@@ -172,59 +217,56 @@ public static class WorkingTreeFileWriter
         if (!OperatingSystem.IsWindows())
         {
             options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            return new FileStream(temporary, options);
         }
 
-        var isSwapping = false;
-        try
+        WindowsFile.CreateLike(location, temporary);
+
+        // FileMode.Truncate would delete the further data streams.
+        options.Mode = FileMode.Open;
+        return new FileStream(temporary, options);
+    }
+
+    /// <summary>Another program that has the file open does not count here: it may close it before the swap.</summary>
+    [SupportedOSPlatform("windows")]
+    private static bool MayReplace(string location) =>
+        WindowsFile.ErrorOfOpening(
+            location, WindowsFile.DeleteAccess | WindowsFile.WriteAccess, WindowsFile.ShareAll, WindowsFile.OpenLinkItself) != WindowsFile.AccessDenied;
+
+    /// <summary>The path may have other upper and lower case letters than the file, and the swap would give them to it.</summary>
+    private static string WithNameOnDisk(string location)
+    {
+        if (!OperatingSystem.IsWindows())
         {
-            await using (var stream = new FileStream(temporary, options))
-            {
-                await stream.WriteAsync(bytes, cancellationToken);
-                stream.Flush(flushToDisk: true);
-            }
-
-            await FileReplacement.RunAsync(
-                () =>
-                {
-                    if (!isSwapping || File.Exists(location))
-                    {
-                        ensureUnchanged();
-                    }
-
-                    if (!OperatingSystem.IsWindows())
-                    {
-                        File.SetUnixFileMode(temporary, File.GetUnixFileMode(location));
-                    }
-
-                    isSwapping = true;
-                    SwapIn(temporary, location);
-                },
-                cancellationToken);
+            return location;
         }
-        catch
-        {
-            if (!OperatingSystem.IsWindows() || !isSwapping || File.Exists(location))
-            {
-                File.Delete(temporary);
-            }
 
-            throw;
-        }
+        var name = Path.GetFileName(location);
+        var directory = Path.GetDirectoryName(location)!;
+        var names = Directory.EnumerateFiles(directory, name, new EnumerationOptions { AttributesToSkip = FileAttributes.None, MatchCasing = MatchCasing.CaseInsensitive })
+            .Select(file => Path.GetFileName(file))
+            .ToList();
+        return names.Count == 1 ? Path.Combine(directory, names[0]) : location;
     }
 
     /// <summary>
-    /// ReplaceFile on Windows keeps the target's attributes and ACL, but can fail after it removed the target: then the
-    /// temporary file is the only copy, and takes its place. On Unix this is rename(2).
+    /// A rename that replaces the target, so that its name leads to the old or the new file at any moment. Windows refuses
+    /// it while the target is open, also in a program that shares the deletion. For one that keeps the file open there is
+    /// a rename that works, but whoever opens the file at the same moment may find none.
     /// </summary>
-    private static void SwapIn(string temporary, string location)
+    private static void SwapIn(string temporary, string location, bool isKeptOpen)
     {
-        if (OperatingSystem.IsWindows() && !File.Exists(location))
+        try
         {
-            File.Move(temporary, location);
-            return;
+            File.Move(temporary, location, overwrite: true);
         }
-
-        File.Replace(temporary, location, destinationBackupFileName: null);
+        catch (Exception ex) when (OperatingSystem.IsWindows() && isKeptOpen && ex is IOException or UnauthorizedAccessException)
+        {
+            if (!WindowsFile.TryReplaceOpen(temporary, location))
+            {
+                throw;
+            }
+        }
     }
 
     /// <summary>Records every character the encoding cannot represent instead of replacing it silently.</summary>
