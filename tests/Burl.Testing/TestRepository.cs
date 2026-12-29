@@ -159,6 +159,12 @@ public sealed partial class TestRepository : IDisposable
             case ObjectDamage.Deleted:
                 File.Delete(file);
                 break;
+            case ObjectDamage.Longer:
+                File.WriteAllBytes(file, [.. File.ReadAllBytes(file), .. new byte[500]]);
+                break;
+            case ObjectDamage.Shorter:
+                File.WriteAllBytes(file, File.ReadAllBytes(file)[..^3]);
+                break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(damage), damage, null);
         }

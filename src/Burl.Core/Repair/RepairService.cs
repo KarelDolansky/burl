@@ -156,24 +156,19 @@ public sealed class RepairService(RepositoryWriter writer, RepairStore store, IO
         var git = new ObjectWriter(session);
         foreach (var file in damaged.Where(file => session.Objects.HasDamagedFile(file.Id)))
         {
-            try
-            {
-                await FileReplacement.RunAsync(() => Delete(file.Location), cancellationToken);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                git.Problem ??= exception.Message;
-            }
+            await git.TryAsync(
+                () => file.WholeType is null
+                    ? FileReplacement.RunAsync(() => Delete(file.Location), cancellationToken)
+                    : LooseObjects.RewriteAsync(file, cancellationToken));
         }
 
         session.StoresBesideDamaged = true;
         await git.StoreAsync(findings.Steps, cancellationToken);
-        var isIndexRepaired = findings.Index == IndexCondition.Repairable && await RepairIndexAsync(session, findings.HasCommit, copies!, git, cancellationToken);
-        if (copies is not null)
-        {
-            await store.CompleteAsync(copies, cancellationToken);
-        }
 
+        // git would take the names in a damaged directory that is still there for those of the last commit.
+        var isIndexRepaired = findings.Index == IndexCondition.Repairable
+            && !findings.Steps.Any(step => step.Object.Kind != BrokenObjectKind.File && session.Objects.HasDamagedFile(step.Object.Id))
+            && await RepairIndexAsync(session, findings.HasCommit, copies!, git, cancellationToken);
         var left = await RepairInspector.InspectAsync(repository, cancellationToken);
         var stored = await new ObjectBatch(repository, cancellationToken).FindWholeAsync([.. findings.Steps.Select(step => step.Object.Id)]);
         stored.ExceptWith(left.Steps.Select(step => step.Object.Id));
@@ -204,8 +199,9 @@ public sealed class RepairService(RepositoryWriter writer, RepairStore store, IO
     }
 
     /// <summary>
-    /// Writes the index from the last commit, without changing files, and notes the times of those that did not change. An index
-    /// that another program has written meanwhile stays.
+    /// Writes the index from the last commit, without changing files, and notes the times of those that did not change. All of that
+    /// happens in a file aside, which then replaces the damaged index at once. An index that another program has written meanwhile
+    /// stays.
     /// </summary>
     private async Task<bool> RepairIndexAsync(WriteSession session, bool hasCommit, RepairCopies copies, ObjectWriter git, CancellationToken cancellationToken)
     {
@@ -220,7 +216,10 @@ public sealed class RepairService(RepositoryWriter writer, RepairStore store, IO
                 return false;
             }
 
-            await LockedFile.ReplaceAsync(index, await File.ReadAllBytesAsync(aside, cancellationToken), EnsureIsStillDamaged, cancellationToken);
+            await git.TryAsync(["update-index", "-q", "--refresh"], WriteInput.None with { SuccessExitCodes = RefreshExitCodes, IndexFile = aside }, cancellationToken);
+            var written = await File.ReadAllBytesAsync(aside, cancellationToken);
+            await LockedFile.ReplaceAsync(index, written, EnsureIsStillDamaged, cancellationToken, File.GetLastWriteTimeUtc(aside));
+            await git.TryAsync(() => store.CompleteAsync(copies, DamagedFileKind.Index, written, CancellationToken.None));
         }
         catch (RepairOutdatedException)
         {
@@ -233,10 +232,9 @@ public sealed class RepairService(RepositoryWriter writer, RepairStore store, IO
         }
         finally
         {
-            File.Delete(aside);
+            await git.TryAsync(() => FileReplacement.RunAsync(() => File.Delete(aside), CancellationToken.None));
         }
 
-        await git.TryAsync(["update-index", "-q", "--refresh"], WriteInput.None with { SuccessExitCodes = RefreshExitCodes }, cancellationToken);
         return !await session.Repository.Index.IsDamagedAsync(cancellationToken);
 
         void EnsureIsStillDamaged()
@@ -254,6 +252,19 @@ public sealed class RepairService(RepositoryWriter writer, RepairStore store, IO
         /// <summary>What went wrong first.</summary>
         public string? Problem { get; set; }
 
+        /// <summary>Changes a file. One that is held or protected does not stop the rest.</summary>
+        public async Task TryAsync(Func<Task> change)
+        {
+            try
+            {
+                await change();
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                Problem ??= exception.Message;
+            }
+        }
+
         public async Task StoreAsync(IReadOnlyList<RepairStep> steps, CancellationToken cancellationToken)
         {
             foreach (var files in steps.Where(step => step.File is not null).GroupBy(step => step.IsConverted, step => step.File!))
@@ -262,7 +273,7 @@ public sealed class RepairService(RepositoryWriter writer, RepairStore store, IO
                 await StoreAsync(command, [.. files], cancellationToken);
             }
 
-            foreach (var rebuilt in steps.Where(step => step.File is null && step.Object.Source != ObjectSource.Repository && step.Rebuilt is not null).Select(step => step.Rebuilt!))
+            foreach (var rebuilt in steps.Where(step => step.File is null && step.Rebuilt is not null).Select(step => step.Rebuilt!))
             {
                 using var content = new MemoryStream(rebuilt.Content.ToArray());
                 await TryAsync(["hash-object", "-w", "-t", rebuilt.Type, "--stdin"], WriteInput.None with { StandardInput = content }, cancellationToken);

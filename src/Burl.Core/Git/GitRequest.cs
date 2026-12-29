@@ -44,6 +44,9 @@ public sealed record GitRequest
     /// </summary>
     public string? SearchEnd { get; init; }
 
+    /// <summary>The index that the command uses instead of that of the repository; only a repair does, for the one that it prepares.</summary>
+    public string? IndexFile { get; init; }
+
     /// <summary>What the reflog says the command was a part of; <see langword="null"/> for the command itself.</summary>
     public string? ReflogAction { get; init; }
 

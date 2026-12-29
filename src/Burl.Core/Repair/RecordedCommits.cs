@@ -14,7 +14,7 @@ namespace Burl.Core.Repair;
 /// <param name="trees">The root directories that the commits may have.</param>
 /// <param name="readCommitAsync">Reads another commit, each byte as one character; <see langword="null"/> when git cannot.</param>
 /// <param name="findTreeAsync">
-/// Looks in the working tree for the root directory of a commit, given that of the one before it and what tells whether it
+/// Looks in the working tree for the root directory of a commit, given those of the ones before it and what tells whether it
 /// is the right one; <see langword="null"/> when it is not there.
 /// </param>
 internal sealed partial class RecordedCommits(
@@ -22,7 +22,7 @@ internal sealed partial class RecordedCommits(
     string lastMessage,
     IReadOnlyList<string> trees,
     Func<string, Task<string?>> readCommitAsync,
-    Func<string?, Func<string, bool>, Task<string?>> findTreeAsync)
+    Func<IAsyncEnumerable<string>, Func<string, bool>, Task<string?>> findTreeAsync)
 {
     private const string Author = "author ";
     private const string Parent = "parent ";
@@ -63,9 +63,9 @@ internal sealed partial class RecordedCommits(
             }
 
             // A commit without changes, and one whose message was amended, has the directory of the one before.
-            var before = (await ReadAsync(move.Old))?.Split('\n')[0]["tree ".Length..];
+            var before = CommitHeaders.TreesFromAsync(match.Groups["kind"].Value == "initial" ? null : move.Old, id.Length, ReadAsync);
             var messages = MessagesOf(match.Groups["subject"].Value).ToList();
-            var made = trees.Append(before).OfType<string>().Select(tree => WithTree(tree, headers, messages)).FirstOrDefault(commit => commit is not null);
+            var made = trees.Append(await before.FirstOrDefaultAsync()).OfType<string>().Select(tree => WithTree(tree, headers, messages)).FirstOrDefault(commit => commit is not null);
             if (made is null && await findTreeAsync(before, tree => WithTree(tree, headers, messages) is not null) is { } found)
             {
                 made = WithTree(found, headers, messages);

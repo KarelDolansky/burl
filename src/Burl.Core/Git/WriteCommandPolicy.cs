@@ -262,11 +262,18 @@ public static class WriteCommandPolicy
             throw new GitCommandNotAllowedException($"Refused to run {request}: it is not marked as a write.");
         }
 
+        if (request.IndexFile is { } index && (request.Subcommand != "update-index" || !IsIndexAside(index)))
+        {
+            throw new GitCommandNotAllowedException($"Refused to run {request}: it must not use another index.");
+        }
+
         if (!Shapes.TryGetValue(request.Subcommand, out var shapes) || !shapes.Any(shape => shape.Matches(request)))
         {
             throw new GitCommandNotAllowedException($"Refused to run {request}: it is not one of the write commands Burl runs.");
         }
     }
+
+    private static bool IsIndexAside(string file) => Path.IsPathFullyQualified(file) && Path.GetFileName(file) == IndexAsideName;
 
     /// <param name="Options">The options right after the subcommand, in this order.</param>
     /// <param name="TakesPaths">The options are followed by <see cref="PathArguments"/>, and standard input has the paths.</param>
@@ -292,7 +299,7 @@ public static class WriteCommandPolicy
             var rest = request.Arguments.Skip(1).ToList();
             if (WritesIndexAside)
             {
-                if (rest.Count == 0 || !IsIndexAside(rest[0]))
+                if (rest.Count == 0 || !rest[0].StartsWith(IndexOutput, StringComparison.Ordinal) || !IsIndexAside(rest[0][IndexOutput.Length..]))
                 {
                     return false;
                 }
@@ -343,11 +350,6 @@ public static class WriteCommandPolicy
                 ? tail.SequenceEqual(PathArguments, StringComparer.Ordinal) && HasPaths(request)
                 : tail.Count == 0 && request.StandardInputPaths is null;
         }
-
-        private static bool IsIndexAside(string option) =>
-            option.StartsWith(IndexOutput, StringComparison.Ordinal)
-            && Path.IsPathFullyQualified(option[IndexOutput.Length..])
-            && Path.GetFileName(option) == IndexAsideName;
 
         private static bool IsLease(string option, string refspec)
         {

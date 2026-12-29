@@ -4634,7 +4634,8 @@
           "subject",
           "isMissing",
           "source",
-          "borrowedFrom"
+          "borrowedFrom",
+          "isInDamagedPack"
         ],
         "type": "object",
         "properties": {
@@ -4674,6 +4675,10 @@
               "string"
             ],
             "description": "The directory of another repository that this one uses the objects of, when the damaged file is there. git stores no other\none here then, so that repository has to be repaired."
+          },
+          "isInDamagedPack": {
+            "type": "boolean",
+            "description": "It is damaged in a pack too. git stores no other one then, also when the content is known."
           }
         },
         "description": "An object that git cannot read."
@@ -7102,6 +7107,7 @@
           "WorkingTree",
           "Index",
           "Reflog",
+          "DamagedFile",
           "Repository"
         ],
         "description": "What has the content of a broken object. It counts only when its checksum is the id of the object."

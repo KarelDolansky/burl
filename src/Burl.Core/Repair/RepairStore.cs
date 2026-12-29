@@ -96,11 +96,11 @@ public sealed partial class RepairStore(IOptions<RepairOptions> options, TimePro
         }
     }
 
-    /// <summary>Notes what HEAD and the index are after the repair.</summary>
-    public async Task CompleteAsync(RepairCopies copies, CancellationToken cancellationToken)
+    /// <summary>Notes what the repair has written to HEAD or to the index, so that an undo takes back nothing else.</summary>
+    public async Task CompleteAsync(RepairCopies copies, DamagedFileKind kind, ReadOnlyMemory<byte> written, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(copies);
-        var complete = copies with { Files = [.. copies.Files.Select(file => file.Kind == DamagedFileKind.StoredObject ? file : file with { After = HashOf(file.Location) })] };
+        var complete = copies with { Files = [.. copies.Files.Select(file => file.Kind == kind ? file with { After = ContentHash.Of(written.Span) } : file)] };
         await _directories.WriteManifestAsync(copies.Id, complete, cancellationToken);
     }
 

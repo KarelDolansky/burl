@@ -80,11 +80,18 @@ function LostAdvice({ objects }: { objects: readonly BrokenObject[] }) {
   ];
   return (
     <>
-      {objects.some((object) => object.borrowedFrom === null) && (
+      {objects.some((object) => object.borrowedFrom === null && !object.isInDamagedPack) && (
         <p className="text-small text-muted">
           Nothing on this computer that Burl knows of has their content. If they were pushed,{' '}
           <code className="font-mono">git fetch --refetch</code> in a terminal downloads them again; another
           clone or a backup may have them too.
+        </p>
+      )}
+      {objects.some((object) => object.isInDamagedPack) && (
+        <p className="text-small text-muted">
+          Those in a pack are damaged there too, and git does not store them again as long as the pack has
+          them, also when your files have the content. If they were pushed,{' '}
+          <code className="font-mono">git fetch --refetch</code> downloads them again.
         </p>
       )}
       {lenders.map((directory) => (

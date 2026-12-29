@@ -316,6 +316,17 @@ public sealed class WriteCommandPolicyTests
     }
 
     [Fact]
+    public void Validate_RefreshesAnotherIndexOnlyAside()
+    {
+        var aside = Path.Combine(Path.GetTempPath(), "burl-index");
+
+        Should.NotThrow(() => WriteCommandPolicy.Validate(Write("update-index -q --refresh") with { IndexFile = aside }));
+        Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(Write("update-index -q --refresh") with { IndexFile = Path.Combine(Path.GetTempPath(), "index") }));
+        Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(Write("update-index -q --refresh") with { IndexFile = "burl-index" }));
+        Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(Write("write-tree") with { IndexFile = aside }));
+    }
+
+    [Fact]
     public void Validate_RejectsARequestNotMarkedAsAWrite() =>
         Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(new GitRequest(".", "add", "--all", "--", "a.txt")))
             .Message.ShouldContain("not marked as a write");

@@ -2077,6 +2077,8 @@ export interface components {
        *     one here then, so that repository has to be repaired.
        */
       borrowedFrom: null | string;
+      /** @description It is damaged in a pack too. git stores no other one then, also when the content is known. */
+      isInDamagedPack: boolean;
     };
     /**
      * @description What git keeps in a broken object.
@@ -3006,7 +3008,7 @@ export interface components {
      * @description What has the content of a broken object. It counts only when its checksum is the id of the object.
      * @enum {unknown}
      */
-    ObjectSource: 'None' | 'WorkingTree' | 'Index' | 'Reflog' | 'Repository';
+    ObjectSource: 'None' | 'WorkingTree' | 'Index' | 'Reflog' | 'DamagedFile' | 'Repository';
     OpenFolderRequest: {
       /** @description Repository-relative path of a working-tree file or directory; the folder that contains it opens. */
       path: string;

@@ -150,6 +150,7 @@ internal static class GitCommandLine
     {
         var variables = request.Writes ? Variables.Where(variable => variable.Key != NoLazyFetch.Key) : Variables;
         variables = request.ReflogAction is { } action ? variables.Append(new("GIT_REFLOG_ACTION", action)) : variables;
+        variables = request.IndexFile is { } index ? variables.Append(new("GIT_INDEX_FILE", index)) : variables;
         variables = request.SearchEnd is { } folder ? variables.Append(new("GIT_CEILING_DIRECTORIES", folder)) : variables;
         return request.Unattended ? variables.Concat(UnattendedVariables) : variables;
     }

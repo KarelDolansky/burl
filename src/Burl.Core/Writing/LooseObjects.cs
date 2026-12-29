@@ -4,6 +4,7 @@ using System.Collections.Frozen;
 using System.IO.Compression;
 using System.Text;
 using System.Text.RegularExpressions;
+using Burl.Core.Storage;
 
 namespace Burl.Core.Writing;
 
@@ -77,6 +78,108 @@ internal sealed class LooseObjects(string commonDirectory)
     /// <param name="objectId">The id.</param>
     public static bool? IsWholeIn(string directory, string objectId) => Read(Path.Combine(directory, objectId[..2], objectId[2..]), objectId)?.IsWhole;
 
+    /// <summary>
+    /// Reads a damaged file that has the whole content all the same: only what comes after it can be wrong then, such as the
+    /// checksum of the compression.
+    /// </summary>
+    /// <param name="location">The file.</param>
+    /// <param name="objectId">The id that the content must have.</param>
+    /// <param name="target">Gets the object as its id is made: the type, the size, a zero and the content. Also when it is not whole.</param>
+    /// <returns>What it begins with; <see langword="null"/> when the content is not all there.</returns>
+    public static ObjectHeader? Unpack(string location, string objectId, Stream target)
+    {
+        using var file = Open(location);
+        if (!HasCompressedData(file))
+        {
+            return null;
+        }
+
+        using var data = new DeflateStream(file, CompressionMode.Decompress);
+        using var hash = FileObjectId.CreateHash(objectId.Length);
+        var buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
+        try
+        {
+            var read = data.ReadAtLeast(buffer, MaxHeaderLength, throwOnEndOfStream: false);
+            if (ObjectHeader.Parse(buffer.AsSpan(0, read)) is not { } header)
+            {
+                return null;
+            }
+
+            for (var left = header.Length + header.Size - read; read > 0; left -= read)
+            {
+                hash.AppendData(buffer, 0, read);
+                target.Write(buffer, 0, read);
+                read = left > 0 ? data.Read(buffer, 0, (int)Math.Min(buffer.Length, left)) : 0;
+            }
+
+            return Convert.ToHexStringLower(hash.GetHashAndReset()) == objectId ? header : null;
+        }
+        catch (InvalidDataException)
+        {
+            return null;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    /// <summary>
+    /// Writes the file of a damaged object again that has the whole content. git would not do it as long as the damaged one is
+    /// there, and this way the object is never away. git itself deletes a file with the temporary name when it is left over.
+    /// </summary>
+    /// <returns>False when the content is not there any more; the file stays as it is then.</returns>
+    /// <exception cref="IOException">The file cannot be written.</exception>
+    /// <exception cref="UnauthorizedAccessException">The file cannot be written.</exception>
+    public static async Task<bool> RewriteAsync(DamagedObject damaged, CancellationToken cancellationToken)
+    {
+        var temporary = Path.Combine(Path.GetDirectoryName(damaged.Location)!, $"tmp_obj_{Guid.NewGuid():N}");
+        try
+        {
+            await using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                await using (var data = new ZLibStream(file, CompressionLevel.Optimal, leaveOpen: true))
+                {
+                    if (Unpack(damaged.Location, damaged.Id, data) is null)
+                    {
+                        return false;
+                    }
+                }
+
+                file.Flush(flushToDisk: true);
+            }
+
+            if (Read(temporary, damaged.Id) is not { IsWhole: true })
+            {
+                return false;
+            }
+
+            await FileReplacement.RunAsync(() => Replace(temporary, damaged.Location), cancellationToken);
+        }
+        finally
+        {
+            File.Delete(temporary);
+        }
+
+        await DiskFlush.FilesAsync([damaged.Location], CancellationToken.None);
+        return true;
+    }
+
+    /// <summary>Objects are read-only. On Windows that also stops their owner from replacing them, elsewhere only the directory counts.</summary>
+    private static void Replace(string temporary, string location)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(temporary, File.GetUnixFileMode(location));
+            File.Move(temporary, location, overwrite: true);
+            return;
+        }
+
+        File.SetAttributes(location, FileAttributes.Normal);
+        File.Move(temporary, location, overwrite: true);
+        File.SetAttributes(location, FileAttributes.ReadOnly);
+    }
+
     private LooseObjectScan Scan(CancellationToken cancellationToken)
     {
         var read = new DirectoryInfo(Path.Combine(commonDirectory, DirectoryName)).EnumerateDirectories("*", Everything)
@@ -88,8 +191,24 @@ internal sealed class LooseObjects(string commonDirectory)
             .Select(file => (File: file, Content: Read(file.Location, file.Id)))
             .ToList();
         return new LooseObjectScan(
-            [.. read.Where(entry => entry.Content is { IsWhole: false }).Select(entry => new DamagedObject(entry.File.Id, entry.File.Location, entry.File.Length)).OrderBy(damaged => damaged.Id, StringComparer.Ordinal)],
+            [
+                .. read.Where(entry => entry.Content is { IsWhole: false })
+                    .Select(entry => new DamagedObject(entry.File.Id, entry.File.Location, entry.File.Length, WholeTypeOf(entry.File)))
+                    .OrderBy(damaged => damaged.Id, StringComparer.Ordinal),
+            ],
             [.. read.Where(entry => entry.Content is { IsWhole: true, Type: "tree" }).OrderByDescending(entry => entry.File.WrittenAt).Take(MaxRead).Select(entry => entry.File.Id)]);
+    }
+
+    private static string? WholeTypeOf(ObjectFile file)
+    {
+        try
+        {
+            return Unpack(file.Location, file.Id, Stream.Null)?.Type;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     private string LocationOf(string objectId) => Path.Combine(commonDirectory, DirectoryName, objectId[..2], objectId[2..]);
@@ -173,7 +292,7 @@ internal sealed class LooseObjects(string commonDirectory)
     {
         try
         {
-            using var file = new FileStream(location, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 0, FileOptions.SequentialScan);
+            using var file = Open(location);
             return Read(file, objectId);
         }
         catch (InvalidDataException)
@@ -186,6 +305,18 @@ internal sealed class LooseObjects(string commonDirectory)
         }
     }
 
+    private static FileStream Open(string location) =>
+        new(location, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 0, FileOptions.SequentialScan);
+
+    /// <summary>Whether a file begins as zlib data does. The data comes next then.</summary>
+    private static bool HasCompressedData(FileStream file)
+    {
+        Span<byte> start = stackalloc byte[2];
+        return file.ReadAtLeast(start, start.Length, throwOnEndOfStream: false) == start.Length && IsCompressed(start);
+    }
+
+    private static bool IsCompressed(ReadOnlySpan<byte> start) => (start[0] & 0x8F) == 8 && ((start[0] << 8) | start[1]) % 31 == 0;
+
     /// <summary>Whether the content is as long as the object says it is; its checksum is verified on the way.</summary>
     private static ObjectContent Read(FileStream file, string? objectId)
     {
@@ -196,7 +327,7 @@ internal sealed class LooseObjects(string commonDirectory)
         }
 
         // Without the id only what is zlib data can be judged.
-        if ((start[0] & 0x8F) != 8 || ((start[0] << 8) | start[1]) % 31 != 0)
+        if (!IsCompressed(start))
         {
             return new ObjectContent(IsWhole: objectId is null, Type: null);
         }
@@ -209,24 +340,20 @@ internal sealed class LooseObjects(string commonDirectory)
         try
         {
             var read = data.ReadAtLeast(buffer, MaxHeaderLength, throwOnEndOfStream: false);
-            var header = buffer.AsSpan(0, read);
-            var end = header.IndexOf((byte)0);
-            var space = header.IndexOf((byte)' ');
-            if (end < 0 || space < 0 || space > end || !Utf8Parser.TryParse(header[(space + 1)..end], out long size, out _))
+            if (ObjectHeader.Parse(buffer.AsSpan(0, read)) is not { } header)
             {
                 return ObjectContent.Damaged;
             }
 
-            var type = Encoding.ASCII.GetString(header[..space]);
-            hash?.AppendData(header);
-            var length = (long)read - end - 1;
+            hash?.AppendData(buffer, 0, read);
+            var length = (long)read - header.Length;
             while ((read = data.Read(buffer)) > 0)
             {
                 hash?.AppendData(buffer, 0, read);
                 length += read;
             }
 
-            return new ObjectContent(length == size && compressed.EndsWithItsData && (hash is null || Convert.ToHexStringLower(hash.GetHashAndReset()) == objectId), type);
+            return new ObjectContent(length == header.Size && compressed.EndsWithItsData && (hash is null || Convert.ToHexStringLower(hash.GetHashAndReset()) == objectId), header.Type);
         }
         finally
         {
@@ -292,11 +419,29 @@ internal sealed class LooseObjects(string commonDirectory)
     }
 }
 
+/// <summary>What an object begins with: its type and size, up to a zero.</summary>
+/// <param name="Type">The type.</param>
+/// <param name="Size">The bytes of the content.</param>
+/// <param name="Length">The bytes before the content.</param>
+internal sealed record ObjectHeader(string Type, long Size, int Length)
+{
+    /// <returns><see langword="null"/> when it is none.</returns>
+    public static ObjectHeader? Parse(ReadOnlySpan<byte> start)
+    {
+        var end = start.IndexOf((byte)0);
+        var space = start.IndexOf((byte)' ');
+        return end >= 0 && space >= 0 && space < end && Utf8Parser.TryParse(start[(space + 1)..end], out long size, out _)
+            ? new ObjectHeader(Encoding.ASCII.GetString(start[..space]), size, end + 1)
+            : null;
+    }
+}
+
 /// <summary>An object whose file is not what its name says.</summary>
 /// <param name="Id">The id.</param>
 /// <param name="Location">The file.</param>
 /// <param name="Length">Its length.</param>
-internal sealed record DamagedObject(string Id, string Location, long Length);
+/// <param name="WholeType">The type, when the file has the whole content all the same.</param>
+internal sealed record DamagedObject(string Id, string Location, long Length, string? WholeType);
 
 /// <summary>What the files of the objects say.</summary>
 /// <param name="Damaged">The damaged ones.</param>

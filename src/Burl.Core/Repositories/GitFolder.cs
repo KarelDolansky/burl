@@ -11,9 +11,16 @@ internal sealed record GitFolder(string Path, string GitDirectory, string Common
     private const string LinkToDirectory = "gitdir: ";
     private const string LinkToRef = "ref: ";
 
-    /// <summary>The first one from a folder up; <see langword="null"/> when there is none.</summary>
+    /// <summary>More is in none of the files that are read here.</summary>
+    private const long MaxLength = 1L << 28;
+
+    /// <summary>
+    /// The first one from a folder up; <see langword="null"/> when there is none. A folder that only looks like a bare repository
+    /// can also be one of the user's files, so it counts only when no folder above has a <c>.git</c>.
+    /// </summary>
     public static GitFolder? Find(string directory)
     {
+        GitFolder? bare = null;
         for (var folder = directory; folder is not null; folder = System.IO.Path.GetDirectoryName(folder))
         {
             var link = System.IO.Path.Combine(folder, ".git");
@@ -24,13 +31,13 @@ internal sealed record GitFolder(string Path, string GitDirectory, string Common
                     : null;
             }
 
-            if (new GitFolder(folder, folder, folder) is { HasObjectsAndRefs: true } bare && File.Exists(System.IO.Path.Combine(folder, "config")))
+            if (bare is null && new GitFolder(folder, folder, folder) is { HasObjectsAndRefs: true } found && File.Exists(System.IO.Path.Combine(folder, "config")))
             {
-                return bare;
+                bare = found;
             }
         }
 
-        return null;
+        return bare;
     }
 
     /// <summary>The commit that HEAD names, by the files alone; <see langword="null"/> without one.</summary>
@@ -44,6 +51,11 @@ internal sealed record GitFolder(string Path, string GitDirectory, string Common
         }
 
         var name = head[LinkToRef.Length..];
+        if (!name.StartsWith("refs/", StringComparison.Ordinal) || name.Split('/').Contains(".."))
+        {
+            return null;
+        }
+
         return new[] { WithoutEnd(Read(CommonDirectory, name) ?? string.Empty) }
             .Concat((Read(CommonDirectory, "packed-refs") ?? string.Empty).Split('\n').Select(line => line.TrimEnd('\r').Split(' ', 2)).Where(fields => fields.Length == 2 && fields[1] == name).Select(fields => fields[0]))
             .FirstOrDefault(IsId);
@@ -55,12 +67,17 @@ internal sealed record GitFolder(string Path, string GitDirectory, string Common
     public bool HasObjectsAndRefs =>
         Directory.Exists(System.IO.Path.Combine(CommonDirectory, "objects")) && Directory.Exists(System.IO.Path.Combine(CommonDirectory, "refs"));
 
-    /// <returns>Empty when the file is not there; <see langword="null"/> when it cannot be read.</returns>
+    /// <summary>Reads a file. A pipe or a device has no length, and reading it may never end, so it counts as empty.</summary>
+    /// <returns>Empty when the file is not there; <see langword="null"/> when it cannot be read or is too long.</returns>
     public static string? Read(params string[] path)
     {
         try
         {
-            return SharedFileReader.TryReadText(System.IO.Path.Combine(path)) ?? string.Empty;
+            var file = new FileInfo(System.IO.Path.Combine(path));
+            var length = (file.LinkTarget is null ? file : file.ResolveLinkTarget(returnFinalTarget: true)) is FileInfo { Exists: true } target ? target.Length : 0;
+            return length > MaxLength ? null
+                : length == 0 ? string.Empty
+                : SharedFileReader.TryReadText(file.FullName) ?? string.Empty;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

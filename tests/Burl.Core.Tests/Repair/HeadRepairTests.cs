@@ -149,6 +149,32 @@ public sealed class HeadRepairTests : IDisposable
         (await ReadChoicesAsync()).Branch.ShouldBe("new");
     }
 
+    /// <summary>A stash notes in the reflog of HEAD that it was reset, although no branch moved.</summary>
+    [Fact]
+    public async Task Choices_KnowTheBranchOfAStash()
+    {
+        Assert.SkipUnless(_repository.HasRefFiles, "There is nothing to choose.");
+        _repository.Git("switch", "--quiet", "other");
+        _repository.Git("switch", "--quiet", "--orphan", "new");
+        _repository.WriteFile("new.txt", "new\n").Commit("New");
+        _repository.WriteFile("new.txt", "changed\n").Git("stash", "--quiet");
+        TestRepository.DamageFile(Head, ObjectDamage.Empty);
+
+        (await ReadChoicesAsync()).Branch.ShouldBe("new");
+    }
+
+    [Theory]
+    [InlineData(".git")]
+    [InlineData(".git/refs")]
+    public async Task Repair_NamesTheFolderOfTheRepositoryAlsoForItsGitDirectory(string folder)
+    {
+        TestRepository.DamageFile(Head, ObjectDamage.Empty);
+
+        var failure = await Should.ThrowAsync<HeadDamagedException>(() => Infrastructure.Repositories.OpenAsync(_repository.FullPath(folder)));
+
+        RepositoryPath.WithoutLinks(failure.RepositoryPath).ShouldBe(RepositoryPath.WithoutLinks(_repository.Path));
+    }
+
     [Fact]
     public async Task Repair_WorksInABareRepository()
     {

@@ -30,6 +30,9 @@ public enum ObjectSource
     /// <summary>The reflog, with the last commit message.</summary>
     Reflog,
 
+    /// <summary>The damaged file itself: it has the whole content, and only its end is wrong.</summary>
+    DamagedFile,
+
     /// <summary>Another copy in the repository, or in one that it uses the objects of. git reads it once the damaged one is away.</summary>
     Repository,
 }
@@ -45,7 +48,8 @@ public enum ObjectSource
 /// The directory of another repository that this one uses the objects of, when the damaged file is there. git stores no other
 /// one here then, so that repository has to be repaired.
 /// </param>
-public sealed record BrokenObject(string Id, BrokenObjectKind Kind, string? Path, string? Subject, bool IsMissing, ObjectSource Source, string? BorrowedFrom);
+/// <param name="IsInDamagedPack">It is damaged in a pack too. git stores no other one then, also when the content is known.</param>
+public sealed record BrokenObject(string Id, BrokenObjectKind Kind, string? Path, string? Subject, bool IsMissing, ObjectSource Source, string? BorrowedFrom, bool IsInDamagedPack);
 
 /// <summary>Whether the index can be written again.</summary>
 public enum IndexCondition

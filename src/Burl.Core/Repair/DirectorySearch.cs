@@ -148,7 +148,7 @@ internal sealed class DirectorySearch
     {
         _cancellationToken.ThrowIfCancellationRequested();
         var count = options.Aggregate(1L, (product, each) => Math.Min(product * each.Length, MaxChoices + 1L));
-        if (count > MaxChoices || !_budget.TryTake(count * options.Count))
+        if (count > MaxChoices || !_budget.TryTake(count * (options.Count + SearchBudget.EntriesOfAChoice)))
         {
             return null;
         }
@@ -323,6 +323,9 @@ internal sealed class DirectorySearch
 /// </summary>
 internal sealed class SearchBudget(long entries = SearchBudget.Default)
 {
+    /// <summary>To start and end a checksum takes as long as this many entries.</summary>
+    public const int EntriesOfAChoice = 50;
+
     /// <summary>A few seconds of work.</summary>
     private const long Default = 60_000_000;
 

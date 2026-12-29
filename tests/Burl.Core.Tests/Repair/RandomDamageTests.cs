@@ -58,6 +58,10 @@ public sealed class RandomDamageTests
             var branch = repository.TryGit("symbolic-ref", "--short", "HEAD").StandardOutput.Trim();
             var damaged = Damage(repository, before);
             var good = damaged.Objects.Count == 0 ? before.Objects : ReadObjects(repository, before.Objects.Keys);
+            foreach (var id in damaged.Whole)
+            {
+                good[id] = before.Objects[id];
+            }
 
             await RepairHeadAsync(repository, repairs, branch);
             await using var context = await Infrastructure.Repositories.OpenAsync(repository.Path);
@@ -159,17 +163,23 @@ public sealed class RandomDamageTests
             }
         }
 
-        private (Dictionary<string, byte[]> Objects, bool Index, bool Head, List<byte[]> Files) Damage(TestRepository repository, Snapshot before)
+        private (Dictionary<string, byte[]> Objects, List<string> Whole, bool Index, bool Head, List<byte[]> Files) Damage(TestRepository repository, Snapshot before)
         {
             // A power failure takes what was written last, or something of it.
             var isLast = _stored.Count > 0 && Next(2) == 0;
             var stored = isLast ? _stored[^(1 + Next(Math.Min(3, _stored.Count)))] : [];
             var share = isLast ? 100 : Next(3) switch { 0 => 5, 1 => 25, _ => 100 };
             var objects = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+            var whole = new List<string>();
             var files = new List<byte[]>();
             foreach (var id in before.Objects.Keys.Where(id => File.Exists(repository.ObjectFile(id)) && !stored.Contains(id) && Next(100) < share).ToList())
             {
-                var damage = (ObjectDamage)Next(5);
+                var damage = (ObjectDamage)Next(7);
+                if (damage is ObjectDamage.Longer or ObjectDamage.Shorter)
+                {
+                    whole.Add(id);
+                }
+
                 TestRepository.DamageFile(repository.ObjectFile(id), damage);
                 var left = damage == ObjectDamage.Deleted ? [] : File.ReadAllBytes(repository.ObjectFile(id));
                 objects.Add(id, left);
@@ -192,7 +202,7 @@ public sealed class RandomDamageTests
                 TestRepository.DamageFile(Path.Combine(repository.GitDirectory, "HEAD"), Next(2) == 0 ? ObjectDamage.Empty : ObjectDamage.Zeros);
             }
 
-            return (objects, isIndexDamaged, isHeadDamaged, files);
+            return (objects, whole, isIndexDamaged, isHeadDamaged, files);
         }
 
         private static HashSet<string> StoredObjects(TestRepository repository) =>
@@ -231,7 +241,7 @@ public sealed class RandomDamageTests
             TestRepository repository,
             TestRepairs repairs,
             Snapshot before,
-            (Dictionary<string, byte[]> Objects, bool Index, bool Head, List<byte[]> Files) damaged,
+            (Dictionary<string, byte[]> Objects, List<string> Whole, bool Index, bool Head, List<byte[]> Files) damaged,
             Dictionary<string, string> good,
             RepairPlan plan,
             RepairResult result)

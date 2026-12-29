@@ -133,7 +133,7 @@ public sealed class WriteSession
             await _index.WaitAsync(request.Subcommand, cancellationToken);
         }
 
-        if (IndexLock.IsUsedBy(request.Subcommand) && request.Subcommand != "read-tree")
+        if (IndexLock.IsUsedBy(request.Subcommand) && request.Subcommand != "read-tree" && input.IndexFile is null)
         {
             await _repository.Index.EnsureWholeAsync(cancellationToken);
         }
@@ -308,6 +308,7 @@ public sealed class WriteSession
             ConfigOverrides = overrides,
             Unattended = input.Unattended,
             ReflogAction = input.ReflogAction,
+            IndexFile = input.IndexFile,
         };
     }
 
@@ -389,6 +390,7 @@ public sealed class WriteSession
 /// <param name="WritesManyObjects">The command writes many objects and no ref to them, so they may reach the disk together at its end.</param>
 /// <param name="IgnoresOutput">The standard output is dropped, however long it is.</param>
 /// <param name="ReflogAction">What the reflog says the command was a part of (<see cref="GitRequest.ReflogAction"/>).</param>
+/// <param name="IndexFile">The index that the command uses instead of that of the repository (<see cref="GitRequest.IndexFile"/>).</param>
 public sealed record WriteInput(
     Stream? StandardInput,
     TimeSpan? Timeout,
@@ -399,7 +401,8 @@ public sealed record WriteInput(
     bool Unattended = false,
     bool WritesManyObjects = false,
     bool IgnoresOutput = false,
-    string? ReflogAction = null)
+    string? ReflogAction = null,
+    string? IndexFile = null)
 {
     public static WriteInput None { get; } = new(null, null);
 }

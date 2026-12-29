@@ -91,7 +91,7 @@ internal static partial class DamagedHeadFile
     /// <returns><see langword="null"/> when there is none, or more than one.</returns>
     private static string? BranchWithLastMove(GitFolder folder, List<string> branches, string log)
     {
-        var move = LastLineOf(log);
+        var move = LastLineOf(ResetToHead().Replace(log, string.Empty));
         var same = move.Length == 0 ? [] : branches.Where(branch => LastLineOf(GitFolder.Read(folder.CommonDirectory, "logs", "refs", "heads", branch) ?? string.Empty) == move).ToList();
         return same.Count == 1 ? same[0] : null;
     }
@@ -136,6 +136,10 @@ internal static partial class DamagedHeadFile
             .Select(head => head[(Reference + Heads).Length..])
             .ToHashSet(StringComparer.Ordinal);
     }
+
+    /// <summary>A stash resets the files to HEAD, which moves no branch.</summary>
+    [GeneratedRegex(@"^(?<id>[0-9a-f]+) \k<id> .*\treset: moving to HEAD\r?\n?", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex ResetToHead();
 
     [GeneratedRegex(
         @"\t(checkout: moving from \S+ to |rebase.*: returning to refs/heads/|Branch: renamed refs/heads/\S+ to refs/heads/)(?<name>\S+)\r?$",

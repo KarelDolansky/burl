@@ -19,6 +19,7 @@ const commit: BrokenObject = {
   isMissing: false,
   source: 'Reflog',
   borrowedFrom: null,
+  isInDamagedPack: false,
 };
 const root: BrokenObject = {
   id: 'd2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2',
@@ -28,6 +29,7 @@ const root: BrokenObject = {
   isMissing: false,
   source: 'WorkingTree',
   borrowedFrom: null,
+  isInDamagedPack: false,
 };
 const lostFile: BrokenObject = {
   id: 'f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3',
@@ -37,6 +39,7 @@ const lostFile: BrokenObject = {
   isMissing: false,
   source: 'None',
   borrowedFrom: null,
+  isInDamagedPack: false,
 };
 const whole: RepairPlan = { index: 'Whole', objects: [] };
 
@@ -197,6 +200,16 @@ describe('RepairDialog', () => {
     const { textContent } = screen.getByRole('dialog');
     expect(textContent).toContain('damaged in /work/shared/.git/objects, which this repository uses too');
     expect(textContent).not.toContain('git fetch --refetch');
+  });
+
+  it('says why an object in a damaged pack cannot be restored', async () => {
+    const packed = { ...lostFile, isInDamagedPack: true };
+    show({ [`GET ${repair}`]: () => json({ index: 'Whole', objects: [packed] }) });
+
+    expect((await list('Cannot be restored')).textContent).toBe('Filesrc/app.tsin a pack');
+    const { textContent } = screen.getByRole('dialog');
+    expect(textContent).toContain('git does not store them again');
+    expect(textContent).not.toContain('Nothing on this computer');
   });
 
   it('says what only the damaged index knew', async () => {

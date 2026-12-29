@@ -18,9 +18,9 @@ internal sealed class WorkingTreeFiles(RepositoryContext repository, string work
     private const string GitName = ".git";
 
     /// <summary>How many files are looked at. The commit that got lost has the last written ones.</summary>
-    private const int MaxFiles = 20_000;
+    private const int MaxFiles = 100_000;
 
-    private const long MaxBytes = 1L << 30;
+    private const long MaxBytes = 4L << 30;
 
     private readonly Dictionary<string, string> _ids = new(StringComparer.Ordinal);
     private readonly List<TreeItem> _repositories = [];

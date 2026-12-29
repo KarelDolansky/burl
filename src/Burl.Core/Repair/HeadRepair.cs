@@ -37,8 +37,9 @@ public sealed class HeadRepair(RepairStore store)
 
         var head = Path.Combine(folder.GitDirectory, DamagedHeadFile.Name);
         var copies = await store.CreateAsync(RepositoryPath.WithoutLinks(Path.GetFullPath(folder.GitDirectory)), [(DamagedFileKind.Head, head)], cancellationToken);
-        await LockedFile.ReplaceAsync(head, Encoding.UTF8.GetBytes(line + "\n"), EnsureIsDamaged, cancellationToken);
-        await store.CompleteAsync(copies, CancellationToken.None);
+        var content = Encoding.UTF8.GetBytes(line + "\n");
+        await LockedFile.ReplaceAsync(head, content, EnsureIsDamaged, cancellationToken);
+        await store.CompleteAsync(copies, DamagedFileKind.Head, content, CancellationToken.None);
         return copies.Id;
 
         void EnsureIsDamaged()

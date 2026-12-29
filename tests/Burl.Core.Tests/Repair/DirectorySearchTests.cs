@@ -90,12 +90,24 @@ public sealed class DirectorySearchTests
         var now = before.Select((file, number) => number % 20 == 0 ? File(file.Path, number + 5000) : file).ToList();
         var commit = before.Select((file, number) => number % 40 == 0 ? File(file.Path, number + 5000) : file).ToList();
         var root = RootOf(commit);
-        var budget = new SearchBudget(1_000_000);
+        var budget = new SearchBudget(1_200_000);
 
         DirectorySearch.Find(before, now, id => id == root, [], IdLength, budget, Token).ShouldHaveSingleItem().Id.ShouldBe(root);
         DirectorySearch.Find(before, now, id => id == root, [], IdLength, budget, Token).ShouldBeEmpty();
 
         budget.TryTake(1).ShouldBeTrue();
+    }
+
+    /// <summary>As when no commit before can be read: then every file may be new.</summary>
+    [Fact]
+    public void Find_CountsTheChoicesOfSmallDirectoriesToo()
+    {
+        var now = Enumerable.Range(0, 4000).Select(number => File($"{number % 400}/{number}.txt", number)).ToList();
+        var tried = 0;
+
+        DirectorySearch.Find([], now, _ => { tried++; return false; }, [], IdLength, new SearchBudget(1_000_000), Token).ShouldBeEmpty();
+
+        tried.ShouldBeLessThan(20_000);
     }
 
     [Fact]

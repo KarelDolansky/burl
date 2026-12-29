@@ -16,12 +16,16 @@ const sources: Record<BrokenObject['source'], string | null> = {
   WorkingTree: 'from your folder',
   Index: 'from the index',
   Reflog: 'from the reflog',
+  DamagedFile: 'from the damaged file',
   Repository: 'another copy in the repository',
 };
 
 /** What brings an object back, or where it is missing or damaged. */
-function originOf({ source, borrowedFrom, isMissing }: BrokenObject): string | null {
-  return sources[source] ?? (borrowedFrom !== null ? 'borrowed' : isMissing ? 'missing' : null);
+function originOf({ source, borrowedFrom, isInDamagedPack, isMissing }: BrokenObject): string | null {
+  return (
+    sources[source] ??
+    (borrowedFrom !== null ? 'borrowed' : isInDamagedPack ? 'in a pack' : isMissing ? 'missing' : null)
+  );
 }
 
 function nameOf({ id, kind, path, subject }: BrokenObject): string {

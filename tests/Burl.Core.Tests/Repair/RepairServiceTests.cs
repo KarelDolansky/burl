@@ -126,13 +126,20 @@ public sealed class RepairServiceTests : IDisposable
         var broken = plan.Objects.ShouldHaveSingleItem();
         broken.Id.ShouldBe(id);
         broken.IsMissing.ShouldBe(damage == ObjectDamage.Deleted);
-        (broken.Kind, broken.Path, broken.Subject, broken.Source).ShouldBe(revision switch
+        (broken.Kind, broken.Path, broken.Subject).ShouldBe(revision switch
         {
-            "HEAD" => (BrokenObjectKind.Commit, null, "Second", ObjectSource.Reflog),
-            "HEAD~1" => (BrokenObjectKind.Commit, null, "First", ObjectSource.Reflog),
-            "HEAD^{tree}" => (BrokenObjectKind.Directory, string.Empty, null, ObjectSource.Index),
-            "HEAD:dir" => (BrokenObjectKind.Directory, "dir", null, ObjectSource.Index),
-            _ => (BrokenObjectKind.File, revision["HEAD:".Length..], null, ObjectSource.WorkingTree),
+            "HEAD" => (BrokenObjectKind.Commit, null, "Second"),
+            "HEAD~1" => (BrokenObjectKind.Commit, null, "First"),
+            "HEAD^{tree}" => (BrokenObjectKind.Directory, string.Empty, null),
+            "HEAD:dir" => (BrokenObjectKind.Directory, "dir", null),
+            _ => (BrokenObjectKind.File, revision["HEAD:".Length..], null),
+        });
+        broken.Source.ShouldBe((damage, broken.Kind) switch
+        {
+            (ObjectDamage.Longer or ObjectDamage.Shorter, _) => ObjectSource.DamagedFile,
+            (_, BrokenObjectKind.Commit) => ObjectSource.Reflog,
+            (_, BrokenObjectKind.Directory) => ObjectSource.Index,
+            _ => ObjectSource.WorkingTree,
         });
         result.Problem.ShouldBeNull();
         result.Restored.ShouldBe([broken]);
@@ -215,6 +222,70 @@ public sealed class RepairServiceTests : IDisposable
         await Should.ThrowAsync<RepairUndoConflictException>(() => _repairs.Service.UndoAsync(context, result.Id!, Token));
 
         (await File.ReadAllBytesAsync(Index, Token)).ShouldBe(staged);
+    }
+
+    /// <summary>The repair looks at everything again after it has written the index, and another program can use it by then.</summary>
+    [Fact]
+    public async Task Undo_LeavesAnIndexThatChangedRightAfterTheRepair()
+    {
+        var isStaged = false;
+        TestRepository.DamageFile(Index, ObjectDamage.Zeros);
+        using var runner = new ObservedGitRunner(Runners.Create()) { Meanwhile = AfterCommand };
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path, runner);
+        var plan = await RepairService.InspectAsync(context, Token);
+        _repository.WriteFile("staged.txt", "staged\n");
+        var repairs = _repairs.Create(Writers.CreateTrusting(runner: runner));
+
+        var result = await repairs.RepairAsync(context, RequestOf(plan), Token);
+        result.IsIndexRepaired.ShouldBeTrue();
+        isStaged.ShouldBeTrue();
+        await Should.ThrowAsync<RepairUndoConflictException>(() => repairs.UndoAsync(context, result.Id!, Token));
+
+        _repository.Git("status", "--porcelain").ShouldBe("A  staged.txt");
+
+        void AfterCommand(GitRequest request)
+        {
+            if (!isStaged && File.ReadAllBytes(Index)[0] == 'D')
+            {
+                isStaged = true;
+                _repository.Git("add", "staged.txt");
+            }
+        }
+    }
+
+    /// <summary>The names of a split index are in a second file, which belongs to the one that is prepared aside.</summary>
+    [Theory]
+    [InlineData("core.splitIndex", "true")]
+    [InlineData("core.untrackedCache", "true")]
+    [InlineData("index.version", "4")]
+    public async Task Repair_WritesTheIndexWithTheSettingsOfTheRepository(string key, string value)
+    {
+        _repository.Git("config", key, value);
+        var staged = _repository.Git("ls-files", "--stage");
+        await using var context = await OpenAsync();
+        TestRepository.DamageFile(Index, ObjectDamage.Half);
+
+        (await RepairAsync(context)).IsIndexRepaired.ShouldBeTrue();
+
+        _repository.Git("ls-files", "--stage").ShouldBe(staged);
+        _repository.Git("status", "--porcelain").ShouldBeEmpty();
+        _repository.Git("ls-files", "--debug", "a.txt").ShouldContain("size: 7");
+    }
+
+    /// <summary>A program that holds the file prepared aside must not hide what the repair has done.</summary>
+    [Fact]
+    public async Task Repair_TellsWhatItDidWhenTheFileAsideStays()
+    {
+        await using var context = await OpenAsync();
+        _repository.DamageObject(IdOf("HEAD:a.txt"), ObjectDamage.Empty);
+        TestRepository.DamageFile(Index, ObjectDamage.Empty);
+        Directory.CreateDirectory(Path.Combine(_repository.GitDirectory, "burl-index"));
+
+        var result = await RepairAsync(context);
+
+        result.Restored.ShouldHaveSingleItem();
+        result.IsIndexRepaired.ShouldBeFalse();
+        result.Problem.ShouldNotBeNull();
     }
 
     [Fact]
@@ -920,6 +991,56 @@ public sealed class RepairServiceTests : IDisposable
         File.Exists(_repository.ObjectFile(id)).ShouldBeTrue();
     }
 
+    /// <summary>Only the end of the file is wrong, so git may still read it, and nothing else has the content.</summary>
+    [Theory]
+    [InlineData(5)]
+    [InlineData(4096)]
+    [InlineData(-1)]
+    [InlineData(-4)]
+    public async Task Repair_KeepsWhatADamagedFileStillHas(int added)
+    {
+        foreach (var revision in new[] { "HEAD~1:a.txt", "HEAD~1", "HEAD~1^{tree}", "HEAD" })
+        {
+            _repository.WriteFile("a.txt", "the only copy is in the object\n");
+            var id = IdOf(revision);
+            var file = _repository.ObjectFile(id);
+            var content = await File.ReadAllBytesAsync(file, Token);
+            var before = _repository.Git("cat-file", "-p", id);
+            File.SetAttributes(file, FileAttributes.Normal);
+            await File.WriteAllBytesAsync(file, added > 0 ? [.. content, .. new byte[added]] : content[..^-added], Token);
+            File.SetAttributes(file, FileAttributes.ReadOnly);
+            await using var context = await OpenAsync();
+
+            var result = await RepairAsync(context);
+
+            var restored = result.Restored.ShouldHaveSingleItem();
+            (restored.Id, restored.Source).ShouldBe((id, ObjectSource.DamagedFile));
+            result.Lost.ShouldBeEmpty();
+            _repository.Git("cat-file", "-p", id).ShouldBe(before);
+            File.GetAttributes(file).ShouldBe(FileAttributes.ReadOnly);
+            (await _repairs.Service.CheckAsync(context, Token)).IsWhole.ShouldBeTrue();
+        }
+    }
+
+    [Fact]
+    public async Task Repair_KeepsWhatADamagedFileStillHasWhenItsPackIsDamagedToo()
+    {
+        _repository.WriteFile("big.txt", string.Join('\n', Enumerable.Range(0, 2000))).Commit("Big");
+        var id = IdOf("HEAD:big.txt");
+        var loose = await File.ReadAllBytesAsync(_repository.ObjectFile(id), Token);
+        _repository.Git("gc", "--quiet");
+        await DamagePackAsync(id);
+        Directory.CreateDirectory(Path.GetDirectoryName(_repository.ObjectFile(id))!);
+        await File.WriteAllBytesAsync(_repository.ObjectFile(id), [.. loose, 0, 0, 0], Token);
+        _repository.WriteFile("big.txt", "changed since\n");
+        await using var context = await OpenAsync();
+
+        var result = await RepairAsync(context);
+
+        result.Restored.ShouldHaveSingleItem().Source.ShouldBe(ObjectSource.DamagedFile);
+        GitCli.Run(_repository.Path, null, ["cat-file", "blob", id]).StandardOutput.ShouldStartWith("0\n1\n2\n");
+    }
+
     /// <summary>Nothing says any more which file the commit had it for.</summary>
     [Fact]
     public async Task Repair_FindsAFileThatNothingNames()
@@ -986,6 +1107,35 @@ public sealed class RepairServiceTests : IDisposable
         State().ShouldBe(state);
     }
 
+    /// <summary>The older commit still says which of the many files have not changed.</summary>
+    [Fact]
+    public async Task Repair_BringsBackACommitAfterOneThatCannotBeRead()
+    {
+        SkipWithoutLogFiles();
+        for (var number = 0; number < 40; number++)
+        {
+            _repository.WriteFile($"many/{number}.txt", $"{number}\n");
+        }
+
+        _repository.Commit("Many files");
+        _repository.WriteFile("dir/b.txt", "overwritten later\n").Commit("Lost");
+        var overwritten = IdOf("HEAD:dir/b.txt");
+        var ids = new List<string> { IdOf("HEAD^{tree}"), IdOf("HEAD:dir") };
+        _repository.WriteFile("dir/b.txt", "last\n").Commit("Last");
+        ids.AddRange([IdOf("HEAD^{tree}"), IdOf("HEAD:dir")]);
+        await using var context = await OpenAsync();
+        ids.Append(overwritten).ToList().ForEach(id => _repository.DamageObject(id, ObjectDamage.Empty));
+        TestRepository.DamageFile(Index, ObjectDamage.Empty);
+        _repository.WriteFile("many/7.txt", "changed since\n");
+
+        var result = await RepairAsync(context);
+
+        result.Restored.Select(restored => restored.Id).ShouldBe(ids, ignoreOrder: true);
+        result.Lost.ShouldHaveSingleItem().Id.ShouldBe(overwritten);
+        result.IsIndexRepaired.ShouldBeTrue();
+        _repository.Git("status", "--porcelain").ShouldBe(" M many/7.txt");
+    }
+
     [Fact]
     public async Task Repair_BringsBackACommitThatDeletedADirectoryWhichCannotBeRead()
     {
@@ -1022,6 +1172,25 @@ public sealed class RepairServiceTests : IDisposable
         Path.GetFullPath(found.BorrowedFrom.ShouldNotBeNull()).ShouldBe(Path.GetFullPath(Path.Combine(RepositoryPath.WithoutLinks(_repository.GitDirectory), "objects")));
     }
 
+    /// <summary>git tells its type and size, but cannot read it.</summary>
+    [Fact]
+    public async Task Inspect_ReadsTheBorrowedFilesOfTheLastCommit()
+    {
+        _repository.WriteFile("big.txt", string.Join('\n', Enumerable.Range(0, 5000))).Commit("Big");
+        var path = Path.Combine(_outside.FullName, "shared");
+        GitCli.Expect(_repository.Path, null, ["clone", "--quiet", "--shared", _repository.Path, path]);
+        var id = IdOf("HEAD:big.txt");
+        await using var context = await Infrastructure.Repositories.OpenAsync(path);
+        (await RepairService.InspectAsync(context, Token)).Objects.ShouldBeEmpty();
+        _repository.DamageObject(id, ObjectDamage.Half);
+
+        var plan = await RepairService.InspectAsync(context, Token);
+
+        var found = plan.Objects.ShouldHaveSingleItem();
+        (found.Id, found.Path).ShouldBe((id, "big.txt"));
+        found.BorrowedFrom.ShouldNotBeNull();
+    }
+
     [Fact]
     public async Task Repair_UncoversTheCopyInABorrowedRepository()
     {
@@ -1047,6 +1216,22 @@ public sealed class RepairServiceTests : IDisposable
         var id = IdOf("HEAD");
         var loose = await File.ReadAllBytesAsync(_repository.ObjectFile(id), Token);
         _repository.Git("repack", "-a", "-d", "--quiet");
+        await DamagePackAsync(id);
+        Directory.CreateDirectory(Path.GetDirectoryName(_repository.ObjectFile(id))!);
+        await File.WriteAllBytesAsync(_repository.ObjectFile(id), loose[..10], Token);
+        await using var context = await OpenAsync();
+
+        var plan = await RepairService.InspectAsync(context, Token);
+        var result = await RepairAsync(context);
+
+        var found = plan.Objects.Single(found => found.Id == id);
+        (found.Source, found.IsInDamagedPack).ShouldBe((ObjectSource.None, true));
+        result.Restored.ShouldNotContain(restored => restored.Id == id);
+    }
+
+    /// <summary>Overwrites a part of an object in the only pack.</summary>
+    private async Task DamagePackAsync(string id)
+    {
         var pack = Directory.EnumerateFiles(Path.Combine(_repository.GitDirectory, "objects", "pack"), "*.pack").Single();
         var offset = int.Parse(
             _repository.Git("verify-pack", "--verbose", Path.ChangeExtension(pack, ".idx")).Split('\n').Single(line => line.StartsWith(id, StringComparison.Ordinal)).Split(' ', StringSplitOptions.RemoveEmptyEntries)[4],
@@ -1055,15 +1240,6 @@ public sealed class RepairServiceTests : IDisposable
         var content = await File.ReadAllBytesAsync(pack, Token);
         content.AsSpan(offset + 30, 20).Clear();
         await File.WriteAllBytesAsync(pack, content, Token);
-        Directory.CreateDirectory(Path.GetDirectoryName(_repository.ObjectFile(id))!);
-        await File.WriteAllBytesAsync(_repository.ObjectFile(id), loose[..10], Token);
-        await using var context = await OpenAsync();
-
-        var plan = await RepairService.InspectAsync(context, Token);
-        var result = await RepairAsync(context);
-
-        plan.Objects.Single(found => found.Id == id).Source.ShouldBe(ObjectSource.None);
-        result.Restored.ShouldNotContain(restored => restored.Id == id);
     }
 
     [Fact]

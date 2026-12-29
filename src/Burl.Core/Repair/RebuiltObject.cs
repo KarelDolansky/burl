@@ -19,6 +19,9 @@ internal static class IndexTrees
 
     private const char Separator = '/';
 
+    /// <summary>The directory without entries, from which git compares a first commit. It knows it without a file.</summary>
+    public static string EmptyOf(int idLength) => FileObjectId.Of(Type, [], idLength);
+
     /// <param name="items">All entries in the order of the index, which is that of the bytes.</param>
     /// <param name="idLength">The number of characters of an id.</param>
     /// <returns>All directories, the root last; a submodule is an entry like a file.</returns>
