@@ -49,7 +49,7 @@ internal static class GitSettingsEndpoints
     private static async Task<SettingsChanged> ChangeAsync(ChangeGitSettingsRequest request, GitSettingsService settings, RepositoryRegistry registry, CancellationToken cancellationToken)
     {
         var changed = await settings.ChangeAsync(request.Changes, cancellationToken);
-        if (request.Changes.Any(change => change.Name == EditableSettingName.DiffAlgorithm))
+        if (changed.Id is not null && request.Changes.Any(change => change.Name == EditableSettingName.DiffAlgorithm))
         {
             registry.ExpireLocal();
         }

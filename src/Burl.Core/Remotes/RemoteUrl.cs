@@ -15,15 +15,20 @@ public static partial class RemoteUrl
         return Scheme().IsMatch(url) || Scp().IsMatch(url);
     }
 
-    /// <summary>An HTTP(S) URL without the user name, password or token it may contain; other text stays as it is.</summary>
+    /// <summary>
+    /// A URL without the password it may contain, and without the user name of HTTP and FTP, which can be a token; other text stays as it is.
+    /// </summary>
     public static string WithoutCredentials(string url)
     {
         ArgumentNullException.ThrowIfNull(url);
-        return UserInfo().Replace(url, "$1");
+        return Password().Replace(UserInfo().Replace(url, "$1"), "$1@");
     }
 
-    [GeneratedRegex("^(https?://)[^/@]*@", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    [GeneratedRegex("^((?:https?|ftps?)://)[^/]*@", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex UserInfo();
+
+    [GeneratedRegex("^([a-z][a-z0-9+.-]*://[^/:@]*):[^/]*@", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex Password();
 
     [GeneratedRegex("^(https?|ssh|git|git\\+ssh|ssh\\+git|ftps?)://", RegexOptions.CultureInvariant)]
     private static partial Regex Scheme();

@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { expect, test, userGitConfig } from './burl';
 
 /** The value that git itself reads in a repository, or undefined when it has none. */
@@ -33,8 +33,8 @@ test('a setting for all repositories is written only with Save, and undone byte 
   writeFileSync(file, before);
   const page = await openBurl([], workDirectory);
   await openGitSettings(page);
-  // Whatever the test writes goes to its own file.
-  await expect(page.getByText(`Changes go to ${file}`)).toBeVisible();
+  // Whatever the test writes goes to its own file. Windows has two names for its folder, so only the end is compared.
+  await expect(page.getByText('Changes go to')).toContainText(join(basename(workDirectory), basename(file)));
   const row = page.getByRole('form', { name: 'Name', exact: true });
 
   await row.getByLabel('Name').fill('Robin Marsh');
@@ -49,8 +49,11 @@ test('a setting for all repositories is written only with Save, and undone byte 
   await expect(notice).toContainText('# at work');
   expect(gitReads(workDirectory, workDirectory, 'user.name')).toBe('Robin Marsh');
 
+  await expect(row.getByLabel('Name')).toBeFocused();
+
   await notice.getByRole('button', { name: 'Undo' }).click();
   await expect(notice).toBeHidden();
+  await expect(page.getByLabel('Search the settings')).toBeFocused();
   await expect(row.getByLabel('Name')).toHaveValue('Alex Novak');
   expect(readFileSync(file, 'utf8')).toBe(before);
 });

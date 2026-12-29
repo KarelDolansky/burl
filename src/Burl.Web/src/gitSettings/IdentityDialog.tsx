@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import type { EditableSettingName, SettingsOverview } from '../api/gitSettings';
+import type { EditableSettingName, SettingChange, SettingsOverview } from '../api/gitSettings';
 import { WriteTrustDialog } from '../changes/WriteTrustDialog';
 import { ErrorMessage } from '../ui/ErrorMessage';
 import { Modal } from '../ui/Modal';
@@ -31,19 +31,49 @@ export function IdentityDialog({
   onClose: () => void;
 }) {
   const [isForAll, setIsForAll] = useState(true);
+  const [isChecking, setIsChecking] = useState(false);
+  const [isWithoutEffect, setIsWithoutEffect] = useState(false);
   const settings = useQuery({ ...gitSettingsQuery(repoId), refetchOnMount: 'always' });
   const [values, setValues] = useState<Record<IdentitySetting, string>>({ UserName: '', UserEmail: '' });
-  const write = useGitSettingWrite(isForAll ? null : repoId, onSaved);
+  const write = useGitSettingWrite(isForAll ? null : repoId);
   const cancel = useRef<HTMLButtonElement>(null);
   const firstField = useRef<HTMLInputElement>(null);
   const missing =
     settings.isFetchedAfterMount && settings.data !== undefined ? missingFrom(settings.data) : null;
   const isReady = missing !== null;
-  const canSave = !write.isPending && missing?.every((name) => values[name].trim() !== '') === true;
+  const isBusy = write.isPending || isChecking;
+  const canSave = !isBusy && missing?.every((name) => values[name].trim() !== '') === true;
 
   useEffect(() => {
     (firstField.current ?? cancel.current)?.focus();
   }, [isReady]);
+
+  const checkWhatHolds = async () => {
+    setIsChecking(true);
+    const { data } = await settings.refetch();
+    setIsChecking(false);
+    if (data === undefined) {
+      return;
+    }
+    if (missingFrom(data).length === 0) {
+      onSaved();
+    } else {
+      setIsForAll(false);
+      setIsWithoutEffect(true);
+    }
+  };
+
+  const start = (changes: SettingChange[]) => {
+    setIsWithoutEffect(false);
+    write.mutate(
+      { changes },
+      {
+        onSuccess: () => {
+          void checkWhatHolds();
+        },
+      },
+    );
+  };
 
   const save = () => {
     if (!canSave) {
@@ -52,7 +82,7 @@ export function IdentityDialog({
     if (missing.length === 0) {
       onSaved();
     } else {
-      write.mutate({ changes: missing.map((name) => ({ name, value: values[name].trim() })) });
+      start(missing.map((name) => ({ name, value: values[name].trim() })));
     }
   };
 
@@ -61,7 +91,7 @@ export function IdentityDialog({
       <Modal
         labelledBy="identity-title"
         describedBy="identity-detail"
-        onDismiss={write.isPending ? undefined : onClose}
+        onDismiss={isBusy ? undefined : onClose}
         onKeyDown={(event: KeyboardEvent) => {
           if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
             event.preventDefault();
@@ -85,7 +115,7 @@ export function IdentityDialog({
               type="text"
               className="h-7 min-w-0 rounded-ui border border-border bg-bg px-2"
               value={values[name]}
-              disabled={write.isPending}
+              disabled={isBusy}
               spellCheck={false}
               autoComplete="off"
               onChange={(event) => {
@@ -94,7 +124,7 @@ export function IdentityDialog({
             />
           </label>
         ))}
-        <fieldset className="flex flex-col gap-1" disabled={write.isPending || missing?.length === 0}>
+        <fieldset className="flex flex-col gap-1" disabled={isBusy || missing?.length === 0}>
           <legend className="sr-only">Where they are for</legend>
           {[
             { forAll: true, label: 'For all my repositories' },
@@ -114,6 +144,12 @@ export function IdentityDialog({
             </label>
           ))}
         </fieldset>
+        {isWithoutEffect && (
+          <p role="alert">
+            They are set for all your repositories now, but this one has an empty value of its own. Save them
+            for this repository too.
+          </p>
+        )}
         {write.error !== null && <ErrorMessage error={write.error} />}
         <div className="mt-2 flex justify-end gap-2">
           <button
@@ -122,15 +158,9 @@ export function IdentityDialog({
             disabled={!canSave}
             onClick={save}
           >
-            {write.isPending ? 'Saving…' : missing?.length === 0 ? 'OK' : 'Save'}
+            {isBusy ? 'Saving…' : missing?.length === 0 ? 'OK' : 'Save'}
           </button>
-          <button
-            ref={cancel}
-            type="button"
-            className={buttonClass}
-            disabled={write.isPending}
-            onClick={onClose}
-          >
+          <button ref={cancel} type="button" className={buttonClass} disabled={isBusy} onClick={onClose}>
             Cancel
           </button>
         </div>
@@ -141,8 +171,8 @@ export function IdentityDialog({
           settings={write.trustRequest}
           onCancel={write.reset}
           onTrusted={() => {
-            if (write.variables !== undefined) {
-              write.mutate(write.variables);
+            if (write.variables !== undefined && 'changes' in write.variables) {
+              start(write.variables.changes);
             }
           }}
         />

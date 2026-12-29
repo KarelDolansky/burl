@@ -27,11 +27,12 @@ public sealed record SettingValue(string? Value, SettingOrigin Origin, string? F
 /// <param name="Choices">The values to choose from; empty when any text is one.</param>
 /// <param name="Current">What holds.</param>
 /// <param name="Otherwise">What holds without the value in the file that Burl changes; <see langword="null"/> when that file does not have the setting.</param>
-public sealed record EditableSettingState(EditableSettingName Name, string Key, IReadOnlyList<string> Choices, SettingValue Current, SettingValue? Otherwise);
+/// <param name="IsFromFile">What holds comes from the file that Burl changes.</param>
+public sealed record EditableSettingState(EditableSettingName Name, string Key, IReadOnlyList<string> Choices, SettingValue Current, SettingValue? Otherwise, bool IsFromFile);
 
 /// <summary>Any setting that git reads.</summary>
 /// <param name="Key">The key as git lists it, without credentials.</param>
-/// <param name="Value">The value without credentials; <see langword="null"/> when it is a secret as a whole.</param>
+/// <param name="Value">The value without credentials, and of a command only the program when the rest can have some; <see langword="null"/> when it is hidden as a whole.</param>
 /// <param name="Origin">Where it comes from.</param>
 /// <param name="File">The file that has it.</param>
 /// <param name="IsOverridden">A later one of the same name holds instead.</param>

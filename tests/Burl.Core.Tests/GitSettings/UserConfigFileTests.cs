@@ -43,6 +43,27 @@ public sealed class UserConfigFileTests : IDisposable
     }
 
     [Fact]
+    public void Find_PrefersTheApplicationDataOnWindows()
+    {
+        _variables["HOME"] = _home;
+        _variables["APPDATA"] = Path.Combine(_home, "Roaming");
+        var shared = Path.Combine(_home, ".config", "git", "config");
+        var roaming = Path.Combine(_home, "Roaming", "Git", "config");
+        Write(shared);
+        Find(isWindows: true).ShouldBe(shared);
+
+        Write(roaming);
+        Find(isWindows: true).ShouldBe(roaming);
+        Find().ShouldBe(shared);
+
+        _variables["XDG_CONFIG_HOME"] = Path.Combine(_home, ".config");
+        Find(isWindows: true).ShouldBe(shared);
+
+        Write(Path.Combine(_home, ".gitconfig"));
+        Find(isWindows: true).ShouldBe(Path.Combine(_home, ".gitconfig"));
+    }
+
+    [Fact]
     public void Find_KnowsTheVariableOnlyWhenGitDoes()
     {
         _variables["HOME"] = _home;

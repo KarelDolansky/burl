@@ -62,7 +62,7 @@ internal sealed class SettingsPrediction(SettingsFile file, IReadOnlyList<Config
     {
         if (own.Count == 0)
         {
-            return _entries.FindLastIndex(entry => entry.Scope == file.Scope) is var last and >= 0 ? last + 1 : _entries.FindLastIndex(entry => entry.Scope == GitScope.System) + 1;
+            return _entries.FindLastIndex(entry => entry.Scope == file.Scope || entry.Scope == GitScope.System || (entry.Scope == GitScope.User && file.Scope == GitScope.Repository)) + 1;
         }
 
         var end = own[^1] + 1;

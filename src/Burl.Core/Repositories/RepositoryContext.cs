@@ -81,5 +81,8 @@ public sealed record RepositoryContext(
     /// <summary>Whether this still describes the repository; if not, it has to be opened again.</summary>
     public Task<bool> IsCurrentAsync(CancellationToken cancellationToken) => Stamp.IsCurrentAsync(Runner, CommandDirectory, cancellationToken);
 
+    /// <summary>For a repository that was closed or opened again: a write or a read that has begun with this one comes to its end.</summary>
+    public Task RetireAsync() => Objects.RetireAsync();
+
     public ValueTask DisposeAsync() => Objects.DisposeAsync();
 }

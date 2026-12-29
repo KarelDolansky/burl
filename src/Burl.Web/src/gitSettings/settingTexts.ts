@@ -29,7 +29,7 @@ export const settingTexts: Record<EditableSettingName, SettingText> = {
       true: 'Rebase my commits',
       merges: 'Rebase my commits, keep merges',
     },
-    hint: 'What a pull does. Burl asks while neither this nor the next one is set.',
+    hint: 'What a pull does. Burl asks while neither this nor the next one is set. It also asks when the next one is “Move my branch, never merge”, and this one does not count then.',
   },
   PullFf: {
     label: 'When only the server has new commits',
@@ -66,7 +66,11 @@ export const settingTexts: Record<EditableSettingName, SettingText> = {
       zdiff3: 'Both sides and the original, short',
     },
   },
-  RerereEnabled: { label: 'Resolve a conflict again like the last time', choices: yesOrNo },
+  RerereEnabled: {
+    label: 'Resolve a conflict again like the last time',
+    choices: yesOrNo,
+    hint: 'While this is not set, git does it only in a repository that has the folder rr-cache in its git directory.',
+  },
   DiffAlgorithm: {
     label: 'How changes are compared',
     choices: { myers: 'Myers', minimal: 'Minimal', patience: 'Patience', histogram: 'Histogram' },
@@ -87,7 +91,11 @@ export const settingTexts: Record<EditableSettingName, SettingText> = {
     hint: 'Protects the repository when the power fails, also for git in the terminal. Burl does it by itself while this is not set.',
     isNote: true,
   },
-  CoreLongPaths: { label: 'Paths longer than 260 characters', choices: yesOrNo },
+  CoreLongPaths: {
+    label: 'Paths longer than 260 characters',
+    choices: yesOrNo,
+    hint: 'For git in a terminal. Burl always allows them.',
+  },
 };
 
 export const settingGroups: readonly { title: string; settings: readonly EditableSettingName[] }[] = [

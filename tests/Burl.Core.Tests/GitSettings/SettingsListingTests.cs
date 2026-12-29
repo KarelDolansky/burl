@@ -1,0 +1,128 @@
+using Burl.Core.GitSettings;
+using Burl.Core.Parsing;
+using Burl.Core.Tests.Infrastructure;
+using Burl.Testing;
+
+namespace Burl.Core.Tests.GitSettings;
+
+/// <summary>What is shown of settings that can contain a password. git lists them from a file as it would from the user's.</summary>
+public sealed class SettingsListingTests : IDisposable
+{
+    private const string Secret = "hidden-word";
+
+    private readonly string _directory = Directory.CreateTempSubdirectory("burl-listing-").FullName;
+
+    public void Dispose() => TestDirectory.Delete(_directory);
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Theory]
+    [InlineData("imap.pass", Secret)]
+    [InlineData("jira.pat", Secret)]
+    [InlineData("bitbucket.pw", Secret)]
+    [InlineData("example.dbPwd", Secret)]
+    [InlineData("example.accessKey", Secret)]
+    [InlineData("sendemail.smtpServerOption", "--passwordeval=echo " + Secret)]
+    [InlineData("http.proxy", "socks5://alice:" + Secret + "@proxy.example.com:1080")]
+    [InlineData("http.proxy", "socks5h://alice:" + Secret + "@proxy.example.com:1080")]
+    [InlineData("http.proxy", "alice:" + Secret + "@proxy.example.com:8080")]
+    [InlineData("http.proxy", "alice:" + Secret + "@" + Secret + "/" + Secret + "@proxy.example.com:8080")]
+    [InlineData("http.proxy", "http://alice:" + Secret + "/" + Secret + "@proxy.example.com:8080")]
+    [InlineData("http.https://example.com/.proxy", "alice:" + Secret + "@proxy.example.com:8080")]
+    [InlineData("remote.origin.proxy", "http://alice:a@" + Secret + "@proxy.example.com:8080")]
+    [InlineData("remote.origin.url", "ftp://alice:" + Secret + "@example.com/repo.git")]
+    [InlineData("remote.origin.url", "ssh://alice:" + Secret + "@example.com/repo.git")]
+    [InlineData("remote.origin.url", "svn://alice:" + Secret + "@example.com/repo")]
+    [InlineData("remote.origin.url", "https://" + Secret + "@example.com/repo.git")]
+    [InlineData("remote.origin.url", "ext::connect-to https://alice:" + Secret + "@example.com/%s")]
+    [InlineData("remote.origin.url", "ext::connect-to -u alice:" + Secret + " https://example.com/%s")]
+    [InlineData("alias.fetch-all", "!connect-to -u alice:" + Secret + " https://example.com/")]
+    [InlineData("alias.publish", "!git push https://alice:" + Secret + "@example.com/repo.git")]
+    [InlineData("alias.publish", "push https://alice:" + Secret + "@example.com/repo.git")]
+    [InlineData("alias.publish", "-c http.proxy=alice:" + Secret + "@proxy.example.com push")]
+    [InlineData("alias.login", "!TOKEN" + Secret + "=1 git fetch")]
+    [InlineData("core.sshCommand", "sshpass -p" + Secret + " ssh")]
+    [InlineData("core.sshCommand", "sshpass --password " + Secret + " ssh")]
+    [InlineData("sendemail.smtpServer", "/usr/bin/msmtp --passwordeval 'echo " + Secret + "'")]
+    [InlineData("credential.helper", "!f() { echo " + Secret + "; }; f")]
+    [InlineData("url.ftp://alice:" + Secret + "@example.com/.insteadOf", "example:")]
+    [InlineData("includeIf.hasconfig:remote.*.url:https://alice:" + Secret + "@example.com/**.path", "more")]
+    public async Task ASecretIsNotShown(string key, string value)
+    {
+        var shown = await ShownAsync(key, value);
+
+        shown.Key.ShouldNotContain(Secret);
+        (shown.Value ?? string.Empty).ShouldNotContain(Secret);
+    }
+
+    [Theory]
+    [InlineData("http.proxy", "socks5://alice:pears@proxy.example.com:1080", "socks5://••••••••@proxy.example.com:1080")]
+    [InlineData("http.proxy", "alice:pears@proxy.example.com:8080", "••••••••@proxy.example.com:8080")]
+    [InlineData("http.proxy", "http://proxy.example.com:8080", "http://proxy.example.com:8080")]
+    [InlineData("remote.origin.url", "ssh://git@example.com/repo.git", "ssh://git@example.com/repo.git")]
+    [InlineData("remote.origin.url", "git@example.com:repo.git", "git@example.com:repo.git")]
+    [InlineData("remote.origin.url", "https://example.com/team/repo@v2", "https://example.com/team/repo@v2")]
+    [InlineData("remote.origin.url", @"C:\Repositories\a@b", @"C:\Repositories\a@b")]
+    [InlineData("remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*", "+refs/heads/*:refs/remotes/origin/*")]
+    [InlineData("alias.lg", "log --graph --format='%h %s (%an)'", "log --graph --format='%h %s (%an)'")]
+    [InlineData("filter.lfs.clean", "git-lfs clean -- %f", "git-lfs clean -- %f")]
+    [InlineData("filter.lfs.process", "git-lfs filter-process", "git-lfs filter-process")]
+    [InlineData("credential.helper", "!/usr/bin/gh auth git-credential", "!/usr/bin/gh auth git-credential")]
+    [InlineData("core.editor", "code --wait", "code --wait")]
+    [InlineData("core.editor", "'C:/Program Files/Editor/editor.exe' -multiInst", "'C:/Program Files/Editor/editor.exe' …")]
+    [InlineData("core.pager", "less -FRX", "less …")]
+    [InlineData("gpg.program", "/opt/my tools/gpg", "/opt/my tools/gpg")]
+    [InlineData("core.hooksPath", "/opt/my tools/hooks", "/opt/my tools/hooks")]
+    [InlineData("sendemail.smtpServer", "mail.example.com", "mail.example.com")]
+    [InlineData("user.signingKey", "key::ssh-ed25519 AAAA alice@example.com", "key::ssh-ed25519 AAAA alice@example.com")]
+    public async Task WhatIsNoSecretStaysReadable(string key, string value, string expected) => (await ShownAsync(key, value)).Value.ShouldBe(expected);
+
+    [Fact]
+    public async Task AVeryLongValueIsNotShown()
+    {
+        (await ShownAsync("example.text", new string('a', 4096))).Value.ShouldNotBeNull();
+        (await ShownAsync("example.text", new string('a', 4097))).Value.ShouldBeNull();
+        (await ShownAsync($"url.{new string('a', 5000)}.insteadOf", "example:")).Key.ShouldBe("url.••••••••.insteadof");
+    }
+
+    [Theory]
+    [InlineData("core.alternateRefsCommand")]
+    [InlineData("gc.recentObjectsHook")]
+    [InlineData("tar.tar.xz.command")]
+    [InlineData("sendemail.sendmailCmd")]
+    [InlineData("imap.tunnel")]
+    public async Task AProgramIsMarked(string key) => (await ShownAsync(key, "program")).RunsProgram.ShouldBeTrue();
+
+    [Theory]
+    [InlineData("gui.recentRepo")]
+    [InlineData("core.gitProxy")]
+    [InlineData("sendemail.to")]
+    [InlineData("format.headers")]
+    [InlineData("hook.check.event")]
+    [InlineData("receive.procReceiveRefs")]
+    [InlineData("uploadpack.blobPackfileUri")]
+    [InlineData("pack.preferBitmapTips")]
+    public async Task ValuesThatGitAddsUpAreNotOverridden(string key)
+    {
+        Write(key, "one");
+        Write(key, "two");
+
+        SettingsListing.Of(await ReadAsync(), origin => origin).ShouldAllBe(setting => !setting.IsOverridden);
+    }
+
+    private async Task<ListedSetting> ShownAsync(string key, string value)
+    {
+        File.Delete(Path.Combine(_directory, "config"));
+        Write(key, value);
+        return SettingsListing.Of(await ReadAsync(), origin => origin).ShouldHaveSingleItem();
+    }
+
+    private void Write(string key, string value) => GitCli.Expect(_directory, null, "config", "--file", "config", "--add", key, value);
+
+    private async Task<IReadOnlyList<ConfigEntry>> ReadAsync()
+    {
+        var trial = new SettingsTrial(Runners.Create(), _directory, searchEnd: null);
+        await trial.StartAsync(await File.ReadAllBytesAsync(Path.Combine(_directory, "config"), Token), Token);
+        return await trial.ListAsync(Token);
+    }
+}

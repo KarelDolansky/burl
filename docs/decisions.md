@@ -155,8 +155,8 @@ for them (`SchemaReferenceIds`).
   all objects). After a power cut or a crash of the system a branch may then name a commit whose file is empty: git
   reports a corrupt repository, and does not write the object again, because a file of that name exists. So every
   write runs with `core.fsync=all` (`Durability`), which its hooks inherit; git before 2.36 gets
-  `core.fsyncObjectFiles=true`, which covers objects but no refs. A `core.fsync` or `core.fsyncMethod` of the user's
-  own stays. A commit takes about 20 ms instead of 6, a rebase of 50 commits 1.2 s instead of 0.2. Staging 5,000 files
+  `core.fsyncObjectFiles=true`, which covers objects but no refs. A `core.fsync` other than `all`, or a `core.fsyncMethod`, of the
+  user's own stays. A commit takes about 20 ms instead of 6, a rebase of 50 commits 1.2 s instead of 0.2. Staging 5,000 files
   would take 15 s instead of 0.4, so from 50 files on `add` uses `core.fsyncMethod=batch`, and Burl then flushes the
   whole file system once (`syncfs`, about 0.1 s): with btrfs `batch` alone is not enough, and no ref names the objects
   yet. The copies of discarded files are flushed before the files go, and the restored files before the copies go.
@@ -175,7 +175,7 @@ for them (`SchemaReferenceIds`).
   switch `HEAD` is only in memory, like the reflogs, `MERGE_HEAD` and the whole state of a stopped rebase. After a
   power failure an empty `HEAD` means a folder that is no repository, and an empty reflog a list without the last
   stash. So after each command Burl flushes those of these files that changed (`StateFiles`), at the same time: 4 ms
-  more for staging, 7 ms for a commit or a switch. With a `core.fsync` of the user's own it does not.
+  more for staging, 7 ms for a commit or a switch. With a `core.fsync` of the user's own other than `all` it does not.
 - **An operation with a damaged state does not go on.** git takes an empty file for an answer and reports success. A
   rebase whose list of commits is empty leaves out those that remain, a merge without its `MERGE_HEAD` becomes a
   commit with one parent, and with an empty `autostash` the changes put aside do not come back, not even after an
@@ -917,23 +917,32 @@ The page `/git-settings` shows and changes the user's git config, or with `?repo
   content of the copy take the place of the file, under `<file>.lock` like git does it and with the rights of the file. Its symbolic
   links stay. After that git lists everything it reads once more, and when anything is different from what was predicted
   (`SettingsPrediction`), the earlier file comes back.
+- **A change for all repositories and the writes in any of them do not mix.** A write reads the settings once, checks with them what
+  git is going to do, and git reads them again for each command: with `core.autocrlf` changed during a pull, git converted a binary
+  file that the check had let through. So the change waits up to 5 seconds for the writes and saves that run, is refused when
+  one takes longer, and none starts meanwhile (`SettingsHold`). Another program can still change the file at any time; a pull
+  therefore reads the config again after the transfer, before it looks at the files.
 - **What would have no effect is refused.** git reads an included file in the place of the line that includes it, and the last value
-  holds. When a later file has the setting, nothing is written and the message names that file (409 `git-setting-not-changed`). So
+  holds. When a later file has the setting, nothing is written and the message names that file (409 `git-setting-not-changed`), also
+  when the value is in the changed file already. So
   does a key with several values in one file, a file that only another user may write, and one that has changed in the meantime.
 - **Undo brings the file back byte for byte**, only while it is exactly what Burl has written (409 `git-settings-not-undone`). The
   earlier files stay in the state directory for 30 days, readable for the user alone, since a config can contain passwords.
 - **git drops a comment on the line that it changes.** The notice after the change shows it, and Undo brings it back.
 - **The user's file is the one of `git config --global`:** `GIT_CONFIG_GLOBAL` (git 2.32), `~/.gitconfig`, or the one in
   `XDG_CONFIG_HOME` when only that exists (`UserConfigFile`). On Windows the home directory is looked for in the order of Git for
-  Windows.
-- **The list never has secrets.** Credentials in URLs are left out on the host. Values of keys such as `http.extraHeader`, and
-  values that look like a login or a token, do not leave it at all.
+  Windows, and `%APPDATA%\Git\config` comes before the one in `~/.config`.
+- **What can be a secret is not shown** (`SettingsSecrets`). The host leaves out logins in front of the name of a server, values of
+  keys such as `http.extraHeader` or `*.pass`, and values that look like a login or a token. Of a command it shows only the program,
+  unless the rest is one of a few usual words, because a password can be any of its arguments. Programs may keep a password under
+  a name that nobody can know, so the list hides too much rather than too little, but it is no proof that a config has no secrets.
 - **`core.fsync` has one value to choose, `all`.** Without it git in a terminal does not wait until the refs and the index are on the
   disk. Burl's own commands do that by themselves while the setting is not there, and keep to it when it is.
 - **A new value is written with Save.** To choose it in a list or to leave a field writes nothing, unlike in Burl's own settings,
   because git in other programs follows it at once.
 - **Open repositories follow.** The user's config is not watched. A new `diff.algorithm` for all repositories makes the registry open
-  the local ones again before their next use; the other settings are read by the commands that need them.
+  the local ones again before their next use; the other settings are read by the commands that need them. A write or a read that
+  has begun goes on with the repository as it was opened before, also when its tab is closed.
 - **A repository on a server** is shown with the settings of the server, and Burl changes none of them.
 
 ## Remote repositories over SSH

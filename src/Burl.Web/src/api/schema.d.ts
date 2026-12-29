@@ -2601,6 +2601,8 @@ export interface components {
       /** @description What holds. */
       current: components['schemas']['SettingValue'];
       otherwise: null | components['schemas']['SettingValue'];
+      /** @description What holds comes from the file that Burl changes. */
+      isFromFile: boolean;
     };
     /** @description The editor files open in. */
     EditorInfo: {
@@ -3076,7 +3078,7 @@ export interface components {
     ListedSetting: {
       /** @description The key as git lists it, without credentials. */
       key: string;
-      /** @description The value without credentials; `null` when it is a secret as a whole. */
+      /** @description The value without credentials, and of a command only the program when the rest can have some; `null` when it is hidden as a whole. */
       value: null | string;
       /** @description Where it comes from. */
       origin: components['schemas']['SettingOrigin'];

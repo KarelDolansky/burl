@@ -5989,7 +5989,8 @@
           "key",
           "choices",
           "current",
-          "otherwise"
+          "otherwise",
+          "isFromFile"
         ],
         "type": "object",
         "properties": {
@@ -6022,6 +6023,10 @@
                 "$ref": "#/components/schemas/SettingValue"
               }
             ]
+          },
+          "isFromFile": {
+            "type": "boolean",
+            "description": "What holds comes from the file that Burl changes."
           }
         },
         "description": "A setting that Burl changes."
@@ -7294,7 +7299,7 @@
               "null",
               "string"
             ],
-            "description": "The value without credentials; `null` when it is a secret as a whole."
+            "description": "The value without credentials, and of a command only the program when the rest can have some; `null` when it is hidden as a whole."
           },
           "origin": {
             "description": "Where it comes from.",

@@ -13,7 +13,6 @@ internal sealed class UserConfig : IDisposable
 {
     private readonly TestHome _home = new();
     private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("burl-state-");
-    private readonly List<GitSettingsService> _services = [];
 
     public UserConfig()
     {
@@ -42,9 +41,7 @@ internal sealed class UserConfig : IDisposable
     public GitSettingsService Create(IGitRunner? runner = null, RepositoryWriter? writer = null)
     {
         runner ??= Runners.Create();
-        var service = new GitSettingsService(runner, new GitEnvironment(runner), new ProcessSystemEnvironment(), writer ?? Writers.CreateTrusting(runner: runner), CreateStore(TimeProvider.System));
-        _services.Add(service);
-        return service;
+        return new GitSettingsService(runner, new GitEnvironment(runner), new ProcessSystemEnvironment(), writer ?? Writers.CreateTrusting(runner: runner), CreateStore(TimeProvider.System));
     }
 
     public SettingsBackupStore CreateStore(TimeProvider time) =>
@@ -57,11 +54,6 @@ internal sealed class UserConfig : IDisposable
 
     public void Dispose()
     {
-        foreach (var service in _services)
-        {
-            service.Dispose();
-        }
-
         TestDirectory.Delete(_directory.FullName);
         _home.Dispose();
     }

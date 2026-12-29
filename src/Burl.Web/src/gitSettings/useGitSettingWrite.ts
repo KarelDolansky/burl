@@ -9,6 +9,9 @@ import { ApiError } from '../api/problem';
 import { queryKeys } from '../api/queryKeys';
 import { refreshRepository } from '../api/refreshRepository';
 
+/** Names these writes for `useIsMutating`. */
+export const gitSettingWriteKey = ['git-setting-write'] as const;
+
 export type GitSettingWrite = { changes: SettingChange[] } | { undo: string };
 
 /**
@@ -22,6 +25,7 @@ export function useGitSettingWrite(
 ) {
   const queryClient = useQueryClient();
   const write = useMutation({
+    mutationKey: gitSettingWriteKey,
     mutationFn: async (requested: GitSettingWrite) => {
       if ('changes' in requested) {
         return await changeGitSettings(repoId, requested.changes);

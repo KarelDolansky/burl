@@ -70,9 +70,16 @@ internal static class LockedFile
     private static (FileStream Stream, string File) Lock(string file)
     {
         var temporary = file + ".lock";
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
+        if (!OperatingSystem.IsWindows() && File.Exists(file))
+        {
+            // What only the user may read must not be open to others while it is written.
+            options.UnixCreateMode = File.GetUnixFileMode(file);
+        }
+
         try
         {
-            return (new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None), temporary);
+            return (new FileStream(temporary, options), temporary);
         }
         catch (IOException) when (File.Exists(temporary))
         {

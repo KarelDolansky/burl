@@ -48,6 +48,43 @@ public sealed class RepositorySettingsTests : IDisposable
     }
 
     [Fact]
+    public async Task ARepositoryOnAServerIsOnlyRead()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "The stand-in server needs a POSIX git.");
+        _repository.WriteFile("a.txt", "one\n").Commit("First");
+        _repository.Git("config", "user.name", "Bob Example");
+        var before = await File.ReadAllBytesAsync(ConfigFile, Token);
+        await using var context = await Infrastructure.Repositories.OpenAsync("ssh://alice@server.test" + _repository.Path);
+
+        var overview = await _config.Service.ReadAsync(context, Token);
+        overview.File.ShouldBeNull();
+        overview.Editable.Single(setting => setting.Name == EditableSettingName.UserName).ShouldSatisfyAllConditions(
+            state => state.Current.Value.ShouldBe("Bob Example"),
+            state => state.IsFromFile.ShouldBeFalse());
+        await Should.ThrowAsync<RemoteRepositoryReadOnlyException>(() => _config.Service.ChangeAsync(context, [new(EditableSettingName.UserName, "Alice Example")], Token));
+        await Should.ThrowAsync<RemoteRepositoryReadOnlyException>(() => _config.Service.UndoAsync(context, "20240115T090000000-01234567", Token));
+
+        (await File.ReadAllBytesAsync(ConfigFile, Token)).ShouldBe(before);
+        _config.Kept.ShouldBe(0);
+    }
+
+    /// <summary>git reads a file that is new after that of the user.</summary>
+    [Fact]
+    public async Task ARepositoryWithoutAConfigFileGetsOne()
+    {
+        _repository.WriteFile("a.txt", "one\n").Commit("First");
+        _config.Text = "[user]\n\tname = Bob Example\n[fetch]\n\tprune = true\n";
+        File.Delete(ConfigFile);
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        var changed = await _config.Service.ChangeAsync(context, [new(EditableSettingName.UserName, "Alice Example")], Token);
+
+        _repository.Git("config", "user.name").ShouldBe("Alice Example");
+        await _config.Service.UndoAsync(context, changed.Id!, Token);
+        File.Exists(ConfigFile).ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task AChangeOfOneFileIsNotUndoneInAnother()
     {
         await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);

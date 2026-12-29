@@ -23,6 +23,7 @@ const name = (current: SettingValue, otherwise: SettingValue | null): EditableSe
   choices: [],
   current,
   otherwise,
+  isFromFile: otherwise !== null,
 });
 
 const prune = (current: SettingValue, otherwise: SettingValue | null): EditableSettingState => ({
@@ -31,6 +32,7 @@ const prune = (current: SettingValue, otherwise: SettingValue | null): EditableS
   choices: ['true', 'false'],
   current,
   otherwise,
+  isFromFile: otherwise !== null,
 });
 
 const listed = (key: string, value: string | null, more: Partial<ListedSetting> = {}): ListedSetting => ({
@@ -170,7 +172,9 @@ describe('GitSettingsPage', () => {
 
   it('says when another file holds instead of the one that Burl changes', async () => {
     const included = { ...ofUser('Alex'), file: '~/work.inc' };
-    setup({ overview: { file: userFile, editable: [name(included, included)], all: [] } });
+    setup({
+      overview: { file: userFile, editable: [{ ...name(included, included), isFromFile: false }], all: [] },
+    });
 
     const row = await rowOf('Name');
     expect(row.textContent).toContain('~/work.inc');
@@ -204,6 +208,82 @@ describe('GitSettingsPage', () => {
     await waitFor(() => {
       expect(within(row).queryByRole('alert')).toBeNull();
     });
+  });
+
+  it('keeps the refusal of a removal until it is dismissed, also when the search does not find the setting', async () => {
+    setup({
+      overview: {
+        file: userFile,
+        editable: [name(ofUser('Alex'), ofGit(null)), prune(ofGit('false'), null)],
+        all: [],
+      },
+      handlers: {
+        'POST /api/git-settings': () => problem(409, 'git-setting-not-changed', 'The file is read-only.'),
+      },
+    });
+    const row = await rowOf('Name');
+
+    fireEvent.click(within(row).getByRole('button', { name: 'Remove' }));
+    expect((await within(row).findByRole('alert')).textContent).toContain('The file is read-only.');
+    fireEvent.change(screen.getByLabelText('Search the settings'), { target: { value: 'server forget' } });
+    expect(screen.getByRole('form', { name: 'Name' }).textContent).toContain('The file is read-only.');
+
+    fireEvent.click(within(row).getByRole('button', { name: 'Dismiss' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('form', { name: 'Name' })).toBeNull();
+    });
+  });
+
+  it('gives the focus back to the setting that was saved', async () => {
+    setup({ overview: { file: userFile, editable: [name(ofUser('Alex'), ofGit(null))], all: [] } });
+    const row = within(await rowOf('Name'));
+    fireEvent.change(row.getByLabelText('Name'), { target: { value: 'Robin' } });
+    const save = row.getByRole('button', { name: 'Save' });
+    save.focus();
+
+    fireEvent.click(save);
+
+    await screen.findByRole('region', { name: 'Changed' });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(row.getByLabelText('Name'));
+    });
+  });
+
+  it('offers no other repository during a change, and keeps the undo of each', async () => {
+    let answer: (() => void) | undefined;
+    const asked = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    setup({
+      url: '/git-settings?repo=orchard',
+      repositories: [repository('orchard')],
+      overview: { file: '.git/config', editable: [name(ofRepository('Alex'), ofGit(null))], all: [] },
+      handlers: {
+        'POST /api/repos/orchard/git-settings': async () => {
+          await asked;
+          return json({ id: 'change-1', lostComments: [] });
+        },
+      },
+    });
+    const row = within(await rowOf('Name'));
+    fireEvent.change(row.getByLabelText('Name'), { target: { value: 'Robin' } });
+    fireEvent.click(row.getByRole('button', { name: 'Save' }));
+    const all = screen.getByRole<HTMLButtonElement>('button', { name: 'All my repositories' });
+    await waitFor(() => {
+      expect(all.disabled).toBe(true);
+    });
+
+    answer?.();
+    await screen.findByRole('region', { name: 'Changed' });
+    await waitFor(() => {
+      expect(all.disabled).toBe(false);
+    });
+    fireEvent.click(all);
+    await waitFor(() => {
+      expect(screen.queryByRole('region', { name: 'Changed' })).toBeNull();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'This repository: orchard' }));
+    expect((await screen.findByRole('region', { name: 'Changed' })).textContent).toContain('Robin');
   });
 
   it('undoes the last change, and says why when that is not possible', async () => {

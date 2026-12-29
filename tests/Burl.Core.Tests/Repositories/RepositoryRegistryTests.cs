@@ -193,6 +193,38 @@ public sealed class RepositoryRegistryTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task GetCurrentAsync_AfterExpireLocal_OpensEveryRepositoryOnceMore()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var opened = await _registry.OpenAsync(_repository.Path, ct);
+
+        _registry.ExpireLocal();
+        var current = await _registry.GetCurrentAsync(opened.Id, ct);
+
+        current.ShouldNotBeSameAs(opened.Context);
+        (await _registry.GetCurrentAsync(opened.Id, ct)).ShouldBeSameAs(current);
+    }
+
+    /// <summary>A write may still read with it, and must not stop half way.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WhatHasBegunCanStillReadAfterTheRepositoryIsOpenedAgainOrClosed(bool closes)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var opened = await _registry.OpenAsync(_repository.Path, ct);
+        (await opened.Context.Objects.ReadAsync("HEAD:dir/a.txt", ct)).ShouldNotBeNull();
+
+        await (closes ? _registry.CloseAsync(opened.Id) : _registry.ReopenAsync(opened.Id, ct));
+
+        Infrastructure.GitProcesses.RunningIn(_repository.Path).ShouldBeEmpty();
+        (await opened.Context.Objects.ReadAsync("HEAD:dir/a.txt", ct)).ShouldNotBeNull();
+        (await opened.Context.Objects.GetInfoAsync("HEAD", ct)).ShouldNotBeNull();
+        await opened.Context.RetireAsync();
+        Infrastructure.GitProcesses.RunningIn(_repository.Path).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task GetCurrentAsync_ADeletedRepositoryIsNotReplacedByTheOneAroundIt()
     {
         var ct = TestContext.Current.CancellationToken;

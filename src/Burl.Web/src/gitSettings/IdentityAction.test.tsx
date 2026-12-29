@@ -16,12 +16,28 @@ function overviewOf(name: string | null, email: string | null): SettingsOverview
   return {
     file: '.git/config',
     editable: [
-      { name: 'UserName', key: 'user.name', choices: [], current: value(name), otherwise: null },
-      { name: 'UserEmail', key: 'user.email', choices: [], current: value(email), otherwise: null },
+      {
+        name: 'UserName',
+        key: 'user.name',
+        choices: [],
+        current: value(name),
+        otherwise: null,
+        isFromFile: false,
+      },
+      {
+        name: 'UserEmail',
+        key: 'user.email',
+        choices: [],
+        current: value(email),
+        otherwise: null,
+        isFromFile: false,
+      },
     ],
     all: [],
   };
 }
+
+const known = overviewOf('Robin Marsh', 'robin@orchard.example');
 
 const missing = new ApiError('commit', 409, {
   type: 'https://burl.local/problems/identity-missing',
@@ -29,7 +45,7 @@ const missing = new ApiError('commit', 409, {
   detail: 'git does not know your name and e-mail.',
 });
 
-function setup(overview: SettingsOverview, path = '/repo/orchard/changes') {
+function setup(overview: SettingsOverview, path = '/repo/orchard/changes', after = known) {
   const writes: { path: string; changes: SettingChange[] }[] = [];
   const submits = vi.fn((event: React.SyntheticEvent) => {
     event.preventDefault();
@@ -42,7 +58,7 @@ function setup(overview: SettingsOverview, path = '/repo/orchard/changes') {
     return json({ id: 'change-1', lostComments: [] });
   };
   mockApi({
-    'GET /api/repos/orchard/git-settings': () => json(overview),
+    'GET /api/repos/orchard/git-settings': () => json(writes.length === 0 ? overview : after),
     'POST /api/git-settings': write,
     'POST /api/repos/orchard/git-settings': write,
   });
@@ -122,6 +138,26 @@ describe('IdentityAction', () => {
           changes: [{ name: 'UserEmail', value: 'robin@orchard.example' }],
         },
       ]);
+    });
+  });
+
+  it('does not call them set while the repository has an empty value of its own', async () => {
+    const { writes } = setup(overviewOf(null, null), undefined, overviewOf('Robin Marsh', ''));
+    const dialog = await openDialog();
+    fireEvent.change(dialog.getByLabelText('Name'), { target: { value: 'Robin Marsh' } });
+    fireEvent.change(dialog.getByLabelText('E-mail'), { target: { value: 'robin@orchard.example' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+
+    expect((await dialog.findByRole('alert')).textContent).toContain('empty value of its own');
+    expect(dialog.getByLabelText<HTMLInputElement>('Only for this repository').checked).toBe(true);
+    expect(dialog.queryByLabelText('Name')).toBeNull();
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(writes[1]).toEqual({
+        path: '/api/repos/orchard/git-settings',
+        changes: [{ name: 'UserEmail', value: 'robin@orchard.example' }],
+      });
     });
   });
 

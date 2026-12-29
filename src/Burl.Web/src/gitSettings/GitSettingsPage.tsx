@@ -1,7 +1,12 @@
-import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useIsMutating, useQuery } from '@tanstack/react-query';
+import { useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import type { EditableSettingState, ListedSetting, SettingsOverview } from '../api/gitSettings';
+import type {
+  EditableSettingName,
+  EditableSettingState,
+  ListedSetting,
+  SettingsOverview,
+} from '../api/gitSettings';
 import { queryKeys } from '../api/queryKeys';
 import { listRepositories, type RepositoryInfo } from '../api/repositories';
 import { WriteTrustDialog } from '../changes/WriteTrustDialog';
@@ -14,7 +19,7 @@ import { gitSettingsQuery } from './gitSettingsQuery';
 import { ScopeSwitch } from './ScopeSwitch';
 import { SettingRow } from './SettingRow';
 import { choiceText, settingGroups, settingTexts } from './settingTexts';
-import { useGitSettingWrite } from './useGitSettingWrite';
+import { gitSettingWriteKey, useGitSettingWrite } from './useGitSettingWrite';
 
 /** Whether a setting has every word of a search in one of its texts. */
 function searcher(search: string): (...texts: (string | null)[]) => boolean {
@@ -34,6 +39,9 @@ export function GitSettingsPage() {
   const [params, setParams] = useSearchParams();
   const repositories = useQuery({ queryKey: queryKeys.repositories, queryFn: listRepositories });
   const [search, setSearch] = useState('');
+  const searchField = useRef<HTMLInputElement>(null);
+  const [lastChanges, setLastChanges] = useState<Readonly<Record<string, LastChange | null>>>({});
+  const isWriting = useIsMutating({ mutationKey: gitSettingWriteKey }) > 0;
 
   if (repositories.data === undefined) {
     return null;
@@ -42,6 +50,7 @@ export function GitSettingsPage() {
   const open = repositories.data;
   const asked = open.find((repository) => repository.id === params.get('repo'));
   const shown = params.get('scope') === 'all' ? undefined : asked;
+  const scope = shown?.id ?? 'all';
   return (
     <main className="flex min-h-0 flex-1 flex-col items-center bg-bg">
       <div className="flex w-full max-w-4xl flex-col gap-3 px-6 pt-8 pb-3">
@@ -51,6 +60,7 @@ export function GitSettingsPage() {
             repositories={open}
             candidate={asked ?? (open.length === 1 ? open[0] : undefined)}
             shown={shown}
+            disabled={isWriting}
             onChange={(next) => {
               setParams(
                 next !== undefined
@@ -75,6 +85,7 @@ export function GitSettingsPage() {
           </button>
         </div>
         <input
+          ref={searchField}
           type="search"
           aria-label="Search the settings"
           placeholder="Search the settings…"
@@ -85,26 +96,50 @@ export function GitSettingsPage() {
           }}
         />
       </div>
-      <Settings key={shown?.id ?? 'all'} repository={shown} search={search} />
+      <Settings
+        key={scope}
+        repository={shown}
+        search={search}
+        last={lastChanges[scope] ?? null}
+        onLastChange={(change) => {
+          setLastChanges((changes) => ({ ...changes, [scope]: change }));
+          if (change === null) {
+            searchField.current?.focus();
+          }
+        }}
+      />
     </main>
   );
 }
 
-function Settings({ repository, search }: { repository: RepositoryInfo | undefined; search: string }) {
+function Settings({
+  repository,
+  search,
+  last,
+  onLastChange,
+}: {
+  repository: RepositoryInfo | undefined;
+  search: string;
+  last: LastChange | null;
+  /** Another change can be undone now, or none any more. */
+  onLastChange: (change: LastChange | null) => void;
+}) {
   const repoId = repository?.id ?? null;
   const settings = useQuery(gitSettingsQuery(repoId));
-  const [last, setLast] = useState<LastChange | null>(null);
   const write = useGitSettingWrite(repoId, (written, changed) => {
     const change = 'changes' in written ? written.changes[0] : undefined;
-    setLast(
-      change === undefined || changed?.id == null
-        ? null
-        : { id: changed.id, change, lostComments: changed.lostComments },
-    );
+    if (change === undefined) {
+      onLastChange(null);
+    } else if (changed?.id != null) {
+      onLastChange({ id: changed.id, change, lostComments: changed.lostComments });
+    }
   });
   const overview = settings.data;
-  const failed = write.error === null ? undefined : write.variables;
-  const failedName = failed !== undefined && 'changes' in failed ? failed.changes[0]?.name : undefined;
+  const writtenName =
+    write.variables !== undefined && 'changes' in write.variables
+      ? write.variables.changes[0]?.name
+      : undefined;
+  const failedName = write.error === null ? undefined : writtenName;
 
   return (
     <>
@@ -112,12 +147,12 @@ function Settings({ repository, search }: { repository: RepositoryInfo | undefin
         <ChangeNotice
           last={last}
           pending={write.isPending}
-          error={failed !== undefined && 'undo' in failed ? write.error : null}
+          error={failedName === undefined ? write.error : null}
           onUndo={() => {
             write.mutate({ undo: last.id });
           }}
           onDismiss={() => {
-            setLast(null);
+            onLastChange(null);
           }}
         />
       )}
@@ -130,6 +165,7 @@ function Settings({ repository, search }: { repository: RepositoryInfo | undefin
               <Overview
                 overview={overview}
                 search={search}
+                kept={write.isPending ? writtenName : failedName}
                 row={(state) => (
                   <SettingRow
                     key={state.name}
@@ -191,10 +227,13 @@ function Where({
 function Overview({
   overview,
   search,
+  kept,
   row,
 }: {
   overview: SettingsOverview;
   search: string;
+  /** Shown also when the search does not find it: it is being written, or it says why that has failed. */
+  kept: EditableSettingName | undefined;
   row: (state: EditableSettingState) => React.ReactNode;
 }) {
   const isFound = searcher(search);
@@ -207,7 +246,9 @@ function Overview({
   const groups = settingGroups
     .map(({ title, settings }) => ({
       title,
-      states: overview.editable.filter((state) => settings.includes(state.name) && matches(state)),
+      states: overview.editable.filter(
+        (state) => settings.includes(state.name) && (state.name === kept || matches(state)),
+      ),
     }))
     .filter(({ states }) => states.length > 0);
 

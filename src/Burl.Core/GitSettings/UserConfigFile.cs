@@ -24,8 +24,24 @@ internal static class UserConfigFile
         }
 
         var own = Path.Combine(home, ".gitconfig");
-        var shared = Path.Combine(environment.GetVariable("XDG_CONFIG_HOME") is { Length: > 0 } configured ? configured : Path.Combine(home, ".config"), "git", "config");
+        var shared = SharedOf(environment, home);
         return !File.Exists(own) && File.Exists(shared) ? shared : own;
+    }
+
+    /// <summary>The file in the config directory. Git for Windows prefers that of the applications when it is there.</summary>
+    private static string SharedOf(ISystemEnvironment environment, string home)
+    {
+        if (environment.GetVariable("XDG_CONFIG_HOME") is { Length: > 0 } configured)
+        {
+            return Path.Combine(configured, "git", "config");
+        }
+
+        return environment.IsWindows
+            && environment.GetVariable("APPDATA") is { Length: > 0 } applications
+            && Path.Combine(applications, "Git", "config") is var file
+            && File.Exists(file)
+                ? file
+                : Path.Combine(home, ".config", "git", "config");
     }
 
     /// <summary>The home directory of git. On Windows git sets <c>HOME</c> itself when it is missing.</summary>

@@ -38,6 +38,10 @@ public sealed class GitOptions
     [Range(typeof(TimeSpan), "00:00:00", "00:00:10")]
     public TimeSpan IndexQuietTime { get; set; } = TimeSpan.FromMilliseconds(250);
 
+    /// <summary>Longest wait for the writes of this application before a change of the settings for all repositories is refused.</summary>
+    [Range(typeof(TimeSpan), "00:00:00", "00:01:00")]
+    public TimeSpan RunningWritesWait { get; set; } = TimeSpan.FromSeconds(5);
+
     /// <summary>
     /// Refuse a write that does not fit on the disk. Turn it off for a file system that tells a wrong amount of free space.
     /// </summary>

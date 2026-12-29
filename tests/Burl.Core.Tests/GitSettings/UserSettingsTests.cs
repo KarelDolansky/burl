@@ -1,7 +1,9 @@
 using System.Text;
 using Burl.Core.Git;
 using Burl.Core.GitSettings;
+using Burl.Core.Remotes;
 using Burl.Core.Tests.Infrastructure;
+using Burl.Core.Writing;
 using Burl.Testing;
 using Microsoft.Extensions.Time.Testing;
 using Xunit.Sdk;
@@ -148,7 +150,8 @@ public sealed class UserSettingsTests : IDisposable
         _config.Text = "[core]\n\teditor = vim\n";
         (await StateOfAsync(EditableSettingName.UserName)).ShouldSatisfyAllConditions(
             state => state.Current.ShouldBe(new SettingValue("Alice Example", SettingOrigin.AllRepositories, Path.Combine("~", ".config", "git", "config"))),
-            state => state.Otherwise.ShouldBeNull());
+            state => state.Otherwise.ShouldBeNull(),
+            state => state.IsFromFile.ShouldBeFalse());
 
         await SetAsync(EditableSettingName.UserName, "Carol Example");
 
@@ -174,6 +177,7 @@ public sealed class UserSettingsTests : IDisposable
         var changed = await SetAsync(EditableSettingName.UserName, "Alice Example");
 
         new FileInfo(_config.File).LinkTarget.ShouldBe(Path.Combine("dotfiles", "gitconfig"));
+        (await StateOfAsync(EditableSettingName.UserName)).IsFromFile.ShouldBeTrue();
         (await File.ReadAllTextAsync(target, Token)).ShouldBe("[user]\n\tname = Alice Example\n");
         File.GetUnixFileMode(target).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite);
         await _config.Service.UndoAsync(changed.Id!, Token);
@@ -206,6 +210,24 @@ public sealed class UserSettingsTests : IDisposable
         refused.Message.ShouldContain("more'");
         _config.Text.ShouldBe(text);
         _config.Kept.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task AValueThatIsThereAlreadyButHasNoEffectIsRefusedToo()
+    {
+        await File.WriteAllTextAsync(Path.Combine(_config.Home, "more"), "[user]\n\tname = Included Example\n", Token);
+        const string Before = "[user]\n\tname = Alice Example\n[include]\n\tpath = more\n";
+        _config.Text = Before;
+
+        (await StateOfAsync(EditableSettingName.UserName)).ShouldSatisfyAllConditions(
+            state => state.IsFromFile.ShouldBeFalse(),
+            state => state.Otherwise!.Value.ShouldBe("Included Example"));
+        (await Should.ThrowAsync<SettingNotChangedException>(() => SetAsync(EditableSettingName.UserName, "Alice Example"))).Message.ShouldContain("Included Example");
+
+        _config.Text.ShouldBe(Before);
+        _config.Kept.ShouldBe(0);
+        await SetAsync(EditableSettingName.UserName, null);
+        _config.Text.ShouldNotContain("Alice Example");
     }
 
     [Fact]
@@ -334,6 +356,138 @@ public sealed class UserSettingsTests : IDisposable
         _config.Kept.ShouldBe(0);
     }
 
+    private const string Bob = "[user]\n\tname = Bob Example\n";
+
+    /// <summary>A git that cannot be started any more once the new file is there.</summary>
+    private FailingGitRunner GitThatIsGoneAfterwards(Action? meanwhile = null) => new(Runners.Create(), _ =>
+    {
+        if (!File.Exists(_config.File) || !_config.Text.Contains("Alice", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        meanwhile?.Invoke();
+        return new GitUnavailableException("git was uninstalled.");
+    });
+
+    [Theory]
+    [InlineData(Bob)]
+    [InlineData(null)]
+    public async Task WhenNothingCanBeReadAfterwards_TheEarlierFileComesBack(string? before)
+    {
+        if (before is not null)
+        {
+            _config.Text = before;
+        }
+
+        var refused = await Should.ThrowAsync<SettingNotChangedException>(() => _config.Create(GitThatIsGoneAfterwards()).ChangeAsync([new(EditableSettingName.UserName, "Alice Example")], Token));
+
+        refused.Message.ShouldContain("git was uninstalled");
+        refused.Message.ShouldContain("as it was before");
+        (File.Exists(_config.File) ? _config.Text : null).ShouldBe(before);
+        _config.Kept.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task WhenTheEarlierFileCannotComeBack_ItsCopyIsKept()
+    {
+        const string Theirs = "[user]\n\tname = Carol Example\n";
+        _config.Text = Bob;
+        var git = GitThatIsGoneAfterwards(() => _config.Text = Theirs);
+
+        (await Should.ThrowAsync<SettingNotChangedException>(() => _config.Create(git).ChangeAsync([new(EditableSettingName.UserName, "Alice Example")], Token))).Message.ShouldContain("Another program");
+
+        _config.Text.ShouldBe(Theirs);
+        (await File.ReadAllTextAsync(Path.Combine(Directory.EnumerateDirectories(_config.State).ShouldHaveSingleItem(), "config"), Token)).ShouldBe(Bob);
+    }
+
+    [Fact]
+    public async Task AStartedChangeFinishesWhenItsCallerCancels()
+    {
+        _config.Text = Bob;
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        using var runner = new ObservedGitRunner(Runners.Create())
+        {
+            Meanwhile = request =>
+            {
+                if (request.Writes)
+                {
+                    caller.Cancel();
+                }
+            },
+        };
+
+        var changed = await _config.Create(runner).ChangeAsync([new(EditableSettingName.UserName, "Alice Example")], caller.Token);
+
+        caller.IsCancellationRequested.ShouldBeTrue();
+        _config.Get("user.name").ShouldBe("Alice Example");
+        File.Exists(_config.File + ".lock").ShouldBeFalse();
+        await _config.Service.UndoAsync(changed.Id!, Token);
+        _config.Text.ShouldBe(Bob);
+    }
+
+    /// <summary>
+    /// A pull looks whether git would damage the local changes, and git reads the settings again for the rebase. With the change
+    /// in between git would put a line end of Windows into the binary file.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ItWaitsForAPullThatHasReadTheSettings(bool undoes)
+    {
+        const string Safe = "[user]\n\tname = Alice Example\n\temail = alice@example.com\n[pull]\n\trebase = true\n[rebase]\n\tautoStash = true\n[core]\n\tautocrlf = false\n";
+        byte[] binary = [0, 7, 0x0A, 8, 0x0A, 9, 0];
+        _config.Text = undoes ? Safe.Replace("autocrlf = false", "autocrlf = true", StringComparison.Ordinal) : Safe;
+        using var clones = new PulledRepository(binary);
+        var id = undoes ? (await SetAsync(EditableSettingName.CoreAutoCrlf, "false")).Id : null;
+        Task? change = null;
+        GitSettingsService? settings = null;
+        using var runner = new ObservedGitRunner(Runners.Create())
+        {
+            Meanwhile = request =>
+            {
+                if (request.Subcommand == "fetch")
+                {
+                    change = undoes ? settings!.UndoAsync(id!, Token) : settings!.ChangeAsync([new(EditableSettingName.CoreAutoCrlf, "true")], Token);
+                }
+            },
+        };
+        var writer = Writers.CreateTrusting(runner: runner);
+        settings = _config.Create(writer: writer);
+        await using var context = await Infrastructure.Repositories.OpenAsync(clones.Path);
+
+        await RemoteService.PullAsync(writer, context, branch: null, PullMode.Default, progress: null, TimeSpan.FromMinutes(1), Token);
+        await change.ShouldNotBeNull();
+
+        clones.Binary.ShouldBe(binary);
+        _config.Get("core.autocrlf").ShouldBe("true");
+    }
+
+    /// <summary>The same when another program changes the setting: the pull looks at it again before it changes files.</summary>
+    [Fact]
+    public async Task APullSeesWhatAnotherProgramHasChangedDuringTheTransfer()
+    {
+        byte[] binary = [0, 7, 0x0A, 8, 0x0A, 9, 0];
+        _config.Text = "[user]\n\tname = Alice Example\n\temail = alice@example.com\n[pull]\n\trebase = true\n[rebase]\n\tautoStash = true\n[core]\n\tautocrlf = false\n";
+        using var clones = new PulledRepository(binary);
+        using var runner = new ObservedGitRunner(Runners.Create())
+        {
+            Meanwhile = request =>
+            {
+                if (request.Subcommand == "fetch")
+                {
+                    GitCli.Expect(_config.Home, null, "config", "--global", "core.autocrlf", "true");
+                }
+            },
+        };
+        await using var context = await Infrastructure.Repositories.OpenAsync(clones.Path);
+
+        await Should.ThrowAsync<BinaryAsTextException>(() =>
+            RemoteService.PullAsync(Writers.CreateTrusting(runner: runner), context, branch: null, PullMode.Default, progress: null, TimeSpan.FromMinutes(1), Token));
+
+        clones.Binary.ShouldBe(binary);
+    }
+
     [Fact]
     public async Task AnUndoTakesBackOnlyWhatBurlWrote()
     {
@@ -427,13 +581,13 @@ public sealed class UserSettingsTests : IDisposable
             ("core.pager", "less", true, true),
             ("core.pager", "more", false, true),
             ("alias.st", "status", false, false),
-            ("alias.all", "!git add --all", false, true),
+            ("alias.all", "!git …", false, true),
             ("credential.helper", "store", false, true),
             ("credential.helper", "cache", false, true),
             ("credential.https://example.com.helper", null, false, true),
-            ("http.https://example.com/.extraheader", null, false, false),
-            ("http.https://example.com/.proxy", "http://proxy.example.com", false, false),
-            ("url.https://github.com/.insteadof", "git@github.com:", false, false),
+            ("http.https://••••••••@example.com/.extraheader", null, false, false),
+            ("http.https://••••••••@example.com/.proxy", "http://••••••••@proxy.example.com", false, false),
+            ("url.https://••••••••@github.com/.insteadof", "git@github.com:", false, false),
             ("sendemail.smtppass", null, false, false),
             ("github.oauth", null, false, false),
             ("user.name", "Bob Example", false, false),

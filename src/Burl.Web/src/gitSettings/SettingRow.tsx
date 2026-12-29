@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { EditableSettingState } from '../api/gitSettings';
 import { settingsButtonClass } from '../settings/fields';
 import { ErrorMessage } from '../ui/ErrorMessage';
@@ -14,7 +14,7 @@ const notSet = ':not-set';
 
 /** Where the value comes from, and what holds without the one in the file that Burl changes. */
 function Origin({
-  state: { name, current, otherwise },
+  state: { name, current, otherwise, isFromFile },
   file,
   onRemove,
   disabled,
@@ -24,7 +24,7 @@ function Origin({
   onRemove: () => void;
   disabled: boolean;
 }) {
-  const isElsewhere = otherwise !== null && current.file !== file;
+  const isElsewhere = otherwise !== null && !isFromFile;
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-small text-muted">
       <OriginBadge origin={current.origin} />
@@ -67,6 +67,8 @@ export function SettingRow({
   onDismissError: () => void;
 }) {
   const id = useId();
+  const control = useRef<HTMLSelectElement & HTMLInputElement>(null);
+  const hadFocus = useRef(false);
   const [draft, setDraft] = useState<string | null>(null);
   const { name, key, choices, current } = state;
   const { label, hint, isNote } = settingTexts[name];
@@ -85,7 +87,21 @@ export function SettingRow({
     if (error !== null) {
       onDismissError();
     }
+    control.current?.focus();
   };
+  const write = (next: string | null) => {
+    hadFocus.current = true;
+    onChange(next, forget);
+  };
+
+  useEffect(() => {
+    // The button that was pressed is disabled during the write, and gone after it.
+    const hasNothingFocus = document.activeElement === null || document.activeElement === document.body;
+    if (!disabled && hadFocus.current && hasNothingFocus) {
+      hadFocus.current = false;
+      control.current?.focus();
+    }
+  }, [disabled, isEdited]);
 
   return (
     <form
@@ -94,7 +110,7 @@ export function SettingRow({
       onSubmit={(event) => {
         event.preventDefault();
         if (isEdited && wanted !== '' && !isLocked) {
-          onChange(wanted, forget);
+          write(wanted);
         }
       }}
       onKeyDown={(event) => {
@@ -110,6 +126,7 @@ export function SettingRow({
       </div>
       {hasChoices ? (
         <select
+          ref={control}
           id={id}
           className={controlClass}
           value={value}
@@ -128,6 +145,7 @@ export function SettingRow({
         </select>
       ) : (
         <input
+          ref={control}
           id={id}
           type="text"
           className={controlClass}
@@ -160,7 +178,7 @@ export function SettingRow({
           file={file}
           disabled={isLocked}
           onRemove={() => {
-            onChange(null, forget);
+            write(null);
           }}
         />
       )}
@@ -172,8 +190,15 @@ export function SettingRow({
         </p>
       )}
       {error !== null && (
-        <div className="col-span-full">
-          <ErrorMessage error={error} />
+        <div className="col-span-full flex items-start gap-2">
+          <div className="min-w-0 flex-1">
+            <ErrorMessage error={error} />
+          </div>
+          {!isEdited && (
+            <button type="button" className={settingsButtonClass} onClick={cancel}>
+              Dismiss
+            </button>
+          )}
         </div>
       )}
     </form>

@@ -4,7 +4,7 @@ import { repositoryTitle } from '../app/paths';
 import { visibleText } from '../ui/visibleText';
 
 function segmentClass(isShown: boolean): string {
-  return `h-7 max-w-72 truncate px-2.5 ${isShown ? 'bg-select text-text' : 'bg-bg text-muted hover:bg-hover'}`;
+  return `h-7 max-w-72 truncate px-2.5 ${isShown ? 'bg-select text-text' : 'bg-bg text-muted not-disabled:hover:bg-hover'}`;
 }
 
 /** Chooses between the settings for all repositories and those of one: of `candidate`, or of one from the list. */
@@ -12,12 +12,14 @@ export function ScopeSwitch({
   repositories,
   candidate,
   shown,
+  disabled,
   onChange,
 }: {
   repositories: readonly RepositoryInfo[];
   candidate: RepositoryInfo | undefined;
   /** The repository whose settings are shown; undefined for all. */
   shown: RepositoryInfo | undefined;
+  disabled: boolean;
   onChange: (repository: RepositoryInfo | undefined) => void;
 }) {
   const id = useId();
@@ -31,6 +33,7 @@ export function ScopeSwitch({
         type="button"
         aria-pressed={shown === undefined}
         className={segmentClass(shown === undefined)}
+        disabled={disabled}
         onClick={() => {
           onChange(undefined);
         }}
@@ -42,6 +45,7 @@ export function ScopeSwitch({
           type="button"
           aria-pressed={shown !== undefined}
           className={segmentClass(shown !== undefined)}
+          disabled={disabled}
           onClick={() => {
             onChange(candidate);
           }}
@@ -57,6 +61,7 @@ export function ScopeSwitch({
             <select
               id={id}
               className={segmentClass(false)}
+              disabled={disabled}
               value=""
               onChange={(event) => {
                 onChange(repositories.find((repository) => repository.id === event.target.value));

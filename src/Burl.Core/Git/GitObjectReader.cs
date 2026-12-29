@@ -42,7 +42,7 @@ public sealed class GitObjectReader : IAsyncDisposable
 
     /// <summary>Type and size of an object (any revision expression git accepts, for example <c>HEAD:src/a.txt</c>).</summary>
     /// <returns>The object, or <see langword="null"/> when it does not exist.</returns>
-    /// <exception cref="ObjectDisposedException">The repository was closed.</exception>
+    /// <exception cref="ObjectDisposedException">The reader was disposed.</exception>
     public async Task<GitObjectInfo?> GetInfoAsync(string objectName, CancellationToken cancellationToken)
     {
         ValidateName(objectName);
@@ -57,7 +57,7 @@ public sealed class GitObjectReader : IAsyncDisposable
     /// <summary>An object with its content.</summary>
     /// <returns>The object, or <see langword="null"/> when it does not exist.</returns>
     /// <exception cref="GitObjectTooLargeException">The object is larger than <see cref="GitOptions.MaxObjectBytes"/>.</exception>
-    /// <exception cref="ObjectDisposedException">The repository was closed.</exception>
+    /// <exception cref="ObjectDisposedException">The reader was disposed.</exception>
     public async Task<GitObject?> ReadAsync(string objectName, CancellationToken cancellationToken)
     {
         ValidateName(objectName);
@@ -109,6 +109,12 @@ public sealed class GitObjectReader : IAsyncDisposable
 
         return new GitObject(result.Info, result.Content);
     }
+
+    /// <summary>
+    /// Keeps no process waiting any more. What has begun may still read, with a process of its own for every object: a write must not
+    /// stop half way because the repository was closed or opened again.
+    /// </summary>
+    public Task RetireAsync() => Task.WhenAll(_check.RetireAsync(), _content.RetireAsync());
 
     public async ValueTask DisposeAsync() =>
         await Task.WhenAll(_check.DisposeAsync().AsTask(), _content.DisposeAsync().AsTask());

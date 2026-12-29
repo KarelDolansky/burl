@@ -25,7 +25,6 @@ public sealed class GitExceptionHandlerTests
 
     public static TheoryData<Exception, int, string> Known => new()
     {
-        { new ObjectDisposedException(typeof(GitObjectReader).FullName), StatusCodes.Status409Conflict, "repository-closed" },
         { new UnauthorizedAccessException("Access to the path is denied."), StatusCodes.Status403Forbidden, "access-denied" },
         { new IOException("The disk is full."), StatusCodes.Status500InternalServerError, "file-access-failed" },
         { new DriveNotRespondingException("The drive does not answer."), StatusCodes.Status503ServiceUnavailable, "drive-not-responding" },

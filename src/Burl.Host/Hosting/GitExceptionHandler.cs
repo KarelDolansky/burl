@@ -278,8 +278,6 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             GitHubUnreachableException => Problem(StatusCodes.Status502BadGateway, "github-unreachable", "GitHub unreachable", exception.Message),
             GitHubQueryException => Problem(StatusCodes.Status502BadGateway, "github-query-failed", "GitHub query failed", exception.Message),
             ArgumentException argument => Problem(StatusCodes.Status400BadRequest, "invalid-argument", "Invalid request", argument.Explanation()),
-            ObjectDisposedException disposed when disposed.ObjectName == typeof(GitObjectReader).FullName =>
-                Problem(StatusCodes.Status409Conflict, "repository-closed", "Repository closed", "The repository was closed or opened again while it was read."),
             UnauthorizedAccessException => Problem(StatusCodes.Status403Forbidden, "access-denied", "Access denied", exception.Message),
             DriveNotRespondingException => Problem(StatusCodes.Status503ServiceUnavailable, "drive-not-responding", "Drive not responding", exception.Message),
             IOException and not BadHttpRequestException =>

@@ -8,13 +8,14 @@ namespace Burl.Testing;
 /// </summary>
 public sealed class TestHome : IDisposable
 {
-    private static readonly string[] Variables = ["GIT_CONFIG_GLOBAL", "HOME", "XDG_CONFIG_HOME"];
+    private static readonly string[] Variables = ["APPDATA", "GIT_CONFIG_GLOBAL", "HOME", "XDG_CONFIG_HOME"];
 
     private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("burl-home-");
     private readonly Dictionary<string, string?> _earlier = Variables.ToDictionary(name => name, Environment.GetEnvironmentVariable);
 
     public TestHome()
     {
+        Environment.SetEnvironmentVariable("APPDATA", null);
         Environment.SetEnvironmentVariable("GIT_CONFIG_GLOBAL", null);
         Environment.SetEnvironmentVariable("XDG_CONFIG_HOME", null);
         Environment.SetEnvironmentVariable("HOME", Path);

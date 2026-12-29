@@ -13,11 +13,8 @@ namespace Burl.Core.GitSettings;
 /// config file; only when nothing else is different there does the copy take the place of the file, under the lock that git uses. Then
 /// git reads everything once more, and when it finds anything else than expected, the earlier file comes back.
 /// </summary>
-public sealed class GitSettingsService(IGitRunner runner, GitEnvironment git, ISystemEnvironment environment, RepositoryWriter writer, SettingsBackupStore backups) : IDisposable
+public sealed class GitSettingsService(IGitRunner runner, GitEnvironment git, ISystemEnvironment environment, RepositoryWriter writer, SettingsBackupStore backups)
 {
-    /// <summary>One change of the user's file at a time. Those of a repository take turns with its other writes.</summary>
-    private readonly SemaphoreSlim _turn = new(1, 1);
-
     /// <summary>The user's settings are read and tried out in Burl's own directory, and git must not find a repository above it.</summary>
     private string? SearchEnd => RepositorySearchEnd.Of(backups.Root, backups.Root);
 
@@ -82,30 +79,25 @@ public sealed class GitSettingsService(IGitRunner runner, GitEnvironment git, IS
         return writer.RunOnConfigAsync(repository, (bounded, token) => UndoAsync(FileOf(repository, bounded), id, token), cancellationToken);
     }
 
-    /// <summary>Waits for a running change and lets no other start. For the end of the application, once it takes no more requests.</summary>
-    public Task CompleteAsync() => _turn.WaitAsync();
-
     private async Task<GitVersion> VersionAsync(CancellationToken cancellationToken) => (await git.GetCapabilitiesAsync(cancellationToken)).Version;
 
     private async Task<T> RunOnUserFileAsync<T>(GitVersion version, Func<SettingsFile, CancellationToken, Task<T>> change, CancellationToken cancellationToken)
     {
-        await _turn.WaitAsync(cancellationToken);
         try
         {
-            backups.EnsureRoot();
-            var file = UserFile(version)
-                ?? throw new SettingNotChangedException("Burl does not know which config file git has for all repositories, because there is no home directory. Nothing was changed.");
-
-            // Stopping in the middle would leave the lock of the file behind.
-            return await change(file, CancellationToken.None);
+            return await writer.RunOnUserConfigAsync(
+                token =>
+                {
+                    backups.EnsureRoot();
+                    var file = UserFile(version)
+                        ?? throw new SettingNotChangedException("Burl does not know which config file git has for all repositories, because there is no home directory. Nothing was changed.");
+                    return change(file, token);
+                },
+                cancellationToken);
         }
         catch (RepositoryLockedException locked)
         {
             throw new SettingNotChangedException(locked.Message, locked);
-        }
-        finally
-        {
-            _turn.Release();
         }
     }
 
@@ -155,18 +147,19 @@ public sealed class GitSettingsService(IGitRunner runner, GitEnvironment git, IS
                 throw new SettingNotChangedException($"Burl does not find the settings in '{file.Location}' that git reads there. Another program may be changing the file. Nothing was changed.");
             }
 
-            if (!await TryOutAsync(trial, prediction, changes, cancellationToken))
-            {
-                backups.Remove(directory);
-                return new SettingsChanged(null, []);
-            }
-
+            var isChanged = await TryOutAsync(trial, prediction, changes, cancellationToken);
             foreach (var setting in changes.Where(change => change.Value is not null).Select(change => change.Setting))
             {
                 if (prediction.WhatHoldsInsteadOf(setting) is { } other)
                 {
                     throw new SettingNotChangedException($"The change would have no effect: git reads '{SettingsFile.NameIn(other.Origin)}' later, and {setting.Key} is '{other.Value}' there. Nothing was changed; change it in that file.");
                 }
+            }
+
+            if (!isChanged)
+            {
+                backups.Remove(directory);
+                return new SettingsChanged(null, []);
             }
 
             var after = await trial.ReadAsync(cancellationToken);
@@ -231,32 +224,24 @@ public sealed class GitSettingsService(IGitRunner runner, GitEnvironment git, IS
     /// <summary>Replaces the file, lets git read everything again, and brings the earlier file back when that is not what was expected.</summary>
     private static async Task ReplaceAndCheckAsync(SettingsFile file, SettingsPrediction prediction, byte[]? before, byte[] after, CancellationToken cancellationToken)
     {
-        try
-        {
-            await WriteAsync(file, () => LockedFile.ReplaceAsync(file.Location, after, () => EnsureIsStill(file, before), cancellationToken));
-        }
-        catch (SettingNotChangedException) when (IsStill(file, after))
-        {
-            // It has taken the place of the earlier one, but the disk did not confirm it.
-            await PutBackAsync(file, before, after, cancellationToken);
-            throw;
-        }
-
         Exception? failure = null;
         try
         {
+            await WriteAsync(file, () => LockedFile.ReplaceAsync(file.Location, after, () => EnsureIsStill(file, before), cancellationToken));
             if (SettingsPrediction.AreSame(prediction.Entries, await file.ReadAllAsync(cancellationToken)))
             {
                 return;
             }
         }
-        catch (Exception exception) when (exception is GitCommandFailedException or GitOutputException or GitTimeoutException)
+        catch (Exception exception) when (!IsStill(file, before))
         {
+            // The new file is there, but the disk did not confirm it, or git could not read it.
             failure = exception;
         }
 
         await PutBackAsync(file, before, after, cancellationToken);
-        throw new SettingNotChangedException($"git did not read the settings as expected after the change, so the file '{file.Location}' is as it was before.", failure);
+        var reason = failure is null ? "git did not read the settings as expected after the change." : $"The change could not be checked: {failure.Message}";
+        throw new SettingNotChangedException($"{reason} The file '{file.Location}' is as it was before.", failure);
     }
 
     private async Task<bool> UndoAsync(SettingsFile file, string id, CancellationToken cancellationToken)
@@ -331,7 +316,8 @@ public sealed class GitSettingsService(IGitRunner runner, GitEnvironment git, IS
                 setting.Key,
                 setting.Choices,
                 ValueOf(setting, values.LastOrDefault()),
-                others.Count < values.Count ? ValueOf(setting, others.LastOrDefault()) : null);
+                others.Count < values.Count ? ValueOf(setting, others.LastOrDefault()) : null,
+                values.Count > 0 && file?.Contains(values[^1]) == true);
         }
 
         SettingValue ValueOf(EditableSetting setting, ConfigEntry? entry) => entry is null
@@ -353,6 +339,4 @@ public sealed class GitSettingsService(IGitRunner runner, GitEnvironment git, IS
         var relative = Path.GetRelativePath(directory, file);
         return relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) || Path.IsPathFullyQualified(relative) ? null : relative;
     }
-
-    public void Dispose() => _turn.Dispose();
 }

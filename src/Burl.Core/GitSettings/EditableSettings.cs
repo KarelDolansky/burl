@@ -49,7 +49,7 @@ public static class EditableSettings
 
             new(EditableSettingName.InitDefaultBranch, "init.defaultBranch", [], Since(3, 0) ? "main" : "master", IsForAllOnly: true),
             new(EditableSettingName.MergeConflictStyle, "merge.conflictStyle", Since(2, 35) ? ["merge", "diff3", "zdiff3"] : ["merge", "diff3"], "merge"),
-            new(EditableSettingName.RerereEnabled, "rerere.enabled", YesOrNo, "false"),
+            new(EditableSettingName.RerereEnabled, "rerere.enabled", YesOrNo, null),
             new(EditableSettingName.DiffAlgorithm, "diff.algorithm", ["myers", "minimal", "patience", "histogram"], "myers"),
 
             new(EditableSettingName.CoreAutoCrlf, "core.autocrlf", ["false", "input", "true"], "false"),
