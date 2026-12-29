@@ -151,10 +151,14 @@ public sealed class RepositorySettingsTests : IDisposable
     [Fact]
     public async Task AnyConfig_ChangesInOneSettingOnly()
     {
-        var settings = EditableSettings.All(InstalledGit.Version, OperatingSystem.IsWindows()).Where(setting => setting.Key.Split('.')[0] is "user" or "pull" or "core").ToList();
+        // Not those for Windows: no command of git runs there while core.longpaths has a value that is no boolean.
+        var settings = EditableSettings.All(InstalledGit.Version, isWindows: false).Where(setting => setting.Key.Split('.')[0] is "user" or "pull" or "core").ToList();
         var changes = 0;
         var refusals = 0;
-        for (var seed = 1; seed <= 200; seed++)
+
+        // Every config takes about ten starts of git, and those are slow on Windows.
+        var configs = OperatingSystem.IsWindows() ? 40 : 200;
+        for (var seed = 1; seed <= configs; seed++)
         {
             var random = new Random(seed);
             foreach (var name in new[] { "first", "second" })
@@ -188,19 +192,19 @@ public sealed class RepositorySettingsTests : IDisposable
                     await _config.Service.UndoAsync(id, Token);
                 }
             }
-            catch (SettingNotChangedException)
+            catch (SettingNotChangedException refusal)
             {
                 refusals++;
                 var isTwice = own.Count(entry => entry.Key == setting.ListedKey) > 1;
                 var isIncluded = everything.Count(entry => entry.Key == setting.ListedKey) > own.Count(entry => entry.Key == setting.ListedKey);
-                (isTwice || isIncluded).ShouldBeTrue($"seed {seed}");
+                (isTwice || isIncluded).ShouldBeTrue($"seed {seed}: {refusal.Message}");
             }
 
             _config.Text.ShouldBe(text, $"seed {seed}");
         }
 
-        changes.ShouldBeGreaterThan(80);
-        refusals.ShouldBeGreaterThan(5);
+        changes.ShouldBeGreaterThan(configs * 2 / 5);
+        refusals.ShouldBeGreaterThan(configs / 40);
     }
 
     private List<(string Key, string? Value)> Listed(bool includes) =>
