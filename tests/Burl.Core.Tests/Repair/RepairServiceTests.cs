@@ -1310,6 +1310,7 @@ public sealed class RepairServiceTests : IDisposable
     public async Task Repair_FindsTheFilesOfTheLastCommitBesideALargeOne()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows takes the space of the whole file.");
+        SkipWithoutLogFiles();
         var before = Objects();
         _repository.WriteFile("new/one.txt", "one\n").WriteFile("a.txt", "changed\n").Commit("Third");
         var lost = Objects().Except(before).ToList();
@@ -1340,6 +1341,7 @@ public sealed class RepairServiceTests : IDisposable
     public async Task Inspect_WaitsForNoPipe()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows has none in a folder.");
+        SkipWithoutLogFiles();
         await using var context = await OpenAsync();
         var id = IdOf("HEAD:a.txt");
         _repository.DamageObject(id, ObjectDamage.Empty);
