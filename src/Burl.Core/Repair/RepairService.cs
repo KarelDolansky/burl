@@ -18,6 +18,9 @@ public sealed class RepairService(RepositoryWriter writer, RepairStore store, IO
 {
     private const int MaxProblems = 200;
 
+    /// <summary>What git adds to the name of a file for the lock of it.</summary>
+    private const string LockEnd = ".lock";
+
     /// <summary>Another Burl may be using a file aside that is newer.</summary>
     private static readonly TimeSpan LeftOverAge = TimeSpan.FromDays(1);
 
@@ -250,12 +253,14 @@ public sealed class RepairService(RepositoryWriter writer, RepairStore store, IO
         }
     }
 
-    /// <summary>Deletes the files aside of repairs that were interrupted.</summary>
+    /// <summary>Deletes the files aside of repairs that were interrupted, with git's locks of them.</summary>
     private static void DeleteLeftOver(string gitDirectory, DateTimeOffset before)
     {
         try
         {
-            foreach (var file in Directory.EnumerateFiles(gitDirectory, WriteCommandPolicy.IndexAsidePrefix + "*").Where(file => File.GetLastWriteTimeUtc(file) < before))
+            foreach (var file in Directory.EnumerateFiles(gitDirectory, WriteCommandPolicy.IndexAsidePrefix + "*")
+                .Where(file => WriteCommandPolicy.IsIndexAside(file.EndsWith(LockEnd, StringComparison.Ordinal) ? file[..^LockEnd.Length] : file))
+                .Where(file => File.GetLastWriteTimeUtc(file) < before))
             {
                 File.Delete(file);
             }

@@ -15,31 +15,36 @@ internal sealed record GitFolder(string Path, string GitDirectory, string Common
     private const long MaxLength = 1L << 28;
 
     /// <summary>
-    /// The first one from a folder up; <see langword="null"/> when there is none. A folder that only looks like a bare repository
-    /// can also be one of the user's files, so it counts only when no folder above has a <c>.git</c> with a repository.
+    /// The first one from a folder up; <see langword="null"/> when there is none. As git does, it goes on past a <c>.git</c> without
+    /// a repository. A folder that only looks like a bare repository can also be one of the user's files, so it counts only when
+    /// there is no other one above.
     /// </summary>
     public static GitFolder? Find(string directory)
     {
         GitFolder? bare = null;
         for (var folder = directory; folder is not null; folder = System.IO.Path.GetDirectoryName(folder))
         {
-            var link = System.IO.Path.Combine(folder, ".git");
-            if (System.IO.Path.Exists(link))
+            if (At(folder) is { } found)
             {
-                var around = GitDirectoryOf(link) is { } gitDirectory && Read(gitDirectory, "commondir") is { } common
-                    ? new GitFolder(folder, gitDirectory, System.IO.Path.GetFullPath(WithoutEnd(common), gitDirectory))
-                    : null;
-                return bare is null || around is { HasObjectsAndRefs: true } ? around : bare;
+                return found;
             }
 
-            if (bare is null && new GitFolder(folder, folder, folder) is { HasObjectsAndRefs: true } found && File.Exists(System.IO.Path.Combine(folder, "config")))
+            if (bare is null && new GitFolder(folder, folder, folder) is { HasObjectsAndRefs: true } itself && File.Exists(System.IO.Path.Combine(folder, "config")))
             {
-                bare = found;
+                bare = itself;
             }
         }
 
         return bare;
     }
+
+    /// <summary>The one that a folder has a <c>.git</c> of; <see langword="null"/> without one.</summary>
+    public static GitFolder? At(string folder) =>
+        GitDirectoryOf(System.IO.Path.Combine(folder, ".git")) is { } gitDirectory
+        && Read(gitDirectory, "commondir") is { } common
+        && new GitFolder(folder, gitDirectory, System.IO.Path.GetFullPath(WithoutEnd(common), gitDirectory)) is { HasObjectsAndRefs: true } found
+            ? found
+            : null;
 
     /// <summary>The commit that HEAD names, by the files alone; <see langword="null"/> without one.</summary>
     /// <param name="idLength">The number of characters of an id.</param>

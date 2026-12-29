@@ -305,7 +305,8 @@ public sealed class RepairServiceTests : IDisposable
     {
         await using var context = await OpenAsync();
         TestRepository.DamageFile(Index, ObjectDamage.Empty);
-        foreach (var (name, age) in new[] { ("burl-index-0", 2), ("burl-index-0.lock", 2), ("burl-index-1", 0) })
+        var (old, recent) = ($"burl-index-{Guid.NewGuid():N}", $"burl-index-{Guid.NewGuid():N}");
+        foreach (var (name, age) in new[] { (old, 2), (old + ".lock", 2), (recent, 0), ("burl-index-notes.txt", 2) })
         {
             var file = Path.Combine(_repository.GitDirectory, name);
             await File.WriteAllTextAsync(file, "left", Token);
@@ -315,7 +316,7 @@ public sealed class RepairServiceTests : IDisposable
         var result = await RepairAsync(context);
 
         (result.IsIndexRepaired, result.Problem).ShouldBe((true, null));
-        IndexesAside().Select(Path.GetFileName).ShouldBe(["burl-index-1"]);
+        IndexesAside().Select(Path.GetFileName).ShouldBe([recent, "burl-index-notes.txt"], ignoreOrder: true);
     }
 
     [Fact]
@@ -1235,6 +1236,20 @@ public sealed class RepairServiceTests : IDisposable
 
         (found.Id, found.Source, found.IsInDamagedPack).ShouldBe((id, ObjectSource.None, false));
         found.BorrowedFrom.ShouldNotBeNull();
+    }
+
+    /// <summary>What was pushed to the lender is still here too, and git reads that.</summary>
+    [Fact]
+    public async Task Inspect_DoesNotNameADamagedBorrowedFileThatTheRepositoryHasItself()
+    {
+        var path = Path.Combine(_outside.FullName, "shared");
+        GitCli.Expect(_repository.Path, null, ["clone", "--quiet", "--shared", _repository.Path, path]);
+        GitCli.Expect(path, null, ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--quiet", "--allow-empty", "--message", "Third"]);
+        GitCli.Expect(path, null, ["push", "--quiet", "origin", "HEAD:refs/heads/pushed"]);
+        await using var context = await Infrastructure.Repositories.OpenAsync(path);
+        _repository.DamageObject(IdOf("pushed"), ObjectDamage.Zeros);
+
+        (await RepairService.InspectAsync(context, Token)).Objects.ShouldBeEmpty();
     }
 
     /// <summary>git reads the packed one of the lender.</summary>

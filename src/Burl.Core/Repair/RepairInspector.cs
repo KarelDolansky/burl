@@ -140,7 +140,8 @@ internal sealed class RepairInspector
         whole.UnionWith(_damaged.Keys.Where(id => !packed.Contains(id) && _borrowed.HasWhole(id)));
         packed.ExceptWith(whole);
         packed.UnionWith(_unreadable.Where(id => needed.Contains(id) && stored.ContainsKey(id) && !_damaged.ContainsKey(id)));
-        var borrowed = await _borrowed.FindDamagedAsync([.. needed.Where(id => !_damaged.ContainsKey(id))], _cancellationToken);
+        var own = new LooseObjects(_repository.CommonDirectory);
+        var borrowed = await _borrowed.FindDamagedAsync([.. needed.Where(id => !_damaged.ContainsKey(id) && !own.Contains(id))], _cancellationToken);
         var covered = await _objects.FindWholeAsync([.. borrowed.Where(file => stored.TryGetValue(file.Id, out var size) && size != file.Length).Select(file => file.Id)]);
         var broken = _damaged.Keys
             .Concat(needed.Where(id => !stored.ContainsKey(id) && !_repository.IsPartialClone))

@@ -276,7 +276,8 @@ public static class WriteCommandPolicy
         }
     }
 
-    private static bool IsIndexAside(string file) =>
+    /// <summary>Whether a full path is one of a file aside.</summary>
+    internal static bool IsIndexAside(string file) =>
         Path.IsPathFullyQualified(file)
         && Path.GetFileName(file) is var name
         && name.StartsWith(IndexAsidePrefix, StringComparison.Ordinal)

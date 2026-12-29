@@ -188,7 +188,7 @@ internal sealed class WorkingTreeFiles(RepositoryContext repository, string work
                 .Select(entry => (entry.Path, new FileInfo(entry.Info.FullName))));
             var directories = found.Where(entry => entry.Info is DirectoryInfo { LinkTarget: null }).ToLookup(entry => Path.Exists(Path.Combine(entry.Info.FullName, GitName)));
             _repositories.AddRange(directories[true]
-                .Select(entry => (entry.Path, Commit: GitFolder.Find(entry.Info.FullName)?.ReadCommit(idLength)))
+                .Select(entry => (entry.Path, Commit: GitFolder.At(entry.Info.FullName)?.ReadCommit(idLength)))
                 .Where(entry => entry.Commit is not null)
                 .Select(entry => TreeItem.At(TreeItem.SubmoduleMode, entry.Commit!, entry.Path)));
             level = [.. directories[false].Select(entry => entry.Path + '/')];

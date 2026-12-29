@@ -39,22 +39,42 @@ public sealed class GitFolderTests : IDisposable
     [InlineData("nothing")]
     public void Find_TakesABareRepositoryBelowAnEmptyGitFolder(string? link)
     {
-        foreach (var directory in new[] { "bare/objects", "bare/refs" })
+        var outside = Directory.CreateTempSubdirectory("burl-folder-");
+        try
         {
-            Directory.CreateDirectory(_repository.FullPath($"outside/{directory}"));
+            var bare = Path.Combine(outside.FullName, "bare");
+            Directory.CreateDirectory(Path.Combine(bare, "objects"));
+            Directory.CreateDirectory(Path.Combine(bare, "refs"));
+            File.WriteAllText(Path.Combine(bare, "config"), string.Empty);
+            if (link is null)
+            {
+                Directory.CreateDirectory(Path.Combine(outside.FullName, ".git"));
+            }
+            else
+            {
+                File.WriteAllText(Path.Combine(outside.FullName, ".git"), link);
+            }
+
+            GitFolder.Find(bare).ShouldNotBeNull().GitDirectory.ShouldBe(bare);
+        }
+        finally
+        {
+            TestDirectory.Delete(outside.FullName);
+        }
+    }
+
+    [Fact]
+    public void Find_GoesOnToTheRepositoryAboveAnEmptyGitFolder()
+    {
+        foreach (var directory in new[] { "outside/.git", "outside/bare/objects", "outside/bare/refs" })
+        {
+            Directory.CreateDirectory(_repository.FullPath(directory));
         }
 
         _repository.WriteFile("outside/bare/config", string.Empty);
-        if (link is null)
-        {
-            Directory.CreateDirectory(_repository.FullPath("outside/.git"));
-        }
-        else
-        {
-            _repository.WriteFile("outside/.git", link);
-        }
 
-        GitFolder.Find(_repository.FullPath("outside/bare")).ShouldNotBeNull().GitDirectory.ShouldBe(_repository.FullPath("outside/bare"));
+        GitFolder.Find(_repository.FullPath("outside/bare")).ShouldNotBeNull().GitDirectory.ShouldBe(_repository.GitDirectory);
+        GitFolder.At(_repository.FullPath("outside")).ShouldBeNull();
     }
 
     [Theory]
