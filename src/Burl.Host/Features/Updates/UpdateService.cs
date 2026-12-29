@@ -68,9 +68,11 @@ internal sealed partial class UpdateService(
         }
 
         Change(status => status with { Phase = UpdatePhase.Checking, Error = null });
+        using var limit = new CancellationTokenSource(options.Value.CheckTimeout, timeProvider);
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
         try
         {
-            var available = await updater.CheckAsync(cancellationToken);
+            var available = await updater.CheckAsync(either.Token);
             Change(status => status with { Phase = UpdatePhase.Idle, AvailableVersion = available });
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -81,7 +83,8 @@ internal sealed partial class UpdateService(
         catch (Exception ex)
         {
             LogCheckFailed(logger, ex);
-            Change(status => status with { Phase = UpdatePhase.Idle, Error = $"Checking for updates failed: {ex.Message}" });
+            var reason = limit.IsCancellationRequested ? $"No answer within {options.Value.CheckTimeout.TotalSeconds:0} seconds." : ex.Message;
+            Change(status => status with { Phase = UpdatePhase.Idle, Error = $"Checking for updates failed: {reason}" });
         }
         finally
         {

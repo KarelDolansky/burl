@@ -22,7 +22,7 @@ internal sealed class VelopackUpdater(IOptions<UpdateOptions> options) : IAppUpd
 
     public async Task<string?> CheckAsync(CancellationToken cancellationToken)
     {
-        _found = await _manager.CheckForUpdatesAsync();
+        _found = await _manager.CheckForUpdatesAsync().WaitAsync(cancellationToken);
         return _found?.TargetFullRelease.Version.ToString();
     }
 

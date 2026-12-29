@@ -13,6 +13,9 @@ internal sealed class FakeAppUpdater(bool isInstalled = true) : IAppUpdater
 
     public Exception? CheckFailure { get; set; }
 
+    /// <summary>The next checks get no answer.</summary>
+    public bool IsUnreachable { get; set; }
+
     public Exception? DownloadFailure { get; set; }
 
     public Exception? ApplyFailure { get; set; }
@@ -28,10 +31,15 @@ internal sealed class FakeAppUpdater(bool isInstalled = true) : IAppUpdater
 
     public TaskCompletionSource DownloadStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    public Task<string?> CheckAsync(CancellationToken cancellationToken)
+    public async Task<string?> CheckAsync(CancellationToken cancellationToken)
     {
         Checks++;
-        return CheckFailure is null ? Task.FromResult(Available) : Task.FromException<string?>(CheckFailure);
+        if (IsUnreachable)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+        }
+
+        return CheckFailure is null ? Available : throw CheckFailure;
     }
 
     public async Task DownloadAsync(Action<int> progress, CancellationToken cancellationToken)

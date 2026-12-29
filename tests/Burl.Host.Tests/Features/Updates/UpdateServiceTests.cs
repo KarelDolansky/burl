@@ -164,6 +164,23 @@ public sealed class UpdateServiceTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_check_without_an_answer_ends_and_the_next_one_can_start()
+    {
+        _updater.IsUnreachable = true;
+
+        var check = Service.CheckAsync(Ct);
+        Service.Status.Phase.ShouldBe(UpdatePhase.Checking);
+        _time.Advance(new UpdateOptions().CheckTimeout);
+        var failed = await check.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        failed.Error.ShouldBe("Checking for updates failed: No answer within 30 seconds.");
+        failed.Phase.ShouldBe(UpdatePhase.Idle);
+        _updater.IsUnreachable = false;
+        _updater.Available = "1.1.0";
+        (await Service.CheckAsync(Ct)).AvailableVersion.ShouldBe("1.1.0");
+    }
+
+    [Fact]
     public async Task Unreadable_settings_do_not_end_the_schedule()
     {
         var file = Path.Combine(_configDirectory, "settings.json");

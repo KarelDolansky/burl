@@ -1739,7 +1739,10 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   dialog, and the Velopack updater applies it once Burl has exited and starts Burl again. The updater waits for that
   only a minute, and closing Burl waits for a running write, whose hooks may take longer; so starting the updater is the
   last thing Burl does. The status is `GET /api/app/update`, and every change is announced as the `update-changed` app
-  event.
+  event. The user can also check at any time ("Check for updates", also when the background check is off); the same bar
+  shows the answer, wherever the check was started, and offers a postponed version again. A check that failed in the
+  background is only logged. A check ends after `Burl:Updates:CheckTimeout` (30 seconds): the user watches it, and no
+  other one can start before.
 - **Linux minimum: glibc 2.38** (Debian 13, Ubuntu 24.04, current Fedora). The window library's native part from
   NuGet is built against it, and Burl ships it unchanged rather than building its own. CI runs the AppImage's window
   smoke test in a clean `debian:13` container with only the documented runtime packages

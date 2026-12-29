@@ -2,10 +2,15 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
-## [1.14.1] - 2026-12-30
+## [1.15.0] - 2026-12-30
+
+### Features
+
+- **updates:** Check for updates at any time: Check for updates in Settings, on the start page and in the command palette
 
 ### Bug fixes
 
+- **updates:** End a check for updates that gets no answer after 30 seconds
 - **files:** Keep a file in place at any moment while it is saved on Windows, so no other program finds it missing
 - **files:** Say why a file cannot be saved on Windows: another program has it open, or the user may not change it
 - **files:** Never bring back a file that another program deletes while it is saved on Windows

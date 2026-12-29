@@ -7,6 +7,7 @@ import { EditBuffers } from '../edit/editBuffers';
 import { EditBuffersProvider } from '../edit/EditBuffersProvider';
 import { FakeEventSource } from '../test/fakeEventSource';
 import { json, mockApi, problem } from '../test/mockApi';
+import { CheckForUpdatesButton } from './CheckForUpdatesButton';
 import { UpdateBanner } from './UpdateBanner';
 
 const idle: UpdateStatus = {
@@ -21,11 +22,13 @@ const idle: UpdateStatus = {
 function setup(
   initial: UpdateStatus,
   restartResponse: () => Response = () => new Response(null, { status: 202 }),
+  checkResponse?: () => Promise<Response>,
 ) {
   let status = initial;
   const calls = mockApi({
     'GET /api/app/update': () => json(status),
     'POST /api/app/update/restart': restartResponse,
+    'POST /api/app/update/check': checkResponse ?? (() => json(status)),
     'GET /api/repos': () =>
       json([
         {
@@ -46,6 +49,7 @@ function setup(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <EditBuffersProvider store={store}>
         <UpdateBanner />
+        <CheckForUpdatesButton className="" />
       </EditBuffersProvider>
     </QueryClientProvider>,
   );
@@ -144,6 +148,100 @@ describe('UpdateBanner', () => {
 
     change({ ...idle, availableVersion: '1.2.0' });
     expect((await screen.findByRole('status', { name: 'Update' })).textContent).toContain('Version 1.2.0');
+  });
+
+  it('checks when asked and says that this is the newest version', async () => {
+    const { calls } = setup(idle);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
+
+    const banner = await screen.findByRole('status', { name: 'Update' });
+    await waitFor(() => {
+      expect(banner.textContent).toContain('Burl 1.0.0 is the newest version.');
+    });
+    expect(calls).toContain('POST /api/app/update/check');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('status', { name: 'Update' })).toBeNull();
+  });
+
+  it('shows a check while it runs and starts no second one', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const { calls } = setup(
+      idle,
+      undefined,
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
+
+    const button = await screen.findByRole<HTMLButtonElement>('button', { name: 'Checking…' });
+    expect(button.disabled).toBe(true);
+    const banner = await screen.findByRole('status', { name: 'Update' });
+    expect(banner.textContent).toBe('Checking for updates…');
+    expect(calls.filter((call) => call === 'POST /api/app/update/check')).toHaveLength(1);
+
+    answer(json({ ...idle, availableVersion: '1.1.0' }));
+    await waitFor(() => {
+      expect(banner.textContent).toContain('Version 1.1.0 is available.');
+    });
+    expect(screen.getByRole('button', { name: 'Restart to update' })).toBeDefined();
+  });
+
+  it('offers a postponed version again after a check', async () => {
+    setup({ ...idle, availableVersion: '1.1.0' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Later' }));
+    expect(screen.queryByRole('status', { name: 'Update' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Later' }));
+    expect(screen.queryByRole('status', { name: 'Update' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
+    expect(await screen.findByRole('button', { name: 'Restart to update' })).toBeDefined();
+  });
+
+  it('keeps a postponed version hidden while the host checks in the background', async () => {
+    const { calls, change } = setup({ ...idle, availableVersion: '1.1.0' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Later' }));
+
+    change({ ...idle, availableVersion: '1.1.0', phase: 'Checking' });
+
+    await waitFor(() => {
+      expect(calls.filter((call) => call === 'GET /api/app/update')).toHaveLength(2);
+    });
+    expect(screen.queryByRole('status', { name: 'Update' })).toBeNull();
+  });
+
+  it('says why a check failed, and only when it was asked for', async () => {
+    const failed = { ...idle, error: 'Checking for updates failed: offline' };
+    const { calls } = setup(failed);
+    await waitFor(() => {
+      expect(calls).toContain('GET /api/app/update');
+    });
+    expect(screen.queryByRole('status', { name: 'Update' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('status', { name: 'Update' }).textContent).toContain(
+        'Checking for updates failed: offline',
+      );
+    });
+  });
+
+  it('says that a development build does not update itself', async () => {
+    setup({ ...idle, supported: false, currentVersion: null });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('status', { name: 'Update' }).textContent).toContain(
+        'This build of Burl does not update itself.',
+      );
+    });
   });
 
   it('shows why updating failed', async () => {
