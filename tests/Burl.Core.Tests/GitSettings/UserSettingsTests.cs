@@ -426,6 +426,10 @@ public sealed class UserSettingsTests : IDisposable
         _config.Text.ShouldBe(Bob);
     }
 
+    /// <summary>A pull puts local changes aside, and the line endings of texts stay, also on Windows.</summary>
+    private const string KeepsLineEndings =
+        "[user]\n\tname = Alice Example\n\temail = alice@example.com\n[pull]\n\trebase = true\n[rebase]\n\tautoStash = true\n[core]\n\tautocrlf = false\n\teol = lf\n";
+
     /// <summary>
     /// A pull looks whether git would damage the local changes, and git reads the settings again for the rebase. With the change
     /// in between git would put a line end of Windows into the binary file.
@@ -435,9 +439,8 @@ public sealed class UserSettingsTests : IDisposable
     [InlineData(true)]
     public async Task ItWaitsForAPullThatHasReadTheSettings(bool undoes)
     {
-        const string Safe = "[user]\n\tname = Alice Example\n\temail = alice@example.com\n[pull]\n\trebase = true\n[rebase]\n\tautoStash = true\n[core]\n\tautocrlf = false\n";
         byte[] binary = [0, 7, 0x0A, 8, 0x0A, 9, 0];
-        _config.Text = undoes ? Safe.Replace("autocrlf = false", "autocrlf = true", StringComparison.Ordinal) : Safe;
+        _config.Text = undoes ? KeepsLineEndings.Replace("autocrlf = false", "autocrlf = true", StringComparison.Ordinal) : KeepsLineEndings;
         using var clones = new PulledRepository(binary);
         var id = undoes ? (await SetAsync(EditableSettingName.CoreAutoCrlf, "false")).Id : null;
         Task? change = null;
@@ -468,7 +471,7 @@ public sealed class UserSettingsTests : IDisposable
     public async Task APullSeesWhatAnotherProgramHasChangedDuringTheTransfer()
     {
         byte[] binary = [0, 7, 0x0A, 8, 0x0A, 9, 0];
-        _config.Text = "[user]\n\tname = Alice Example\n\temail = alice@example.com\n[pull]\n\trebase = true\n[rebase]\n\tautoStash = true\n[core]\n\tautocrlf = false\n";
+        _config.Text = KeepsLineEndings;
         using var clones = new PulledRepository(binary);
         using var runner = new ObservedGitRunner(Runners.Create())
         {

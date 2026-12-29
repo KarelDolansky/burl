@@ -111,8 +111,8 @@ public sealed class GitObjectReader : IAsyncDisposable
     }
 
     /// <summary>
-    /// Keeps no process waiting any more. What has begun may still read, with a process of its own for every object: a write must not
-    /// stop half way because the repository was closed or opened again.
+    /// Ends the processes. What has begun may still read, with new ones that end soon after the last request: a write must not stop
+    /// half way because the repository was closed or opened again.
     /// </summary>
     public Task RetireAsync() => Task.WhenAll(_check.RetireAsync(), _content.RetireAsync());
 
