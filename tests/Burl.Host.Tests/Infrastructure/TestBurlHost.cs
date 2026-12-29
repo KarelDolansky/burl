@@ -3,6 +3,7 @@ using Burl.Host.Features.App;
 using Burl.Host.Hosting;
 using Burl.Host.Instance;
 using Burl.Host.Security;
+using Burl.Testing;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
@@ -106,7 +107,7 @@ internal sealed class TestBurlHost : IAsyncDisposable
         await _app.DisposeAsync();
         if (_deleteStateDirectory)
         {
-            Directory.Delete(_stateDirectory, recursive: true);
+            TestDirectory.Delete(_stateDirectory);
         }
     }
 }

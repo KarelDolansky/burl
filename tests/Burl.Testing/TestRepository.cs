@@ -130,10 +130,16 @@ public sealed partial class TestRepository : IDisposable
         return commit;
     }
 
+    /// <summary>The file of a loose object.</summary>
+    public string ObjectFile(string id) => System.IO.Path.Combine(GitDirectory, "objects", id[..2], id[2..]);
+
     /// <summary>Changes the file of a loose object as a power failure can.</summary>
-    public void DamageObject(string id, ObjectDamage damage)
+    public void DamageObject(string id, ObjectDamage damage) => DamageFile(ObjectFile(id), damage);
+
+    /// <summary>Changes a file as a power failure can. An object stays read-only, as git leaves it.</summary>
+    public static void DamageFile(string file, ObjectDamage damage)
     {
-        var file = System.IO.Path.Combine(GitDirectory, "objects", id[..2], id[2..]);
+        var attributes = File.GetAttributes(file);
         File.SetAttributes(file, FileAttributes.Normal);
         switch (damage)
         {
@@ -153,8 +159,19 @@ public sealed partial class TestRepository : IDisposable
             case ObjectDamage.Deleted:
                 File.Delete(file);
                 break;
+            case ObjectDamage.Longer:
+                File.WriteAllBytes(file, [.. File.ReadAllBytes(file), .. new byte[500]]);
+                break;
+            case ObjectDamage.Shorter:
+                File.WriteAllBytes(file, File.ReadAllBytes(file)[..^3]);
+                break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(damage), damage, null);
+        }
+
+        if (File.Exists(file))
+        {
+            File.SetAttributes(file, attributes);
         }
     }
 

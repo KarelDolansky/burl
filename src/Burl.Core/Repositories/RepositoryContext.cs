@@ -53,6 +53,9 @@ public sealed record RepositoryContext(
     /// <summary>Finds tracked files that git would store wrong.</summary>
     internal UnstorableFiles UnstorableFiles { get; } = new();
 
+    /// <summary>The index of the working tree, for a local repository.</summary>
+    internal IndexFile Index { get; } = new(GitDirectory);
+
     public bool IsBare => WorkingTree is null;
 
     /// <summary>The repository is on another machine; Burl only reads it.</summary>

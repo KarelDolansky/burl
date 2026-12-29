@@ -1,9 +1,10 @@
+using Burl.Core.Repair;
 using Burl.Core.Staging;
 
 namespace Burl.Host.Features.Repositories;
 
-/// <summary>Removes the copies of old discards when Burl starts and once a day.</summary>
-internal sealed partial class DiscardBackupCleanup(DiscardBackupStore backups, TimeProvider timeProvider, ILogger<DiscardBackupCleanup> logger) : BackgroundService
+/// <summary>Removes the copies of old discards and repairs when Burl starts and once a day.</summary>
+internal sealed partial class BackupCleanup(DiscardBackupStore discards, RepairStore repairs, TimeProvider timeProvider, ILogger<BackupCleanup> logger) : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromDays(1);
 
@@ -14,7 +15,8 @@ internal sealed partial class DiscardBackupCleanup(DiscardBackupStore backups, T
         {
             do
             {
-                Prune();
+                Prune("discards", discards.Prune);
+                Prune("repairs", repairs.Prune);
             }
             while (await timer.WaitForNextTickAsync(stoppingToken));
         }
@@ -25,18 +27,18 @@ internal sealed partial class DiscardBackupCleanup(DiscardBackupStore backups, T
     }
 
     /// <summary>An exception that leaves a background service ends Burl.</summary>
-    private void Prune()
+    private void Prune(string kind, Action prune)
     {
         try
         {
-            backups.Prune();
+            prune();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            LogPruneFailed(logger, ex);
+            LogPruneFailed(logger, kind, ex);
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Removing the copies of old discards failed")]
-    private static partial void LogPruneFailed(ILogger logger, Exception exception);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Removing the copies of old {Kind} failed")]
+    private static partial void LogPruneFailed(ILogger logger, string kind, Exception exception);
 }

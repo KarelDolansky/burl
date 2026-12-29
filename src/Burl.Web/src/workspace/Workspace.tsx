@@ -14,6 +14,8 @@ import { useRemoteOperations } from '../remotes/useRemoteOperations';
 import { OperationBanner } from '../operations/OperationBanner';
 import { LostCommitsCommand } from '../branches/LostCommitsCommand';
 import { DiscardedChangesCommand } from '../changes/DiscardedChangesCommand';
+import { RepairNotice } from '../repair/RepairNotice';
+import { RepairProvider } from '../repair/RepairProvider';
 import { LeftStashNotice } from '../stashes/LeftStashNotice';
 import { StashChangesCommand } from '../stashes/StashChangesCommand';
 import { NavRail } from './NavRail';
@@ -69,55 +71,58 @@ function OpenWorkspace({ repository }: { repository: RepositoryInfo }) {
   }, [location.key, takesFocus]);
   return (
     <RepositoryAccessProvider remote={repository.remote}>
-      <div className="flex min-h-0 flex-1 flex-col">
-        <StatusStrip
-          repoId={repoId}
-          onSwitchBranch={
-            canSwitch
-              ? () => {
-                  setSwitching(true);
-                }
-              : undefined
-          }
-          actions={
-            writable ? (
-              <RemoteButtons repoId={repoId} remote={remote} hasWorkingTree={hasWorkingTree} />
-            ) : (
-              <ServerBadge server={repository.remote} />
-            )
-          }
-        />
-        {writable && <RemotePanel repoId={repoId} remote={remote} hasWorkingTree={hasWorkingTree} />}
-        {canSwitch && (
-          <BranchSwitcher
+      <RepairProvider repoId={repoId} available={writable}>
+        <div className="flex min-h-0 flex-1 flex-col">
+          <StatusStrip
             repoId={repoId}
-            headCommit={status.data?.branch.commit ?? null}
-            open={switching}
-            onOpen={() => {
-              setSwitching(true);
-            }}
-            onClose={() => {
-              setSwitching(false);
-            }}
+            onSwitchBranch={
+              canSwitch
+                ? () => {
+                    setSwitching(true);
+                  }
+                : undefined
+            }
+            actions={
+              writable ? (
+                <RemoteButtons repoId={repoId} remote={remote} hasWorkingTree={hasWorkingTree} />
+              ) : (
+                <ServerBadge server={repository.remote} />
+              )
+            }
           />
-        )}
-        <OperationBanner repoId={repoId} />
-        <LeftStashNotice repoId={repoId} />
-        {writable && <StashChangesCommand repoId={repoId} hasWorkingTree={hasWorkingTree} />}
-        {writable && hasWorkingTree && <DiscardedChangesCommand repoId={repoId} />}
-        <LostCommitsCommand repoId={repoId} writable={writable} hasWorkingTree={hasWorkingTree} />
-        <TrustNotice repoId={repoId} trust={repository.trust} />
-        {writable && hasWorkingTree && <SharedIndexNotice repoId={repoId} />}
-        {watchFailure !== null && <WatchNotice failure={watchFailure} />}
-        <div className="flex min-h-0 flex-1">
-          <NavRail repoId={repoId} main={main} />
-          <main ref={main} tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 outline-none">
-            <Outlet />
-          </main>
+          {writable && <RemotePanel repoId={repoId} remote={remote} hasWorkingTree={hasWorkingTree} />}
+          {canSwitch && (
+            <BranchSwitcher
+              repoId={repoId}
+              headCommit={status.data?.branch.commit ?? null}
+              open={switching}
+              onOpen={() => {
+                setSwitching(true);
+              }}
+              onClose={() => {
+                setSwitching(false);
+              }}
+            />
+          )}
+          <OperationBanner repoId={repoId} />
+          <LeftStashNotice repoId={repoId} />
+          {writable && <RepairNotice repoId={repoId} />}
+          {writable && <StashChangesCommand repoId={repoId} hasWorkingTree={hasWorkingTree} />}
+          {writable && hasWorkingTree && <DiscardedChangesCommand repoId={repoId} />}
+          <LostCommitsCommand repoId={repoId} writable={writable} hasWorkingTree={hasWorkingTree} />
+          <TrustNotice repoId={repoId} trust={repository.trust} />
+          {writable && hasWorkingTree && <SharedIndexNotice repoId={repoId} />}
+          {watchFailure !== null && <WatchNotice failure={watchFailure} />}
+          <div className="flex min-h-0 flex-1">
+            <NavRail repoId={repoId} main={main} />
+            <main ref={main} tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 outline-none">
+              <Outlet />
+            </main>
+          </div>
+          <QuickOpen repoId={repoId} available={!repository.isBare} />
+          <GoToRevision repoId={repoId} />
         </div>
-        <QuickOpen repoId={repoId} available={!repository.isBare} />
-        <GoToRevision repoId={repoId} />
-      </div>
+      </RepairProvider>
     </RepositoryAccessProvider>
   );
 }

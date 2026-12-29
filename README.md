@@ -43,6 +43,10 @@ working changes, diffs, history with a graph, branches, blame and file history.
   three-way merge view (HEAD, the file, the incoming version) or with one side's version of the whole file. **Stashes** with their staged, unstaged and untracked changes; stash all changes or those of the
   selected files, apply, pop or drop a stash. **Lost commits** after a reset, an amended commit, a rebase or a deleted
   branch are listed from git's reflog and brought back with a new branch.
+- **Repair** after a power failure: when `HEAD`, the index or objects are damaged, Burl shows what it can restore from your
+  files, the index and the reflog, and does it when you agree. Only content with the right checksum is restored, your
+  files stay as they are, and the damaged ones are kept for 30 days. **Check and repair the repository…** in the
+  command palette looks for damage at any time.
 - **Compare:** any two branches, tags or revisions, from their merge base (`a...b`) or directly (`a..b`), with the
   files and commits of the range.
 - **Files:** go to any tracked file with `Ctrl+P`, the tree at any revision with a syntax-highlighted preview, the

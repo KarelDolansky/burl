@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { expect, test } from './burl';
+import { expect, savedTabs, test } from './burl';
 
 function makeSecondRepository(workDirectory: string): string {
   const second = join(workDirectory, 'second');
@@ -22,17 +22,6 @@ function makeSecondRepository(workDirectory: string): string {
   ]);
   writeFileSync(join(second, 'notes.txt'), 'two\n');
   return second;
-}
-
-function savedTabs(workDirectory: string): string[] {
-  try {
-    const state = JSON.parse(readFileSync(join(workDirectory, 'state', 'app-state.json'), 'utf8')) as {
-      Tabs: { Path: string }[];
-    };
-    return state.Tabs.map((tab) => tab.Path);
-  } catch {
-    return [];
-  }
 }
 
 test('a start without a repository restores the tabs, their views and the active tab', async ({

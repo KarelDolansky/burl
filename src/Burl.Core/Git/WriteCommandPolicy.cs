@@ -14,6 +14,15 @@ public static class WriteCommandPolicy
     /// <summary>The arguments of a command that takes its paths from <see cref="GitRequest.StandardInputPaths"/>.</summary>
     public static IReadOnlyList<string> PathArguments { get; } = ["--pathspec-from-file=-", "--pathspec-file-nul"];
 
+    /// <summary>
+    /// A file in the git directory that an index is written to before it replaces the damaged one: this and a number that no other
+    /// repair has, so that nothing left over from an interrupted one is in the way.
+    /// </summary>
+    public const string IndexAsidePrefix = "burl-index-";
+
+    /// <summary>The option that names it.</summary>
+    public const string IndexOutput = "--index-output=";
+
     private static readonly FrozenDictionary<string, WriteCommandShape[]> Shapes = new Dictionary<string, WriteCommandShape[]>(StringComparer.Ordinal)
     {
         // Stage paths as they are in the working tree, deletions included.
@@ -29,6 +38,10 @@ public static class WriteCommandPolicy
             new(["--quiet", "--mixed"], TakesPaths: false, Values: 1),
             new(["--quiet", "--keep"], TakesPaths: false, Values: 1),
         ],
+
+        // Write an index with the files of the last commit, or an empty one before the first commit, beside the damaged one, which
+        // the repair then replaces under its lock. No files are changed.
+        ["read-tree"] = [new(["HEAD"], TakesPaths: false, WritesIndexAside: true), new(["--empty"], TakesPaths: false, WritesIndexAside: true)],
 
         // Take paths marked with add --intent-to-add out of the index. reset would bring back a staged deletion of them.
         ["rm"] = [new(["--quiet", "--cached"], TakesPaths: true)],
@@ -119,10 +132,15 @@ public static class WriteCommandPolicy
         ],
 
         // Write the contents of files, whose names come from standard input, right before they are stashed.
+        // To repair a repository: a file as it is, or an object made again, whose content comes from standard input.
         // Without -w it stores nothing: it tells what a file of that name would be stored as, which starts the filters.
         ["hash-object"] =
         [
             new(["-w", "--stdin-paths"], TakesPaths: false),
+            new(["-w", "--no-filters", "--stdin-paths"], TakesPaths: false),
+            new(["-w", "-t", "blob", "--stdin"], TakesPaths: false),
+            new(["-w", "-t", "tree", "--stdin"], TakesPaths: false),
+            new(["-w", "-t", "commit", "--stdin"], TakesPaths: false),
             new(["--stdin", "--path"], TakesPaths: false, Values: 1, FirstValueIsOptionArgument: true),
         ],
 
@@ -247,11 +265,23 @@ public static class WriteCommandPolicy
             throw new GitCommandNotAllowedException($"Refused to run {request}: it is not marked as a write.");
         }
 
+        if (request.IndexFile is { } index && (request.Subcommand != "update-index" || !IsIndexAside(index)))
+        {
+            throw new GitCommandNotAllowedException($"Refused to run {request}: it must not use another index.");
+        }
+
         if (!Shapes.TryGetValue(request.Subcommand, out var shapes) || !shapes.Any(shape => shape.Matches(request)))
         {
             throw new GitCommandNotAllowedException($"Refused to run {request}: it is not one of the write commands Burl runs.");
         }
     }
+
+    /// <summary>Whether a full path is one of a file aside.</summary>
+    internal static bool IsIndexAside(string file) =>
+        Path.IsPathFullyQualified(file)
+        && Path.GetFileName(file) is var name
+        && name.StartsWith(IndexAsidePrefix, StringComparison.Ordinal)
+        && Guid.TryParseExact(name[IndexAsidePrefix.Length..], "N", out _);
 
     /// <param name="Options">The options right after the subcommand, in this order.</param>
     /// <param name="TakesPaths">The options are followed by <see cref="PathArguments"/>, and standard input has the paths.</param>
@@ -266,12 +296,25 @@ public static class WriteCommandPolicy
     /// The options are followed by <c>--force-with-lease=&lt;branch&gt;:&lt;commit&gt;</c> with a full commit id, for the branch
     /// that the last value pushes under its own name. git replaces the remote branch only while it is at that commit.
     /// </param>
+    /// <param name="WritesIndexAside">
+    /// The options come after <c>--index-output=&lt;file&gt;</c> with a full path to a file whose name begins with <see cref="IndexAsidePrefix"/>.
+    /// </param>
     /// <param name="CreatesBranch">The first value is the full name of a branch, and an empty old value after the values makes git refuse one that exists.</param>
-    private sealed record WriteCommandShape(string[] Options, bool TakesPaths, int Values = 0, bool FirstValueIsOptionArgument = false, bool ValuesDifferInCase = false, int Parents = 0, bool CreatesBranch = false, bool HasLease = false)
+    private sealed record WriteCommandShape(string[] Options, bool TakesPaths, int Values = 0, bool FirstValueIsOptionArgument = false, bool ValuesDifferInCase = false, int Parents = 0, bool CreatesBranch = false, bool HasLease = false, bool WritesIndexAside = false)
     {
         public bool Matches(GitRequest request)
         {
             var rest = request.Arguments.Skip(1).ToList();
+            if (WritesIndexAside)
+            {
+                if (rest.Count == 0 || !rest[0].StartsWith(IndexOutput, StringComparison.Ordinal) || !IsIndexAside(rest[0][IndexOutput.Length..]))
+                {
+                    return false;
+                }
+
+                rest.RemoveAt(0);
+            }
+
             if (rest.Count < Options.Length || !rest.Take(Options.Length).SequenceEqual(Options, StringComparer.Ordinal))
             {
                 return false;

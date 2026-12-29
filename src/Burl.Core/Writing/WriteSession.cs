@@ -67,6 +67,12 @@ public sealed class WriteSession
     /// <summary>The objects that are in no pack.</summary>
     internal LooseObjects Objects { get; }
 
+    /// <summary>
+    /// Damaged objects do not stop the write. Only a repair sets it: it reads everything again that it has stored, so it knows
+    /// what git took for stored.
+    /// </summary>
+    internal bool StoresBesideDamaged { get; set; }
+
     /// <summary>The filters that must work before a command changes files.</summary>
     internal RequiredFilters RequiredFilters { get; set; } = RequiredFilters.None;
 
@@ -108,6 +114,7 @@ public sealed class WriteSession
     /// <exception cref="RepositoryLockedException">Another git process holds a lock of the repository.</exception>
     /// <exception cref="DamagedObjectsException">The repository has damaged objects that git takes for stored.</exception>
     /// <exception cref="HeadUnreadableException">git would take the current branch for one without commits.</exception>
+    /// <exception cref="IndexDamagedException">The command uses the index, which is damaged.</exception>
     /// <exception cref="RefFileSharedException">git takes the commits of another branch for those of the current one.</exception>
     public async Task<GitResult> RunAsync(IReadOnlyList<string> arguments, WriteInput input, CancellationToken cancellationToken)
     {
@@ -120,13 +127,22 @@ public sealed class WriteSession
         }
 
         var movesHead = HeadCommands.Contains(request.Subcommand);
-        var dependsOnHead = movesHead || changesFiles;
+        var dependsOnHead = movesHead || changesFiles || request.Subcommand == "read-tree";
         if (!ChangesOnlyStashList(arguments))
         {
             await _index.WaitAsync(request.Subcommand, cancellationToken);
         }
 
-        await Objects.EnsureNoneDamagedAsync(arguments, cancellationToken);
+        if (IndexLock.IsUsedBy(request.Subcommand) && request.Subcommand != "read-tree" && input.IndexFile is null)
+        {
+            await _repository.Index.EnsureWholeAsync(cancellationToken);
+        }
+
+        if (!StoresBesideDamaged)
+        {
+            await Objects.EnsureNoneDamagedAsync(arguments, cancellationToken);
+        }
+
         var autoStash = await AutoStash.BeforeAsync(this, arguments, cancellationToken);
         var rollback = MergeMayLoseChanges && request.Subcommand == "merge" ? await MergeRollback.PrepareAsync(this, cancellationToken) : null;
         if (dependsOnHead && Head is { } seen)
@@ -243,7 +259,20 @@ public sealed class WriteSession
     /// </summary>
     /// <exception cref="BranchChangedException">The other program has checked out another branch.</exception>
     /// <exception cref="HeadMovedException">The other program has moved the branch.</exception>
+    /// <exception cref="IndexDamagedException">The index is damaged, and git may not notice it.</exception>
     internal async Task BeginAsync(CancellationToken cancellationToken)
+    {
+        await WaitUntilIsStillAsync(cancellationToken);
+
+        // The way out of an unreadable HEAD needs no index, and the index cannot be repaired before it.
+        if (await _repository.Index.IsDamagedAsync(cancellationToken) && await UnreadableHead.FindAsync(_repository, cancellationToken) is null)
+        {
+            throw new IndexDamagedException();
+        }
+    }
+
+    /// <summary>Like <see cref="BeginAsync"/>, for a write that repairs the index.</summary>
+    internal async Task WaitUntilIsStillAsync(CancellationToken cancellationToken)
     {
         var head = HeadPosition.ReadAsync(this, cancellationToken);
         var hasWaited = await _index.WaitAsync(cancellationToken);
@@ -279,6 +308,7 @@ public sealed class WriteSession
             ConfigOverrides = overrides,
             Unattended = input.Unattended,
             ReflogAction = input.ReflogAction,
+            IndexFile = input.IndexFile,
         };
     }
 
@@ -360,6 +390,7 @@ public sealed class WriteSession
 /// <param name="WritesManyObjects">The command writes many objects and no ref to them, so they may reach the disk together at its end.</param>
 /// <param name="IgnoresOutput">The standard output is dropped, however long it is.</param>
 /// <param name="ReflogAction">What the reflog says the command was a part of (<see cref="GitRequest.ReflogAction"/>).</param>
+/// <param name="IndexFile">The index that the command uses instead of that of the repository (<see cref="GitRequest.IndexFile"/>).</param>
 public sealed record WriteInput(
     Stream? StandardInput,
     TimeSpan? Timeout,
@@ -370,7 +401,8 @@ public sealed record WriteInput(
     bool Unattended = false,
     bool WritesManyObjects = false,
     bool IgnoresOutput = false,
-    string? ReflogAction = null)
+    string? ReflogAction = null,
+    string? IndexFile = null)
 {
     public static WriteInput None { get; } = new(null, null);
 }

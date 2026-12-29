@@ -1,6 +1,6 @@
 import { test as base, type Locator, type Page } from '@playwright/test';
 import { execFileSync, spawn, type ChildProcess, type ChildProcessByStdio } from 'node:child_process';
-import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -117,6 +117,18 @@ export async function preferencesSaved(page: Page, name: string, value: string):
   );
   if (!response.ok()) {
     throw new Error(`Saving the preferences failed with ${String(response.status())}.`);
+  }
+}
+
+/** The folders of the tabs that the next start restores. */
+export function savedTabs(workDirectory: string): string[] {
+  try {
+    const state = JSON.parse(readFileSync(join(workDirectory, 'state', 'app-state.json'), 'utf8')) as {
+      Tabs: { Path: string }[];
+    };
+    return state.Tabs.map((tab) => tab.Path);
+  } catch {
+    return [];
   }
 }
 

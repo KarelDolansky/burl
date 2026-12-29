@@ -118,6 +118,25 @@ public sealed class AppStateEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_tab_with_a_damaged_head_is_skipped_with_what_it_can_have_named()
+    {
+        Assert.SkipUnless(_first.HasRefFiles, "There is nothing to choose.");
+        await RunSessionAsync(async client =>
+        {
+            var first = await OpenAsync(client, _first.Path);
+            await SaveTabsAsync(client, new TabsRequest([new TabEntry(first, null, null)], first, null));
+        });
+        TestRepository.DamageFile(Path.Combine(_first.GitDirectory, "HEAD"), ObjectDamage.Zeros);
+
+        await RunSessionAsync(async client =>
+        {
+            var skipped = (await RestoreAtStartupAsync(client)).Skipped.ShouldHaveSingleItem();
+            skipped.Path.ShouldBe(_first.Path);
+            skipped.DamagedHead.ShouldNotBeNull().Branch.ShouldBe("main");
+        });
+    }
+
+    [Fact]
     public async Task A_tab_whose_folder_is_gone_is_skipped()
     {
         var gone = TestRepository.Create();
@@ -166,7 +185,7 @@ public sealed class AppStateEndpointsTests : IAsyncLifetime
                 restored.Waiting.ShouldBe(isConnected ? 1 : 0);
 
                 var skipped = (isConnected ? await RestoreAsync(client) : restored).Skipped.ShouldHaveSingleItem();
-                skipped.ShouldBe(new SkippedTab(_first.Path, isConnected ? "The drive does not answer." : "The drive is not connected.", CanRetry: true));
+                skipped.ShouldBe(new SkippedTab(_first.Path, isConnected ? "The drive does not answer." : "The drive is not connected.", CanRetry: true, DamagedHead: null));
             },
             probe);
 

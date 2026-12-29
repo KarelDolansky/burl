@@ -15,6 +15,9 @@ public sealed record GitCapabilities(GitVersion Version)
     /// <summary><c>worktree list --porcelain -z</c>: paths and lock reasons may contain line breaks (2.36).</summary>
     public bool WorktreeListNul => Version >= new GitVersion(2, 36, 0);
 
+    /// <summary><c>ls-files --sparse</c>: a sparse index is listed as it is; otherwise git writes directory objects to list all files (2.36).</summary>
+    public bool ListsSparseIndex => Version >= new GitVersion(2, 36, 0);
+
     /// <summary><c>core.fsync</c>: refs and the index reach the disk before a write ends, not only objects (2.36).</summary>
     public bool Fsync => Version >= new GitVersion(2, 36, 0);
 

@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from './burl';
@@ -16,6 +17,11 @@ function writeIndexAsTheOtherSystem(repository: string): void {
   index.writeUInt32BE(1_600_000_000, headerLength);
   index.writeUInt32BE(isWindows ? 53 : 0, headerLength + 16);
   index.writeUInt32BE(isWindows ? 987_654 : 0, headerLength + 20);
+  const format = execFileSync('git', ['-C', repository, 'rev-parse', '--show-object-format'], {
+    encoding: 'utf8',
+  }).trim();
+  const end = index.length - createHash(format).digest().length;
+  createHash(format).update(index.subarray(0, end)).digest().copy(index, end);
   writeFileSync(path, index);
 }
 

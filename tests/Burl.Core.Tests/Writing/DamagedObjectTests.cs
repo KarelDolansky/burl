@@ -196,6 +196,44 @@ public sealed class DamagedObjectTests : IDisposable
         string IdOf(int number) => _repository.WriteFile("lost.txt", $"{number}\n").Git("hash-object", "lost.txt");
     }
 
+    /// <summary>A power failure can leave a file longer or shorter than what was written, and git reads neither.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4096)]
+    [InlineData(-1)]
+    [InlineData(-4)]
+    [InlineData(-5)]
+    public async Task ObjectWithTheWrongEnd_StopsAWriteToo(int added)
+    {
+        var id = _repository.Git("hash-object", "-w", "work.txt");
+        var file = _repository.ObjectFile(id);
+        var content = await File.ReadAllBytesAsync(file, Token);
+        File.SetAttributes(file, FileAttributes.Normal);
+        await File.WriteAllBytesAsync(file, added > 0 ? [.. content, .. new byte[added]] : content[..^-added], Token);
+        _repository.TryGit("fsck", "--no-dangling").ExitCode.ShouldNotBe(0);
+        await using var context = await OpenAsync();
+
+        var failure = await Should.ThrowAsync<DamagedObjectsException>(() => StoreAsync("stage", context));
+
+        failure.Paths.ShouldBe([$"objects/{id[..2]}/{id[2..]}"]);
+    }
+
+    /// <summary>A copy to a disk that knows no case, and back, can change the case of names. git finds the object only there.</summary>
+    [Fact]
+    public async Task ObjectWithANameInUpperCase_IsNotDamaged()
+    {
+        var id = Enumerable.Range(0, 1000)
+            .Select(number => _repository.WriteFile("other.txt", $"{number}\n").Git("hash-object", "-w", "other.txt"))
+            .First(id => char.IsAsciiLetter(id[0]) && Directory.EnumerateFiles(Path.GetDirectoryName(_repository.ObjectFile(id))!).Count() == 1);
+        var directory = Path.GetDirectoryName(_repository.ObjectFile(id))!;
+        Directory.Move(directory, directory + "-");
+        Directory.Move(directory + "-", Path.Combine(_repository.GitDirectory, "objects", id[..2].ToUpperInvariant()));
+        await using var context = await OpenAsync();
+
+        (await new LooseObjects(context.CommonDirectory).ScanAsync(Token)).Damaged.ShouldBeEmpty();
+        await StoreAsync("stage", context);
+    }
+
     [Fact]
     public async Task FilesThatAreNoObjects_DoNotMatter()
     {

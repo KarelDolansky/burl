@@ -2,6 +2,18 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [1.14.0] - 2026-12-29
+
+### Features
+
+- **repair:** Repair a repository that a power failure has damaged: `HEAD`, the index, files, folders and commits
+- **repair:** Check a repository for damage at any time: Check and repair the repository… in the command palette
+
+### Bug fixes
+
+- **git:** Notice an index that is cut off although git still reads it
+- **git:** Notice an object with a few bytes too many or too few, and read objects whose names are in upper case
+
 ## [1.13.0] - 2026-12-28
 
 ### Features

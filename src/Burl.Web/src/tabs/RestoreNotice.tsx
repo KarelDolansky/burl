@@ -1,6 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { forgetPreviousTabs, restorePreviousTabs } from '../api/appState';
 import { queryKeys } from '../api/queryKeys';
+import { OpenAfterHeadRepair } from '../repair/OpenAfterHeadRepair';
 import { DismissibleError } from '../ui/DismissibleError';
 import { useRestoreTabs } from './useRestoreTabs';
 import { useIsRestoringTabs, useSkippedTabs, useTabSession } from './useTabSession';
@@ -25,6 +27,7 @@ export function RestoreNotice() {
       await queryClient.invalidateQueries({ queryKey: queryKeys.previousTabs });
     },
   });
+  const [repairing, setRepairing] = useState<string | null>(null);
   if (skipped.length === 0) {
     return null;
   }
@@ -32,6 +35,7 @@ export function RestoreNotice() {
   const unavailable = skipped.filter((tab) => tab.canRetry).length;
   const pending = restoring || close.isPending;
   const failed = retry.error !== null ? retry : close;
+  const repaired = skipped.find((tab) => tab.path === repairing);
   return (
     <>
       <div
@@ -49,6 +53,18 @@ export function RestoreNotice() {
               <li key={tab.path} className="wrap-anywhere">
                 <span className="font-mono">{tab.path}</span>{' '}
                 <span className="text-muted">({tab.reason})</span>
+                {tab.damagedHead !== null && (
+                  <button
+                    type="button"
+                    className={`ml-1 ${buttonClass}`}
+                    disabled={pending}
+                    onClick={() => {
+                      setRepairing(tab.path);
+                    }}
+                  >
+                    Repair…
+                  </button>
+                )}
               </li>
             ))}
           </ul>
@@ -95,6 +111,15 @@ export function RestoreNotice() {
         </button>
       </div>
       {failed.error !== null && <DismissibleError error={failed.error} onDismiss={failed.reset} />}
+      {repaired !== undefined && repaired.damagedHead !== null && (
+        <OpenAfterHeadRepair
+          path={repaired.path}
+          choices={repaired.damagedHead}
+          onClose={() => {
+            setRepairing(null);
+          }}
+        />
+      )}
     </>
   );
 }

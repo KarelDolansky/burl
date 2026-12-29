@@ -1,7 +1,5 @@
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
-using System.Text.Json;
-using System.Text.RegularExpressions;
 using Burl.Core.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -87,8 +85,7 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
     /// <summary>The state of a file that does not exist.</summary>
     public const string Missing = "missing";
 
-    private const string ManifestName = "manifest.json";
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+    private readonly CopyDirectories _directories = new(options.Value.Directory, options.Value.Retention, time, (name, exception) => LogRemoveFailed(logger, name, exception));
 
     /// <summary>The time now, in UTC.</summary>
     internal DateTime Now => time.GetUtcNow().UtcDateTime;
@@ -124,19 +121,17 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
         }
 
         Prune(total);
-        var now = time.GetUtcNow();
-        var id = $"{now.ToString("yyyyMMdd'T'HHmmssfff", CultureInfo.InvariantCulture)}-{Guid.NewGuid():N}"[..27];
-        var directory = Directory.CreateDirectory(Path.Combine(options.Value.Directory, id));
+        var (directory, now) = _directories.Create();
         try
         {
-            var backup = new DiscardBackup(id, repository, now, Complete: false, Copy(files, directory.FullName, cancellationToken), cause);
+            var backup = new DiscardBackup(directory.Name, repository, now, Complete: false, Copy(files, directory.FullName, cancellationToken), cause);
             await DiskFlush.FilesAsync([.. backup.Files.Where(file => file.Backup is not null).Select(file => CopyOf(backup, file))], cancellationToken);
-            await WriteManifestAsync(backup, cancellationToken);
+            await _directories.WriteManifestAsync(backup.Id, backup, cancellationToken);
             return backup;
         }
         catch
         {
-            Remove(directory);
+            _directories.Remove(directory);
             throw;
         }
     }
@@ -182,7 +177,7 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
             Complete = true,
             Files = [.. backup.Files.Select(file => file with { After = after[file.Path] })],
         };
-        await WriteManifestAsync(complete, cancellationToken);
+        await _directories.WriteManifestAsync(complete.Id, complete, cancellationToken);
         return complete;
     }
 
@@ -204,10 +199,8 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
     }
 
     /// <exception cref="DiscardBackupNotFoundException">No backup has this id (unknown, expired or undone).</exception>
-    public async Task<DiscardBackup> ReadAsync(string id, CancellationToken cancellationToken)
-    {
-        return (IdPattern().IsMatch(id) ? await ReadManifestAsync(id, cancellationToken) : null) ?? throw new DiscardBackupNotFoundException(id);
-    }
+    public async Task<DiscardBackup> ReadAsync(string id, CancellationToken cancellationToken) =>
+        await _directories.ReadManifestAsync<DiscardBackup>(id, cancellationToken) ?? throw new DiscardBackupNotFoundException(id);
 
     /// <summary>The backups of a working tree that are not older than the retention, newest first; also those that are not complete.</summary>
     /// <param name="repository">The working tree.</param>
@@ -215,9 +208,9 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
     public async Task<IReadOnlyList<DiscardBackup>> ListAsync(string repository, CancellationToken cancellationToken)
     {
         var backups = new List<DiscardBackup>();
-        foreach (var directory in NewestFirst().Where(directory => !IsExpired(directory)))
+        foreach (var directory in _directories.NewestFirst().Where(directory => !_directories.IsExpired(directory)))
         {
-            if (await ReadManifestAsync(directory.Name, cancellationToken) is { } backup && BelongsTo(backup, repository))
+            if (await _directories.ReadManifestAsync<DiscardBackup>(directory.Name, cancellationToken) is { } backup && BelongsTo(backup, repository))
             {
                 backups.Add(backup);
             }
@@ -264,32 +257,7 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
     public void Delete(DiscardBackup backup)
     {
         ArgumentNullException.ThrowIfNull(backup);
-        Remove(new DirectoryInfo(Path.Combine(options.Value.Directory, backup.Id)));
-    }
-
-    /// <summary>
-    /// Removes a backup, its manifest first: without one, a copy that another program holds open belongs to no discard.
-    /// It is removed after the retention, and must not stop the discard or undo that is going on.
-    /// </summary>
-    private void Remove(DirectoryInfo directory)
-    {
-        try
-        {
-            File.Delete(Path.Combine(directory.FullName, ManifestName));
-            if (OperatingSystem.IsWindows())
-            {
-                foreach (var copy in directory.EnumerateFiles().Where(file => file.IsReadOnly))
-                {
-                    copy.IsReadOnly = false;
-                }
-            }
-
-            directory.Delete(recursive: true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            LogRemoveFailed(logger, directory.Name, ex);
-        }
+        _directories.Remove(new DirectoryInfo(Path.Combine(options.Value.Directory, backup.Id)));
     }
 
     /// <summary>Removes the backups older than the retention, and the oldest ones while all take more than the total limit.</summary>
@@ -298,61 +266,18 @@ public sealed partial class DiscardBackupStore(IOptions<DiscardBackupOptions> op
     private void Prune(long neededBytes)
     {
         var total = neededBytes;
-        foreach (var directory in NewestFirst())
+        foreach (var directory in _directories.NewestFirst())
         {
             total += directory.EnumerateFiles().Sum(file => file.Length);
-            if (total > options.Value.MaxTotalBytes || IsExpired(directory))
+            if (total > options.Value.MaxTotalBytes || _directories.IsExpired(directory))
             {
-                Remove(directory);
+                _directories.Remove(directory);
             }
         }
     }
 
-    /// <summary>The directories of the backups; their names start with the time of the discard.</summary>
-    private List<DirectoryInfo> NewestFirst()
-    {
-        var root = new DirectoryInfo(options.Value.Directory);
-        return root.Exists
-            ? [.. root.EnumerateDirectories().Where(directory => IdPattern().IsMatch(directory.Name)).OrderByDescending(directory => directory.Name, StringComparer.Ordinal)]
-            : [];
-    }
-
-    private bool IsExpired(DirectoryInfo directory) => directory.CreationTimeUtc < (time.GetUtcNow() - options.Value.Retention).UtcDateTime;
-
-    /// <returns><see langword="null"/> when the backup is damaged or gone, or was not finished: the discard did not start then.</returns>
-    private async Task<DiscardBackup?> ReadManifestAsync(string id, CancellationToken cancellationToken)
-    {
-        try
-        {
-            await using var stream = File.OpenRead(Path.Combine(options.Value.Directory, id, ManifestName));
-            return await JsonSerializer.DeserializeAsync<DiscardBackup>(stream, Json, cancellationToken);
-        }
-        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or JsonException)
-        {
-            return null;
-        }
-    }
-
-    private async Task WriteManifestAsync(DiscardBackup backup, CancellationToken cancellationToken)
-    {
-        var directory = Path.Combine(options.Value.Directory, backup.Id);
-        var temporary = Path.Combine(directory, ManifestName + ".tmp");
-        await using (var stream = File.Create(temporary))
-        {
-            await JsonSerializer.SerializeAsync(stream, backup, Json, cancellationToken);
-            stream.Flush(flushToDisk: true);
-        }
-
-        var manifest = Path.Combine(directory, ManifestName);
-        File.Move(temporary, manifest, overwrite: true);
-        await DiskFlush.FilesAsync([manifest], cancellationToken);
-    }
-
     [LoggerMessage(Level = LogLevel.Warning, Message = "Removing the discard backup {Id} failed")]
     private static partial void LogRemoveFailed(ILogger logger, string id, Exception exception);
-
-    [GeneratedRegex("^[0-9]{8}T[0-9]{9}-[0-9a-f]{8}$")]
-    private static partial Regex IdPattern();
 }
 
 /// <summary>No backup has the id: it is unknown, expired or already undone.</summary>

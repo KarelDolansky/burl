@@ -52,6 +52,11 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
     public Task RunOnRefsAsync(RepositoryContext repository, Func<WriteSession, CancellationToken, Task> write, CancellationToken cancellationToken) =>
         RunCoreAsync(repository, WithoutResult(write), WriteStart.OnRefs, cancellationToken, CancellationToken.None);
 
+    /// <summary>Runs a local write that repairs the repository, so it starts also when the index is damaged.</summary>
+    /// <inheritdoc cref="RunAsync{T}"/>
+    internal Task<T> RunRepairAsync<T>(RepositoryContext repository, Func<WriteSession, CancellationToken, Task<T>> write, CancellationToken cancellationToken) =>
+        RunCoreAsync(repository, write, WriteStart.OnDamagedIndex, cancellationToken, CancellationToken.None);
+
     /// <summary>
     /// Runs a write that waits for another machine (a fetch, pull or push) and stays cancellable all the time. Files are
     /// saved beside it until it calls <see cref="WriteSession.HoldWorkingTreeAsync"/>.
@@ -179,7 +184,13 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
                 await files.TakeAsync(untilStarted);
             }
 
-            await Task.WhenAll(PrepareAsync(session, untilStarted), start == WriteStart.WithIndex ? session.BeginAsync(untilStarted) : Task.CompletedTask);
+            var index = start switch
+            {
+                WriteStart.WithIndex => session.BeginAsync(untilStarted),
+                WriteStart.OnDamagedIndex => session.WaitUntilIsStillAsync(untilStarted),
+                _ => Task.CompletedTask,
+            };
+            await Task.WhenAll(PrepareAsync(session, untilStarted), index);
             result = await write(session, whileRunning);
         }
         catch (Exception exception) when (session.PutAside is not null)
@@ -267,6 +278,9 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
     {
         /// <summary>Its turn to change files, and other programs that use the index.</summary>
         WithIndex,
+
+        /// <summary>The same, and the index may be damaged.</summary>
+        OnDamagedIndex,
 
         /// <summary>Its turn to change files.</summary>
         OnRefs,

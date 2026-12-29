@@ -21,8 +21,8 @@ internal sealed class IndexLock(string gitDirectory, GitOptions options)
 
     private static readonly FrozenSet<string> Commands = FrozenSet.ToFrozenSet(
         [
-            "add", "apply", "checkout", "cherry-pick", "commit", "merge", "rebase", "reset", "restore", "revert",
-            "rm", "stash", "switch", "update-index", "write-tree",
+            "add", "apply", "checkout", "cherry-pick", "commit", "merge", "read-tree", "rebase", "reset", "restore",
+            "revert", "rm", "stash", "switch", "update-index", "write-tree",
         ],
         StringComparer.Ordinal);
 
@@ -32,6 +32,10 @@ internal sealed class IndexLock(string gitDirectory, GitOptions options)
     /// <summary>The index as it was after the last write of this application, or after the last one that it has waited for.</summary>
     private Version? _known;
 
+    /// <param name="command">git's subcommand.</param>
+    /// <returns>Whether it takes the lock.</returns>
+    public static bool IsUsedBy(string command) => Commands.Contains(command);
+
     /// <summary>
     /// Before a command that takes the lock, waits until no other process uses the index, at most
     /// <see cref="GitOptions.IndexLockWait"/>. After that git may start anyway and report the lock.
@@ -39,7 +43,7 @@ internal sealed class IndexLock(string gitDirectory, GitOptions options)
     /// <param name="command">git's subcommand.</param>
     /// <param name="cancellationToken">Cancels the wait.</param>
     public Task WaitAsync(string command, CancellationToken cancellationToken) =>
-        Commands.Contains(command) ? WaitAsync(cancellationToken) : Task.CompletedTask;
+        IsUsedBy(command) ? WaitAsync(cancellationToken) : Task.CompletedTask;
 
     /// <summary>Waits as before a command that takes the lock.</summary>
     /// <returns>Whether another process has used the index meanwhile, or right before.</returns>
@@ -91,7 +95,7 @@ internal sealed class IndexLock(string gitDirectory, GitOptions options)
     /// <param name="command">git's subcommand.</param>
     public void NoteOwn(string command)
     {
-        if (Commands.Contains(command))
+        if (IsUsedBy(command))
         {
             _known = Version.Of(_index);
         }

@@ -4,6 +4,8 @@ namespace Burl.Core.Tests.Git;
 
 public sealed class WriteCommandPolicyTests
 {
+    private const string IndexAside = "burl-index-0123456789abcdef0123456789abcdef";
+
     [Theory]
     [InlineData("commit --quiet --cleanup=whitespace --file=-")]
     [InlineData("commit --quiet --cleanup=whitespace --amend --file=-")]
@@ -42,6 +44,10 @@ public sealed class WriteCommandPolicyTests
     [InlineData("stash create")]
     [InlineData("write-tree")]
     [InlineData("hash-object -w --stdin-paths")]
+    [InlineData("hash-object -w --no-filters --stdin-paths")]
+    [InlineData("hash-object -w -t blob --stdin")]
+    [InlineData("hash-object -w -t tree --stdin")]
+    [InlineData("hash-object -w -t commit --stdin")]
     [InlineData("hash-object --stdin --path a.txt")]
     [InlineData("hash-object --stdin --path -a.txt")]
     [InlineData("stash drop stash@{2}")]
@@ -191,7 +197,16 @@ public sealed class WriteCommandPolicyTests
     [InlineData("hash-object -w --stdin --path a.txt")]
     [InlineData("hash-object --stdin --path")]
     [InlineData("hash-object --stdin --path a.txt b.txt")]
-    [InlineData("hash-object -w --no-filters --stdin-paths")]
+    [InlineData("hash-object -w --no-filters a.txt")]
+    [InlineData("hash-object -w -t tag --stdin")]
+    [InlineData("hash-object -w -t tree --literally --stdin")]
+    [InlineData("read-tree")]
+    [InlineData("read-tree HEAD")]
+    [InlineData("read-tree --empty")]
+    [InlineData("read-tree --index-output=burl-index-0123456789abcdef0123456789abcdef HEAD")]
+    [InlineData("read-tree HEAD~1")]
+    [InlineData("read-tree -u HEAD")]
+    [InlineData("read-tree --reset -u HEAD")]
     [InlineData("stash drop")]
     [InlineData("stash drop --quiet stash@{0}")]
     [InlineData("stash drop stash@{0} stash@{1}")]
@@ -284,6 +299,35 @@ public sealed class WriteCommandPolicyTests
     [Fact]
     public void Validate_RejectsPathsForACommandWithoutThem() =>
         Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(Write("merge --abort") with { StandardInputPaths = ["a.txt"] }));
+
+    /// <summary>Never the index itself: the repair looks at it again before it replaces it.</summary>
+    [Fact]
+    public void Validate_WritesAnIndexOnlyAside()
+    {
+        var directory = Path.GetTempPath();
+        foreach (var source in new[] { "HEAD", "--empty" })
+        {
+            Should.NotThrow(() => WriteCommandPolicy.Validate(ReadTree(Path.Combine(directory, IndexAside), source)));
+            Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(ReadTree(Path.Combine(directory, "index"), source)));
+            Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(ReadTree(Path.Combine(directory, "burl-index-1"), source)));
+            Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(ReadTree(IndexAside, source)));
+        }
+
+        Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(ReadTree(Path.Combine(directory, IndexAside), "main")));
+
+        static GitRequest ReadTree(string file, string source) => new(".", "read-tree", $"--index-output={file}", source) { Writes = true };
+    }
+
+    [Fact]
+    public void Validate_RefreshesAnotherIndexOnlyAside()
+    {
+        var aside = Path.Combine(Path.GetTempPath(), IndexAside);
+
+        Should.NotThrow(() => WriteCommandPolicy.Validate(Write("update-index -q --refresh") with { IndexFile = aside }));
+        Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(Write("update-index -q --refresh") with { IndexFile = Path.Combine(Path.GetTempPath(), "index") }));
+        Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(Write("update-index -q --refresh") with { IndexFile = IndexAside }));
+        Should.Throw<GitCommandNotAllowedException>(() => WriteCommandPolicy.Validate(Write("write-tree") with { IndexFile = aside }));
+    }
 
     [Fact]
     public void Validate_RejectsARequestNotMarkedAsAWrite() =>

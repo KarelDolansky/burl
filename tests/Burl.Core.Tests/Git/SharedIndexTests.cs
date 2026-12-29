@@ -23,6 +23,7 @@ public sealed class SharedIndexTests : IDisposable
 
         _repository.Commit("Initial");
         _repository.Git("branch", "other");
+        _repository.WriteFile("main.txt", "main\n").Commit("Main");
         _repository.Git("config", "core.checkStat", "minimal");
     }
 

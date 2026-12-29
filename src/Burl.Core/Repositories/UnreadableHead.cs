@@ -90,7 +90,7 @@ internal static class UnreadableHead
 /// <param name="stored">The name in other letter case that git has the branch under; <see langword="null"/> when that is not the cause.</param>
 public sealed class HeadUnreadableException(string? branch, string? stored = null)
     : Exception(stored is null
-        ? $"git cannot read the last commit of {(branch is null ? "the detached HEAD" : $"the branch '{branch}'")}, as after a power failure, so it cannot tell what changed. Your files are as they were. To go on, create a branch from an earlier commit and switch to it: that changes no files, and what is staged stays staged."
+        ? $"git cannot read the last commit of {(branch is null ? "the detached HEAD" : $"the branch '{branch}'")}, as after a power failure, so it cannot tell what changed. Your files are as they were. Choose Repair to see whether the commit can be restored. When it cannot, create a branch from an earlier commit and switch to it: that changes no files, and what is staged stays staged."
         : $"git has the branch '{branch}' under the name '{stored}', because this disk does not tell upper and lower case apart, and so takes it for a branch without commits. Your files are as they were. To go on, switch to '{stored}': that changes no files, and what is staged stays staged.")
 {
     public string? Branch => branch;

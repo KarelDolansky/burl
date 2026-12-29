@@ -108,8 +108,18 @@ describe('useLaunchRequests', () => {
   });
 
   describe('with tabs on a server', () => {
-    const unreached = { path: 'ssh://server.test/srv/app', reason: 'No answer.', canRetry: true };
-    const gone = { path: '/work/gone', reason: 'The folder no longer exists.', canRetry: false };
+    const unreached = {
+      path: 'ssh://server.test/srv/app',
+      reason: 'No answer.',
+      canRetry: true,
+      damagedHead: null,
+    };
+    const gone = {
+      path: '/work/gone',
+      reason: 'The folder no longer exists.',
+      canRetry: false,
+      damagedHead: null,
+    };
 
     function slowServer() {
       let answer: (restored: RestoredTabs) => void = () => undefined;
@@ -144,7 +154,12 @@ describe('useLaunchRequests', () => {
     });
 
     it('lists a tab once whose drive is missing in both steps, and not at all once it opened', async () => {
-      const missing = (path: string) => ({ path, reason: 'The drive is not connected.', canRetry: true });
+      const missing = (path: string) => ({
+        path,
+        reason: 'The drive is not connected.',
+        canRetry: true,
+        damagedHead: null,
+      });
       const { session } = launch(
         [],
         Promise.resolve({

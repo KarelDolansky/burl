@@ -9,34 +9,81 @@ namespace Burl.Core.Repositories;
 internal sealed record GitFolder(string Path, string GitDirectory, string CommonDirectory)
 {
     private const string LinkToDirectory = "gitdir: ";
+    private const string LinkToRef = "ref: ";
 
-    /// <summary>The first one from a folder up; <see langword="null"/> when there is none, also for a bare repository.</summary>
+    /// <summary>More is in none of the files that are read here.</summary>
+    private const long MaxLength = 1L << 28;
+
+    /// <summary>
+    /// The first one from a folder up; <see langword="null"/> when there is none. As git does, it goes on past a <c>.git</c> without
+    /// a repository. A folder that only looks like a bare repository can also be one of the user's files, so it counts only when
+    /// there is no other one above.
+    /// </summary>
     public static GitFolder? Find(string directory)
     {
+        GitFolder? bare = null;
         for (var folder = directory; folder is not null; folder = System.IO.Path.GetDirectoryName(folder))
         {
-            var link = System.IO.Path.Combine(folder, ".git");
-            if (System.IO.Path.Exists(link))
+            if (At(folder) is { } found)
             {
-                return GitDirectoryOf(link) is { } gitDirectory && Read(gitDirectory, "commondir") is { } common
-                    ? new GitFolder(folder, gitDirectory, System.IO.Path.GetFullPath(WithoutEnd(common), gitDirectory))
-                    : null;
+                return found;
+            }
+
+            if (bare is null && new GitFolder(folder, folder, folder) is { HasObjectsAndRefs: true } itself && File.Exists(System.IO.Path.Combine(folder, "config")))
+            {
+                bare = itself;
             }
         }
 
-        return null;
+        return bare;
+    }
+
+    /// <summary>The one that a folder has a <c>.git</c> of; <see langword="null"/> without one.</summary>
+    public static GitFolder? At(string folder) =>
+        GitDirectoryOf(System.IO.Path.Combine(folder, ".git")) is { } gitDirectory
+        && Read(gitDirectory, "commondir") is { } common
+        && new GitFolder(folder, gitDirectory, System.IO.Path.GetFullPath(WithoutEnd(common), gitDirectory)) is { HasObjectsAndRefs: true } found
+            ? found
+            : null;
+
+    /// <summary>The commit that HEAD names, by the files alone; <see langword="null"/> without one.</summary>
+    /// <param name="idLength">The number of characters of an id.</param>
+    public string? ReadCommit(int idLength)
+    {
+        var head = WithoutEnd(Read(GitDirectory, "HEAD") ?? string.Empty);
+        if (!head.StartsWith(LinkToRef, StringComparison.Ordinal))
+        {
+            return IsId(head) ? head : null;
+        }
+
+        var name = head[LinkToRef.Length..];
+        if (!name.StartsWith("refs/", StringComparison.Ordinal) || name.Split('/').Contains(".."))
+        {
+            return null;
+        }
+
+        return new[] { WithoutEnd(Read(CommonDirectory, name) ?? string.Empty) }
+            .Concat((Read(CommonDirectory, "packed-refs") ?? string.Empty).Split('\n').Select(line => line.TrimEnd('\r').Split(' ', 2)).Where(fields => fields.Length == 2 && fields[1] == name).Select(fields => fields[0]))
+            .FirstOrDefault(IsId);
+
+        bool IsId(string text) => text.Length == idLength && text.All(char.IsAsciiHexDigitLower);
     }
 
     /// <summary>Whether it has what git needs besides HEAD and the config.</summary>
     public bool HasObjectsAndRefs =>
         Directory.Exists(System.IO.Path.Combine(CommonDirectory, "objects")) && Directory.Exists(System.IO.Path.Combine(CommonDirectory, "refs"));
 
-    /// <returns>Empty when the file is not there; <see langword="null"/> when it cannot be read.</returns>
+    /// <summary>Reads a file. A pipe or a device has no length, and reading it may never end, so it counts as empty.</summary>
+    /// <returns>Empty when the file is not there; <see langword="null"/> when it cannot be read or is too long.</returns>
     public static string? Read(params string[] path)
     {
         try
         {
-            return SharedFileReader.TryReadText(System.IO.Path.Combine(path)) ?? string.Empty;
+            var file = new FileInfo(System.IO.Path.Combine(path));
+            var length = (file.LinkTarget is null ? file : file.ResolveLinkTarget(returnFinalTarget: true)) is FileInfo { Exists: true } target ? target.Length : 0;
+            return length > MaxLength ? null
+                : length == 0 ? string.Empty
+                : SharedFileReader.TryReadText(file.FullName) ?? string.Empty;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

@@ -4,6 +4,7 @@ using Burl.Core.Files;
 using Burl.Core.Git;
 using Burl.Core.History;
 using Burl.Core.Processes;
+using Burl.Core.Repair;
 using Burl.Core.Repositories;
 using Burl.Core.SharedIndexes;
 using Burl.Core.Ssh;
@@ -36,6 +37,9 @@ internal static class GitServiceRegistration
         services.AddOptionsWithValidateOnStart<DiscardBackupOptions, DiscardBackupOptionsValidator>()
             .BindConfiguration("Burl:DiscardBackups")
             .Configure<AppPaths>((options, paths) => options.Directory = paths.DiscardBackupDirectory);
+        services.AddOptionsWithValidateOnStart<RepairOptions, RepairOptionsValidator>()
+            .BindConfiguration("Burl:Repairs")
+            .Configure<AppPaths>((options, paths) => options.Directory = paths.RepairDirectory);
         services.AddOptionsWithValidateOnStart<BackgroundFetchOptions, BackgroundFetchOptionsValidator>()
             .BindConfiguration(BackgroundFetchOptions.SectionName);
         services.AddOptionsWithValidateOnStart<TrustStoreOptions, TrustStoreOptionsValidator>()
@@ -64,7 +68,10 @@ internal static class GitServiceRegistration
         services.AddSingleton<OperationProgressHub>();
         services.AddHostedService<BackgroundFetchService>();
         services.AddSingleton<DiscardBackupStore>();
-        services.AddHostedService<DiscardBackupCleanup>();
+        services.AddSingleton<RepairStore>();
+        services.AddSingleton<RepairService>();
+        services.AddSingleton<HeadRepair>();
+        services.AddHostedService<BackupCleanup>();
         services.AddSingleton<FileContentReader>();
         services.AddSingleton<SessionTempDirectory>();
         services.AddSingleton<BufferDiffService>();

@@ -7,6 +7,7 @@ using Burl.Core.Operations;
 using Burl.Core.Parsing;
 using Burl.Core.Refs;
 using Burl.Core.Remotes;
+using Burl.Core.Repair;
 using Burl.Core.Repositories;
 using Burl.Core.Ssh;
 using Burl.Core.Staging;
@@ -33,6 +34,10 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             RepositoryNotFoundException => Problem(StatusCodes.Status404NotFound, "repository-not-open", "Repository not open", exception.Message),
             RevisionNotFoundException => Problem(StatusCodes.Status404NotFound, "revision-not-found", "Revision not found", exception.Message),
             PathNotFoundException => Problem(StatusCodes.Status404NotFound, "path-not-found", "Path not found", exception.Message),
+            HeadDamagedException damaged => WithExtensions(
+                Problem(StatusCodes.Status409Conflict, "head-damaged", "Repository damaged", damaged.Message),
+                ("repositoryPath", damaged.RepositoryPath),
+                ("choices", damaged.Choices)),
             NotARepositoryException => Problem(StatusCodes.Status404NotFound, "not-a-repository", "Not a git repository", exception.Message),
             UnsupportedRepositoryException => Problem(StatusCodes.Status422UnprocessableEntity, "unsupported-repository", "Repository not supported", exception.Message),
             DubiousOwnershipException dubious => WithExtensions(
@@ -42,14 +47,16 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             GitCommandFailedException failed when failed.StandardError.Contains("not a git repository", StringComparison.Ordinal) => WithExtensions(
                 Problem(StatusCodes.Status404NotFound, "not-a-repository", "Not a git repository", NotRecognized),
                 ("standardError", failed.StandardError)),
-            GitCommandFailedException failed when IsIndexDamaged(failed.StandardError) => WithExtensions(
-                Problem(StatusCodes.Status409Conflict, "index-damaged", "Repository damaged", IndexDamaged),
+            GitCommandFailedException failed when IndexDamagedException.IsReported(failed.StandardError) => WithExtensions(
+                IndexDamaged(new IndexDamagedException(failed)),
                 ("standardError", failed.StandardError)),
+            IndexDamagedException index => IndexDamaged(index),
             GitCommandFailedException failed => WithExtensions(
                 Problem(StatusCodes.Status500InternalServerError, "git-command-failed", "git command failed", failed.Message),
                 ("command", failed.Command),
                 ("exitCode", failed.ExitCode),
-                ("standardError", failed.StandardError)),
+                ("standardError", failed.StandardError),
+                ("isDamaged", DamagedObjectsException.IsReported(failed.StandardError))),
             FileChangedOnDiskException changed => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "file-changed-on-disk", "File changed on disk", changed.Message),
                 ("currentHash", changed.CurrentHash)),
@@ -119,6 +126,10 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
                 Problem(StatusCodes.Status409Conflict, "head-unreadable", "Last commit not readable", unreadable.Message),
                 ("branch", unreadable.Branch),
                 ("stored", unreadable.Stored)),
+            DamagedFilesNotCopiedException => Problem(StatusCodes.Status409Conflict, "damaged-files-not-copied", "Nothing repaired", exception.Message),
+            RepairOutdatedException => Problem(StatusCodes.Status409Conflict, "repair-outdated", "Something else is damaged now", exception.Message),
+            RepairNotFoundException => Problem(StatusCodes.Status404NotFound, "repair-not-found", "Nothing to undo", exception.Message),
+            RepairUndoConflictException => Problem(StatusCodes.Status409Conflict, "repair-undo-conflict", "Repository used since", exception.Message),
             RefsDamagedException refs => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "refs-damaged", "Branches lost", refs.Message),
                 ("output", string.Join('\n', refs.Lines))),
@@ -296,14 +307,8 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
 
     private const string NotRecognized = "git does not recognize the repository any more. Its git directory is damaged, or something is deleting or moving it.";
 
-    private const string IndexDamaged =
-        "The file 'index' of the repository, which holds what is staged, is damaged, as after a power failure, so git can do nothing with the files. "
-        + "Your files and commits are as they were. To go on, run 'git read-tree HEAD' in the folder: it writes the file again and changes no others. What was staged is not staged then. "
-        + "In a sparse checkout, run 'git sparse-checkout reapply' after it, or the files that are left out look deleted.";
-
-    /// <summary>Stable in the C locale.</summary>
-    private static bool IsIndexDamaged(string standardError) =>
-        standardError.Contains("index file corrupt", StringComparison.Ordinal) || standardError.Contains(": index file smaller than expected", StringComparison.Ordinal);
+    private static ProblemDetails IndexDamaged(IndexDamagedException exception) =>
+        Problem(StatusCodes.Status409Conflict, "index-damaged", "Repository damaged", exception.Message);
 
     private static ProblemDetails Refused(string output)
     {
