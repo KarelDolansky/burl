@@ -401,6 +401,36 @@ public sealed class UserSettingsTests : IDisposable
         (await File.ReadAllTextAsync(Path.Combine(Directory.EnumerateDirectories(_config.State).ShouldHaveSingleItem(), "config"), Token)).ShouldBe(Bob);
     }
 
+    /// <summary>The new value is in the file then, and the user has to know where the earlier file is.</summary>
+    [Theory]
+    [InlineData(Bob)]
+    [InlineData(null)]
+    public async Task WhenTheEarlierFileCannotBeWritten_TheErrorSaysWhereItIs(string? before)
+    {
+        if (before is not null)
+        {
+            _config.Text = before;
+        }
+
+        var git = GitThatIsGoneAfterwards(() => File.WriteAllText(_config.File + ".lock", string.Empty));
+
+        var failure = await Should.ThrowAsync<SettingsNotPutBackException>(() => _config.Create(git).ChangeAsync([new(EditableSettingName.UserName, "Alice Example")], Token));
+
+        _config.Text.ShouldContain("Alice Example");
+        failure.Message.ShouldContain("git was uninstalled");
+        failure.Message.ShouldNotContain("Nothing was changed");
+        var directory = Directory.EnumerateDirectories(_config.State).ShouldHaveSingleItem();
+        if (before is null)
+        {
+            failure.Message.ShouldContain("There was no such file before the change.");
+        }
+        else
+        {
+            failure.Message.ShouldContain($"The earlier file is in '{Path.Combine(directory, "config")}'.");
+            (await File.ReadAllTextAsync(Path.Combine(directory, "config"), Token)).ShouldBe(before);
+        }
+    }
+
     [Fact]
     public async Task AStartedChangeFinishesWhenItsCallerCancels()
     {

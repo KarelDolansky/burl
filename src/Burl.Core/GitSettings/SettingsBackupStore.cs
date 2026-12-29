@@ -86,7 +86,10 @@ public sealed partial class SettingsBackupStore(IOptions<SettingsBackupOptions> 
         _directories.ReadManifestAsync<SettingsBackup>(id, cancellationToken);
 
     internal Task<byte[]> ReadAsync(SettingsBackup backup, CancellationToken cancellationToken) =>
-        File.ReadAllBytesAsync(Path.Combine(Root, backup.Id, CopyName), cancellationToken);
+        File.ReadAllBytesAsync(CopyOf(backup), cancellationToken);
+
+    /// <summary>The file as it was before the change, when there was one.</summary>
+    internal string CopyOf(SettingsBackup backup) => Path.Combine(Root, backup.Id, CopyName);
 
     /// <summary>Removes the files older than the retention.</summary>
     public void Prune()

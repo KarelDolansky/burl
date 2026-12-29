@@ -57,8 +57,28 @@ public sealed class RepositoryWriter(RepositoryTrust trust, IFreeSpace freeSpace
 
     /// <summary>Runs a change of the repository's config, for which neither the index nor the files matter.</summary>
     /// <inheritdoc cref="RunAsync{T}"/>
-    internal Task<T> RunOnConfigAsync<T>(RepositoryContext repository, Func<IGitRunner, CancellationToken, Task<T>> change, CancellationToken cancellationToken) =>
-        RunCoreAsync(repository, (_, token) => change(RunnerOf(repository), token), WriteStart.OnRefs, cancellationToken, CancellationToken.None);
+    /// <exception cref="RepositoryLockedException">A write ran in the repository for longer than <see cref="GitOptions.RunningWritesWait"/>.</exception>
+    internal async Task<T> RunOnConfigAsync<T>(RepositoryContext repository, Func<IGitRunner, CancellationToken, Task<T>> change, CancellationToken cancellationToken)
+    {
+        var isStarted = false;
+        using var patience = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        patience.CancelAfter(options.Value.RunningWritesWait);
+        try
+        {
+            return await RunCoreAsync(repository, ChangeAsync, WriteStart.OnRefs, patience.Token, CancellationToken.None);
+        }
+        catch (OperationCanceledException) when (!isStarted && !cancellationToken.IsCancellationRequested)
+        {
+            throw new RepositoryLockedException(
+                "Nothing was changed, because Burl is still writing in this repository, for example a pull or a commit with hooks. Try again when that has finished.");
+        }
+
+        Task<T> ChangeAsync(WriteSession session, CancellationToken token)
+        {
+            isStarted = true;
+            return change(RunnerOf(repository), token);
+        }
+    }
 
     /// <summary>Runs a local write that repairs the repository, so it starts also when the index is damaged.</summary>
     /// <inheritdoc cref="RunAsync{T}"/>

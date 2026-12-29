@@ -132,6 +132,7 @@ internal sealed partial class GitExceptionHandler(IProblemDetailsService problem
             RepairNotFoundException => Problem(StatusCodes.Status404NotFound, "repair-not-found", "Nothing to undo", exception.Message),
             RepairUndoConflictException => Problem(StatusCodes.Status409Conflict, "repair-undo-conflict", "Repository used since", exception.Message),
             SettingNotChangedException => Problem(StatusCodes.Status409Conflict, "git-setting-not-changed", "Setting not changed", exception.Message),
+            SettingsNotPutBackException => Problem(StatusCodes.Status409Conflict, "git-setting-not-checked", "Changed, but not checked", exception.Message),
             SettingsUndoException => Problem(StatusCodes.Status409Conflict, "git-settings-not-undone", "Change not undone", exception.Message),
             RefsDamagedException refs => WithExtensions(
                 Problem(StatusCodes.Status409Conflict, "refs-damaged", "Branches lost", refs.Message),

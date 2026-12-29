@@ -15,7 +15,7 @@ internal static class SettingsListing
         "format.to", "fsck.skiplist", "gui.recentrepo", "hook.*.event", "http.extraheader", "http.*.extraheader", "include.path", "includeif.*.path",
         "init.templatedir", "log.excludedecoration", "maintenance.repo", "notes.displayref", "notes.rewriteref", "pack.preferbitmaptips", "push.pushoption",
         "receive.hiderefs", "receive.procreceiverefs", "remote.*.fetch", "remote.*.push", "remote.*.pushurl", "remote.*.serveroption", "remote.*.url",
-        "safe.directory", "sendemail.bcc", "sendemail.cc", "sendemail.to", "submodule.active", "transfer.hiderefs", "uploadpack.blobpackfileuri",
+        "safe.directory", "sendemail.bcc", "sendemail.cc", "sendemail.to", "sendemail.*.bcc", "sendemail.*.cc", "sendemail.*.to", "submodule.active", "transfer.hiderefs", "uploadpack.blobpackfileuri",
         "uploadpack.hiderefs", "url.*.insteadof", "url.*.pushinsteadof", "versionsort.suffix");
 
     /// <summary>git runs the values of these, or programs that they lead to.</summary>
@@ -27,7 +27,7 @@ internal static class SettingsListing
         "gc.recentobjectshook", "gpg.program", "gpg.*.program", "gpg.ssh.defaultkeycommand", "guitool.*.cmd", "hook.*.command", "imap.tunnel",
         "init.templatedir", "interactive.difffilter", "man.*.cmd", "man.*.path", "merge.*.driver", "mergetool.*.cmd", "mergetool.*.path",
         "remote.*.receivepack", "remote.*.uploadpack", "remote.*.vcs", "sendemail.cccmd", "sendemail.headercmd", "sendemail.sendmailcmd",
-        "sendemail.tocmd", "sequence.editor", "tar.*.command", "trailer.*.cmd", "trailer.*.command", "uploadpack.packobjectshook");
+        "sendemail.tocmd", "sendemail.*.cccmd", "sendemail.*.headercmd", "sendemail.*.sendmailcmd", "sendemail.*.tocmd", "sequence.editor", "tar.*.command", "trailer.*.cmd", "trailer.*.command", "uploadpack.packobjectshook");
 
     /// <param name="entries">The settings as git lists them.</param>
     /// <param name="fileOf">How to show the file of an origin.</param>

@@ -165,7 +165,7 @@ public sealed class GitSettingsService(IGitRunner runner, GitEnvironment git, IS
             var after = await trial.ReadAsync(cancellationToken);
             trial.End();
             var backup = await backups.KeepAsync(directory, created, file.Location, before, after, cancellationToken);
-            await ReplaceAndCheckAsync(file, prediction, before, after, cancellationToken);
+            await ReplaceAndCheckAsync(file, prediction, before, after, backup.HadFile ? backups.CopyOf(backup) : null, cancellationToken);
             return new SettingsChanged(backup.Id, ConfigComments.LostBetween(before, after));
         }
         catch
@@ -222,7 +222,8 @@ public sealed class GitSettingsService(IGitRunner runner, GitEnvironment git, IS
     }
 
     /// <summary>Replaces the file, lets git read everything again, and brings the earlier file back when that is not what was expected.</summary>
-    private static async Task ReplaceAndCheckAsync(SettingsFile file, SettingsPrediction prediction, byte[]? before, byte[] after, CancellationToken cancellationToken)
+    /// <exception cref="SettingsNotPutBackException">The earlier file could not come back.</exception>
+    private static async Task ReplaceAndCheckAsync(SettingsFile file, SettingsPrediction prediction, byte[]? before, byte[] after, string? copy, CancellationToken cancellationToken)
     {
         Exception? failure = null;
         try
@@ -233,14 +234,22 @@ public sealed class GitSettingsService(IGitRunner runner, GitEnvironment git, IS
                 return;
             }
         }
-        catch (Exception exception) when (!IsStill(file, before))
+        catch (Exception exception) when (!IsStill(file, before) && !(exception is SettingNotChangedException && IsOfAnotherProgram(file, before, after)))
         {
             // The new file is there, but the disk did not confirm it, or git could not read it.
             failure = exception;
         }
 
-        await PutBackAsync(file, before, after, cancellationToken);
         var reason = failure is null ? "git did not read the settings as expected after the change." : $"The change could not be checked: {failure.Message}";
+        try
+        {
+            await PutBackAsync(file, before, after, cancellationToken);
+        }
+        catch (Exception exception) when (!IsStill(file, before) && !IsOfAnotherProgram(file, before, after))
+        {
+            throw new SettingsNotPutBackException(reason, file.Location, copy, exception);
+        }
+
         throw new SettingNotChangedException($"{reason} The file '{file.Location}' is as it was before.", failure);
     }
 
@@ -290,6 +299,19 @@ public sealed class GitSettingsService(IGitRunner runner, GitEnvironment git, IS
         try
         {
             return HasContent(file, content);
+        }
+        catch (SettingNotChangedException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Whether the file can be read, and has neither of the two contents.</summary>
+    private static bool IsOfAnotherProgram(SettingsFile file, byte[]? before, byte[] after)
+    {
+        try
+        {
+            return !HasContent(file, before) && !HasContent(file, after);
         }
         catch (SettingNotChangedException)
         {

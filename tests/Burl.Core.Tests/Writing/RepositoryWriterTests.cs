@@ -104,6 +104,33 @@ public sealed class RepositoryWriterTests : IDisposable
     }
 
     [Fact]
+    public async Task RunOnConfigAsync_IsRefusedWhenAWriteOfTheRepositoryTakesLong()
+    {
+        var filter = new SlowFilter(_repository, "sleep 1");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        var writer = CreateWriter(new GitOptions { RunningWritesWait = TimeSpan.FromMilliseconds(200) });
+        var isRun = false;
+
+        var write = BranchService.SwitchAsync(writer, context, "topic", leftCommit: null, Token);
+        await filter.StartedAsync(Token);
+        (await Should.ThrowAsync<RepositoryLockedException>(() => writer.RunOnConfigAsync(context, (_, _) => Task.FromResult(isRun = true), Token))).Message.ShouldContain("still writing");
+        using var caller = new CancellationTokenSource(TimeSpan.FromMilliseconds(20));
+        await Should.ThrowAsync<OperationCanceledException>(() => writer.RunOnConfigAsync(context, (_, _) => Task.FromResult(isRun = true), caller.Token));
+        await write;
+
+        isRun.ShouldBeFalse();
+        await writer.RunOnConfigAsync(
+            context,
+            async (_, token) =>
+            {
+                await Task.Delay(400, token);
+                return isRun = true;
+            },
+            Token);
+        isRun.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task RunOnUserConfigAsync_LetsNoWriteAndNoSaveStartMeanwhile()
     {
         _repository.WriteFile("a.txt", "a\n").Commit("Initial");
@@ -117,15 +144,24 @@ public sealed class RepositoryWriterTests : IDisposable
         await Task.Delay(100, Token);
         await caller.CancelAsync();
         await Should.ThrowAsync<OperationCanceledException>(() => cancelled);
-        var write = _writer.RunOnRefsAsync(context, (_, _) => end.Task, Token);
+        var isWrittenAfterwards = false;
+        var write = _writer.RunOnRefsAsync(
+            context,
+            (_, _) =>
+            {
+                isWrittenAfterwards = end.Task.IsCompleted;
+                return Task.CompletedTask;
+            },
+            Token);
+        var save = _writer.RunOnFilesAsync(context, _ => Task.FromResult(end.Task.IsCompleted), Token);
         await Task.Delay(200, Token);
-        write.IsCompleted.ShouldBeFalse();
         end.SetResult(true);
 
-        await Task.WhenAll(change, write);
-        (await second).ShouldBeTrue();
-        var save = _writer.RunOnFilesAsync(context, _ => Task.FromResult(true), Token);
+        await change;
+        await write;
+        isWrittenAfterwards.ShouldBeTrue();
         (await save).ShouldBeTrue();
+        (await second).ShouldBeTrue();
     }
 
     [Fact]
