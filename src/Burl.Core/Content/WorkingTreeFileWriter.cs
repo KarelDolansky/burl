@@ -267,7 +267,7 @@ public static class WorkingTreeFileWriter
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             throw new IOException(
-                $"'{Path.GetFileName(location)}' was lost while it was replaced. Its new content is in '{Path.GetFileName(temporary)}' in the same folder.",
+                $"'{Path.GetFileName(location)}' could not be replaced and may be missing now. Its new content is in '{Path.GetFileName(temporary)}' in the same folder.",
                 reason);
         }
     }

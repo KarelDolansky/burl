@@ -273,11 +273,10 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
         long looks = 0;
         long missing = 0;
 
-        // It reads the directory: Windows would refuse the plain rename while the file itself is open.
         await WhileAsync(
             () =>
             {
-                missing += Directory.EnumerateFiles(directory, "watched.txt").Any() ? 0 : 1;
+                missing += IsThere() ? 0 : 1;
                 looks++;
             },
             () => SaveManyTimesAsync("files/watched.txt"));
@@ -285,6 +284,11 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
         looks.ShouldBePositive();
         missing.ShouldBe(0, $"of {looks}");
         Directory.EnumerateFiles(directory).ShouldHaveSingleItem();
+
+        // Windows would refuse the plain rename while the file itself is open; elsewhere a listing can miss a file during a rename.
+        bool IsThere() => OperatingSystem.IsWindows()
+            ? Directory.EnumerateFiles(directory, "watched.txt").Any()
+            : File.Exists(Path.Combine(directory, "watched.txt"));
     }
 
     [Fact]
@@ -449,10 +453,16 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
         rights.AddAccessRule(denied);
         directory.SetAccessControl(rights);
 
-        await SaveAsync("files/unlisted.txt", "two\n", "one\n");
+        try
+        {
+            await SaveAsync("files/unlisted.txt", "two\n", "one\n");
+        }
+        finally
+        {
+            rights.RemoveAccessRule(denied);
+            directory.SetAccessControl(rights);
+        }
 
-        rights.RemoveAccessRule(denied);
-        directory.SetAccessControl(rights);
         directory.EnumerateFiles().ShouldHaveSingleItem();
         (await File.ReadAllTextAsync(_repository.FullPath("files/unlisted.txt"), Token)).ShouldBe("two\n");
     }

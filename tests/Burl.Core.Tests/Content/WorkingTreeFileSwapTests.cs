@@ -6,13 +6,14 @@ namespace Burl.Core.Tests.Content;
 /// <summary>Swaps that fail halfway, which only a file system without a rename in one step does.</summary>
 public sealed class WorkingTreeFileSwapTests : IDisposable
 {
-    private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("burl-swap-");
+    private readonly DirectoryInfo _directory;
     private readonly string _target;
     private readonly string _temporary;
 
     public WorkingTreeFileSwapTests()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Elsewhere a rename never deletes the target first, and there is one attempt.");
+        _directory = Directory.CreateTempSubdirectory("burl-swap-");
         _target = Path.Combine(_directory.FullName, "target.txt");
         _temporary = Path.Combine(_directory.FullName, "temporary");
         File.WriteAllText(_target, "one\n");
