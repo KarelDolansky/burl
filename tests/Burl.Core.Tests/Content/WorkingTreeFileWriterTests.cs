@@ -269,29 +269,74 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
     public async Task TheFileIsThereAtAnyMoment()
     {
         _repository.WriteFile("files/watched.txt", "0\n");
-        var location = _repository.FullPath("files/watched.txt");
-        using var saved = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var directory = _repository.FullPath("files");
         long looks = 0;
         long missing = 0;
-        var watching = Task.Run(
+
+        // It reads the directory: Windows would refuse the plain rename while the file itself is open.
+        await WhileAsync(
             () =>
             {
-                for (; !saved.IsCancellationRequested; looks++)
+                missing += Directory.EnumerateFiles(directory, "watched.txt").Any() ? 0 : 1;
+                looks++;
+            },
+            () => SaveManyTimesAsync("files/watched.txt"));
+
+        looks.ShouldBePositive();
+        missing.ShouldBe(0, $"of {looks}");
+        Directory.EnumerateFiles(directory).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task SavesWhileAScannerOpensEveryNewFile()
+    {
+        _repository.WriteFile("files/scanned.txt", "0\n");
+        var directory = _repository.FullPath("files");
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        await WhileAsync(
+            () =>
+            {
+                foreach (var file in Directory.EnumerateFiles(directory, "*.burl-save").Where(seen.Add))
                 {
-                    missing += File.Exists(location) ? 0 : 1;
+                    try
+                    {
+                        using var open = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                        Thread.Sleep(5);
+                    }
+                    catch (IOException)
+                    {
+                        // Burl still writes it, or it has replaced the target.
+                    }
                 }
+            },
+            () => SaveManyTimesAsync("files/scanned.txt"));
+
+        Directory.EnumerateFiles(directory).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task SwapInAsync_NeverDeletesTheOnlyCopy()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Elsewhere a rename never deletes the target first.");
+        _repository.WriteFile("files/lost.txt", "one\n");
+        _repository.WriteFile("files/temporary", "two\n");
+        var swaps = 0;
+
+        await WorkingTreeFileWriter.SwapInAsync(
+            _repository.FullPath("files/temporary"),
+            _repository.FullPath("files/lost.txt"),
+            () => File.Exists(_repository.FullPath("files/lost.txt")).ShouldBeTrue(),
+            (_, location, _) =>
+            {
+                swaps++;
+                File.Delete(location);
+                throw new IOException("The disk stopped after the target was deleted.");
             },
             Token);
 
-        for (var i = 0; i < 100; i++)
-        {
-            await SaveAsync("files/watched.txt", $"{(i + 1) % 10}\n", $"{i % 10}\n");
-        }
-
-        await saved.CancelAsync();
-        await watching;
-        looks.ShouldBePositive();
-        missing.ShouldBe(0, $"of {looks}");
+        swaps.ShouldBe(1);
+        (await File.ReadAllTextAsync(_repository.FullPath("files/lost.txt"), Token)).ShouldBe("two\n");
         Directory.EnumerateFiles(_repository.FullPath("files")).ShouldHaveSingleItem();
     }
 
@@ -321,8 +366,10 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
         (await File.ReadAllTextAsync(_repository.FullPath("files/Read Me.txt"), Token)).ShouldBe("two\n");
     }
 
-    [Fact]
-    public async Task KeepsWhatWindowsStoresBesideTheContent()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task KeepsWhatWindowsStoresBesideTheContent(bool inheritsRights)
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -337,7 +384,7 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
         file.CreationTimeUtc = created;
         file.Attributes |= FileAttributes.Hidden;
         var rights = file.GetAccessControl();
-        rights.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        rights.SetAccessRuleProtection(isProtected: !inheritsRights, preserveInheritance: false);
         rights.AddAccessRule(new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, FileSystemRights.FullControl, AccessControlType.Allow));
         file.SetAccessControl(rights);
         var before = RightsOf(file);
@@ -350,6 +397,32 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
         file.CreationTimeUtc.ShouldBe(created);
         file.Attributes.HasFlag(FileAttributes.Hidden).ShouldBeTrue();
         RightsOf(file).ShouldBe(before);
+    }
+
+    [Fact]
+    public async Task KeepsAnEncryptedFileEncrypted()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Only Windows encrypts single files.");
+            return;
+        }
+
+        _repository.WriteFile("secret.txt", "one\n");
+        var location = _repository.FullPath("secret.txt");
+        try
+        {
+            File.Encrypt(location);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or PlatformNotSupportedException)
+        {
+            Assert.Skip($"Windows does not encrypt files here: {ex.Message}");
+        }
+
+        await SaveAsync("secret.txt", "two\n", "one\n");
+
+        File.GetAttributes(location).HasFlag(FileAttributes.Encrypted).ShouldBeTrue();
+        (await File.ReadAllTextAsync(location, Token)).ShouldBe("two\n");
     }
 
     [Theory]
@@ -488,6 +561,38 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
     {
         var hash = ContentHash.Of(original is null ? await File.ReadAllBytesAsync(_repository.FullPath(path), Token) : Bytes(original));
         await WorkingTreeFileWriter.SaveAsync(_writer, _temp, _context, path, new FileSaveRequest(content, "utf-8", false, hash), Token);
+    }
+
+    private async Task SaveManyTimesAsync(string path)
+    {
+        for (var i = 0; i < 100; i++)
+        {
+            await SaveAsync(path, $"{(i + 1) % 10}\n", $"{i % 10}\n");
+        }
+    }
+
+    /// <summary>Repeats a step on another thread until the work ends.</summary>
+    private static async Task WhileAsync(Action step, Func<Task> work)
+    {
+        using var done = new CancellationTokenSource();
+        var repeating = Task.Run(
+            () =>
+            {
+                while (!done.IsCancellationRequested)
+                {
+                    step();
+                }
+            },
+            Token);
+        try
+        {
+            await work();
+        }
+        finally
+        {
+            await done.CancelAsync();
+            await repeating;
+        }
     }
 
     [SupportedOSPlatform("windows")]

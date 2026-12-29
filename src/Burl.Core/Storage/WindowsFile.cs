@@ -21,11 +21,18 @@ internal static partial class WindowsFile
     public const int SharingViolation = 32;
 
     private const int InvalidFunction = 1;
+    private const int EndOfFile = 38;
     private const int NotSupported = 50;
     private const int InvalidParameter = 87;
     private const int InsufficientBuffer = 122;
 
+    private const uint CreateNew = 1;
     private const uint OpenExisting = 3;
+    private const nint InvalidHandle = -1;
+
+    /// <summary>The user or a program chose these; the mark for backups must stay on a changed file.</summary>
+    private const FileAttributes KeptAttributes = FileAttributes.Hidden | FileAttributes.System | FileAttributes.NotContentIndexed;
+
     private const uint AccessRights = 0x4;
     private const ushort Inherited = 0x0400;
     private const ushort KeepInherited = 0x0100;
@@ -44,28 +51,50 @@ internal static partial class WindowsFile
         return handle.IsInvalid ? Marshal.GetLastPInvokeError() : 0;
     }
 
+    /// <summary>Creates an empty file that the same users can decrypt as another one, if that one is encrypted.</summary>
+    /// <param name="original">An existing file.</param>
+    /// <param name="location">The new file.</param>
+    /// <returns><see langword="false"/> when the other one is not encrypted; nothing is created then.</returns>
+    /// <exception cref="IOException">Windows could not encrypt it.</exception>
+    /// <exception cref="UnauthorizedAccessException">The user may not do it.</exception>
+    [SupportedOSPlatform("windows")]
+    public static bool TryCreateEncryptedLike(string original, string location)
+    {
+        if (!File.GetAttributes(original).HasFlag(FileAttributes.Encrypted))
+        {
+            return false;
+        }
+
+        var error = DuplicateEncryptionInfoFile(Extended(original), Extended(location), CreateNew, 0, 0);
+        return error == 0 ? true : throw Failure(error, original);
+    }
+
     /// <summary>
-    /// Creates a file with the access rights, the attributes, the creation time and all data streams of another one. The
-    /// rights come first, so nobody can read more in it than in the original.
+    /// Gives a new file what Windows stores beside the content of another one: the access rights first, so nobody can read
+    /// more in it than in the original, then the further data streams, the attributes and the creation time.
     /// </summary>
     /// <param name="original">An existing file.</param>
-    /// <param name="copy">The new file, in the same directory.</param>
+    /// <param name="file">The new file, in the same directory. It stays empty.</param>
     /// <exception cref="IOException">Windows refused a step.</exception>
     /// <exception cref="UnauthorizedAccessException">The user may not do a step.</exception>
     [SupportedOSPlatform("windows")]
-    public static void CreateLike(string original, string copy)
+    public static void CopyProperties(string original, FileStream file)
     {
-        using (new FileStream(copy, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        if (AccessRightsOf(original) is { } rights && AccessRightsOf(file.Name) is { } inherited && !rights.AsSpan().SequenceEqual(inherited))
         {
+            SetAccessRights(file.Name, rights);
         }
 
-        if (AccessRightsOf(original) is { } rights && AccessRightsOf(copy) is { } inherited && !rights.AsSpan().SequenceEqual(inherited))
+        foreach (var stream in FurtherStreamsOf(original))
         {
-            SetAccessRights(copy, rights);
+            using var source = new FileStream(original + stream, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var target = new FileStream(file.Name + stream, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            source.CopyTo(target);
         }
 
-        File.Copy(original, copy, overwrite: true);
-        File.SetCreationTimeUtc(copy, File.GetCreationTimeUtc(original));
+        File.SetAttributes(
+            file.SafeFileHandle, (File.GetAttributes(file.SafeFileHandle) & ~KeptAttributes) | (File.GetAttributes(original) & KeptAttributes));
+        File.SetCreationTimeUtc(file.SafeFileHandle, File.GetCreationTimeUtc(original));
     }
 
     /// <summary>
@@ -111,7 +140,7 @@ internal static partial class WindowsFile
     }
 
     /// <summary>The access rights as Windows stores them, inherited ones included.</summary>
-    /// <returns><see langword="null"/> when the file system tells none.</returns>
+    /// <returns><see langword="null"/> when the file system has none.</returns>
     private static byte[]? AccessRightsOf(string location)
     {
         var name = Extended(location);
@@ -124,10 +153,10 @@ internal static partial class WindowsFile
                 case InsufficientBuffer:
                     rights = new byte[needed];
                     break;
-                case AccessDenied:
-                    throw Failure(error, location);
-                default:
+                case InvalidFunction or NotSupported:
                     return null;
+                default:
+                    throw Failure(error, location);
             }
         }
 
@@ -148,6 +177,39 @@ internal static partial class WindowsFile
         if (!SetFileSecurity(Extended(location), AccessRights, rights))
         {
             throw Failure(Marshal.GetLastPInvokeError(), location);
+        }
+    }
+
+    /// <summary>The data streams beside the content, for example the mark of a downloaded file, as <c>:name</c>.</summary>
+    [SupportedOSPlatform("windows")]
+    private static List<string> FurtherStreamsOf(string location)
+    {
+        var streams = new List<string>();
+        var search = FindFirstStream(Extended(location), 0, out var found, 0);
+        if (search == InvalidHandle)
+        {
+            var error = Marshal.GetLastPInvokeError();
+            return error is EndOfFile or InvalidFunction or NotSupported or InvalidParameter ? streams : throw Failure(error, location);
+        }
+
+        try
+        {
+            do
+            {
+                var name = found.Name;
+                if (!name.StartsWith("::", StringComparison.Ordinal))
+                {
+                    streams.Add(name[..name.LastIndexOf(':')]);
+                }
+            }
+            while (FindNextStream(search, out found));
+
+            var error = Marshal.GetLastPInvokeError();
+            return error == EndOfFile ? streams : throw Failure(error, location);
+        }
+        finally
+        {
+            FindClose(search);
         }
     }
 
@@ -182,4 +244,43 @@ internal static partial class WindowsFile
     [return: MarshalAs(UnmanagedType.Bool)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static partial bool SetFileSecurity(string name, uint information, [In] byte[] descriptor);
+
+    [LibraryImport("advapi32.dll", EntryPoint = "DuplicateEncryptionInfoFile", StringMarshalling = StringMarshalling.Utf16)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static partial int DuplicateEncryptionInfoFile(string original, string location, uint disposition, uint attributes, nint security);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "FindFirstStreamW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static partial nint FindFirstStream(string name, int level, out StreamData found, uint flags);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "FindNextStreamW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static partial bool FindNextStream(nint search, out StreamData found);
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static partial bool FindClose(nint search);
+
+    /// <summary><c>WIN32_FIND_STREAM_DATA</c>: the size and the name as <c>:name:$DATA</c>, ended by a zero.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private unsafe struct StreamData
+    {
+        private const int LongestName = 260 + 36;
+
+        private readonly long _size;
+        private fixed char _name[LongestName];
+
+        public readonly string Name
+        {
+            get
+            {
+                fixed (char* name = _name)
+                {
+                    return new string(name);
+                }
+            }
+        }
+    }
 }

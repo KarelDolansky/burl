@@ -169,44 +169,80 @@ public static class WorkingTreeFileWriter
     /// </summary>
     private static async Task ReplaceAsync(string location, byte[] bytes, Action ensureUnchanged, CancellationToken cancellationToken)
     {
-        var directory = Path.GetDirectoryName(location)!;
-        var temporary = Path.Combine(directory, $".{Guid.NewGuid():N}.burl-save");
+        FileStream? created = null;
+        await FileReplacement.RunAsync(() => created = CreateTemporary(location), cancellationToken);
+        var temporary = created!.Name;
         try
         {
-            await using (var stream = CreateTemporary(temporary, location))
+            await using (created)
             {
-                stream.SetLength(0);
-                await stream.WriteAsync(bytes, cancellationToken);
-                stream.Flush(flushToDisk: true);
+                await created.WriteAsync(bytes, cancellationToken);
+                created.Flush(flushToDisk: true);
             }
-
-            var attempts = 0;
-            await FileReplacement.RunAsync(
-                () =>
-                {
-                    ensureUnchanged();
-                    if (!OperatingSystem.IsWindows())
-                    {
-                        File.SetUnixFileMode(temporary, File.GetUnixFileMode(location));
-                    }
-
-                    SwapIn(temporary, WithNameOnDisk(location), isKeptOpen: ++attempts > AttemptsWhileOpen);
-                },
-                cancellationToken);
         }
         catch
         {
             File.Delete(temporary);
             throw;
         }
+
+        await SwapInAsync(temporary, WithNameOnDisk(location), ensureUnchanged, SwapIn, cancellationToken);
     }
 
     /// <summary>
-    /// A new file that only the user can read. On Windows it is a copy of the target instead, because the swap keeps the
-    /// rights, attributes and further data streams of the new file.
+    /// Swaps the temporary file in, or deletes it. A file system that deletes the target before it renames can fail in
+    /// between: then the temporary file is the only copy, takes the free place, and is never deleted.
     /// </summary>
-    private static FileStream CreateTemporary(string temporary, string location)
+    /// <param name="temporary">The finished file.</param>
+    /// <param name="location">The target.</param>
+    /// <param name="ensureUnchanged">Throws when the target is not the one to replace.</param>
+    /// <param name="swap">Renames the temporary file over the target; the last argument says that the target stays open.</param>
+    /// <param name="cancellationToken">Cancels the wait for other programs.</param>
+    internal static async Task SwapInAsync(
+        string temporary, string location, Action ensureUnchanged, Action<string, string, bool> swap, CancellationToken cancellationToken)
     {
+        var attempts = 0;
+        try
+        {
+            await FileReplacement.RunAsync(
+                () =>
+                {
+                    if (IsLost())
+                    {
+                        File.Move(temporary, location);
+                        return;
+                    }
+
+                    ensureUnchanged();
+                    if (!OperatingSystem.IsWindows())
+                    {
+                        File.SetUnixFileMode(temporary, File.GetUnixFileMode(location));
+                    }
+
+                    swap(temporary, location, ++attempts > AttemptsWhileOpen);
+                },
+                cancellationToken);
+        }
+        catch
+        {
+            if (!IsLost())
+            {
+                File.Delete(temporary);
+            }
+
+            throw;
+        }
+
+        bool IsLost() => OperatingSystem.IsWindows() && attempts > 0 && !File.Exists(location);
+    }
+
+    /// <summary>
+    /// A new file next to the target that only the user can read, on Windows one with what the system stores beside the
+    /// target's content. Nobody else can open it before it is written, so no virus scanner gets in the way.
+    /// </summary>
+    private static FileStream CreateTemporary(string location)
+    {
+        var temporary = Path.Combine(Path.GetDirectoryName(location)!, $".{Guid.NewGuid():N}.burl-save");
         var options = new FileStreamOptions
         {
             Mode = FileMode.CreateNew,
@@ -220,11 +256,24 @@ public static class WorkingTreeFileWriter
             return new FileStream(temporary, options);
         }
 
-        WindowsFile.CreateLike(location, temporary);
+        FileStream? stream = null;
+        try
+        {
+            if (WindowsFile.TryCreateEncryptedLike(location, temporary))
+            {
+                options.Mode = FileMode.Open;
+            }
 
-        // FileMode.Truncate would delete the further data streams.
-        options.Mode = FileMode.Open;
-        return new FileStream(temporary, options);
+            stream = new FileStream(temporary, options);
+            WindowsFile.CopyProperties(location, stream);
+            return stream;
+        }
+        catch
+        {
+            stream?.Dispose();
+            File.Delete(temporary);
+            throw;
+        }
     }
 
     /// <summary>Another program that has the file open does not count here: it may close it before the swap.</summary>
@@ -264,7 +313,7 @@ public static class WorkingTreeFileWriter
         {
             if (!WindowsFile.TryReplaceOpen(temporary, location))
             {
-                throw;
+                throw new IOException($"'{Path.GetFileName(location)}' cannot be replaced, probably because another program has it open.", ex);
             }
         }
     }

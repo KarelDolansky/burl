@@ -1298,15 +1298,19 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   user did not touch. A notice asks for another encoding, and a save checks the file again (422 `lossy-encoding`).
 - **Atomic replace.** A temporary file next to the target, readable only by the user and flushed to disk, is renamed over
   the target, so at any moment, also after a power cut, the name leads to the old or the new file. On Unix the
-  permission bits are copied first, so an executable script stays executable. On Windows the temporary file starts as a
-  copy of the target, with its access rights, attributes, creation time and further data streams (`WindowsFile`).
-  `ReplaceFile`, which would keep them by itself, moves the target away first: a program that opened the file at that
-  moment found none. Windows refuses the rename while the file is open anywhere, so it is tried again for half a second
-  (`FileReplacement`, also for Burl's own files); a virus scanner has closed it by then. For a program that keeps the
-  file open but shares its deletion, the last attempts rename with POSIX semantics. That works there, but measured on
-  NTFS, a program that opens the file during such a rename can find none, so it is not the first choice. Hard links to
-  the file are not kept, as with any editor that saves atomically. Read-only files, and on Windows files that the user
-  has no right to write or delete, answer 422 `file-read-only`.
+  permission bits are copied first, so an executable script stays executable. Hard links to the file are not kept, as
+  with any editor that saves atomically. Read-only files, and on Windows files that the user has no right to write or
+  delete, answer 422 `file-read-only`.
+- **Atomic replace on Windows.** `ReplaceFile` moves the target away first: a program that opened the file at that moment
+  found none. So Burl gives the temporary file what Windows stores beside the content (`WindowsFile`): the access
+  rights, further data streams, the hidden, system and "not indexed" marks, the creation time, and the users who can
+  decrypt an encrypted file. Compression, the 8.3 name and the object id of a single file are not kept. The file stays
+  closed to others until it is written, so no virus scanner gets in between. Windows refuses the rename while the target
+  is open anywhere, so it is tried again for half a second (`FileReplacement`, also for Burl's own files). For a program
+  that keeps the file open but shares its deletion, the last attempts rename with POSIX semantics. That works there, but
+  measured on NTFS, a program that opens the file during such a rename can find none, so it is not the first choice. A
+  file system that deletes the target before it renames can fail in between; then the temporary file is the only copy,
+  takes the free place, and is never deleted.
 - **A save takes turns with git.** git looks for local changes only before it starts to write, so a file saved during a
   switch, a pull or a hook that puts changes aside would be overwritten without a word, or would bring the old
   version onto the new branch. So a save waits for Burl's writes in the same working tree
