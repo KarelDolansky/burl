@@ -47,7 +47,15 @@ const describe = ({ mutationId, state }: Mutation): UpdateCheck => ({
   error: state.error,
 });
 
-/** The last check the user asked for; `null` before the first one. */
-export function useLastUpdateCheck(): UpdateCheck | null {
-  return useMutationState({ filters: { mutationKey }, select: describe }).at(-1) ?? null;
+/** The last check the user asked for, until its answer is closed. */
+export function useLastUpdateCheck(): { check: UpdateCheck | null; close: () => void } {
+  const checks = useQueryClient().getMutationCache();
+  return {
+    check: useMutationState({ filters: { mutationKey }, select: describe }).at(-1) ?? null,
+    close: () => {
+      for (const answered of checks.findAll({ mutationKey })) {
+        checks.remove(answered);
+      }
+    },
+  };
 }

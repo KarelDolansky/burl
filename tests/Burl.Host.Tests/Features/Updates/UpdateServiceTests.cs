@@ -148,15 +148,15 @@ public sealed class UpdateServiceTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_timeout_of_a_scheduled_check_is_a_failed_check()
+    public async Task A_timeout_of_a_scheduled_check_is_only_logged()
     {
         _updater.CheckFailure = new TaskCanceledException("The request timed out.");
 
         await Service.StartAsync(Ct);
-        await WaitForAsync(() => Service.Status.Error is not null);
+        await _warning.Logged.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        await WaitForAsync(() => Service.Status.Phase == UpdatePhase.Idle);
 
-        Service.Status.Error.ShouldBe("Checking for updates failed: The request timed out.");
-        Service.Status.Phase.ShouldBe(UpdatePhase.Idle);
+        Service.Status.Error.ShouldBeNull();
         _updater.CheckFailure = null;
         _updater.Available = "1.1.0";
         _time.Advance(Interval);
@@ -178,6 +178,23 @@ public sealed class UpdateServiceTests : IAsyncDisposable
         _updater.IsUnreachable = false;
         _updater.Available = "1.1.0";
         (await Service.CheckAsync(Ct)).AvailableVersion.ShouldBe("1.1.0");
+    }
+
+    [Fact]
+    public async Task A_manual_check_waits_for_the_scheduled_one_and_answers_for_itself()
+    {
+        _updater.IsUnreachable = true;
+        await Service.StartAsync(Ct);
+        await WaitForAsync(() => _updater.Checks == 1);
+        _updater.IsUnreachable = false;
+        _updater.Available = "1.1.0";
+
+        var check = Service.CheckAsync(Ct);
+        check.IsCompleted.ShouldBeFalse();
+        _time.Advance(new UpdateOptions().CheckTimeout);
+
+        (await check.WaitAsync(TimeSpan.FromSeconds(10), Ct)).AvailableVersion.ShouldBe("1.1.0");
+        _updater.Checks.ShouldBe(2);
     }
 
     [Fact]
@@ -231,6 +248,25 @@ public sealed class UpdateServiceTests : IAsyncDisposable
         Service.ApplyDownloaded().ShouldBeNull();
 
         _updater.Applied.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Restart_waits_for_a_running_check()
+    {
+        _updater.Available = "1.1.0";
+        await Service.CheckAsync(Ct);
+        _updater.IsUnreachable = true;
+        var check = Service.CheckAsync(Ct);
+
+        Service.StartRestartToUpdate().ShouldBeTrue();
+        Service.StartRestartToUpdate().ShouldBeFalse();
+        Service.Status.Phase.ShouldBe(UpdatePhase.Downloading);
+        _updater.DownloadStarted.Task.IsCompleted.ShouldBeFalse();
+        _time.Advance(new UpdateOptions().CheckTimeout);
+
+        await check.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        await _updater.DownloadStarted.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        Service.Status.Phase.ShouldBe(UpdatePhase.Downloading);
     }
 
     [Fact]

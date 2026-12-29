@@ -9593,7 +9593,7 @@
               "null",
               "string"
             ],
-            "description": "Why the last check or download failed."
+            "description": "Why the last download, or the last check the user asked for, failed."
           }
         }
       },

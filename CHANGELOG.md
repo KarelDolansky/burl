@@ -11,6 +11,7 @@ All notable changes to Burl are listed here. The format follows [Conventional Co
 ### Bug fixes
 
 - **updates:** End a check for updates that gets no answer after 30 seconds
+- **updates:** Restart to update also while Burl looks for a newer version, instead of refusing it after edits were discarded
 - **files:** Keep a file in place at any moment while it is saved on Windows, so no other program finds it missing
 - **files:** Say why a file cannot be saved on Windows: another program has it open, or the user may not change it
 - **files:** Never bring back a file that another program deletes while it is saved on Windows

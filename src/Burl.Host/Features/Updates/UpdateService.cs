@@ -20,7 +20,7 @@ public enum UpdatePhase
 /// <param name="AvailableVersion">A newer release found by the last check.</param>
 /// <param name="Phase">What the updater is doing.</param>
 /// <param name="DownloadProgress">Percent downloaded while downloading.</param>
-/// <param name="Error">Why the last check or download failed.</param>
+/// <param name="Error">Why the last download, or the last check the user asked for, failed.</param>
 public sealed record UpdateStatus(
     bool Supported,
     string? CurrentVersion,
@@ -59,52 +59,66 @@ internal sealed partial class UpdateService(
         }
     }
 
-    /// <summary>Checks now, unless another check or the update is under way.</summary>
+    /// <summary>
+    /// Checks because the user asks, so the answer is always that of a check: it waits for one that runs in the
+    /// background. Does nothing while an update is under way.
+    /// </summary>
     public async Task<UpdateStatus> CheckAsync(CancellationToken cancellationToken)
     {
-        if (!updater.IsInstalled || !await _work.WaitAsync(TimeSpan.Zero, cancellationToken))
+        if (!updater.IsInstalled || IsUpdating(Status))
         {
             return Status;
         }
 
-        Change(status => status with { Phase = UpdatePhase.Checking, Error = null });
+        await _work.WaitAsync(cancellationToken);
+        await CheckAndReleaseAsync(isAsked: true, cancellationToken);
+        return Status;
+    }
+
+    /// <summary>Checks with the work taken, and gives it back. A failure of a check in the background is only logged.</summary>
+    private async Task CheckAndReleaseAsync(bool isAsked, CancellationToken cancellationToken)
+    {
+        Change(status => IsUpdating(status) ? status : status with { Phase = UpdatePhase.Checking });
         using var limit = new CancellationTokenSource(options.Value.CheckTimeout, timeProvider);
         using var either = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
         try
         {
             var available = await updater.CheckAsync(either.Token);
-            Change(status => status with { Phase = UpdatePhase.Idle, AvailableVersion = available });
+            Change(status => status with { AvailableVersion = available, Error = null });
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            Change(status => status with { Phase = UpdatePhase.Idle });
-            throw;
-        }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             LogCheckFailed(logger, ex);
-            var reason = limit.IsCancellationRequested ? $"No answer within {options.Value.CheckTimeout.TotalSeconds:0} seconds." : ex.Message;
-            Change(status => status with { Phase = UpdatePhase.Idle, Error = $"Checking for updates failed: {reason}" });
+            if (isAsked)
+            {
+                var reason = limit.IsCancellationRequested ? $"No answer within {options.Value.CheckTimeout.TotalSeconds:0} seconds." : ex.Message;
+                Change(status => status with { Error = $"Checking for updates failed: {reason}" });
+            }
         }
         finally
         {
+            Change(status => IsUpdating(status) ? status : status with { Phase = UpdatePhase.Idle });
             _work.Release();
         }
-
-        return Status;
     }
 
     /// <summary>
     /// Downloads the available release in the background, then closes Burl; <see cref="ApplyDownloaded"/> does the rest.
-    /// <see langword="false"/> when no update is available or work is under way.
+    /// A check that is running ends first. <see langword="false"/> when no update is available or one is under way.
     /// </summary>
     public bool StartRestartToUpdate()
     {
-        if (Status.AvailableVersion is null || !_work.Wait(TimeSpan.Zero))
+        lock (_lock)
         {
-            return false;
+            if (CurrentStatus().AvailableVersion is null || IsUpdating(CurrentStatus()))
+            {
+                return false;
+            }
+
+            _status = CurrentStatus() with { Phase = UpdatePhase.Downloading, DownloadProgress = 0, Error = null };
         }
 
+        notifications.Publish(AppNotifications.UpdateChanged);
         _ = Task.Run(RestartToUpdateAsync, CancellationToken.None);
         return true;
     }
@@ -160,9 +174,9 @@ internal sealed partial class UpdateService(
     {
         try
         {
-            if ((await settings.GetAsync(stoppingToken)).Preferences.CheckForUpdates)
+            if ((await settings.GetAsync(stoppingToken)).Preferences.CheckForUpdates && await _work.WaitAsync(TimeSpan.Zero, stoppingToken))
             {
-                await CheckAsync(stoppingToken);
+                await CheckAndReleaseAsync(isAsked: false, stoppingToken);
             }
         }
         catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
@@ -175,7 +189,7 @@ internal sealed partial class UpdateService(
     {
         try
         {
-            Change(status => status with { Phase = UpdatePhase.Downloading, DownloadProgress = 0, Error = null });
+            await _work.WaitAsync(lifetime.ApplicationStopping);
             await updater.DownloadAsync(
                 percent =>
                 {
@@ -200,6 +214,8 @@ internal sealed partial class UpdateService(
             _work.Release();
         }
     }
+
+    private static bool IsUpdating(UpdateStatus status) => status.Phase is UpdatePhase.Downloading or UpdatePhase.Restarting;
 
     private void Change(Func<UpdateStatus, UpdateStatus> change)
     {

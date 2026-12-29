@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appEventsUrl } from '../api/appInfo';
+import { queryKeys } from '../api/queryKeys';
 import type { UpdateStatus } from '../api/updates';
 import { EditBuffers } from '../edit/editBuffers';
 import { EditBuffersProvider } from '../edit/EditBuffersProvider';
@@ -45,14 +46,17 @@ function setup(
       ]),
   });
   const store = new EditBuffers();
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <EditBuffersProvider store={store}>
-        <UpdateBanner />
-        <CheckForUpdatesButton className="" />
-      </EditBuffersProvider>
-    </QueryClientProvider>,
-  );
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const show = () =>
+    render(
+      <QueryClientProvider client={client}>
+        <EditBuffersProvider store={store}>
+          <UpdateBanner />
+          <CheckForUpdatesButton className="" />
+        </EditBuffersProvider>
+      </QueryClientProvider>,
+    );
+  const { unmount } = show();
   const change = (next: UpdateStatus) => {
     status = next;
     const source = FakeEventSource.open.find((candidate) => candidate.url === appEventsUrl);
@@ -63,7 +67,20 @@ function setup(
       source.emit('update-changed');
     });
   };
-  return { store, calls, change };
+  /** Waits until the window has drawn this state, also when it shows nothing. */
+  const drawn = async (expected: Partial<UpdateStatus>) => {
+    await waitFor(() => {
+      expect(client.getQueryData(queryKeys.update)).toMatchObject(expected);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+  };
+  const showAgain = () => {
+    unmount();
+    show();
+  };
+  return { store, calls, change, drawn, showAgain };
 }
 
 describe('UpdateBanner', () => {
@@ -73,11 +90,9 @@ describe('UpdateBanner', () => {
   });
 
   it('shows nothing while no newer release is known', async () => {
-    const { calls } = setup(idle);
+    const { drawn } = setup(idle);
 
-    await waitFor(() => {
-      expect(calls).toContain('GET /api/app/update');
-    });
+    await drawn(idle);
     expect(screen.queryByRole('status', { name: 'Update' })).toBeNull();
   });
 
@@ -161,7 +176,9 @@ describe('UpdateBanner', () => {
     });
     expect(calls).toContain('POST /api/app/update/check');
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    expect(screen.queryByRole('status', { name: 'Update' })).toBeNull();
+    await waitFor(() => {
+      expect(screen.queryByRole('status', { name: 'Update' })).toBeNull();
+    });
   });
 
   it('shows a check while it runs and starts no second one', async () => {
@@ -197,30 +214,39 @@ describe('UpdateBanner', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Later' }));
-    expect(screen.queryByRole('status', { name: 'Update' })).toBeNull();
+    await waitFor(() => {
+      expect(screen.queryByRole('status', { name: 'Update' })).toBeNull();
+    });
 
     fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
     expect(await screen.findByRole('button', { name: 'Restart to update' })).toBeDefined();
   });
 
   it('keeps a postponed version hidden while the host checks in the background', async () => {
-    const { calls, change } = setup({ ...idle, availableVersion: '1.1.0' });
+    const { change, drawn } = setup({ ...idle, availableVersion: '1.1.0' });
     fireEvent.click(await screen.findByRole('button', { name: 'Later' }));
 
     change({ ...idle, availableVersion: '1.1.0', phase: 'Checking' });
 
-    await waitFor(() => {
-      expect(calls.filter((call) => call === 'GET /api/app/update')).toHaveLength(2);
-    });
+    await drawn({ phase: 'Checking' });
+    expect(screen.queryByRole('status', { name: 'Update' })).toBeNull();
+  });
+
+  it('keeps a closed answer closed when the window is drawn again', async () => {
+    const { drawn, showAgain } = setup(idle);
+    fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Close' }));
+
+    showAgain();
+
+    await drawn(idle);
     expect(screen.queryByRole('status', { name: 'Update' })).toBeNull();
   });
 
   it('says why a check failed, and only when it was asked for', async () => {
     const failed = { ...idle, error: 'Checking for updates failed: offline' };
-    const { calls } = setup(failed);
-    await waitFor(() => {
-      expect(calls).toContain('GET /api/app/update');
-    });
+    const { drawn } = setup(failed);
+    await drawn(failed);
     expect(screen.queryByRole('status', { name: 'Update' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
@@ -230,6 +256,17 @@ describe('UpdateBanner', () => {
         'Checking for updates failed: offline',
       );
     });
+  });
+
+  it('says when the host does not answer a check', async () => {
+    setup(idle, undefined, () => Promise.reject(new TypeError('Failed to fetch')));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('status', { name: 'Update' }).textContent).toContain('Failed to fetch');
+    });
+    expect(screen.getByRole('status', { name: 'Update' }).textContent).not.toContain('newest version');
   });
 
   it('says that a development build does not update itself', async () => {
@@ -244,8 +281,8 @@ describe('UpdateBanner', () => {
     });
   });
 
-  it('shows why updating failed', async () => {
-    setup({ ...idle, availableVersion: '1.1.0' }, () =>
+  it('shows why updating failed, but not beside a version found later', async () => {
+    const { change } = setup({ ...idle, availableVersion: '1.1.0' }, () =>
       problem(409, 'no-update', 'No newer release is available, or an update is already under way.'),
     );
 
@@ -256,5 +293,13 @@ describe('UpdateBanner', () => {
         'No newer release is available',
       );
     });
+
+    change({ ...idle, availableVersion: '1.2.0' });
+    await waitFor(() => {
+      expect(screen.getByRole('status', { name: 'Update' }).textContent).toContain(
+        'Version 1.2.0 is available.',
+      );
+    });
+    expect(screen.getByRole('status', { name: 'Update' }).textContent).not.toContain('No newer release');
   });
 });

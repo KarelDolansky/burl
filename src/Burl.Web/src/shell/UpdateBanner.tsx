@@ -19,11 +19,10 @@ export function UpdateBanner() {
   const status = useQuery({ queryKey: queryKeys.update, queryFn: fetchUpdateStatus });
   const buffers = useEditBuffers();
   const unsavedFiles = useUnsavedFiles();
-  const check = useLastUpdateCheck();
-  const [dismissedVersion, setDismissedVersion] = useState<string | null>(null);
-  const [dismissedCheck, setDismissedCheck] = useState<number | null>(null);
+  const { check, close } = useLastUpdateCheck();
+  const [dismissed, setDismissed] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
-  const [failure, setFailure] = useState<{ message: string; check: number | null } | null>(null);
+  const [failure, setFailure] = useState<{ message: string; offer: string } | null>(null);
 
   useEffect(
     () =>
@@ -35,12 +34,11 @@ export function UpdateBanner() {
 
   const update = status.data;
   const version = update?.availableVersion ?? null;
-  const lastCheck = check?.id ?? null;
+  const offer = `${version ?? ''}/${String(check?.id)}`;
   const isUpdating = update?.phase === 'Downloading' || update?.phase === 'Restarting';
-  const isAsked = check !== null && check.id !== dismissedCheck;
   if (
     update === undefined ||
-    (!isUpdating && !isAsked && (version === null || dismissedVersion === version))
+    (!isUpdating && check === null && (version === null || dismissed === version))
   ) {
     return null;
   }
@@ -49,20 +47,18 @@ export function UpdateBanner() {
     setAsking(false);
     setFailure(null);
     restartToUpdate().catch((error: unknown) => {
-      setFailure({ message: error instanceof Error ? error.message : String(error), check: lastCheck });
+      setFailure({ message: error instanceof Error ? error.message : String(error), offer });
     });
   };
 
   const dismiss = () => {
-    setDismissedVersion(version);
-    setDismissedCheck(lastCheck);
+    setDismissed(version);
+    close();
   };
 
-  const isChecking = isAsked && (check.isPending || update.phase === 'Checking');
+  const isChecking = check?.isPending === true;
   const error =
-    (failure?.check === lastCheck ? failure.message : undefined) ??
-    (isAsked ? check.error?.message : undefined) ??
-    update.error;
+    (failure?.offer === offer ? failure.message : undefined) ?? check?.error?.message ?? update.error;
   const newVersion = `version ${version ?? ''}`;
   return (
     <>
