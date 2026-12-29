@@ -118,7 +118,7 @@ export function IdentityDialog({
         <div className="mt-2 flex justify-end gap-2">
           <button
             type="button"
-            className={`${buttonClass} border-accent bg-accent text-accent-text hover:bg-accent`}
+            className="h-7 rounded-ui border border-accent bg-accent px-3 text-accent-text disabled:opacity-60"
             disabled={!canSave}
             onClick={save}
           >
