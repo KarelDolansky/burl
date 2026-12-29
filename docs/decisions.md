@@ -348,8 +348,8 @@ for them (`SchemaReferenceIds`).
   message comes on standard input exactly as written, so no editor starts and lines starting with `#` are kept. The
   repository's hooks run (a repository that allows writes is trusted or defines none) with `Burl:Git:HookTimeout`
   (10 minutes). Exit code 1 is git refusing (nothing staged, a hook failed) and becomes 422 `commit-refused` with
-  git's or the hook's output, and so does a commit that git could not write; a missing `user.name`/`user.email` is 409 `identity-missing`. Burl never sets the
-  identity itself and never passes `--no-verify`.
+  git's or the hook's output, and so does a commit that git could not write; a missing `user.name`/`user.email` is 409 `identity-missing`, whose
+  message offers to set them (see [Git settings](#git-settings)). Burl never makes an identity up and never passes `--no-verify`.
 - **Amending** names the commit it replaces, and the host refuses when HEAD is another one by then (409 `head-moved`,
   as for undo, reset and "Edit history"). The choice belongs to that commit: it stays when the view is left, and is
   given up, with the message it filled in, when another commit becomes the last one.
@@ -902,6 +902,39 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
   and is removed when it is cancelled or takes too long. One repository is created in a folder at a time, and closing Burl
   waits for that clean-up. Credentials in a URL are left out of the log.
 - **The start page opens what was created** like any other folder, with the usual question about trust.
+
+## Git settings
+
+The page `/git-settings` shows and changes the user's git config, or with `?repo=` what holds in an open repository
+(`GitSettingsService`, `/api/git-settings` and `/api/repos/{id}/git-settings`).
+
+- **An allowlist says what Burl writes** (`EditableSettings`). A setting is on it only when none of its values makes git run a
+  program or read the repository in another way. `core.bare`, `core.ignoreCase`, `extensions.*`, aliases, hooks, editors and
+  credential helpers are shown only. Every version of git gets just the settings and values that it knows, because an older one ends
+  with an error at some of the newer ones.
+- **git edits the file, but a copy of it.** `git config --file=<copy>` changes one key in Burl's state directory, and the settings of
+  the copy are compared with those of before: the same keys and values in the same order, except for the one. Only then does the
+  content of the copy take the place of the file, under `<file>.lock` like git does it and with the rights of the file. Its symbolic
+  links stay. After that git lists everything it reads once more, and when anything is different from what was predicted
+  (`SettingsPrediction`), the earlier file comes back.
+- **What would have no effect is refused.** git reads an included file in the place of the line that includes it, and the last value
+  holds. When a later file has the setting, nothing is written and the message names that file (409 `git-setting-not-changed`). So
+  does a key with several values in one file, a file that only another user may write, and one that has changed in the meantime.
+- **Undo brings the file back byte for byte**, only while it is exactly what Burl has written (409 `git-settings-not-undone`). The
+  earlier files stay in the state directory for 30 days, readable for the user alone, since a config can contain passwords.
+- **git drops a comment on the line that it changes.** The notice after the change shows it, and Undo brings it back.
+- **The user's file is the one of `git config --global`:** `GIT_CONFIG_GLOBAL` (git 2.32), `~/.gitconfig`, or the one in
+  `XDG_CONFIG_HOME` when only that exists (`UserConfigFile`). On Windows the home directory is looked for in the order of Git for
+  Windows.
+- **The list never has secrets.** Credentials in URLs are left out on the host. Values of keys such as `http.extraHeader`, and
+  values that look like a login or a token, do not leave it at all.
+- **`core.fsync` has one value to choose, `all`.** Without it git in a terminal does not wait until the refs and the index are on the
+  disk. Burl's own commands do that by themselves while the setting is not there, and keep to it when it is.
+- **A new value is written with Save.** To choose it in a list or to leave a field writes nothing, unlike in Burl's own settings,
+  because git in other programs follows it at once.
+- **Open repositories follow.** The user's config is not watched. A new `diff.algorithm` for all repositories makes the registry open
+  the local ones again before their next use; the other settings are read by the commands that need them.
+- **A repository on a server** is shown with the settings of the server, and Burl changes none of them.
 
 ## Remote repositories over SSH
 
@@ -1825,8 +1858,8 @@ already exists` (git 2.56). So the status names such a commit (`leftStash`: the 
 Playwright drives the release build in browser mode. The hidden `--print-start-url` option serves without opening
 a browser and prints the start URL with the session token, which the test opens. Each test gets a copy of the fixture
 repository (`scripts/make-fixture-repo.sh`) and points `Burl__Paths__ConfigDirectory` and
-`Burl__Paths__StateDirectory` at a temp directory, so it never touches the user's settings, and sets
-`Burl__GitHub__Enabled=false`, so it never reads the GitHub CLI's or the keyring's sign-in. After a test the
+`Burl__Paths__StateDirectory` at a temp directory and `GIT_CONFIG_GLOBAL` at a file in it, so it never touches the
+settings of the user or of their git, and sets `Burl__GitHub__Enabled=false`, so it never reads the GitHub CLI's or the keyring's sign-in. After a test the
 fixture closes the open repositories through the API (ending their git processes), terminates Burl and waits for
 its exit before deleting the temp directory: Windows keeps a directory in use while any process holds a handle in it.
 Tests that open files externally configure a stand-in editor (Node with a script that records its arguments) and

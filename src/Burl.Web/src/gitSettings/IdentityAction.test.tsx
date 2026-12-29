@@ -1,0 +1,143 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createMemoryRouter, RouterProvider } from 'react-router';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { SettingChange, SettingsOverview } from '../api/gitSettings';
+import { ApiError } from '../api/problem';
+import { json, mockApi } from '../test/mockApi';
+import { ErrorMessage } from '../ui/ErrorMessage';
+
+function overviewOf(name: string | null, email: string | null): SettingsOverview {
+  const value = (text: string | null) => ({
+    value: text,
+    origin: text === null ? ('Default' as const) : ('AllRepositories' as const),
+    file: text === null ? null : '~/.gitconfig',
+  });
+  return {
+    file: '.git/config',
+    editable: [
+      { name: 'UserName', key: 'user.name', choices: [], current: value(name), otherwise: null },
+      { name: 'UserEmail', key: 'user.email', choices: [], current: value(email), otherwise: null },
+    ],
+    all: [],
+  };
+}
+
+const missing = new ApiError('commit', 409, {
+  type: 'https://burl.local/problems/identity-missing',
+  title: 'Name and e-mail not set',
+  detail: 'git does not know your name and e-mail.',
+});
+
+function setup(overview: SettingsOverview, path = '/repo/orchard/changes') {
+  const writes: { path: string; changes: SettingChange[] }[] = [];
+  const submits = vi.fn((event: React.SyntheticEvent) => {
+    event.preventDefault();
+  });
+  const write = async (request: Request, url: URL) => {
+    writes.push({
+      path: url.pathname,
+      changes: ((await request.json()) as { changes: SettingChange[] }).changes,
+    });
+    return json({ id: 'change-1', lostComments: [] });
+  };
+  mockApi({
+    'GET /api/repos/orchard/git-settings': () => json(overview),
+    'POST /api/git-settings': write,
+    'POST /api/repos/orchard/git-settings': write,
+  });
+  const element = (
+    <form onSubmit={submits}>
+      <ErrorMessage error={missing} />
+    </form>
+  );
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <RouterProvider
+        router={createMemoryRouter(
+          [
+            { path: 'repo/:repoId/changes', element },
+            { path: '/', element },
+          ],
+          { initialEntries: [path] },
+        )}
+      />
+    </QueryClientProvider>,
+  );
+  return { writes, submits };
+}
+
+async function openDialog() {
+  fireEvent.click(screen.getByRole('button', { name: 'Set name and e-mail…' }));
+  const dialog = within(await screen.findByRole('dialog', { name: 'Set your name and e-mail' }));
+  await waitFor(() => {
+    expect(document.activeElement?.tagName).toBe('INPUT');
+  });
+  return dialog;
+}
+
+describe('IdentityAction', () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('sets both for all repositories at once', async () => {
+    const { writes, submits } = setup(overviewOf(null, null));
+    const dialog = await openDialog();
+    const save = dialog.getByRole<HTMLButtonElement>('button', { name: 'Save' });
+
+    fireEvent.change(dialog.getByLabelText('Name'), { target: { value: ' Robin Marsh ' } });
+    expect(save.disabled).toBe(true);
+    fireEvent.change(dialog.getByLabelText('E-mail'), { target: { value: 'robin@orchard.example' } });
+    fireEvent.keyDown(dialog.getByLabelText('E-mail'), { key: 'Enter' });
+
+    await screen.findByText('Your name and e-mail are set now. Try it again.');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(writes).toEqual([
+      {
+        path: '/api/git-settings',
+        changes: [
+          { name: 'UserName', value: 'Robin Marsh' },
+          { name: 'UserEmail', value: 'robin@orchard.example' },
+        ],
+      },
+    ]);
+    expect(submits).not.toHaveBeenCalled();
+  });
+
+  it('asks only for the one that is missing, also for this repository alone', async () => {
+    const { writes } = setup(overviewOf('Robin Marsh', null));
+    const dialog = await openDialog();
+    expect(dialog.queryByLabelText('Name')).toBeNull();
+
+    fireEvent.change(dialog.getByLabelText('E-mail'), { target: { value: 'robin@orchard.example' } });
+    fireEvent.click(dialog.getByLabelText('Only for this repository'));
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(writes).toEqual([
+        {
+          path: '/api/repos/orchard/git-settings',
+          changes: [{ name: 'UserEmail', value: 'robin@orchard.example' }],
+        },
+      ]);
+    });
+  });
+
+  it('writes nothing when both have been set meanwhile', async () => {
+    const { writes } = setup(overviewOf('Robin Marsh', 'robin@orchard.example'));
+    fireEvent.click(screen.getByRole('button', { name: 'Set name and e-mail…' }));
+
+    fireEvent.click(await screen.findByRole('button', { name: 'OK' }));
+
+    await screen.findByText('Your name and e-mail are set now. Try it again.');
+    expect(writes).toEqual([]);
+  });
+
+  it('is not offered outside the tab of a repository', () => {
+    setup(overviewOf(null, null), '/');
+
+    expect(screen.queryByRole('button', { name: 'Set name and e-mail…' })).toBeNull();
+  });
+});

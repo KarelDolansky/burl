@@ -104,6 +104,7 @@ export const commands: readonly CommandDefinition[] = [
   },
   global('app.commandPalette', 'Application', 'Commands…', ['Ctrl+K', 'Ctrl+Shift+P']),
   global('app.settings', 'Application', 'Settings', ['Ctrl+,']),
+  global('app.gitSettings', 'Application', 'Git settings', []),
   global('app.checkForUpdates', 'Application', 'Check for updates', []),
 ];
 

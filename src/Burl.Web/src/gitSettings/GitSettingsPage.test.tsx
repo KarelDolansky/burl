@@ -1,0 +1,348 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createMemoryRouter, RouterProvider } from 'react-router';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type {
+  EditableSettingState,
+  ListedSetting,
+  SettingChange,
+  SettingsOverview,
+  SettingValue,
+} from '../api/gitSettings';
+import { json, mockApi, problem, type Handler } from '../test/mockApi';
+import { GitSettingsPage } from './GitSettingsPage';
+
+const userFile = '~/.gitconfig';
+const ofGit = (value: string | null): SettingValue => ({ value, origin: 'Default', file: null });
+const ofUser = (value: string): SettingValue => ({ value, origin: 'AllRepositories', file: userFile });
+const ofRepository = (value: string): SettingValue => ({ value, origin: 'Repository', file: '.git/config' });
+
+const name = (current: SettingValue, otherwise: SettingValue | null): EditableSettingState => ({
+  name: 'UserName',
+  key: 'user.name',
+  choices: [],
+  current,
+  otherwise,
+});
+
+const prune = (current: SettingValue, otherwise: SettingValue | null): EditableSettingState => ({
+  name: 'FetchPrune',
+  key: 'fetch.prune',
+  choices: ['true', 'false'],
+  current,
+  otherwise,
+});
+
+const listed = (key: string, value: string | null, more: Partial<ListedSetting> = {}): ListedSetting => ({
+  key,
+  value,
+  origin: 'AllRepositories',
+  file: userFile,
+  isOverridden: false,
+  runsProgram: false,
+  ...more,
+});
+
+const repository = (id: string, remote: string | null = null) => ({
+  id,
+  workingTree: `/work/${id}`,
+  gitDirectory: `/work/${id}/.git`,
+  isBare: false,
+  isPartialClone: false,
+  trust: {
+    isTrusted: true,
+    isRestricted: false,
+    commandSettings: [],
+    allowsWrites: true,
+    writeCommandSettings: [],
+  },
+  location: `/work/${id}`,
+  remote,
+});
+
+function setup({
+  url = '/git-settings',
+  overview,
+  repositories = [],
+  handlers = {},
+}: {
+  url?: string;
+  overview: SettingsOverview;
+  repositories?: ReturnType<typeof repository>[];
+  handlers?: Record<string, Handler>;
+}) {
+  const changes: SettingChange[][] = [];
+  const change: Handler = async (request) => {
+    changes.push(((await request.json()) as { changes: SettingChange[] }).changes);
+    return json({ id: 'change-1', lostComments: [] });
+  };
+  const calls = mockApi({
+    'GET /api/repos': () => json(repositories),
+    'GET /api/git-settings': () => json(overview),
+    'GET /api/repos/orchard/git-settings': () => json(overview),
+    'POST /api/git-settings': change,
+    'POST /api/repos/orchard/git-settings': change,
+    ...handlers,
+  });
+  const router = createMemoryRouter([{ path: 'git-settings', element: <GitSettingsPage /> }], {
+    initialEntries: [url],
+  });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  return { calls, changes, router };
+}
+
+const rowOf = (label: string) => screen.findByRole('form', { name: label });
+
+describe('GitSettingsPage', () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('writes a value only when it is saved', async () => {
+    const { changes } = setup({
+      overview: { file: userFile, editable: [prune(ofGit('false'), null)], all: [] },
+    });
+    const row = within(await rowOf('Forget branches deleted on the server'));
+    const select = row.getByRole<HTMLSelectElement>('combobox');
+    expect(select.selectedOptions[0]?.text).toBe('Not set (git: no)');
+    expect(row.queryByRole('button', { name: 'Save' })).toBeNull();
+
+    fireEvent.change(select, { target: { value: 'true' } });
+    fireEvent.blur(select);
+    fireEvent.keyDown(select, { key: 'Escape' });
+    expect(select.selectedOptions[0]?.text).toBe('Not set (git: no)');
+    fireEvent.change(select, { target: { value: 'true' } });
+    expect(changes).toEqual([]);
+
+    fireEvent.click(row.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(changes).toEqual([[{ name: 'FetchPrune', value: 'true' }]]);
+    });
+  });
+
+  it('does not save an empty text', async () => {
+    const { changes } = setup({
+      overview: { file: userFile, editable: [name(ofUser('Alex Novak'), ofGit(null))], all: [] },
+    });
+    const row = within(await rowOf('Name'));
+
+    fireEvent.change(row.getByLabelText('Name'), { target: { value: '  ' } });
+    expect(row.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true);
+    fireEvent.submit(await rowOf('Name'));
+
+    fireEvent.click(row.getByRole('button', { name: 'Cancel' }));
+    expect(row.getByLabelText<HTMLInputElement>('Name').value).toBe('Alex Novak');
+    expect(changes).toEqual([]);
+  });
+
+  it('keeps a value that Burl does not offer', async () => {
+    setup({ overview: { file: userFile, editable: [prune(ofUser('sometimes'), ofGit('false'))], all: [] } });
+    const row = within(await rowOf('Forget branches deleted on the server'));
+
+    const select = row.getByRole<HTMLSelectElement>('combobox');
+    expect([...select.options].map((option) => option.text)).toEqual(['sometimes', 'Yes', 'No']);
+    expect(select.value).toBe('sometimes');
+  });
+
+  it('takes a value of the repository out, and says what holds without it', async () => {
+    const { changes } = setup({
+      url: '/git-settings?repo=orchard',
+      repositories: [repository('orchard')],
+      overview: { file: '.git/config', editable: [name(ofRepository('Robin'), ofUser('Alex'))], all: [] },
+    });
+    const row = await rowOf('Name');
+    expect(row.textContent).toContain('This repository');
+    expect(row.textContent).toContain('instead of Alex');
+
+    fireEvent.click(within(row).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => {
+      expect(changes).toEqual([[{ name: 'UserName', value: null }]]);
+    });
+    expect((await screen.findByRole('region', { name: 'Changed' })).textContent).toContain(
+      'is not set there',
+    );
+  });
+
+  it('says when another file holds instead of the one that Burl changes', async () => {
+    const included = { ...ofUser('Alex'), file: '~/work.inc' };
+    setup({ overview: { file: userFile, editable: [name(included, included)], all: [] } });
+
+    const row = await rowOf('Name');
+    expect(row.textContent).toContain('~/work.inc');
+    expect(row.textContent).toContain('It is also in ~/.gitconfig, without effect.');
+    expect(within(row).getByRole('button', { name: 'Remove' })).toBeTruthy();
+  });
+
+  it('shows a refusal at its setting and keeps what was typed', async () => {
+    setup({
+      overview: {
+        file: userFile,
+        editable: [name(ofUser('Alex'), ofGit(null)), prune(ofGit('false'), null)],
+        all: [],
+      },
+      handlers: {
+        'POST /api/git-settings': () =>
+          problem(409, 'git-setting-not-changed', 'git reads another file later.'),
+      },
+    });
+    const row = await rowOf('Name');
+
+    fireEvent.change(within(row).getByLabelText('Name'), { target: { value: 'Robin' } });
+    fireEvent.click(within(row).getByRole('button', { name: 'Save' }));
+
+    expect((await within(row).findByRole('alert')).textContent).toContain('git reads another file later.');
+    expect(within(row).getByLabelText<HTMLInputElement>('Name').value).toBe('Robin');
+    expect(screen.queryByRole('region', { name: 'Changed' })).toBeNull();
+  });
+
+  it('undoes the last change, and says why when that is not possible', async () => {
+    const undone: unknown[] = [];
+    setup({
+      overview: { file: userFile, editable: [name(ofUser('Alex'), ofGit(null))], all: [] },
+      handlers: {
+        'POST /api/git-settings/undo': async (request) => {
+          undone.push(await request.json());
+          return undone.length === 1
+            ? problem(409, 'git-settings-not-undone', 'It has changed since.')
+            : new Response(null, { status: 204 });
+        },
+      },
+    });
+    const row = within(await rowOf('Name'));
+    fireEvent.change(row.getByLabelText('Name'), { target: { value: 'Robin' } });
+    fireEvent.click(row.getByRole('button', { name: 'Save' }));
+    const notice = await screen.findByRole('region', { name: 'Changed' });
+
+    fireEvent.click(within(notice).getByRole('button', { name: 'Undo' }));
+    expect((await within(notice).findByRole('alert')).textContent).toContain('It has changed since.');
+
+    fireEvent.click(within(notice).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('region', { name: 'Changed' })).toBeNull();
+    });
+    expect(undone).toEqual([{ id: 'change-1' }, { id: 'change-1' }]);
+  });
+
+  it('asks for trust before it changes a repository with programs', async () => {
+    let trusted = false;
+    const { calls } = setup({
+      url: '/git-settings?repo=orchard',
+      repositories: [repository('orchard')],
+      overview: { file: '.git/config', editable: [name(ofUser('Alex'), null)], all: [] },
+      handlers: {
+        'PUT /api/repos/orchard/trust': () => {
+          trusted = true;
+          return json(repository('orchard').trust);
+        },
+        'POST /api/repos/orchard/git-settings': () =>
+          trusted
+            ? json({ id: 'change-1', lostComments: [] })
+            : problem(409, 'writes-not-allowed', 'Not trusted.', {
+                commandSettings: [],
+                writeCommandSettings: [{ key: 'hook', value: 'pre-commit', origin: '.git/hooks' }],
+              }),
+      },
+    });
+    const row = within(await rowOf('Name'));
+    fireEvent.change(row.getByLabelText('Name'), { target: { value: 'Robin' } });
+    fireEvent.click(row.getByRole('button', { name: 'Save' }));
+
+    const dialog = await screen.findByRole('alertdialog', { name: 'Trust this repository to change it?' });
+    expect(row.queryByRole('alert')).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Trust and continue' }));
+
+    await screen.findByRole('region', { name: 'Changed' });
+    expect(calls.filter((call) => call === 'POST /api/repos/orchard/git-settings')).toHaveLength(2);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('only shows the settings of a repository on a server', async () => {
+    setup({
+      url: '/git-settings?repo=orchard',
+      repositories: [repository('orchard', 'server')],
+      overview: { file: null, editable: [name(ofRepository('Robin'), null)], all: [] },
+    });
+    const row = within(await rowOf('Name'));
+
+    expect(row.getByLabelText<HTMLInputElement>('Name').disabled).toBe(true);
+    expect(row.queryByRole('button', { name: 'Remove' })).toBeNull();
+    expect(screen.getByText(/because the repository is on a server/)).toBeTruthy();
+  });
+
+  it('finds settings by label, key and value', async () => {
+    setup({
+      overview: {
+        file: userFile,
+        editable: [name(ofUser('Alex Novak'), ofGit(null)), prune(ofGit('false'), null)],
+        all: [listed('user.name', 'Alex Novak'), listed('alias.lg', '!git log', { runsProgram: true })],
+      },
+    });
+    await rowOf('Name');
+    const search = screen.getByLabelText('Search the settings');
+
+    fireEvent.change(search, { target: { value: 'server FORGET' } });
+    expect(screen.queryByRole('form', { name: 'Name' })).toBeNull();
+    expect(screen.getByRole('form', { name: 'Forget branches deleted on the server' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: /^All settings/ })).toBeNull();
+
+    fireEvent.change(search, { target: { value: 'novak' } });
+    expect(screen.getByRole('form', { name: 'Name' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'All settings (1)' })).toBeTruthy();
+
+    fireEvent.change(search, { target: { value: 'pears' } });
+    expect(screen.getByText('No setting has “pears”.')).toBeTruthy();
+  });
+
+  it('shows what is replaced, hidden or run, and the first of very many settings', async () => {
+    const branches = Array.from({ length: 600 }, (_, n) => listed(`branch.b${String(n)}.remote`, 'origin'));
+    setup({
+      overview: {
+        file: userFile,
+        editable: [],
+        all: [
+          listed('user.email', 'alex@home.example', { isOverridden: true }),
+          listed('user.email', 'alex@orchard.example', { origin: 'Repository' }),
+          listed('http.extraheader', null),
+          listed('core.editor', 'vim', { runsProgram: true }),
+          ...branches,
+        ],
+      },
+    });
+    const all = await screen.findByRole('region', { name: 'All settings (604)' });
+    const rows = within(all)
+      .getAllByRole('row')
+      .map((row) => row.textContent);
+
+    expect(rows[1]).toBe('user.emailalex@home.exampleAll repositories, replaced by this repository');
+    expect(rows[2]).toBe('user.emailalex@orchard.exampleThis repository');
+    expect(rows[3]).toBe('http.extraheader••••••••All repositories secret: hidden');
+    expect(rows[4]).toBe('core.editorvimAll repositories runs a command: only shown');
+    expect(rows).toHaveLength(501);
+    expect(all.textContent).toContain('These are the first 500.');
+  });
+
+  it('switches between all repositories and one, and offers the open ones', async () => {
+    const { calls, router } = setup({
+      repositories: [repository('orchard'), repository('garden')],
+      overview: { file: userFile, editable: [name(ofUser('Alex'), null)], all: [] },
+    });
+    await rowOf('Name');
+
+    fireEvent.change(screen.getByLabelText('One repository'), { target: { value: 'orchard' } });
+    const button = await screen.findByRole('button', { name: 'This repository: orchard' });
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+    await waitFor(() => {
+      expect(calls).toContain('GET /api/repos/orchard/git-settings');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'All my repositories' }));
+    expect(router.state.location.search).toBe('?repo=orchard&scope=all');
+    fireEvent.click(screen.getByRole('button', { name: 'This repository: orchard' }));
+    expect(router.state.location.search).toBe('?repo=orchard');
+  });
+});

@@ -1,6 +1,6 @@
 import { test as base, type Locator, type Page } from '@playwright/test';
 import { execFileSync, spawn, type ChildProcess, type ChildProcessByStdio } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -34,13 +34,19 @@ function removeDirectory(directory: string): void {
   rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }
 
+/** The config file that git in Burl has for all repositories in a test, in place of the one of who runs the tests. */
+export function userGitConfig(workDirectory: string): string {
+  return join(workDirectory, 'user.gitconfig');
+}
+
 /**
- * The environment that gives every Burl process of a test the same config and state directories, with GitHub access
- * off so a test never reads the GitHub CLI's or the system keyring's sign-in.
+ * The environment that gives every Burl process of a test the same config and state directories and git config, with
+ * GitHub access off so a test never reads the GitHub CLI's or the system keyring's sign-in.
  */
 function burlEnvironment(directory: string): NodeJS.ProcessEnv {
   return {
     ...process.env,
+    GIT_CONFIG_GLOBAL: userGitConfig(directory),
     Burl__Paths__ConfigDirectory: join(directory, 'config'),
     Burl__Paths__StateDirectory: join(directory, 'state'),
     Burl__GitHub__Enabled: 'false',
@@ -202,6 +208,7 @@ export const test = base.extend<
   ],
   workDirectory: async ({}, use) => {
     const directory = mkdtempSync(join(tmpdir(), 'burl-e2e-'));
+    writeFileSync(userGitConfig(directory), '');
     await use(directory);
     removeDirectory(directory);
   },

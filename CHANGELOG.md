@@ -2,6 +2,14 @@
 
 All notable changes to Burl are listed here. The format follows [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [1.16.0] - 2026-12-31
+
+### Features
+
+- **settings:** Show the settings of git, for all repositories or for one, with the file that each comes from
+- **settings:** Change about twenty of them, such as name and e-mail, signing, pull and push, line endings and `core.fsync`, with Undo
+- **commit:** Ask for the name and e-mail when git does not know them
+
 ## [1.15.0] - 2026-12-30
 
 ### Features
