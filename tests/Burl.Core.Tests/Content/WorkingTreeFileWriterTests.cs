@@ -434,7 +434,7 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task LeavesNothingBehindInADirectoryItMayNotList()
+    public async Task SavesInADirectoryItMayNotList()
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -449,12 +449,28 @@ public sealed class WorkingTreeFileWriterTests : IAsyncLifetime
         rights.AddAccessRule(denied);
         directory.SetAccessControl(rights);
 
-        await Should.ThrowAsync<UnauthorizedAccessException>(() => SaveAsync("files/unlisted.txt", "two\n", "one\n"));
+        await SaveAsync("files/unlisted.txt", "two\n", "one\n");
 
         rights.RemoveAccessRule(denied);
         directory.SetAccessControl(rights);
         directory.EnumerateFiles().ShouldHaveSingleItem();
-        (await File.ReadAllTextAsync(_repository.FullPath("files/unlisted.txt"), Token)).ShouldBe("one\n");
+        (await File.ReadAllTextAsync(_repository.FullPath("files/unlisted.txt"), Token)).ShouldBe("two\n");
+    }
+
+    [Fact]
+    public async Task LeavesNothingBehindInADirectoryThatAnotherProgramHolds()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows refuses to list a directory that is open.");
+        const FileOptions BackupSemantics = (FileOptions)0x0200_0000;
+        _repository.WriteFile("files/held.txt", "one\n");
+
+        using (File.OpenHandle(_repository.FullPath("files"), FileMode.Open, FileAccess.Read, FileShare.None, BackupSemantics))
+        {
+            await Should.ThrowAsync<IOException>(() => SaveAsync("files/held.txt", "two\n", "one\n"));
+        }
+
+        Directory.EnumerateFiles(_repository.FullPath("files")).ShouldHaveSingleItem();
+        (await File.ReadAllTextAsync(_repository.FullPath("files/held.txt"), Token)).ShouldBe("one\n");
     }
 
     [Fact]
