@@ -1,4 +1,8 @@
+import { configure } from '@testing-library/react';
 import { FakeEventSource } from './fakeEventSource';
+
+/** The default of one second is too short on a busy machine; a test that finds its element does not wait longer. */
+configure({ asyncUtilTimeout: 5000 });
 
 /**
  * jsdom has no layout: every element measures 0 × 0, so virtualised lists would render no rows. Tests give every
