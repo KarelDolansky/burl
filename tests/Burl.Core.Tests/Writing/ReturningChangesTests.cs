@@ -104,16 +104,20 @@ public sealed class ReturningChangesTests : IDisposable
     [MemberData(nameof(Steps))]
     public async Task AStepWithAnExceptionOfTheUser_BringsTheChangesBack(string operation, string step)
     {
-        foreach (var isCommitted in new[] { true, false })
+        foreach (var place in new[] { "commit before the conflict", "commit after the conflict", "folder" })
         {
             using var test = new ReturningChangesTests();
-            if (isCommitted)
+            switch (place)
             {
-                test.Stop(operation, AllText, mine: ExceptImages);
-            }
-            else
-            {
-                test.Stop(operation, AllText, uncommitted: ExceptImages);
+                case "commit before the conflict":
+                    test.Stop(operation, AllText, mine: ExceptImages);
+                    break;
+                case "commit after the conflict":
+                    test.Stop(operation, AllText, last: ExceptImages);
+                    break;
+                default:
+                    test.Stop(operation, AllText, uncommitted: ExceptImages);
+                    break;
             }
 
             await using var repository = await Infrastructure.Repositories.OpenAsync(test._repository.Path);
@@ -215,6 +219,21 @@ public sealed class ReturningChangesTests : IDisposable
 
         await ShouldBeBackAsync(repository);
         _repository.TryGit("merge-base", "--is-ancestor", "topic", "HEAD").ExitCode.ShouldBe(0);
+    }
+
+    /// <summary>git does not track the attributes that protect the image, so they stay while the changes are put aside.</summary>
+    [Theory]
+    [InlineData("merge")]
+    [InlineData("rebase")]
+    public async Task ChangesWithAnUntrackedException_ComeBack(string operation)
+    {
+        CreateBranches(attributes: null, theirs: AllText);
+        _repository.WriteFile("assets/.gitattributes", "*.png -text\n").WriteFile(Image, Changed);
+        await using var repository = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await StartAsync(operation, repository);
+
+        await ShouldBeBackAsync(repository);
     }
 
     /// <summary>The upstream is where the commit of the user begins, so its attributes do not come back.</summary>
@@ -569,11 +588,12 @@ public sealed class ReturningChangesTests : IDisposable
 
     /// <summary>Creates <c>main</c>, which is checked out, and <c>topic</c>, with a commit each after a common one.</summary>
     /// <param name="attributes">What both have in <c>.gitattributes</c>; null for no such file.</param>
-    /// <param name="mine">What another commit of <c>main</c> writes there.</param>
+    /// <param name="mine">What a commit of <c>main</c> before that writes there.</param>
+    /// <param name="last">What a commit of <c>main</c> after that writes there.</param>
     /// <param name="theirs">What the commit of <c>topic</c> writes there.</param>
     /// <param name="moves">Whether <c>topic</c> renames the folder of the image.</param>
     /// <param name="conflicts">Whether both change the same file.</param>
-    private void CreateBranches(string? attributes, string? mine = null, string? theirs = null, bool moves = false, bool conflicts = false)
+    private void CreateBranches(string? attributes, string? mine = null, string? last = null, string? theirs = null, bool moves = false, bool conflicts = false)
     {
         WriteAttributes(attributes);
         _repository.WriteFile("a.txt", "a\n").WriteFile(Image, Old).Commit("First");
@@ -592,6 +612,10 @@ public sealed class ReturningChangesTests : IDisposable
         }
 
         _repository.WriteFile(conflicts ? "a.txt" : "mine.txt", "ours\n").Commit("Mine");
+        if (last is not null)
+        {
+            _repository.WriteFile(".gitattributes", last).Commit("My attributes");
+        }
 
         void WriteAttributes(string? content)
         {
@@ -603,9 +627,9 @@ public sealed class ReturningChangesTests : IDisposable
     }
 
     /// <summary>Stops at a conflict, resolved now, while the changes of the user are put aside.</summary>
-    private void Stop(string operation, string? attributes, string? mine = null, string? theirs = null, string? uncommitted = null, byte[]? image = null)
+    private void Stop(string operation, string? attributes, string? mine = null, string? last = null, string? theirs = null, string? uncommitted = null, byte[]? image = null)
     {
-        CreateBranches(attributes, mine, theirs, conflicts: true);
+        CreateBranches(attributes, mine, last, theirs, conflicts: true);
         _repository.WriteFile(Image, image ?? Changed);
         if (uncommitted is not null)
         {
