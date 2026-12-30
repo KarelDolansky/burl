@@ -682,12 +682,17 @@ public static class StashWriteService
             throw new StashFilesInTheWayException(inTheWay);
         }
 
-        // The stash takes away what it deletes before git gets to the untracked files. A file it only took out of the
-        // index is among its tracked and its untracked files, so git restores that one with the tracked ones.
+        // The stash takes away what it deletes before git gets to the untracked files, but leaves a file that git does not
+        // track any more. A file it only took out of the index is among its tracked and its untracked files, so git restores
+        // that one with the tracked ones.
         var changed = await TreeChanges.BetweenAsync(session, commit + "^1", commit, cancellationToken);
         var staged = await TreeChanges.BetweenAsync(session, commit + "^1", commit + "^2", cancellationToken);
-        inTheWay.RemoveAll(path => changed.Deleted.Concat(staged.Deleted).Any(file =>
-            file.Equals(path, StringComparison.OrdinalIgnoreCase) || file.StartsWith(path + "/", StringComparison.OrdinalIgnoreCase)));
+        var comparer = UnstorableFiles.IgnoresCase(workingTree) ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var deleted = changed.Deleted.Intersect(await ReadPathsAsync(session, ["ls-files", "-z"], cancellationToken), comparer).ToHashSet(comparer);
+        var restored = staged.Deleted.ToHashSet(comparer);
+        inTheWay.RemoveAll(path => FileType.Of(Path.Combine(workingTree, path)) == FileKind.Directory
+            ? HasOnly(deleted, workingTree, path)
+            : deleted.Contains(path) || restored.Contains(path));
 
         // git leaves such a file alone when the stash has it unchanged, so it has to be the same now.
         var unchanged = contents.Intersect(staged.OldContents).ExceptBy(changed.Files, content => content.Path, StringComparer.Ordinal)
@@ -695,6 +700,14 @@ public static class StashWriteService
             .ToList();
         inTheWay.AddRange(await FindOthersAsync(session, unchanged, cancellationToken));
         return inTheWay.Count > 0 ? throw new StashFilesInTheWayException(inTheWay) : contents;
+    }
+
+    /// <summary>Whether nothing is left of a directory without the files. git does not remove an empty one that it did not empty itself.</summary>
+    private static bool HasOnly(HashSet<string> files, string workingTree, string directory)
+    {
+        var names = Directory.EnumerateFileSystemEntries(Path.Combine(workingTree, directory)).Select(entry => $"{directory}/{Path.GetFileName(entry)}").ToList();
+        return names.Count > 0
+            && names.TrueForAll(name => FileType.Of(Path.Combine(workingTree, name)) == FileKind.Directory ? HasOnly(files, workingTree, name) : files.Contains(name));
     }
 
     private static async Task<IReadOnlyList<string>> ReadPathsAsync(WriteSession session, IReadOnlyList<string> command, CancellationToken cancellationToken)

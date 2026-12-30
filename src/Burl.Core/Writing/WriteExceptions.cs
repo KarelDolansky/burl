@@ -246,10 +246,13 @@ public sealed partial class FilesNotWrittenException : Exception
         isDone: false,
         inner);
 
-    /// <summary>Whether git reports a file of the working tree (stable in the C locale). Those of the repository itself have an absolute path or <c>.git</c>.</summary>
+    /// <summary>
+    /// Whether git reports a file of the working tree (stable in the C locale). Those of the repository itself have an absolute
+    /// path or <c>.git</c>. A file to delete that is a directory now is gone already.
+    /// </summary>
     internal static bool IsReported(string standardError) => Report().IsMatch(standardError) || FilterReport().IsMatch(standardError);
 
-    [GeneratedRegex(@"(?:^|\r)(?:error|warning): unable to (?:unlink (?:old )?'|create file |create symlink |write file )(?!\.git/|/|[A-Za-z]:)", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?:^|\r)(?:error|warning): unable to (?:unlink '(?![^\r\n]*': Is a directory\r?$)|unlink old '|create file |create symlink |write file )(?!\.git/|/|[A-Za-z]:)", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
     private static partial Regex Report();
 
     [GeneratedRegex(@"(?:^|\r)(?:fatal: .+: smudge filter .+ failed|error: '.+' was not filtered properly)\r?$", RegexOptions.Multiline | RegexOptions.CultureInvariant)]

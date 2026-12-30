@@ -514,6 +514,61 @@ public sealed class StashWriteServiceTests : IDisposable
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ApplyAsync_AppliesNothingWhenAFolderIsInPlaceOfAFileThatWasTakenOutOfTheIndex(bool pop)
+    {
+        _repository.Git("rm", "--quiet", "--cached", "a.txt");
+        _repository.WriteFile("b.txt", "stashed too\n").Git("stash", "push", "--quiet", "--include-untracked");
+        _repository.DeleteFile("a.txt");
+        _repository.WriteFile("a.txt/inside.txt", "mine\n").Git("add", "--all");
+        var before = _repository.Git("status", "--porcelain");
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        (await Should.ThrowAsync<StashFilesInTheWayException>(() =>
+            StashWriteService.ApplyAsync(Writer, context, StashId(0), pop, restoreIndex: false, Token))).Paths.ShouldBe(["a.txt"]);
+
+        _repository.Git("status", "--porcelain").ShouldBe(before);
+        File.ReadAllText(_repository.FullPath("b.txt")).ShouldNotBe("stashed too\n");
+        _repository.Git("stash", "list").ShouldNotBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("nothing else")]
+    [InlineData("another file")]
+    [InlineData("a file that is not tracked any more")]
+    public async Task ApplyAsync_PutsAFileInPlaceOfAFolderThatTheStashEmpties(string folderHas)
+    {
+        _repository.WriteFile("dir/deep/inside.txt", "inside\n").Commit("Directory");
+        Directory.Delete(_repository.FullPath("dir"), recursive: true);
+        _repository.WriteFile("dir", "a file now\n").Git("stash", "push", "--quiet", "--include-untracked");
+        if (folderHas == "another file")
+        {
+            _repository.WriteFile("dir/mine.txt", "mine\n");
+        }
+        else if (folderHas != "nothing else")
+        {
+            _repository.Git("rm", "--quiet", "--cached", "dir/deep/inside.txt");
+        }
+
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+        Task<StashApplyResult> ApplyAsync() => StashWriteService.ApplyAsync(Writer, context, StashId(0), pop: true, restoreIndex: false, Token);
+
+        if (folderHas != "nothing else" || InstalledGit.Version < new GitVersion(2, 34, 0))
+        {
+            (await Should.ThrowAsync<StashFilesInTheWayException>(ApplyAsync)).Paths.ShouldBe(["dir"]);
+            File.ReadAllText(_repository.FullPath("dir/deep/inside.txt")).ShouldBe("inside\n");
+            _repository.Git("stash", "list").ShouldNotBeEmpty();
+        }
+        else
+        {
+            (await ApplyAsync()).Conflicts.ShouldBeFalse();
+            File.ReadAllText(_repository.FullPath("dir")).ShouldBe("a file now\n");
+            _repository.Git("stash", "list").ShouldBeEmpty();
+        }
+    }
+
+    [Theory]
     [InlineData("a.txt")]
     [InlineData("dir")]
     public async Task ApplyAsync_AppliesNothingWhenOlderGitWouldStopAtItsOwnFile(string file)

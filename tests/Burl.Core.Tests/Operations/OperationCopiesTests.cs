@@ -217,6 +217,23 @@ public sealed class OperationCopiesTests : IDisposable
     }
 
     [Fact]
+    public async Task AbortAsync_DoesNotReportAFileThatIsAnEmptyFolderNow()
+    {
+        _repository.Git("switch", "--quiet", "topic");
+        _repository.DeleteFile("b.txt");
+        _repository.WriteFile("b.txt/inside.txt", "inside\n").Commit("A folder in place of a file");
+        _repository.TryGit("rebase", "main").ExitCode.ShouldBe(1);
+        _repository.DeleteFile("b.txt");
+        Directory.CreateDirectory(_repository.FullPath("b.txt"));
+        await using var context = await Infrastructure.Repositories.OpenAsync(_repository.Path);
+
+        await AbortAsync(context);
+
+        Read("b.txt/inside.txt").ShouldBe("inside\n");
+        _repository.Git("status", "--porcelain").ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task AbortAsync_ThatFailsLeavesTheFilesAndNoCopy()
     {
         StopARebase();
